@@ -421,9 +421,12 @@ it:
   pending or running (it does not exist until the worker starts the plan —
   read that as "not yet", never "unknown"), and `progress` is absent until the
   run starts. `"stopped"` means a human stopped it, by any route.
-  - From the first progress reading, work out how long the run needs
+  - Once the run has a rate, work out how long it needs
     (`progress.remaining_s`, or the points left divided by `points_per_s`) and
-    say so to the operator.
+    say so to the operator. The rate is measured from the run's first point,
+    so the plan's set-up before it does not count. Both keys are absent until
+    the run has three points: then the time it needs is not known yet. Say
+    that, and read `get_run` again rather than estimating from `elapsed_s`.
   - When the run will outlast what this session can wait, say that plainly:
     where it stands (points so far of the total), how long it still needs, its
     run id, and that `get_run_data` reads it back once it ends. Never present
