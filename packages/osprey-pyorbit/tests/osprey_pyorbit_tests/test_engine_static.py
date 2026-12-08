@@ -406,6 +406,23 @@ def test_describe_refuses_a_record_no_rule_describes_naming_its_address(record):
         engine.describe(record)
 
 
+def test_describe_refuses_a_record_that_states_a_sum_naming_its_address():
+    summing = _record("S1", direction="write", element="Q1", attribute="field")
+    assert engine.describe(summing)["engine_role"] == "setpoint"
+    summing["sum"] = [{"address": "S2", "weight": 0.5}]
+
+    with pytest.raises(ValueError, match="S1 states `sum`; the pyorbit engine sums no inputs"):
+        engine.describe(summing)
+
+
+def test_start_values_refuses_a_record_that_states_a_sum():
+    summing = _record("S1", direction="write", element="Q1", attribute="field")
+    summing["sum"] = [{"address": "S2"}]
+
+    with pytest.raises(ValueError, match="S1 states `sum`"):
+        engine.start_values(DECK, [summing], _settings())
+
+
 def test_describe_reads_records_by_attribute_too():
     class Record:
         address = "BX"
