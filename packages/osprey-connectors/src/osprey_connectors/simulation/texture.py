@@ -273,9 +273,6 @@ class TextureModel(LUMEModel):
             ``channels[]``).
         seeds: The view's ``seeds.json`` document (``seeds`` by address).
         clock: Returns the current instant in epoch seconds.
-        motion_clock: Returns the instant a read takes its motion and pulse
-            traces at, in epoch seconds; ``None`` reads ``clock``. Writes,
-            responses and momentary releases stay on ``clock``.
     """
 
     def __init__(
@@ -284,10 +281,8 @@ class TextureModel(LUMEModel):
         seeds: SeedsDocument,
         *,
         clock: Callable[[], float] = time.time,
-        motion_clock: Callable[[], float] | None = None,
     ) -> None:
         self._clock = clock
-        self._motion_clock = clock if motion_clock is None else motion_clock
         self._seeds: dict[str, SeedRecord] = {
             str(address): seed for address, seed in (seeds.get("seeds") or {}).items()
         }
@@ -749,7 +744,7 @@ class TextureModel(LUMEModel):
 
     @override
     def _get(self, names: list[str]) -> dict[str, object]:
-        t_s = float(self._motion_clock())
+        t_s = float(self._clock())
         outputs: dict[str, object] = {}
         for name in names:
             held = self._held_value(name)

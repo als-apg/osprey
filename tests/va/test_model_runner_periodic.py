@@ -22,7 +22,7 @@ from typing import Any
 
 import pytest
 
-from osprey_connectors.simulation.step_clock import StepClock
+from osprey.services.virtual_accelerator.serving.step_clock import StepClock
 
 SLICE = 3
 READINGS = tuple(f"ZZ:RB{index:02d}" for index in range(10))

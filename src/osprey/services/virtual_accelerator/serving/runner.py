@@ -82,13 +82,13 @@ refused, clamped or queued, and closes it with the verdict of its pass.
 Without one, the default, the driver's ``write`` is the base class's and
 nothing is recorded.
 
-**The step clock.** A runner shares a
-:class:`~osprey_connectors.simulation.step_clock.StepClock` with its
-composite and ticks it once per periodic pass, as the pass's first slice
-starts, never on a timed pass or a write pass. Before the tick it has the
-composite take up any change of the active scenarios, which starts the count
-at zero, so the restart always lands before the tick, whichever pass would
-have seen the change first. While the composite's active scenarios select the
+**The step clock.** A runner ticks a
+:class:`~osprey.services.virtual_accelerator.serving.step_clock.StepClock`
+once per periodic pass, as the pass's first slice starts, never on a timed
+pass or a write pass. The clock follows the composite's active scenarios:
+before the tick it has the composite take up any change of them, which starts
+the count at zero, so the restart always lands before the tick, whichever
+pass would have seen the change first. While the active scenarios select the
 ``passes`` clock, every value a pass posts carries the step clock's instant,
 taken once per post as the values are read, so the reads between two ticks
 carry one; on the ``wall`` clock a post carries the wall clock's instant, as it
@@ -157,7 +157,7 @@ from osprey.services.virtual_accelerator.serving.runner_config import (
     server_health_addresses,
     write_records,
 )
-from osprey_connectors.simulation.step_clock import PASSES, StepClock
+from osprey.services.virtual_accelerator.serving.step_clock import StepClock
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from lume.model import LUMEModel
@@ -319,7 +319,7 @@ class ModelRunner(Runner):
             put_record: the record every Channel Access put is written to at
                 the entry of the driver's ``write``, or ``None``, the
                 default, to record nothing.
-            step_clock: the step clock shared with ``composite``, ticked once
+            step_clock: the step clock that follows ``composite``, ticked once
                 per periodic pass, or ``None`` for one of the runner's own,
                 which posts on the wall clock.
 
@@ -680,20 +680,17 @@ class ModelRunner(Runner):
 
     def _stamp(self, ts: float) -> float:
         """The time stamp a post read at ``ts`` carries: the step clock's instant on ``passes``."""
-        return self._step_clock() if self._step_clock.mode == PASSES else ts
+        return self._step_clock.stamp(ts)
 
     def _tick_step_clock(self) -> None:
-        """Count one tick of the step, after taking up any change of the active set.
+        """Count one tick of the step, after any change of the active set is taken up.
 
         A change of the active set starts the count at zero. The model takes it
         up at its next call, which may be this pass's own read, after the tick,
-        or an earlier pass's, before it; taking it up first puts the restart
-        before the tick in every case, so the first periodic pass after it
-        always reads the count one.
+        or an earlier pass's, before it; the clock has its model take it up
+        before it counts, which puts the restart before the tick in every
+        case, so the first periodic pass after it always reads the count one.
         """
-        refresh = getattr(self.model, "refresh", None)
-        if callable(refresh):
-            refresh()
         self._step_clock.tick()
 
     def _timed_between_slices(self) -> frozenset[str]:

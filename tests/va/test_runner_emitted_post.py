@@ -26,7 +26,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from osprey_connectors.simulation.step_clock import StepClock
+from osprey.services.virtual_accelerator.serving.step_clock import StepClock
 
 RUNNER_MODULE = "osprey.services.virtual_accelerator.serving.runner"
 

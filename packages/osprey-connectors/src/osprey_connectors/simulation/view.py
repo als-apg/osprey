@@ -46,8 +46,6 @@ from pathlib import Path, PurePosixPath
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, Literal, overload
 
-from osprey_connectors.simulation.step_clock import CLOCKS
-
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from osprey_connectors.simulation.records import (
         AddressesDocument,
@@ -956,18 +954,10 @@ class SimulatorView:
         """Every scenario of ``scenarios.json``, sorted by name.
 
         Raises:
-            ViewSchemaError: A scenario's ``still`` is not a list of addresses,
-                or its ``clock`` is not one of
-                :data:`~osprey_connectors.simulation.step_clock.CLOCKS`.
+            ViewSchemaError: A scenario's ``still`` is not a list of addresses.
         """
         scenarios = tuple(self.document(SCENARIOS_FILE)["scenarios"])
         for scenario in scenarios:
-            clock = scenario.get("clock")
-            if clock is not None and clock not in CLOCKS:
-                raise ViewSchemaError(
-                    f"{self.path / SCENARIOS_FILE}: scenario {scenario.get('name')!r} states "
-                    f"`clock` as {clock!r}, not one of {list(CLOCKS)}: run osprey build"
-                )
             still = scenario.get("still")
             if still is not None and not (
                 isinstance(still, tuple) and all(isinstance(address, str) for address in still)

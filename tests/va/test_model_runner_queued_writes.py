@@ -27,7 +27,7 @@ from typing import Any
 
 import pytest
 
-from osprey_connectors.simulation.step_clock import StepClock
+from osprey.services.virtual_accelerator.serving.step_clock import StepClock
 
 READBACK = "ZZ:RB"
 SETTINGS = tuple(f"ZZ:SP{index:03d}" for index in range(166))

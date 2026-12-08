@@ -1,6 +1,6 @@
 """The runner ticks the step clock once per periodic pass and stamps its posts with it.
 
-The step clock is shared by the composite and the runner. The runner counts
+The step clock follows the composite and the runner ticks it. The runner counts
 one tick as a periodic pass's first slice starts, and none on a timed pass or
 a write pass. While the passes clock is selected every post carries the step
 clock's instant as its time stamp; on the wall clock a post carries the
@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from osprey_connectors.simulation.step_clock import PASSES, PASSES_EPOCH_S, StepClock
+from osprey.services.virtual_accelerator.serving.step_clock import PASSES, PASSES_EPOCH_S, StepClock
 from tests.connectors.test_composite import _stub_engine
 from tests.va import test_model_runner_periodic as periodic
 from tests.va import test_model_runner_timed as timed
@@ -147,8 +147,8 @@ def _plain(value: Any) -> Any:
 
 
 def _composite_serving(module: Any, root: Any) -> tuple[Any, Any, StepClock]:
-    """A runner over a real composite that shares its step clock, on a still wall."""
-    from tests.connectors import test_step_clock as composites
+    """A runner over a real composite and the step clock that follows it, on a still wall."""
+    from tests.va import test_step_clock as composites
 
     composite, clock = composites._serving(root, composites._Wall(composites.T0, 0.0))
     runner = periodic._runner(module, composite)

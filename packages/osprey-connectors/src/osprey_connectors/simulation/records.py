@@ -286,7 +286,6 @@ class ScenarioRecord(TypedDict, total=False):
     stopped_servers: Sequence[str]
     still: Sequence[str]
     faults: Mapping[str, _FaultRecord]
-    clock: str
 
 
 class ServedModelsDocument(TypedDict):

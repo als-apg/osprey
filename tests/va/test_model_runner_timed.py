@@ -21,7 +21,7 @@ from typing import Any
 
 import pytest
 
-from osprey_connectors.simulation.step_clock import StepClock
+from osprey.services.virtual_accelerator.serving.step_clock import StepClock
 
 FAST = "ZZ:FAST"
 EVENT = "ZZ:EVENT"

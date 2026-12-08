@@ -33,8 +33,8 @@ from osprey.services.virtual_accelerator.serving.runner_config import (
     setting_records,
     write_records,
 )
+from osprey.services.virtual_accelerator.serving.step_clock import StepClock
 from osprey_connectors.simulation.composite import Composite
-from osprey_connectors.simulation.step_clock import StepClock
 from osprey_connectors.simulation.view import SEEDS_FILE, SimulatorView
 
 if TYPE_CHECKING:

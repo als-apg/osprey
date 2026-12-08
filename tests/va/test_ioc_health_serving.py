@@ -25,8 +25,8 @@ from osprey.services.virtual_accelerator.serving.runner_config import (
     server_health_addresses,
     setting_records,
 )
+from osprey.services.virtual_accelerator.serving.step_clock import StepClock
 from osprey_connectors.simulation.composite import Composite
-from osprey_connectors.simulation.step_clock import StepClock
 from osprey_connectors.simulation.view import PERIODIC_SERVER_HEALTH, SCHEMAS, SimulatorView
 from tests._simulator_view import view_channel
 

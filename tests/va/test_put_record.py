@@ -32,7 +32,7 @@ from osprey.services.virtual_accelerator.serving.put_record import (
     encode_value,
     read_put_record,
 )
-from osprey_connectors.simulation.step_clock import StepClock
+from osprey.services.virtual_accelerator.serving.step_clock import StepClock
 from tests.va._collection import assert_module_collected
 from tests.va.test_runner_emitted_post import serving  # noqa: F401 - the fixture
 
