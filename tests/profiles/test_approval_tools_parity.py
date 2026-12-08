@@ -12,7 +12,9 @@ What is NOT protected by any of that is the other direction: a row naming a tool
 the preset's resolved servers do not gate. Such a row governs nothing, reads as
 posture the deployment does not have, and nothing errors. That is what these
 tests pin, along with the one other surface the same set has to appear on: the
-manifest documents every shipped row, and documents no row that is unshipped.
+manifest documents every shipped row, and a row it documents that no preset
+ships names an approval-gated framework tool and is marked unrendered, so the
+settings page can name that tool without the manifest claiming a preset sets it.
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from osprey.registry.mcp import FRAMEWORK_SERVERS, rule_carries_approval
 from tests._by_path import load_module
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -70,15 +73,29 @@ def test_no_row_names_a_tool_the_preset_does_not_gate(preset: str, guard) -> Non
     )
 
 
-def test_the_manifest_rows_are_the_union_of_what_the_presets_ship(manifest) -> None:
-    """Every shipped row is documented, and no documented row is unshipped."""
-    documented = {
-        key.removeprefix("approval.tools.")
-        for key in manifest["keys"]
+def _framework_gated_tools() -> set[str]:
+    """The short name of every tool a framework server attaches the approval hook to."""
+    return {
+        rule.matcher.rsplit("__", 1)[-1]
+        for server in FRAMEWORK_SERVERS.values()
+        for rule in server.hooks_pre
+        if rule_carries_approval([{"command": entry.command} for entry in rule.hooks])
+    }
+
+
+def test_the_manifest_documents_every_shipped_row_and_only_gated_extras(manifest) -> None:
+    """Every shipped row is documented; an unshipped one is a gated tool no render writes."""
+    rows = {
+        key.removeprefix("approval.tools."): entry
+        for key, entry in manifest["keys"].items()
         if key.startswith("approval.tools.")
     }
     shipped: set[str] = set()
     for preset in ROOT_PRESETS:
         shipped |= _preset_rows(preset)
 
-    assert documented == shipped
+    assert shipped <= set(rows), sorted(shipped - set(rows))
+    unshipped = set(rows) - shipped
+    assert unshipped <= _framework_gated_tools(), sorted(unshipped - _framework_gated_tools())
+    rendered = sorted(tool for tool in unshipped if rows[tool].get("rendered", True))
+    assert not rendered, f"rows no preset ships, not marked rendered: false: {rendered}"
