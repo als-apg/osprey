@@ -100,10 +100,10 @@
       {
         "key": "apps/panel-builder/",
         "label": "app:panel-builder",
-        "digest": "eeda51015b521e3c4d7438dd1aa3df8168f74e9e933f723978e37c66eca8d9a5"
+        "digest": "b2ba6981b6cdf81dcc15d8329e88655733dfb4fdeebe8dd91530437a293dd3cb"
       }
     ],
-    "profile_hash": "sha256:a99421e50c2d541e1d2e8c11659671fc70c0e5427d58bef26ea4b3651b644c18",
+    "profile_hash": "sha256:e1dc0eb40ab4512490cf718ddc3718550c21c38639554946921203ff95a01322",
     "preset_hash": "sha256:f418d12d73a3eb23542dc18ee2056bb35e88ed8a9debc66e26a8fb84e59c0dce"
   }
 }
