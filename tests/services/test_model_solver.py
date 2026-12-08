@@ -280,6 +280,28 @@ class TestContract:
         assert status == 400
         assert reply["error"]
 
+    @pytest.mark.parametrize("kind", ["trajectory", "tune"])
+    def test_a_kind_a_pyorbit_model_does_not_serve_is_a_request_refusal(
+        self, ring: Path, serve: Any, monkeypatch: pytest.MonkeyPatch, kind: str
+    ) -> None:
+        """The engine decides which kinds its model serves; the solver passes the kind on."""
+        pytest.importorskip("osprey_pyorbit.engine")
+        monkeypatch.setattr(
+            engine_runtime,
+            "engine_module_name",
+            lambda name: "osprey_pyorbit.engine" if name == "pyat" else None,
+        )
+        running = serve(ring)
+
+        status, reply = _post(running.url, _body(kind=kind))
+
+        assert status == 200
+        assert reply["timed_out"] is False
+        line = reply["line"]
+        assert line is not None, reply["stderr_tail"]
+        assert line["cause"] == "request"
+        assert repr(kind) in line["refused"]
+
     def test_the_kind_defaults_to_orbit(self) -> None:
         body = _body()
         del body["kind"]
