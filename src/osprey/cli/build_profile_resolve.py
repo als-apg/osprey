@@ -39,6 +39,7 @@ import yaml
 
 from osprey.port_layout import PORT_BASE_CONFIG_KEY
 from osprey.repo_layout import entry
+from osprey.utils.workspace import TIERS_DIRNAME
 from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.logger import get_logger
 from osprey_connectors.safety_file import atomic_replace
@@ -53,9 +54,11 @@ from .build_profile_load import (
     CONNECTOR_PROFILE_KEY,
     PORT_BASE_PROFILE_KEY,
     LoadedProfile,
+    PersonDocument,
     _apply_connector_shorthand,
     _apply_port_base_shorthand,
     _parse_profile,
+    load_person_document,
     record_shorthand_folds,
 )
 from .build_profile_merge import (
@@ -511,6 +514,20 @@ def _read_overlay(path: Path) -> dict[str, Any] | None:
     return raw
 
 
+def read_root_overlays(overlays: Sequence[Path]) -> tuple[list[dict[str, Any]], list[Path]]:
+    """Read host-variant *overlays* as the deployment's root merges them.
+
+    Returns:
+        ``(overlays, paths)``: every non-empty overlay (:func:`_read_overlay`)
+        and its file, in the order given.
+    """
+    read = [(_read_overlay(path), path) for path in overlays]
+    return (
+        [overlay for overlay, _path in read if overlay is not None],
+        [path for overlay, path in read if overlay is not None],
+    )
+
+
 def resolve_build_profile(
     profile_path: Path | None,
     preset: str | None,
@@ -547,6 +564,7 @@ def resolve_build_document(
     set_pairs: tuple[str, ...] = (),
     *,
     track_provenance: bool = False,
+    person: Path | PersonDocument | None = None,
 ) -> LoadedProfile:
     """Resolve a build profile from a preset or a file, plus overlays and edits.
 
@@ -575,6 +593,12 @@ def resolve_build_document(
     (:attr:`~osprey.cli.build_profile_load.LoadedProfile.provenance`), its
     file sources relative to the profile root.
 
+    With *person* — ``users/<name>.yml`` or that file already read — the
+    result is that person's render: their file merged over the access level
+    *profile_path* names, inside the login render and before its seal
+    (:func:`~osprey.cli.build_profile_merge.render_document`). ``set_pairs``
+    then edit that fully resolved render.
+
     Returns:
         The parsed, validated profile with its root and exclusion record.
 
@@ -586,6 +610,13 @@ def resolve_build_document(
         raise BuildProfileError("Pass either a profile path or --preset, not both.")
     if profile_path is None and preset is None:
         raise BuildProfileError("Either a profile path or --preset is required.")
+    if person is not None and not isinstance(person, PersonDocument):
+        person = load_person_document(person)
+    if person is not None and preset is not None:
+        raise BuildProfileError(
+            f"{person.label} is rendered over an access level, a file in {TIERS_DIRNAME}/, "
+            f"not over the preset {preset}."
+        )
 
     # A preset is one file in a shared package directory: it is never a render
     # delta and carries no convention material to exclude (compute_preset_hash
@@ -634,9 +665,7 @@ def resolve_build_document(
         raw = _read_profile_document(profile_path)
         if not isinstance(raw, dict):
             raise BuildProfileError(f"Profile must be a YAML mapping, got {type(raw).__name__}")
-        read = [(_read_overlay(overlay_path), overlay_path) for overlay_path in overlays]
-        read_overlays = [overlay for overlay, _path in read if overlay is not None]
-        overlay_paths = [path for overlay, path in read if overlay is not None]
+        read_overlays, overlay_paths = read_root_overlays(overlays)
         # Resolution goes through the one call that decides what a profile file
         # *means* — the same one the loader and the content hash make. A file
         # under `tiers/` is a delta merged over the `profile.yml` beside it
@@ -652,6 +681,7 @@ def resolve_build_document(
             root_overlays=read_overlays,
             root_overlay_paths=overlay_paths,
             provenance=provenance,
+            person=person,
         )
         raw, profile_dir = document.raw, document.root_dir
         is_layer = document.is_layer

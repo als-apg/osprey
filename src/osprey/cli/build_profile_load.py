@@ -42,7 +42,7 @@ from osprey.port_layout import (
     resolve_port_base,
 )
 from osprey.repo_layout import display_path
-from osprey.utils.workspace import PROFILE_FILENAME
+from osprey.utils.workspace import PROFILE_FILENAME, USERS_DIRNAME
 from osprey_connectors.call_timeout import refuse_renamed_timeout_keys
 from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.simulation import (
@@ -68,6 +68,7 @@ from .build_profile_deploy import _limits_block_leaf, _rendered_leaf_paths, pars
 from .build_profile_document import (
     RENDER_KEYS,
     _normalize_empty_collections,
+    _parse_profile_document,
     _read_profile_document,
     drop_retired_default_panel,
 )
@@ -107,8 +108,8 @@ from .build_profile_schema import (
     TeamsBridgeProfileConfig,
     VAConfig,
 )
-from .build_sources import ConfigProvenance
-from .profile_root import ProfileKind, resolve_profile_root
+from .build_sources import ConfigProvenance, ProfileLines, profile_lines
+from .profile_root import ProfileKind, person_name, resolve_profile_root
 
 
 @dataclass(frozen=True)
@@ -146,6 +147,146 @@ class LoadedProfile:
 def layer_file_label(path: Path) -> str:
     """How a refusal names a login file: ``<layer dir>/<file name>``."""
     return f"{path.parent.name}/{path.name}"
+
+
+#: The only top-level keys a person file may spell.
+PERSON_KEYS: frozenset[str] = frozenset({"config", "skills"})
+
+
+@dataclass(frozen=True)
+class PersonDocument:
+    """One person file, ``users/<name>.yml``, as written.
+
+    Read by :func:`load_person_document` with no retired-spelling normalizer,
+    so a retired or governed spelling is still here for the person-layer rules
+    to refuse. Only the shapes are checked: what each key may set is judged
+    against the person's access level by those rules.
+
+    Attributes:
+        raw: The document as parsed; only ``config`` and ``skills`` keys, each
+            possibly ``None`` when spelled with nothing under it.
+        path: The person file.
+        provenance: The line of every key the file spells.
+    """
+
+    raw: dict[str, Any]
+    path: Path
+    provenance: ProfileLines
+
+    @property
+    def name(self) -> str:
+        """The person the file belongs to — its stem."""
+        return self.path.stem
+
+    @property
+    def label(self) -> str:
+        """How a message names the file: ``users/<name>.yml``."""
+        return f"{USERS_DIRNAME}/{self.path.name}"
+
+    @property
+    def config(self) -> dict[str, Any]:
+        """The ``config:`` mapping as written; empty when absent or empty."""
+        return self.raw.get("config") or {}
+
+    @property
+    def skills(self) -> tuple[str, ...]:
+        """The skill names under ``skills:``; empty when absent or empty."""
+        return tuple(self.raw.get("skills") or ())
+
+    def source(self, dotted: str) -> str:
+        """Where the file spells ``config:`` path *dotted*: ``users/<name>.yml:<line>``.
+
+        A path the file does not spell names its nearest spelled ancestor's line.
+        """
+        return f"{self.label}:{self.provenance.line_of(dotted)}"
+
+    def field_source(self, key: str) -> str:
+        """Where the file spells top-level *key*: ``users/<name>.yml:<line>``."""
+        return f"{self.label}:{self.provenance.fields.get(key, 1)}"
+
+
+def load_person_document(path: Path) -> PersonDocument:
+    """Read a person file into a :class:`PersonDocument`.
+
+    The file is parsed at the pipeline's one parse point with the normalizers
+    off, never through :func:`_parse_profile` or validation: a person file is
+    not a profile, and it is anchored at ``path.parent.parent`` without
+    resolving a profile root (which refuses person files).
+
+    Args:
+        path: ``users/<name>.yml`` beside a deployment's ``profile.yml``.
+
+    Returns:
+        The document with the line of every key it spells.
+
+    Raises:
+        BuildProfileError: When *path* is not a person file, on invalid YAML,
+            on a document that is not a mapping, on a top-level key other than
+            ``config`` and ``skills`` (each named with its line), when
+            ``skills:`` is not a list of skill names, or when ``config:`` is
+            not a mapping.
+    """
+    path = Path(path)
+    if person_name(path) is None:
+        raise BuildProfileError(
+            f"{path} is not a person file: a person file is "
+            f"{USERS_DIRNAME}/<name>.yml beside a deployment's {PROFILE_FILENAME}."
+        )
+    label = f"{USERS_DIRNAME}/{path.name}"
+    text = path.read_text(encoding="utf-8")
+    raw = _parse_profile_document(text, label, path=path, normalize=False)
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, dict):
+        raise BuildProfileError(
+            f"{label} must be a YAML mapping with `config:` and/or `skills:`, "
+            f"got {type(raw).__name__}."
+        )
+    lines = profile_lines(text)
+
+    def at(key: str) -> str:
+        return f"{label}:{lines.fields.get(key, 1)}"
+
+    legal = sorted(PERSON_KEYS)
+    offenders = [key for key in raw if not (isinstance(key, str) and key in PERSON_KEYS)]
+    if offenders:
+        named = []
+        for key in offenders:
+            where = at(str(key))
+            if key in ROOT_KIND_KEYS:
+                named.append(
+                    f"{key!r} at {where} (legal only in the deployment's {PROFILE_FILENAME})"
+                )
+                continue
+            close = difflib.get_close_matches(str(key), legal, n=1)
+            hint = f", did you mean {close[0]!r}?" if close else ""
+            named.append(f"{key!r} at {where}{hint}")
+        raise BuildProfileError(
+            f"Unknown person-file key(s) in {label}: {'; '.join(named)}. "
+            f"Remove or correct them — a person file holds only: {', '.join(legal)}."
+        )
+
+    skills = raw.get("skills")
+    if skills is not None:
+        if not isinstance(skills, list):
+            raise BuildProfileError(
+                f"{at('skills')}: `skills:` must be a list of skill names, "
+                f"got {type(skills).__name__}."
+            )
+        for index, entry in enumerate(skills, start=1):
+            if not isinstance(entry, str) or not entry.strip():
+                raise BuildProfileError(
+                    f"{at('skills')}: `skills:` entry {index} must be a skill name, got {entry!r}."
+                )
+
+    config = raw.get("config")
+    if config is not None and not isinstance(config, dict):
+        raise BuildProfileError(
+            f"{at('config')}: `config:` must be a mapping of setting paths to values, "
+            f"got {type(config).__name__}."
+        )
+
+    return PersonDocument(raw=raw, path=path, provenance=lines)
 
 
 def load_profile(path: Path) -> BuildProfile:
