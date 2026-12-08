@@ -1,35 +1,23 @@
 """Tests for the ``web.config_panel.enabled`` tier gate.
 
-``config.yml`` and ``.claude/`` are what the agent's permission surface is
-rendered from, so "may this tier edit them" is a privilege boundary rather than
-a UI preference. ``web.config_panel.enabled: false`` therefore withdraws the
-Config panel's whole SERVER surface:
-
-* every verb on ``/api/config`` and ``/api/claude-setup`` refuses with 403, and
-* ``GET /api/panels`` stops advertising the panel.
-
-The first half is what makes the second half safe to rely on. A client-side
-gate alone is undone by typing the route's URL, which is the exact gap this key
-exists to close — so the route pins here are the load-bearing ones and the
-payload pin is the client's half of the same fact.
+``web.config_panel.enabled`` marks the admin login: only there do the
+admin-only routes (the safety-switch POST, the audit read) answer, and every
+other login meets the admin gate's 403. A client-side gate alone is undone by
+typing the route's URL, so the refusal is pinned here on the server, and the
+``GET /api/panels`` flag is the client's half of the same fact.
 
 Three properties are asserted directly, because each can regress on its own:
 
-* **The gate is FIRST.** It runs ahead of the protected-set logic and ahead of
-  anything that touches disk. A disabled panel must refuse a protected-key
-  write with the *panel* refusal, never with a protected-key refusal — and
-  must leave no backup behind, since a backup is itself a write derived from a
-  file this request was never allowed to open.
+* **The refusal names its cause.** It names the key that produced it, or the
+  config file that could not be read and the fix.
 * **Absent state fails closed.** The lifespan always resolves the key onto
   ``app.state``, so an app whose state lacks ``config_panel_enabled`` never
-  ran it; the routes refuse there rather than guess the permissive posture.
-  An absent KEY in config is a different thing: the lifespan resolves it to
-  the enabled default (``test_lifespan_resolves_the_flag``).
+  ran it; the gate refuses there rather than guess the permissive posture.
 * **The lifespan resolves it once.** ``create_app`` reads the key out of the
   config file it resolved into ``app.state.config_panel_enabled``; a quoted
   ``"false"`` is honoured as the boolean a human meant, and a value nobody can
-  interpret falls back to the enabled default with a warning. A config file
-  that exists but cannot be read closes the panel and is named in the refusal;
+  interpret falls back to the closed default with a warning. A config file
+  that exists but cannot be read closes the gate and is named in the refusal;
   no config file at all keeps the shipped default.
 """
 
@@ -39,40 +27,32 @@ import logging
 import os
 from collections import deque
 from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 import yaml
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from osprey.interfaces.web_terminal.config_view import (
     PrivilegeGates,
+    TerminalConfigView,
     coerce_config_flag,
-    resolve_privilege_gates,
     unreadable_config_refusal,
 )
 from osprey.interfaces.web_terminal.routes import router
+from osprey.interfaces.web_terminal.routes.admin_gate import _require_config_panel
 from osprey.interfaces.web_terminal.routes.agent_activity import ACTIVITY_BUFFER_MAX
 from tests.interfaces.web_terminal._started_app import terminal_client
 
 #: The dotted key under test. Spelled once so a rename shows up as one edit.
 CONFIG_PANEL_KEY = "web.config_panel.enabled"
 
-#: A protected key: the write gate itself. Used to prove the panel gate runs
-#: BEFORE the protected-set gate — both refuse with 403, so only the detail
-#: tells the two apart.
-PROTECTED_KEY = "control_system.writes_enabled"
+#: Minimal config document: enough for the routes to parse.
+BASE_CONFIG = {"project_name": "config-panel-gate"}
 
-#: An unprotected, agent-relevant key the panel may write when it is enabled.
-COSMETIC_KEY = "claude_code.default_model"
-
-#: Minimal config document: enough for the routes to parse, patch and diff.
-BASE_CONFIG = {
-    "project_name": "config-panel-gate",
-    "control_system": {"writes_enabled": False},
-    "claude_code": {"default_model": "claude-sonnet-5"},
-}
+#: The admin-only route the end-to-end pins drive. Its gate runs before any
+#: parameter check and before the record read, so a refusal needs no record.
+ADMIN_ROUTE = "/api/audit/recent"
 
 
 @pytest.fixture
@@ -89,7 +69,7 @@ def _client(project_dir, *, config_panel_enabled):
 
     ``config_panel_enabled`` of ``None`` leaves the attribute OFF ``app.state``
     entirely — the state of an app built without the web terminal's lifespan,
-    which the routes treat as disabled.
+    which the gate treats as disabled.
     """
     app = FastAPI()
     app.include_router(router)
@@ -120,145 +100,56 @@ def default_client(project_dir):
         yield client
 
 
-def _requests(client):
-    """Every verb the Config panel reaches, as ``(label, callable)`` pairs.
-
-    Both surfaces in one table: the panel is one privilege, and a verb that
-    quietly stayed open would be the whole gap. ``POST /api/claude-setup`` is
-    here alongside the PUT because dropping a NEW file into ``.claude/`` is the
-    same move as rewriting one already there.
-    """
-    return [
-        ("GET /api/config", lambda: client.get("/api/config")),
-        (
-            "PUT /api/config",
-            lambda: client.put("/api/config", json={"raw": yaml.safe_dump(BASE_CONFIG)}),
-        ),
-        (
-            "PATCH /api/config",
-            lambda: client.patch("/api/config", json={"updates": {COSMETIC_KEY: "opus"}}),
-        ),
-        ("GET /api/claude-setup", lambda: client.get("/api/claude-setup")),
-        (
-            "PUT /api/claude-setup",
-            lambda: client.put("/api/claude-setup", json={"path": "CLAUDE.md", "content": "hi"}),
-        ),
-        (
-            "POST /api/claude-setup",
-            lambda: client.post(
-                "/api/claude-setup", json={"path": ".claude/skills/x/SKILL.md", "content": "hi"}
-            ),
-        ),
-    ]
+class _FakeApp:
+    def __init__(self, **state):
+        self.state = type("State", (), state)()
 
 
-class TestDisabledRefusesEveryVerb:
-    """``enabled: false`` closes both surfaces completely."""
+class _FakeRequest:
+    def __init__(self, **state):
+        self.app = _FakeApp(**state)
 
-    def test_refusal_names_the_key_that_produced_it(self, disabled_client):
+
+def _refusal(**state) -> HTTPException:
+    with pytest.raises(HTTPException) as caught:
+        _require_config_panel(_FakeRequest(**state))
+    return caught.value
+
+
+class TestTheAdminGate:
+    """``_require_config_panel`` opens on the admin login and refuses every other."""
+
+    def test_the_admin_login_passes(self):
+        assert _require_config_panel(_FakeRequest(config_panel_enabled=True)) is None
+
+    def test_refusal_names_the_key_that_produced_it(self):
         """An operator who meets the refusal can tell it from a broken deploy."""
-        for label, send in _requests(disabled_client):
-            response = send()
-            assert response.status_code == 403, f"{label} returned {response.status_code}"
-            detail = response.json()["detail"]
-            assert "Config panel is disabled" in detail, f"{label}: {detail!r}"
-            assert CONFIG_PANEL_KEY in detail, f"{label}: {detail!r}"
+        refusal = _refusal(config_panel_enabled=False)
 
-    def test_an_unreadable_config_names_the_file_in_every_refusal(self, project_dir):
+        assert refusal.status_code == 403
+        assert CONFIG_PANEL_KEY in refusal.detail
+        assert "admin login" in refusal.detail
+
+    def test_an_unreadable_config_names_the_file(self, project_dir):
         unreadable = project_dir / "config.yml"
-        with _client(project_dir, config_panel_enabled=False) as client:
-            client.app.state.config_unreadable_path = unreadable
-            for label, send in _requests(client):
-                response = send()
-                assert response.status_code == 403, f"{label} returned {response.status_code}"
-                detail = response.json()["detail"]
-                assert detail == unreadable_config_refusal(unreadable), f"{label}: {detail!r}"
 
+        refusal = _refusal(config_panel_enabled=False, config_unreadable_path=unreadable)
 
-class TestGateRunsFirst:
-    """Ahead of the protected set, and ahead of anything that touches disk."""
+        assert refusal.status_code == 403
+        assert refusal.detail == unreadable_config_refusal(unreadable)
 
-    def test_protected_patch_reports_the_panel_not_the_protected_key(self, disabled_client):
-        response = disabled_client.patch("/api/config", json={"updates": {PROTECTED_KEY: True}})
+    def test_absent_state_attribute_refuses(self):
+        """No ``config_panel_enabled`` on ``app.state`` is refused, not assumed enabled."""
+        refusal = _refusal()
 
-        assert response.status_code == 403
-        detail = response.json()["detail"]
-        assert "Config panel is disabled" in detail
-        assert PROTECTED_KEY not in detail
+        assert refusal.status_code == 403
+        assert CONFIG_PANEL_KEY in refusal.detail
 
-    def test_protected_put_reports_the_panel_not_the_protected_key(self, disabled_client):
-        document = {**BASE_CONFIG, "control_system": {"writes_enabled": True}}
-
-        response = disabled_client.put("/api/config", json={"raw": yaml.safe_dump(document)})
+    def test_an_admin_route_answers_the_gate_over_http(self, default_client):
+        response = default_client.get(ADMIN_ROUTE)
 
         assert response.status_code == 403
-        assert "Config panel is disabled" in response.json()["detail"]
-
-    def test_nothing_moves_on_disk(self, disabled_client, project_dir):
-        """The file is byte-identical and no backup was taken.
-
-        The backup counts: it is a copy of a file this request turned out not
-        to be allowed to open, so a gate that let one be written would already
-        have leaked the document it refused.
-        """
-        config_path = project_dir / "config.yml"
-        before = config_path.read_bytes()
-
-        for _label, send in _requests(disabled_client):
-            send()
-
-        assert config_path.read_bytes() == before
-        backups = list(project_dir.rglob("config.yml.bak"))
-        assert backups == []
-
-    def test_no_refusal_frame_is_published(self, disabled_client):
-        """A disabled panel is not a refused write — nothing reached the file.
-
-        The protected-set refusals publish an activity frame because an attempt
-        to rewrite the agent's constraints is something a watching operator
-        should see. A request that never got past the front door is a different
-        event and must not be reported as that one.
-        """
-        for _label, send in _requests(disabled_client):
-            send()
-
-        ring = disabled_client.app.state.agent_activity_buffer
-        assert [frame for frame in ring if "refused" in frame["tool"]] == []
-
-
-class TestEnabledIsUnchanged:
-    """An explicitly enabled panel behaves exactly as it did before the key existed."""
-
-    def test_explicit_true_serves_config(self, enabled_client):
-        response = enabled_client.get("/api/config")
-
-        assert response.status_code == 200
-        assert "sections" in response.json()
-
-    def test_unprotected_patch_still_lands(self, enabled_client, project_dir):
-        response = enabled_client.patch("/api/config", json={"updates": {COSMETIC_KEY: "opus"}})
-
-        assert response.status_code == 200
-        document = yaml.safe_load((project_dir / "config.yml").read_text())
-        assert document["claude_code"]["default_model"] == "opus"
-
-    def test_protected_patch_still_reports_the_protected_key(self, enabled_client):
-        """The protected-set gate is untouched by the new one in front of it."""
-        response = enabled_client.patch("/api/config", json={"updates": {PROTECTED_KEY: True}})
-
-        assert response.status_code == 403
-        assert PROTECTED_KEY in response.json()["detail"]
-
-
-class TestAbsentStateFailsClosed:
-    """No ``config_panel_enabled`` on ``app.state`` is refused, not assumed enabled."""
-
-    @pytest.mark.parametrize("path", ["/api/config", "/api/claude-setup"])
-    def test_absent_state_attribute_refuses(self, default_client, path):
-        response = default_client.get(path)
-
-        assert response.status_code == 403
-        assert "Config panel is disabled" in response.json()["detail"]
+        assert response.json()["detail"] == _refusal().detail
 
 
 class TestPanelsPayload:
@@ -371,40 +262,21 @@ class TestCoerceConfigFlag:
         ), "expected a WARNING naming the key"
 
 
-class TestResolvePrivilegeGates:
-    """One reader answers both gates out of the file the surface resolved."""
+class TestTerminalConfigViewGates:
+    """The view answers the admin gate out of the file the terminal resolved."""
 
     @staticmethod
-    def _write(tmp_path, enabled, write_enabled=True):
+    def _write(tmp_path, enabled):
         config_file = tmp_path / "config.yml"
-        config_file.write_text(
-            yaml.dump(
-                {
-                    "web": {
-                        "config_panel": {"enabled": enabled},
-                        "scaffold_gallery": {"write_enabled": write_enabled},
-                    }
-                }
-            )
-        )
+        config_file.write_text(yaml.dump({"web": {"config_panel": {"enabled": enabled}}}))
         return config_file
 
-    def test_a_named_file_answers_both_gates(self, tmp_path):
-        config_file = self._write(tmp_path, False, write_enabled=False)
+    def test_a_named_file_answers_the_gate(self, tmp_path):
+        config_file = self._write(tmp_path, False)
 
-        gates = resolve_privilege_gates(config_file)
+        gates = TerminalConfigView(config_file).gates()
 
-        assert gates == PrivilegeGates(False, False)
-
-    def test_no_config_file_keeps_the_shipped_defaults_without_reading(self):
-        def refuse_to_read(*args, **kwargs):
-            pytest.fail("no config file was resolved, so nothing may be read")
-
-        with patch("osprey_connectors.config.get_config_value", refuse_to_read):
-            gates = resolve_privilege_gates(None)
-
-        assert gates == PrivilegeGates(True, True)
-        assert gates.config_unreadable_path is None
+        assert gates == PrivilegeGates(False)
 
     @pytest.mark.parametrize(
         ("value", "variable", "expected"),
@@ -423,7 +295,7 @@ class TestResolvePrivilegeGates:
             monkeypatch.setenv("OSPREY_TEST_CONFIG_PANEL", variable)
         config_file = self._write(tmp_path, value)
 
-        assert resolve_privilege_gates(config_file).config_panel_enabled is expected
+        assert TerminalConfigView(config_file).gates().config_panel_enabled is expected
 
     @pytest.mark.parametrize(
         "breakage",
@@ -438,7 +310,7 @@ class TestResolvePrivilegeGates:
             ),
         ],
     )
-    def test_an_unreadable_file_closes_both_gates_and_names_it(self, tmp_path, breakage):
+    def test_an_unreadable_file_closes_the_gate_and_names_it(self, tmp_path, breakage):
         config_file = tmp_path / "config.yml"
         if breakage == "broken-yaml":
             config_file.write_text("web: [unclosed\n  config_panel: {\n")
@@ -448,20 +320,19 @@ class TestResolvePrivilegeGates:
             config_file.write_text(yaml.dump({"web": {"config_panel": {"enabled": True}}}))
             config_file.chmod(0)
         try:
-            gates = resolve_privilege_gates(config_file)
+            gates = TerminalConfigView(config_file).gates()
         finally:
             config_file.chmod(0o644)
 
         assert gates.config_panel_enabled is False
-        assert gates.scaffold_write_enabled is False
         assert gates.config_unreadable_path == config_file
 
-    def test_the_failure_is_one_error_naming_the_file_and_both_surfaces(self, tmp_path, caplog):
+    def test_the_failure_is_one_error_naming_the_file_and_the_closed_routes(self, tmp_path, caplog):
         config_file = tmp_path / "config.yml"
         config_file.write_text("web: [unclosed\n")
 
         with caplog.at_level(logging.WARNING):
-            resolve_privilege_gates(config_file)
+            TerminalConfigView(config_file).gates()
 
         # The config loader reports its own parse error; the gates add exactly one.
         errors = [
@@ -473,8 +344,7 @@ class TestResolvePrivilegeGates:
         assert len(errors) == 1
         message = errors[0].getMessage()
         assert str(config_file) in message
-        assert "Config panel" in message
-        assert "scaffold gallery" in message
+        assert "admin-only routes are closed" in message
 
     def test_the_unreadable_refusal_names_the_file_and_the_fix(self):
         assert (
@@ -486,7 +356,7 @@ class TestResolvePrivilegeGates:
         config_file = self._write(tmp_path, {"nested": 1})
 
         with caplog.at_level(logging.WARNING):
-            gates = resolve_privilege_gates(config_file)
+            gates = TerminalConfigView(config_file).gates()
 
         assert gates.config_panel_enabled is False
         assert gates.config_unreadable_path is None
@@ -565,34 +435,31 @@ def test_lifespan_disabled_refuses_the_routes(workspace_dir):
     generator = _started_app(workspace_dir, False)
     client = next(generator)
     try:
-        assert client.get("/api/config").status_code == 403
-        assert client.get("/api/claude-setup").status_code == 403
+        assert client.get(ADMIN_ROUTE).status_code == 403
     finally:
         next(generator, None)
 
 
-def test_lifespan_closes_both_gates_on_an_unreadable_config(workspace_dir):
+def test_lifespan_closes_the_gate_on_an_unreadable_config(workspace_dir):
     generator = _started_app(workspace_dir, None, raises=True)
     client = next(generator)
     try:
         resolved = (workspace_dir.parent / "config.yml").resolve()
         assert client.app.state.config_panel_enabled is False
-        assert client.app.state.scaffold_write_enabled is False
         assert client.get("/api/panels").json()["config_unreadable_path"] == str(resolved)
-        response = client.get("/api/config")
+        response = client.get(ADMIN_ROUTE)
         assert response.status_code == 403
         assert str(resolved) in response.json()["detail"]
     finally:
         next(generator, None)
 
 
-def test_lifespan_keeps_both_gates_closed_when_no_config_file_exists(workspace_dir, monkeypatch):
-    """No config is not an admin's say-so: both surfaces stay closed, and nothing is unreadable."""
+def test_lifespan_keeps_the_gate_closed_when_no_config_file_exists(workspace_dir, monkeypatch):
+    """No config is not an admin's say-so: the gate stays closed, and nothing is unreadable."""
     generator = _started_app(workspace_dir, None, no_config_file=True, monkeypatch=monkeypatch)
     client = next(generator)
     try:
         assert client.app.state.config_panel_enabled is False
-        assert client.app.state.scaffold_write_enabled is False
         assert client.app.state.config_unreadable_path is None
         assert client.get("/api/panels").json()["config_unreadable_path"] is None
     finally:

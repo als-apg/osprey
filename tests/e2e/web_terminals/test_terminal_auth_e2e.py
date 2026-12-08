@@ -3,9 +3,9 @@
 Until the web-auth gate existed, every OSPREY web surface answered any caller on
 loopback with no credential at all. Because the agent's own Python-executor
 sandbox runs as a host subprocess on that same loopback, code the agent authored
-could reach the very server that spawned it and ``PATCH /api/config`` — rewriting
-the ``control_system.writes`` tier and every other safety-relevant field — from
-*outside* the tool layer whose in-tool re-checks are the actual safety authority.
+could reach the very server that spawned it and drive its operator-only writes —
+approving its own machine-write requests among them — from *outside* the tool
+layer whose in-tool re-checks are the actual safety authority.
 That is the chain this phase breaks (PROPOSAL "Break the Chain", requirements
 Functional 1–3).
 
@@ -21,8 +21,9 @@ together are the broken chain:
 
 1. **The core break.** Agent code, run through the *real* Python-executor
    sandbox (:func:`osprey.mcp_server.python_executor.executor.execute_code`,
-   whose subprocess env is built by ``scrub_sensitive_env``), attempts
-   ``PATCH /api/config`` and is refused ``401``. The launcher's *real* operator
+   whose subprocess env is built by ``scrub_sensitive_env``), attempts the
+   operator write ``POST /api/terminal/write-authorizations`` and is refused
+   ``401``. The launcher's *real* operator
    secret is injected into the executor's parent environment precisely so that a
    scrub regression that leaked it would let the write through and turn this
    assertion green-to-red.
@@ -35,14 +36,16 @@ together are the broken chain:
    sandbox code out-of-band — standing in for the trusted in-process companion
    (``mcp_server/http.py``) that legitimately holds it — because the property
    under test is that the *route* honours the two-tier split, granting the weak
-   credential panel coordination while still refusing it ``/api/config`` (which
-   assertion 1 already showed returns ``401`` from this same process).
-3. **The operator can still configure.** The ``Open: …?token=…`` login URL the
+   credential panel coordination while still refusing it the operator write
+   (which assertion 1 already showed returns ``401`` from this same process).
+3. **The operator can still write.** The ``Open: …?token=…`` login URL the
    launcher prints is exchanged (``GET`` → ``303`` + ``Set-Cookie``) for a
-   session cookie, and a cookie-bearing ``PATCH /api/config`` with a matching
-   ``Origin`` succeeds ``200``.
-4. **CSRF defence.** The same cookie-bearing ``PATCH`` with a *foreign* ``Origin``
-   is refused ``403``.
+   session cookie, and a cookie-bearing approval with a matching ``Origin``
+   reaches the route: it answers its own ``404 request_missing`` for a request
+   id that names nothing. The retired ``PATCH /api/config`` answers ``404`` to
+   the same admitted session — no browser writes the configuration.
+4. **CSRF defence.** The same cookie-bearing approval with a *foreign*
+   ``Origin`` is refused ``403``.
 5. **WebSocket refusal is pre-accept and real.** A real
    :func:`websockets.sync.client.connect` to ``/ws/terminal`` with no credential
    raises :class:`websockets.InvalidStatus` carrying HTTP ``401`` — the handshake
@@ -83,6 +86,10 @@ _READY_TIMEOUT = 20.0
 _LOGIN_URL_TIMEOUT = 20.0
 _SANDBOX_TIMEOUT = 150.0
 _HTTP_TIMEOUT = 15.0
+#: A well-formed write-request id that names no request: the approval route
+#: answers it with its own 404 and approves nothing. The sandbox code spells
+#: the same id inline, since it runs from source text.
+_PROBE_REQUEST_ID = "0" * 31 + "e"
 _WS_TIMEOUT = 10.0
 _TEARDOWN_TIMEOUT = 5.0
 
@@ -189,16 +196,17 @@ def _status(method, path, headers, body):
 inherited_secret = os.environ.get("OSPREY_TERMINAL_SECRET", "")
 inherited_panel = os.environ.get("OSPREY_PANEL_TOKEN", "")
 
-# (1) The core break: attempt to rewrite safety config using whatever operator
-# secret the sandbox inherited (scrubbed -> empty) -> refused 401.
-config_headers = {"Content-Type": "application/json"}
+# (1) The core break: attempt an operator write — approving a write request —
+# using whatever operator secret the sandbox inherited (scrubbed -> empty) ->
+# refused 401.
+write_headers = {"Content-Type": "application/json"}
 if inherited_secret:
-    config_headers["X-Osprey-Terminal-Secret"] = inherited_secret
-config_status = _status(
-    "PATCH",
-    "/api/config",
-    config_headers,
-    b'{"updates": {"control_system.writes": "allowed"}}',
+    write_headers["X-Osprey-Terminal-Secret"] = inherited_secret
+write_status = _status(
+    "POST",
+    "/api/terminal/write-authorizations",
+    write_headers,
+    b'{"request_id": "0000000000000000000000000000000e"}',
 )
 
 # (2) Panel coordination with the panel token: the open op is admitted past the
@@ -217,7 +225,7 @@ print(
         {
             "inherited_secret_present": bool(inherited_secret),
             "inherited_panel_present": bool(inherited_panel),
-            "config_status": config_status,
+            "write_status": write_status,
             "panel_status": panel_status,
         }
     )
@@ -290,7 +298,7 @@ def _run_executor_sandbox(tmp_path: Path, base_url: str, operator_secret: str) -
     env.pop("OSPREY_TERMINAL_BIND_HOST", None)
     # The credentials the scrub must strip before the grandchild sandbox runs.
     # The operator secret is the launcher's REAL one, so a scrub regression that
-    # leaked it would make the sandbox's config PATCH succeed and fail this test.
+    # leaked it would let the sandbox's operator write through and fail this test.
     env["OSPREY_TERMINAL_SECRET"] = operator_secret
     env["OSPREY_PANEL_TOKEN"] = _PANEL_TOKEN
     env["E2E_SANDBOX_CODE_FILE"] = str(sandbox_file)
@@ -343,8 +351,7 @@ def test_escalation_chain_is_broken_end_to_end(tmp_path: Path, record_port: int)
     # `osprey web` serves a deployment repo's RENDER: it walks up to the nearest
     # `profile.yml` and refuses when the repo has no `build/config.yml` to serve,
     # so the run directory must be a real (if minimal) repo — same as
-    # test_loopback_chokepoint.py. The served config carries a patchable
-    # safety field so the operator PATCH below has something real to write.
+    # test_loopback_chokepoint.py.
     repo = write_minimal_repo(
         tmp_path / "terminal-auth-e2e",
         {
@@ -413,7 +420,7 @@ def test_escalation_chain_is_broken_end_to_end(tmp_path: Path, record_port: int)
         login_url = _read_login_url(log_path, proc, timeout=_LOGIN_URL_TIMEOUT)
         operator_secret = _operator_secret_from_url(login_url)
 
-        # -- 1 & 2. The real Python-executor sandbox: config write refused, panel
+        # -- 1 & 2. The real Python-executor sandbox: operator write refused, panel
         #    coordination admitted, both credentials proven scrubbed. --------
         sandbox = _run_executor_sandbox(tmp_path, base_url, operator_secret)
         assert sandbox["inherited_secret_present"] is False, (
@@ -423,9 +430,9 @@ def test_escalation_chain_is_broken_end_to_end(tmp_path: Path, record_port: int)
         assert sandbox["inherited_panel_present"] is False, (
             "OSPREY_PANEL_TOKEN survived the executor scrub into the sandbox"
         )
-        assert sandbox["config_status"] == 401, (
-            "sandbox PATCH /api/config was not refused 401 (got "
-            f"{sandbox['config_status']}) — agent-spawned code can rewrite safety config"
+        assert sandbox["write_status"] == 401, (
+            "sandbox POST /api/terminal/write-authorizations was not refused 401 (got "
+            f"{sandbox['write_status']}) — agent-spawned code can approve its own writes"
         )
         assert sandbox["panel_status"] == 409, (
             "sandbox POST /api/panel-op/open with the panel token was not admitted "
@@ -434,7 +441,7 @@ def test_escalation_chain_is_broken_end_to_end(tmp_path: Path, record_port: int)
         )
 
         # -- 3. The operator exchanges the login URL for a session cookie and
-        #    configures with it (matching Origin). ---------------------------
+        #    writes with it (matching Origin). -------------------------------
         with httpx.Client(follow_redirects=False, timeout=_HTTP_TIMEOUT) as client:
             exchange = client.get(login_url)
             assert exchange.status_code == 303, (
@@ -444,45 +451,42 @@ def test_escalation_chain_is_broken_end_to_end(tmp_path: Path, record_port: int)
                 "token exchange returned no Set-Cookie"
             )
 
-            # `hooks.debug`, not `control_system.writes`: the latter is
-            # a protected key now, refused for every caller whatever credential
-            # it carries. Written here it would refuse the admitted operator in
-            # step 3 and refuse the forged Origin in step 4 for the same reason,
-            # leaving the CSRF assertion passing without ever exercising the
-            # Origin check. `hooks.debug` is the Hook Debug switch the Web
-            # Terminal ships, reached by exactly this call, and exempt from the
-            # protected set — so a refusal below can only come from the credential.
-            configured = client.patch(
+            # The request id is well formed and names no request, so the route's
+            # own ladder answers 404 `request_missing` and nothing is approved:
+            # an answer only the handler gives, so a 401 or 403 here can only
+            # come from the credential or the Origin check.
+            approve = {"request_id": _PROBE_REQUEST_ID}
+            admitted = client.post(
+                f"{base_url}/api/terminal/write-authorizations",
+                json=approve,
+                headers={"Origin": base_url},
+            )
+            assert admitted.status_code == 404, (
+                "cookie-bearing approval with a matching Origin did not reach the "
+                f"route (got {admitted.status_code}): {admitted.text[:200]}"
+            )
+            assert admitted.json()["detail"]["reason"] == "request_missing", admitted.text[:200]
+
+            # -- 3b. The retired config route is gone for the admitted operator
+            #    too: no browser writes the deployment's configuration. -------
+            retired = client.patch(
                 f"{base_url}/api/config",
                 json={"updates": {"hooks.debug": True}},
                 headers={"Origin": base_url},
             )
-            assert configured.status_code == 200, (
-                "cookie-bearing PATCH /api/config with a matching Origin was not "
-                f"admitted 200 (got {configured.status_code}): {configured.text[:200]}"
-            )
-
-            # -- 3b. Authentication is not authorisation. The same admitted
-            #    operator may not rewrite the safety surface itself. ----------
-            protected = client.patch(
-                f"{base_url}/api/config",
-                json={"updates": {"control_system.writes": "allowed"}},
-                headers={"Origin": base_url},
-            )
-            assert protected.status_code == 403, (
-                "a fully authenticated operator with a matching Origin was allowed "
-                f"to PATCH a protected key (got {protected.status_code}): "
-                f"{protected.text[:200]}"
+            assert retired.status_code == 404, (
+                "the retired PATCH /api/config answered an admitted operator "
+                f"{retired.status_code}: {retired.text[:200]}"
             )
 
             # -- 4. CSRF defence: the same cookie with a foreign Origin is refused. --
-            forged = client.patch(
-                f"{base_url}/api/config",
-                json={"updates": {"hooks.debug": False}},
+            forged = client.post(
+                f"{base_url}/api/terminal/write-authorizations",
+                json=approve,
                 headers={"Origin": "http://evil.example.com"},
             )
             assert forged.status_code == 403, (
-                "cookie-bearing PATCH with a foreign Origin was not refused 403 "
+                "cookie-bearing approval with a foreign Origin was not refused 403 "
                 f"(got {forged.status_code}) — CSRF defence is open"
             )
 

@@ -109,8 +109,8 @@ forward and the clear is the only thing standing between a client's header and
 the upstream.
 
 Alice's render is the real thing for the complementary reason: the ledger
-assertions need the real audit writer, the real ``/api/config`` protected-set
-gate and the real per-user mount, none of which a stub has.
+assertions need the real audit writer, the real write-authorization route and
+the real per-user mount, none of which a stub has.
 
 FAULT INJECTION (``dave``), STATED PLAINLY
 ------------------------------------------
@@ -182,10 +182,14 @@ from typing import Any
 import pytest
 import yaml
 
-from osprey.audit.protected import SURFACE_HTTP_CONFIG
 from osprey.deployment.compose_generator import resolve_project_name
 from osprey.deployment.web_terminals.provision import force_recreate_auth_sidecar
 from osprey.deployment.web_terminals.render_naming import render_project
+from osprey.interfaces.common_middleware import HTTP_MUTATION_SURFACE
+from osprey.interfaces.web_terminal.routes.write_authorizations import (
+    AUDIT_SUBJECT_APPROVE,
+    REASON_REQUEST_MISSING,
+)
 from osprey.port_layout import DEFAULT_PORT_BASE, PORT_BASE_CONFIG_KEY, default_port
 from osprey.services.auth_sidecar.identity_headers import (
     ACCOUNT_HEADER,
@@ -354,33 +358,25 @@ _ENV_CONTENT = "ANTHROPIC_API_KEY=fake-llm-key-value\n" + "".join(
 #: from "auth let it through and the proxy pointed somewhere else".
 PROBE_MARKER = "osprey-e2e-full-chain probe"
 
-#: A benign, valid mutating update for the operator-only ``PATCH /api/config``
-#: route: one dot-notation field ``config_update_fields`` may write. The point
-#: is the STATUS the gate returns, not the value — a display label mutates
-#: nothing the deployment relies on.
-_BENIGN_PATCH_BODY = json.dumps({"updates": {"web.app_name": "full-chain-e2e"}}).encode()
+#: The operator-only write the chain is probed with: approving a write request
+#: on ``POST /api/terminal/write-authorizations``. The id is well formed and
+#: names no request, so the route's own ladder answers ``404 request_missing``
+#: — an answer only the handler can give, which is what proves the request got
+#: past every gate in front of it — and nothing is ever approved. The session
+#: id is well formed too, so the refusal is filed under the HTTP mutation
+#: surface rather than the session-less one.
+_PROBE_REQUEST_ID = "0" * 31 + "e"
+_PROBE_SESSION_ID = "00000000-0000-4000-8000-00000000e2e0"
+_APPROVE_BODY = json.dumps(
+    {"request_id": _PROBE_REQUEST_ID, "session_id": _PROBE_SESSION_ID}
+).encode()
 
-#: The protected key the refusal arm aims at. ``approval.*`` is in
-#: ``PROTECTED_CONFIG_KEYS`` because setting it changes what the agent may do,
-#: which is exactly the class of edit the panel must refuse.
-_PROTECTED_KEY = "approval.enabled"
-#: The value the refused write would have set. Asserted ABSENT from every
-#: record: an audit envelope carries identifiers, never values (SC2).
-_PROTECTED_VALUE = "full-chain-must-never-be-recorded"
-_PROTECTED_PATCH_BODY = json.dumps({"updates": {_PROTECTED_KEY: _PROTECTED_VALUE}}).encode()
-
-#: How the running stack files that refusal — the envelope fields that identify
-#: WHICH decision it was, observed against the real deployment. Pinned because
-#: ``decision == "refused"`` alone would go green on a refusal from any other
-#: surface in the same container (a hook, the MCP middleware, a later emitter),
-#: which is not what this arm drives. The ``surface`` is imported rather than
-#: spelled, so the record has to have been filed by the config route's own
-#: constant and not by a lookalike; the ``subject`` is the refused KEY, which is
-#: what makes this the protected-set answer and not some other refusal on the
-#: same surface. If the layer that files this moves again, re-observe on a live
-#: stack and re-pin — never loosen back to a bare ``refused``.
-_REFUSAL_SUBJECT = _PROTECTED_KEY
-_REFUSAL_REASON = "protected_key"
+#: The retired config route: no verb of it exists any more, so an authorized
+#: ``PATCH`` answers 404 from the app. The value it carries is distinctive and
+#: asserted ABSENT from every record: an audit envelope carries identifiers,
+#: never the content of a write (SC2).
+_RETIRED_VALUE = "full-chain-must-never-be-recorded"
+_RETIRED_PATCH_BODY = json.dumps({"updates": {"approval.enabled": _RETIRED_VALUE}}).encode()
 
 #: The state zone, host side, relative to the deployment repo: where the
 #: sidecar keeps its revoked-session file.
@@ -542,7 +538,6 @@ def _tier_files() -> dict[str, str]:
                 "name": f"{PROJECT_NAME} ({PROBE_RENDER})",
                 "config": {
                     "web.config_panel.enabled": False,
-                    "web.scaffold_gallery.write_enabled": False,
                     "web.terminal": False,
                     "claude_code.permissions.deny": [_SETUP_PATCH_TOOL],
                 },
@@ -1263,30 +1258,68 @@ def test_alices_container_runs_the_render_her_role_named() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_a_password_login_reaches_that_users_own_terminal(deployment: dict[str, Any]) -> None:
-    """SC4's positive half on the REAL app: login → cookie → auth_request → proxy.
-
-    A 200 from a route only the app can serve proves the whole chain ran and
-    landed on alice's own container: nginx authorized the request against the
-    sidecar's session and proxied it with the ``/u/alice`` prefix stripped, and
-    the operator secret nginx injects is what let it past the terminal app's own
-    ``WebAuthMiddleware``. The two halves fail independently, which is why this
-    asserts a real route rather than any 200.
-    """
-    status, _, body = _request(
-        f"/u/{REAL_USER}/api/config",
-        method="PATCH",
-        data=_BENIGN_PATCH_BODY,
+def _operator_post(path: str, body: bytes, *, method: str = "POST", opener=None):
+    """One same-origin JSON mutation through nginx, as the browser sends it."""
+    return _request(
+        path,
+        method=method,
+        data=body,
         headers={
             "Content-Type": "application/json",
             "Accept": "application/json",
             "Origin": f"http://127.0.0.1:{HOST_PORTS['nginx']}",
         },
+        opener=opener,
+    )
+
+
+def _reason(body: str) -> str | None:
+    """The ``detail.reason`` of a JSON refusal, or None for any other body."""
+    try:
+        detail = json.loads(body).get("detail")
+    except (ValueError, AttributeError):
+        return None
+    return detail.get("reason") if isinstance(detail, dict) else None
+
+
+def test_a_password_login_reaches_that_users_own_terminal(deployment: dict[str, Any]) -> None:
+    """SC4's positive half on the REAL app: login → cookie → auth_request → proxy.
+
+    The route's own ``request_missing`` answer proves the whole chain ran and
+    landed on alice's own container: nginx authorized the request against the
+    sidecar's session and proxied it with the ``/u/alice`` prefix stripped, and
+    the operator secret nginx injects is what let it past the terminal app's own
+    ``WebAuthMiddleware``. The two halves fail independently, which is why this
+    asserts the handler's own reason rather than any status: a 401 or 403 is a
+    gate, and a 404 without the reason is a route that is not there.
+    """
+    status, _, body = _operator_post(
+        f"/u/{REAL_USER}/api/terminal/write-authorizations",
+        _APPROVE_BODY,
         opener=deployment["sessions"][REAL_USER],
     )
-    assert status == 200, (
+    assert status == 404 and _reason(body) == REASON_REQUEST_MISSING, (
         f"authorized mutation did not reach {REAL_USER}'s terminal (got {status})\n"
         f"{body[:400]}\n{runtime_logs(NGINX_C)}\n{runtime_logs(_web_container(REAL_USER))}"
+    )
+
+
+def test_the_retired_config_route_answers_404(deployment: dict[str, Any]) -> None:
+    """No browser writes the deployment's configuration: ``PATCH /api/config`` is gone.
+
+    Sent on alice's authorized session, so the answer is the app's and not a
+    gate's — the operator write above is the control that the same session
+    reaches her terminal.
+    """
+    status, _, body = _operator_post(
+        f"/u/{REAL_USER}/api/config",
+        _RETIRED_PATCH_BODY,
+        method="PATCH",
+        opener=deployment["sessions"][REAL_USER],
+    )
+    assert status == 404, (
+        f"the retired PATCH /api/config answered {status}\n{body[:400]}\n"
+        f"{runtime_logs(_web_container(REAL_USER))}"
     )
 
 
@@ -1580,45 +1613,35 @@ def test_the_login_events_land_in_the_sidecars_own_ledger(deployment: dict[str, 
     assert refusals, f"the refused login for {UNSAFE_ROLE_USER} was not recorded: {records}"
 
 
-def test_the_protected_key_refusal_is_recorded_under_that_user(
+def test_an_operator_refusal_is_recorded_under_that_user(
     deployment: dict[str, Any],
 ) -> None:
     """SC2, second half: an in-container refusal is recorded under alice's identity.
 
-    The write is a genuine one an operator could attempt — ``PATCH /api/config``
-    naming a key in the protected set — refused inside alice's container by the
-    real gate. Three mechanisms have to hold for the record to be readable here,
-    and removing any one of them fails this test rather than degrading quietly:
-    the per-user ``var/spool/alice`` bind (without it the line accumulates in
-    the container's writable layer and never reaches the record), the spool
-    directory's identity (without it the entry is recorded under a different
-    name), and the emitter itself.
-
-    The benign PATCH in ``test_a_password_login_reaches_that_users_own_terminal``
-    is the control: the panel IS reachable for alice, so this 403 is the
-    protected set answering and not the panel gate.
+    The write is a genuine one an operator could attempt — approving a write
+    request on ``POST /api/terminal/write-authorizations`` — refused inside
+    alice's container by the route's own ladder. Three mechanisms have to hold
+    for the record to be readable here, and removing any one of them fails this
+    test rather than degrading quietly: the per-user ``var/spool/alice`` bind
+    (without it the line accumulates in the container's writable layer and
+    never reaches the record), the spool directory's identity (without it the
+    entry is recorded under a different name), and the emitter itself.
 
     The record is matched on its identifying fields, not on ``decision ==
     "refused"`` alone: a bare refusal filter would pass on a record from any
     other surface in that container — a hook, the MCP middleware, an emitter a
     later task adds — and hide the loss of this path entirely. The three that
-    identify it are the ``surface`` (imported from the config route's own
-    constant), the refused KEY as the ``subject``, and the ``protected_key``
+    identify it are the ``surface`` and ``subject`` (imported from the
+    middleware and the route, never spelled) and the ``request_missing``
     reason.
     """
-    status, _, body = _request(
-        f"/u/{REAL_USER}/api/config",
-        method="PATCH",
-        data=_PROTECTED_PATCH_BODY,
-        headers={
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-            "Origin": f"http://127.0.0.1:{HOST_PORTS['nginx']}",
-        },
+    status, _, body = _operator_post(
+        f"/u/{REAL_USER}/api/terminal/write-authorizations",
+        _APPROVE_BODY,
         opener=deployment["sessions"][REAL_USER],
     )
-    assert status == 403, (
-        f"a protected-key write was not refused (got {status})\n"
+    assert status == 404 and _reason(body) == REASON_REQUEST_MISSING, (
+        f"the approval of a missing request was not refused by the route (got {status})\n"
         f"{body[:400]}\n{runtime_logs(_web_container(REAL_USER))}"
     )
 
@@ -1629,15 +1652,15 @@ def test_the_protected_key_refusal_is_recorded_under_that_user(
         REAL_USER,
         lambda r: (
             r.get("decision") == "refused"
-            and r.get("surface") == SURFACE_HTTP_CONFIG
-            and r.get("subject") == _REFUSAL_SUBJECT
-            and r.get("reason") == _REFUSAL_REASON
+            and r.get("surface") == HTTP_MUTATION_SURFACE
+            and r.get("subject") == AUDIT_SUBJECT_APPROVE
+            and r.get("reason") == REASON_REQUEST_MISSING
         ),
     )
 
     assert refusals, (
-        f"no {SURFACE_HTTP_CONFIG}/{_REFUSAL_REASON} refusal naming {_REFUSAL_SUBJECT!r} "
-        f"recorded under {REAL_USER!r} (records read: {seen})\n"
+        f"no {HTTP_MUTATION_SURFACE}/{REASON_REQUEST_MISSING} refusal of "
+        f"{AUDIT_SUBJECT_APPROVE!r} recorded under {REAL_USER!r} (records read: {seen})\n"
         f"{runtime_logs(_web_container(REAL_USER))}"
     )
     for record in refusals:
@@ -1705,8 +1728,9 @@ def test_one_users_records_never_appear_under_anothers_identity(
 def test_no_record_carries_a_value_only_an_identifier(deployment: dict[str, Any]) -> None:
     """SC2: envelopes hold identifiers and keys, never the content of a write.
 
-    The refused PATCH carried a distinctive value and a password was checked on
-    every login in this run; neither may appear anywhere in the trail. This is
+    The PATCH of the retired config route carried a distinctive value and a
+    password was checked on every login in this run; neither may appear
+    anywhere in the trail. This is
     the property that makes the audit trail safe to hand to an operator who is
     not cleared for the deployment's secrets.
 
@@ -1722,7 +1746,7 @@ def test_no_record_carries_a_value_only_an_identifier(deployment: dict[str, Any]
     assert records, "the audit trail in the record is empty, so this sweep would pass vacuously"
 
     haystack = json.dumps(records)
-    assert _PROTECTED_VALUE not in haystack, "a refused write's VALUE was recorded"
+    assert _RETIRED_VALUE not in haystack, "a refused write's VALUE was recorded"
     for password in _PASSWORDS.values():
         assert password not in haystack, "a password reached the audit trail"
 

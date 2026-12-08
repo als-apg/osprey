@@ -53,7 +53,6 @@ from osprey.cli.feedback_cmd import feedback
 from osprey.history.app import create_app as create_history_app
 from osprey.interfaces._serving import run_app_server
 from osprey.interfaces.web_terminal.routes import audit as audit_routes
-from osprey.interfaces.web_terminal.routes import config as config_routes
 from osprey.interfaces.web_terminal.routes import session as session_routes
 from osprey.mcp_server.dispatch_worker import dispatch_api
 from osprey.mcp_server.session import DISPATCH_RUN_ENV
@@ -139,7 +138,6 @@ def web_terminal(tmp_path) -> TestClient:
     app = FastAPI()
     app.include_router(session_routes.router)
     app.include_router(audit_routes.router)
-    app.include_router(config_routes.router)
     app.state.terminal_user = TERMINAL
     app.state.config_panel_enabled = True
     app.state.transcript_map = {}
@@ -208,7 +206,6 @@ async def test_session_log_says_record_unavailable(stopped_url, monkeypatch, ses
     ("path", "key"),
     [
         pytest.param("/api/sessions", "sessions", id="session-list"),
-        pytest.param("/api/hooks/debug-log", "entries", id="hook-debug-panel"),
     ],
 )
 def test_a_listing_says_record_unavailable_and_lists_nothing(

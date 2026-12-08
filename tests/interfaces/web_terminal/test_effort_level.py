@@ -2,11 +2,7 @@
 
 import pytest
 import yaml
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
-from osprey.cli.chat_cmd import chat as chat_command
-from osprey.interfaces.web_terminal.routes import router
 from osprey.interfaces.web_terminal.routes.websocket import _read_effort_level
 
 
@@ -41,36 +37,3 @@ class TestReadEffortLevel:
         config = tmp_path / "config.yml"
         config.write_text(content)
         assert _read_effort_level(config) is None
-
-
-def _cli_effort_choices() -> list[str]:
-    """The effort vocabulary ``osprey chat --effort`` accepts."""
-    for param in chat_command.params:
-        if param.name == "effort":
-            return list(param.type.choices)
-    raise AssertionError("osprey chat has no --effort option")
-
-
-def test_the_settings_drawer_offers_the_cli_effort_vocabulary(tmp_path) -> None:
-    """The drawer's effort select and the CLI flag speak one vocabulary.
-
-    The drawer writes ``claude_code.effort`` straight into the deployment's
-    config; a value the CLI would reject is a setting that looks applied and
-    then falls back at the next launch, with nothing said. The drawer offers
-    exactly the ``values`` that ``GET /api/config`` serves for the key, so the
-    served choices are pinned here against the click option.
-    """
-    config = tmp_path / "config.yml"
-    config.write_text(yaml.dump({"claude_code": {"effort": "high"}}), encoding="utf-8")
-    app = FastAPI()
-    app.include_router(router)
-    app.state.config_path = config
-    app.state.project_cwd = str(tmp_path)
-    app.state.config_panel_enabled = True
-    with TestClient(app) as client:
-        response = client.get("/api/config")
-    assert response.status_code == 200, response.text
-    served = response.json()["fields"].get("claude_code.effort")
-    assert served, "GET /api/config serves no field type for claude_code.effort"
-    assert served["type"] == "enum"
-    assert served["values"] == _cli_effort_choices()

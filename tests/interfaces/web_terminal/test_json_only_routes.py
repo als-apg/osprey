@@ -71,7 +71,7 @@ def test_the_sweep_sees_the_routes_it_exists_for(isolated_app):
         ("POST", "/api/terminal/posture"),
         ("POST", "/api/terminal/restart"),
         ("POST", "/api/terminal/logout"),
-        ("PATCH", "/api/config"),
+        ("PUT", "/api/claude-memory/probe"),
         ("POST", "/api/chat"),
     ]:
         assert expected in routes, f"{expected} is not a mutating route of the app"

@@ -21,8 +21,7 @@ per-key recorder are indistinguishable when only one key is refused.
 The claiming half of the contract is structural, so it is pinned structurally
 too (:class:`TestTheClaimingSitesRunOnTheAwaitedTask`): a marker set on a
 worker thread is invisible to the layer that awaited the call, so every route
-reaching a claiming recorder must be ``async def``. The one site that does not
-claim — the container-start restore — is pinned in the other direction.
+reaching a claiming recorder must be ``async def``.
 """
 
 from __future__ import annotations
@@ -32,19 +31,12 @@ import itertools
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 
 from osprey.audit import dedup, envelope, protected
 from osprey.audit.envelope import DECISION_REFUSED
-from osprey.audit.protected import (
-    PROTECTED_SURFACES,
-    SURFACE_CLAUDE_SETUP,
-    SURFACE_HTTP_CONFIG,
-    SURFACE_SCAFFOLD_GALLERY,
-    SURFACE_SCAFFOLD_RESTORE,
-    SURFACE_SETUP_PATCH,
-)
+from osprey.audit.protected import PROTECTED_SURFACES, SURFACE_SETUP_PATCH
 from osprey.interfaces.common_middleware import HTTP_MUTATION_SURFACE, HttpAuditMiddleware
 from osprey_connectors.identity import AUDIT_IDENTITY_ENV, TERMINAL_USER_ENV
 from tests.audit._verdict_arming import arm_writes
@@ -54,10 +46,6 @@ from tests.audit._verdict_arming import arm_writes
 #: keys of the same block into one line and still pass a same-block fixture.
 KEY_A = "control_system.writes_enabled"
 KEY_B = "agent_data.base_dir"
-
-#: Two protected paths, for the surfaces whose subject is a path.
-PATH_A = ".claude/rules/safety.md"
-PATH_B = ".claude/settings.json"
 
 #: The channel string the fixtures pass through. Not under test here — each
 #: surface's own suite pins that it names the real owning channel — but it must
@@ -133,25 +121,9 @@ def _assert_no_duplicates(records: list[dict]) -> None:
 class TestOneRecordPerSurfaceAndKey:
     """Two subjects on one surface are two records, and never more than two."""
 
-    @pytest.mark.parametrize(
-        "surface",
-        [
-            SURFACE_SETUP_PATCH,
-            SURFACE_HTTP_CONFIG,
-            SURFACE_CLAUDE_SETUP,
-            SURFACE_SCAFFOLD_GALLERY,
-            SURFACE_SCAFFOLD_RESTORE,
-        ],
-    )
-    def test_two_subjects_are_two_records(self, audit, surface):
-        subjects = (
-            (KEY_A, KEY_B)
-            if surface in {SURFACE_SETUP_PATCH, SURFACE_HTTP_CONFIG}
-            else (
-                PATH_A,
-                PATH_B,
-            )
-        )
+    def test_two_subjects_are_two_records(self, audit):
+        surface = SURFACE_SETUP_PATCH
+        subjects = (KEY_A, KEY_B)
         for subject in subjects:
             protected.record_protected_refusal(
                 surface=surface,
@@ -159,7 +131,6 @@ class TestOneRecordPerSurfaceAndKey:
                 key_or_path=subject,
                 channel=CHANNEL,
                 reason="protected_key",
-                claim=surface != SURFACE_SCAFFOLD_RESTORE,
             )
 
         records = _records(audit, surface)
@@ -176,7 +147,6 @@ class TestOneRecordPerSurfaceAndKey:
                 key_or_path=KEY_A,
                 channel=CHANNEL,
                 reason="protected_key",
-                claim=False,
             )
 
         for surface in PROTECTED_SURFACES:
@@ -188,15 +158,15 @@ class TestOneRecordPerSurfaceAndKey:
         """Nothing the ``protected-writes`` record answered is unanswerable now."""
         arm_writes(monkeypatch, tmp_path / "agent_data", identity="svc.terminal")
         protected.record_protected_refusal(
-            surface=SURFACE_HTTP_CONFIG,
+            surface=SURFACE_SETUP_PATCH,
             target_file="config.yml",
             key_or_path=KEY_A,
             channel=CHANNEL,
             reason="protected_key",
         )
 
-        (record,) = _records(audit, SURFACE_HTTP_CONFIG)
-        assert record["surface"] == SURFACE_HTTP_CONFIG
+        (record,) = _records(audit, SURFACE_SETUP_PATCH)
+        assert record["surface"] == SURFACE_SETUP_PATCH
         assert record["subject"] == KEY_A
         assert record["decision"] == DECISION_REFUSED
         assert record["reason"] == "protected_key"
@@ -219,7 +189,7 @@ class TestTheOuterLayerDefersExactlyWhereItShould:
     @pytest.mark.usefixtures("audit")
     def test_a_claiming_refusal_marks_the_decision(self):
         protected.record_protected_refusal(
-            surface=SURFACE_HTTP_CONFIG,
+            surface=SURFACE_SETUP_PATCH,
             target_file="config.yml",
             key_or_path=KEY_A,
             channel=CHANNEL,
@@ -230,82 +200,12 @@ class TestTheOuterLayerDefersExactlyWhereItShould:
         assert marker is not None
         assert (marker.decision, marker.reason) == (DECISION_REFUSED, "protected_key")
 
-    def test_the_restore_does_not_claim_the_call_it_runs_inside(self, audit):
-        """It skips one stored body and lets the caller continue.
-
-        Claiming would silence the outer layer's record of an operation that
-        *did* happen — the request the restore ran inside was not refused.
-        """
-        protected.record_protected_refusal(
-            surface=SURFACE_SCAFFOLD_RESTORE,
-            target_file=PATH_A,
-            key_or_path=PATH_A,
-            channel=CHANNEL,
-            reason="reserved path in ownership store",
-            claim=False,
-        )
-
-        assert _records(audit, SURFACE_SCAFFOLD_RESTORE), "the refusal is still durable"
-        assert dedup.recorded_decision() is None
-
-    def test_the_restore_call_site_itself_asks_not_to_claim(self, audit):
-        """The site, not just the funnel: ``ownership`` must pass ``claim=False``.
-
-        The test above pins what the funnel does when asked. This one drives
-        the shipped recorder — flip ``claim=False`` to ``claim=True`` in
-        :func:`~osprey.interfaces.web_terminal.ownership._audit_restore_refusal`
-        and nothing else in the suite notices, while the request the restore
-        ran inside silently loses its own ``http_mutation`` record to a marker
-        that answers ``refused`` for a call that was not refused.
-
-        Inside a :func:`~osprey.audit.dedup.decision_scope` because that is
-        where the outer layer reads the marker from: the scope is the call, and
-        a marker is only ever asked about before it closes.
-        """
-        from osprey.interfaces.web_terminal import ownership
-
-        with dedup.decision_scope():
-            ownership._audit_restore_refusal(
-                PATH_A,
-                channel=CHANNEL,
-                reason="reserved path in ownership store",
-                because="the stored body is not this channel's to install",
-            )
-
-            assert dedup.recorded_decision() is None, (
-                "the restore claimed the call it runs inside; the layer above it "
-                "will now defer to a refusal that was not the answer to its request"
-            )
-
-        records = _records(audit, SURFACE_SCAFFOLD_RESTORE)
-        assert _keys(records) == [(SURFACE_SCAFFOLD_RESTORE, PATH_A)], (
-            "the refusal is still durable -- not claiming is not not recording"
-        )
-
-    def test_the_claude_setup_call_site_does_claim(self, audit, tmp_path):
-        """The mirror: a site that *does* refuse the call leaves the marker.
-
-        Same shape, opposite answer, so the pair says which sites claim rather
-        than only that one does not.
-        """
-        from osprey.interfaces.web_terminal import claude_code_files
-
-        with dedup.decision_scope():
-            with pytest.raises(claude_code_files.ProtectedWriteError):
-                claude_code_files._refuse_if_reserved(tmp_path, PATH_A)
-
-            marker = dedup.recorded_decision()
-            assert marker is not None, "the panel refused the request and must claim it"
-            assert (marker.decision, marker.reason) == (DECISION_REFUSED, "reserved path")
-
-        assert _keys(_records(audit, SURFACE_CLAUDE_SETUP)) == [(SURFACE_CLAUDE_SETUP, PATH_A)]
-
     @pytest.mark.usefixtures("audit")
     def test_the_last_key_of_a_multi_key_refusal_owns_the_call(self):
         """A per-key loop marks per key; the outer layer needs only one answer."""
         for key in (KEY_A, KEY_B):
             protected.record_protected_refusal(
-                surface=SURFACE_HTTP_CONFIG,
+                surface=SURFACE_SETUP_PATCH,
                 target_file="config.yml",
                 key_or_path=key,
                 channel=CHANNEL,
@@ -317,36 +217,44 @@ class TestTheOuterLayerDefersExactlyWhereItShould:
 
 
 # --------------------------------------------------------------------------- #
-# End to end: the real config-route recorder under the real HTTP audit layer
+# End to end: the per-key funnel under the real HTTP audit layer
 # --------------------------------------------------------------------------- #
 
 
 class TestTheHttpLayerFilesNothingOnTopOfTheRoute:
-    """The duplicate the retirement removes, driven through both layers."""
+    """The duplicate the marker removes, driven through both layers.
+
+    A route that refuses two keys files them through the production funnel, one
+    call per key, then answers 403; the HTTP layer below has to defer to the
+    marker the funnel leaves.
+    """
 
     @pytest.fixture
     def client(self, audit):  # noqa: ARG002 - audit pins the actor and the posture
-        from osprey.interfaces.web_terminal.routes import config as config_routes
-
         app = FastAPI()
 
-        @app.patch("/api/config")
-        async def refuse_two_keys(request: Request):
-            # The production recorder, not a stand-in: it is the loop that has
-            # to produce one record per key, and the layer below has to defer
-            # to the marker it leaves.
-            raise config_routes._refuse_protected_keys(request, [KEY_A, KEY_B])
+        @app.patch("/api/probe")
+        async def refuse_two_keys(_request: Request):
+            for key in (KEY_A, KEY_B):
+                protected.record_protected_refusal(
+                    surface=SURFACE_SETUP_PATCH,
+                    target_file="config.yml",
+                    key_or_path=key,
+                    channel=CHANNEL,
+                    reason="protected_key",
+                )
+            raise HTTPException(status_code=403, detail="protected keys")
 
         app.add_middleware(HttpAuditMiddleware)
         return TestClient(app)
 
     def test_two_keys_are_two_records_and_the_layer_below_adds_none(self, client, audit):
-        response = client.patch("/api/config", json={})
+        response = client.patch("/api/probe", json={})
 
         assert response.status_code == 403
-        assert _keys(_records(audit, SURFACE_HTTP_CONFIG)) == [
-            (SURFACE_HTTP_CONFIG, KEY_A),
-            (SURFACE_HTTP_CONFIG, KEY_B),
+        assert _keys(_records(audit, SURFACE_SETUP_PATCH)) == [
+            (SURFACE_SETUP_PATCH, KEY_A),
+            (SURFACE_SETUP_PATCH, KEY_B),
         ]
         assert _records(audit, HTTP_MUTATION_SURFACE) == [], (
             "the HTTP layer filed a second record for a refusal the route already owned"
@@ -355,10 +263,10 @@ class TestTheHttpLayerFilesNothingOnTopOfTheRoute:
 
     def test_a_retry_is_a_second_pair_of_records(self, client, audit):
         """Zero duplicates is not zero repeats: the record still counts attempts."""
-        assert client.patch("/api/config", json={}).status_code == 403
-        assert client.patch("/api/config", json={}).status_code == 403
+        assert client.patch("/api/probe", json={}).status_code == 403
+        assert client.patch("/api/probe", json={}).status_code == 403
 
-        subjects = [r["subject"] for r in _records(audit, SURFACE_HTTP_CONFIG)]
+        subjects = [r["subject"] for r in _records(audit, SURFACE_SETUP_PATCH)]
         assert subjects == [KEY_A, KEY_B, KEY_A, KEY_B]
         assert _records(audit, HTTP_MUTATION_SURFACE) == []
 
@@ -370,13 +278,13 @@ class TestTheHttpLayerFilesNothingOnTopOfTheRoute:
         """
         app = FastAPI()
 
-        @app.patch("/api/config")
+        @app.patch("/api/probe")
         async def allow(_request: Request):
             return {"status": "ok"}
 
         app.add_middleware(HttpAuditMiddleware)
 
-        assert TestClient(app).patch("/api/config", json={}).status_code == 200
+        assert TestClient(app).patch("/api/probe", json={}).status_code == 200
         assert len(_records(audit, HTTP_MUTATION_SURFACE)) == 1
 
 
@@ -444,27 +352,6 @@ class TestTheClaimingSitesRunOnTheAwaitedTask:
     and that is a property worth failing a build over rather than a convention.
     """
 
-    @pytest.mark.parametrize(
-        "name", ["put_config", "patch_config", "save_claude_setup", "create_claude_setup"]
-    )
-    def test_the_config_and_claude_setup_write_routes_are_coroutines(self, name):
-        from osprey.interfaces.web_terminal.routes import config as config_routes
-
-        assert inspect.iscoroutinefunction(getattr(config_routes, name)), name
-
-    def test_the_scaffold_write_routes_are_coroutines(self):
-        from osprey.interfaces.web_terminal.routes import scaffold as scaffold_routes
-
-        for route in (
-            scaffold_routes.register_untracked_scaffold,
-            scaffold_routes.delete_untracked_scaffold,
-            scaffold_routes.create_artifact,
-            scaffold_routes.claim_scaffold,
-            scaffold_routes.save_scaffold_override,
-            scaffold_routes.delete_scaffold_override,
-        ):
-            assert inspect.iscoroutinefunction(route), route.__name__
-
     def test_the_setup_patch_tool_is_a_coroutine(self):
         from osprey.mcp_server.workspace.tools.setup import setup_patch
         from tests.mcp_server.conftest import get_tool_fn
@@ -520,14 +407,14 @@ class TestPinnedSpellings:
         monkeypatch.setenv(protected.POSTURE_SESSION_ENV_VAR, "chat-7")
 
         protected.record_protected_refusal(
-            surface=SURFACE_CLAUDE_SETUP,
-            target_file=PATH_A,
-            key_or_path=PATH_A,
+            surface=SURFACE_SETUP_PATCH,
+            target_file="config.yml",
+            key_or_path=KEY_A,
             channel=CHANNEL,
-            reason="reserved path",
+            reason="protected_key",
         )
 
-        (record,) = _records(audit, SURFACE_CLAUDE_SETUP)
+        (record,) = _records(audit, SURFACE_SETUP_PATCH)
         assert record["posture"] == protected.POSTURE_SANDBOX
         assert record["session"] == "chat-7"
 
@@ -546,13 +433,13 @@ class TestTheOldLedgersAreGone:
     def test_a_refusal_is_recorded_under_the_writing_identity(self, audit, spool_zone):
         """Every entry belongs to the identity whose spool wrote it — the mount-isolated unit."""
         protected.record_protected_refusal(
-            surface=SURFACE_SCAFFOLD_GALLERY,
-            target_file=PATH_A,
-            key_or_path=PATH_A,
+            surface=SURFACE_SETUP_PATCH,
+            target_file="config.yml",
+            key_or_path=KEY_A,
             channel=CHANNEL,
-            reason="reserved path",
+            reason="protected_key",
         )
 
         assert [(entry.identity, entry.body["surface"]) for entry in audit("audit")] == [
-            (spool_zone.terminal, SURFACE_SCAFFOLD_GALLERY)
+            (spool_zone.terminal, SURFACE_SETUP_PATCH)
         ]
