@@ -192,6 +192,9 @@ ENGINE_ZONES: dict[str, str] = {
     "packages/osprey-facility/tests/osprey_facility_tests/test_fixture_mappings.py": (
         "pins the engine blocks each fixture mapping authors"
     ),
+    "packages/osprey-facility/tests/osprey_facility_tests/test_measurement_single_pass.py": (
+        "its stand-in engine plug-in reads, and its line model wires, the engine blocks"
+    ),
 }
 
 
