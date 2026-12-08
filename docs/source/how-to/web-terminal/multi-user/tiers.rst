@@ -19,6 +19,8 @@ each boundary are one link away wherever they matter.
      cannot do, login by login
    - That a tier is nothing more than a small file under ``tiers/`` — and
      what that means when you rename one or add one
+   - How one person gets settings of their own in ``users/``, laid over
+     their tier, and what such a file may set
    - Where the boundary is actually enforced, and the two places it is a
      matter of trust rather than enforcement
 
@@ -224,7 +226,10 @@ deployment-editing surfaces switched off — and a tier adds what it needs on
 top: ``readonly.yml`` sets ``control_system.writes: never``, ``readwrite.yml``
 sets it ``asked``, ``admin.yml`` sets it ``allowed`` and lifts the floor.
 A tier adds lists by name and its config keys win; it never subtracts and never
-carries a deployment fact such as services, data or ports. ``osprey build``
+carries a deployment fact such as services, data or ports. A ``config:`` key the
+deployment decides for every login — the roster, the landing page's notices,
+``images.tag``, ``system.timezone`` — is refused in a tier file, naming
+``profile.yml`` as its home. ``osprey build``
 lays each tier over the base and renders it into its own project, and
 ``osprey up`` builds one container image from each. Every arrow in the drawing
 is a build step, never a runtime lookup: the web server never asks *who is
@@ -266,6 +271,104 @@ session that signed in before its role was set goes on showing the role on its
 own, without its origin, until the person logs in again. Where a facility runs
 single sign-on, the provider's own groups can be what decides it — see
 :ref:`Let single sign-on pick the tier <multi-user-role-from-sso>`.
+
+.. _multi-user-person-file:
+
+One person's own settings: ``users/``
+=====================================
+
+A tier is shared by everyone who runs it. When one person wants an action
+asked about, or run without asking, differently from the rest of their tier,
+or wants a skill the tier does not carry, they get a **person file**:
+``users/<name>.yml`` beside ``tiers/``, named after their roster entry. It is
+optional — most people have none — and what it sets reaches this login only.
+
+.. raw:: html
+   :file: ../../../_diagrams/person-layer.html
+
+``osprey build`` lays three files over each other, in this order:
+``profile.yml``, which the deployment decides once for every login; then the
+person's tier file under ``tiers/``; then the person file, whose settings win
+where it may set something at all. A shared login's read-only seal comes after
+all three and always has the last word. A person with a file runs in a render
+of their own, ``build/<project_name>-<name>``, built into an image of its own;
+everyone on the same tier without a file keeps sharing the tier's render.
+
+A person file holds two keys, and only what they allow:
+
+.. code-block:: yaml
+
+   # users/alice.yml
+   config:
+     approval.tools.entry_create: always
+   skills:
+     - logbook-deep-research
+
+- ``config:`` sets per-action approval choices,
+  ``approval.tools.<tool>: always`` (ask first) or ``skip`` (run without
+  asking), for an action the person's tier serves.
+- ``skills:`` turns on a skill the tier lacks — one from OSPREY's library or
+  one of the deployment's own ``skills/<name>``. It never turns one off:
+  that is done for every login of the tier, in its file under ``tiers/``.
+
+A choice equal to the tier's, or a skill the tier already carries, is accepted
+and changes nothing. A person keeps exactly their tier's write ceiling
+(``control_system.writes``) and deployment-editing doors: neither is a setting
+a person file can reach.
+
+Everything else is refused, at ``osprey build`` and at ``osprey validate``
+with the same words, naming the file, the line and the fix. Nothing a person
+file cannot set is silently dropped:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 50 50
+
+   * - The person file
+     - The fix the refusal names
+   * - Sets any setting other than a per-action approval choice — one the
+       deployment decides, one the tier decides, or a key the build derives
+     - Remove it; a deployment setting belongs in ``profile.yml``, a tier
+       setting in the tier's file under ``tiers/``
+   * - Has a top-level key other than ``config:`` and ``skills:``
+     - Remove or correct it
+   * - Sets an approval choice other than ``always`` or ``skip``
+     - Set one of those, or remove it
+   * - Sets the approval of the settings-editing action
+       (``approval.tools.setup_patch``), the approval switch
+       (``approval.enabled``) or the default (``approval.default_policy``)
+     - Remove it: the tier decides these
+   * - Sets an approval for an action the write switch decides, one no tool
+       server of the tier serves, or any approval on a tier that runs with
+       approval off
+     - Remove it, or correct the tool name (the refusal suggests the nearest
+       one)
+   * - Takes a skill away (``-name``, ``!name``, ``~name``)
+     - Remove it; turn the skill off in the tier's file instead
+   * - Names a skill that is not shipped
+     - Correct the name, or remove it
+   * - Turns on ``setup-mode`` on a tier with no setup door, or a skill whose
+       ``SKILL.md`` grants tools of its own (``allowed-tools``)
+     - Remove it
+   * - Is named for nobody on the roster
+     - Rename it to the nearest roster name the refusal gives, or delete it;
+       for a person the last build still served, ``osprey users remove
+       <name>`` retires them and deletes the file
+   * - Belongs to a shared login, or to a card others may open (``access:``
+       other than ``own``)
+     - Delete it, or make the card owner-only
+   * - Belongs to a person whose tier single sign-on decides at sign-in
+     - Pin ``role:`` on the person's card, or delete the file
+   * - Would render to the same ``build/<project_name>-<name>`` as a file
+       under ``tiers/`` or an application's render
+     - Rename one of the two
+
+A card that does not resolve to a tier at all is refused once, by the roster
+check every build runs, not a second time for the person file. A person whose
+tier changes on the roster keeps their file; it is judged again, against the
+new tier, on every build. Editing a person file marks the deployment as
+drifted, and the rebuild changes that person's render and image and no other
+login's.
 
 What makes it hold
 ==================
@@ -501,3 +604,5 @@ Related pages
   and can never gain more than the tier permits.
 - :doc:`../../build-profiles` — logins: what a login file may contain,
   and how the floor is written so that one tier can lift it.
+- :ref:`What a tier file and a person file may set <profile-layer-scope>` —
+  the reference for which settings each file may carry.

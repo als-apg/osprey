@@ -925,9 +925,14 @@ cards shows no heading.
 ``modules.web_terminals.renders`` is the render catalog: one entry per file in
 ``tiers/``, keyed by that file's name, with its ``kind`` (``tier``, or
 ``shared`` for a login only ``shared:`` names), ``project`` and
-``project_path``. ``osprey build`` writes it into ``build/config.yml``; a
-profile that spells it is refused. Set a render's ``extra_mounts``,
-``seed_base`` or ``image`` at the top of its login file instead.
+``project_path``. It also has one entry per person file ``users/<name>.yml``
+the roster binds, keyed by the person's name, with ``kind`` ``person``, its
+own ``project`` and ``project_path``, ``tier`` — the access level the render
+is built from — and that access level's ``extra_mounts``, ``seed_base`` and
+``image``, since a person file sets none of them. ``osprey build`` writes the
+catalog into ``build/config.yml``; a profile that spells it is refused. Set a
+render's ``extra_mounts``, ``seed_base`` or ``image`` at the top of its login
+file instead.
 
 .. _config-artifact-server:
 

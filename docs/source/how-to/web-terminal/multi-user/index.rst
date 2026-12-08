@@ -371,6 +371,10 @@ What ``osprey build`` and ``osprey up`` do for the web tier
    picks the change up. A start renders none of this — ``build/`` is the
    whole account of what will run — so a render missing at start time is
    reported as a stale or partial build, with a rebuild as the remedy.
+   A person with a file of their own, ``users/<name>.yml``, gets one more
+   render, ``build/demo-<name>``: their tier with that file laid over it
+   (see :ref:`multi-user-person-file`). Editing the file marks the
+   deployment as drifted; the rebuild changes that person's render alone.
 
 #. **The start builds each image.** In the preset's local mode
    (``image_source: local``), ``osprey up`` builds one image per render
@@ -438,11 +442,14 @@ login the roster or ``shared:`` uses), under names it derives itself.
      - ``<registry.url>/web-terminal:<tag>``
    * - Every other login, shared ones included
      - ``<registry.url>/web-terminal-<render>:<tag>``
+   * - A person with a file in ``users/``
+     - ``<registry.url>/web-terminal-<name>:<tag>``
    * - The auth sidecar, when login is on
      - ``<registry.url>/<project_name>-auth:<tag>``
 
 ``<render>`` is the login's file name (``tiers/<name>.yml``), not its
-``project``. The build derives the ``project`` as
+``project``; a person's ``<name>`` is their person file's, which is their
+roster name. The build derives the ``project`` as
 ``<project_name>-<render>`` from the profile's ``project_name:``.
 A login whose image is built elsewhere states its ``project``, the
 project the image was built from, in its own file (and may state its
@@ -470,11 +477,14 @@ Setting ``registry.url`` in the profile's ``config:`` block
 else, and that value wins.
 
 The scaffolded pipeline builds only the facility's own service images, not
-these, so the facility's pipeline must push them.
+these, so the facility's pipeline must push them — one more for each person
+file.
 Put that job in ``ops/ci-extra.yml`` (see :doc:`../../deploy-a-facility`).
-Build each image from its rendered project, ``build/<project_name>-<render>``:
+Build each image from its rendered project, ``build/<project_name>-<render>``
+(``build/<project_name>-<name>`` for a person):
 the same render ``image_source: local`` builds as
-``<project_name>-<render>:local``.
+``<project_name>-<render>:local``. A person's image missing at start time is
+refused the same way as a login's.
 
 The pipeline pushes the auth sidecar under its name too, unless
 ``modules.web_terminals.auth.image`` pins a published one; see :doc:`login`.

@@ -662,7 +662,11 @@ the per-render keys ``extra_mounts``, ``seed_base`` and ``image``, and the
 ``provenance:`` block ``osprey init`` writes. A deployment fact — the
 connector, the provider, ``port_base``, a service block,
 ``machine:``, ``services:`` — is refused on a login, naming ``profile.yml`` as
-its home, and so are ``extends:`` and ``exclude:``. A login never subtracts.
+its home, and so are ``extends:`` and ``exclude:``. So is a ``config:`` key the
+deployment decides for every login, such as the roster,
+``bluesky.plan_dirs``, ``health.plugins`` or ``images.tag``: a login's
+``config:`` carries only keys an access level or one login may set
+(:ref:`profile-layer-scope`). A login never subtracts.
 
 ``lists:`` says how the file's lists meet the deployment's:
 
@@ -728,6 +732,46 @@ from ``build/`` stops the start and points at ``osprey build``.
 ``osprey scaffold tiers`` writes the preset's login files again, leaving any
 you edited alone. A repository that still keeps a login in ``apps/`` moves it
 with ``osprey init --revalidate`` (:doc:`/reference/cli`).
+
+.. _profile-person-files:
+
+One person's own file
+---------------------
+
+A person on the roster may also have a file of their own,
+``users/<name>.yml``, named after their roster entry. The build lays it over
+their login, after ``profile.yml`` and the tier file, and renders that person
+into their own project, ``build/<project_name>-<name>``; everyone else on the
+tier keeps sharing the tier's render.
+
+.. raw:: html
+   :file: ../_diagrams/person-layer.html
+
+A person file holds ``config:`` and ``skills:`` and nothing else. Its
+``config:`` sets per-action approval choices only —
+``approval.tools.<tool>: always`` or ``skip`` — and its ``skills:`` turns on
+skills the login lacks, never off:
+
+.. code-block:: yaml
+
+   # users/alice.yml
+   config:
+     approval.tools.entry_create: always
+   skills:
+     - logbook-deep-research
+
+The write ceiling and the deployment-editing doors stay the tier's. Anything
+else is refused, naming the file, the line and the fix; :ref:`One person's own
+settings <multi-user-person-file>` lists every refusal. Check one file with:
+
+.. code-block:: bash
+
+   osprey validate users/alice.yml
+
+``users/`` holds one ``<name>.yml`` per person and nothing else. ``osprey init
+--force`` and ``--reset`` leave it alone, ``osprey users remove`` deletes the
+person's file with their roster entry, and the folder is never copied into an
+image.
 
 
 .. _profile-exclude:
@@ -1125,10 +1169,13 @@ Checking a profile without building
 
    osprey validate
    osprey validate tiers/readonly.yml
+   osprey validate users/alice.yml
 
 Resolves the profile and runs the full consistency check — convention
 directories, the facility tree, service templates, lifecycle steps, environment
-variables — reporting every problem found, not just the first.
+variables, every file under ``tiers/`` and ``users/`` — reporting every problem
+found, not just the first. Given a person file, it judges that file against the
+deployment it sits in, in the words the build uses.
 
 The profile is yours to edit. No difference from the preset it was
 materialized from is refused or listed. When the preset bundled with your
