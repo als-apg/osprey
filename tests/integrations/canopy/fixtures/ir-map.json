@@ -175,6 +175,14 @@
     "category": "indicator",
     "supportsChildren": false
   },
+  "pv-multi-state-led": {
+    "consumes": [],
+    "verbatim": true,
+    "displayName": "Multi-State LED",
+    "description": "LED with one colour and label per PV value.",
+    "category": "indicator",
+    "supportsChildren": false
+  },
   "pv-progress-bar": {
     "consumes": ["pv", "min", "max", "orientation"],
     "verbatim": false,
@@ -188,6 +196,14 @@
     "verbatim": true,
     "displayName": "Radio Group",
     "description": "Radio buttons selecting a value of a PV.",
+    "category": "input",
+    "supportsChildren": false
+  },
+  "pv-scrollbar": {
+    "consumes": [],
+    "verbatim": true,
+    "displayName": "Scrollbar",
+    "description": "Scrollbar that writes a numeric PV.",
     "category": "input",
     "supportsChildren": false
   },
@@ -302,6 +318,14 @@
     "displayName": "Shell Command Button",
     "description": "Button that runs a shell command.",
     "category": "input",
+    "supportsChildren": false
+  },
+  "strip-chart": {
+    "consumes": [],
+    "verbatim": true,
+    "displayName": "Strip Chart",
+    "description": "Values of one or more PVs over the last span of time.",
+    "category": "chart",
     "supportsChildren": false
   },
   "tabs": {
