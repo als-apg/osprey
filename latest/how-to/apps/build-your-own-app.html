@@ -1094,9 +1094,10 @@ the reason <code class="docutils literal notranslate"><span class="pre">canopy_n
 </section>
 <section id="a-section-in-the-screens-tab">
 <h3>A section in the Screens tab<a class="headerlink" href="#a-section-in-the-screens-tab" title="Link to this heading">#</a></h3>
-<p>An app can list things in the sidebar of the Screens tab instead of taking a
-tab of its own: the notes of a shift, the screens of one subsystem. Declare
-each list under <code class="docutils literal notranslate"><span class="pre">panel.screens_sections</span></code> and serve it from the backend:</p>
+<p>Some apps have only a short list to show, such as the notes of a shift or the
+screens of one subsystem. Such an app does not need a tab of its own: it can
+add a section to the sidebar of the Screens tab. Declare each section under
+<code class="docutils literal notranslate"><span class="pre">panel.screens_sections</span></code> and serve its content from the backend:</p>
 <div class="literal-block-wrapper docutils container" id="id3">
 <div class="code-block-caption"><span class="caption-text">apps/shift-notes/app.yml</span><a class="headerlink" href="#id3" title="Link to this code">#</a></div>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">panel</span><span class="p">:</span>
@@ -1111,8 +1112,8 @@ each list under <code class="docutils literal notranslate"><span class="pre">pan
 </div>
 </div>
 <p>The viewer fetches the route through the terminal, at
-<code class="docutils literal notranslate"><span class="pre">/panel/&lt;panel</span> <span class="pre">id&gt;&lt;path&gt;</span></code> under the terminal’s own address, with the
-person’s sign-in, and draws what it answers:</p>
+<code class="docutils literal notranslate"><span class="pre">/panel/&lt;panel</span> <span class="pre">id&gt;&lt;path&gt;</span></code> under the terminal’s own address and with the
+person’s sign-in. It draws what the route returns:</p>
 <div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span>
 <span class="w">  </span><span class="nt">&quot;items&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
 <span class="w">    </span><span class="p">{</span><span class="nt">&quot;label&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;Injection tuned&quot;</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;detail&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;alice · 2026-03-02&quot;</span><span class="p">,</span>
@@ -1122,24 +1123,36 @@ person’s sign-in, and draws what it answers:</p>
 <span class="p">}</span>
 </pre></div>
 </div>
-<p><code class="docutils literal notranslate"><span class="pre">label</span></code> is required, up to 200 characters. <code class="docutils literal notranslate"><span class="pre">detail</span></code> is a second line,
-<code class="docutils literal notranslate"><span class="pre">href</span></code> an <code class="docutils literal notranslate"><span class="pre">http(s)</span></code> address opened in a new tab, <code class="docutils literal notranslate"><span class="pre">screen</span></code> the id of a
-screen to open in the viewer; <code class="docutils literal notranslate"><span class="pre">note</span></code> is one line under the heading. The
-viewer draws at most 200 items and renders every string as text. Answer
-<code class="docutils literal notranslate"><span class="pre">200</span></code> with an empty list and a <code class="docutils literal notranslate"><span class="pre">note</span></code> when there is nothing to show or the
-source is down: the section is part of another tab and should say so quietly.</p>
-<p>A <code class="docutils literal notranslate"><span class="pre">path</span></code> is plain segments (letters, digits, <code class="docutils literal notranslate"><span class="pre">.</span></code>, <code class="docutils literal notranslate"><span class="pre">_</span></code>, <code class="docutils literal notranslate"><span class="pre">~</span></code>, <code class="docutils literal notranslate"><span class="pre">-</span></code>)
-with no query. A section id belongs to one app in a deployment; the build
-refuses a second app that declares it. A login gets the section when it shows
-the app and carries the Screens tab; on a login without the Screens tab the
-section is not shown and the build says nothing, because the app’s tools work
-there all the same. The sections need a CANOPY that reads
-<code class="docutils literal notranslate"><span class="pre">CANOPY_HOST_SECTIONS_FILE</span></code>; an older one shows none.</p>
-<p>An entry can instead add to the viewer’s own <em>Drafts</em> section, which has one
-row per draft of the login’s draft store. State <code class="docutils literal notranslate"><span class="pre">annotates:</span> <span class="pre">drafts</span></code>: no
-section is drawn for the entry, and what its route answers is shown on the rows
-of the drafts it names. The bundled <code class="docutils literal notranslate"><span class="pre">panel-builder</span></code> app marks the drafts
-that are in review this way:</p>
+<p>Each item needs a <code class="docutils literal notranslate"><span class="pre">label</span></code> of up to 200 characters. The other keys are
+optional:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">detail</span></code> is a second line under the label.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">href</span></code> is an <code class="docutils literal notranslate"><span class="pre">http(s)</span></code> address that opens in a new tab.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">screen</span></code> is the id of a screen to open in the viewer.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">note</span></code>, beside <code class="docutils literal notranslate"><span class="pre">items</span></code>, is one line under the section’s heading.</p></li>
+</ul>
+<p>The viewer draws at most 200 items and renders every string as text. When
+there is nothing to show, or the source behind the list is down, answer
+<code class="docutils literal notranslate"><span class="pre">200</span></code> with an empty list and a <code class="docutils literal notranslate"><span class="pre">note</span></code> that says so. The section sits in
+another tab’s sidebar, and an error there would be out of proportion.</p>
+<p>A few rules apply:</p>
+<ul class="simple">
+<li><p>A <code class="docutils literal notranslate"><span class="pre">path</span></code> consists of plain segments (letters, digits, <code class="docutils literal notranslate"><span class="pre">.</span></code>, <code class="docutils literal notranslate"><span class="pre">_</span></code>, <code class="docutils literal notranslate"><span class="pre">~</span></code>,
+<code class="docutils literal notranslate"><span class="pre">-</span></code>) and has no query.</p></li>
+<li><p>A section id belongs to one app per deployment. The build refuses a second
+app that declares the same id.</p></li>
+<li><p>A login gets the section if it shows the app and has the Screens tab. On a
+login without the Screens tab the section is left out and the build does not
+complain, because the app’s tools still work there.</p></li>
+<li><p>Sections need a CANOPY that reads <code class="docutils literal notranslate"><span class="pre">CANOPY_HOST_SECTIONS_FILE</span></code>. An older
+CANOPY shows none.</p></li>
+</ul>
+<p>Instead of drawing a section of its own, an entry can add information to the
+viewer’s <em>Drafts</em> section, which has one row per draft in the login’s draft
+store. Set <code class="docutils literal notranslate"><span class="pre">annotates:</span> <span class="pre">drafts</span></code> for this. The viewer then draws no section
+for the entry and shows what the route returns on the rows of the drafts it
+names. The bundled <code class="docutils literal notranslate"><span class="pre">panel-builder</span></code> app marks drafts that are in review this
+way:</p>
 <div class="literal-block-wrapper docutils container" id="id4">
 <div class="code-block-caption"><span class="caption-text">apps/panel-builder/app.yml</span><a class="headerlink" href="#id4" title="Link to this code">#</a></div>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">panel</span><span class="p">:</span>
@@ -1166,13 +1179,20 @@ that are in review this way:</p>
 <span class="p">}</span>
 </pre></div>
 </div>
-<p><code class="docutils literal notranslate"><span class="pre">screen</span></code> names the draft’s row, as <code class="docutils literal notranslate"><span class="pre">drafts/&lt;draft</span> <span class="pre">id&gt;</span></code>; an item for a draft
-the store does not hold is not shown. <code class="docutils literal notranslate"><span class="pre">state</span></code> is the row’s short status,
-<code class="docutils literal notranslate"><span class="pre">detail</span></code> a second line, <code class="docutils literal notranslate"><span class="pre">href</span></code> with <code class="docutils literal notranslate"><span class="pre">hrefLabel</span></code> a link opened in a new
-tab, <code class="docutils literal notranslate"><span class="pre">summary</span></code> the sentence for that draft. <code class="docutils literal notranslate"><span class="pre">draftSummary</span></code> is the sentence
-for every draft no item names. The route is fetched with the person’s sign-in,
-so answer only what concerns the calling terminal’s draft store: two stores
-may each hold a draft of one id. <code class="docutils literal notranslate"><span class="pre">id</span></code>, <code class="docutils literal notranslate"><span class="pre">label</span></code> and <code class="docutils literal notranslate"><span class="pre">path</span></code> follow the rules above.</p>
+<p>Here <code class="docutils literal notranslate"><span class="pre">screen</span></code> names the draft’s row as <code class="docutils literal notranslate"><span class="pre">drafts/&lt;draft</span> <span class="pre">id&gt;</span></code>. The viewer
+skips an item whose draft is not in the store. The other keys are:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">state</span></code>: the short status on the row.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">detail</span></code>: a second line.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">href</span></code> and <code class="docutils literal notranslate"><span class="pre">hrefLabel</span></code>: a link that opens in a new tab.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">summary</span></code>: the sentence shown for that draft.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">draftSummary</span></code>, beside <code class="docutils literal notranslate"><span class="pre">items</span></code>: the sentence shown for every draft that
+no item names.</p></li>
+</ul>
+<p>The viewer fetches the route with the person’s sign-in. Return only what
+concerns the draft store of the terminal that calls, because two stores can
+each hold a draft with the same id. <code class="docutils literal notranslate"><span class="pre">id</span></code>, <code class="docutils literal notranslate"><span class="pre">label</span></code> and <code class="docutils literal notranslate"><span class="pre">path</span></code> follow the
+rules above.</p>
 </section>
 </section>
 <section id="logins">
@@ -1728,18 +1748,19 @@ action, such as a write of many setpoints with read-back.</p></td>
 <code class="docutils literal notranslate"><span class="pre">HEAD</span></code> and <code class="docutils literal notranslate"><span class="pre">OPTIONS</span></code> read, every other method writes.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">panel.door_only</span></code> [false]</p></td>
-<td><p>The panel is a backend’s door and no tab: the terminal proxies it at
-<code class="docutils literal notranslate"><span class="pre">/panel/&lt;id&gt;/</span></code> and serves its <code class="docutils literal notranslate"><span class="pre">agent_routes</span></code> like any panel’s, and
-offers it nowhere, on any login: no sidebar row, no panel menu entry,
-no preset, no <code class="docutils literal notranslate"><span class="pre">default_panel</span></code>. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">profile</span> <span class="pre">panels</span></code> shows it as
-<code class="docutils literal notranslate"><span class="pre">door</span></code>. For an app whose tools need a container and whose only
-surface is a section of the Screens tab.</p></td>
+<td><p>The panel gets no tab. The terminal still proxies it at
+<code class="docutils literal notranslate"><span class="pre">/panel/&lt;id&gt;/</span></code> and serves its <code class="docutils literal notranslate"><span class="pre">agent_routes</span></code> like any panel’s, but
+no login is offered it: there is no sidebar row and no panel menu
+entry, and it cannot be a preset or the <code class="docutils literal notranslate"><span class="pre">default_panel</span></code>.
+<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">profile</span> <span class="pre">panels</span></code> shows it as <code class="docutils literal notranslate"><span class="pre">door</span></code>. Use it for an app whose
+tools need a container and that shows itself only as a section of the
+Screens tab.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">panel.screens_sections</span></code></p></td>
-<td><p>Sections the app adds to the sidebar of the Screens tab (CANOPY), at
-most eight, each <code class="docutils literal notranslate"><span class="pre">{id,</span> <span class="pre">label,</span> <span class="pre">path}</span></code> (<a class="reference internal" href="#a-section-in-the-screens-tab">A section in the Screens
-tab</a>). An entry with <code class="docutils literal notranslate"><span class="pre">annotates:</span> <span class="pre">drafts</span></code> draws no section and adds
-to the rows of the viewer’s Drafts section.</p></td>
+<td><p>Up to eight sections the app adds to the sidebar of the Screens tab
+(CANOPY), each <code class="docutils literal notranslate"><span class="pre">{id,</span> <span class="pre">label,</span> <span class="pre">path}</span></code>; see <a class="reference internal" href="#a-section-in-the-screens-tab">A section in the Screens
+tab</a>. An entry with <code class="docutils literal notranslate"><span class="pre">annotates:</span> <span class="pre">drafts</span></code> draws no section and adds
+its information to the rows of the viewer’s Drafts section.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">panel.roster_grant</span></code></p></td>
 <td><p>Required when a roster card shows the panel: <code class="docutils literal notranslate"><span class="pre">{}</span></code> hands each such
