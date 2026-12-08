@@ -80,18 +80,8 @@ The window has a sidebar on the left and two panes:
   transcripts and artifacts. You can open and resume them (see
   :ref:`how-to-run-scenarios`).
 
-The settings drawer (**☰ More** › **Settings**) lets you read and edit the
-project's ``config.yml``, and the agent's own setup and memory files, from the
-browser. You rarely need to drop back to an editor. Changes prompt you to
-restart the terminal so the agent picks them up.
-
-.. _web-terminal-edit-switches:
-
-``config.yml`` and the setup files decide what the agent may do, so their
-editors are off unless the profile sets ``web.config_panel.enabled``; the
-scaffold gallery writes only with ``web.scaffold_gallery.write_enabled``. The
-``hello-world`` preset and the ``admin`` tier set both; a terminal without
-them has no Config tab and a read-only gallery.
+**☰ More** › **Settings** opens :ref:`the settings page
+<web-terminal-settings-page>`, which shows what this login's assistant may do.
 
 Copying text works the way it does in a desktop terminal: drag over the
 agent's output and the selection is already on your clipboard, with no key to
@@ -106,6 +96,46 @@ Serve the terminal over HTTPS for copying to work in every browser. On a plain
 may refuse.
 
 .. _web-terminal-tiles:
+
+.. _web-terminal-settings-page:
+
+The settings page
+-----------------
+
+The settings page (**☰ More** › **Settings**, or ``⌘,``) answers, without
+opening a file, what the assistant in this terminal may do and what watches
+it. It shows the values this login's build runs with; it changes none of them.
+A setting changes in the deployment's files, followed by a rebuild — see
+:doc:`../build-profiles`.
+
+The first screen is a search box and five rows, each with its current value
+and a detail behind it:
+
+- **Channel limits** — every channel with a limit: its range, largest step and
+  unit, and the channels whose writes are refused. A line above the table says
+  what happens to a channel that is not listed.
+- **Permissions** — every action that can stop for your approval, with whether
+  it asks you first or runs without asking. Channel writes, Python runs and
+  plan queueing follow the write switch on the control-target chip instead.
+- **Checks** — the channel limits check, code review and the watchdog, and
+  whether each is on. A check that is off right now is shown in amber.
+- **Notes** — the notes the assistant reads at the start of every session.
+  This is the one part of the page you can edit: add, change or delete a note.
+- **Assistant** — the instructions it reads every session, the helpers it can
+  hand work to and what each reaches, and its skills.
+
+The search box finds a channel, an action, a helper or a skill, grouped under
+Channels, Permissions, Helpers and Skills, and opens the matching detail. It
+also answers for a channel no limit lists.
+
+A value that comes from a :ref:`person file <multi-user-person-file>` rather
+than the login's tier is marked *this login only*.
+
+Every login sees the same page for its own build. The admin login
+(``web.config_panel.enabled``, which the ``hello-world`` preset and the
+``admin`` tier set) also sees the safety switches under **Checks**, where it
+can turn a check off, and the settings-editing skill under
+**Assistant**.
 
 Tiles
 -----

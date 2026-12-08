@@ -400,12 +400,6 @@ The web interface discovers its search modes and tunable parameters dynamically 
               - ``/api/status``
               - Service health, module status, statistics and ``enhancement_coverage``
             * - GET
-              - ``/api/config``
-              - Read the current ARIEL configuration block
-            * - PUT
-              - ``/api/config``
-              - Update the ARIEL configuration block
-            * - GET
               - ``/api/publish-info``
               - Describe the configured logbook's write capability and its
                 declared entry fields (the create form adapts its credential
@@ -649,10 +643,8 @@ The web interface discovers its search modes and tunable parameters dynamically 
               - Shared UI components (list rows, banners, loading and error states)
             * - ``utils.js``
               - Small shared helpers
-            * - ``settings.js``
-              - Settings UI: read/write ARIEL config block via ``/api/config``
 
-         Side-drawer behavior (the Status and Settings drawers) comes
+         Side-drawer behavior (the Status drawer) comes
          from the shared ``<osprey-drawer>`` design-system component rather than
          a page-local module.
 
@@ -675,8 +667,6 @@ The web interface discovers its search modes and tunable parameters dynamically 
               - Header, rail | list | reader panes, stacked mode
             * - ``drawer.css``
               - Page-level styling around the shared drawer component
-            * - ``settings.css``
-              - Settings drawer styling (config form, YAML editor, save bar)
 
          Design tokens (colors, spacing, typography, transitions) are not
          defined per page — they come from the shared design system's

@@ -1,7 +1,7 @@
 <div class="osprey-diagram">
 <svg viewBox="0 0 960 256" role="img" aria-labelledby="tier-layers-title tier-layers-desc">
   <title id="tier-layers-title">The three layers a write meets</title>
-  <desc id="tier-layers-desc">When the agent tries a write it meets three layers in order: the permissions rendered into settings.json at build time, the gates — setup_patch, the Config panel, the gallery and the Python executor — and finally file ownership, where build/ belongs to root. Only then does the write reach the control system or the disk. The protected set sits across the gates and applies to every tier, admin included.</desc>
+  <desc id="tier-layers-desc">When the agent tries a write it meets three layers in order: the permissions rendered into settings.json at build time, the gates — setup_patch and the Python executor — and finally file ownership, where build/ belongs to root. Only then does the write reach the control system or the disk. The protected set sits across the gates and applies to every tier, admin included.</desc>
   <defs>
     <marker id="tier-layers-arr" viewBox="0 0 8 6" refX="7" refY="3" markerWidth="8" markerHeight="6" orient="auto-start-reverse">
       <polygon points="0,0 8,3 0,6" fill="context-stroke"/>
@@ -30,8 +30,8 @@
   <rect class="mask" x="392" y="64" width="176" height="64" rx="6"/>
   <rect class="nb" x="392" y="64" width="176" height="64" rx="6"/>
   <text class="tn" x="480" y="86" text-anchor="middle">the gates</text>
-  <text class="ts" x="480" y="102" text-anchor="middle">setup_patch · Config panel</text>
-  <text class="ts" x="480" y="116" text-anchor="middle">gallery · Python executor</text>
+  <text class="ts" x="480" y="102" text-anchor="middle">setup_patch</text>
+  <text class="ts" x="480" y="116" text-anchor="middle">Python executor</text>
   <rect class="mask" x="604" y="64" width="152" height="64" rx="6"/>
   <rect class="nb-foc" x="604" y="64" width="152" height="64" rx="6"/>
   <text class="tn" x="680" y="92" text-anchor="middle">file ownership</text>

@@ -43,10 +43,12 @@ the per-channel limits, and at *asked* a human approval prompt.
 
 **May this session change the deployment it runs in?** That is a different
 capability altogether — the ability to rewrite the ``config.yml`` every terminal
-of this tier runs under, through the agent's ``setup_patch`` tool, the web
-Config panel, the scaffold gallery's editors, or the raw terminal, a shell
-beside the agent. The preset's base profile
-takes this away from every tier built on it, and hands it back to exactly one.
+of this tier runs under, through the agent's ``setup_patch`` tool or the raw
+terminal, a shell beside the agent. The preset's base profile takes this away
+from every tier built on it, and hands it back to exactly one. Even that one
+edits a render on a host only: an image keeps ``config.yml`` root-owned for
+every tier and ``setup_patch`` refuses inside it, so a containerized
+deployment changes through its own files and a rebuild.
 
 Put the two side by side and the tiers name themselves:
 
@@ -90,8 +92,8 @@ permissions, because permissions are a property of a project's ``config.yml``
      - What the screen looks like
    * - **readonly** (bob)
      - ``never``. Every write surface refuses
-     - No. The ``setup_patch`` tool is denied, the Config panel and the raw
-       terminal are off, and the scaffold gallery is readable but not writable
+     - No. The ``setup_patch`` tool is denied, and the raw terminal and the
+       admin switches are off
      - Operator chat, without the EVENTS and BLUESKY panels
    * - **readwrite** (alice)
      - ``asked``. Alice writes to a machine once she moves its switch to
@@ -103,10 +105,10 @@ permissions, because permissions are a property of a project's ``config.yml``
    * - **admin** (carol)
      - ``allowed``: as above, and the switch may also go to *allowed*
      - Yes, and only here: the ``setup-mode`` skill, the ``setup_patch``
-       tool, the web Config panel, the gallery's edit, create and delete
-       surfaces, and the raw terminal
-     - Operator chat, with the EVENTS and BLUESKY panels, plus
-       the Config panel
+       tool and the raw terminal
+     - Operator chat, with the EVENTS and BLUESKY panels, plus the raw
+       terminal, and the safety switches and the audit list on the settings
+       page
 
 .. _multi-user-tiers-posture:
 
@@ -132,7 +134,7 @@ read-only tier.
    The same table, as the rendered projects spell it. The single-user column
    is the one worth knowing: a plain ``osprey init demo --preset demo``
    render is readwrite at the machine and floored at the deployment — no
-   Config tab, no gallery writes. It opens on the simulator with every switch
+   raw terminal, no admin switches. It opens on the simulator with every switch
    off. Admin in a single-user deployment means editing ``profile.yml`` and
    rebuilding.
 
@@ -168,18 +170,13 @@ read-only tier.
       * - ``mcp__osprey_workspace__setup_patch``
         - deny (floor)
         - deny (floor)
-        - ask + approval hook
+        - ask + approval hook on a host; refused inside a container
         - deny (floor)
-      * - Config panel (``/api/config``)
+      * - Admin switches and audit list (``web.config_panel.enabled``)
         - 403
         - 403
         - enabled
         - 403
-      * - Scaffold gallery edit / create / delete
-        - 403 (read OK)
-        - 403 (read OK)
-        - enabled
-        - 403 (read OK)
       * - Raw terminal (``/ws/terminal``)
         - refused (4403)
         - refused (4403)
@@ -198,7 +195,7 @@ read-only tier.
       * - ``build/config.yml`` owner in the container
         - root
         - root
-        - osprey
+        - root
         - root
       * - :ref:`The protected set <config-protected-set>`
         - refused
@@ -277,22 +274,20 @@ single sign-on, the provider's own groups can be what decides it — see
 One person's own settings: ``users/``
 =====================================
 
-A tier is shared by everyone who runs it. When one person wants an action
-asked about, or run without asking, differently from the rest of their tier,
-or wants a skill the tier does not carry, they get a **person file**:
-``users/<name>.yml`` beside ``tiers/``, named after their roster entry. It is
-optional — most people have none — and what it sets reaches this login only.
+A tier is shared by everyone who runs it, and some choices are personal
+rather than a matter of trust: one person wants to be asked before an action
+the rest of their tier runs without asking, or the other way round, or wants a
+skill the tier does not carry. A **person file** carries exactly those choices
+for one login. It is ``users/<name>.yml`` beside
+``tiers/``, named after the person's roster entry; it is optional — most
+people have none — and what it sets reaches this login only.
 
 .. raw:: html
    :file: ../../../_diagrams/person-layer.html
 
-``osprey build`` lays three files over each other, in this order:
-``profile.yml``, which the deployment decides once for every login; then the
-person's tier file under ``tiers/``; then the person file, whose settings win
-where it may set something at all. A shared login's read-only seal comes after
-all three and always has the last word. A person with a file runs in a render
-of their own, ``build/<project_name>-<name>``, built into an image of its own;
-everyone on the same tier without a file keeps sharing the tier's render.
+``osprey build`` lays the person file over the person's tier file, and a
+person with a file runs in a render and an image of their own,
+``build/<project_name>-<name>``.
 
 A person file holds two keys, and only what they allow:
 
@@ -307,68 +302,18 @@ A person file holds two keys, and only what they allow:
 - ``config:`` sets per-action approval choices,
   ``approval.tools.<tool>: always`` (ask first) or ``skip`` (run without
   asking), for an action the person's tier serves.
-- ``skills:`` turns on a skill the tier lacks — one from OSPREY's library or
-  one of the deployment's own ``skills/<name>``. It never turns one off:
-  that is done for every login of the tier, in its file under ``tiers/``.
+- ``skills:`` turns on a skill the tier lacks — one from OSPREY's library,
+  named bare, or one of the deployment's own, listed as ``skills/<name>`` and
+  kept at ``agent/skills/<name>/SKILL.md`` in the deployment's repository. It
+  never turns one off: that is done for every login of the tier, in its file
+  under ``tiers/``.
 
-A choice equal to the tier's, or a skill the tier already carries, is accepted
-and changes nothing. A person keeps exactly their tier's write ceiling
-(``control_system.writes``) and deployment-editing doors: neither is a setting
-a person file can reach.
+A person keeps exactly their tier's write ceiling (``control_system.writes``)
+and deployment-editing doors: neither is a setting a person file can reach.
 
-Everything else is refused, at ``osprey build`` and at ``osprey validate``
-with the same words, naming the file, the line and the fix. Nothing a person
-file cannot set is silently dropped:
-
-.. list-table::
-   :header-rows: 1
-   :widths: 50 50
-
-   * - The person file
-     - The fix the refusal names
-   * - Sets any setting other than a per-action approval choice — one the
-       deployment decides, one the tier decides, or a key the build derives
-     - Remove it; a deployment setting belongs in ``profile.yml``, a tier
-       setting in the tier's file under ``tiers/``
-   * - Has a top-level key other than ``config:`` and ``skills:``
-     - Remove or correct it
-   * - Sets an approval choice other than ``always`` or ``skip``
-     - Set one of those, or remove it
-   * - Sets the approval of the settings-editing action
-       (``approval.tools.setup_patch``), the approval switch
-       (``approval.enabled``) or the default (``approval.default_policy``)
-     - Remove it: the tier decides these
-   * - Sets an approval for an action the write switch decides, one no tool
-       server of the tier serves, or any approval on a tier that runs with
-       approval off
-     - Remove it, or correct the tool name (the refusal suggests the nearest
-       one)
-   * - Takes a skill away (``-name``, ``!name``, ``~name``)
-     - Remove it; turn the skill off in the tier's file instead
-   * - Names a skill that is not shipped
-     - Correct the name, or remove it
-   * - Turns on ``setup-mode`` on a tier with no setup door, or a skill whose
-       ``SKILL.md`` grants tools of its own (``allowed-tools``)
-     - Remove it
-   * - Is named for nobody on the roster
-     - Rename it to the nearest roster name the refusal gives, or delete it;
-       for a person the last build still served, ``osprey users remove
-       <name>`` retires them and deletes the file
-   * - Belongs to a shared login, or to a card others may open (``access:``
-       other than ``own``)
-     - Delete it, or make the card owner-only
-   * - Belongs to a person whose tier single sign-on decides at sign-in
-     - Pin ``role:`` on the person's card, or delete the file
-   * - Would render to the same ``build/<project_name>-<name>`` as a file
-       under ``tiers/`` or an application's render
-     - Rename one of the two
-
-A card that does not resolve to a tier at all is refused once, by the roster
-check every build runs, not a second time for the person file. A person whose
-tier changes on the roster keeps their file; it is judged again, against the
-new tier, on every build. Editing a person file marks the deployment as
-drifted, and the rebuild changes that person's render and image and no other
-login's.
+``osprey build`` and ``osprey validate`` refuse anything else in a person
+file, each refusal naming the file, the line and the fix. A rebuild after an
+edit changes that person's render and no other login's.
 
 What makes it hold
 ==================
@@ -393,9 +338,9 @@ out when the requirement is "this login can never move anything". A shell is
 denied on an armed tier, and lifting it fails the build.
 
 **Layer 2** is the set of gates that give the agent a readable refusal —
-``setup_patch`` denied by the floor, the Config panel and gallery refusing
-with a 403, the Python executor refusing to write into the render zone in
-either execution mode. Across all of them sits :ref:`the protected set
+``setup_patch`` denied by the floor and refusing inside a container, the
+Python executor refusing to write into the render zone in either execution
+mode. Across all of them sits :ref:`the protected set
 <config-protected-set>`: the files and config keys no agent-side writer may
 rewrite on any tier.
 
@@ -403,15 +348,15 @@ rewrite on any tier.
 asserted. In the container the rendered project is owned by root and the
 agent runs as an unprivileged user, so a write that slipped every gate — or a
 command the operator types at the terminal's own shell, which no permission
-list sees — fails at the operating system. Only the admin image hands one
-file, ``config.yml``, to the agent's user.
+list sees — fails at the operating system. No image hands a rendered file to the
+agent's user, the admin tier's included.
 
 Two things are worth saying plainly, because the drawing would otherwise imply
 more than is true:
 
 .. note::
 
-   **Readonly holds everywhere; readwrite-versus-admin holds in a container.**
+   **Readonly holds everywhere; a root-owned render holds in a container.**
    Run the same project on a bare host with ``osprey web`` and layer 3 is
    absent: the server runs as you, and the render is only as protected as the
    file ownership you give it. :ref:`The privilege split
@@ -420,9 +365,9 @@ more than is true:
 
 .. note::
 
-   **Admin is a trusted person, not a gated one.** Carol's ``config.yml`` is
-   hers to write, so the protected set's refusal there is a gate, not a lock:
-   her own shell can edit any key. The protected set defends against the
+   **Admin is a trusted person, not a gated one.** On a host, carol's raw
+   terminal is a shell beside the render, so the protected set's refusal
+   there is a gate, not a lock: her own shell can edit any key. The protected set defends against the
    *agent* rewriting its own safety layer; it does not defend against the
    deployment's administrator, and does not pretend to.
 
@@ -474,37 +419,31 @@ process per tool call, so each one reads ``config.yml`` as it stands at that
 moment. Everything else — the terminal server, the tool servers, the agent's
 rendered artifacts — reads its configuration once and caches it for the life
 of the process, and nothing watches the file. So an edit outside those
-hook-read keys takes effect on the next build and restart. The honest summary
-is that the Config panel prepares a change; it is not a live control.
+hook-read keys takes effect on the next build and restart: ``setup_patch``
+prepares a change; it is not a live control. Inside a container there is
+nothing to prepare, because ``setup_patch`` refuses there and the change goes
+into the deployment's files and a rebuild.
 
 **A run-time edit is invisible to the drift check.** ``osprey up`` compares
 ``build/`` against ``profile.yml`` and the files that profile names — it never
 fingerprints the rendered ``build/config.yml``. An edit the admin login makes
-in the running deployment therefore leaves the drift check reading *in sync*,
-because as far as it is concerned nothing about the profile changed. What does
-record the edit is the copy every config write takes before it writes
-anything, kept in the state zone at ``var/agent_data/config-backups/``: a copy
-of the file as it stood immediately before the last write, one slot per file,
-overwritten on each save — so it is a way back from the last change rather
-than a history of them. The *history* is in :ref:`the audit trail
-<reference-audit-trail>`: every request that changes something through a web API
-leaves a line naming the route and who was acting, and a refused protected key
-leaves one of its own. Neither carries the values that were written — that is
-what the backup copy is for. Between them: the trail says an edit happened and
-who made it, the backup says what the file looked like just before, and the
-drift check says nothing at all. Carry a change you want to keep back into
-``profile.yml`` and rebuild, or the next build renders it away.
+to a running host render therefore leaves the drift check reading *in sync*,
+because as far as it is concerned nothing about the profile changed. What
+records the edit is :ref:`the audit trail <reference-audit-trail>`: every
+``setup_patch`` call, allowed or refused, is an entry naming who was acting.
+Carry a change you want to keep back into ``profile.yml`` and rebuild, or the
+next build renders it away.
 
 **It is also the tier that can read the audit trail from inside a container.**
-``GET /api/audit/recent`` sits behind the same switch as the Config panel, and
-returns the newest safety records from *that container's own* subdirectory —
+``GET /api/audit/recent`` is open to the admin login alone
+(``web.config_panel.enabled``), and returns the newest safety records from *that container's own* subdirectory —
 never another user's, which no container can reach. A view across the whole
 deployment is the deploy host's shell, not a tier.
 
 So the admin tier's real distinction is not a wider set of live knobs. It is
 having the deployment-editing surfaces at all — ``setup-mode``, ``setup_patch``
-and the Config panel — and being the login that drives the rebuild and restart
-that make an edit real.
+on a host and the raw terminal — holding the safety switches, and being the
+login that drives the rebuild and restart that make an edit real.
 
 Checked, not merely conventional
 ================================
@@ -523,9 +462,8 @@ the remedy.
    :icon: shield-check
 
    ``osprey profile validate`` and ``osprey build`` refuse any shared card
-   that resolves to a tier holding any of the four deployment-editing
-   surfaces — the agent's ``setup_patch`` tool, the web Config panel, the
-   scaffold gallery's editors or the raw terminal — naming the user.
+   that resolves to a tier holding either deployment-editing surface — the
+   agent's ``setup_patch`` tool or the raw terminal — naming the user.
    Shared means the card's ``access:`` admits anybody but its own login,
    whether that is ``any``, one ``domain:`` or a single ``user:``; the
    question the rule asks is how far the card reaches, not which words say
@@ -534,9 +472,9 @@ the remedy.
    one to every tier it has, so a shared card there is the most exposed
    version of this rather than an exempt one. The remedy is the card's own
    key — ``access: own``, or dropping the key — or pointing the entry at a
-   tier that holds none of them. A ``shared:`` card never reaches this rule:
-   the build closes all four surfaces on every shared login, whatever the
-   host sets.
+   tier that holds neither. A ``shared:`` card never reaches this rule:
+   the build closes both surfaces, and the admin switches with them, on every
+   shared login, whatever the host sets.
 
    A privileged ``default_tier`` is refused too, in a deployment that draws
    a privilege split at all — one whose profile floors those surfaces and lets

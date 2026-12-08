@@ -450,22 +450,21 @@ build`` and ``osprey validate``, naming its line and its home — for
 sets images.tag, which the deployment decides for every login: set it in
 profile.yml and remove it from tiers/readwrite.yml.*
 
-**A person file** carries two top-level keys and nothing else:
+**A person file** holds one person's own approval choices and extra skills,
+so they need no access level of their own. It carries two top-level keys and
+nothing else:
 
 - ``config:`` — keys of scope ``login`` only, each set to ``always`` (ask
   first) or ``skip`` (run without asking), for an action the person's access
-  level serves. Not ``approval.tools.setup_patch``, ``approval.enabled`` or
-  ``approval.default_policy``, and never an action the write switch decides,
-  whatever the registry says of them.
-- ``skills:`` — skills to turn **on**, from OSPREY's library or the
-  deployment's own ``skills/<name>``. Removal marks (``-``, ``!``, ``~``) are
-  refused: a skill is turned off for every login of an access level, in its
-  file under ``tiers/``.
+  level serves.
+- ``skills:`` — skills to turn **on**: a library skill by its bare name, or
+  one of the deployment's own as ``skills/<name>``, kept at
+  ``agent/skills/<name>/SKILL.md``. A skill is turned off only for every login
+  of an access level, in its file under ``tiers/``.
 
-Any other key, a value of the wrong scope, and a file that does not belong to
-exactly one person's own card are refused with the fix; :ref:`One person's own
-settings <multi-user-person-file>` lists every refusal. ``osprey validate
-users/<name>.yml`` checks one person file against the deployment it sits in.
+Anything else is refused, naming the file, the line and the fix
+(:ref:`multi-user-person-file`). ``osprey validate users/<name>.yml`` checks
+one person file against the deployment it sits in.
 
 
 .. _profile-derived-keys:

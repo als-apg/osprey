@@ -603,7 +603,7 @@ build verbs that run it:
 
 - **A deployment-editing card cannot be shared**
   (``web_terminals.shared_card_privileged``). A tier holding the setup
-  tool or the Config panel was lifted for named people behind their own
+  tool or the raw terminal was lifted for named people behind their own
   cards; any set wider than ``[self]`` would hand it to people it was never
   lifted for.
 - **A principal OSPREY does not recognise is an error, never a wider card**

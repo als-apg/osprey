@@ -551,8 +551,8 @@ to executed code is not one the agent can patch with ``Edit`` instead.
 
 This boundary is about locations, wherever inside them a path lands. A
 companion boundary, :ref:`the protected set <config-protected-set>`, closes
-named files and config keys to every agent-side writer (the settings panels,
-the galleries, the ``setup_patch`` tool) rather than to executed code.
+named files and config keys to the agent's ``setup_patch`` tool rather than
+to executed code.
 
 The agent's own data zone (``var/agent_data/``) and the run's execution folder
 are carved back out. As a result, analysis output, figures and saved

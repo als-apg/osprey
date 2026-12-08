@@ -504,9 +504,7 @@ Two areas of the project, two owners:
    * - The state zone — ``var/``
      - ``osprey``
      - What the running deployment legitimately writes: agent data
-       (``var/agent_data/``), the config backups every config
-       write takes first (``var/agent_data/config-backups/``), and the
-       agent record's spool (``var/spool/``). The facility-knowledge
+       (``var/agent_data/``) and the agent record's spool (``var/spool/``). The facility-knowledge
        bundle under ``build/data/`` joins them when the deployment has one,
        because the agent drafts into it
 
@@ -541,22 +539,16 @@ that ``osprey build`` renders beside ``config.yml``, and it runs as root:
 #. **Re-renders drifted agent artifacts**, and only those that actually
    drifted, so a container whose ``config.yml`` has not changed rewrites
    nothing.
-#. **Restores your own artifact bodies** from the durable store, so a
-   recreated container comes back with the artifacts you saved rather than the
-   ones the image shipped. In a container that store is always the per-user
-   volume. The profile baked into the image is never treated as an editable
-   source, whatever its permissions look like. So this step really does put
-   your claimed bodies back into a render nothing else can write. A store
-   record naming a protected path is skipped and recorded instead, under the
-   surface name ``scaffold_restore``; see :ref:`the protected set
-   <config-protected-set>`.
+#. **Seeds Claude Code's first-run state** — onboarding, workspace trust and
+   key approval — where it is missing, so the first session opens on the
+   control-room prompt and the render's permissions apply from the start.
 #. **Names uid 1000**, when ``OSPREY_CONTROL_IDENTITY`` is set. The container
    gives uid 1000 that name so that a control-system client reports it as the
    user behind every write the container makes; see
    :ref:`containerize-control-identity`.
 #. **Hands the state zone back** to the ``osprey`` user, covering only the
-   paths root actually left behind. It does so because both earlier steps
-   wrote into ``var/`` as root. That includes the agent record's spool
+   paths root actually left behind. It does so because both maintenance
+   steps wrote into ``var/`` as root. That includes the agent record's spool
    (``var/spool/``), which the running server has to keep appending to.
 #. **Drops privileges** with ``exec gosu osprey "$@"``. Because it execs the
    arguments it was handed, overriding the command on ``docker run`` still
@@ -570,8 +562,8 @@ privilege drop is the opposite — a missing ``gosu``, or an image with no
 Two environment variables carry the consequences:
 
 - ``OSPREY_RENDER_ZONE_READONLY=1`` tells the server the render is not
-  writable by this process. The server then skips the startup regen and
-  restore the entrypoint has already done. It logs what a regen *would* have
+  writable by this process. The server then skips the startup regen the
+  entrypoint has already done. It logs what a regen *would* have
   changed instead of failing on a tree it cannot write.
 - ``OSPREY_RUNTIME_UID=1000:1000`` states the user the entrypoint drops to.
 
@@ -665,35 +657,14 @@ A Bluesky lane renames root to its ``osprey-bluesky-*`` name in its own start
 command, with the same answer. A failed rename prints a warning and the lane
 starts as ``root``, the name its preflight records then carry.
 
-One tier gets one more file
----------------------------
-
-A deployment can grant a single tier the ability to edit its own
-configuration — the agent's ``setup_patch`` tool and the browser's Config
-panel. The image reads that grant off the render's own permissions. Where the
-setup tool is left out of the deny list, and only there, the image hands
-``build/config.yml`` to the ``osprey`` user. That is also what lets the Config
-panel's write land. Every other render leaves the file root-owned. That makes
-the boundary a fact of the filesystem rather than a permission list the agent
-is asked to respect. Grant the two surfaces together, the way the bundled
-tiers do. A tier handed the panel alone would find the file it has to
-write still owned by root. See :doc:`../web-terminal/multi-user/tiers` for the tiers this exists
-for.
-
 On a bare host it is ownership you set up
 -----------------------------------------
 
 Run the same project with ``osprey web`` on a host instead of in a container
 and the split is **not** there. There is no second user: the server runs as
 you. It keeps the self-healing startup behaviour the container moved into its
-entrypoint. It re-renders drifted artifacts and restores your saved artifact
-bodies in-process, because there is no root step ahead of it to have done so.
-
-The parts that are code rather than file ownership do carry over. The restore
-refuses a protected path on a bare host exactly as it does under the
-entrypoint, because both call the same function. A private copy for the
-container would be a second gate to keep in step. And the one running as root
-is the worst place to discover a drift.
+entrypoint: it re-renders drifted artifacts in-process, because there is no
+root step ahead of it to have done so.
 
 The rest is worth saying plainly: on a bare host the render is only as
 protected as the file ownership you give it. If that matters for your
@@ -714,30 +685,21 @@ Two kinds of state are worth persisting across container restarts:
      -v my-project-home:/home/osprey \
      my-project
 
-- ``var/agent_data/`` — generated data artifacts and the backup every config
-  write takes before it writes (``config-backups/<name>.bak``). The backup
-  anchors on the project root. So it lands in the same place whether the
-  project is flat, a deployment repository, or this image. The exception is a
-  deployment that relocates ``agent_data.base_dir``, which moves the backups
-  with it.
+- ``var/agent_data/`` — generated data artifacts.
 - ``/home/osprey`` — the agent CLI's per-user state (sessions, credentials).
-  Set ``CLAUDE_CONFIG_DIR`` to this directory. It is the only variable that
-  names the durable store scaffold claims are recorded in. Without it, a
-  claim made from the running deployment is lost when the container is
-  recreated. The deployment logs a warning at startup when it is unset.
+  Set ``CLAUDE_CONFIG_DIR`` to this directory.
 
 Kubernetes notes
 ----------------
 
 - Give each user/instance a PVC for ``/home/osprey`` and one for
   ``var/agent_data/`` — session state does not survive pod rescheduling
-  otherwise. Point ``CLAUDE_CONFIG_DIR`` at that first PVC; scaffold claims are
-  recorded there and nowhere else.
+  otherwise. Point ``CLAUDE_CONFIG_DIR`` at that first PVC.
 - The image has no ``USER``: it starts as root and drops to uid 1000 itself
   (see `The Privilege Split`_). A ``securityContext`` with
   ``runAsNonRoot: true`` therefore refuses the pod, and one pinning
   ``runAsUser: 1000`` starts it but makes the entrypoint skip the startup
-  regen and restore, exactly as ``--user`` does. Let the entrypoint do the
+  regen, exactly as ``--user`` does. Let the entrypoint do the
   drop, or accept that the agent artifacts are whatever the image was built
   with.
 - Expose port ``10100`` (or override the ``CMD`` with ``--port``).
@@ -793,7 +755,7 @@ The file is yours — common edits:
    ``chown``, and switches to it with ``USER``. So the render the split is meant
    to protect stays writable by the agent.
 
-   Seven changes port the split into a forked recipe. Or delete your fork,
+   Six changes port the split into a forked recipe. Or delete your fork,
    rebuild, and re-apply your customization on top of the current one, which is
    usually the smaller job.
 
@@ -821,13 +783,9 @@ The file is yours — common edits:
           preset) when the deployment names one.
           Not the project root — that blanket chown is what hands the render
           away
-      * - Hand over ``config.yml`` for one tier only
-        - ``chown osprey:osprey .../build/config.yml``, and only in the image
-          for a tier allowed to edit the deployment. Every other image
-          leaves it root-owned
       * - Remove ``USER osprey``
-        - The container has to start as root for the entrypoint's two writes;
-          leaving ``USER`` in place makes the entrypoint skip both — it warns
+        - The container has to start as root for the entrypoint's writes;
+          leaving ``USER`` in place makes the entrypoint skip them — it warns
           and runs the command anyway, so the image's own artifacts are what
           you get
       * - Point ``ENTRYPOINT`` at the rendered script
