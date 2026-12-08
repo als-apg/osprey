@@ -264,16 +264,8 @@ def test_user_entry_persona_in_bare_string_list_is_ignored():
             "roles.<role>.persona",
             "roles.<role>.tier",
         ),
-        (
-            {
-                "modules.web_terminals.personas": {"ro": {"build_profile": "personas/ro.yml"}},
-                "modules.web_terminals.renders": {"ro": {"kind": "tier"}},
-            },
-            "modules.web_terminals.personas",
-            "modules.web_terminals.renders",
-        ),
     ],
-    ids=["default", "default-across-spellings", "users", "users-one-entry", "roles", "catalog"],
+    ids=["default", "default-across-spellings", "users", "users-one-entry", "roles"],
 )
 def test_document_with_both_spellings_is_refused_naming_both(config, old, new):
     with pytest.raises(BuildProfileError) as excinfo:
@@ -282,6 +274,24 @@ def test_document_with_both_spellings_is_refused_naming_both(config, old, new):
     assert "mixed.yml" in message
     assert old in message
     assert new in message
+
+
+def test_a_catalog_beside_renders_is_the_plain_retired_refusal():
+    """``renders`` is a current key, not a second spelling of the catalog.
+
+    The catalog is retired on its own, and revalidate moves it into
+    ``tiers/``, so the refusal promises that rewrite.
+    """
+    config = {
+        "modules.web_terminals.personas": {"ro": {"build_profile": "personas/ro.yml"}},
+        "modules.web_terminals.renders": {"ro": {"kind": "tier"}},
+    }
+    with pytest.raises(BuildProfileError) as excinfo:
+        refuse_retired_roster_keys({"config": config}, "mixed.yml")
+    message = str(excinfo.value)
+    assert message.startswith("mixed.yml: `modules.web_terminals.personas` is retired")
+    assert "`tiers/<name>.yml`" in message
+    assert "Run `osprey init --revalidate` to rewrite it." in message
 
 
 def test_refusal_reaches_through_the_parse_point():

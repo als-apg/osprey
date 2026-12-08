@@ -455,10 +455,15 @@ def test_a_retired_leaf_is_refused_on_every_layer_naming_revalidate(where, retir
 
 
 @pytest.mark.parametrize("edit", list(RETIRED_SET_EDITS))
-def test_a_retired_set_edit_is_refused(edit, tmp_path):
+def test_a_retired_set_edit_is_refused_naming_the_pair_to_pass(edit, tmp_path):
+    """A command line has no file to revalidate; the refusal names the current pair."""
     path = _deployment_with(tmp_path, "root", {})
-    with pytest.raises(BuildProfileError, match="osprey init --revalidate"):
+    with pytest.raises(BuildProfileError) as excinfo:
         resolve_build_document(path, None, (), RETIRED_SET_EDITS[edit])
+    message = str(excinfo.value)
+    answer = "allowed" if edit.endswith("-true") else "never"
+    assert f"pass `--set config.control_system.writes={answer}` instead" in message
+    assert "revalidate" not in message
 
 
 @pytest.mark.parametrize("mixed", list(MIXED))

@@ -424,22 +424,44 @@ def test_a_retired_key_is_refused_wherever_its_file_lives(rel, tmp_path):
 
 # ── mixed spellings are refused ──────────────────────────────────────────────
 
+_REVALIDATE = "Run `osprey init --revalidate` to rewrite it."
+
 
 @pytest.mark.parametrize(
-    "config",
+    ("config", "fix"),
     [
-        "  control_system.writes_enabled: true\n  control_system.writes: allowed\n",
-        "  control_system:\n    writes_enabled: false\n    writes: never\n",
-        "  control_system.writes: never\n  control_system:\n    writes_enabled: true\n",
-        "  control_system.connector.va.writes_enabled: true\n  control_system:\n    writes: never\n",
-        "  control_system:\n    connector:\n      va: {writes_enabled: false}\n  control_system.writes: never\n",
+        (
+            "  control_system.writes_enabled: true\n  control_system.writes: allowed\n",
+            _REVALIDATE,
+        ),
+        ("  control_system:\n    writes_enabled: false\n    writes: never\n", _REVALIDATE),
+        (
+            "  control_system.writes: never\n  control_system:\n    writes_enabled: true\n",
+            "delete `control_system.writes_enabled` and keep `control_system.writes` set to the "
+            "value you mean",
+        ),
+        (
+            "  control_system.connector.va.writes_enabled: true\n  control_system:\n"
+            "    writes: never\n",
+            "delete `control_system.connector.va.writes_enabled` and keep "
+            "`control_system.writes` set to the value you mean",
+        ),
+        (
+            "  control_system:\n    connector:\n      va: {writes_enabled: false}\n"
+            "  control_system.writes: never\n",
+            _REVALIDATE,
+        ),
     ],
+    ids=["agree-dotted", "agree-nested", "disagree", "disagree-per-type", "agree-per-type"],
 )
-def test_a_document_spelling_both_keys_is_refused_naming_the_source(config, tmp_path):
+def test_a_document_spelling_both_keys_is_refused_naming_the_source(config, fix, tmp_path):
+    """Agreeing spellings are revalidate's to resolve; disagreeing ones name the line to delete."""
     path = _write(tmp_path / "profile.yml", "config:\n" + config)
     with pytest.raises(BuildProfileError) as excinfo:
         _read_profile_document(path, "my-profile.yml")
     message = str(excinfo.value)
-    assert "my-profile.yml" in message
-    assert "`control_system.writes`" in message
+    assert message.startswith("my-profile.yml: ")
     assert "writes_enabled" in message
+    assert fix in message
+    if fix != _REVALIDATE:
+        assert "revalidate" not in message
