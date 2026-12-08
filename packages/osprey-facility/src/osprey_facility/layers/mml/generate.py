@@ -25,7 +25,16 @@ All inputs are paths the facility supplies:
     table's, and its fact path is the table's. ``owner`` is ``generic`` (a machine
     fact of the model), ``ml-only`` (a fact only the Middle Layer has) or
     ``logic`` (a value the hand-written start-up sets). Any other owner, or a
-    value path twice, stops the generator.
+    value path twice, stops the generator. Two optional columns state how far
+    an item is known: ``item_status`` (``measured``, ``design``, ``stand-in`` or
+    ``not-measured``; empty where the table states none) and ``stand_in`` (what
+    a stand-in stands for and where the real value comes from, set only for a
+    ``stand-in``). Only a ``stand-in`` is marked: its owner row's reason is
+    ``STAND-IN: <stand_in>``. No generated file holds a value beside a comment
+    (the records are JSON, the loader holds no value), so the owner row is where
+    the mark is. A table without the columns, or a row without a status, writes
+    what it wrote before them; the ``reason`` column is the table's own and
+    reaches no generated file.
 ``form``
     Optional. The form of the structs, a CSV file with the columns ``path``,
     ``fact`` and ``value``: ``fields`` (the field names of the struct at
@@ -222,6 +231,10 @@ __all__ = [
 #: The owner kinds of the ownership table.
 _OWNERS = ("generic", "ml-only", "logic")
 
+#: The item statuses of the ownership table, and the one that is marked.
+_ITEM_STATUSES = ("measured", "design", "stand-in", "not-measured")
+_STAND_IN = "stand-in"
+
 #: The parts this generator writes; the lattice hook adds its own.
 PARTS = ("AO", "AD")
 
@@ -294,6 +307,13 @@ class Row:
     derived_from: str = ""
     reason: str = ""
     source: str = ""
+    item_status: str = ""
+    stand_in: str = ""
+
+    @property
+    def mark(self) -> str:
+        """``STAND-IN: <stand_in>`` for a stand-in item; empty for any other."""
+        return f"STAND-IN: {self.stand_in}" if self.item_status == _STAND_IN else ""
 
     @property
     def part(self) -> str:
@@ -538,7 +558,8 @@ def _read_table(path: str | Path) -> tuple[Row, ...]:
     """The rows of an ownership table.
 
     Raises:
-        GenerateError: A row names another owner kind, or a value path repeats.
+        GenerateError: A row names another owner kind or item status, a stand-in
+            states no text or another item states one, or a value path repeats.
     """
     rows: list[Row] = []
     seen: set[str] = set()
@@ -552,7 +573,18 @@ def _read_table(path: str | Path) -> tuple[Row, ...]:
             derived_from=entry.get("derived_from") or "",
             reason=entry.get("reason") or "",
             source=entry.get("source") or "",
+            item_status=entry.get("item_status") or "",
+            stand_in=entry.get("stand_in") or "",
         )
+        if row.item_status and row.item_status not in _ITEM_STATUSES:
+            raise GenerateError(
+                f"{row.value_path}: item status {row.item_status!r} is none of "
+                f"{', '.join(_ITEM_STATUSES)}"
+            )
+        if row.item_status == _STAND_IN and not row.stand_in.strip():
+            raise GenerateError(f"{row.value_path}: a stand-in states what it stands for")
+        if row.stand_in and row.item_status != _STAND_IN:
+            raise GenerateError(f"{row.value_path}: only a stand-in has a stand_in text")
         if row.owner not in _OWNERS:
             raise GenerateError(
                 f"{row.value_path}: owner {row.owner!r} is none of {', '.join(_OWNERS)}"
@@ -1436,6 +1468,17 @@ def _loader(parts: Sequence[str]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _owner(row: Row, status: str, reason: str = "") -> Owner:
+    """The owner row of a table row: its stand-in mark, if any, before ``reason``."""
+    return Owner(
+        row.value_path,
+        row.owner,
+        row.fact_path,
+        status,
+        "; ".join(text for text in (row.mark, reason) if text),
+    )
+
+
 def _owners_csv(owners: Sequence[Owner], header: str = _HEADER) -> str:
     buffer = io.StringIO()
     buffer.write(header + "\n")
@@ -1500,22 +1543,20 @@ def generate(
             former.value(row.value_path)
         except _Unstated as exc:
             missing.append(Missing(row.value_path, row.fact_path, str(exc)))
-            owners.append(Owner(row.value_path, row.owner, row.fact_path, "missing", str(exc)))
+            owners.append(_owner(row, "missing", str(exc)))
             continue
         status = (
             "logic" if row.owner == "logic" and row.value_path not in added.values else "generated"
         )
-        owners.append(Owner(row.value_path, row.owner, row.fact_path, status))
+        owners.append(_owner(row, status))
     hook_missing = {m.value_path: m for m in added.missing}
     missing.extend(added.missing)
     if missing and strict:
         raise MissingFact(missing)
     owners.extend(
-        Owner(
-            row.value_path, row.owner, row.fact_path, "missing", hook_missing[row.value_path].reason
-        )
+        _owner(row, "missing", hook_missing[row.value_path].reason)
         if row.value_path in hook_missing
-        else Owner(row.value_path, row.owner, row.fact_path, "generated")
+        else _owner(row, "generated")
         for row in table
         if row.part in added.parts
     )
@@ -1866,19 +1907,19 @@ def generate_records(
         if row.owner == "logic":
             if part == "B":
                 raise GenerateError(f"{row.value_path}: a part B value has no logic owner")
-            owners.append(Owner(row.value_path, row.owner, row.fact_path, "logic"))
+            owners.append(_owner(row, "logic"))
             continue
         try:
             values[row.value_path] = _fact_value(model, row.fact_path)
         except _Unstated as exc:
             missing.append(Missing(row.value_path, row.fact_path, str(exc)))
-            owners.append(Owner(row.value_path, row.owner, row.fact_path, "missing", str(exc)))
+            owners.append(_owner(row, "missing", str(exc)))
             continue
         # A value copied from a held typed record is ``held``; one a model fact
         # states is ``generated``.
         copied = _record_file(model, row.fact_path.partition("#")[0]) is not None
         status = "held" if copied else "generated"
-        owners.append(Owner(row.value_path, row.owner, row.fact_path, status))
+        owners.append(_owner(row, status))
     if missing and strict:
         raise MissingFact(missing)
     records: dict[str, Value] = {}
@@ -1927,11 +1968,15 @@ class _ControlRoom:
         }
 
 
-def _control_room(facility: str | Path, facts: str | None) -> _ControlRoom:
+def _control_room(
+    facility: str | Path, facts: str | None, stated: str | None = None
+) -> _ControlRoom:
     """The control-room block from the typed facts file ``facts`` (relative to
     ``facility``; rows ``path``, ``matlab_class``, ``size``, ``value``): a 1x1
     struct of the parts, each value at its value path, in row order, and one owner
-    row per value path, status ``stated``. No ``facts`` gives an empty block.
+    row per value path, status ``stated``. No ``facts`` gives an empty block. The
+    owner rows' fact paths name the file ``stated`` (``facts`` when none is
+    given): the logical path a facility resolves to ``facts``.
     ``mml_generated_load.m`` does not read it: these values are data, stated for the
     branch no generated start-up runs.
 
@@ -1955,7 +2000,7 @@ def _control_room(facility: str | Path, facts: str | None) -> _ControlRoom:
             raise GenerateError(f"{facts}: {path}: {exc}") from exc
         pairs.append((path, value))
         glob = re.sub(r"([*?\[\]])", r"[\1]", path).replace("/", "[/]")
-        owners.append(Owner(path, "ml-only", f"{facts}#path={glob}/value", "stated"))
+        owners.append(Owner(path, "ml-only", f"{stated or facts}#path={glob}/value", "stated"))
     return _ControlRoom(_plain_struct(_tree(pairs)), tuple(owners))
 
 
@@ -1991,11 +2036,14 @@ def export(
     guard: str | Path | None = None,
     lattice: LatticeHook | None = None,
     control_room_facts: str | None = None,
+    control_room_stated: str | None = None,
 ) -> dict[str, bytes]:
     """Every file of the configuration of the parts ``tables`` names, by path.
 
     Part A writes :meth:`Generated.files` and the control-room block; parts B, C
-    and D :meth:`Records.files`. Every configuration has the install files under
+    and D :meth:`Records.files`. The control-room block is read from
+    ``control_room_facts``; its owner rows state ``control_room_stated`` as their
+    file where it is given. Every configuration has the install files under
     ``install/`` (:func:`install_files`, copied byte for byte from the package; a
     configuration without part D has the files it had before) and ``config.json``, its
     one manifest: the parts written, the install folder and step, the path step,
@@ -2010,7 +2058,8 @@ def export(
                 facility, tables[part], form=form, guard=guard, lattice=lattice, strict=True
             )
             files.update(generated.files())
-            files.update(_control_room(facility, control_room_facts).files())
+            room = _control_room(facility, control_room_facts, control_room_stated)
+            files.update(room.files())
         else:
             files.update(generate_records(facility, tables[part], part, strict=True).files())
     files.update(install_files(parts))

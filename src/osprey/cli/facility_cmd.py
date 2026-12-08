@@ -1207,10 +1207,16 @@ def export_mml(
 
     \b
     It reads, under the machine root:
-      mml-export/ownership/<ring>-<mode>-<part>.csv  the owner and fact of each value
-      imported/mml-only/form.csv                     the form of the structs, if present
-      mml-export/protection/owner-log.csv            the guard of protected values, if present
-      imported/mml-only/control-room.csv             the control-room values, if present
+      mml-export/ownership/<ring>-<mode>-<part>.csv        the owner and fact of each value
+      imported/mml-only/<ring>-<mode>-form.csv             the form of the structs, if present
+      mml-export/protection/<ring>-<mode>-owner-log.csv    the guard of protected values, if present
+      imported/mml-only/<ring>-<mode>-control-room.csv     the control-room values, if present
+
+    \b
+    Every input is keyed by its ring and mode. A form, guard or control-room
+    file under its unkeyed name (imported/mml-only/form.csv and the like) is the
+    input of no ring and is refused. The owner rows of the control-room values
+    name the unkeyed, logical file: imported/mml-only/control-room.csv.
 
     \b
     It writes into OUT:
@@ -1226,7 +1232,8 @@ def export_mml(
     Two runs on one model write the same bytes. Exits 1 and writes no file when
     the model does not state a value (each value path and its fact path are
     named), when a guarded value disagrees with its guard, when a table is
-    absent, or while the profile does not resolve.
+    absent, when an input is under its unkeyed name, or while the profile does
+    not resolve.
     """
     from osprey.repo_retired import deployment_root
     from osprey_connectors.errors import BuildProfileError
@@ -1242,7 +1249,7 @@ def export_mml(
 
     try:
         files = export_configuration(roots.machine, ring, mode, parts)
-    except GenerateError as error:  # an absent table, a missing fact, a guard
+    except GenerateError as error:  # an absent table, an unkeyed input, a missing fact, a guard
         named = f"Part {', '.join(parts)}" if parts else "The configuration"
         fail(f"{named} of ring {ring}, mode {mode} is not generated.", str(error))
         ctx.exit(1)

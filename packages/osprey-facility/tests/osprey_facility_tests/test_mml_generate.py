@@ -596,6 +596,95 @@ def test_the_owners_file_lists_each_value_with_its_owner(facility: Path) -> None
     assert {r["status"] for r in rows} == {"generated", "logic"}
 
 
+# ── The status of an item: the stand-in mark ──────────────────────────────────
+
+STATUS_COLUMNS = [*TABLE_COLUMNS, "item_status", "stand_in"]
+
+
+def _padded(row: list[str]) -> list[str]:
+    return list(row) + [""] * (len(TABLE_COLUMNS) - len(row))
+
+
+def _write_status_table(root: Path, status: dict[str, tuple[str, str]]) -> Path:
+    """The table with the two status columns, ``status`` giving a value path's
+    ``item_status`` and ``stand_in``."""
+    rows = [_padded(r) + list(status.get(r[0], ("", ""))) for r in TABLE]
+    path = root / "own" / "PART-A.csv"
+    path.write_text(_csv(STATUS_COLUMNS, rows, "the owner of each value"), encoding="utf-8")
+    return path
+
+
+def _owner_rows(files: dict[str, bytes], name: str = "owners.csv") -> dict[str, dict[str, str]]:
+    lines = [line for line in files[name].decode().splitlines() if not line.startswith("#")]
+    return {r["value_path"]: r for r in csv.DictReader(lines)}
+
+
+def test_a_reason_without_an_item_status_changes_no_byte(facility: Path) -> None:
+    """The table's reason is the table's: a row with a reason and no item status
+    writes the same bytes as before the status columns existed."""
+    before = _run(facility).files()
+    reason = TABLE_COLUMNS.index("reason")
+    rows = [_padded(r) for r in TABLE]
+    for row in rows:
+        row[reason] = row[reason] or "a reason"
+    _write_table(facility, rows)
+    assert _run(facility).files() == before
+    _write_status_table(facility, {})
+    assert _run(facility).files() == before
+
+
+def test_a_design_row_has_no_mark(facility: Path) -> None:
+    """Only a stand-in is marked: a measured, design or not-measured item writes the
+    same bytes as one with no status."""
+    before = _run(facility).files()
+    status = {
+        ".AO.PICK.FamilyName": ("design", ""),
+        ".AO.PICK.DeviceList": ("measured", ""),
+        ".AO.PICK.Position": ("not-measured", ""),
+    }
+    _write_status_table(facility, status)
+    after = _run(facility).files()
+    assert after == before
+    assert b"STAND-IN" not in b"".join(after.values())
+
+
+def test_a_stand_in_row_has_the_mark_in_its_owner_row(facility: Path) -> None:
+    """A stand-in item's owner row carries ``STAND-IN: <text>`` as its reason; its
+    value and every other file are unchanged (a record holds no comment)."""
+    before = _run(facility).files()
+    text = "the name of the first family; the owner's list gives the real one"
+    _write_status_table(
+        facility,
+        {".AO.PICK.FamilyName": ("stand-in", text), ".AD.Directory.DataRoot": ("stand-in", "x")},
+    )
+    after = _run(facility).files()
+    assert {n for n in after if after[n] != before[n]} == {"owners.csv"}
+    owners = _owner_rows(after)
+    assert owners[".AO.PICK.FamilyName"]["reason"] == f"STAND-IN: {text}"
+    assert owners[".AO.PICK.FamilyName"]["status"] == "generated"
+    assert owners[".AD.Directory.DataRoot"]["reason"] == "STAND-IN: x"
+    assert owners[".AD.Directory.DataRoot"]["status"] == "logic"
+    marked = [p for p, r in owners.items() if "STAND-IN" in r["reason"]]
+    assert marked == [".AO.PICK.FamilyName", ".AD.Directory.DataRoot"]
+
+
+@pytest.mark.parametrize(
+    ("status", "message"),
+    [
+        (("probably", ""), "item status 'probably' is none of"),
+        (("stand-in", ""), "a stand-in states what it stands for"),
+        (("design", "a text"), "only a stand-in has a stand_in text"),
+        (("", "a text"), "only a stand-in has a stand_in text"),
+    ],
+)
+def test_a_malformed_item_status_stops_the_generator(
+    facility: Path, status: tuple[str, str], message: str
+) -> None:
+    _write_status_table(facility, {".AO.PICK.FamilyName": status})
+    with pytest.raises(gen.GenerateError, match=message):
+        _run(facility)
+
+
 # ── The guard ─────────────────────────────────────────────────────────────────
 
 
@@ -1590,6 +1679,36 @@ def test_the_control_room_block_is_stated_data(records_facility: Path) -> None:
     assert block.owners[0].fact_path == "room.csv#path=.AO.PICK.Monitor.Mode/value"
     assert set(block.files()) == {"control-room.json", "owners-control-room.csv"}
     assert gen._control_room(records_facility, None).value.fields == ()
+
+
+def test_the_control_room_owners_state_the_path_they_are_given(records_facility: Path) -> None:
+    """The block is read from the file it is given, and its owner rows state the
+    path the caller names: the same values, another fact path's file."""
+    read = gen._control_room(records_facility, "room.csv")
+    stated = gen._control_room(records_facility, "room.csv", stated="logical/room.csv")
+    assert stated.value == read.value
+    assert stated.owners[0].fact_path == "logical/room.csv#path=.AO.PICK.Monitor.Mode/value"
+    assert [o.fact_path.partition("#")[2] for o in stated.owners] == [
+        o.fact_path.partition("#")[2] for o in read.owners
+    ]
+
+
+def test_a_stand_in_of_a_record_part_is_marked_in_its_owner_row(
+    records_facility: Path, tmp_path: Path
+) -> None:
+    """Parts B, C and D carry the mark in their owner rows; the records do not
+    change, and a design row and a row with a reason only are not marked."""
+    before = gen.generate_records(records_facility, _ownership(tmp_path / "c.csv", C_TABLE), "C")
+    head = "value_path,class,owner,fact_path,held,derived_from,reason,source,item_status,stand_in\n"
+    status = {"first.s1": "stand-in,the unit of one channel", "first.s2c4": "design,"}
+    body = "".join(f"{v},{c},{o},{f},,,a reason,,{status.get(v, ',')}\n" for v, c, o, f in C_TABLE)
+    marked = tmp_path / "c-status.csv"
+    marked.write_text(head + body)
+    after = gen.generate_records(records_facility, marked, "C").files()
+    assert {n for n, data in after.items() if before.files()[n] != data} == {"owners-C.csv"}
+    owners = _owner_rows(after, "owners-C.csv")
+    assert owners["first.s1"]["reason"] == "STAND-IN: the unit of one channel"
+    assert [p for p, r in owners.items() if r["reason"]] == ["first.s1"]
 
 
 def test_the_loader_does_not_read_the_control_room_block() -> None:
