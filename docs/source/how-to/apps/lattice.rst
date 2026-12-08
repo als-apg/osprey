@@ -53,7 +53,8 @@ Configuration
 =============
 
 The app's ``config`` block in ``profile.yml``. With no ``models`` the app
-offers the deployment's simulator decks, computed by pyAT.
+offers the deployment's simulator decks, computed by pyAT, and every
+single-pass model the simulator serves (see `Single-pass models`_).
 
 .. code-block:: yaml
 
@@ -252,8 +253,9 @@ A single-pass model, one the simulator serves whose facts say
 analysis fits it. The app offers every such model, whatever its engine, beside
 the ``models`` block or without one, and reads it from the simulator. It has
 no deck engine and no energies; ``engine_settings`` and ``analyses`` do not
-apply to it. Two entries are refused when the app starts: a ``models`` entry
-that takes a single-pass model's name, and one that names its deck.
+apply to it. Two entries make the app's config unusable: a ``models`` entry
+that takes a single-pass model's name, and one that names its deck. The app
+still starts, with no model, and the panel shows the error.
 
 A single-pass model offers the analyses its wiring serves:
 
