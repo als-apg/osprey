@@ -159,6 +159,7 @@ TOP_LEVEL_FIELDS = {
     "readonly_run",
     "switch_epoch",
     "any_armed",
+    "write_requests_waiting",
     "locks",
     "owner",
     "servers",

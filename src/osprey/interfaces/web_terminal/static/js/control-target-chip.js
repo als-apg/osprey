@@ -163,6 +163,8 @@ import { AGENT_ACTIVITY_FRAME } from './activity-format.js';
  *   (C-POST)
  * @property {boolean} any_armed  whether any machine's switch is armed for this
  *   login — what enables "Turn all writes off"
+ * @property {number} [write_requests_waiting]  how many programs' write
+ *   requests wait on this login's approval (the sidebar block's count)
  * @property {{readonly_run?: boolean, tier?: string}} [locks]  the locks no
  *   chip gesture lifts
  * @property {TargetRow[]} targets
