@@ -1158,7 +1158,7 @@ facility = out / "tree" / repo_layout.entry("facility").path
 shutil.copytree(fixture, facility, ignore=shutil.ignore_patterns("engines.yaml"))
 models = yaml.safe_load((facility / "simulation/models.yaml").read_text(encoding="utf-8"))
 for record in models[0]["wiring"]:
-    if record["element"] == "BPM3":
+    if record.get("element") == "BPM3":
         record["element"] = "NOSUCH"
 (facility / "simulation/models.yaml").write_text(yaml.safe_dump(models, sort_keys=False))
 print(f"OK: unknown-element tree written under {facility}")

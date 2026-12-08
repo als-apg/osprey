@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- A short synthetic linac on one sequence, LINE, from s=0 m to s=3 m: a
      horizontal and a vertical corrector, a focusing quadrupole, a BPM, a
-     two-gap cavity, a defocusing quadrupole and two more BPMs. Positions are
-     node centres in m from the sequence start. -->
+     two-gap cavity, a defocusing quadrupole and two more BPMs. BPM1 and BPM2
+     read at 350 MHz, BPM3 at 700 MHz. Positions are node centres in m from the
+     sequence start. -->
 <xdxf system="synthetic">
     <sequence id="LINE" len="3.0" pos="0.0">
         <node id="HC1" len="0.0" pos="0.15" type="DCH">
@@ -45,7 +46,7 @@
             <attributes><bpm frequency="3.5e8" /></attributes>
         </node>
         <node id="BPM3" len="0.0" pos="2.8" type="BPM">
-            <attributes><bpm frequency="3.5e8" /></attributes>
+            <attributes><bpm frequency="7.0e8" /></attributes>
         </node>
     </sequence>
 </xdxf>
