@@ -4,15 +4,15 @@
 Build Your Own OSPREY Apps
 ==========================
 
-An **app** is an application your deployment adds to OSPREY: its own code,
-state and view for a piece of work on the machine, used by the operator from a
-page in the web terminal and by the agent from its tools. It can be as small
-as one channel shown and set from a panel, or as large as a machine startup
-app that takes the operator through the whole sequence, tracks each step and
-its checks, and lets the agent run or resume it. It is how a facility extends OSPREY with its own workflows without
-changing OSPREY itself: the app lives in your deployment repository, is built
-and started with the rest of the deployment, and writes to the machine only
-through the same chain as every other write.
+An **app** is an application your deployment adds to OSPREY for a piece of
+work on the machine, used by the operator from a page in the web terminal and
+by the agent from its tools. It can be as small as one channel shown and set
+from a panel, or as large as a machine startup app that takes the operator
+through the whole sequence, tracks each step and its checks, and lets the
+agent run or resume it. It is how a facility extends OSPREY with its own
+workflows without changing OSPREY itself: the app lives in your deployment
+repository, is built and started with the rest of the deployment, and writes
+to the machine only through the same chain as every other write.
 
 An app is made of up to five parts, all described by one file,
 ``apps/<name>/app.yml``. None is required by itself; an app has at least one
@@ -47,8 +47,8 @@ what the agent reads back.
 them with the rest of the deployment. ``osprey app new`` copies a minimal
 working app — one channel, shown in a panel, read and set by two tools — as
 the starting point for your own. This section uses it as its example, under
-the name ``corrector-trim``; it is kept small so that every part fits on a
-page, and an app of your own can be much larger. If you want one of the apps that ship with OSPREY
+the name ``corrector-trim``; it is kept small on purpose, and an app of your
+own can be much larger. If you want one of the apps that ship with OSPREY
 instead, ``osprey app add <name>`` copies it into your deployment.
 
 .. dropdown:: What You'll Learn
