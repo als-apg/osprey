@@ -140,8 +140,13 @@ def _context(root: Path, pin: str | None, files: dict[str, str]) -> Path:
     return root
 
 
-def test_link_to_deployment_links_only_identical_files_outside_the_writable_dir(tmp_path):
-    shared = {"same.txt": "same", "deep/same.txt": "deep", "facility/knowledge/a.md": "kb"}
+def test_link_to_deployment_links_only_identical_files_outside_the_writable_dirs(tmp_path):
+    shared = {
+        "same.txt": "same",
+        "deep/same.txt": "deep",
+        "facility/knowledge/a.md": "kb",
+        "build/.claude/agents/a.md": "agent",
+    }
     deployment = _context(tmp_path / "demo", "2.1.146", {**shared, "differs.txt": "base"})
     login = _context(
         tmp_path / "demo-ops", "2.1.146", {**shared, "differs.txt": "own", "only.txt": "own"}
@@ -158,6 +163,7 @@ def test_link_to_deployment_links_only_identical_files_outside_the_writable_dir(
         ("differs.txt", "own"),
         ("only.txt", "own"),
         ("facility/knowledge/a.md", "kb"),
+        ("build/.claude/agents/a.md", "agent"),
     ):
         assert not (login / relative).is_symlink(), relative
         assert (login / relative).read_text(encoding="utf-8") == text

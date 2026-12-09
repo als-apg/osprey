@@ -4236,7 +4236,10 @@ def _link_to_deployment(deployment: Path, login: Path, *, writable: str = "") ->
 
     Nothing under *writable* is linked: that is the directory the image hands to
     the agent's user (the knowledge bundle, see ``Dockerfile.j2``), and a link
-    there would point at the deployment's root-owned copy.
+    there would point at the deployment's root-owned copy. Nor is anything an
+    operator can claim in the render (``OWNABLE_PREFIXES``): the entrypoint
+    restores a claimed body there only onto a path inside the render, and a link
+    leaves it.
 
     Raises:
         BuildProfileError: The login pins another Claude Code version than the
@@ -4244,6 +4247,7 @@ def _link_to_deployment(deployment: Path, login: Path, *, writable: str = "") ->
             login's sessions would refuse to start against it.
     """
     from osprey.agent_runner.launcher import pinned_cli_version, project_claude_code_config
+    from osprey.interfaces.web_terminal.ownership import OWNABLE_PREFIXES
 
     own, base = (
         pinned_cli_version(project_claude_code_config(root / BUILD_DIR_NAME))
@@ -4256,11 +4260,14 @@ def _link_to_deployment(deployment: Path, login: Path, *, writable: str = "") ->
             f"deployment's, which installs one Claude Code for every login: set "
             f"claude_code.cli_version in profile.yml only."
         )
+    kept = [Path(BUILD_DIR_NAME, prefix) for prefix in OWNABLE_PREFIXES]
+    if writable:
+        kept.append(Path(writable))
     for path in sorted(login.rglob("*")):
         relative = path.relative_to(login)
         twin = deployment / relative
         alike = (
-            not (writable and relative.is_relative_to(writable))
+            not any(relative.is_relative_to(own_dir) for own_dir in kept)
             and path.is_file()
             and not path.is_symlink()
             and twin.is_file()
