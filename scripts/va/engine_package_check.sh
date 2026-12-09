@@ -82,6 +82,14 @@
 #         reported with the element, the host architecture and the 5 s
 #         criterion it is held to. A number over the criterion is reported
 #         for a ruling; it never fails the lane (the bands win over time).
+#      e. the same machine with a stored archive: the profile deploys the
+#         archiver store and recorder, and `osprey up` seeds the store's base
+#         history. The seed holds every physics readback at what its model
+#         solves, and the pyorbit engine is installed in the engine image
+#         alone, so a seed that solved in the host's Python stops the start.
+#         The store is read back from the host: its seed manifest is there, a
+#         BPM position has samples older than this run, and every one of them
+#         is a number, which a model that never solved cannot have written.
 #
 # The lane fails, never skips: a case that cannot run is a FATAL.
 #
@@ -144,6 +152,14 @@ wants() {
     [[ " ${CASES} " == *" $1 "* ]]
 }
 
+# The project's own volumes, by its compose label: the stored archive's data.
+# A store keeps the password its volume was initialized with, and every
+# scaffold writes a new one, so a volume an earlier run left refuses the start.
+drop_volumes() {
+    "${RUNTIME}" volume ls -q --filter "label=com.docker.compose.project=${PROJECT}" 2>/dev/null |
+        xargs "${RUNTIME}" volume rm -f >/dev/null 2>&1 || true
+}
+
 cleanup() {
     local rc=$?
     if [[ -n "${INDEX_PID}" ]]; then
@@ -153,6 +169,7 @@ cleanup() {
         (cd "${DEPLOY}" && "${OSPREY_BIN}" down >/dev/null 2>&1) || true
     fi
     "${RUNTIME}" image rm -f "${BUNDLED_IMAGE}" >/dev/null 2>&1 || true
+    drop_volumes
     # Every image the dev and release builds tagged for the project. Their
     # untagged predecessors stay (no prune here: other stacks share the host);
     # `docker image prune` reclaims them.
@@ -526,6 +543,23 @@ for key, value in (("images.pip_index_url", url), ("images.site_ca", ca)):
         config.pop(key, None)
 open(path, "w", encoding="utf-8").write(yaml.safe_dump(profile, sort_keys=False))
 print(f"OK: site package index {url or '(none)'}")
+PY
+}
+
+# Deploy the stored archive: the archiver store and its recorder, read through
+# the MongoDB archiver, in place of the archive the lane otherwise never stands up.
+stored_archive() {
+    host_py "${DEPLOY}/profile.yml" <<'PY'
+import sys
+import yaml
+path = sys.argv[1]
+profile = yaml.safe_load(open(path, encoding="utf-8"))
+profile["va_archiver"] = {"host": "localhost"}
+config = profile.setdefault("config", {})
+config.pop("archiver.settings.url", None)
+config["archiver.type"] = "mongodb_archiver"
+open(path, "w", encoding="utf-8").write(yaml.safe_dump(profile, sort_keys=False))
+print("OK: the deployment stands up the stored archive")
 PY
 }
 
@@ -1275,6 +1309,47 @@ PY
             fatal "the gate-${gate} timing reported nothing"
     done
     osprey_in_deploy "${WORK}/down-pyorbit.log" down || true
+
+    # The stored archive of a machine whose engine the host does not have.
+    stored_archive
+    drop_volumes
+    build_dev "${WORK}/build-pyorbit-archive.log" ||
+        { tail -80 "${WORK}/build-pyorbit-archive.log" >&2; fatal "osprey build --dev of the pyorbit machine with a stored archive failed"; }
+    SEED_STARTED="$(date +%s)"
+    osprey_in_deploy "${WORK}/up-pyorbit-archive.log" up -d --dev ||
+        { tail -80 "${WORK}/up-pyorbit-archive.log" >&2; fatal "osprey up -d --dev did not seed the stored archive of the pyorbit machine"; }
+    host_py "${DEPLOY}" "${SEED_STARTED}" LN:BPM1:POSITION:X <<'PY'
+import math, sys
+from datetime import UTC, datetime
+from pathlib import Path
+import yaml
+from osprey.simulation.apply import archiver_collection, archiver_store_config
+from osprey_connectors.archiver import field_name
+from osprey_connectors.simulation.archive import DATE_FIELD, MANIFEST_ID
+
+project, started, channel = Path(sys.argv[1]), float(sys.argv[2]), sys.argv[3]
+config = yaml.safe_load((project / "build" / "config.yml").read_text(encoding="utf-8"))
+store = archiver_store_config(config, project)
+if store is None:
+    raise SystemExit("FATAL: the render names no stored archive")
+before = datetime.fromtimestamp(started, UTC)
+with archiver_collection(store) as collection:
+    if collection.find_one({"_id": MANIFEST_ID}) is None:
+        raise SystemExit("FATAL: the store holds no seed manifest")
+    field = field_name(channel)
+    seeded = list(
+        collection.find({DATE_FIELD: {"$lt": before}, field: {"$exists": True}}).limit(2000)
+    )
+if not seeded:
+    raise SystemExit(f"FATAL: {channel} has no sample older than this run's `osprey up`")
+values = [sample[field] for sample in seeded]
+bad = [v for v in values if not isinstance(v, (int, float)) or not math.isfinite(v)]
+if bad:
+    raise SystemExit(f"FATAL: {len(bad)} of {len(values)} seeded {channel} samples are not numbers: {bad[:3]}")
+print(f"OK: {len(values)} seeded samples of {channel}, all finite")
+PY
+    echo "== 10e pyorbit: osprey up seeded the stored archive from the engine image"
+    osprey_in_deploy "${WORK}/down-pyorbit-archive.log" down || true
     echo "== 10 pyorbit first write: $(grep '^TIMING: ' "${WORK}/first-write-timing.log")"
     for gate in A B; do
         echo "== 10d pyorbit: $(grep '^TIMING: ' "${WORK}/gate-${gate}-timing.log")"
