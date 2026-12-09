@@ -2,7 +2,9 @@
 
 The injected beam's settings (``offset_<coordinate>``, ``mismatch_<plane>``)
 are plain held settings, not turn state: every shot reads the values the
-model holds for them, beside the block's launch, optics and jitter.
+model holds for them, beside the block's launch, optics and jitter. So is the
+``shot_turns`` setting: every shot tracks the turns it holds, or the block's
+``turns`` on a ring that wires none.
 
 One :class:`TurnState` per turn-by-turn ring model: per monitor element an
 armed flag and its three turn arrays (``x``, ``y``, ``sum``, each
@@ -36,6 +38,7 @@ from osprey.simulation.engines.pyat_turn_settings import (
     MISMATCH_SIGNALS,
     OFFSET_SIGNALS,
     PULSED_KICK,
+    SHOT_TURNS,
 )
 from osprey.simulation.engines.pyat_variables import (
     TurnArrayVariable,
@@ -314,6 +317,14 @@ class TurnByTurnModel(PyATLatticeModel):
             for variable in channels
             if isinstance(variable, TurnSetpointVariable) and variable.signal in BEAM_SIGNALS
         }
+        self._shot_turns_name: str | None = next(
+            (
+                variable.name
+                for variable in channels
+                if isinstance(variable, TurnSetpointVariable) and variable.signal == SHOT_TURNS
+            ),
+            None,
+        )
         self._kicks: list[TurnSetpointVariable] = [
             variable
             for variable in channels
@@ -440,7 +451,7 @@ class TurnByTurnModel(PyATLatticeModel):
             )
         else:
             status = ShotStatus.TRACKED
-            turns = settings.turns
+            turns = int(reading.alive.shape[-1])
             survived, reached = reading.turns_survived, reading.monitors_reached
         for name in monitors:
             turns_of = state.monitors[name]
@@ -458,10 +469,35 @@ class TurnByTurnModel(PyATLatticeModel):
         state.emitted_pending = True
         state.shot_time = state.now
 
+    def _shot_turns(self) -> int:
+        """The turns the next shot tracks: the ``shot_turns`` setting, else the block's.
+
+        Raises:
+            ShotSetupError: the setting is not a whole number from 1 to the
+                block's ``turns``, the turns the arrays are sized for.
+        """
+        from osprey.simulation.engines.pyat_turns import ShotSetupError
+
+        most = self.turn_state.settings.turns
+        if self._shot_turns_name is None:
+            return most
+        held = float(self.get([self._shot_turns_name])[self._shot_turns_name])
+        if not (np.isfinite(held) and held == int(held) and 1 <= int(held) <= most):
+            raise ShotSetupError(
+                f"{self._shot_turns_name} holds {held:g} turns; a shot tracks a whole "
+                f"number from 1 to {most}"
+            )
+        return int(held)
+
     def _track(
         self, monitors: list[str], shot: int
     ) -> tuple[dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]], TurnReading]:
-        """Each monitor's ``(x, y, sum)`` arrays for one tracked shot, and the shot's reading."""
+        """Each monitor's ``(x, y, sum)`` arrays for one tracked shot, and the shot's reading.
+
+        Raises:
+            ShotSetupError: the bunch cannot be set up, or the ``shot_turns``
+                setting is not a whole number from 1 to the block's ``turns``.
+        """
         from osprey.simulation.engines import pyat_turn_readout, pyat_turns
         from osprey.simulation.engines.pyat_faults import button_gains, sum_gain
         from osprey.simulation.engines.pyat_variables import pilot_tone_on, rf_on
@@ -470,6 +506,7 @@ class TurnByTurnModel(PyATLatticeModel):
         settings = state.settings
         inputs = state.inputs or {}
         previous = state.previous_inputs or {}
+        turns = self._shot_turns()
         lattice = self.lattice.deepcopy()
         pyat_turns.write_declared_apertures(lattice, settings.aperture, settings.apertures)
         beam = self.get(list(self._beam_names.values())) if self._beam_names else {}
@@ -512,7 +549,7 @@ class TurnByTurnModel(PyATLatticeModel):
             settings.injection_index,
             [self.simulator.unique_element_index(name) for name in monitors],
             settings.launch,
-            settings.turns,
+            turns,
             shape=shape,
             key=self.model_id,
             shot=shot,

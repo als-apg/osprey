@@ -499,7 +499,8 @@ records with the signals ``arm``, ``armed``, ``turn_x``, ``turn_y`` and
 ``turns_survived``, ``monitors_reached``, ``shot_status``, ``rf_switch``, ``pilot_tone``, ``stored`` and the injected beam's
 ``offset_<coordinate>`` and ``mismatch_<plane>``, and a ``pulsed_kick`` record
 per pulsed magnet, naming its ``element`` and stating ``plane`` and optionally
-``scale``, ``pulse`` and ``start``. Each array channel is declared
+``scale``, ``pulse`` and ``start``, and a ``shot_turns`` record, the turns a
+shot tracks, optionally stating its ``start``. Each array channel is declared
 ``value_type: waveform`` with ``shape: [<samples>]``,
 ``trigger_sample + turns`` unless the block states more. Each
 ``arm`` and the chain's ``request`` are marked ``command`` by their engines. The build

@@ -988,9 +988,17 @@ that does stops the build. Each wiring record's ``signal``:
 - ``pulsed_kick``: the setting of a pulsed magnet, which kicks a shot at
   its ``element`` on the first turns only. It starts at its ``start``, ``0``
   when it states none; see *Pulsed magnets* below.
+- ``shot_turns``: the turns a shot tracks, a whole number from ``1`` to the
+  block's ``turns``, as a BPM's acquisition length is set per shot. It
+  starts at its ``start``, the block's ``turns`` when it states none, and
+  names no element. The arrays keep their ``samples``: after the last
+  tracked turn they read the beam as that turn left it, and
+  ``turns_tracked`` reads the turns of the last shot. Any other value sets
+  no shot up (``shot_status`` reads it). Without the record every shot
+  tracks the block's ``turns``.
 
 Declare ``arm``, ``rf_switch``, ``pilot_tone``, ``stored``, ``offset_*``,
-``mismatch_*`` and ``pulsed_kick`` channels ``role: setpoint``, and each array
+``mismatch_*``, ``pulsed_kick`` and ``shot_turns`` channels ``role: setpoint``, and each array
 ``value_type: waveform`` with ``shape: [<samples>]``, here
 ``[260]``; every other record is a
 plain float.

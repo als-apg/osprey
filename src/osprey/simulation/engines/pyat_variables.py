@@ -25,7 +25,7 @@ orbit -- lives here, and every bit of it is read from the wiring record (its
   no element): zero sets every cavity's voltage to zero, anything else puts
   back the voltages the deck holds. :func:`rf_on` reads it as a boolean.
 * :class:`TurnSetpointVariable` -- a turn-by-turn setting (``signal: arm``,
-  ``pilot_tone``, ``stored``, ``pulsed_kick``, or one of the injected beam's
+  ``pilot_tone``, ``stored``, ``pulsed_kick``, ``shot_turns``, or one of the injected beam's
   ``offset_<coordinate>`` and ``mismatch_<plane>``) that holds what is
   written and touches no element. :func:`pilot_tone_on` reads the tone as a boolean.
 * :class:`TurnStateVariable` and :class:`TurnArrayVariable` -- a turn-by-turn
@@ -1248,8 +1248,8 @@ class TurnSetpointVariable(PyATLatticeScalarVariable):
     """A turn-by-turn setting that holds what is written.
 
     ``arm``, ``pilot_tone``, ``stored``, and what every shot reads: the
-    injected beam's ``offset_<coordinate>`` and ``mismatch_<plane>``, and a
-    pulsed magnet's ``pulsed_kick``.
+    injected beam's ``offset_<coordinate>`` and ``mismatch_<plane>``, a
+    pulsed magnet's ``pulsed_kick``, and the turns it tracks, ``shot_turns``.
 
     It touches no element and no ring quantity -- no snapshot targets, a write
     that does nothing to the lattice -- so the model serves it from the value
