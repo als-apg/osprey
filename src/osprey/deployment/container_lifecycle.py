@@ -139,6 +139,7 @@ from osprey.deployment.web_terminals.render import web_stack_service_names
 from osprey.deployment.web_terminals.render_images import (
     build_render_images,
     dispatch_worker_tier_image,
+    mark_image_built,
     render_build_session,
     verify_renders,
 )
@@ -2718,7 +2719,7 @@ def _build_project_image(
     env: dict,
     build_context: Path | str | None = None,
     compose_files: Sequence[str] | None = None,
-) -> None:
+) -> str | None:
     """Build the project image the dispatch worker, the ARIEL sync service and the record archive run.
 
     None of those compose services has a ``build:`` block (a second builder for
@@ -2788,15 +2789,28 @@ def _build_project_image(
             ):
                 _report_group("images")
                 _report_step("skipped image build (prebuilt images)")
-            return
+            return None
         if "dispatch_worker" in services:
             _report_fact(
                 f"Dispatch worker uses image {_worker_image_target(config, env)!r} "
                 f"(OSPREY_WORKER_IMAGE / pinned services.dispatch_worker.image). "
                 f"Skipping the {resolve_image_defaults(config)['worker']} build."
             )
-        return
+        return None
+    return build_deployment_image(config, dev_mode, env, build_context)
 
+
+def build_deployment_image(
+    config: dict, dev_mode: bool, env: dict, build_context: Path | str | None = None
+) -> str:
+    """Build the deployment's own image and return its tag.
+
+    The project image :func:`_build_project_image` gates, and the image every
+    login's image is built FROM
+    (:func:`osprey.deployment.web_terminals.render_images.build_render_images`).
+    See :func:`_build_project_image` for *build_context* and the dev wheel.
+    """
+    project_image = str(resolve_image_defaults(config)["worker"])
     runtime = get_runtime_command(config)[0]
     project_root = str(
         Path(build_context) if build_context is not None else resolve_repo_root(config)
@@ -2854,6 +2868,7 @@ def _build_project_image(
         # Same reason, for the third thing this build stages: the context here
         # is the deployment repo itself.
         clear_staged_site_ca(cmd, project_root)
+    return project_image
 
 
 #: The merged env chain, written under the render zone for the delivery shapes
@@ -7023,7 +7038,9 @@ def _start_stack(
     # Handed the compose files this start hands to compose, so the image list
     # and the stack read one service set: an attached project's render holds
     # no agent-record, and the build counts only the services it does hold.
-    _build_project_image(config, dev_mode, env, build_context, compose_files=compose_files)
+    project_image = _build_project_image(
+        config, dev_mode, env, build_context, compose_files=compose_files
+    )
 
     # And the agent record's ClickHouse store, when it is the record's backend:
     # its schema and agent-record's account must exist before agent-record
@@ -7043,6 +7060,10 @@ def _start_stack(
     # built just below are not built again by the web stack's own pass.
     build_session = render_build_session()
     build_session.__enter__()
+    # The project image is the deployment's image every tier image is built
+    # FROM: built just above, it is not built again for the tiers.
+    if project_image is not None:
+        mark_image_built(project_image)
 
     # Whatever stops the start -- a failed build, a refused `up`, an interrupt
     # -- the contexts give the bundle back: they hold it only while a build

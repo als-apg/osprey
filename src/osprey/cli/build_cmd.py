@@ -2601,6 +2601,8 @@ def _render_project(
     # facility file reaches the render only after them, so the name travels
     # from the build's in-memory facility document.
     context["facility_name"] = _facility_display_name(shared.facility, project_name)
+    # A login's image is the deployment's image plus its own render (#3322).
+    context["from_deployment_image"] = not deployment
 
     # The facility description is the profile's when the render names its
     # path, `rules/facility`: the convention copy carries the profile's file in
@@ -4216,7 +4218,58 @@ def _render_container_projects(
                 deployment=False,
             )
         )
+        _link_to_deployment(
+            contexts[0],
+            contexts[-1],
+            writable=_profile_knowledge_bundle_dir(layer_resolved.profile),
+        )
     return contexts
+
+
+def _link_to_deployment(deployment: Path, login: Path, *, writable: str = "") -> None:
+    """Replace each file of *login*'s image context that the deployment's holds alike with a link to it.
+
+    A login's image is built FROM the deployment's (see ``Dockerfile.j2``), which
+    carries the deployment's context at the sibling ``/app/<deployment>/``. So a
+    relative link reaches the same bytes in the image as on this host, and the
+    login's own layer holds only what its render changed (#3322).
+
+    Nothing under *writable* is linked: that is the directory the image hands to
+    the agent's user (the knowledge bundle, see ``Dockerfile.j2``), and a link
+    there would point at the deployment's root-owned copy.
+
+    Raises:
+        BuildProfileError: The login pins another Claude Code version than the
+            deployment. The CLI is installed in the deployment's image, so the
+            login's sessions would refuse to start against it.
+    """
+    from osprey.agent_runner.launcher import pinned_cli_version, project_claude_code_config
+
+    own, base = (
+        pinned_cli_version(project_claude_code_config(root / BUILD_DIR_NAME))
+        for root in (login, deployment)
+    )
+    if own != base:
+        raise BuildProfileError(
+            f"The login {login.name!r} pins claude_code.cli_version {own or 'unset'}, but the "
+            f"deployment pins {base or 'unset'}. A login's image is built from the "
+            f"deployment's, which installs one Claude Code for every login: set "
+            f"claude_code.cli_version in profile.yml only."
+        )
+    for path in sorted(login.rglob("*")):
+        relative = path.relative_to(login)
+        twin = deployment / relative
+        alike = (
+            not (writable and relative.is_relative_to(writable))
+            and path.is_file()
+            and not path.is_symlink()
+            and twin.is_file()
+            and not twin.is_symlink()
+            and path.read_bytes() == twin.read_bytes()
+        )
+        if alike:
+            path.unlink()
+            path.symlink_to(os.path.relpath(twin, path.parent))
 
 
 def _stage_tiered_dispatch_config(zones: _RenderZones, config: dict[str, Any]) -> Path | None:

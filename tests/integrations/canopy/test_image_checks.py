@@ -220,7 +220,9 @@ class TestTheRenderedLine:
         lines = _dockerfile("canopy").splitlines()
         copied = lines.index(f"COPY . /app/{PROJECT}/")
         checks = [i for i, line in enumerate(lines) if line.startswith(PREFIX)]
-        handed_over = next(i for i, line in enumerate(lines) if "groupadd --gid" in line)
+        handed_over = next(
+            i for i, line in enumerate(lines) if line.startswith("RUN chown -R osprey:osprey")
+        )
         assert len(checks) == 2
         assert copied < checks[0] < checks[1] < handed_over
 

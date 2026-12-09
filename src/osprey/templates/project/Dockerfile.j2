@@ -1,3 +1,14 @@
+{% if from_deployment_image -%}
+# Container image for {{ project_name }}: the deployment's image plus this
+# login's render — rendered by `osprey build`. Everything above the render is
+# the deployment's, so it is built once and every login's image shares it; this
+# context links each file it holds alike into the deployment's tree at the
+# sibling /app path. `osprey up` builds the deployment's image first and names
+# it here. By hand, from the deployment repo root:
+#   docker build --build-arg OSPREY_DEPLOYMENT_IMAGE=<deployment image> -t {{ project_name }} -f build/.image/{{ project_name }}/build/Dockerfile build/.image/{{ project_name }}
+ARG OSPREY_DEPLOYMENT_IMAGE
+FROM ${OSPREY_DEPLOYMENT_IMAGE}
+{% else -%}
 # Reference container image for {{ project_name }} — rendered by `osprey build`.
 #
 # `osprey up` builds this for you. To build it by hand: the build context is the
@@ -405,6 +416,17 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 RUN if [ "$OSPREY_OFFLINE" = "1" ]; then osprey vendor fetch; fi
 ENV OSPREY_OFFLINE=${OSPREY_OFFLINE}
 
+# The agent's user, which owns the state zone below (see the privilege split).
+# uid/gid are PINNED rather than left to useradd's next-free, so they are a
+# fact of this image instead of an accident of whichever Debian release the
+# base resolves to: OSPREY_RUNTIME_UID below states the same pair, and the
+# host-side seeding chowns each per-user volume to what that variable says
+# (deployment/web_terminals/seeding.py). A base image that ever ships its own
+# uid 1000 fails this line loudly, which is the right way to find out.
+RUN groupadd --gid 1000 osprey \
+ && useradd --uid 1000 --gid 1000 --create-home --shell /bin/bash osprey
+
+{% endif %}
 # The deployment, verbatim. The build context is a deployment REPO — profile.yml
 # and the source zone beside it, the render below in build/ — so this one COPY
 # reproduces the repo layout inside the image, and nothing here has to know
@@ -471,16 +493,7 @@ RUN cd /app/{{ project_name }} && {{ check }}
 # under the project root, where every reader resolves it: it is rendered only
 # for a deployment that names a project-relative bundle path, and guarded on
 # the directory because a chown of a path that is not there fails the build.
-#
-# uid/gid are PINNED rather than left to useradd's next-free, so they are a
-# fact of this image instead of an accident of whichever Debian release the
-# base resolves to: OSPREY_RUNTIME_UID below states the same pair, and the
-# host-side seeding chowns each per-user volume to what that variable says
-# (deployment/web_terminals/seeding.py). A base image that ever ships its own
-# uid 1000 fails this line loudly, which is the right way to find out.
-RUN groupadd --gid 1000 osprey \
- && useradd --uid 1000 --gid 1000 --create-home --shell /bin/bash osprey \
- && chown -R osprey:osprey /app/{{ project_name }}/var{% if knowledge_bundle_dir | default("") %} \
+RUN chown -R osprey:osprey /app/{{ project_name }}/var{% if knowledge_bundle_dir | default("") %} \
  && if [ -d /app/{{ project_name }}/{{ knowledge_bundle_dir }} ]; then \
         chown -R osprey:osprey /app/{{ project_name }}/{{ knowledge_bundle_dir }}; \
     fi{% endif %}

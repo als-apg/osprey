@@ -14,17 +14,20 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import os
 from pathlib import Path
 
 import pytest
 import yaml
 
+from osprey.cli import build_cmd
 from osprey.deployment.web_terminals.render_images import (
     render_build_profile_shape_problem,
     verify_renders,
 )
 from osprey.deployment.web_terminals.roster import resolve_cards
 from osprey.utils.workspace import IMAGE_DIR_NAME
+from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.workspace import BUILD_DIR_NAME
 from tests.cli._lifecycle_build import invoke_build
 from tests.fixtures.lifecycle_repo import build_exemplar_repo, preserved_environ
@@ -127,6 +130,46 @@ def test_every_tier_and_app_has_an_image_context(built):
         # The container copy is rendered against the path the image sees
         # itself at, so its servers read its own config.
         assert f"/app/{project}/" in (render / ".mcp.json").read_text(encoding="utf-8"), name
+
+
+def _context(root: Path, pin: str | None, files: dict[str, str]) -> Path:
+    config = {"claude_code": {"cli_version": pin}} if pin else {}
+    for relative, text in {**files, "build/config.yml": yaml.safe_dump(config)}.items():
+        (root / relative).parent.mkdir(parents=True, exist_ok=True)
+        (root / relative).write_text(text, encoding="utf-8")
+    return root
+
+
+def test_link_to_deployment_links_only_identical_files_outside_the_writable_dir(tmp_path):
+    shared = {"same.txt": "same", "deep/same.txt": "deep", "facility/knowledge/a.md": "kb"}
+    deployment = _context(tmp_path / "demo", "2.1.146", {**shared, "differs.txt": "base"})
+    login = _context(
+        tmp_path / "demo-ops", "2.1.146", {**shared, "differs.txt": "own", "only.txt": "own"}
+    )
+
+    build_cmd._link_to_deployment(deployment, login, writable="facility/knowledge")
+
+    for relative in ("same.txt", "deep/same.txt", "build/config.yml"):
+        link = login / relative
+        assert link.is_symlink(), relative
+        assert not Path(os.readlink(link)).is_absolute(), relative
+        assert link.resolve() == (deployment / relative).resolve()
+    for relative, text in (
+        ("differs.txt", "own"),
+        ("only.txt", "own"),
+        ("facility/knowledge/a.md", "kb"),
+    ):
+        assert not (login / relative).is_symlink(), relative
+        assert (login / relative).read_text(encoding="utf-8") == text
+
+
+def test_link_to_deployment_refuses_a_login_with_its_own_cli_pin(tmp_path):
+    deployment = _context(tmp_path / "demo", "2.1.146", {"same.txt": "same"})
+    login = _context(tmp_path / "demo-ops", "2.1.147", {"same.txt": "same"})
+
+    with pytest.raises(BuildProfileError, match="claude_code.cli_version"):
+        build_cmd._link_to_deployment(deployment, login)
+    assert not (login / "same.txt").is_symlink()
 
 
 def test_the_build_reports_tier_and_app_render_counts(built):

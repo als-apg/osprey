@@ -375,7 +375,10 @@ What ``osprey build`` and ``osprey up`` do for the web tier
 #. **The start builds each image.** In the preset's local mode
    (``image_source: local``), ``osprey up`` builds one image per render
    (tagged ``<project>:local``, e.g. ``demo-readwrite:local``)
-   from that rendered project — no registry, no CI. Registry mode pulls them
+   from that rendered project — no registry, no CI. Each is built on top of
+   the deployment's own image (``demo:local``), which it builds first: the
+   framework, Claude Code and the shared files are stored once, and a render's
+   image adds only what its render changed. Registry mode pulls them
    instead; see :ref:`multi-user-registry-images`.
 
 #. **Brings up the web tier.** An nginx reverse proxy (container
@@ -472,9 +475,22 @@ else, and that value wins.
 The scaffolded pipeline builds only the facility's own service images, not
 these, so the facility's pipeline must push them.
 Put that job in ``ops/ci-extra.yml`` (see :doc:`../../deploy-a-facility`).
-Build each image from its rendered project, ``build/<project_name>-<render>``:
-the same render ``image_source: local`` builds as
-``<project_name>-<render>:local``.
+Build the deployment's image first, from ``build/.image/<project_name>``, then
+each login's image from its own context, ``build/.image/<project_name>-<render>``,
+naming the deployment's image in a build argument. These are the same builds
+``image_source: local`` runs as ``<project_name>:local`` and
+``<project_name>-<render>:local``:
+
+.. code-block:: bash
+
+   docker build -t "$DEPLOYMENT_IMAGE" \
+     -f build/.image/demo/build/Dockerfile build/.image/demo
+   docker build -t "$REGISTRY/web-terminal-readwrite:$TAG" \
+     --build-arg OSPREY_DEPLOYMENT_IMAGE="$DEPLOYMENT_IMAGE" \
+     -f build/.image/demo-readwrite/build/Dockerfile build/.image/demo-readwrite
+
+A login's image holds only its own render on top of the deployment's, so the
+registry stores the shared layers once per build rather than once per login.
 
 The pipeline pushes the auth sidecar under its name too, unless
 ``modules.web_terminals.auth.image`` pins a published one; see :doc:`login`.
