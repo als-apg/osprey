@@ -107,8 +107,7 @@ permissions, because permissions are a property of a project's ``config.yml``
      - Yes, and only here: the ``setup-mode`` skill, the ``setup_patch``
        tool and the raw terminal
      - Operator chat, with the EVENTS and BLUESKY panels, plus the raw
-       terminal, and the safety switches and the audit list on the settings
-       page
+       terminal and the safety switches on the settings page
 
 .. _multi-user-tiers-posture:
 
@@ -172,7 +171,7 @@ read-only tier.
         - deny (floor)
         - ask + approval hook on a host; refused inside a container
         - deny (floor)
-      * - Admin switches and audit list (``web.config_panel.enabled``)
+      * - Moving a safety switch, ``/api/audit/recent`` (``web.config_panel.enabled``)
         - 403
         - 403
         - enabled
@@ -224,9 +223,8 @@ top: ``readonly.yml`` sets ``control_system.writes: never``, ``readwrite.yml``
 sets it ``asked``, ``admin.yml`` sets it ``allowed`` and lifts the floor.
 A tier adds lists by name and its config keys win; it never subtracts and never
 carries a deployment fact such as services, data or ports. A ``config:`` key the
-deployment decides for every login — the roster, the landing page's notices,
-``images.tag``, ``system.timezone`` — is refused in a tier file, naming
-``profile.yml`` as its home. ``osprey build``
+deployment decides for every login, such as the roster or ``images.tag``, is
+refused in a tier file, naming ``profile.yml`` as its home. ``osprey build``
 lays each tier over the base and renders it into its own project, and
 ``osprey up`` builds one container image from each. Every arrow in the drawing
 is a build step, never a runtime lookup: the web server never asks *who is
@@ -277,19 +275,16 @@ One person's own settings: ``users/``
 A tier is shared by everyone who runs it, and some choices are personal
 rather than a matter of trust: one person wants to be asked before an action
 the rest of their tier runs without asking, or the other way round, or wants a
-skill the tier does not carry. A **person file** carries exactly those choices
-for one login. It is ``users/<name>.yml`` beside
-``tiers/``, named after the person's roster entry; it is optional — most
-people have none — and what it sets reaches this login only.
+skill the tier does not carry. A **person file** carries those choices for one
+login. It is ``users/<name>.yml`` beside ``tiers/``, named after the person's
+roster entry. It is optional; most people have none.
 
 .. raw:: html
    :file: ../../../_diagrams/person-layer.html
 
 ``osprey build`` lays the person file over the person's tier file, and a
 person with a file runs in a render and an image of their own,
-``build/<project_name>-<name>``.
-
-A person file holds two keys, and only what they allow:
+``build/<project_name>-<name>``. A file holds two keys:
 
 .. code-block:: yaml
 
@@ -305,15 +300,13 @@ A person file holds two keys, and only what they allow:
 - ``skills:`` turns on a skill the tier lacks — one from OSPREY's library,
   named bare, or one of the deployment's own, listed as ``skills/<name>`` and
   kept at ``agent/skills/<name>/SKILL.md`` in the deployment's repository. It
-  never turns one off: that is done for every login of the tier, in its file
-  under ``tiers/``.
+  does not turn one off; that is done for the whole tier, in its file under
+  ``tiers/``.
 
-A person keeps exactly their tier's write ceiling (``control_system.writes``)
-and deployment-editing doors: neither is a setting a person file can reach.
-
-``osprey build`` and ``osprey validate`` refuse anything else in a person
-file, each refusal naming the file, the line and the fix. A rebuild after an
-edit changes that person's render and no other login's.
+A person keeps their tier's write ceiling (``control_system.writes``) and
+deployment-editing doors: neither is a setting a person file can reach.
+``osprey build`` and ``osprey validate`` refuse anything else in the file,
+naming the line. A rebuild after an edit changes that person's render only.
 
 What makes it hold
 ==================
@@ -344,8 +337,7 @@ mode. Across all of them sits :ref:`the protected set
 <config-protected-set>`: the files and config keys no agent-side writer may
 rewrite on any tier.
 
-**Layer 3** is what makes the readwrite-versus-admin line *true* rather than
-asserted. In the container the rendered project is owned by root and the
+**Layer 3** is what makes the boundary *true* rather than asserted. In the container the rendered project is owned by root and the
 agent runs as an unprivileged user, so a write that slipped every gate — or a
 command the operator types at the terminal's own shell, which no permission
 list sees — fails at the operating system. No image hands a rendered file to the
@@ -367,8 +359,8 @@ more than is true:
 
    **Admin is a trusted person, not a gated one.** On a host, carol's raw
    terminal is a shell beside the render, so the protected set's refusal
-   there is a gate, not a lock: her own shell can edit any key. The protected set defends against the
-   *agent* rewriting its own safety layer; it does not defend against the
+   there is a gate, not a lock: her own shell can edit any key. The
+   protected set defends against the *agent* rewriting its own safety layer; it does not defend against the
    deployment's administrator, and does not pretend to.
 
 Watch it act
@@ -420,9 +412,7 @@ moment. Everything else — the terminal server, the tool servers, the agent's
 rendered artifacts — reads its configuration once and caches it for the life
 of the process, and nothing watches the file. So an edit outside those
 hook-read keys takes effect on the next build and restart: ``setup_patch``
-prepares a change; it is not a live control. Inside a container there is
-nothing to prepare, because ``setup_patch`` refuses there and the change goes
-into the deployment's files and a rebuild.
+prepares a change; it is not a live control.
 
 **A run-time edit is invisible to the drift check.** ``osprey up`` compares
 ``build/`` against ``profile.yml`` and the files that profile names — it never
@@ -436,8 +426,8 @@ next build renders it away.
 
 **It is also the tier that can read the audit trail from inside a container.**
 ``GET /api/audit/recent`` is open to the admin login alone
-(``web.config_panel.enabled``), and returns the newest safety records from *that container's own* subdirectory —
-never another user's, which no container can reach. A view across the whole
+(``web.config_panel.enabled``), and returns the newest safety records from
+*that container's own* subdirectory — never another user's, which no container can reach. A view across the whole
 deployment is the deploy host's shell, not a tier.
 
 So the admin tier's real distinction is not a wider set of live knobs. It is

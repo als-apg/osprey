@@ -930,14 +930,12 @@ sign-in did not open grayed out; it needs ``auth.method`` ``password`` or
 ``modules.web_terminals.renders`` is the render catalog: one entry per file in
 ``tiers/``, keyed by that file's name, with its ``kind`` (``tier``, or
 ``shared`` for a login only ``shared:`` names), ``project`` and
-``project_path``. It also has one entry per person file ``users/<name>.yml``
-the roster binds, keyed by the person's name, with ``kind`` ``person``, its
-own ``project`` and ``project_path``, ``tier`` — the access level the render
-is built from — and that access level's ``extra_mounts``, ``seed_base`` and
-``image``, since a person file sets none of them. ``osprey build`` writes the
-catalog into ``build/config.yml``; a profile that spells it is refused. Set a
-render's ``extra_mounts``, ``seed_base`` or ``image`` at the top of its login
-file instead.
+``project_path``. A person file ``users/<name>.yml`` adds an entry keyed by the
+person's name, with ``kind`` ``person`` and the ``tier`` it is built from; its
+per-render keys are that tier's. ``osprey build`` writes the catalog into
+``build/config.yml``; a profile that spells it is refused. Set a render's
+``extra_mounts``, ``seed_base`` or ``image`` at the top of its login file
+instead.
 
 .. _config-artifact-server:
 
@@ -1771,23 +1769,12 @@ recorded in :ref:`the audit trail <reference-audit-trail>`, under
 an ``audit`` entry filed under the acting identity, whose ``surface`` names
 the surface that refused it.
 
-.. note:: **For maintainers: where the key families are defined**
+.. note:: **For maintainers**
 
-   The protected ``config.yml`` keys are not listed by hand. They are derived
-   from the config-key manifest, ``src/osprey/profiles/config_key_manifest.yml``,
-   which records every key the framework reads. Its ``setting_families:``
-   section sorts each key into exactly one family by glob, the most specific
-   glob winning; a key no family claims, or two families claim equally, fails
-   the load. A family states what it decides (``meaning``), whether a login's
-   tier may set its own value (``scope``), whether the profile or the build
-   sets it (``change_by``), and ``agent_may_change`` — every key of a family
-   with ``agent_may_change: false`` is in the protected set. Its
-   ``page_sections:`` section orders the settings page that shows the
-   families. A key's own row may add how its value is read and named on the
-   page (``type``, ``values``, ``label``) and, for a key the build works out,
-   ``derived_from``, the phrase a refusal uses to name its origin. The
-   manifest's header comment is the full field reference, and the loader
-   refuses a malformed entry when it reads the file.
+   The protected ``config.yml`` keys are derived from the setting families in
+   ``src/osprey/profiles/config_key_manifest.yml``: every key of a family with
+   ``agent_may_change: false`` is protected. The file's header comment is the
+   field reference.
 
 .. seealso::
 

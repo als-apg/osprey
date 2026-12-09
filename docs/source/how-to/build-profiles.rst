@@ -301,8 +301,7 @@ channel:
    * - ``.osprey-manifest.json``
      - the build itself
    * - ``settings-sources.json``
-     - the build itself: it records where each rendered ``config.yml`` key
-       came from
+     - the build itself (:ref:`build-settings-sources`)
    * - ``data/channel_limits.json``
      - the build, from ``facility/limits.yaml``
    * - ``data/pyaml/<model>/``
@@ -650,9 +649,7 @@ the per-render keys ``extra_mounts``, ``seed_base`` and ``image``, and the
 connector, the provider, ``port_base``, a service block,
 ``machine:``, ``services:`` — is refused on a login, naming ``profile.yml`` as
 its home, and so are ``extends:`` and ``exclude:``. So is a ``config:`` key the
-deployment decides for every login, such as the roster,
-``bluesky.plan_dirs``, ``health.plugins`` or ``images.tag``: a login's
-``config:`` carries only keys an access level or one login may set
+deployment decides for every login, such as the roster or ``images.tag``
 (:ref:`profile-layer-scope`). A login never subtracts.
 
 ``lists:`` says how the file's lists meet the deployment's:
@@ -727,19 +724,8 @@ One person's own file
 
 A person file lets one person be asked about an action differently from
 the rest of their tier, or carry a skill the tier does not, without a tier of
-their own. It is ``users/<name>.yml``, named after their roster entry. The
-build lays it over their tier file and renders that person into their own
-project, ``build/<project_name>-<name>``.
-
-.. raw:: html
-   :file: ../_diagrams/person-layer.html
-
-A person file holds ``config:`` and ``skills:`` and nothing else. Its
-``config:`` sets per-action approval choices only —
-``approval.tools.<tool>: always`` or ``skip`` — and its ``skills:`` turns on
-skills the login lacks, never off: a library skill by its bare name, or one of
-the deployment's own as ``skills/<name>``, kept at
-``agent/skills/<name>/SKILL.md``:
+their own. It is ``users/<name>.yml``, named after their roster entry, and
+holds only per-action approval choices and skills to turn on:
 
 .. code-block:: yaml
 
@@ -749,18 +735,9 @@ the deployment's own as ``skills/<name>``, kept at
    skills:
      - logbook-deep-research
 
-The write ceiling and the deployment-editing doors stay the tier's. Anything
-else is refused, naming the file, the line and the fix
-(:ref:`multi-user-person-file`). Check one file with:
-
-.. code-block:: bash
-
-   osprey validate users/alice.yml
-
-``users/`` holds one ``<name>.yml`` per person and nothing else. ``osprey init
---force`` and ``--reset`` leave it alone, ``osprey users remove`` deletes the
-person's file with their roster entry, and the folder is never copied into an
-image.
+The build lays it over their tier file and renders that person into their own
+project, ``build/<project_name>-<name>``. The write ceiling stays the tier's.
+:ref:`multi-user-person-file` says what the file may set.
 
 
 .. _profile-exclude:
@@ -1163,8 +1140,7 @@ Checking a profile without building
 Resolves the profile and runs the full consistency check — convention
 directories, the facility tree, service templates, lifecycle steps, environment
 variables, every file under ``tiers/`` and ``users/`` — reporting every problem
-found, not just the first. Given a person file, it judges that file against the
-deployment it sits in, in the words the build uses.
+found, not just the first.
 
 The profile is yours to edit. No difference from the preset it was
 materialized from is refused or listed. When the preset bundled with your
@@ -1357,15 +1333,11 @@ Your own files come from the convention directories and are marked as yours.
 Where each setting came from
 ----------------------------
 
-To find the file to edit for a setting you want changed, read
-``settings-sources.json``: for every key of the rendered ``config.yml`` it
-names the input that set it. :ref:`The settings page
-<web-terminal-settings-page>` reads it too, to mark what a person file set. It
-holds no values — only the dotted key
-and its sources — so it is safe to share where ``config.yml`` itself is not.
-The build writes it after the last step that changes ``config.yml`` and before
-the manifest stamp, so it ships with the render it describes and the manifest
-covers it like any other file of ``build/``. A login's render carries its own.
+A value in the rendered ``config.yml`` can come from ``profile.yml``, a login
+file, a preset or the framework's default. To change it you need the file that
+set it, and ``settings-sources.json``, beside ``config.yml`` in every render,
+names that file and line for each key. It holds keys and sources but no
+values, so it can be shared where ``config.yml`` cannot.
 
 .. code-block:: json
 
@@ -1379,30 +1351,16 @@ covers it like any other file of ``build/``. A login's render carries its own.
      "schema": 1
    }
 
-Each key maps to a list of sources, most often one. A list setting that several
-layers added to names each contributor in merge order. A source is one of:
+A key lists more than one source when several files added to the same list.
+A source is one of:
 
-.. list-table::
-   :header-rows: 1
-   :widths: 34 66
+- ``<path>:<line>`` — the file and line in your repository that set the key.
+- ``preset:<name>`` — a bundled preset; override the key in your profile.
+- ``derived:<step>`` — the build set it; ``derived:<step>@<path>:<line>``
+  names the profile line it was worked out from.
+- ``default`` — nothing set it; the value is the framework's own.
 
-   * - Source
-     - Meaning
-   * - ``<path>:<line>``
-     - The profile file and line that spell the key — ``profile.yml``, a host
-       variant, a login file or a local ``extends`` base, relative to the
-       deployment repository.
-   * - ``preset:<name>``
-     - A bundled preset, reached by name or through ``extends``.
-   * - ``derived:<step>``
-     - A build step that sets the value itself, with no profile line behind it.
-   * - ``derived:<step>@<path>:<line>``
-     - A build step that works the value out from a profile field, and the
-       line that states that field.
-   * - ``default``
-     - No input set the key; the value is the framework's own.
-
-The file is rewritten on every build. Edit the profile, never this file.
+Each build rewrites the file: edit the file it names, then rebuild.
 
 
 Troubleshooting

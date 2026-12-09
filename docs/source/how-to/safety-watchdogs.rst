@@ -354,9 +354,8 @@ if the feature were not there.
 
 To pause the watchdogs of one web terminal without a rebuild:
 
-#. Open **Settings** › **Checks** on the admin login. The switches show only
-   where ``web.config_panel.enabled`` marks the login as the admin's, which is
-   off unless the profile or the tier turns it on.
+#. Open **Settings** › **Checks** on the admin login, the one with
+   ``web.config_panel.enabled``; other logins see no switches.
 #. Turn **Safety watchdog** off. From then on, prompts in that terminal are not
    judged and no new hold opens.
 

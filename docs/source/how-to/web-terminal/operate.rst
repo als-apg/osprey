@@ -80,9 +80,6 @@ The window has a sidebar on the left and two panes:
   transcripts and artifacts. You can open and resume them (see
   :ref:`how-to-run-scenarios`).
 
-**☰ More** › **Settings** opens :ref:`the settings page
-<web-terminal-settings-page>`, which shows what this login's assistant may do.
-
 Copying text works the way it does in a desktop terminal: drag over the
 agent's output and the selection is already on your clipboard, with no key to
 press.
@@ -94,8 +91,6 @@ Ctrl+C always interrupts the agent.
 Serve the terminal over HTTPS for copying to work in every browser. On a plain
 ``http://`` page, copying falls back to an older browser mechanism that Safari
 may refuse.
-
-.. _web-terminal-tiles:
 
 .. _web-terminal-settings-page:
 
@@ -125,17 +120,15 @@ and a detail behind it:
   hand work to and what each reaches, and its skills.
 
 The search box finds a channel, an action, a helper or a skill, grouped under
-Channels, Permissions, Helpers and Skills, and opens the matching detail. It
-also answers for a channel no limit lists.
-
+Channels, Permissions, Helpers and Skills, and opens the matching detail.
 A value that comes from a :ref:`person file <multi-user-person-file>` rather
 than the login's tier is marked *this login only*.
 
-Every login sees the same page for its own build. The admin login
-(``web.config_panel.enabled``, which the ``hello-world`` preset and the
-``admin`` tier set) also sees the safety switches under **Checks**, where it
-can turn a check off, and the settings-editing skill under
-**Assistant**.
+The admin login (``web.config_panel.enabled``, which the ``hello-world``
+preset and the ``admin`` tier set) also sees the safety switches under
+**Checks**, where it can turn a check off.
+
+.. _web-terminal-tiles:
 
 Tiles
 -----
