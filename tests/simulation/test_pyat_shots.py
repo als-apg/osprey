@@ -21,6 +21,7 @@ from osprey.facility.views.simulator import simulator_wiring
 from osprey.simulation.engines import pyat as engine
 from osprey.simulation.engines import pyat_turn_readout, pyat_turns
 from osprey.simulation.engines.pyat_turn_state import ShotStatus, turn_state_of
+from osprey_facility.errors import FacilityBuildError
 from osprey_facility.records import FacilityRecords
 
 MODEL = "SR"
@@ -1505,3 +1506,83 @@ class TestARecordLongerThanTheTrackedTurns:
         assert _value(model, TURNS_SURVIVED) == TURNS
         np.testing.assert_allclose(total[SAMPLES:], total[SAMPLES - 1], rtol=0.05)
         assert total[SAMPLES - 1] > 10 * abs(total[0]) + 0.1
+
+
+SHOT_TURNS = "SR:DIAG:TBT:TURNS:SP"
+FEWER = 8  # turns a shot tracks when the setting asks for fewer than TURNS
+
+
+def _turns_ring(demo: dict[str, Any], active: dict[str, Any] | None = None, **words: Any) -> Any:
+    record = _record("shot_turns", SHOT_TURNS, write=True)
+    record["engine"].update(words)
+    # The default a record carries is the start value the build computed for it.
+    record["default"] = engine.start_values(demo["deck"], [record], _settings(demo))[SHOT_TURNS]
+    records = [*demo["wiring"], *_turn_records(), record]
+    model = engine.build(MODEL, records, demo["deck"], _settings(demo), active or {})
+    engine.advance(model, 0.0)
+    return model
+
+
+class TestTheTurnsAShotTracks:
+    def test_it_starts_at_the_blocks_turns(self, demo):
+        model = _turns_ring(demo)
+        assert _value(model, SHOT_TURNS) == TURNS
+        _first_shot(model)
+        assert _value(model, TURNS_TRACKED) == TURNS
+
+    def test_it_starts_at_the_stated_start_and_a_reset_returns_it(self, demo):
+        model = _turns_ring(demo, start=FEWER)
+        assert _value(model, SHOT_TURNS) == FEWER
+        model.set({SHOT_TURNS: TURNS})
+        model.reset()
+        assert _value(model, SHOT_TURNS) == FEWER
+
+    def test_a_shot_tracks_the_written_turns_in_arrays_of_the_stated_samples(self, demo, ring):
+        model = _turns_ring(demo)
+        model.set({SHOT_TURNS: FEWER})
+        x, _ = _first_shot(model)
+        assert _value(model, TURNS_TRACKED) == FEWER
+        assert _value(model, TURNS_SURVIVED) == FEWER
+        assert x.shape == (SAMPLES,)
+        # The turns tracked read as the same turns of a shot that tracks them all.
+        full, _ = _first_shot(ring)
+        np.testing.assert_array_equal(x[: TRIGGER + FEWER], full[: TRIGGER + FEWER])
+
+    def test_the_active_scenario_states_the_turns(self, demo):
+        model = _turns_ring(demo, active={SHOT_TURNS: FEWER})
+        _first_shot(model)
+        assert _value(model, TURNS_TRACKED) == FEWER
+
+    @pytest.mark.parametrize("held", [0.0, TURNS + 1.0, 2.5])
+    def test_a_turns_setting_out_of_reach_sets_no_shot_up(self, demo, held):
+        model = _turns_ring(demo)
+        model.set({SHOT_TURNS: held})
+        _first_shot(model)
+        assert _value(model, SHOT_STATUS) == ShotStatus.NOT_SET_UP
+        assert _value(model, TURNS_TRACKED) == 0
+
+    @pytest.mark.parametrize("start", [0, TURNS + 1, 2.5])
+    def test_a_start_out_of_reach_stops_the_build(self, demo, start):
+        record = _record("shot_turns", SHOT_TURNS, write=True)
+        record["engine"]["start"] = start
+        with pytest.raises(FacilityBuildError, match=f"from 1 to the block's {TURNS}"):
+            engine.start_values(demo["deck"], [record], _settings(demo))
+
+    def test_a_shot_no_monitor_reads_is_tracked_for_its_first_turn_alone(self, demo):
+        charge = "SR:DIAG:CHARGE:01"
+        record = _record("shot_turns", SHOT_TURNS, write=True)
+        record["default"] = float(FEWER)
+        records = [
+            *demo["wiring"],
+            *_turn_records(),
+            _record("element_charge", charge, element="BPM01"),
+            record,
+        ]
+        model = engine.build(MODEL, records, demo["deck"], _settings(demo), {})
+        engine.advance(model, 0.0)
+        _deliver(model, 0.0, baseline=True)
+        _deliver(model, 1.0, charge=2.0)
+        engine.advance(model, 1.0)
+        assert _value(model, SHOT_STATUS) == ShotStatus.TRACKED
+        assert _value(model, TURNS_TRACKED) == 1
+        assert _value(model, charge) == pytest.approx(2.0)

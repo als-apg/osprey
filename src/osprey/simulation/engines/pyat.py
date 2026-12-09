@@ -1181,6 +1181,17 @@ def _turn_start_values(
                     "kick angle",
                     "name a corrector or a magnet element of the deck, not a drift or a marker",
                 )
+        elif signal == turn_settings.SHOT_TURNS:
+            try:
+                turn_settings.shot_turns_start(record, block.turns)
+            except ValueError as error:
+                raise _stop(
+                    deck,
+                    record_id,
+                    "wiring",
+                    str(error),
+                    f"state a start from 1 to {block.turns}, or none for {block.turns}",
+                ) from None
         if signal in turn_settings.ARRAY_SIGNALS:
             shape = list(shapes.get(address, ()))
             if shape != [block.samples]:
@@ -1268,7 +1279,7 @@ def describe(wiring_record: Any) -> Mapping[str, Any]:
 
     A record whose engine block names a ``signal`` is a turn-by-turn record,
     described by :func:`pyat_turn_settings.describe_signal`: ``arm``,
-    ``rf_switch``, ``pilot_tone``, ``stored`` and the injected beam's
+    ``rf_switch``, ``pilot_tone``, ``stored``, ``shot_turns`` and the injected beam's
     ``offset_<coordinate>`` and ``mismatch_<plane>`` are setpoints refreshing
     ``pass``; ``armed``, ``armed_word``, ``record_count``, ``turn_x``,
     ``turn_y``, ``turn_sum``, ``element_charge`` and the shot read-outs
@@ -1736,8 +1747,8 @@ def build(
       (:class:`~osprey.simulation.engines.pyat_variables.RFSwitchVariable`);
       it starts on;
     * every other turn-by-turn record (an engine ``signal``, on a turn-by-turn
-      ring only): ``arm``, ``pilot_tone`` and ``stored`` are settings that
-      hold what is written; ``armed``, a monitor's status word and record
+      ring only): ``arm``, ``pilot_tone``, ``stored`` and ``shot_turns`` are
+      settings that hold what is written; ``armed``, a monitor's status word and record
       count, the turn arrays, an element's charge and the shot read-outs are
       read-only model state, read from the ring's turn state
       (:class:`~osprey.simulation.engines.pyat_turn_state.TurnState`), which

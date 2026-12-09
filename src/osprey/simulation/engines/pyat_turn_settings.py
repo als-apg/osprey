@@ -86,7 +86,10 @@ the record is worth (1 by default), and a ``pulse``, the share of the kick the
 bunch meets on each turn from the first (``[1.0]`` by default, one turn), and a
 ``start``, the record's setting at boot and after a reset, in the record's own
 unit (0 by default). A shot is kicked at the record's element by what the record
-holds; the closed orbit is not. A :data:`SHOT_FAULT` record is a setting no
+holds; the closed orbit is not. A :data:`SHOT_TURNS` record is the turns a shot
+tracks, a whole number from 1 to the block's ``turns``, which the arrays are
+sized for; it may state a ``start``, the block's ``turns`` by default. A shot
+tracks the block's ``turns`` where no such record is wired. A :data:`SHOT_FAULT` record is a setting no
 machine has: it makes its element miss a shot in one of the :class:`ShotFault`
 ways, so that a client can rehearse the failure. The :data:`DELIVERY_DELAY`
 record, a setting no machine has either, is the time from a shot to its arrays,
@@ -139,6 +142,7 @@ __all__ = [
     "RING_SIGNALS",
     "SETTING_SIGNALS",
     "SHOT_SIGNALS",
+    "SHOT_TURNS",
     "SIGNALS",
     "InjectedTwiss",
     "TurnSettings",
@@ -151,6 +155,7 @@ __all__ = [
     "kick_words",
     "normalise",
     "served_settings",
+    "shot_turns_start",
     "signal_of",
     "start_value",
     "stated_buttons",
@@ -266,6 +271,9 @@ ELEMENT_CHARGE = "element_charge"
 PULSED_KICK = "pulsed_kick"
 #: The words a :data:`PULSED_KICK` record's engine block may state beside the signal.
 KICK_WORDS: tuple[str, ...] = ("plane", "scale", "pulse", "start")
+#: The signal of the turns a shot tracks: from 1 to the block's ``turns``, the
+#: turns the arrays are sized for. A BPM's acquisition length, set per shot.
+SHOT_TURNS = "shot_turns"
 #: The signal of the setting that makes a monitor, or an element whose charge
 #: is read, miss a shot. It exists in the simulator only.
 SHOT_FAULT = "shot_fault"
@@ -287,7 +295,7 @@ SHOT_SIGNALS: tuple[str, ...] = (
 _WHOLE_SIGNALS: frozenset[str] = frozenset({"armed", ARMED_WORD, RECORD_COUNT, *SHOT_SIGNALS})
 #: The signals of the whole ring, whose records name no element.
 RING_SIGNALS: frozenset[str] = frozenset(
-    {*SHOT_SIGNALS, "rf_switch", "pilot_tone", DELIVERY_DELAY, *BEAM_SIGNALS}
+    {*SHOT_SIGNALS, "rf_switch", "pilot_tone", SHOT_TURNS, DELIVERY_DELAY, *BEAM_SIGNALS}
 )
 #: The signals written by a client: each a setpoint.
 SETTING_SIGNALS: frozenset[str] = frozenset(
@@ -297,13 +305,16 @@ SETTING_SIGNALS: frozenset[str] = frozenset(
         "pilot_tone",
         "stored",
         PULSED_KICK,
+        SHOT_TURNS,
         SHOT_FAULT,
         DELIVERY_DELAY,
         *BEAM_SIGNALS,
     }
 )
 
-#: Every wiring signal with its start value; an array starts as zeros.
+#: Every wiring signal with its start value; an array starts as zeros, and
+#: :data:`SHOT_TURNS` at its ``start`` or the block's ``turns``
+#: (:func:`start_value`), never at the 0 held here.
 SIGNALS: dict[str, float] = {
     "arm": 0.0,
     "armed": 0.0,
@@ -320,6 +331,7 @@ SIGNALS: dict[str, float] = {
     **dict.fromkeys(OFFSET_SIGNALS, 0.0),
     **dict.fromkeys(MISMATCH_SIGNALS, 1.0),
     PULSED_KICK: 0.0,
+    SHOT_TURNS: 0.0,
     SHOT_FAULT: 0.0,
     DELIVERY_DELAY: 0.0,
 }
@@ -1125,6 +1137,30 @@ def kick_start(record: Any) -> float:
     return float(start)
 
 
+def shot_turns_start(record: Any, turns: int) -> int:
+    """A :data:`SHOT_TURNS` record's setting at boot and after a reset.
+
+    The engine block's ``start``, or the block's ``turns`` when it states none.
+
+    Args:
+        record: The wiring record.
+        turns: The block's ``turns``, the most a shot tracks.
+
+    Raises:
+        ValueError: naming the address for a ``start`` that is not a whole
+            number from 1 to ``turns``.
+    """
+    start = field(field(record, "engine"), "start")
+    if start is None:
+        return int(turns)
+    if not _is_number(start) or float(start) != int(start) or not 1 <= int(start) <= turns:
+        raise ValueError(
+            f"{field(record, 'address')}: start {start!r} is not a whole number of turns "
+            f"from 1 to the block's {turns}"
+        )
+    return int(start)
+
+
 def _is_number(value: Any) -> bool:
     """Whether ``value`` is a finite number and no boolean."""
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
@@ -1134,8 +1170,8 @@ def describe_signal(record: Any) -> Mapping[str, Any]:
     """Describe a wiring record whose engine block names a ``signal``.
 
     A setting signal (``arm``, ``rf_switch``, ``pilot_tone``, ``stored``,
-    :data:`PULSED_KICK`, :data:`SHOT_FAULT`, :data:`DELIVERY_DELAY` and the
-    injected beam's :data:`BEAM_SIGNALS`) is a ``setpoint`` refreshing
+    :data:`PULSED_KICK`, :data:`SHOT_TURNS`, :data:`SHOT_FAULT`,
+    :data:`DELIVERY_DELAY` and the injected beam's :data:`BEAM_SIGNALS`) is a ``setpoint`` refreshing
     ``pass``; the rest (``armed``, :data:`ARMED_WORD`, :data:`RECORD_COUNT`,
     the turn arrays, :data:`ELEMENT_CHARGE` and the shot read-outs
     :data:`SHOT_SIGNALS`) are ``output`` refreshing ``event``. No signal has a
@@ -1145,8 +1181,9 @@ def describe_signal(record: Any) -> Mapping[str, Any]:
 
     Raises:
         ValueError: naming the address for an unknown signal; any other key
-            beside ``signal``, but a pulsed kick's :data:`KICK_WORDS` and a
-            status word's :data:`WORD_WORDS`; a
+            beside ``signal``, but a pulsed kick's :data:`KICK_WORDS`, a
+            status word's :data:`WORD_WORDS` and a :data:`SHOT_TURNS` record's
+            ``start``; a
             ``calibration``, which no turn-by-turn record is read or written
             through; a setting not wired ``direction: write``, or another signal that
             is; a monitor signal, an element's charge, a pulsed kick or a
@@ -1161,7 +1198,8 @@ def describe_signal(record: Any) -> Mapping[str, Any]:
             f"{address} names unknown signal {signal!r}; use one of {', '.join(SIGNALS)}"
         )
     block = field(record, "engine")
-    allowed = {"signal", *{PULSED_KICK: KICK_WORDS, ARMED_WORD: WORD_WORDS}.get(signal, ())}
+    words = {PULSED_KICK: KICK_WORDS, ARMED_WORD: WORD_WORDS, SHOT_TURNS: ("start",)}
+    allowed = {"signal", *words.get(signal, ())}
     extra = (
         sorted(str(key) for key in block if key not in allowed)
         if isinstance(block, Mapping)
@@ -1212,8 +1250,8 @@ def start_value(
 
     Zeros of ``block.samples`` for an array, the block's own factor for a
     mismatch, a pulsed kick's ``start`` (:func:`kick_start`) and a status
-    word's background (:func:`word_words`) when the ``record`` is given, else
-    the signal's scalar.
+    word's background (:func:`word_words`) when the ``record`` is given, the
+    turns a shot tracks (:func:`shot_turns_start`), else the signal's scalar.
     """
     if signal in ARRAY_SIGNALS:
         return [0.0] * block.samples
@@ -1221,6 +1259,8 @@ def start_value(
         return block.mismatch[MISMATCH_SIGNALS.index(signal)]
     if signal == PULSED_KICK and record is not None:
         return kick_start(record)
+    if signal == SHOT_TURNS:
+        return float(block.turns if record is None else shot_turns_start(record, block.turns))
     start = SIGNALS[signal]
     if signal == ARMED_WORD and record is not None:
         start = float(word_words(record)[1])

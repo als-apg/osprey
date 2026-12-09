@@ -1049,6 +1049,14 @@ that does stops the build. Each wiring record's ``signal``:
 - ``pulsed_kick``: the setting of a pulsed magnet, which kicks a shot at
   its ``element`` on the first turns only. It starts at its ``start``, ``0``
   when it states none; see *Pulsed magnets* below.
+- ``shot_turns``: the turns a shot tracks, a whole number from ``1`` to the
+  block's ``turns``, as a BPM's acquisition length is set per shot. It
+  starts at its ``start``, the block's ``turns`` when it states none, and
+  names no element. The arrays keep their ``samples``: after the last
+  tracked turn they read the beam as that turn left it, and
+  ``turns_tracked`` reads the turns of the last shot. Any other value sets
+  no shot up (``shot_status`` reads it). Without the record every shot
+  tracks the block's ``turns``.
 - ``shot_fault``: a setting no machine has, which makes its ``element`` miss
   the next shots. It starts at ``0``; see *Rehearsing a missed shot* below.
 - ``delivery_delay``: a setting no machine has, the seconds from a shot to its
@@ -1056,8 +1064,8 @@ that does stops the build. Each wiring record's ``signal``:
   *Rehearsing a late delivery* below.
 
 Declare ``arm``, ``rf_switch``, ``pilot_tone``, ``stored``, ``offset_*``,
-``mismatch_*``, ``pulsed_kick``, ``shot_fault`` and ``delivery_delay`` channels
-``role: setpoint``, and each array
+``mismatch_*``, ``pulsed_kick``, ``shot_turns``, ``shot_fault`` and ``delivery_delay``
+channels ``role: setpoint``, and each array
 ``value_type: waveform`` with ``shape: [<samples>]``, here
 ``[260]``. Every other record is a float, and some may have the type of the
 machine's own channel instead:
@@ -1803,7 +1811,8 @@ first element, a turn record on a ring without the block, a monitor record
 without a monitor ``element``, a ring record naming one, a setting not wired
 for write, an array that is not a waveform of the block's samples, any other
 turn record of a type its signal does not take, a status word with no ``bit``
-or with a ``background`` that sets it, a second ``delivery_delay``, a second
+or with a ``background`` that sets it, a second ``delivery_delay``, a
+``shot_turns`` whose ``start`` is not from ``1`` to the block's ``turns``, a second
 ``shot_fault`` on an element or one on an element no shot is read at, and an
 input whose
 ``engine`` is not one ``{signal: ...}`` the ring reads. The model fails to
