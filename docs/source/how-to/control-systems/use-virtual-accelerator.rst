@@ -1809,6 +1809,12 @@ channels"). When it finishes, it reports the span and the document count. Later
 deploys check the archive against the knobs now in force and skip the seed when
 it already covers them.
 
+The seed is written by a one-shot job that ``osprey up`` runs in the Virtual
+Accelerator's image, on the deployment's own network. Every seeded value is
+read from the machine's model, and that image is where the model's engines are
+installed. ``osprey sim apply`` rewrites the archive windows of a scenario
+through the same job, so the deployment has to be up when it runs.
+
 **The recorded present.** From then on the recorder samples the machine every
 10 seconds and stores what answered. A setpoint you write is readable out of the
 archive within about half a minute. A channel that did not answer contributes
