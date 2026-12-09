@@ -4,10 +4,12 @@
 Build Your Own OSPREY Apps
 ==========================
 
-An **app** is your deployment's own tool for one task on the machine — trim a
-corrector, show and set a channel, step a magnet through a table — used
-by the operator from a page in the web terminal and by the agent from its
-tools. It is how a facility extends OSPREY with its own workflows without
+An **app** is an application your deployment adds to OSPREY: its own code,
+state and view for a piece of work on the machine, used by the operator from a
+page in the web terminal and by the agent from its tools. It can be as small
+as one channel shown and set from a panel, or as large as a machine startup
+app that takes the operator through the whole sequence, tracks each step and
+its checks, and lets the agent run or resume it. It is how a facility extends OSPREY with its own workflows without
 changing OSPREY itself: the app lives in your deployment repository, is built
 and started with the rest of the deployment, and writes to the machine only
 through the same chain as every other write.
