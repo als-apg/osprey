@@ -95,6 +95,10 @@
 #         archive. The rewrite reads the same model, so it too runs in the
 #         engine image: the seeded samples inside the window hold the stepped
 #         value, and the ones before it are as the seed left them.
+#      g. with the deployment down, the plot that scenario's session history
+#         declares is rendered from the built project alone. It needs the
+#         engine image and the render and nothing running: the plotted
+#         samples are numbers the model solved, the stepped value among them.
 #
 # The lane fails, never skips: a case that cannot run is a FATAL.
 #
@@ -570,6 +574,7 @@ PY
 
 # A scenario of the machine that steps one channel's archived value: $1 is the
 # scenario, $2 the channel, $3 the value it holds from an hour before the apply.
+# Its session history holds one past session, which plotted that channel.
 archive_step_scenario() {
     mkdir -p "${MACHINE}/facility/simulation/scenarios"
     cat >"${MACHINE}/facility/simulation/scenarios/$1.yaml" <<YAML
@@ -580,6 +585,33 @@ archiver:
   - shape: step
     at_offset: -3600
     to: $3
+sessions:
+- slug: step-review
+  title: The step in $2
+  when:
+    days_ago: 1
+    time: '12:00:00'
+  parts:
+  - title: The step in $2
+    turns:
+    - prompt: Plot $2 around the step.
+      at_offset_s: 0
+      channels:
+      - $2
+      steps:
+      - tool:
+          server: osprey_workspace
+          name: create_interactive_plot
+        input:
+          title: $2 around the step
+          code: save_artifact(fig, "$2 around the step")
+        result: Saved the interactive plot.
+      - answer: The plot is in the gallery.
+      artifacts:
+      - slug: step-plot
+        form: plot
+        title: $2 around the step
+        source: $1/plots/step-plot.json
 YAML
     commit_machine "the $1 scenario"
 }
@@ -1428,6 +1460,47 @@ print(
 PY
     echo "== 10f pyorbit: osprey sim apply rewrote the event window from the engine image"
     osprey_in_deploy "${WORK}/down-pyorbit-archive.log" down || true
+
+    [[ -z "$("${RUNTIME}" ps -q --filter "label=com.docker.compose.project=${PROJECT}")" ]] ||
+        fatal "containers of ${PROJECT} are still running after osprey down"
+    host_py "${DEPLOY}" bpm-offset LN:BPM1:POSITION:X 0.004 <<'PY'
+import json, math, sys
+from datetime import UTC, datetime
+from pathlib import Path
+import yaml
+from osprey.deployment.container_lifecycle import project_archive_job
+from osprey.simulation.apply import persisted_scenario_anchor
+from osprey.simulation.session_artifacts import (
+    PLOT_DIV_ID,
+    payloads_from_report,
+    session_plots_request,
+)
+
+project, scenario, channel, stepped = Path(sys.argv[1]), sys.argv[2], sys.argv[3], float(sys.argv[4])
+config = yaml.safe_load((project / "build" / "config.yml").read_text(encoding="utf-8"))
+anchor = persisted_scenario_anchor(config, project)
+if anchor is None:
+    raise SystemExit("FATAL: the scenario state records no anchor")
+job = project_archive_job(project, config)
+report = job(session_plots_request(["nominal", scenario], [scenario], anchor.astimezone(UTC)))
+plots = payloads_from_report(report).get(scenario, {})
+if list(plots) != [("step-review", "step-plot")]:
+    raise SystemExit(f"FATAL: the job rendered {sorted(plots)}, not the declared plot")
+payload = plots[("step-review", "step-plot")]
+if payload.artifact_type != "plot_html":
+    raise SystemExit(f"FATAL: the plot is a {payload.artifact_type}")
+html = payload.content.decode("utf-8")
+marker = f'Plotly.newPlot(                        "{PLOT_DIV_ID}",'
+traces, _end = json.JSONDecoder().raw_decode(html[html.index(marker) + len(marker):].lstrip())
+values = [v for trace in traces if trace.get("name") == channel for v in trace["y"]]
+if len(values) < 100 or not all(isinstance(v, (int, float)) and math.isfinite(v) for v in values):
+    raise SystemExit(f"FATAL: the plot of {channel} holds {len(values)} samples, not all numbers")
+held = sum(1 for v in values if abs(v - stepped) < 0.0005)
+if not 0 < held < len(values):
+    raise SystemExit(f"FATAL: {held} of {len(values)} plotted samples hold the step; the plot shows no step")
+print(f"OK: the plot of {channel} holds {len(values)} samples, {held} at the stepped {stepped}")
+PY
+    echo "== 10g pyorbit: the session plot rendered from the engine image with the deployment down"
     echo "== 10 pyorbit first write: $(grep '^TIMING: ' "${WORK}/first-write-timing.log")"
     for gate in A B; do
         echo "== 10d pyorbit: $(grep '^TIMING: ' "${WORK}/gate-${gate}-timing.log")"
