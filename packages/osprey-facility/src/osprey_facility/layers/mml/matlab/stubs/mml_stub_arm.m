@@ -14,8 +14,10 @@ function mml_stub_arm(config)
 %     link           the link entries: a list of {name, kind}. kind 'write'
 %                    (a put that waits), 'write_nowait' (a put that does not
 %                    wait) or 'read' (a get); 'record_wait', 'record_nowait',
-%                    'record_call' or 'record_pass' (a recorded name: its
-%                    call goes on to the link library, see MML_STUB_RECORD);
+%                    'record_read', 'record_call' or 'record_pass' (a
+%                    recorded name: its call goes on to the link library,
+%                    see MML_STUB_RECORD; 'record_read' is a get whose
+%                    returned values are recorded with its call);
 %                    any other kind is a stubbed name whose every call is
 %                    a fault
 %     library        the folder of the link library. Required when a name
@@ -35,7 +37,8 @@ function mml_stub_arm(config)
 %                    included ('mmlt/mml')
 %     channel_rules  a list of {channel, site}: a write to a channel that
 %                    the glob CHANNEL matches records its value as
-%                    MML_RECORD_CREDENTIAL(SITE), whatever the value
+%                    MML_RECORD_CREDENTIAL(SITE), whatever the value; so
+%                    does a recorded reading of such a channel
 %     mask           the mask table (a JSON object site id -> secret), or ''
 %     readings       the condition's reading table: a list of {channel, value}
 %                    (MML_STUB_READINGS replaces it for a step and puts it
@@ -275,7 +278,7 @@ keep = false(1, numel(names));
 for k = 1:numel(names)
     keep(k) = strncmp(link(names{k}), 'record_', 7);
     if keep(k) && ~any(strcmp(link(names{k}), ...
-            {'record_wait', 'record_nowait', 'record_call', 'record_pass'}))
+            {'record_wait', 'record_nowait', 'record_read', 'record_call', 'record_pass'}))
         error('mml_stub:config', 'the kind of %s is no recording kind: %s', ...
             names{k}, link(names{k}));
     end

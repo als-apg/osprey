@@ -24,6 +24,10 @@ These tests hold that fixture without MATLAB:
 - a unit marker is a put of a text through the library's own function, with
   a record of its own and none among the calls;
 - a name that is passed on with no record still reaches the library;
+- the record of a get whose values are recorded holds, per channel, the row
+  the library returned (a number, a waveform, a text), the credential marker
+  for a channel a channel rule matches while the caller got the value, and
+  nothing when the library refused the call; no other record has readings;
 - a second file of a recorded name outside the library folder stops the
   session before a call is passed on;
 - no recorded name is written into the recorders' code;
@@ -75,11 +79,25 @@ SETPV_ENTRY = {
 
 PAIR = ["ZZ:M:ONE", "ZZ:M:TWO"]
 
+#: A pair whose second channel the channel rule of ``inputs/record.json`` matches.
+MASKED_PAIR = ["ZZ:M:ONE", "ZZ:M:KEY:Secret"]
 
-def call(link, kind, channels, args, outputs, site, stack, *, entry=None, outcome="returned"):
-    return {"link": link, "kind": kind, "channels": channels, "args": args,
-            "outputs": [float(outputs)], "site": site, "stack": stack,
-            "entry": entry or NO_ENTRY, "outcome": outcome}  # fmt: skip
+#: A pair the library refuses to read.
+REFUSED_PAIR = ["ZZ:M:ONE", "ZZ:M:REFUSED"]
+
+#: The site of the channel rule.
+RULE_SITE = "link-record-selftest-rule"
+
+
+def call(link, kind, channels, args, outputs, site, stack, *, entry=None, outcome="returned",
+         readings=None):  # fmt: skip
+    """A call record; READINGS (channel, value pairs) only for a get that records them."""
+    rec = {"link": link, "kind": kind, "channels": channels, "args": args,
+           "outputs": [float(outputs)], "site": site, "stack": stack,
+           "entry": entry or NO_ENTRY, "outcome": outcome}  # fmt: skip
+    if readings is not None:
+        rec["readings"] = [{"channel": c, "value": v} for c, v in readings]
+    return rec
 
 
 def under(site: str, main_line: int) -> list[str]:
@@ -113,6 +131,24 @@ MAIN_CALLS = [
     call("zzl_put", "wait", ["ZZ:M:CAUGHT"],
          ["ZZ:M:CAUGHT", ["zzl:fail", "the library refused ZZ:M:ONE", "zzl_fail"]], 0,
          f"{M}/lrc_fails.m:6", under(f"{M}/lrc_fails.m:6", 8)),
+    call("zzl_read", "read", MASKED_PAIR, [MASKED_PAIR, [0.0], "double"], 2,
+         f"{M}/lrc_values.m:3", under(f"{M}/lrc_values.m:3", 11),
+         readings=[("ZZ:M:ONE", [10.5]), ("ZZ:M:KEY:Secret", {"credential": RULE_SITE})]),
+    call("zzl_read", "read", PAIR, [PAIR, [3.0], "wave"], 1,
+         f"{M}/lrc_values.m:4", under(f"{M}/lrc_values.m:4", 11),
+         readings=[("ZZ:M:ONE", [1.0, 2.0, 3.0]), ("ZZ:M:TWO", [2.0, 4.0, 6.0])]),
+    call("zzl_read", "read", PAIR, [PAIR, [0.0], "char"], 1,
+         f"{M}/lrc_values.m:5", under(f"{M}/lrc_values.m:5", 11),
+         readings=[("ZZ:M:ONE", "text 1"), ("ZZ:M:TWO", "text 2")]),
+    call("zzl_read", "read", ["ZZ:M:ONE"], ["ZZ:M:ONE", [3.0], "wave"], 1,
+         f"{M}/lrc_values.m:6", under(f"{M}/lrc_values.m:6", 11),
+         readings=[("ZZ:M:ONE", [1.0, 2.0, 3.0])]),
+    call("zzl_read", "read", REFUSED_PAIR, [REFUSED_PAIR, [0.0], "double"], 0,
+         f"{M}/lrc_values.m:8", under(f"{M}/lrc_values.m:8", 11), outcome="raised",
+         readings=[]),
+    call("zzl_put", "wait", ["ZZ:M:READ"],
+         ["ZZ:M:READ", [[21.0], [7.0], [2.0, 4.0, 6.0], "text 2", [1.0, 2.0, 3.0]]], 0,
+         f"{M}/lrc_values.m:11", under(f"{M}/lrc_values.m:11", 11)),
 ]  # fmt: skip
 
 #: The unit markers of the main session, in order.
@@ -130,12 +166,24 @@ def plain(value: Any) -> Any:
         return "\n".join(value.rows)
     if isinstance(value, record.Cell):
         return [plain(v) for v in value.data]
+    if isinstance(value, record.Credential):
+        return {"credential": value.site}
     if isinstance(value, record.Struct):
         assert value.size == (1, 1), f"a struct of size {value.size}"
-        return {name: plain(v) for name, v in zip(value.fields, value.elements[0], strict=True)}
+        return {
+            name: readings(v) if name == "readings" else plain(v)
+            for name, v in zip(value.fields, value.elements[0], strict=True)
+        }
     if isinstance(value, record.Numeric):
         return [float(x) for x in value.to_numpy().ravel(order="F")]
     raise AssertionError(f"unexpected class in a record: {type(value).__name__}")
+
+
+def readings(value: Any) -> list[dict[str, Any]]:
+    """The readings of a get: one channel and value per element, none for no reading."""
+    assert isinstance(value, record.Struct) and value.fields == ("channel", "value")
+    assert value.size == (1, len(value.elements)), f"readings of size {value.size}"
+    return [dict(zip(value.fields, map(plain, e), strict=True)) for e in value.elements]
 
 
 def typed(folder: Path) -> list[record.Struct]:
@@ -254,7 +302,10 @@ class TestOutcome:
         """The caller's catch saw the library's identifier and message, and the
         innermost frame of the error is the library's function, not a recorder."""
         refused = [c for c in calls if c["outcome"] != "returned"]
-        assert [(c["link"], c["outcome"]) for c in refused] == [("zzl_fail", "raised")]
+        assert [(c["link"], c["outcome"]) for c in refused] == [
+            ("zzl_fail", "raised"),
+            ("zzl_read", "raised"),
+        ]
         caught = next(c for c in calls if c["channels"] == ["ZZ:M:CAUGHT"])
         assert caught["args"][1] == ["zzl:fail", "the library refused ZZ:M:ONE", "zzl_fail"]
 
@@ -264,7 +315,10 @@ class TestOutcome:
         assert [
             (plain(part(h, "site")), plain(part(h, "catch")), plain(part(h, "class")))
             for h in caught
-        ] == [("<copy>/library/zzl_fail.m:4", "<copy>/machine/lrc_fails.m:4", "copy")]
+        ] == [
+            ("<copy>/library/zzl_fail.m:4", "<copy>/machine/lrc_fails.m:4", "copy"),
+            ("<copy>/library/zzl_read.m:7", "<copy>/machine/lrc_values.m:8", "copy"),
+        ]
 
     def test_the_observers_hit_behind_a_recorder_states_no_identifier(self):
         """A limit, held as recorded: the step from the raising line does not
@@ -273,11 +327,49 @@ class TestOutcome:
         hits = typed(FIXTURE / "main/observe/hits")
         caught = [h for h in hits if plain(part(h, "kind")) == "caught"]
         assert [(plain(part(h, "identifier")), plain(part(h, "message"))) for h in caught] == [
-            ("", "")
+            ("", ""),
+            ("", ""),
         ]
 
     def test_no_call_is_left_pending(self, calls):
         assert not [c for c in calls if c["outcome"] == "pending"]
+
+
+class TestReadings:
+    def test_only_a_get_whose_values_are_recorded_has_readings(self, calls):
+        assert {c["kind"] for c in calls if "readings" in c} == {"read"}
+        assert all("readings" in c for c in calls if c["kind"] == "read")
+
+    def test_a_reading_is_the_channels_row_of_what_the_library_returned(self, calls):
+        wave, text, alone = (c for c in calls if c["site"][-2:] in (":4", ":5", ":6")
+                             and c["kind"] == "read")  # fmt: skip
+        assert [r["value"] for r in wave["readings"]] == [[1.0, 2.0, 3.0], [2.0, 4.0, 6.0]]
+        assert [r["value"] for r in text["readings"]] == ["text 1", "text 2"]
+        assert alone["readings"] == [{"channel": "ZZ:M:ONE", "value": [1.0, 2.0, 3.0]}]
+
+    def test_the_readings_name_the_channels_of_the_call_in_order(self, calls):
+        for c in calls:
+            if c["kind"] == "read" and c["outcome"] == "returned":
+                assert [r["channel"] for r in c["readings"]] == c["channels"]
+
+    def test_a_reading_of_a_masked_channel_is_the_marker_and_the_caller_got_the_value(self, calls):
+        masked = next(c for c in calls if c["channels"] == MASKED_PAIR)
+        assert masked["readings"][1] == {
+            "channel": "ZZ:M:KEY:Secret",
+            "value": {"credential": RULE_SITE},
+        }
+        back = next(c for c in calls if c["channels"] == ["ZZ:M:READ"])
+        assert back["args"][1][0] == [21.0]
+
+    def test_a_reading_keeps_the_class_and_the_shape_it_had(self):
+        wave = typed(FIXTURE / "main/stubs/calls")[12]
+        row = part(wave, "readings").elements[1][1]
+        assert isinstance(row, record.Numeric)
+        assert (row.cls, row.size) == ("double", (1, 3))
+
+    def test_a_get_the_library_refused_has_no_reading(self, calls):
+        refused = next(c for c in calls if c["channels"] == REFUSED_PAIR)
+        assert (refused["outcome"], refused["readings"]) == ("raised", [])
 
 
 class TestEntry:
