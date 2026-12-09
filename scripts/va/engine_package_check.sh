@@ -90,6 +90,11 @@
 #         The store is read back from the host: its seed manifest is there, a
 #         BPM position has samples older than this run, and every one of them
 #         is a number, which a model that never solved cannot have written.
+#      f. `osprey sim apply` of a scenario that steps that BPM position an
+#         hour before the apply rewrites the event window of the stored
+#         archive. The rewrite reads the same model, so it too runs in the
+#         engine image: the seeded samples inside the window hold the stepped
+#         value, and the ones before it are as the seed left them.
 #
 # The lane fails, never skips: a case that cannot run is a FATAL.
 #
@@ -561,6 +566,22 @@ config["archiver.type"] = "mongodb_archiver"
 open(path, "w", encoding="utf-8").write(yaml.safe_dump(profile, sort_keys=False))
 print("OK: the deployment stands up the stored archive")
 PY
+}
+
+# A scenario of the machine that steps one channel's archived value: $1 is the
+# scenario, $2 the channel, $3 the value it holds from an hour before the apply.
+archive_step_scenario() {
+    mkdir -p "${MACHINE}/facility/simulation/scenarios"
+    cat >"${MACHINE}/facility/simulation/scenarios/$1.yaml" <<YAML
+description: The archived $2 holds $3 from one hour before the set is applied.
+archiver:
+- channel: $2
+  events:
+  - shape: step
+    at_offset: -3600
+    to: $3
+YAML
+    commit_machine "the $1 scenario"
 }
 
 # Rewrite the machine's declaration with one extra requirement pin, commit it.
@@ -1312,6 +1333,7 @@ PY
 
     # The stored archive of a machine whose engine the host does not have.
     stored_archive
+    archive_step_scenario bpm-offset LN:BPM1:POSITION:X 0.004
     drop_volumes
     build_dev "${WORK}/build-pyorbit-archive.log" ||
         { tail -80 "${WORK}/build-pyorbit-archive.log" >&2; fatal "osprey build --dev of the pyorbit machine with a stored archive failed"; }
@@ -1349,6 +1371,62 @@ if bad:
 print(f"OK: {len(values)} seeded samples of {channel}, all finite")
 PY
     echo "== 10e pyorbit: osprey up seeded the stored archive from the engine image"
+
+    osprey_in_deploy "${WORK}/sim-apply-pyorbit.log" sim apply bpm-offset --yes --no-seed-logbook ||
+        { tail -80 "${WORK}/sim-apply-pyorbit.log" >&2; fatal "osprey sim apply did not rewrite the stored archive of the pyorbit machine"; }
+    grep -Eq 'Archive rewritten: rewrote [1-9]' "${WORK}/sim-apply-pyorbit.log" ||
+        { cat "${WORK}/sim-apply-pyorbit.log" >&2; fatal "osprey sim apply reported no rewritten sample"; }
+    host_py "${DEPLOY}" "${SEED_STARTED}" LN:BPM1:POSITION:X 0.004 <<'PY'
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+import yaml
+from osprey.simulation.apply import archiver_collection, archiver_store_config
+from osprey_connectors.archiver import field_name
+from osprey_connectors.simulation.archive import DATE_FIELD
+
+project, started, channel = Path(sys.argv[1]), float(sys.argv[2]), sys.argv[3]
+stepped = float(sys.argv[4])
+config = yaml.safe_load((project / "build" / "config.yml").read_text(encoding="utf-8"))
+store = archiver_store_config(config, project)
+if store is None:
+    raise SystemExit("FATAL: the render names no stored archive")
+field = field_name(channel)
+
+
+def mean_between(collection, low, high):
+    # The seeded samples from `low` to `high` seconds before this run's `osprey up`.
+    window = {
+        "$gte": datetime.fromtimestamp(started - low, UTC),
+        "$lte": datetime.fromtimestamp(started - high, UTC),
+    }
+    values = [s[field] for s in collection.find({DATE_FIELD: window, field: {"$exists": True}})]
+    if len(values) < 50:
+        raise SystemExit(
+            f"FATAL: only {len(values)} seeded {channel} samples {low}..{high} s before the start"
+        )
+    return sum(values) / len(values), len(values)
+
+
+with archiver_collection(store) as collection:
+    # The step sits an hour before the apply, which ran after the start: the half
+    # hour before the start is inside its window, the hour before that is not.
+    inside, inside_count = mean_between(collection, 1800, 60)
+    before, before_count = mean_between(collection, 7200, 3700)
+if abs(inside - stepped) > 0.0005:
+    raise SystemExit(
+        f"FATAL: {channel} averages {inside} inside the event window, not the stepped {stepped}"
+    )
+if abs(before - stepped) < 0.001:
+    raise SystemExit(
+        f"FATAL: {channel} averages {before} before the event window, where the seed has no step"
+    )
+print(
+    f"OK: {inside_count} samples of {channel} hold the step ({inside:.6f}); "
+    f"{before_count} before it do not ({before:.6f})"
+)
+PY
+    echo "== 10f pyorbit: osprey sim apply rewrote the event window from the engine image"
     osprey_in_deploy "${WORK}/down-pyorbit-archive.log" down || true
     echo "== 10 pyorbit first write: $(grep '^TIMING: ' "${WORK}/first-write-timing.log")"
     for gate in A B; do
