@@ -1,0 +1,91 @@
+{#- This file's RENDER is pinned byte for byte by the suite below. Any
+    edit — a reworded comment included — reddens its golden until it is
+    regenerated in the same change:
+
+      PYTHONPATH=src ./.venv/bin/python tests/templates/test_render_defaults_golden.py
+-#}
+{#- The env passthrough axis — the host variables a service's `env:` key
+    names — is rendered by the shared macro rather than hand-written per
+    template, so every service hands a variable to its container the same
+    way. -#}
+{%- import "services/_env_axis.j2" as hostenv -%}
+{#- A CA file's read-only bind, by the shared macro so every container
+    that reads one mounts it alike. -#}
+{%- import "services/_ca_bundles.j2" as ca -%}
+# The archive job writes the archiver store's history from the deployment's
+# model: the base seed `osprey up` stages, the event windows `osprey sim apply`
+# rewrites, and the plots of a scenario's session history (see the
+# osprey.simulation.archive_job module). Every value of that history is read
+# from the model the virtual accelerator serves, and a model's engine is
+# installed in the virtual accelerator's image alone, so the job runs there and
+# never in the process that runs the CLI.
+#
+# This file is NOT one of the compose files a start is given, and that is how
+# the service stays a job: `osprey up` never names it, so no `up` on any
+# compose provider starts it. The verbs that need the job add this file to the
+# deployment's compose files and run the service once:
+#
+#   <compose> run --rm --no-deps -T archive-job '<request>'
+#
+# It is rendered beside the store's fragment because the job exists exactly
+# when this deployment runs the store.
+{#- The same condition, and the same image line, as the archiver recorder: both
+    run the VIRTUAL ACCELERATOR's image with a command of their own. #}
+{% set va_co_deployed = 'virtual_accelerator' in deployed_services %}
+
+services:
+  archive-job:
+{% if va_co_deployed %}
+    image: ${OSPREY_VA_IMAGE:-{{ (services.virtual_accelerator | default({})).image | default(osprey_images.va) }}}
+{% else %}
+    # No co-deployed Virtual Accelerator means nothing in this deploy BUILDS
+    # the VA image, so the local tag would not exist. `:?` names the variable
+    # that supplies a published one instead of failing on a pull of a tag
+    # nobody pushed.
+    image: ${OSPREY_VA_IMAGE:?set OSPREY_VA_IMAGE to a published osprey VA image when the virtual_accelerator service is not co-deployed}
+{% endif %}
+    # No container_name: every run is a container of its own, removed when it
+    # ends, and two runs must not contend for one name.
+    #
+    # An entrypoint rather than a command, so the one argument a run states --
+    # the request -- is handed to the job instead of replacing it. `-u` keeps
+    # the answer's lines arriving as they are written.
+    entrypoint: ["python", "-u", "-m", "osprey.simulation.archive_job"]
+    restart: "no"
+    # Deliberately NO bulk .env passthrough, as for the recorder: the job talks
+    # to the archiver store and to nothing else.
+    environment:
+      # The as-built config, through the directory mount below: the store's
+      # name, collection and login, and the archive's knobs.
+      CONFIG_FILE: /app/project/build/config.yml
+      # In-network address of the store. The connection block in config.yml is
+      # written for the HOST side, which inside the compose network names this
+      # container's own loopback; `archiver-mongodb` is the store's network
+      # alias and 27017 its CONTAINER port.
+      OSPREY_ARCHIVER_MONGODB_HOST: archiver-mongodb
+      OSPREY_ARCHIVER_MONGODB_PORT: "27017"
+      # The store's root password, by the variable the connection block's
+      # `auth.password_env` names. The fallback matches the store's own
+      # MONGO_INITDB_ROOT_PASSWORD line, so an unset password means the same
+      # thing on both sides.
+      MONGO_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:-osprey}
+      TZ: {{ system.timezone }}
+{#- The host variables the virtual accelerator's own block declares: the job
+    solves the model that service serves, so what the model's engines read
+    from the environment there, they read here. #}
+{{- hostenv.passthrough(services.virtual_accelerator) }}
+    volumes:
+      # The render, read-only: config.yml and, under data/simulator, the
+      # simulator view the virtual accelerator serves. `./build` and never the
+      # repo root, which holds the deployment's secret files. What the job
+      # needs from outside the render -- the active scenario set and its
+      # anchor -- is stated in its request.
+      - ./build:/app/project/build:ro
+      {#- The CA file `archiver.mongodb_archiver.tls.ca_bundle` names, read-only
+          at the same path, so the key names one file here and on the host. #}
+{{- ca.mounts(connection_ca_bundles) }}
+    networks:
+      - osprey-network
+
+networks:
+  osprey-network:

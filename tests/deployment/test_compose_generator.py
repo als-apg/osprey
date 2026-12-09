@@ -2960,7 +2960,7 @@ def test_mongodb_block_compression_is_a_knob_on_mongod_argv() -> None:
 def test_mongodb_port_publish_follows_bind_address_and_port_host() -> None:
     """The host publish honors `services.mongodb.port_host` and the deploy-wide
     bind address, defaulting to the store's slot in this deployment's port
-    block — the address the host-side seeder and the agent connector both use.
+    block — the address `osprey up` and the agent connector both use.
 
     The CONTAINER side stays 27017 whatever the base is: ``port_base`` moves
     host ports only, and mongod inside its own namespace is not one.
@@ -9397,7 +9397,7 @@ def test_connection_ca_bundles_mounts_the_recorders_store_ca(
     assert _connection_ca_bundles(config, "services/archiver_recorder") == [ca]
 
 
-@pytest.mark.parametrize("source_dir", ["services/bluesky", "services/mongodb"])
+@pytest.mark.parametrize("source_dir", ["services/bluesky", "services/postgresql"])
 def test_connection_ca_bundles_is_empty_for_other_services(tmp_path: Path, source_dir: str) -> None:
     from osprey.deployment.compose_generator import _connection_ca_bundles
 
@@ -9405,6 +9405,22 @@ def test_connection_ca_bundles_is_empty_for_other_services(tmp_path: Path, sourc
     config = {"archiver": {"type": "mongodb_archiver", "mongodb_archiver": block}}
 
     assert _connection_ca_bundles(config, source_dir) == []
+
+
+@pytest.mark.parametrize("archiver_type", ["mongodb_archiver", "mock_archiver", None])
+def test_connection_ca_bundles_mounts_the_stores_ca_for_its_archive_job(
+    tmp_path: Path, archiver_type: str | None
+) -> None:
+    """The archive job is rendered from the store's fragment directory and opens
+    the store whatever archiver the agent selects, as the recorder does."""
+    from osprey.deployment.compose_generator import _connection_ca_bundles
+
+    ca = _site_ca(tmp_path)
+    archiver: dict = {"mongodb_archiver": {"host": "localhost", "tls": {"ca_bundle": ca}}}
+    if archiver_type is not None:
+        archiver["type"] = archiver_type
+
+    assert _connection_ca_bundles({"archiver": archiver}, "services/mongodb") == [ca]
 
 
 def test_recorder_block_key_is_the_recorders_own() -> None:

@@ -6580,6 +6580,10 @@ _CHANNEL_SNAPSHOT_SERVICE = "bluesky_web"
 #: Basename of the archiver recorder's service directory.
 ARCHIVER_RECORDER_SERVICE = "archiver_recorder"
 
+#: Basename of the archiver store's service directory, which also renders the
+#: archive job that writes the store's history.
+ARCHIVER_STORE_SERVICE = "mongodb"
+
 #: Filename the services' /channels routes read from their mounted snapshot.
 CHANNEL_SNAPSHOT_FILENAME = "channels.json"
 
@@ -6722,8 +6726,9 @@ def _connection_ca_bundles(config, source_dir):
     template, so a block's ``tls.ca_bundle`` names one file on the host and in
     the container. A dispatch worker opens the SELECTED archiver block and the
     ``channel_directory`` blocks, as a web terminal does; the archive recorder always opens
-    ``archiver.mongodb_archiver``, whatever ``archiver.type`` selects. Every
-    other service reads no connection block and mounts nothing.
+    ``archiver.mongodb_archiver``, whatever ``archiver.type`` selects, and so does
+    the archive job rendered beside the store's fragment. Every other service
+    reads no connection block and mounts nothing.
 
     :param config: Full project configuration dictionary
     :type config: dict
@@ -6743,7 +6748,7 @@ def _connection_ca_bundles(config, source_dir):
     if service == "dispatch_worker":
         paths = (*config_archiver_ca_bundles(config), *config_channel_directory_ca_bundles(config))
         return list(dict.fromkeys(paths))
-    if service == ARCHIVER_RECORDER_SERVICE:
+    if service in (ARCHIVER_RECORDER_SERVICE, ARCHIVER_STORE_SERVICE):
         store = as_dict(config.get("archiver")).get("mongodb_archiver")
         return list(ca_bundle_mounts(store, where="archiver.mongodb_archiver"))
     return []

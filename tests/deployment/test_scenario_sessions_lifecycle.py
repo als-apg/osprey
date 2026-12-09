@@ -18,6 +18,7 @@ import yaml
 from osprey.deployment import container_lifecycle
 from osprey_connectors.simulation.state import ACTIVE_SCENARIOS_FILENAME
 from osprey_connectors.workspace import resolve_simulation_state_dir
+from tests._archive_job import deploy_archive_jobs_in_process
 from tests.deployment.test_collect_all_preflight import stubbed_start  # noqa: F401 - fixture
 from tests.simulation.test_apply_scenario_sessions import (  # noqa: F401 - fixture
     HOST,
@@ -71,6 +72,8 @@ def _start_until_the_archiver_stage(
     def _compose_up(*_args: Any, **_kwargs: Any) -> None:
         raise AssertionError("compose up ran before the scenario stages")
 
+    # The session history's plots are rendered by the start's archive job.
+    deploy_archive_jobs_in_process(monkeypatch)
     monkeypatch.setattr(container_lifecycle, "_ensure_service_tokens", lambda *a, **k: None)
     monkeypatch.setattr(container_lifecycle, "_archiver_store_deployed", lambda config: True)
     monkeypatch.setattr(container_lifecycle, "_stage_archiver_store", _stage)
@@ -134,7 +137,7 @@ def test_an_archive_reseed_writes_no_scenario_seed(
         seed.unlink()
     monkeypatch.setattr("osprey.simulation.apply.seed_archiver", lambda *a, **k: None)
 
-    container_lifecycle._reapply_active_scenarios(config, project)
+    container_lifecycle._reapply_active_scenarios(config, project, object())
 
     assert _seeds(project) == []
 

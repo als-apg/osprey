@@ -110,9 +110,16 @@ def _golden_name(rel_path: str) -> str:
 
     A per-service template is named for its service directory; the one template
     at the services root (the shared network declaration) is ``services-root``.
+    A directory's further compose template, ``docker-compose.<role>.yml.j2``,
+    renders beside the service's into a file of its own and is named
+    ``<service>.<role>``.
     """
-    parent = PurePosixPath(rel_path).parent.name
-    return "services-root.yml" if parent == "services" else f"{parent}.yml"
+    path = PurePosixPath(rel_path)
+    parent = path.parent.name
+    if parent == "services":
+        return "services-root.yml"
+    role = path.name.removeprefix("docker-compose").removesuffix(".yml.j2").strip(".")
+    return f"{parent}.{role}.yml" if role else f"{parent}.yml"
 
 
 def _service_keys() -> list[str]:

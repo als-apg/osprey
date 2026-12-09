@@ -15,10 +15,11 @@ on demand via ``osprey sim apply``.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import math
 import tempfile
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -50,7 +51,7 @@ from osprey_connectors.simulation.state import (
 from osprey_connectors.types import MONGODB_ARCHIVER, resolve_archiver_type
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Coroutine, Iterator, Sequence
+    from collections.abc import Coroutine, Iterator, Sequence
     from zoneinfo import ZoneInfo
 
     from osprey.services.ariel_search.models import EnhancedLogbookEntry
@@ -63,6 +64,12 @@ if TYPE_CHECKING:
 logger = get_logger("simulation_apply")
 
 _T = TypeVar("_T")
+
+#: How the archive job is run: one request in, its result out. The job is the
+#: one place a deployment's model is built for its stored history
+#: (:mod:`osprey.simulation.archive_job`), and it runs in the virtual
+#: accelerator's image; the runner is what starts it there.
+ArchiveJob = Callable[[Mapping[str, Any]], dict[str, Any]]
 
 
 def _config_file(project_dir: Path) -> Path:
@@ -159,6 +166,17 @@ class ArchiverSeedResult:
 
     skipped: str | None = None
 
+    def as_report(self) -> dict[str, Any]:
+        """The result as the archive job reports it: plain JSON values."""
+        return {**dataclasses.asdict(self), "channels": list(self.channels)}
+
+    @classmethod
+    def from_report(cls, report: Mapping[str, Any]) -> ArchiverSeedResult:
+        """The result an archive job reported (:meth:`as_report`)."""
+        fields = {field.name for field in dataclasses.fields(cls)}
+        values = {key: value for key, value in report.items() if key in fields}
+        return cls(**{**values, "channels": tuple(values.get("channels") or ())})
+
     def describe(self) -> str:
         """A one-line summary for the CLI."""
         if self.skipped:
@@ -181,6 +199,7 @@ def apply_scenarios(
     seed_archive: bool = True,
     now: datetime | None = None,
     store_deadline_s: float | None = None,
+    archive_job: ArchiveJob | None = None,
 ) -> ApplyResult:
     """Compose and activate scenarios on one simulator target; optionally seed its logbook.
 
@@ -212,6 +231,8 @@ def apply_scenarios(
             resolve their time-of-day on the same clock as the telemetry.
         store_deadline_s: Seconds the caller gives the ARIEL store to answer
             each time the seeding opens it; ``None`` when the caller states none.
+        archive_job: How the archive rewrite's job is run; ``None`` starts it
+            through the built project's own compose invocation.
 
     Returns:
         :class:`ApplyResult` with the resolved active set and seed/purge status.
@@ -286,7 +307,7 @@ def apply_scenarios(
     # the state file now records (see :func:`seed_archiver`).
     archiver = None
     if seed_archive:
-        archiver = seed_archiver(project_dir, config, list(names), t0)
+        archiver = seed_archiver(project_dir, config, list(names), t0, archive_job=archive_job)
 
     return ApplyResult(
         active=tuple(active),
@@ -471,6 +492,7 @@ def activate_default_scenarios(
     *,
     target: str | None = None,
     store_deadline_s: float | None = None,
+    archive_job: ArchiveJob | None = None,
 ) -> tuple[str, ...]:
     """Activate ``simulation.default_scenarios`` on a simulator target that never chose a set.
 
@@ -489,6 +511,9 @@ def activate_default_scenarios(
             one the stored data follows.
         store_deadline_s: Seconds the caller gives ARIEL's store to answer,
             handed to :func:`apply_scenarios` like every other caller's.
+        archive_job: How the job that renders a session history's plots is
+            run; ``None`` starts it through the built project's own compose
+            invocation.
 
     Returns:
         The activated set (``nominal`` first), or ``()`` when nothing was
@@ -519,7 +544,7 @@ def activate_default_scenarios(
         store_deadline_s=store_deadline_s,
     )
     if target == HISTORY_TARGET:
-        _seed_scenario_sessions(config, project_dir, result.active)
+        _seed_scenario_sessions(config, project_dir, result.active, archive_job)
     return result.active
 
 
@@ -540,7 +565,9 @@ _SEED_FILE_MODE = 0o660
 _HISTORY_TIER = "readwrite"
 
 
-def _seed_scenario_sessions(config: dict, project_dir: Path, active: Sequence[str]) -> None:
+def _seed_scenario_sessions(
+    config: dict, project_dir: Path, active: Sequence[str], archive_job: ArchiveJob | None = None
+) -> None:
     """Write the seed file for a freshly activated set that holds sessions; never raise.
 
     The anchor is the one :func:`apply_scenarios` just persisted, read back from
@@ -558,7 +585,7 @@ def _seed_scenario_sessions(config: dict, project_dir: Path, active: Sequence[st
             logger.warning("Scenario sessions not seeded: the scenario state records no anchor")
             return
         anchor = datetime.fromtimestamp(epoch, UTC).astimezone(get_facility_timezone())
-        write_scenario_sessions(config, project_dir, active, anchor)
+        write_scenario_sessions(config, project_dir, active, anchor, archive_job=archive_job)
     except Exception as e:
         logger.warning(f"Scenario sessions not seeded: {type(e).__name__}: {e}")
 
@@ -667,28 +694,48 @@ def _seed_session(
 
 
 def write_scenario_sessions(
-    config: dict, project_dir: Path | str, active: Sequence[str], anchor: datetime
+    config: dict,
+    project_dir: Path | str,
+    active: Sequence[str],
+    anchor: datetime,
+    *,
+    archive_job: ArchiveJob | None = None,
 ) -> list[Path]:
     """Write ``scenario-sessions.json`` for every identity of :func:`history_identities`.
 
     Each active scenario's ``sessions`` block is resolved against ``anchor`` and
-    its artifacts rendered from the archive that anchor writes; ids are derived
-    stably from identity, scenario and slug. Nothing is written when no active
-    scenario holds sessions.
+    its artifacts rendered; ids are derived stably from identity, scenario and
+    slug. A ``plot`` is drawn from the archive that anchor writes, which takes
+    the machine's model, so the plots of every scenario are rendered by one
+    archive job (:mod:`osprey.simulation.archive_job`); a ``note`` and a ``data``
+    record state their own content and are rendered here. Nothing is written
+    when no active scenario holds sessions.
 
     Args:
         config: The project's loaded ``config.yml``.
         project_dir: The deployment repo root.
         active: The activated set, as :func:`apply_scenarios` returned it.
         anchor: The persisted apply-time anchor; must be timezone-aware.
+        archive_job: How the plots' job is run; ``None`` starts it through the
+            built project's own compose invocation. Not run when no session
+            holds a plot.
 
     Returns:
         The seed files written, one per identity that could be provisioned.
+
+    Raises:
+        RuntimeError: A session holds a plot and the job could not be run.
     """
     import json
 
     from osprey.deployment.compose_generator import ensure_control_target_dir
-    from osprey.simulation.session_artifacts import render_session_artifacts
+    from osprey.simulation.session_artifacts import (
+        PLOT_FORM,
+        STATED_FORMS,
+        payloads_from_report,
+        render_session_artifacts,
+        session_plots_request,
+    )
     from osprey_connectors.safety_file import atomic_replace
     from osprey_facility.sessions import parse_sessions, resolve
 
@@ -702,10 +749,31 @@ def write_scenario_sessions(
         if not raw:
             continue
         resolved = resolve(parse_sessions(raw, prefix=f"{name}.sessions"), anchor)
-        payloads = render_session_artifacts(project_dir, list(active), resolved, anchor)
+        payloads = render_session_artifacts(
+            project_dir, list(active), resolved, anchor, forms=STATED_FORMS
+        )
         held.append((name, resolved, payloads))
     if not held:
         return []
+    plotted = [
+        name
+        for name, resolved, _ in held
+        if any(
+            artifact.spec.form == PLOT_FORM
+            for session in resolved
+            for part in session.parts
+            for turn in part.turns
+            for artifact in turn.artifacts
+        )
+    ]
+    if plotted:
+        if archive_job is None:
+            archive_job = _project_archive_job(project_dir, config)
+        plots = payloads_from_report(
+            archive_job(session_plots_request(list(active), plotted, anchor))
+        )
+        for name, _, payloads in held:
+            payloads.update(plots.get(name, {}))
 
     written: list[Path] = []
     for identity in history_identities(config):
@@ -977,16 +1045,38 @@ def archiver_store_connection(config: dict, project_dir: Path) -> dict | None:
         The parameters, or ``None`` when the project declares no store host —
         a normal configuration, not a fault — or names its store by ``url``.
     """
+    store = archiver_store_parameters(config)
+    if store is None:
+        return None
+
+    from osprey_connectors.dotenv import parse_dotenv_file
+
+    env_path = Path(project_dir) / ".env"
+    env = parse_dotenv_file(env_path) if env_path.is_file() else {}
+    store["password"] = env.get(store["password_env"])
+    return store
+
+
+def archiver_store_parameters(config: Mapping[str, Any]) -> dict | None:
+    """What ``archiver.mongodb_archiver`` states about its store, without a password.
+
+    The address is the one the block names, which is the store as the host
+    reaches it. Who is connecting decides the rest: the host reads the password
+    from the project's ``.env`` (:func:`archiver_store_connection`), and the
+    archive job, inside the compose network, takes the address and the password
+    its container was handed (:func:`osprey.simulation.archive_job.container_store`).
+
+    Returns:
+        The parameters with ``password`` unset, or ``None`` when the project
+        declares no store host or names its store by ``url``.
+    """
     archiver = config.get("archiver") or {}
     store = archiver.get(ARCHIVER_CONFIG_PREFIX)
     if not isinstance(store, dict) or not store.get("host") or store.get("url"):
         return None
 
     from osprey_connectors.connection import read_connection_settings
-    from osprey_connectors.dotenv import parse_dotenv_file
 
-    env_path = Path(project_dir) / ".env"
-    env = parse_dotenv_file(env_path) if env_path.is_file() else {}
     connection = read_connection_settings(
         store,
         where=f"archiver.{ARCHIVER_CONFIG_PREFIX}",
@@ -1008,7 +1098,7 @@ def archiver_store_connection(config: dict, project_dir: Path) -> dict | None:
         "collection": str(store.get("collection") or "pv_history"),
         "auth_source": str(auth.get("source") or "admin"),
         "username": str(auth.get("username") or "osprey"),
-        "password": env.get(password_env),
+        "password": None,
         "password_env": password_env,
         "timeout_s": connection.timeout_or(5),
         "ca_bundle": str(connection.ca_bundle) if connection.ca_bundle is not None else None,
@@ -1357,13 +1447,104 @@ def seed_archiver(
     config: dict,
     names: Sequence[str],
     anchor: datetime,
+    *,
+    archive_job: ArchiveJob | None = None,
 ) -> ArchiverSeedResult:
-    """Rewrite the stored archive so it tells the newly active set's story.
+    """Have the stored archive rewritten so it tells the newly active set's story.
 
-    Call this *after* the set has been activated: the archive composite of the
-    new set (:func:`~osprey_connectors.simulation.archive.build`), at the
-    anchor the state file records, is what the rewrite reads its values from,
-    and one recompute under the new set is both the restore and the apply.
+    Call this *after* the set has been activated. The rewrite reads its values
+    from the archive composite of the new set, which takes the machine's model,
+    so it runs as an archive job in the virtual accelerator's image
+    (:func:`rewrite_event_windows` is what the job does). Decided here, on the
+    host, is whether there is a stored archive to rewrite at all, and what the
+    job is told: the requested names, the apply-time anchor, and the anchor the
+    scenario state file records, which lives outside the render the job reads.
+
+    Args:
+        project_dir: Root of the built project; supplies ``.env`` and the
+            scenario state.
+        config: The project's loaded ``config.yml``.
+        names: The requested scenario names.
+        anchor: The apply-time anchor T0 — the *same* instant that was written
+            into the scenario state file. It has to be: the archive composite
+            places ``at_offset`` events from the state file's anchor, so a
+            window computed against any other clock would describe a stretch of
+            history the composite is not writing its events into. One clock for
+            the telemetry, the narrative and the archive is the whole invariant.
+        archive_job: How the job is run; ``None`` starts it through the built
+            project's own compose invocation.
+
+    Returns:
+        What changed, or a result carrying ``skipped`` when the project has no
+        stored archive to rewrite, or the store has not been seeded yet.
+
+    Raises:
+        RuntimeError: If the store is configured but its password is not in the
+            project's ``.env``, or the job could not be run.
+        ValueError: If an active scenario positions an archiver event by window
+            fraction, which stored history cannot represent.
+    """
+    store = archiver_store_config(config, project_dir)
+    if store is None:
+        return ArchiverSeedResult(skipped="project declares no MongoDB archive")
+    if not store["password"]:
+        raise RuntimeError(_missing_password_message(project_dir, store))
+
+    if archive_job is None:
+        archive_job = _project_archive_job(project_dir, config)
+    persisted = persisted_scenario_anchor(config, project_dir)
+    report = archive_job(
+        {
+            "op": REWRITE_WINDOWS_OP,
+            "names": list(names),
+            "anchor_s": anchor.timestamp(),
+            "persisted_anchor_s": None if persisted is None else persisted.timestamp(),
+        }
+    )
+    result = ArchiverSeedResult.from_report(report)
+
+    if result.uncovered:
+        logger.warning(
+            f"{result.uncovered} dense sample(s) an event window called for were left out: "
+            f"the archive has no coverage there to densify."
+        )
+    # As above: `osprey sim apply` echoes `✓ Archive rewritten: <describe()>`
+    # itself, and on a deploy the reseed's closing step carries the same counts.
+    return result
+
+
+#: The archive job's operation that rewrites the event windows of a stored archive.
+REWRITE_WINDOWS_OP = "rewrite-windows"
+
+#: Why a store with no seed manifest is left alone by the rewrite.
+UNSEEDED_ARCHIVE = "the archive has not been seeded yet — run 'osprey up'"
+
+
+def _project_archive_job(project_dir: Path, config: Mapping[str, Any]) -> ArchiveJob:
+    """The archive job of the built project at ``project_dir``, started through compose."""
+    from osprey.deployment.container_lifecycle import project_archive_job
+
+    return project_archive_job(project_dir, config)
+
+
+def rewrite_event_windows(
+    collection,
+    archive: ArchiveComposite,
+    manifest: dict,
+    *,
+    project_dir: Path,
+    config: Mapping[str, Any],
+    names: Sequence[str],
+    anchor_s: float,
+) -> ArchiverSeedResult:
+    """Rewrite the stored archive so it tells the active set's story.
+
+    What the archive job does for :func:`seed_archiver`, on the collection it
+    opened and the archive composite it built
+    (:func:`~osprey_connectors.simulation.archive.build`) of the new set at the
+    anchor the state file records. That composite is what the rewrite reads its
+    values from, and one recompute under the new set is both the restore and
+    the apply.
 
     That collapse is the design, and it is worth being explicit about. A
     previous set's events left their marks on some windows, and the naive
@@ -1394,37 +1575,23 @@ def seed_archiver(
     a window no ledger names is one no later apply ever comes back for.
 
     Args:
-        project_dir: Root of the built project; supplies ``.env``, the store
-            and the simulator view.
+        collection: The archive's sample collection.
+        archive: The archive composite of ``names`` at the persisted anchor.
+        manifest: The store's seed manifest.
+        project_dir: Root of the built project; supplies the simulator view.
         config: The project's loaded ``config.yml``.
         names: The requested scenario names.
-        anchor: The apply-time anchor T0 — the *same* instant that was written
-            into the scenario state file. It has to be: the archive composite
-            places ``at_offset`` events from the state file's anchor, so a
-            window computed against any other clock would describe a stretch of
-            history the composite is not writing its events into. One clock for
-            the telemetry, the narrative and the archive is the whole invariant.
+        anchor_s: The apply-time anchor T0, in epoch seconds.
 
     Returns:
-        What changed, or a result carrying ``skipped`` when the project has no
-        stored archive to rewrite.
+        What changed.
 
     Raises:
-        RuntimeError: If pymongo is missing, or the store is configured but its
-            password is not in the project's ``.env``.
         ValueError: If an active scenario positions an archiver event by window
             fraction, which stored history cannot represent.
     """
-    from osprey_connectors.simulation.archive import MANIFEST_ID, SeedKnobs, build
-    from osprey_connectors.simulation.view import SimulatorView
+    from osprey_connectors.simulation.archive import SeedKnobs
 
-    store = archiver_store_config(config, project_dir)
-    if store is None:
-        return ArchiverSeedResult(skipped="project declares no MongoDB archive")
-    if not store["password"]:
-        raise RuntimeError(_missing_password_message(project_dir, store))
-
-    _require_pymongo()
     knobs = SeedKnobs.from_config(config)
     # An empty script is not a window: it names a channel the scenario mentions
     # and then leaves alone, and asking for its span would invert one.
@@ -1433,84 +1600,58 @@ def seed_archiver(
     }
     tz = get_facility_timezone()
 
-    with archiver_collection(store) as collection:
-        manifest = collection.find_one({"_id": MANIFEST_ID})
-        if manifest is None:
-            return ArchiverSeedResult(
-                skipped="the archive has not been seeded yet — run 'osprey up'"
-            )
+    # A channel the view does not archive has no stored history to rewrite.
+    archived = set(archive.addresses)
+    events = {pv: script for pv, script in events.items() if pv in archived}
 
-        persisted = persisted_scenario_anchor(config, project_dir)
-        with build(
-            SimulatorView.of_project(project_dir),
-            names,
-            anchor_s=None if persisted is None else persisted.timestamp(),
-        ) as archive:
-            # A channel the view does not archive has no stored history to rewrite.
-            archived = set(archive.addresses)
-            events = {pv: script for pv, script in events.items() if pv in archived}
-
-            anchor_s = anchor.timestamp()
-            horizon_start = _archive_start(collection, manifest, anchor_s, knobs)
-            previous = _ledger_windows(manifest)
-            current = {
-                pv: event_window(
-                    script, anchor_s, horizon_start, tz=tz, topoff=archive.topoff_record(pv)
-                )
-                for pv, script in events.items()
-            }
-            live = {
-                pv: event_subwindows(
-                    script, anchor_s, horizon_start, tz=tz, topoff=archive.topoff_record(pv)
-                )
-                for pv, script in events.items()
-            }
-            spans = _union_spans(previous, current)
-
-            result = ArchiverSeedResult(channels=tuple(sorted(current)))
-
-            # The ledger goes down first, and it names the *union* — every window
-            # this run is about to disturb, not the ones it means to leave marked.
-            # A process that dies mid-rewrite has already written event values into
-            # windows the new ledger would not mention, and a window no ledger names
-            # is a window no later apply ever comes back for: the marks would be
-            # permanent and unsignalled. A superset costs the next apply one extra
-            # recompute over a stretch that is already at its base value.
-            #
-            # Written whenever there is anything at all to disturb, including when
-            # the union happens to equal the new windows — which is exactly the case
-            # on a store no scenario has touched yet. Skipping it there because "the
-            # ledger would say the same thing at the end anyway" would leave the
-            # *first* eventful apply on every fresh deployment writing marks under
-            # an empty ledger, which is the one crash nothing could recover from.
-            #
-            # Any guard here must be phrased against what is already *on disk*,
-            # never against what this run intends to leave behind; the unconditional
-            # form is the one that cannot be got wrong, and it costs one small
-            # manifest write per eventful apply.
-            if spans:
-                _write_ledger(collection, spans, anchor_s)
-
-            # Dense inserts are keyed to the windows that needed them; a window that
-            # is no longer an event window must not keep resolution nothing asked
-            # for, so they go before anything is recomputed.
-            regions = _merge_intervals(list(spans.values()))
-            result.removed = _drop_densified(collection, regions)
-
-            result.updated, result.restored = _rewrite_documents(
-                collection, archive, knobs, spans, live
-            )
-            result.inserted, result.uncovered = _densify(collection, archive, live, knobs)
-
-            _write_ledger(collection, current, anchor_s)
-
-    if result.uncovered:
-        logger.warning(
-            f"{result.uncovered} dense sample(s) an event window called for were left out: "
-            f"the archive has no coverage there to densify."
+    horizon_start = _archive_start(collection, manifest, anchor_s, knobs)
+    previous = _ledger_windows(manifest)
+    current = {
+        pv: event_window(script, anchor_s, horizon_start, tz=tz, topoff=archive.topoff_record(pv))
+        for pv, script in events.items()
+    }
+    live = {
+        pv: event_subwindows(
+            script, anchor_s, horizon_start, tz=tz, topoff=archive.topoff_record(pv)
         )
-    # As above: `osprey sim apply` echoes `✓ Archive rewritten: <describe()>`
-    # itself, and on a deploy the reseed's closing step carries the same counts.
+        for pv, script in events.items()
+    }
+    spans = _union_spans(previous, current)
+
+    result = ArchiverSeedResult(channels=tuple(sorted(current)))
+
+    # The ledger goes down first, and it names the *union* — every window
+    # this run is about to disturb, not the ones it means to leave marked.
+    # A process that dies mid-rewrite has already written event values into
+    # windows the new ledger would not mention, and a window no ledger names
+    # is a window no later apply ever comes back for: the marks would be
+    # permanent and unsignalled. A superset costs the next apply one extra
+    # recompute over a stretch that is already at its base value.
+    #
+    # Written whenever there is anything at all to disturb, including when
+    # the union happens to equal the new windows — which is exactly the case
+    # on a store no scenario has touched yet. Skipping it there because "the
+    # ledger would say the same thing at the end anyway" would leave the
+    # *first* eventful apply on every fresh deployment writing marks under
+    # an empty ledger, which is the one crash nothing could recover from.
+    #
+    # Any guard here must be phrased against what is already *on disk*,
+    # never against what this run intends to leave behind; the unconditional
+    # form is the one that cannot be got wrong, and it costs one small
+    # manifest write per eventful apply.
+    if spans:
+        _write_ledger(collection, spans, anchor_s)
+
+    # Dense inserts are keyed to the windows that needed them; a window that
+    # is no longer an event window must not keep resolution nothing asked
+    # for, so they go before anything is recomputed.
+    regions = _merge_intervals(list(spans.values()))
+    result.removed = _drop_densified(collection, regions)
+
+    result.updated, result.restored = _rewrite_documents(collection, archive, knobs, spans, live)
+    result.inserted, result.uncovered = _densify(collection, archive, live, knobs)
+
+    _write_ledger(collection, current, anchor_s)
     return result
 
 
@@ -1532,10 +1673,11 @@ def preflight_archive_rewrite(
 
     :func:`active_archiver_events` is readable straight from the simulator view,
     with no engine and no store, precisely so this is possible — and this is the
-    caller that uses it. Every refusal :func:`seed_archiver` can raise before it
-    touches a document (an event positioned by window fraction, a store whose
-    password the project's ``.env`` does not carry) is raised here instead,
-    while the scenario is still inactive and the logbook still intact.
+    caller that uses it. Every refusal :func:`seed_archiver` can raise before a
+    document is touched (an event positioned by window fraction, a store whose
+    password the project's ``.env`` does not carry, a render with no archive job
+    to run the rewrite) is raised here instead, while the scenario is still
+    inactive and the logbook still intact.
 
     Reaching those refusals from inside the rewrite would leave the world half
     applied: telemetry live, narrative reseeded, history untouched and
@@ -1555,15 +1697,20 @@ def preflight_archive_rewrite(
             is unknown, or an active scenario positions an archiver event by
             window fraction.
         RuntimeError: If the store is configured but its password is not in the
-            project's ``.env``.
+            project's ``.env``, or the render carries no archive job.
     """
     for script in active_archiver_events(project_dir, names).values():
         for event in script:
             _refuse_window_fraction(event)
 
     store = archiver_store_config(config, project_dir)
-    if store is not None and not store["password"]:
+    if store is None:
+        return None
+    if not store["password"]:
         raise RuntimeError(_missing_password_message(project_dir, store))
+    # Building the invocation is the check: it refuses a render that holds no
+    # archive job, and starts nothing.
+    _project_archive_job(project_dir, config)
     return store
 
 
