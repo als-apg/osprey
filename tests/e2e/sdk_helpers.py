@@ -366,6 +366,7 @@ def init_project(
     channel_finder_mode: str | None = None,
     connector: str = "virtual_accelerator",
     archiver: str = "mock_archiver",
+    dev: bool = False,
 ) -> Path:
     """Create a deployment repo at ``tmp_path/name`` and build it; return the repo root.
 
@@ -401,6 +402,12 @@ def init_project(
     case it explicitly allows: the simulator in process has no recorder, so a
     synthesized archive is the only one it can have, and nothing lies. Tests
     that want recorded history deploy a store of their own.
+
+    ``dev`` builds with ``--dev``, staging this checkout's wheels into the
+    image build contexts. This harness starts no container, so most tests have
+    no use for it; a test whose project runs a job in the virtual accelerator's
+    image needs that image built from this checkout, which only a dev render
+    can be.
 
     ``virtual_accelerator.live_standin`` is nulled as the third of those pins,
     for presets that declare a virtual accelerator at all. The demo
@@ -499,7 +506,7 @@ def init_project(
     _run_osprey("init", init_args, timeout=180)
     _run_osprey(
         "build",
-        ["--repo", str(repo), "--skip-deps", "--skip-lifecycle"],
+        ["--repo", str(repo), "--skip-deps", "--skip-lifecycle", *(["--dev"] if dev else [])],
         timeout=300,
     )
 
