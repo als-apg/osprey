@@ -1,24 +1,28 @@
 """Start the archive job in the virtual accelerator's image, and read its answer.
 
-Seeding a stored archive and rewriting its event windows read every value from
-the deployment's model, and a model's engine is installed in the virtual
-accelerator's image alone. So that work is a job of that image
-(:mod:`osprey.simulation.archive_job`), and the host only orchestrates it: it
-decides whether there is work to do, starts the job, relays its progress and
-takes its result. No process on the host builds the model.
+The plots of a session history, the seed of a stored archive and the rewrite of
+its event windows read every value from the deployment's model, and a model's
+engine is installed in the virtual accelerator's image alone. So that work is a
+job of that image (:mod:`osprey.simulation.archive_job`), and the host only
+orchestrates it: it decides whether there is work to do, starts the job, relays
+its progress and takes its result. No process on the host builds the model.
 
-The job is a service of the deployment's own compose project, rendered beside
-the archive store's fragment into a file of its own
-(:data:`ARCHIVE_JOB_COMPOSE_FILENAME`). No start names that file, so no ``up``
-on any compose provider ever starts the service; an invocation that runs the
-job adds the file to the deployment's compose files and runs the service once::
+The job's services are rendered into a compose file of their own
+(:func:`archive_job_compose_file`), wherever the deployment has work for them.
+No start names that file, so no ``up`` on any compose provider ever starts
+them; an invocation runs one of them once::
 
-    <compose base> run --rm --no-deps -T archive-job '<request>'
+    <compose base> run --rm --no-deps -T <service> '<request>'
 
-On the compose project it inherits what the services beside it get: the
-network the store answers on, the env chain its password is interpolated from,
-the labels and proxy overrides of the invocation contract
-(:func:`~osprey.deployment.compose_generator.compose_base_cmd`).
+Which service, and over which files, follows from what the operation needs
+(:func:`needs_store`):
+
+- the plots need the image and the render and nothing else. They run
+  ``archive-plots``, which joins no network, over the job's file alone, so
+  they run whether or not anything of the deployment is up;
+- the seed and the rewrite need the store. They run ``archive-job`` over the
+  deployment's compose files and the job's, on the network the store answers
+  on, with the password the env chain interpolates.
 
 The request is the one argument, a JSON object. The answer is the job's
 standard output, one JSON object per line — progress events, then one result or
@@ -42,38 +46,42 @@ from osprey_connectors.logger import get_logger
 logger = get_logger("deployment.archive_job")
 
 __all__ = [
-    "ARCHIVE_JOB_COMPOSE_FILENAME",
     "ARCHIVE_JOB_SERVICE",
+    "ARCHIVE_PLOTS_SERVICE",
     "ArchiveJobAnswer",
     "ArchiveJobError",
     "ArchiveJobInvocation",
     "archive_job_argv",
     "archive_job_compose_file",
+    "archive_job_service",
+    "needs_store",
     "run_archive_job",
 ]
 
-#: The compose service key of the job.
+#: The compose service that writes the archiver store's history.
 ARCHIVE_JOB_SERVICE = "archive-job"
 
-#: The rendered compose file that defines the job's service, beside the archive
-#: store's own ``docker-compose.yml``. A file of its own because the service
-#: must never be part of a start: compose has no portable way to declare a
-#: service that ``up`` leaves alone, so the definition is kept out of every
-#: ``up``'s file list instead.
-ARCHIVE_JOB_COMPOSE_FILENAME = "docker-compose.archive-job.yml"
+#: The compose service that renders a session history's plots.
+ARCHIVE_PLOTS_SERVICE = "archive-plots"
 
-#: The ``deployed_services`` entry of the archive store, whose fragment directory
-#: holds the job's.
-_STORE_SERVICE = "mongodb"
+#: The operation that opens no store (:data:`osprey.simulation.session_artifacts.SESSION_PLOTS_OP`).
+_PLOTS_OP = "session-plots"
 
 #: The events of a job's answer.
 _EVENTS = ("progress", "result", "error")
 
-#: What an operator checks when the job could not be started or gave no answer.
-_START_REMEDY = (
+#: What an operator checks when a job of the store could not be started or gave no answer.
+_STORE_REMEDY = (
     "The job runs in the virtual accelerator's image, on this deployment's compose "
     "network: check that the deployment is up (`osprey status`), start it with "
     "`osprey up`, and re-run."
+)
+
+#: The same for the plots, which need the image and nothing running.
+_PLOTS_REMEDY = (
+    "The job runs in the virtual accelerator's image and needs nothing of the deployment "
+    "running: check that the image is on this host and was built by this OSPREY "
+    "(`osprey build`, then `osprey up`, builds it)."
 )
 
 
@@ -82,11 +90,11 @@ class ArchiveJobError(RuntimeError):
 
 
 class ArchiveJobInvocation(NamedTuple):
-    """How one deployment's archive job is started.
+    """How one archive job is started.
 
     Attributes:
         base_cmd: The compose argv up to, and not including, the subcommand,
-            over the deployment's compose files and the job's own.
+            over the files the operation needs.
         env: The environment the invocation runs in.
         repo_root: The deployment repo root, under which the output is spooled.
     """
@@ -96,32 +104,38 @@ class ArchiveJobInvocation(NamedTuple):
     repo_root: Path
 
 
+def needs_store(request: Mapping[str, Any]) -> bool:
+    """Whether the operation *request* names opens the archiver store."""
+    return request.get("op") != _PLOTS_OP
+
+
+def archive_job_service(request: Mapping[str, Any]) -> str:
+    """The compose service that runs the operation *request* names."""
+    return ARCHIVE_JOB_SERVICE if needs_store(request) else ARCHIVE_PLOTS_SERVICE
+
+
 def archive_job_compose_file(config: Mapping[str, Any], repo_root: Path | str) -> str | None:
     """The job's rendered compose file, relative to the repo root; ``None`` without one.
 
-    The file is rendered exactly when the deployment runs the archive store, so
-    a deployment that reads somebody else's store, or none, has no job.
+    The build renders it wherever the deployment has work for the job
+    (:func:`~osprey.deployment.compose_generator.archive_job_rendered`): a
+    store it runs, or a session history that declares a plot.
 
     Args:
         config: The deployment's as-built config.
         repo_root: The deployment repo root.
     """
-    if _STORE_SERVICE not in (config.get("deployed_services") or []):
-        return None
-    service = (config.get("services") or {}).get(_STORE_SERVICE)
-    template_dir = service.get("path") if isinstance(service, Mapping) else None
-    if not template_dir:
-        return None
-    # The store's own compose file is found the same way
-    # (:func:`~osprey.deployment.compose_generator.find_existing_compose_files`).
-    template_dir = str(template_dir)
-    source_dir = (
-        os.path.relpath(template_dir, repo_root)
-        if os.path.isabs(template_dir)
-        else os.path.normpath(template_dir)
+    from osprey.deployment.compose_generator import (
+        ARCHIVE_JOB_TEMPLATE_DIR,
+        COMPOSE_FILE_NAME,
+        SERVICES_DIR,
     )
+
     relative = os.path.join(
-        str(config.get("build_dir", "./build")), source_dir, ARCHIVE_JOB_COMPOSE_FILENAME
+        str(config.get("build_dir", "./build")),
+        SERVICES_DIR,
+        ARCHIVE_JOB_TEMPLATE_DIR,
+        COMPOSE_FILE_NAME,
     )
     return relative if (Path(repo_root) / relative).is_file() else None
 
@@ -139,7 +153,7 @@ def archive_job_argv(base_cmd: Sequence[str], request: Mapping[str, Any]) -> lis
         "--rm",
         "--no-deps",
         "-T",
-        ARCHIVE_JOB_SERVICE,
+        archive_job_service(request),
         json.dumps(request, separators=(",", ":")),
     ]
 
@@ -158,6 +172,7 @@ class ArchiveJobAnswer:
         on_progress: Callable[[Mapping[str, Any]], None] | None = None,
     ) -> None:
         self._operation = operation
+        self._remedy = _PLOTS_REMEDY if operation == _PLOTS_OP else _STORE_REMEDY
         self._on_progress = on_progress
         self._closing: dict[str, Any] = {}
 
@@ -211,12 +226,12 @@ class ArchiveJobAnswer:
         if returncode != 0:
             raise ArchiveJobError(
                 f"The archive job ({self._operation}) could not be run: the compose "
-                f"invocation exited {returncode} without an answer.{where}\n{_START_REMEDY}"
+                f"invocation exited {returncode} without an answer.{where}\n{self._remedy}"
             )
         if closing.get("event") != "result":
             raise ArchiveJobError(
                 f"The archive job ({self._operation}) ended without a result.{where}\n"
-                f"{_START_REMEDY}"
+                f"{self._remedy}"
             )
         return {key: value for key, value in closing.items() if key != "event"}
 

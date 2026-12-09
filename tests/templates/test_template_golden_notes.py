@@ -26,7 +26,7 @@ from pathlib import PurePosixPath
 # carries no ``__init__.py``, so pytest puts it on ``sys.path`` and names each
 # module by its basename.
 from test_render_axis_shapes import SCENARIOS
-from test_render_defaults_golden import TEMPLATES, _golden_name, _templates_root
+from test_render_defaults_golden import TEMPLATES, _templates_root
 
 #: The regeneration entry point that pins EVERY bundled template: it discovers
 #: them by glob, so a template it does not pin cannot exist.
@@ -59,11 +59,10 @@ def _service_key(rel_path: str) -> str:
     """The service a bundled template renders, from its templates-root path.
 
     The one template at the services root renders no single service; it is
-    keyed ``services-root``, the name its golden already carries. A directory's
-    further compose template is keyed ``<service>.<role>``, as its golden is:
-    the suites that pin a service's own template do not render it.
+    keyed ``services-root``, the name its golden already carries.
     """
-    return PurePosixPath(_golden_name(rel_path)).stem
+    parent = PurePosixPath(rel_path).parent.name
+    return "services-root" if parent == "services" else parent
 
 
 def _template_text(rel_path: str) -> str:

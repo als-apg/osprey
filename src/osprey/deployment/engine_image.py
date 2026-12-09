@@ -75,6 +75,7 @@ __all__ = [
     "EngineImageError",
     "VAImageIdentity",
     "bind_declared_engines",
+    "build_va_image",
     "engine_route_for",
     "ensure_engine_image",
     "promote_engine_image",
@@ -805,14 +806,72 @@ def _built(
     platform: str | None,
 ) -> EngineImage:
     """Build the VA image with the declaration, under a tag of its own."""
-    from osprey.cli.build_profile_presets import bundled_services_dir
-    from osprey.deployment.build_cache import build_cache_args, run_image_build
-    from osprey.deployment.build_progress import with_plain_build_progress
-    from osprey.deployment.compose_generator import VA_CONTEXT_NAME, stage_va_image_context
-    from osprey.deployment.container_lifecycle import clear_staged_site_ca
     from osprey.deployment.engine_context import ENGINE_PACKAGES_DIR
     from osprey.deployment.errors import CapturedProcessError
-    from osprey.deployment.subprocess_capture import run_captured
+
+    context = _staged_context(repo_root, dev_mode=dev_mode, declaration=declaration)
+    digest = (context / ENGINE_PACKAGES_DIR / "digest").read_text().strip()
+    ref = f"{identity.tag}-engines-{digest[:12]}"
+    try:
+        _build_staged(repo_root, config, identity, context, ref, runtime=runtime)
+    except CapturedProcessError as exc:
+        raise EngineImageError(
+            f"the virtual accelerator image with the engine packages "
+            f"{declaration.source} declares did not build:\n{_spool_tail(exc.spool_path)}",
+            f"fix what the output names (often a package {declaration.source} "
+            "declares), then re-run `osprey build`"
+            + (f" (full output: {exc.spool_path})" if exc.spool_path else ""),
+        ) from None
+    inventory = read_inventory(ref, platform=platform, runtime=runtime)
+    return EngineImage(ref, "build", inventory, runtime, platform, served=identity.tag)
+
+
+def build_va_image(repo_root: Path, config: Mapping[str, Any], *, dev_mode: bool) -> str:
+    """Build the VA image of a deployment whose render holds no build context for it.
+
+    A deployment that runs a virtual accelerator container has compose build
+    its image from the context the render staged. One that runs none — the
+    simulator served in process — still has work that runs in that image (the
+    archive job, :mod:`osprey.simulation.archive_job`), so the same recipe is
+    staged under :data:`ENGINE_IMAGE_CONTEXT` and built here, with the
+    identity's build args, the site's build flags and the build cache, under
+    the identity's own tag.
+
+    Not for a deployment that declares engine packages: its image is built, and
+    checked against the declaration, by ``osprey build``
+    (:func:`ensure_engine_image`).
+
+    :param repo_root: The deployment repo.
+    :param config: The deployment's config.
+    :param dev_mode: Whether ``--dev`` asks for the local wheel.
+    :return: The tag the image was built under.
+    :raises EngineImageError: When the image does not build.
+    """
+    from osprey.deployment.errors import CapturedProcessError
+
+    plain = dict(config)
+    identity = va_image_identity_from_config(plain)
+    context = _staged_context(Path(repo_root), dev_mode=dev_mode, declaration=None)
+    try:
+        _build_staged(
+            Path(repo_root), plain, identity, context, identity.tag, runtime=_runtime(plain, None)
+        )
+    except CapturedProcessError as exc:
+        raise EngineImageError(
+            f"the virtual accelerator image {identity.tag}, which the archive job runs, "
+            f"did not build:\n{_spool_tail(exc.spool_path)}",
+            "fix what the output names, then re-run the command"
+            + (f" (full output: {exc.spool_path})" if exc.spool_path else ""),
+        ) from None
+    return identity.tag
+
+
+def _staged_context(
+    repo_root: Path, *, dev_mode: bool, declaration: EngineDeclaration | None
+) -> Path:
+    """Stage the bundled VA recipe afresh under :data:`ENGINE_IMAGE_CONTEXT`."""
+    from osprey.cli.build_profile_presets import bundled_services_dir
+    from osprey.deployment.compose_generator import VA_CONTEXT_NAME, stage_va_image_context
 
     context = repo_root / ENGINE_IMAGE_CONTEXT
     if context.exists():
@@ -823,10 +882,29 @@ def _built(
         declaration=declaration,
         source_dir=str(bundled_services_dir() / VA_CONTEXT_NAME),
     )
-    args = va_image_identity_for_context(identity, context).build_args
-    digest = (context / ENGINE_PACKAGES_DIR / "digest").read_text().strip()
-    ref = f"{identity.tag}-engines-{digest[:12]}"
+    return context
 
+
+def _build_staged(
+    repo_root: Path,
+    config: dict[str, Any],
+    identity: VAImageIdentity,
+    context: Path,
+    ref: str,
+    *,
+    runtime: str,
+) -> None:
+    """Build the staged *context* under *ref*; the site CA leaves the context afterwards.
+
+    :raises CapturedProcessError: When the build fails.
+    """
+    from osprey.deployment.build_cache import build_cache_args, run_image_build
+    from osprey.deployment.build_progress import with_plain_build_progress
+    from osprey.deployment.compose_generator import VA_CONTEXT_NAME
+    from osprey.deployment.container_lifecycle import clear_staged_site_ca
+    from osprey.deployment.subprocess_capture import run_captured
+
+    args = va_image_identity_for_context(identity, context).build_args
     cmd = [runtime, "build", "-t", ref, "-f", str(context / "Dockerfile")]
     for name, value in args.items():
         cmd.extend(["--build-arg", f"{name}={value}"])
@@ -835,25 +913,12 @@ def _built(
         cmd.extend(build_cache_args(runtime, VA_CONTEXT_NAME))
         with_plain_build_progress(cmd)
         cmd.append(str(context))
-        try:
-            run_image_build(
-                cmd,
-                functools.partial(
-                    run_captured, spool_name="build-engine-image", repo_root=repo_root
-                ),
-            )
-        except CapturedProcessError as exc:
-            raise EngineImageError(
-                f"the virtual accelerator image with the engine packages "
-                f"{declaration.source} declares did not build:\n{_spool_tail(exc.spool_path)}",
-                f"fix what the output names (often a package {declaration.source} "
-                "declares), then re-run `osprey build`"
-                + (f" (full output: {exc.spool_path})" if exc.spool_path else ""),
-            ) from None
+        run_image_build(
+            cmd,
+            functools.partial(run_captured, spool_name="build-engine-image", repo_root=repo_root),
+        )
     finally:
         clear_staged_site_ca(cmd, context)
-    inventory = read_inventory(ref, platform=platform, runtime=runtime)
-    return EngineImage(ref, "build", inventory, runtime, platform, served=identity.tag)
 
 
 def _site_flags(config: dict[str, Any], context: Path, args: Mapping[str, str]) -> list[str]:

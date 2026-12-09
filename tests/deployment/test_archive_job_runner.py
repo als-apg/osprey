@@ -29,8 +29,8 @@ from osprey.cli import phase_reporter
 from osprey.deployment import archive_job as runner
 from osprey.deployment import container_lifecycle
 from osprey.deployment.archive_job import (
-    ARCHIVE_JOB_COMPOSE_FILENAME,
     ARCHIVE_JOB_SERVICE,
+    ARCHIVE_PLOTS_SERVICE,
     ArchiveJobError,
     ArchiveJobInvocation,
     archive_job_argv,
@@ -41,9 +41,10 @@ from osprey.deployment.compose_merge import MERGED_COMPOSE_FILENAME
 from osprey.deployment.runtime_helper import ComposeProvider
 
 REQUEST = {"op": "seed-base", "names": ["nominal"], "anchor_s": None}
+PLOTS = {"op": "session-plots", "names": ["nominal"], "scenarios": [], "anchor": "x", "zone": None}
 
 STORE_FRAGMENT = "build/services/mongodb"
-JOB_FILE = f"{STORE_FRAGMENT}/{ARCHIVE_JOB_COMPOSE_FILENAME}"
+JOB_FILE = "build/services/archive_job/docker-compose.yml"
 STORE_FILE = f"{STORE_FRAGMENT}/docker-compose.yml"
 VA_FILE = "build/services/virtual_accelerator/docker-compose.yml"
 
@@ -58,28 +59,45 @@ CONFIG: dict[str, Any] = {
 
 
 def _repo(
-    root: Path, *, job: bool = True, va_image: str = "${OSPREY_VA_IMAGE:-demo-va:local}"
+    root: Path,
+    *,
+    job: bool = True,
+    va: bool = True,
+    va_image: str = "${OSPREY_VA_IMAGE:-demo-va:local}",
 ) -> Path:
-    """A deployment repo holding the rendered store, virtual accelerator and job files."""
+    """A deployment repo holding the rendered store and job files.
+
+    ``va`` also renders a virtual accelerator container, whose service builds
+    the image; without it the deployment serves its simulator in process.
+    """
     (root / STORE_FRAGMENT).mkdir(parents=True)
     (root / STORE_FILE).write_text("services:\n  mongodb:\n    image: mongo:8\n", encoding="utf-8")
-    (root / VA_FILE).parent.mkdir(parents=True)
-    (root / VA_FILE).write_text(
-        yaml.safe_dump(
-            {
-                "services": {
-                    "virtual-accelerator": {
-                        "image": va_image,
-                        "build": {"context": "./build/services/virtual_accelerator"},
+    if va:
+        (root / VA_FILE).parent.mkdir(parents=True)
+        (root / VA_FILE).write_text(
+            yaml.safe_dump(
+                {
+                    "services": {
+                        "virtual-accelerator": {
+                            "image": va_image,
+                            "build": {"context": "./build/services/virtual_accelerator"},
+                        }
                     }
                 }
-            }
-        ),
-        encoding="utf-8",
-    )
+            ),
+            encoding="utf-8",
+        )
     if job:
+        (root / JOB_FILE).parent.mkdir(parents=True)
         (root / JOB_FILE).write_text(
-            yaml.safe_dump({"services": {ARCHIVE_JOB_SERVICE: {"image": va_image}}}),
+            yaml.safe_dump(
+                {
+                    "services": {
+                        ARCHIVE_PLOTS_SERVICE: {"image": va_image, "network_mode": "none"},
+                        ARCHIVE_JOB_SERVICE: {"image": va_image},
+                    }
+                }
+            ),
             encoding="utf-8",
         )
     (root / "build" / "config.yml").write_text(yaml.safe_dump(CONFIG), encoding="utf-8")
@@ -97,7 +115,16 @@ def test_the_job_is_one_run_of_its_service_with_the_request_as_its_argument() ->
     assert json.loads(argv[-1]) == REQUEST
 
 
-def test_the_job_file_is_found_beside_the_store_fragment(tmp_path: Path) -> None:
+def test_the_plots_run_a_service_of_their_own() -> None:
+    """The plots need no store and no network; the service that has neither runs them."""
+    argv = archive_job_argv(["docker", "compose"], PLOTS)
+
+    assert argv[2:-1] == ["run", "--rm", "--no-deps", "-T", ARCHIVE_PLOTS_SERVICE]
+    assert runner.needs_store(REQUEST) and not runner.needs_store(PLOTS)
+    assert runner.needs_store({"op": "rewrite-windows"})
+
+
+def test_the_job_file_is_the_jobs_own_fragment(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
 
     found = archive_job_compose_file(CONFIG, repo)
@@ -107,20 +134,17 @@ def test_the_job_file_is_found_beside_the_store_fragment(tmp_path: Path) -> None
     assert (repo / found).is_file()
 
 
-@pytest.mark.parametrize(
-    "config",
-    [
-        {**CONFIG, "deployed_services": ["virtual_accelerator"]},
-        {**CONFIG, "services": {}},
-        {"deployed_services": ["mongodb"], "services": {"mongodb": {}}},
-    ],
-    ids=["store-not-deployed", "no-services-block", "no-fragment-path"],
-)
-def test_a_deployment_without_the_store_has_no_job(tmp_path: Path, config: dict[str, Any]) -> None:
-    assert archive_job_compose_file(config, _repo(tmp_path)) is None
+def test_the_job_file_is_found_whatever_the_deployment_deploys(tmp_path: Path) -> None:
+    """The build decided whether there is work for the job. A render that holds
+    the file has a job, store or no store, container or none."""
+    repo = _repo(tmp_path)
+
+    for config in ({**CONFIG, "deployed_services": []}, {"build_dir": "./build"}):
+        found = archive_job_compose_file(config, repo)
+        assert found is not None and Path(found) == Path(JOB_FILE)
 
 
-def test_a_render_that_predates_the_job_has_none(tmp_path: Path) -> None:
+def test_a_render_without_the_job_has_none(tmp_path: Path) -> None:
     assert archive_job_compose_file(CONFIG, _repo(tmp_path, job=False)) is None
 
 
@@ -281,6 +305,7 @@ class _Recorded:
         self.jobs: list[tuple[list[str], dict[str, str]]] = []
         self.site_ca: list[str] = []
         self.images: dict[str, str] = {}
+        self.outside_compose: list[bool] = []
 
 
 @pytest.fixture
@@ -311,6 +336,11 @@ def recorded(monkeypatch: pytest.MonkeyPatch) -> _Recorded:
         lambda files, root: record.site_ca.append("cleared"),
     )
 
+    monkeypatch.setattr(
+        "osprey.deployment.engine_image.build_va_image",
+        lambda root, config, *, dev_mode: record.outside_compose.append(dev_mode) or "tag",
+    )
+
     def _run(invocation: ArchiveJobInvocation, request: Any, *, on_progress: Any = None):
         del on_progress
         record.jobs.append((archive_job_argv(invocation.base_cmd, request), dict(invocation.env)))
@@ -323,8 +353,9 @@ def recorded(monkeypatch: pytest.MonkeyPatch) -> _Recorded:
 def _deploy_job(
     repo: Path, env: dict[str, str] | None = None, provider: Any = None, dev_mode: bool = False
 ):
+    files = [name for name in (STORE_FILE, VA_FILE) if (repo / name).is_file()]
     job = container_lifecycle._deploy_archive_job(
-        dict(CONFIG), [STORE_FILE, VA_FILE], env or {}, repo, provider, dev_mode=dev_mode
+        dict(CONFIG), files, env or {}, repo, provider, dev_mode=dev_mode
     )
     assert job is not None
     return job
@@ -343,6 +374,65 @@ def test_a_start_runs_the_job_over_its_own_files_plus_the_jobs(
     assert argv[argv.index("--project-directory") + 1] == str(repo)
     assert argv[argv.index("run") :][:5] == ["run", "--rm", "--no-deps", "-T", ARCHIVE_JOB_SERVICE]
     assert env["COMPOSE_PROJECT_NAME"]
+
+
+def test_the_plots_run_over_the_jobs_file_alone(tmp_path: Path, recorded: _Recorded) -> None:
+    """Nothing of the deployment has to be defined, let alone running, for a
+    plot: the invocation names the job's file and the service with no network."""
+    repo = _repo(tmp_path)
+
+    _deploy_job(repo)(PLOTS)
+
+    ((argv, _env),) = recorded.jobs
+    files = [argv[index + 1] for index, arg in enumerate(argv) if arg == "-f"]
+    assert [name for name in files if "/services/" in name] == [str(repo / JOB_FILE)]
+    assert argv[argv.index("run") :][:5] == [
+        "run",
+        "--rm",
+        "--no-deps",
+        "-T",
+        ARCHIVE_PLOTS_SERVICE,
+    ]
+
+
+def test_a_deployment_without_the_container_has_its_image_built_outside_compose(
+    tmp_path: Path, recorded: _Recorded
+) -> None:
+    """The simulator served in process: no service of the render builds the
+    image the job runs, so OSPREY builds it from the same recipe, once."""
+    job = _deploy_job(_repo(tmp_path, va=False), dev_mode=True)
+
+    job(PLOTS)
+    job(PLOTS)
+
+    assert recorded.builds == []
+    assert recorded.outside_compose == [True]
+    assert len(recorded.jobs) == 2
+
+
+def test_an_image_the_host_holds_is_not_rebuilt_outside_compose(
+    tmp_path: Path, recorded: _Recorded
+) -> None:
+    recorded.images["demo-va:local"] = "0123abcd"
+
+    _deploy_job(_repo(tmp_path, va=False))(PLOTS)
+
+    assert recorded.outside_compose == []
+    assert len(recorded.jobs) == 1
+
+
+def test_declared_engines_without_the_container_leave_the_image_to_the_build(
+    tmp_path: Path, recorded: _Recorded
+) -> None:
+    """A deployment that declares engine packages has `osprey build` make its
+    image and check it against the declaration. The job runs that image."""
+    repo = _repo(tmp_path, va=False)
+    (repo / "build" / "engine-packages.json").write_text("{}", encoding="utf-8")
+
+    _deploy_job(repo)(PLOTS)
+
+    assert recorded.builds == [] and recorded.outside_compose == []
+    assert len(recorded.jobs) == 1
 
 
 def test_on_podman_compose_the_job_rides_in_the_one_merged_document(
@@ -442,50 +532,59 @@ def test_the_engine_image_check_reads_the_jobs_image_line(tmp_path: Path) -> Non
 
     assert [Path(name) for name in files] == [Path(STORE_FILE), Path(VA_FILE), Path(JOB_FILE)]
     assert container_lifecycle._with_archive_job_file(
-        {**CONFIG, "deployed_services": []}, [VA_FILE], repo
+        CONFIG, [VA_FILE], _repo(tmp_path / "bare", job=False)
     ) == [VA_FILE]
 
 
-# -- a built project's job (osprey sim apply) -----------------------------------------
+# -- a built project's job (a host verb) ------------------------------------------------
 
 
 @pytest.fixture
 def docker_host(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        container_lifecycle, "get_runtime_command", lambda config=None: ["docker", "compose"]
-    )
     monkeypatch.setattr(
         container_lifecycle, "_compose_provider", lambda config=None, **_: ComposeProvider.DOCKER_V2
     )
 
 
 @pytest.mark.usefixtures("docker_host")
-def test_a_built_projects_job_runs_over_the_as_built_files(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_a_built_projects_store_job_runs_over_the_as_built_files(
+    tmp_path: Path, recorded: _Recorded
 ) -> None:
     repo = _repo(tmp_path)
     (repo / ".env").write_text("MONGO_ROOT_PASSWORD=minted\n", encoding="utf-8")
-    ran: list[tuple[ArchiveJobInvocation, Any]] = []
-    monkeypatch.setattr(
-        runner,
-        "run_archive_job",
-        lambda invocation, request, **kwargs: ran.append((invocation, request)) or {"ok": True},
-    )
+    recorded.images["demo-va:local"] = "0123abcd"
 
     job = container_lifecycle.project_archive_job(repo, CONFIG)
-    assert ran == [], "building the invocation must start nothing"
-    assert job(REQUEST) == {"ok": True}
+    assert recorded.jobs == [], "building the job must start nothing"
+    assert job(REQUEST) == {"documents": 0}
 
-    ((invocation, request),) = ran
-    argv = list(invocation.base_cmd)
+    ((argv, _env),) = recorded.jobs
     files = [argv[index + 1] for index, arg in enumerate(argv) if arg == "-f"]
     assert str(repo / STORE_FILE) in files
     assert str(repo / VA_FILE) in files
-    assert str(repo / JOB_FILE) in files
     assert files.index(str(repo / JOB_FILE)) > files.index(str(repo / VA_FILE))
     assert argv[argv.index("--env-file") + 1] == str(repo / ".env")
-    assert invocation.repo_root == repo
-    assert request == REQUEST
+    assert recorded.builds == []
+
+
+@pytest.mark.usefixtures("docker_host")
+def test_a_built_projects_plots_need_nothing_but_the_image(
+    tmp_path: Path, recorded: _Recorded
+) -> None:
+    """A built project with nothing running and no image on the host yet: the
+    image is built from the context the render staged, then the plots run over
+    the job's file alone. No store, no network, no `.env`."""
+    repo = _repo(tmp_path)
+
+    container_lifecycle.project_archive_job(repo, CONFIG)(PLOTS)
+
+    (build,) = recorded.builds
+    assert build[-2:] == ["build", "virtual-accelerator"]
+    ((argv, _env),) = recorded.jobs
+    files = [argv[index + 1] for index, arg in enumerate(argv) if arg == "-f"]
+    assert [name for name in files if "/services/" in name] == [str(repo / JOB_FILE)]
+    assert "--env-file" not in argv
+    assert ARCHIVE_PLOTS_SERVICE in argv
 
 
 @pytest.mark.usefixtures("docker_host")
@@ -498,9 +597,21 @@ def test_a_render_without_the_job_is_refused_with_the_remedy(tmp_path: Path) -> 
         container_lifecycle.project_archive_job(repo, CONFIG)
 
     message = str(caught.value)
-    assert ARCHIVE_JOB_COMPOSE_FILENAME in message
     assert "`osprey build`" in message
     assert "`osprey up`" in message
+
+
+def test_the_plots_remedy_does_not_ask_for_a_running_deployment(tmp_path: Path) -> None:
+    """The plots need the image, not the stack: an invocation that never answered
+    names the image, and does not send the operator to start a deployment."""
+    invocation = _fake_compose(tmp_path, "import sys; sys.exit(125)")
+
+    with pytest.raises(ArchiveJobError, match="exited 125") as caught:
+        run_archive_job(invocation, PLOTS)
+
+    message = str(caught.value)
+    assert "needs nothing of the deployment running" in message
+    assert "osprey status" not in message
 
 
 def test_a_build_that_failed_is_tried_again_by_the_next_run(

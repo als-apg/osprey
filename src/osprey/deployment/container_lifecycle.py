@@ -4871,7 +4871,7 @@ def _archive_seed_state(
 
 def _va_image_build_services(
     compose_files: Sequence[str | Path], repo_root: Path | str, env: Mapping[str, str]
-) -> dict[str, str]:
+) -> dict[str, tuple[str, str]]:
     """The compose services whose build produces the image the archive job runs.
 
     The job runs the image ``OSPREY_VA_IMAGE`` names, or the rendered default
@@ -4880,12 +4880,12 @@ def _va_image_build_services(
     and no override holds it out of the build
     (:func:`_compose_build_selection`).
 
-    :returns: Each such service and the image its build tags, in ``-f`` then
-        document order.
+    :returns: Each such service with the image its build tags and the compose
+        file that defines it, in ``-f`` then document order.
     """
     root = Path(repo_root)
     selection = _compose_build_selection(compose_files, root, env)
-    builders: dict[str, str] = {}
+    builders: dict[str, tuple[str, str]] = {}
     for compose_file in compose_files:
         path = Path(compose_file)
         services = rendered_compose_services(path if path.is_absolute() else root / path)
@@ -4897,24 +4897,30 @@ def _va_image_build_services(
                 and match["name"] == _VA_IMAGE_VAR
                 and str(name) in selection.build
             ):
-                builders.setdefault(str(name), match["default"])
+                builders.setdefault(str(name), (match["default"], str(compose_file)))
     return builders
 
 
 class _DeployArchiveJob:
-    """The archive job as one start runs it.
-
-    A start stages the archiver store ahead of the image builds, because the
-    recorder must find a seeded collection, and the job runs the virtual
-    accelerator's image. So the first run of a start resolves that image by the
-    rule the start's own build follows: ``--dev`` builds it, because the image
-    has to carry the wheel just baked, and any other start builds it only when
-    the host does not hold it, as compose's build-on-up would. A host whose
-    images arrive prebuilt builds nothing, and neither does a start whose
-    ``OSPREY_VA_IMAGE`` names another image.
+    """The archive job of one deployment, as a start or a host verb runs it.
 
     Called with a request, it returns the job's result
-    (:func:`~osprey.deployment.archive_job.run_archive_job`).
+    (:func:`~osprey.deployment.archive_job.run_archive_job`). What an
+    operation needs decides its invocation: the plots run over the job's own
+    compose file and need nothing of the deployment running; the seed and the
+    rewrite run over the deployment's files too, on the store's network.
+
+    The job depends on the virtual accelerator's image and on nothing else, so
+    the first run makes sure the host holds that image, by the rule a start's
+    own build follows: ``--dev`` builds it, because the image has to carry the
+    wheel just baked, and anything else builds it only when the host does not
+    hold it, as compose's build-on-up would. A deployment that runs a virtual
+    accelerator container has compose build it from the context its render
+    staged; one that runs none has the same recipe built outside compose
+    (:func:`~osprey.deployment.engine_image.build_va_image`). A host whose
+    images arrive prebuilt builds nothing, and neither does a deployment whose
+    ``OSPREY_VA_IMAGE`` names another image, or one that declares engine
+    packages and runs no container: ``osprey build`` made that image.
     """
 
     def __init__(
@@ -4937,19 +4943,23 @@ class _DeployArchiveJob:
         self._run_env = runtime_env(config, {**env, **compose_provider_env(provider, project_dir)})
         self._image_ready = False
 
-    @functools.cached_property
-    def _base_cmd(self) -> list[str]:
-        """The compose argv base over this start's files and the job's own.
+    def _base_cmd(self, files: Sequence[str]) -> list[str]:
+        """The compose argv base over *files*.
 
-        Resolved at the first run rather than when the start begins: building it
+        Resolved at each run rather than when the start begins: building it
         writes the provider-shaped files an invocation reads, which a start
         that never runs the job has no use for.
         """
+        env_file_args = (
+            _env_file_args(self._project_dir, self._provider)
+            if (self._project_dir / COMPOSE_ENV_FILENAME).exists()
+            else []
+        )
         return compose_base_cmd(
             get_runtime_command(self._config),
-            [*self._compose_files, self._job_file],
+            files,
             self._project_dir,
-            _env_file_args(self._project_dir, self._provider),
+            env_file_args,
             self._provider,
         )
 
@@ -4959,14 +4969,21 @@ class _DeployArchiveJob:
         *,
         on_progress: Callable[[Mapping[str, Any]], None] | None = None,
     ) -> dict[str, Any]:
-        from osprey.deployment.archive_job import ArchiveJobInvocation, run_archive_job
+        from osprey.deployment.archive_job import (
+            ArchiveJobInvocation,
+            needs_store,
+            run_archive_job,
+        )
 
         self.ensure_image()
-        invocation = ArchiveJobInvocation(tuple(self._base_cmd), self._run_env, self._project_dir)
+        files = [*self._compose_files, self._job_file] if needs_store(request) else [self._job_file]
+        invocation = ArchiveJobInvocation(
+            tuple(self._base_cmd(files)), self._run_env, self._project_dir
+        )
         return run_archive_job(invocation, request, on_progress=on_progress)
 
     def ensure_image(self) -> None:
-        """Build the image the job runs, once per start, when this start builds it.
+        """Make sure the host holds the image the job runs, once per job.
 
         Every run does this first. A caller that has something to undo around a
         run calls it ahead of that, so a build that fails has disturbed nothing.
@@ -4975,28 +4992,63 @@ class _DeployArchiveJob:
             return
         self._build_image()
         # Only once the build has gone through: a run that could not build
-        # leaves the next run of this start to try again.
+        # leaves the next run to try again.
         self._image_ready = True
 
     def _build_image(self) -> None:
-        """Build the image the job runs, when this start is the one that builds it."""
+        """Build the image the job runs, when this deployment is the one that builds it."""
+        from osprey.deployment.engine_image import ENGINE_RECORD_FILE, build_va_image
+
         if _resolve_prebuilt_images(self._config):
             return
-        builders = _va_image_build_services(self._compose_files, self._project_dir, self._env)
-        if not self._dev_mode:
-            runtime = get_runtime_command(self._config)[0]
-            builders = {
-                service: image
-                for service, image in builders.items()
-                if get_image_id(runtime, image, self._run_env) is None
-            }
-        if not builders:
+        root = self._project_dir
+        services = rendered_compose_services(root / self._job_file) or {}
+        lines = [
+            service.get("image") for service in services.values() if isinstance(service, Mapping)
+        ]
+        match = next(
+            (
+                m
+                for line in lines
+                if isinstance(line, str) and (m := _IMAGE_OVERRIDE_LINE.fullmatch(line))
+            ),
+            None,
+        )
+        if match is None or match["name"] != _VA_IMAGE_VAR:
             return
-        build_cmd = self._base_cmd + ["build", *builders]
+        image = match["default"]
+        named = self._env.get(_VA_IMAGE_VAR) or merge_chain(root).get(_VA_IMAGE_VAR) or ""
+        if named and named != image:
+            return
+        runtime = get_runtime_command(self._config)[0]
+        if not self._dev_mode and get_image_id(runtime, image, self._run_env) is not None:
+            return
+
+        builders = {
+            service: defined_in
+            for service, (built, defined_in) in _va_image_build_services(
+                self._compose_files, root, self._env
+            ).items()
+            if built == image
+        }
+        if not builders:
+            # No container of this deployment builds the image. One that
+            # declares engine packages had `osprey build` make it.
+            if (root / BUILD_DIRNAME / ENGINE_RECORD_FILE).exists():
+                return
+            build_va_image(root, self._config, dev_mode=self._dev_mode)
+            _report_step("virtual accelerator image built for the archive job")
+            return
+
+        # Over the files that define the builders alone: the build reads their
+        # context and args, and nothing of the rest of the deployment has to
+        # be in a state compose accepts.
+        build_files = list(dict.fromkeys(builders.values()))
+        build_cmd = self._base_cmd(build_files) + ["build", *builders]
         logger.debug(f"Running command:\n    {' '.join(build_cmd)}")
-        # The context holds the site CA only while a build reads it; the start
+        # The context holds the site CA only while a build reads it; a start
         # stages it again ahead of its own builds.
-        stage_service_site_ca(self._config, self._compose_files, self._project_dir)
+        stage_service_site_ca(self._config, self._compose_files, root)
         try:
             with (report := compose_build_step_reporter()):
                 run_image_build(
@@ -5005,12 +5057,12 @@ class _DeployArchiveJob:
                         run_captured,
                         env=self._run_env,
                         spool_name="compose-build-archive-job",
-                        repo_root=self._project_dir,
+                        repo_root=root,
                         on_line=report,
                     ),
                 )
         finally:
-            clear_staged_service_site_ca(self._compose_files, self._project_dir)
+            clear_staged_service_site_ca(self._compose_files, root)
         _report_step("virtual accelerator image built for the archive job")
 
 
@@ -5051,58 +5103,41 @@ def _with_archive_job_file(
     return [*compose_files, *([job_file] if job_file else [])]
 
 
-def project_archive_job(
-    project_dir: Path | str, config: Mapping[str, Any]
-) -> Callable[[Mapping[str, Any]], dict[str, Any]]:
+def project_archive_job(project_dir: Path | str, config: Mapping[str, Any]) -> _DeployArchiveJob:
     """The archive job of a built project, started through its own compose invocation.
 
-    For a verb that acts on a deployment already running — ``osprey sim apply``
-    — and holds only its repo root and its as-built config. The invocation is
-    built from what the build left in ``build/``, shaped for the compose
-    provider of the runtime the config names, exactly as a start's is. Nothing
-    is built here: the image the job runs is the one the running deployment
-    was started on.
+    For a verb that holds only a deployment's repo root and its as-built
+    config, ``osprey sim apply`` among them. The invocation is built from what
+    the build left in ``build/``, shaped for the compose provider of the runtime
+    the config names, exactly as a start's is. The image is built only when the
+    host does not hold it; a start is what bakes a ``--dev`` wheel into it.
 
     :param project_dir: The deployment repo root.
     :param config: The deployment's as-built config.
-    :returns: The runner: called with a request, it returns the job's result.
+    :returns: The job: called with a request, it returns the job's result.
     :raises ArchiveJobError: The render holds no archive job.
     """
-    from osprey.deployment.archive_job import (
-        ARCHIVE_JOB_COMPOSE_FILENAME,
-        ArchiveJobError,
-        ArchiveJobInvocation,
-        archive_job_compose_file,
-        run_archive_job,
-    )
+    from osprey.deployment.archive_job import ArchiveJobError, archive_job_compose_file
 
     root = Path(project_dir)
     config = dict(config)
     job_file = archive_job_compose_file(config, root)
     if job_file is None:
         raise ArchiveJobError(
-            f"The render in {root / BUILD_DIRNAME} holds no archive job "
-            f"({ARCHIVE_JOB_COMPOSE_FILENAME}). The job writes a stored archive from the "
-            "machine's model, in the virtual accelerator's image, and `osprey build` "
-            "renders it for the deployment that runs the archive store.\n"
+            f"The render in {root / BUILD_DIRNAME} holds no archive job. The job does the "
+            "work that takes the machine's model, in the virtual accelerator's image, and "
+            "`osprey build` renders it wherever a deployment has work for it: a store it "
+            "runs, or a session history that declares a plot.\n"
             "Run `osprey build`, then `osprey up`, in the deployment that runs the store."
         )
-    provider = _compose_provider(config)
-    env_file_args = _env_file_args(root, provider) if (root / COMPOSE_ENV_FILENAME).exists() else []
-    invocation = ArchiveJobInvocation(
-        tuple(
-            compose_base_cmd(
-                get_runtime_command(config),
-                [*as_built_compose_files(config, root), job_file],
-                root,
-                env_file_args,
-                provider,
-            )
-        ),
-        runtime_env(config, {**os.environ, **compose_provider_env(provider, root)}),
+    return _DeployArchiveJob(
+        config,
+        as_built_compose_files(config, root),
+        job_file,
+        dict(os.environ),
         root,
+        _compose_provider(config),
     )
-    return functools.partial(run_archive_job, invocation)
 
 
 def _reapply_active_scenarios(
@@ -5405,12 +5440,10 @@ def _stage_archiver_store(
     if archive_job is None:
         archive_job = _deploy_archive_job(config, compose_files, env, project_dir, provider)
     if archive_job is None:
-        from osprey.deployment.archive_job import ARCHIVE_JOB_COMPOSE_FILENAME
-
         raise RuntimeError(
-            f"This project deploys the archiver store, but its render holds no archive job "
-            f"({ARCHIVE_JOB_COMPOSE_FILENAME}), which seeds the store's history in the virtual "
-            "accelerator's image. Run `osprey build`, then re-run `osprey up`."
+            "This project deploys the archiver store, but its render holds no archive job, "
+            "which seeds the store's history in the virtual accelerator's image. Run "
+            "`osprey build`, then re-run `osprey up`."
         )
 
     knobs = SeedKnobs.from_config(config)

@@ -157,10 +157,13 @@ def test_copy_service_templates_copies_root_when_no_services(tmp_path: Path) -> 
 
     result = _copy_service_templates(tmp_path)
 
-    # The agent record is derived and always deployed, so its template is the
-    # one service template a project with no deployed_services still gets.
-    assert result == 1, "only the agent-record template should be copied"
+    # The agent record is derived and always deployed, and the archive job's
+    # template travels with every project (whether it is rendered is decided at
+    # the render): the two service templates a project with no
+    # deployed_services still gets.
+    assert result == 2, "only the agent-record and archive-job templates should be copied"
     assert (tmp_path / "services" / "agent_record" / "docker-compose.yml.j2").is_file()
+    assert (tmp_path / "services" / "archive_job" / "docker-compose.yml.j2").is_file()
     root_template = tmp_path / "services" / "docker-compose.yml.j2"
     assert root_template.is_file(), (
         "root services/docker-compose.yml.j2 must be copied even when "
@@ -1965,8 +1968,8 @@ def test_bluesky_permissions_file_allows_only_preview_plan_and_describe_devices(
     from osprey.services.bluesky_bridge import qserver_startup
 
     _write_config(tmp_path, deployed_services=["bluesky"])
-    # bluesky, plus the always-bundled agent record.
-    assert _copy_service_templates(tmp_path) == 2
+    # bluesky, plus the always-bundled agent record and archive job.
+    assert _copy_service_templates(tmp_path) == 3
 
     permissions_path = tmp_path / "services" / "bluesky" / "user_group_permissions.yaml"
     assert permissions_path.is_file()
@@ -6085,8 +6088,8 @@ def test_chat_bridge_template_is_bundled_into_a_declaring_project(
     """
     _write_config(tmp_path, deployed_services=[bridge.config_key])
 
-    # The bridge, plus the always-bundled agent record.
-    assert _copy_service_templates(tmp_path) == 2
+    # The bridge, plus the always-bundled agent record and archive job.
+    assert _copy_service_templates(tmp_path) == 3
 
     service_dir = tmp_path / "services" / bridge.config_key
     assert (service_dir / "docker-compose.yml.j2").is_file()
@@ -9397,7 +9400,7 @@ def test_connection_ca_bundles_mounts_the_recorders_store_ca(
     assert _connection_ca_bundles(config, "services/archiver_recorder") == [ca]
 
 
-@pytest.mark.parametrize("source_dir", ["services/bluesky", "services/postgresql"])
+@pytest.mark.parametrize("source_dir", ["services/bluesky", "services/mongodb"])
 def test_connection_ca_bundles_is_empty_for_other_services(tmp_path: Path, source_dir: str) -> None:
     from osprey.deployment.compose_generator import _connection_ca_bundles
 
@@ -9411,8 +9414,8 @@ def test_connection_ca_bundles_is_empty_for_other_services(tmp_path: Path, sourc
 def test_connection_ca_bundles_mounts_the_stores_ca_for_its_archive_job(
     tmp_path: Path, archiver_type: str | None
 ) -> None:
-    """The archive job is rendered from the store's fragment directory and opens
-    the store whatever archiver the agent selects, as the recorder does."""
+    """The archive job opens the store whatever archiver the agent selects, as
+    the recorder does."""
     from osprey.deployment.compose_generator import _connection_ca_bundles
 
     ca = _site_ca(tmp_path)
@@ -9420,7 +9423,7 @@ def test_connection_ca_bundles_mounts_the_stores_ca_for_its_archive_job(
     if archiver_type is not None:
         archiver["type"] = archiver_type
 
-    assert _connection_ca_bundles({"archiver": archiver}, "services/mongodb") == [ca]
+    assert _connection_ca_bundles({"archiver": archiver}, "services/archive_job") == [ca]
 
 
 def test_recorder_block_key_is_the_recorders_own() -> None:

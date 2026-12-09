@@ -15,8 +15,8 @@
 # The mongodb service owns the archiver store: one collection of
 # `{date: ISODate, <PV>: value}` documents, written by the archive job — the
 # base seed `osprey up` stages and the event windows `osprey sim apply`
-# rewrites, both run in-network in the Virtual Accelerator's image (see
-# docker-compose.archive-job.yml beside this file) — and by the
+# rewrites, both run in-network in the Virtual Accelerator's image (see the
+# archive_job service fragment) — and by the
 # archiver_recorder service (in-network) when a Virtual Accelerator is being
 # recorded. `MongoDBArchiverConnector` reads it. There is one store and one
 # timeline — seeded history and recorded history are the same documents in the

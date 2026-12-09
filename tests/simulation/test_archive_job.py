@@ -627,3 +627,78 @@ def test_a_session_history_with_no_plot_starts_no_job(tmp_path: Path) -> None:
         raise AssertionError(f"a job was started for {request}")
 
     assert write_scenario_sessions({}, root, ("nominal", "burst"), T0, archive_job=job) == []
+
+
+# -- a session plot, from a built project alone -------------------------------------------
+
+PLOT_SESSIONS = [
+    {
+        "slug": "burst-review",
+        "title": "Reviewing the burst",
+        "when": {"days_ago": 1, "time": "12:00:00"},
+        "parts": [
+            {
+                "title": "The burst",
+                "turns": [
+                    {
+                        "prompt": "Plot the pressure around the burst.",
+                        "at_offset_s": 0,
+                        "channels": [PRESSURE],
+                        "steps": [
+                            {
+                                "tool": {
+                                    "server": "osprey_workspace",
+                                    "name": "create_interactive_plot",
+                                },
+                                "input": {"title": "Pressure", "code": "save_artifact(fig)"},
+                                "result": "Saved the interactive plot.",
+                            },
+                            {"answer": "The plot is in the gallery."},
+                        ],
+                        "artifacts": [
+                            {
+                                "slug": "pressure",
+                                "form": "plot",
+                                "title": "Pressure",
+                                "source": "burst/plots/pressure.json",
+                            }
+                        ],
+                    }
+                ],
+            }
+        ],
+    }
+]
+
+
+def test_a_declared_plot_is_rendered_with_no_store_and_nothing_running(tmp_path: Path) -> None:
+    """A deployment with a plot in a session history and no stored archive: the
+    job renders the plot from the render alone, opening no store."""
+    from osprey.simulation.session_artifacts import (
+        PLOT_DIV_ID,
+        payloads_from_report,
+        session_plots_request,
+    )
+    from tests._archive_job import in_process_archive_job
+
+    root = tmp_path / "project"
+    write_texture_view(
+        root,
+        {PRESSURE: {"nominal": 1e-9}},
+        {
+            "burst": {
+                "archiver": [{"channel": PRESSURE, "events": [SPIKE]}],
+                "sessions": PLOT_SESSIONS,
+            }
+        },
+    )
+    (root / "config.yml").write_text("{}\n", encoding="utf-8")
+    job = in_process_archive_job(root, store=_no_store)
+
+    report = job(session_plots_request(["nominal", "burst"], ["burst"], T0))
+
+    plots = payloads_from_report(report)
+    assert list(plots) == ["burst"]
+    payload = plots["burst"][("burst-review", "pressure")]
+    assert payload.artifact_type == "plot_html"
+    assert PLOT_DIV_ID in payload.content.decode("utf-8")

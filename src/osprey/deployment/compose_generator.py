@@ -132,6 +132,12 @@ HISTORY_TEMPLATE_DIR = HISTORY_SERVICE
 #: The agent-record service's template directory under ``services/``. Its
 #: compose service key is ``agent-record``.
 AGENT_RECORD_TEMPLATE_DIR = "agent_record"
+
+#: Template directory of the archive job, the one-shot work that takes the
+#: deployment's model (:mod:`osprey.simulation.archive_job`). Its compose file is
+#: rendered wherever there is work for the job (:func:`archive_job_rendered`) and
+#: is never one of the files a start hands to compose.
+ARCHIVE_JOB_TEMPLATE_DIR = "archive_job"
 COMPOSE_FILE_NAME = "docker-compose.yml"
 
 #: The deployment's one secret store, at the repo root. Compose is pointed at it
@@ -6580,8 +6586,8 @@ _CHANNEL_SNAPSHOT_SERVICE = "bluesky_web"
 #: Basename of the archiver recorder's service directory.
 ARCHIVER_RECORDER_SERVICE = "archiver_recorder"
 
-#: Basename of the archiver store's service directory, which also renders the
-#: archive job that writes the store's history.
+#: The ``deployed_services`` entry of the archiver store, whose history the
+#: archive job writes.
 ARCHIVER_STORE_SERVICE = "mongodb"
 
 #: Filename the services' /channels routes read from their mounted snapshot.
@@ -6727,8 +6733,8 @@ def _connection_ca_bundles(config, source_dir):
     the container. A dispatch worker opens the SELECTED archiver block and the
     ``channel_directory`` blocks, as a web terminal does; the archive recorder always opens
     ``archiver.mongodb_archiver``, whatever ``archiver.type`` selects, and so does
-    the archive job rendered beside the store's fragment. Every other service
-    reads no connection block and mounts nothing.
+    the archive job. Every other service reads no connection block and mounts
+    nothing.
 
     :param config: Full project configuration dictionary
     :type config: dict
@@ -6748,7 +6754,7 @@ def _connection_ca_bundles(config, source_dir):
     if service == "dispatch_worker":
         paths = (*config_archiver_ca_bundles(config), *config_channel_directory_ca_bundles(config))
         return list(dict.fromkeys(paths))
-    if service in (ARCHIVER_RECORDER_SERVICE, ARCHIVER_STORE_SERVICE):
+    if service in (ARCHIVER_RECORDER_SERVICE, ARCHIVE_JOB_TEMPLATE_DIR):
         store = as_dict(config.get("archiver")).get("mongodb_archiver")
         return list(ca_bundle_mounts(store, where="archiver.mongodb_archiver"))
     return []
@@ -7569,6 +7575,86 @@ def derived_compose_dirs(config):
     return dirs
 
 
+def declares_session_plots(view_dir):
+    """Whether a scenario of the simulator view at *view_dir* declares a session plot.
+
+    A scenario's ``sessions`` block states the artifacts its past agent
+    sessions left behind; a ``plot`` among them is drawn from the machine's
+    model. Read from the view the build wrote from the facility definition, so
+    the answer is the facility's own and no config key restates it.
+
+    :param view_dir: The render's simulator view directory.
+    :type view_dir: str or pathlib.Path
+    :return: ``True`` when any scenario's session history holds a plot;
+        ``False`` also when the directory holds no simulator view.
+    :rtype: bool
+    """
+    from osprey_connectors.simulation.view import NoSimulatorView, SimulatorView
+
+    try:
+        scenarios = SimulatorView.open(view_dir).scenarios()
+    except NoSimulatorView:
+        return False
+    from osprey.simulation.apply import _plain
+    from osprey.simulation.session_artifacts import PLOT_FORM
+    from osprey_facility.sessions import parse_sessions
+
+    for scenario in scenarios:
+        raw = _plain(scenario.get("sessions"))
+        if not raw:
+            continue
+        for session in parse_sessions(raw, prefix=f"{scenario['name']}.sessions"):
+            for part in session.parts:
+                for turn in part.turns:
+                    if any(artifact.form == PLOT_FORM for artifact in turn.artifacts):
+                        return True
+    return False
+
+
+def archive_job_rendered(config, view_dir):
+    """Whether the build renders the archive job's compose file for *config*.
+
+    The job is rendered wherever there is work for it: a store this deployment
+    runs, whose history it seeds and rewrites, or a session history that
+    declares a plot (:func:`declares_session_plots`). It depends on the virtual
+    accelerator's image alone, so neither condition asks whether the deployment
+    runs a virtual accelerator container.
+
+    :param config: Configuration dictionary
+    :type config: dict
+    :param view_dir: The render's simulator view directory.
+    :type view_dir: str or pathlib.Path
+    :rtype: bool
+    """
+    deployed = [str(name) for name in (config.get("deployed_services") or [])]
+    return ARCHIVER_STORE_SERVICE in deployed or declares_session_plots(view_dir)
+
+
+def _render_archive_job(config):
+    """Render the archive job's compose file when *config* has work for it.
+
+    The file lands beside the other service renders and is returned to nobody:
+    a start is handed the files :func:`find_existing_compose_files` lists, and
+    this is not one of them, which is what keeps ``up`` from starting a job.
+
+    :param config: Configuration dictionary, its ``build_dir`` the output base
+    :type config: dict
+    :return: The rendered file, or ``None`` when nothing was rendered
+    :rtype: str or None
+    """
+    from osprey_connectors.simulation.view import VIEW_RELPATH
+
+    source_dir = os.path.join(SERVICES_DIR, ARCHIVE_JOB_TEMPLATE_DIR)
+    template = os.path.join(source_dir, TEMPLATE_FILENAME)
+    build_dir = config.get("build_dir", "./build")
+    if not os.path.isfile(template) or not archive_job_rendered(
+        config, os.path.join(build_dir, str(VIEW_RELPATH))
+    ):
+        return None
+    context = {**config, "connection_ca_bundles": _connection_ca_bundles(config, source_dir)}
+    return render_template(template, context, os.path.join(build_dir, source_dir))
+
+
 def _derived_service_renders_config_files(config, service_dir):
     """Whether a derived service's container mounts rendered config files.
 
@@ -8036,7 +8122,12 @@ def prepare_compose_files(
         compose_files.append(render_template(derived_template, config, out_dir))
         if _derived_service_renders_config_files(config, service_dir):
             render_service_templates(os.path.dirname(derived_template), config, out_dir)
+    # Rendered, and left out of the list a start is handed. Its containers
+    # carry OSPREY's labels like every other, so a job a killed start left
+    # running is found by the verbs that look for this deployment's containers.
+    job_file = _render_archive_job(config)
 
     deduped = _dedupe_compose_files(compose_files)
-    write_labels_override(config.get("build_dir", "./build"), deduped, config)
+    labelled = [*deduped, job_file] if job_file else deduped
+    write_labels_override(config.get("build_dir", "./build"), labelled, config)
     return config, deduped
