@@ -29,6 +29,11 @@ bytes. A file is listed when it is a regular file under ``screens/`` named
 ``*.screen.json`` (as spelled) or carrying an image suffix (in any case), and
 no segment of its path is refused.
 
+A regular file named exactly ``channel-index.json`` directly in a first-level
+folder of ``screens/`` is that folder's channel index, which CANOPY serves to
+the viewer as it is. It is not on the list, so it does not move the digest. The
+same name at any other depth, or spelled otherwise, is a ``suffix`` refusal.
+
 Every other entry is refused by path and code, and the text of a refusal
 (:func:`refusal_text`) says what to do with it:
 
@@ -46,7 +51,9 @@ Every other entry is refused by path and code, and the text of a refusal
 - ``ignored_name``: a name the image build context or the deployment's
   ``.gitignore`` prunes (:func:`is_ignored_name`), so the image would not hold
   it.
-- ``suffix``: a regular file that is neither a screen nor an image.
+- ``suffix``: a regular file that is neither a screen, an image nor a folder's
+  channel index.
+- ``too_large``: a channel index over :data:`MAX_CHANNEL_INDEX_BYTES`.
 - ``case_collision``: entries, or directory names under one parent, that are
   equal under ``str.casefold()``.
 
@@ -119,8 +126,10 @@ __all__ = [
     "DEPLOYMENT_IGNORED_NAMES",
     "HOME_SCREEN_KEY",
     "IGNORED_NAMES_ENV",
+    "CHANNEL_INDEX_NAME",
     "IMAGE_SUFFIXES",
     "KNOWN_SCHEMAS",
+    "MAX_CHANNEL_INDEX_BYTES",
     "MAX_NAVIGATION_BYTES",
     "MAX_NAVIGATION_DEPTH",
     "MAX_NAVIGATION_ENTRIES",
@@ -161,6 +170,11 @@ SCREENS_DIRNAME = "screens"
 SCREEN_SUFFIX = ".screen.json"
 #: The suffixes of an image the viewer serves, compared on the lower-cased name.
 IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".bmp", ".ico"})
+#: The file a first-level folder of ``screens/`` may hold beside its screens:
+#: the folder's channel index. Optional.
+CHANNEL_INDEX_NAME = "channel-index.json"
+#: The largest channel index CANOPY serves.
+MAX_CHANNEL_INDEX_BYTES = 16 * 2**20
 REPORT_JSON = "LIBRARY-REPORT.json"
 REPORT_MD = "LIBRARY-REPORT.md"
 #: The report files a library root holds beside ``screens/``.
@@ -207,7 +221,10 @@ _REASONS = {
     "leftover_tmp": "a leftover of an interrupted write; delete it",
     "dotfile": "a dotfile; delete it",
     "ignored_name": "a name the image build leaves out; delete or rename it",
-    "suffix": "neither a *.screen.json file nor an image; delete it",
+    "suffix": "neither a *.screen.json file, an image nor a folder's channel-index.json; delete it",
+    "too_large": (
+        f"a channel index over the {MAX_CHANNEL_INDEX_BYTES}-byte limit the server serves; delete it"
+    ),
     "case_collision": "differs from another entry only in case; delete or rename one of them",
 }
 
@@ -219,6 +236,7 @@ class Entry(TypedDict):
     kind: str
     mode: int
     sha256: NotRequired[str]
+    size: NotRequired[int]
 
 
 class Refusal(TypedDict):
@@ -319,8 +337,9 @@ def scan(root: Path | str) -> list[Entry]:
     The root's own entries are all reported; of its directories only
     ``screens/`` is descended into, so a stray directory beside it is one entry
     however much it holds. Symlinks are reported, never followed. ``mode`` is
-    the permission bits. Raises :class:`OSError` when ``root`` or a file under
-    it cannot be read.
+    the permission bits; ``size`` the byte count of the bytes ``sha256`` is
+    taken of. Raises :class:`OSError` when ``root`` or a file under it cannot
+    be read.
     """
     entries: list[Entry] = []
 
@@ -335,7 +354,9 @@ def scan(root: Path | str) -> list[Entry]:
                 "mode": stat.S_IMODE(status.st_mode),
             }
             if entry["kind"] == "file":
-                entry["sha256"] = hashlib.sha256(Path(item.path).read_bytes()).hexdigest()
+                data = Path(item.path).read_bytes()
+                entry["sha256"] = hashlib.sha256(data).hexdigest()
+                entry["size"] = len(data)
             entries.append(entry)
             if entry["kind"] == "dir" and (prefix or item.name == SCREENS_DIRNAME):
                 visit(Path(item.path), f"{entry['path']}/")
@@ -382,8 +403,17 @@ def _case_collisions(paths: Iterable[str]) -> set[str]:
     return {name for spellings in groups.values() if len(spellings) > 1 for name in spellings}
 
 
+def _is_channel_index(parts: list[str]) -> bool:
+    """Whether ``parts`` names a folder's channel index: ``screens/<folder>/channel-index.json``."""
+    return len(parts) == 3 and parts[0] == SCREENS_DIRNAME and parts[2] == CHANNEL_INDEX_NAME
+
+
 def judge(entries: Iterable[Entry]) -> Judged:
-    """The list, the digest and the refusals for a root holding ``entries`` (see the module text)."""
+    """The list, the digest and the refusals for a root holding ``entries`` (see the module text).
+
+    An entry's ``size`` is read only on a channel index; one without a size is
+    within the limit.
+    """
     files: dict[str, str] = {}
     refused: set[tuple[str, str]] = set()
     below: list[str] = []
@@ -420,8 +450,10 @@ def judge(entries: Iterable[Entry]) -> Judged:
         elif kind == "file":
             if _is_listed_name(parts[-1]):
                 files[path] = entry.get("sha256", "")
-            else:
+            elif not _is_channel_index(parts):
                 refused.add((path, "suffix"))
+            elif entry.get("size", 0) > MAX_CHANNEL_INDEX_BYTES:
+                refused.add((path, "too_large"))
         elif kind != "dir":
             refused.add((path, "not_regular"))
     refused.update((name, "case_collision") for name in _case_collisions(below))

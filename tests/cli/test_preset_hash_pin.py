@@ -54,8 +54,8 @@ PINNED_PRESET_HASHES: dict[str, str] = {
 # application's ``.provenance``. An application is deploy-visible source as a
 # preset is: moving its digest reports every copy in a deployment as drifted.
 PINNED_APP_TREE_DIGESTS: dict[str, str] = {
-    "lattice": ("sha256:de9fc1ec8dcd1d3c15766199e7aec36f0dbd5a0547900098b1d7fe1ac8475de7"),
-    "panel-builder": ("sha256:601a7550ef5c4e51ef55c656e709c34b29910258943bece27952caa730d9a4c7"),
+    "lattice": ("sha256:14837ac41827b4b2b4f5e8b5983c6fdb56ca3ce45d3debbf0ecb6800059e0598"),
+    "panel-builder": ("sha256:fe4baae5a23a25535d317e74bb82f4a718cfb9e106528a2627df6b70668bc100"),
 }
 
 

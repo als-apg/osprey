@@ -121,8 +121,12 @@ What ``osprey init`` writes
 has ``rules/``, ``context/`` and ``watchdogs/``, and a ``hello-world``
 deployment has ``mcp_servers/``.
 
-No bundled preset lists an application, so ``apps/`` appears only when you add
-one (:doc:`apps/index`). A preset's applications come with ``osprey init``, never
+The ``demo`` preset lists one application, ``panel-builder``, so a ``demo``
+deployment starts with ``apps/panel-builder/``. A ``hello-world`` deployment
+has no ``apps/`` until you add an application (:doc:`apps/index`). You can take
+a bundled application into a deployment you already have with
+``osprey app add <name>``. A preset's
+applications come with ``osprey init``, never
 through ``extends:``: a profile runs the applications it lists and holds.
 
 ``git init`` and an initial commit run at the end. There is no CI pipeline yet:
@@ -1186,7 +1190,10 @@ Upgrading OSPREY
 
 ``osprey init --revalidate`` applies only what the presets changed since the
 repository last took them, and only where you kept the preset's old value. Your
-own edits are left alone, and anything you deleted stays deleted. A change you
+own edits are left alone, and anything you deleted stays deleted. When a preset
+has gained a bundled application, revalidate adds its entry to ``profile.yml``
+and copies the application into ``apps/``. If you already have a directory of
+that name, revalidate keeps yours and tells you so. A change you
 drop from the diff before committing is not offered again; to take it later,
 copy it from the preset by hand.
 

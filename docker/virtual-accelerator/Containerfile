@@ -35,11 +35,13 @@
 # committed and never re-resolves, so a lock out of step with a manifest fails
 # the build here rather than quietly picking something else.
 #
-# What the export selects: --all-packages takes every workspace member's
-# requirements as well as the framework's, --extra virtual-accelerator the
-# serving stack, --no-dev leaves the dev group out, and --no-emit-workspace
-# drops the workspace's own distributions, which install from source below
-# (pip would otherwise go to PyPI for them). Hashes are kept, so the install
+# What the export selects: the framework's closure, which takes in every
+# member it ships with (osprey.deployment.members.WORKSPACE_MEMBERS, each a
+# requirement of the framework) and none of the members it does not depend on,
+# so their requirements stay out of the image; --extra virtual-accelerator the
+# serving stack, --no-dev leaves the dev group (where the unshipped members
+# sit) out, and --no-emit-workspace drops the workspace's own distributions,
+# which install from source below (pip would otherwise go to PyPI for them). Hashes are kept, so the install
 # below runs in pip's hash-checking mode and a re-uploaded artifact cannot
 # slip in under a locked version.
 # --quiet only because uv also echoes the export to stdout, which would put
@@ -51,23 +53,39 @@
 # installs without any change to the repo. 0.9.30 reads the lock's current
 # revision; a lock written by a uv too new for it fails --frozen loudly here.
 #
-# The export needs the lock and every project's manifest -- the members'
-# pyproject.toml files under packages/ define the workspace -- but no source.
-# packages/ is copied whole because COPY cannot keep the directory layout of
-# a glob; that costs only a rerun of this cheap stage on a member source edit.
-# Only the resulting requirements file reaches the image, and the layer that
-# installs it is cached on that file's content: a change to src/ or to a
-# member's code leaves it byte-identical, so the expensive download-and-install
+# The export needs the lock and the root manifest, which locates it, and
+# nothing else: under --frozen the workspace is read from the lock, not from
+# the members' manifests. Only the resulting requirements file reaches the
+# image, and the layer that installs it is cached on that file's content: a
+# change to src/ or to a member's code leaves it byte-identical, so the expensive download-and-install
 # layer restores from cache and only the from-source builds rerun. Without this
 # split the one pip layer sat after `COPY src/` and every source change
 # re-downloaded and re-installed the whole closure.
 FROM --platform=linux/amd64 ghcr.io/astral-sh/uv:0.9.30-python3.11-bookworm-slim AS dependency-set
 WORKDIR /spec
 COPY pyproject.toml uv.lock /spec/
-COPY packages/ /spec/packages/
-RUN uv export --quiet --frozen --no-dev --all-packages \
+RUN uv export --quiet --frozen --no-dev \
         --extra virtual-accelerator --no-emit-workspace -o /spec/requirements.txt \
     && test -s /spec/requirements.txt
+
+# The workspace members the image carries: exactly WORKSPACE_MEMBERS, read from
+# osprey.deployment.members rather than named here. The build context holds
+# every member under packages/, the ones the framework does not ship with among
+# them; selecting in a stage of its own keeps their source out of every layer of
+# the image, not merely out of the install. A shipped member missing from the
+# context fails here, by name, rather than as a framework requirement pip
+# cannot meet.
+FROM --platform=linux/amd64 python:3.11-slim AS shipped-members
+WORKDIR /select
+COPY src/ /select/src/
+COPY packages/ /select/packages/
+RUN members="$(python -I -c "import runpy; print(*runpy.run_path('src/osprey/deployment/members.py')['WORKSPACE_MEMBERS'])")" \
+    && [ -n "$members" ] \
+    && mkdir shipped \
+    && for member in $members; do \
+           [ -f "packages/$member/pyproject.toml" ] || { echo "ERROR: the build context has no packages/$member, a workspace member the framework ships with" >&2; exit 1; }; \
+           cp -R "packages/$member" "shipped/$member" || exit 1; \
+       done
 
 FROM --platform=linux/amd64 python:3.11-slim
 
@@ -110,13 +128,14 @@ RUN pip install --no-cache-dir --require-hashes --only-binary pcaspy \
 WORKDIR /opt/osprey
 COPY pyproject.toml README.md /opt/osprey/
 COPY src/ /opt/osprey/src/
-# Every workspace member under packages/ rides along and installs from source
-# below, for the same reason osprey itself does: pip cannot see a uv workspace,
+# Every workspace member the framework ships with rides along (selected by the
+# shipped-members stage above) and installs from source below, for the same
+# reason osprey itself does: pip cannot see a uv workspace,
 # so without this the framework's requirement on each member would resolve from
 # PyPI -- a released snapshot beside checkout framework code (or nothing at all,
 # for a member that has never been published), exactly the version skew one
 # image built from one checkout exists to rule out.
-COPY packages/ /opt/osprey/packages/
+COPY --from=shipped-members /select/shipped/ /opt/osprey/packages/
 
 # osprey's version comes from the git tag (hatch-vcs), and the staged build
 # context has no .git -- deliberately, since staging one would mean copying the
@@ -160,9 +179,9 @@ ARG OSPREY_FACILITY_VERSION=
 # exact-pinned, carrying pcaspy for Channel Access and p4p for PVAccess -- the
 # two transports the runner serves.
 #
-# The members install one by one ahead of the framework, looping over packages/
-# rather than naming them so a new member is picked up the day it lands. `||
-# exit 1` keeps a failed member build from being masked by the next
+# The members install one by one ahead of the framework, looping over packages/,
+# which holds exactly the shipped members, rather than naming them: the set is
+# osprey.deployment.members' alone. `|| exit 1` keeps a failed member build from being masked by the next
 # iteration's success.
 #
 # The build backends (hatchling, hatch-vcs) are not in the lock: pip's build

@@ -4,11 +4,12 @@
     "Authored in canopy (tests/canopy_mcp/fixtures/listing-vectors.json); every other holder keeps a byte-identical copy.",
     "ASCII-only: other characters are spelled as \\u escapes, a lone surrogate included. No trailing whitespace, one final newline.",
     "Each case is a list of entries as a scan of a library root reports them and what the pure judge makes of them; no case touches a filesystem, because a case-insensitive host cannot hold two names that differ only in case.",
-    "An entry is {path, kind, mode, sha256}: path relative to the root with '/', kind one of file, dir, symlink, other (from lstat), mode the permission bits, sha256 on files only. The judge reads path, kind and sha256.",
+    "An entry is {path, kind, mode, sha256, size}: path relative to the root with '/', kind one of file, dir, symlink, other (from lstat), mode the permission bits, sha256 and size (the byte count) on files only. The judge reads path, kind and sha256, and size on a channel index only; the cases give size only there, and an index without one is within the limit.",
     "list is the text of the list: one line '<sha256>  screens/<relpath>' plus LF per listed file, sorted by the UTF-8 bytes of relpath. digest is 'sha256:' plus the hex sha256 of the UTF-8 bytes of list.",
     "A file is listed when it is a regular file under screens/ named *.screen.json (as spelled) or carrying an image suffix (in any case: .png .jpg .jpeg .gif .svg .webp .bmp .ico) and no segment of its path below screens/ is refused.",
-    "refusals are {path, code}, sorted by the UTF-8 bytes of path (a lone surrogate encoded as such), then code. Codes: outside_screens (reported once, at the top-level name; LIBRARY-REPORT.json, LIBRARY-REPORT.md and navigation.json are the only files allowed beside screens/, each as a regular file: a symlink of such a name is refused as symlink, a directory of such a name as outside_screens; none of the three is on the list), symlink, not_regular, bad_name (a character of category Cc, Cf or Cs), leftover_tmp ('.' ... '.tmp', below screens/ or as an entry of the root itself), dotfile, ignored_name, suffix, case_collision.",
+    "refusals are {path, code}, sorted by the UTF-8 bytes of path (a lone surrogate encoded as such), then code. Codes: outside_screens (reported once, at the top-level name; LIBRARY-REPORT.json, LIBRARY-REPORT.md and navigation.json are the only files allowed beside screens/, each as a regular file: a symlink of such a name is refused as symlink, a directory of such a name as outside_screens; none of the three is on the list), symlink, not_regular, bad_name (a character of category Cc, Cf or Cs), leftover_tmp ('.' ... '.tmp', below screens/ or as an entry of the root itself), dotfile, ignored_name, suffix, too_large, case_collision.",
     "A name rule (bad_name, leftover_tmp, dotfile, ignored_name; the first that applies, in that order) is judged on every segment below screens/ and reported at the shortest path that breaks it; an entry under a refused name earns no refusal of its own. Otherwise the kind decides: symlink, not_regular, or for a file its suffix.",
+    "A regular file named exactly channel-index.json directly in a first-level folder of screens/ (screens/<folder>/channel-index.json) is that folder's channel index: it is not on the list and earns no refusal of its own, unless its size is over 16777216 bytes (too_large). The name at any other place, or spelled otherwise, is judged as any other file: a suffix refusal.",
     "A regular file named exactly .DS_Store is skipped anywhere: neither listed nor refused.",
     "case_collision names every spelling, among the entries below screens/ and their directory prefixes, that shares its str.casefold() with a different spelling. A colliding file is still listed.",
     "ignoredNames pins the name predicate behind ignored_name and dotfile: a name starting with '.', the name __pycache__, the configuredIgnoredNames, and the endings .swp .swo .pyc .pyo .pyd .log .pid, each compared on name.casefold(). Every case is judged with configuredIgnoredNames as the deployment's own ignored names (CANOPY_LIBRARY_IGNORED_NAMES)."
@@ -544,6 +545,199 @@
           {
             "path": "screens/navigation.json",
             "code": "suffix"
+          }
+        ]
+      }
+    },
+    {
+      "name": "channel-index.json in a folder of screens/ is admitted and not listed",
+      "entries": [
+        {
+          "path": "screens",
+          "kind": "dir",
+          "mode": 493
+        },
+        {
+          "path": "screens/sr",
+          "kind": "dir",
+          "mode": 493
+        },
+        {
+          "path": "screens/sr/a.screen.json",
+          "kind": "file",
+          "mode": 420,
+          "sha256": "027e4d9d82ddda116d759b73906bd829974306f9818203a52fa74d242bbbb6d2"
+        },
+        {
+          "path": "screens/sr/channel-index.json",
+          "kind": "file",
+          "mode": 420,
+          "sha256": "1407e2cfe5e78a4666e23c26ba08ba0acec1daba277271267e38cbd8ea7fe0d2",
+          "size": 61
+        }
+      ],
+      "expect": {
+        "list": "027e4d9d82ddda116d759b73906bd829974306f9818203a52fa74d242bbbb6d2  screens/sr/a.screen.json\n",
+        "digest": "sha256:d43c1aa1aa62b1e005a974fea4c4d4e758acf06b73a71fcfa53b5dee4887db93",
+        "refusals": []
+      }
+    },
+    {
+      "name": "a channel index over 16777216 bytes is too_large",
+      "entries": [
+        {
+          "path": "screens",
+          "kind": "dir",
+          "mode": 493
+        },
+        {
+          "path": "screens/at",
+          "kind": "dir",
+          "mode": 493
+        },
+        {
+          "path": "screens/at/channel-index.json",
+          "kind": "file",
+          "mode": 420,
+          "sha256": "b1d6b91b67c2afa5e322988d9462638d354ddf8a1ef79dba987f815c22b4baee",
+          "size": 16777216
+        },
+        {
+          "path": "screens/over",
+          "kind": "dir",
+          "mode": 493
+        },
+        {
+          "path": "screens/over/channel-index.json",
+          "kind": "file",
+          "mode": 420,
+          "sha256": "5fb6a47e368e12e5d8b19280796e6a3d146fe391ed2e967d5f95c55bfb0f9c2f",
+          "size": 16777217
+        }
+      ],
+      "expect": {
+        "list": "",
+        "digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "refusals": [
+          {
+            "path": "screens/over/channel-index.json",
+            "code": "too_large"
+          }
+        ]
+      }
+    },
+    {
+      "name": "channel-index.json elsewhere or spelled otherwise is not a channel index",
+      "entries": [
+        {
+          "path": "channel-index.json",
+          "kind": "file",
+          "mode": 420,
+          "sha256": "1407e2cfe5e78a4666e23c26ba08ba0acec1daba277271267e38cbd8ea7fe0d2"
+        },
+        {
+          "path": "screens",
+          "kind": "dir",
+          "mode": 493
+        },
+        {
+          "path": "screens/channel-index.json",
+          "kind": "file",
+          "mode": 420,
+          "sha256": "1407e2cfe5e78a4666e23c26ba08ba0acec1daba277271267e38cbd8ea7fe0d2",
+          "size": 61
+        },
+        {
+          "path": "screens/sr",
+          "kind": "dir",
+          "mode": 493
+        },
+        {
+          "path": "screens/sr/Channel-Index.json",
+          "kind": "file",
+          "mode": 420,
+          "sha256": "1407e2cfe5e78a4666e23c26ba08ba0acec1daba277271267e38cbd8ea7fe0d2",
+          "size": 61
+        },
+        {
+          "path": "screens/sr/channel-index.json.bak",
+          "kind": "file",
+          "mode": 420,
+          "sha256": "1407e2cfe5e78a4666e23c26ba08ba0acec1daba277271267e38cbd8ea7fe0d2",
+          "size": 61
+        },
+        {
+          "path": "screens/sr/deep",
+          "kind": "dir",
+          "mode": 493
+        },
+        {
+          "path": "screens/sr/deep/channel-index.json",
+          "kind": "file",
+          "mode": 420,
+          "sha256": "1407e2cfe5e78a4666e23c26ba08ba0acec1daba277271267e38cbd8ea7fe0d2",
+          "size": 61
+        }
+      ],
+      "expect": {
+        "list": "",
+        "digest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "refusals": [
+          {
+            "path": "channel-index.json",
+            "code": "outside_screens"
+          },
+          {
+            "path": "screens/channel-index.json",
+            "code": "suffix"
+          },
+          {
+            "path": "screens/sr/Channel-Index.json",
+            "code": "suffix"
+          },
+          {
+            "path": "screens/sr/channel-index.json.bak",
+            "code": "suffix"
+          },
+          {
+            "path": "screens/sr/deep/channel-index.json",
+            "code": "suffix"
+          }
+        ]
+      }
+    },
+    {
+      "name": "channel-index.json a symlink",
+      "entries": [
+        {
+          "path": "screens",
+          "kind": "dir",
+          "mode": 493
+        },
+        {
+          "path": "screens/sr",
+          "kind": "dir",
+          "mode": 493
+        },
+        {
+          "path": "screens/sr/a.screen.json",
+          "kind": "file",
+          "mode": 420,
+          "sha256": "027e4d9d82ddda116d759b73906bd829974306f9818203a52fa74d242bbbb6d2"
+        },
+        {
+          "path": "screens/sr/channel-index.json",
+          "kind": "symlink",
+          "mode": 511
+        }
+      ],
+      "expect": {
+        "list": "027e4d9d82ddda116d759b73906bd829974306f9818203a52fa74d242bbbb6d2  screens/sr/a.screen.json\n",
+        "digest": "sha256:d43c1aa1aa62b1e005a974fea4c4d4e758acf06b73a71fcfa53b5dee4887db93",
+        "refusals": [
+          {
+            "path": "screens/sr/channel-index.json",
+            "code": "symlink"
           }
         ]
       }

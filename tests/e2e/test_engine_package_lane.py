@@ -19,6 +19,15 @@ declared beside them), then proves, in order:
             index as the site package index, is refused naming the rule.
   release:  a release-path build (no lock, no dev wheel, the framework served
             as a pinned release from the lane index) installs and serves.
+  pyorbit:  a second machine, the pyorbit fixture, declares PyORBIT3 by path
+            (fetched at its pinned commit, a repository of its own at the
+            release tag) and the pyorbit engine by wheel. It builds with
+            PyORBIT3 compiled at the tag's version; served, a corrector write
+            moves a downstream BPM and a cavity-phase write a downstream BPM
+            phase; an unknown element and a refused response kind stop with
+            the same lines in the image as in process; and the time from one
+            write to the Gate-A model's most upstream writable element to the
+            republish of its last BPM is reported, never failed on.
 
 The lane fails, never skips: a missing container runtime is a failure, and
 every case the script cannot run is a FATAL. One stack at a time holds the
@@ -41,6 +50,7 @@ import pytest
 
 from tests.e2e._deploy_support import RUNTIME, host_stack_lock
 
+# The lane deploys with placeholder keys and calls no model.
 pytestmark = [pytest.mark.slow]
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -52,7 +62,7 @@ PROJECT_NAME = "engine-lane"
 #: The lane's fixed ports are host-wide; one run holds them at a time.
 LOCK = Path(tempfile.gettempdir()) / "osprey-engine-package-lane.lock"
 
-#: A cold run compiles the VA image's native wheels and the engine kernel.
+#: A cold run compiles the VA image's native wheels, the engine kernel and PyORBIT3.
 TIMEOUT_S = 3 * 60 * 60
 
 
@@ -75,3 +85,7 @@ def test_the_engine_package_lane_passes(tmp_path: Path) -> None:
     output = f"--- stdout ---\n{done.stdout}\n--- stderr ---\n{done.stderr}"
     assert done.returncode == 0, f"the engine-package lane failed (rc={done.returncode})\n{output}"
     assert "PASS: engine-package lane" in done.stdout, output
+    if "pyorbit" in env.get("ENGINE_LANE_CASES", "pyorbit").split():
+        # The pyorbit case's proof lines, so a run that skipped them cannot pass.
+        assert "== 10b pyorbit: a corrector write moves a downstream BPM" in done.stdout, output
+        assert "TIMING: gate-A write to " in done.stdout, output

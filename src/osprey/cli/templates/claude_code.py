@@ -551,8 +551,8 @@ def config_derived_context(config: dict, project_dir: Path) -> dict[str, Any]:
         # terminology tables render from them.
         "facility_facts": facility_facts,
         "middle_layer_families": _middle_layer_families(facility),
-        # The gate for the pyat-specialist agent: a render that serves no model
-        # with a deck has no lattice for it to load. A plain truthiness test,
+        # The gate for the pyat-specialist agent: a render that serves no pyat
+        # model with a deck has no lattice for it to load. A plain truthiness test,
         # merged before resolve_agents runs, like the server gates above.
         "served_decks": _served_decks(facility_facts, facility),
         "simulator_dir": _simulator_dir(),
@@ -647,6 +647,11 @@ def config_derived_context(config: dict, project_dir: Path) -> dict[str, Any]:
         # The code-review hook's deadline — _build_framework_hook_rules renders it
         # as both the rule's timeout and the command's --deadline.
         "code_review_deadline_s": _code_review_deadline_s(config),
+        # The id of every panel block the render shows, and each application's
+        # read tools by full name: the brief offers an application's tools in its
+        # guidance only beside its shown panel, by the names its server serves.
+        "shown_panels": _shown_panels(config),
+        "app_read_tools": _app_read_tools(config),
         # `panel:<id>`, true for every panel block the render shows: the
         # condition a `shown_when: panel` application server carries, merged
         # before resolve_servers runs like the server gates above.
@@ -664,6 +669,17 @@ def _app_blocks(config: Mapping[str, Any]) -> list[tuple[str, Mapping[str, Any]]
     if not isinstance(apps, Mapping):
         return []
     return [(str(name), block) for name, block in apps.items() if isinstance(block, Mapping)]
+
+
+def _app_read_tools(config: Mapping[str, Any]) -> dict[str, list[str]]:
+    """Every ``apps.<name>.tools.read`` list, as ``mcp__<name>__<tool>``, by application name."""
+    found: dict[str, list[str]] = {}
+    for name, block in _app_blocks(config):
+        tools = block.get("tools")
+        read = tools.get("read") if isinstance(tools, Mapping) else None
+        if isinstance(read, list) and read:
+            found[name] = [f"mcp__{name}__{tool}" for tool in read]
+    return found
 
 
 def _app_agents(config: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
@@ -720,20 +736,22 @@ def _app_error_types(config: Mapping[str, Any]) -> dict[str, dict[str, str | Non
     return types
 
 
-def _shown_panel_keys(config: Mapping[str, Any]) -> dict[str, bool]:
-    """``{"panel:<id>": True}`` for every ``web.panels`` block the render shows."""
-    from osprey.apps.projection import PANEL_CONDITION_PREFIX
+def _shown_panels(config: Mapping[str, Any]) -> list[str]:
+    """The id of every ``web.panels`` block the render shows, sorted."""
     from osprey.profiles.web_panels import panel_spec_enabled
 
     web = config.get("web")
     panels = web.get("panels") if isinstance(web, Mapping) else None
     if not isinstance(panels, Mapping):
-        return {}
-    return {
-        f"{PANEL_CONDITION_PREFIX}{pid}": True
-        for pid, block in panels.items()
-        if panel_spec_enabled(block)
-    }
+        return []
+    return sorted(str(pid) for pid, block in panels.items() if panel_spec_enabled(block))
+
+
+def _shown_panel_keys(config: Mapping[str, Any]) -> dict[str, bool]:
+    """``{"panel:<id>": True}`` for every ``web.panels`` block the render shows."""
+    from osprey.apps.projection import PANEL_CONDITION_PREFIX
+
+    return {f"{PANEL_CONDITION_PREFIX}{pid}": True for pid in _shown_panels(config)}
 
 
 def _code_review_deadline_s(config: dict) -> int:
@@ -816,7 +834,7 @@ def _pyaml_dir() -> str:
     return f"{BUILD_DIR_NAME}/{VIEWS_DIR}/{path}"
 
 
-def _served_decks(facts: dict[str, Any], facility: dict[str, Any]) -> list[dict[str, str]]:
+def _served_decks(facts: dict[str, Any], facility: dict[str, Any]) -> list[dict[str, Any]]:
     """The decks a render serves that the pyat-specialist can load.
 
     Args:
@@ -824,28 +842,44 @@ def _served_decks(facts: dict[str, Any], facility: dict[str, Any]) -> list[dict[
         facility: The render's facility file (``{}`` when it holds none).
 
     Returns:
-        ``{"model", "path"}`` for each of the facts' served models, engine
-        other than ``texture``, whose facility-file record names a deck,
-        sorted by model; ``path`` is the file the simulator view writes the
-        deck to, relative to the deployment root, the directory
-        ``mcp__python__execute`` runs in.
+        One entry for each of the facts' served ``pyat`` models whose
+        facility-file record names a deck, sorted by model: ``model``;
+        ``path``, the file the simulator view writes the deck to, relative to
+        the deployment root, the directory ``mcp__python__execute`` runs in;
+        and ``periodic``, the facts' word on whether the model's path closes.
+        A single-pass entry also carries ``twiss_in``, the model's initial
+        conditions as the engine's ``prepare`` normalises them: every key, each
+        at its full length, as lists of floats.
+
+    Raises:
+        FacilityBuildError: a single-pass model's ``twiss_in`` is one the
+            engine refuses.
     """
     from osprey.facility.views.simulator import served_deck_path
-    from osprey_facility import TEXTURE
+    from osprey.simulation.engines.pyat import _normalise_twiss
 
-    paths = {
-        str(model.get("name")): served_deck_path(model)
+    records = {
+        str(model.get("name")): model
         for model in facility.get("models", [])
-        if isinstance(model, dict)
+        if isinstance(model, dict) and served_deck_path(model)
     }
-    return [
-        {"model": name, "path": f"{_simulator_dir()}/{paths[name]}"}
-        for name in sorted(
-            str(model["name"])
-            for model in facts.get("models", [])
-            if model.get("served") and model.get("engine") != TEXTURE and paths.get(model["name"])
-        )
-    ]
+    decks: list[dict[str, Any]] = []
+    for model in sorted(facts.get("models", []), key=lambda model: str(model["name"])):
+        name = str(model["name"])
+        record = records.get(name)
+        if not model.get("served") or model.get("engine") != "pyat" or record is None:
+            continue
+        entry: dict[str, Any] = {
+            "model": name,
+            "path": f"{_simulator_dir()}/{served_deck_path(record)}",
+            "periodic": model.get("periodic"),
+        }
+        if model.get("periodic") is False:
+            block = (record.get("settings") or {}).get("pyat") or {}
+            twiss = _normalise_twiss(block.get("twiss_in"), str(record["deck"]), name)
+            entry["twiss_in"] = {key: values.tolist() for key, values in twiss.items()}
+        decks.append(entry)
+    return decks
 
 
 def _middle_layer_families(facility: dict[str, Any]) -> dict[str, list[dict[str, str | None]]]:

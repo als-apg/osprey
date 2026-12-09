@@ -1,6 +1,8 @@
 """Make and check a deployment's applications without building anything.
 
 ``osprey app new`` copies the shipped example under a new name and lists it in the profile.
+``osprey app add`` copies an application that ships beside the presets, as ``osprey init``
+copies the ones a preset lists.
 ``osprey app check`` reports what ``osprey build`` reports of them, through the same
 :func:`osprey.apps.loader.check_deployment`, then what only the application's own source
 can tell (:func:`app_violations`), for an application under ``apps/`` and one an installed
@@ -156,6 +158,72 @@ def new(name: str, repo: Path | None, force: bool) -> None:
     report(
         f"✓ {APPS_DIRNAME}/{name}/ written from the {template} scaffold and listed; "
         "run `osprey app check`."
+    )
+
+
+@app.command("add")
+@click.argument("name")
+@repo_option
+def add(name: str, repo: Path | None) -> None:
+    """Copy the bundled application NAME into apps/NAME/ and list it.
+
+    The applications OSPREY ships beside its presets, such as panel-builder and lattice,
+    are the ones `osprey init` copies when a preset lists them. This command takes one
+    into a deployment that exists already: it copies the application with its .provenance
+    sidecar, adds NAME: {} to the profile's apps: block, and records the copy so that
+    `osprey init --revalidate` treats it like one init made. An entry the profile lists
+    already is kept, which repairs a profile that names an application the repository does
+    not hold. A NAME that is not bundled is refused with the bundled names, and so is one
+    whose directory exists: apps/NAME/ is never overwritten.
+    """
+    from osprey.repo_retired import deployment_root
+    from osprey_connectors.errors import BuildProfileError
+
+    from .build_profile import write_back_cli_overrides
+    from .build_profile_merge import compute_preset_hash
+    from .build_profile_updates import (
+        bundled_app_dir,
+        bundled_app_names,
+        copy_bundled_app,
+        record_copied_app,
+    )
+    from .init_revalidate import _resolve_preset
+
+    root = deployment_root(repo)
+    profile_path = root / PROFILE_FILENAME
+    listed = _listed_apps(profile_path)
+    try:
+        preset = _resolve_preset(load_config_document(profile_path), None, profile_path)
+    except BuildProfileError as error:
+        raise click.UsageError(str(error)) from error
+    if preset is None:
+        raise click.UsageError(
+            f"{PROFILE_FILENAME} records no preset this OSPREY ships, so the copy cannot say "
+            "where it came from; run `osprey init --revalidate --preset NAME` first."
+        )
+    bundled = bundled_app_names(preset)
+    if name not in bundled:
+        raise click.UsageError(
+            f"{name} is not a bundled application; the bundled ones are "
+            f"{', '.join(bundled) or '(none)'}. `osprey app new {name}` starts one of your own."
+        )
+    target = root / APPS_DIRNAME / name
+    if os.path.lexists(target):
+        raise click.UsageError(
+            f"{APPS_DIRNAME}/{name}/ exists and is left as it is; move it away first if you "
+            "want the bundled application in its place."
+        )
+    copy_bundled_app(bundled_app_dir(preset, name), target, preset, compute_preset_hash(preset))
+    if name not in listed:
+        write_back_cli_overrides(profile_path, (f"apps.{name}={{}}",))
+    try:
+        record_copied_app(root, name)
+    except BuildProfileError as error:
+        raise click.UsageError(str(error)) from error
+    _ignore_vendor_files(root / ".gitignore")
+    report(
+        f"✓ {APPS_DIRNAME}/{name}/ copied from the {preset} preset and "
+        f"{'already listed' if name in listed else 'listed'}; run `osprey validate`."
     )
 
 

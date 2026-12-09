@@ -20,7 +20,14 @@ import pytest
 from osprey.apps.manifest import parse_manifest
 from osprey.apps.projection import APP_ENVIRONMENT, _project_server
 from osprey.runtime.session import SESSION_KEY_ENV_VAR
-from tests.deployment.test_app_runtime_compose import QMD, _render, _roster_credential, _row
+from tests.deployment.test_app_runtime_compose import (
+    QMD,
+    _reader,
+    _render,
+    _render_against_the_target,
+    _roster_credential,
+    _row,
+)
 
 from ._contract import with_contract
 
@@ -58,6 +65,12 @@ def _container_environment(row: dict[str, Any]) -> dict[str, Any]:
         "credentials": [_roster_credential("ALICE", "alice"), _roster_credential("BOB", "bob")]
     }
     _, svc = _render(row, panel_grant=grant, qmd=QMD)
+    return svc["environment"]
+
+
+def _reader_environment() -> dict[str, Any]:
+    """The environment of a container that reads the target: the template's other role."""
+    _, svc = _render_against_the_target(_reader())
     return svc["environment"]
 
 
@@ -122,6 +135,13 @@ def test_every_osprey_variable_of_the_container_is_promised(container):
     assert not _unpromised(container, declared)
 
 
+def test_every_osprey_variable_of_a_reading_container_is_promised():
+    # A container sets one role at most, so the every-branch row cannot turn this one on.
+    reader = _reader_environment()
+    assert reader["OSPREY_EXECUTION_MODE"] == "readonly"
+    assert not _unpromised(reader, set())
+
+
 def test_an_app_declared_osprey_name_is_the_apps_own():
     row = _every_branch_row()
     row["env"] = [*row["env"], "OSPREY_APP_OWN_KNOB"]
@@ -144,7 +164,7 @@ def test_every_osprey_variable_of_the_tool_server_is_promised():
 
 
 def test_every_exact_name_is_handed_over(container):
-    handed = set(container) | set(_server_environment())
+    handed = set(container) | set(_reader_environment()) | set(_server_environment())
     missing = sorted(_exact() - handed - {INHERITED})
     assert not missing, missing
 

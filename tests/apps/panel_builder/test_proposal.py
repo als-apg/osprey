@@ -608,6 +608,27 @@ def test_a_draft_it_embeds_or_opens_goes_with_it_at_the_same_place_below_it() ->
     assert "- `SR:CELL` (`pv-slider`, node `s`, in `parts/cell`)" in text
 
 
+def test_a_carried_screen_already_in_the_library_is_said_to_be_replaced() -> None:
+    root = "web/canopy/library/screens/panels/rf"
+    doc = screen([embed("e", "parts/cell.screen.json"), embed("d", "detail.screen.json")])
+    proposal = read(doc, parts={"ada/parts/cell": raw(screen()), "ada/detail": raw(screen())})
+    project = FakeForge({f"{root}/parts/cell.screen.json"})
+    pp.propose(project, SETTINGS, proposal)
+
+    text = project.requests_created[0]["description"]
+    assert f"- Screen file: `{root}/rf-overview.screen.json` (new)" in text
+    assert f"- `{root}/parts/cell.screen.json` (replaces the file on the target branch)" in text
+    assert f"- `{root}/detail.screen.json`\n" in text
+
+
+def test_any_other_replaced_file_is_listed_for_the_reviewer() -> None:
+    proposal = read()
+    text = pp.describe(proposal, replaces=False, replaced=["web/canopy/library/x/logo.png"])
+    assert "**Other files this replaces.**" in text
+    assert "- `web/canopy/library/x/logo.png`" in text
+    assert "Other files this replaces" not in pp.describe(proposal, replaces=False)
+
+
 def test_a_reference_in_a_carried_screen_is_read_from_that_screens_folder() -> None:
     doc = screen([embed("e", "parts/cell.screen.json")])
     cell = screen([embed("n", "inner.screen.json")])

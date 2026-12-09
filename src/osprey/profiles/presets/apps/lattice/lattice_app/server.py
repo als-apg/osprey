@@ -1,9 +1,10 @@
 """The application's backend: the panel, and the routes the panel and the agent both read.
 
-Every route is a read. A result is computed the first time anyone asks for it and kept
-(:mod:`lattice_app.jobs`); what runs, on which decks and with which settings is the
-deployment's choice (:mod:`lattice_app.config`), not the caller's, which is what keeps
-one result shared by every terminal.
+Every route is a read. A deck model's result is computed the first time anyone asks for
+it and kept (:mod:`lattice_app.jobs`); what runs, on which decks and with which settings
+is the deployment's choice (:mod:`lattice_app.config`), not the caller's, which is what
+keeps one result shared by every terminal. A served model's result is read from the
+simulator on every request and never kept (:mod:`lattice_app.served`).
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from lattice_app.catalog import ANALYSES
 from lattice_app.config import Model, Settings, load_settings
 from lattice_app.export import FORMATS, render
 from lattice_app.jobs import Jobs, Request, Runner, build_request, run_worker
+from lattice_app.served import ServedReader, note, unoffered
 from osprey.apps.sdk import configure_app
 
 #: Where the deployment hands this application its rendered ``apps.<name>.config``.
@@ -77,16 +79,30 @@ def _energy(model: Model, asked: float | None) -> float | None:
     )
 
 
+def _refuse_energy(model: Model, asked: float | None) -> None:
+    """Refuse an energy for a served model, which has no energy axis."""
+    if asked is not None:
+        raise HTTPException(
+            400,
+            f"model {model.name} is read from what the simulator serves and has no energy "
+            f"axis; ask without energy_gev (asked {asked:g} GeV)",
+        )
+
+
 def _describe(model: Model) -> dict[str, Any]:
-    return {
+    described = {
         "name": model.name,
         "label": model.label,
         "engine": model.engine.name,
         "engine_settings": dict(model.engine_settings),
-        "deck": model.deck.name,
+        "deck": None if model.served else model.deck.name,
         "energies_gev": list(model.energies_gev),
         "analyses": model.offered(),
+        "served": model.served,
     }
+    if (said := note(model)) is not None:
+        described["note"] = said
+    return described
 
 
 def create_app(
@@ -94,6 +110,7 @@ def create_app(
     *,
     cache: Path | None = None,
     runner: Runner = run_worker,
+    served: ServedReader | None = None,
 ) -> FastAPI:
     """Build the backend.
 
@@ -102,6 +119,8 @@ def create_app(
             omitted.
         cache: Where results are kept; the declared state directory when omitted.
         runner: Runs one worker.
+        served: Reads served models; one to the deployment's baseline target when
+            omitted.
     """
     error: str | None = None
     if settings is None:
@@ -112,6 +131,7 @@ def create_app(
     chosen: Settings = settings
     if error is None and not chosen.models:
         error = NO_MODELS
+    reader = ServedReader() if served is None else served
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -119,6 +139,8 @@ def create_app(
         app.state.jobs = jobs
         if chosen.precompute:
             for model in chosen.models:
+                if model.served:
+                    continue  # read on request, never kept
                 for energy in model.energies_gev or (None,):
                     for analysis in model.offered():
                         # An unreadable deck is reported when its result is asked for.
@@ -126,6 +148,7 @@ def create_app(
                             jobs.ensure(build_request(model, analysis, energy))
         yield
         await jobs.close()
+        await reader.close()
 
     app = FastAPI(title=APP_NAME, lifespan=lifespan)
 
@@ -139,16 +162,20 @@ def create_app(
             raise HTTPException(404, f"there is no model {model_name}; the models: {names}")
         return model
 
-    def request_for(model: Model, analysis: str, energy: float | None) -> Request:
+    def check_offered(model: Model, analysis: str) -> None:
         if analysis not in ANALYSES:
             raise HTTPException(
                 404, f"there is no analysis {analysis}; the analyses: {', '.join(ANALYSES)}"
             )
         if analysis not in model.offered():
             offered = ", ".join(model.offered()) or "none"
+            why = f": {unoffered(model, analysis)}" if model.served else ""
             raise HTTPException(
-                400, f"model {model.name} does not offer {analysis}; it offers: {offered}"
+                400, f"model {model.name} does not offer {analysis}{why}; it offers: {offered}"
             )
+
+    def request_for(model: Model, analysis: str, energy: float | None) -> Request:
+        check_offered(model, analysis)
         try:
             return build_request(model, analysis, energy)
         except ValueError as exc:
@@ -156,7 +183,25 @@ def create_app(
 
     def setup_of(model: Model, analysis: str) -> dict[str, Any]:
         setup = model.setups[analysis]
+        if model.served:
+            return {"settings": dict(setup.settings)}
         return {"settings": dict(setup.settings), "deadline_s": setup.deadline_s}
+
+    def header(model: Model, analysis: str, energy: float | None) -> dict[str, Any]:
+        return {
+            "model": model.name,
+            "analysis": analysis,
+            "energy_gev": energy,
+            "engine": model.engine.name,
+            "engine_settings": dict(model.engine_settings),
+            **setup_of(model, analysis),
+        }
+
+    async def served_read(model: Model, analysis: str, energy_gev: float | None) -> dict[str, Any]:
+        """*analysis* of served *model*, read now; ``unavailable`` with a reason, never a 5xx."""
+        _refuse_energy(model, energy_gev)
+        check_offered(model, analysis)
+        return {**header(model, analysis, None), **await reader.read(model, analysis)}
 
     @app.get("/")
     async def index() -> FileResponse:
@@ -173,7 +218,7 @@ def create_app(
             "error": error,
             "models": [_describe(model) for model in chosen.models],
             "analyses": [
-                {"name": analysis.name, "label": analysis.label} for analysis in ANALYSES.values()
+                {"name": analysis.name, "label": analysis.label} for analysis in chosen.analyses()
             ],
             "selected": None,
             "results": {},
@@ -181,6 +226,15 @@ def create_app(
         if not chosen.models:
             return answer
         selected = find(model)
+        if selected.served:
+            _refuse_energy(selected, energy_gev)
+            answer["selected"] = {"model": selected.name, "energy_gev": None}
+            if offered := selected.offered():
+                # One cheap read decides whether every analysis of the model reads now.
+                status = await reader.probe(selected) or {"status": "ready"}
+                for analysis in offered:
+                    answer["results"][analysis] = {**setup_of(selected, analysis), **status}
+            return answer
         energy = _energy(selected, energy_gev)
         answer["selected"] = {"model": selected.name, "energy_gev": energy}
         jobs: Jobs = app.state.jobs
@@ -203,23 +257,19 @@ def create_app(
         """One analysis's result, computed if nobody has asked for it yet.
 
         Waits up to ``wait_s`` for a running computation; the answer's ``status`` says
-        whether the tables are in it.
+        whether the tables are in it. A served model's result is read now, whatever
+        ``wait_s`` says: ``ready`` with the tables and their ``read_at``, or
+        ``unavailable`` with the ``reason``.
         """
         selected = find(model)
+        if selected.served:
+            return await served_read(selected, analysis, energy_gev)
         energy = _energy(selected, energy_gev)
         request = request_for(selected, analysis, energy)
         jobs: Jobs = app.state.jobs
         jobs.ensure(request, retry=retry)
         await jobs.wait(request.key, min(max(wait_s, 0.0), MAX_WAIT_S))
-        answer = {
-            "model": selected.name,
-            "analysis": analysis,
-            "energy_gev": energy,
-            "engine": selected.engine.name,
-            "engine_settings": dict(selected.engine_settings),
-            **setup_of(selected, analysis),
-            **jobs.status(request.key),
-        }
+        answer = {**header(selected, analysis, energy), **jobs.status(request.key)}
         if answer["status"] == "ready" and (document := jobs.result(request.key)) is not None:
             answer["tables"] = document["tables"]
         return answer
@@ -232,19 +282,30 @@ def create_app(
         format: str = "csv",
         table: str | None = None,
     ) -> PlainTextResponse:
-        """A ready result's table as a CSV or SDDS file."""
+        """A ready result's table as a CSV or SDDS file; a served model's, read now."""
         if format not in FORMATS:
             raise HTTPException(400, f"there is no format {format}; the formats: csv, sdds")
         selected = find(model)
-        energy = _energy(selected, energy_gev)
-        request = request_for(selected, analysis, energy)
-        jobs: Jobs = app.state.jobs
-        document = jobs.result(request.key)
-        if document is None:
-            status = jobs.status(request.key)["status"]
-            raise HTTPException(
-                409, f"{analysis} of {selected.name} is {status}, not ready; read its result first"
-            )
+        energy: float | None = None
+        document: dict[str, Any] | None
+        if selected.served:
+            document = await served_read(selected, analysis, energy_gev)
+            if document["status"] != "ready":
+                raise HTTPException(
+                    409, f"{analysis} of {selected.name} is unavailable: {document['reason']}"
+                )
+            document["job"] = {key: document[key] for key in ("model", "analysis", "engine")}
+        else:
+            energy = _energy(selected, energy_gev)
+            request = request_for(selected, analysis, energy)
+            jobs: Jobs = app.state.jobs
+            document = jobs.result(request.key)
+            if document is None:
+                status = jobs.status(request.key)["status"]
+                raise HTTPException(
+                    409,
+                    f"{analysis} of {selected.name} is {status}, not ready; read its result first",
+                )
         name = table or next(iter(ANALYSES[analysis].tables))
         if name not in document["tables"]:
             tables = ", ".join(document["tables"])

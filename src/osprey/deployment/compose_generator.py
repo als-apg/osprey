@@ -2855,13 +2855,15 @@ def _ca_name_servers(config):
     return f"{gateway.host}:{gateway.port}" if gateway.port else str(gateway.host)
 
 
-def _drives_target_ca_env(config, key, block):
+def _target_ca_env(config, key, block, *, required):
     """The Channel Access addressing of the bridge container *key*, or ``None``.
 
     Name-server TCP transport with broadcast discovery off, as the Bluesky lanes
     reach their machine: UDP discovery does not cross the container boundary. A
     container on the host network, or a target that does not speak Channel
-    Access, needs none.
+    Access, needs none. A container that drives the target cannot run without
+    it; one that only reads the target runs without it, and its reads find no
+    machine.
 
     :param config: The render's config.
     :type config: dict
@@ -2869,9 +2871,13 @@ def _drives_target_ca_env(config, key, block):
     :type key: str
     :param block: ``services.<key>``.
     :type block: dict
+    :param required: Whether a missing name server stops the render (a
+        container that drives the target) or leaves the container without
+        Channel Access addressing (one that only reads it).
+    :type required: bool
     :rtype: dict[str, str] or None
-    :raises DeploymentPreconditionError: The container is on the bridge against
-        a Channel Access target and no name server can be derived
+    :raises DeploymentPreconditionError: *required*, the container is on the
+        bridge against a Channel Access target and no name server can be derived
     """
     from osprey_connectors.ipc import ROLE_READ_ONLY, ROLE_WRITE_ACCESS
     from osprey_connectors.types import speaks_channel_access, tier_allows
@@ -2880,6 +2886,8 @@ def _drives_target_ca_env(config, key, block):
         return None
     name_servers = _ca_name_servers(config)
     if name_servers is None:
+        if not required:
+            return None
         section = config.get("control_system")
         role = ROLE_WRITE_ACCESS if tier_allows(section) else ROLE_READ_ONLY
         app = block.get("app")
@@ -3391,23 +3399,25 @@ def _inject_project_metadata(config):
                 services[key] = {**services[key], "writes_enabled": armed}
             config_with_labels["services"] = services
 
-    # What the app_runtime template's drives_target section reads beside that
-    # posture, for a deployed service declaring the role on its own block (a
-    # bundled template addresses its own machine and sets its own grace period).
+    # What the app_runtime template's drives_target and reads_target sections
+    # read beside that posture, for a deployed service declaring the role on its
+    # own block (a bundled template addresses its own machine and sets its own
+    # grace period).
     if isinstance(services, dict):
         deployed = [str(name) for name in config_with_labels.get("deployed_services") or []]
         services = dict(services)
         for key, block in services.items():
             if key not in deployed or not isinstance(block, Mapping):
                 continue
-            if block.get(SERVICE_ROLE_DRIVES_TARGET) is not True:
+            drives = block.get(SERVICE_ROLE_DRIVES_TARGET) is True
+            if not drives and block.get(SERVICE_ROLE_READS_TARGET) is not True:
                 continue
-            facts = {
-                "stop_grace_period": _drives_target_stop_grace_period(
+            facts: dict[str, object] = {}
+            if drives:
+                facts["stop_grace_period"] = _drives_target_stop_grace_period(
                     config_with_labels.get("control_system")
-                ),
-            }
-            ca_env = _drives_target_ca_env(config_with_labels, key, block)
+                )
+            ca_env = _target_ca_env(config_with_labels, key, block, required=drives)
             if ca_env is not None:
                 facts["ca_env"] = ca_env
             services[key] = {**block, **facts}
@@ -3540,8 +3550,8 @@ APP_RUNTIME_CONTEXT: Mapping[str, str] = {
     "service_key": "the `services/<k>` directory basename and config-block key `<k>`",
     "service": (
         "the `services.<k>` block: `app`, `command`, `image`, `config_file`, "
-        "`audit_identity`, `drives_target`, `port`, `health`, `launch_token_env`, "
-        "`network`, `env`, `mounts`"
+        "`audit_identity`, `drives_target`, `reads_target`, `port`, `health`, "
+        "`launch_token_env`, `network`, `env`, `mounts`"
     ),
     **_PANEL_GRANT_NAMES,
     "osprey_images.worker": "the project image",

@@ -15,9 +15,11 @@ the captured-run seam. Nothing here needs docker.
 
 from __future__ import annotations
 
+import importlib.metadata
 import json
 import os
 import shutil
+import subprocess
 import sys
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
@@ -41,7 +43,11 @@ from osprey.deployment.engine_image import (
 from osprey.deployment.errors import EngineImageError
 from osprey.deployment.wheel_build import refuse_dependency_engines_installed
 from osprey_connectors.errors import BuildProfileError
-from osprey_connectors.simulation.engine_runtime import bound_route, parse_inventory
+from osprey_connectors.simulation.engine_runtime import (
+    OSPREY_DISTRIBUTIONS,
+    bound_route,
+    parse_inventory,
+)
 from osprey_facility import FACILITY_FILE
 from osprey_facility.engine_packages import DECLARATION_FILE, read_declaration
 from osprey_facility.roots import FacilityRoots
@@ -472,8 +478,41 @@ def test_an_installed_dependency_registering_an_engine_is_refused(tmp_path: Path
     assert DECLARATION_FILE in message
 
 
+def _framework_only_python(tmp_path: Path) -> Path:
+    """An interpreter whose installed distributions are exactly the framework's.
+
+    A project venv carries the framework and its dependencies, never the
+    workspace's other members, so the probe sees only the OSPREY distributions'
+    metadata: ``-S`` drops this checkout's site-packages and the site holds a
+    copy of each framework distribution's ``dist-info``.
+    """
+    site = tmp_path / "site"
+    site.mkdir()
+    for name in sorted(OSPREY_DISTRIBUTIONS):
+        installed = Path(str(importlib.metadata.distribution(name).locate_file("")))
+        stem = name.replace("-", "_")
+        (info,) = installed.glob(f"{stem}-*.dist-info")
+        shutil.copytree(info, site / info.name)
+    python = tmp_path / "python"
+    python.write_text(f'#!/bin/sh\nPYTHONPATH="{site}" exec "{sys.executable}" -S "$@"\n')
+    python.chmod(0o755)
+    return python
+
+
 def test_the_frameworks_own_engines_are_not_refused(tmp_path: Path) -> None:
-    refuse_dependency_engines_installed(_venv_python(tmp_path), _DECLARED)
+    python = _framework_only_python(tmp_path)
+    probe = (
+        "from importlib.metadata import entry_points; print(len(entry_points(group=sys.argv[1])))"
+    )
+    registered = subprocess.run(
+        [str(python), "-c", f"import sys; {probe}", "osprey_connectors.simulation.engines"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert int(registered.stdout) > 0, "the framework registers no engine to exempt"
+
+    refuse_dependency_engines_installed(python, _DECLARED)
 
 
 def test_a_venv_that_cannot_answer_is_refused(tmp_path: Path) -> None:

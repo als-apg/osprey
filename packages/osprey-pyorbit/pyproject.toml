@@ -1,0 +1,65 @@
+[build-system]
+# setuptools-scm >= 9.2 for `scm.git.describe_command` below (the 8.x line hatch-vcs
+# still admits has no `scm` table and refuses the keyword).
+requires = ["hatchling", "hatch-vcs", "setuptools-scm>=9.2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "osprey-pyorbit"
+dynamic = ["version"]
+description = "A PyORBIT3 simulation engine for the OSPREY virtual accelerator"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "BSD-3-Clause"}
+# PyORBIT3 is not a dependency: it builds from source against FFTW, so the
+# image that runs the engine installs it, and the package imports `orbit` only
+# inside the functions that track. The connectors and facility floors are the
+# releases whose engine contract and build refusals the engine uses; numpy is
+# bounded by the image it runs in.
+dependencies = [
+    "osprey-connectors>=2026.12.1",
+    "osprey-facility>=2026.12.2",
+    "numpy",
+]
+
+[project.urls]
+Repository = "https://github.com/als-apg/osprey"
+Issues = "https://github.com/als-apg/osprey/issues"
+
+# The engine a facility build reaches by the name `pyorbit`; the module carries
+# every name of the plug-in contract (`osprey_connectors.simulation.engines`).
+[project.entry-points."osprey_connectors.simulation.engines"]
+pyorbit = "osprey_pyorbit.engine"
+
+[tool.hatch.version]
+source = "vcs"
+# The package is not published and has no release tags. `root` climbs to the
+# repository; the describe glob matches no tag there, so every build is
+# 0.0.postN+g…, and the framework's `v*` tags never number it.
+raw-options = { root = "../..", version_scheme = "post-release", scm = { git = { describe_command = "git describe --dirty --tags --long --abbrev=40 --match osprey-pyorbit-v2[0-9][0-9][0-9].*" } } }
+
+[tool.hatch.build.hooks.vcs]
+version-file = "src/osprey_pyorbit/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/osprey_pyorbit"]
+
+# Repository workflow, not package content: the package's checks module, which
+# only the repository's check command reads.
+[tool.hatch.build.targets.sdist]
+exclude = ["repo_checks.py"]
+
+# The package suite's test dependencies: a group, not an extra, so they never
+# reach the wheel's metadata. `uv sync --package osprey-pyorbit` installs it.
+[dependency-groups]
+dev = [
+    "pytest",
+    "pytest-timeout",
+    "pytest-xdist",
+]
+
+# Read by the package's own lane; a run from the repository root uses the root's.
+[tool.pytest.ini_options]
+addopts = "-ra -v --tb=short --strict-markers --color=yes"
+testpaths = ["tests"]
+tmp_path_retention_policy = "failed"

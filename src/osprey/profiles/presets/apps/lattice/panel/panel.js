@@ -13,7 +13,7 @@ const REFRESH_MS = 2000;
 const CHOICE_KEY = 'osprey.lattice.choice';
 
 /**
- * @typedef {'ready' | 'queued' | 'running' | 'failed' | 'absent'} Status
+ * @typedef {'ready' | 'queued' | 'running' | 'failed' | 'absent' | 'unavailable'} Status
  */
 
 /**
@@ -22,7 +22,8 @@ const CHOICE_KEY = 'osprey.lattice.choice';
  * @property {string} label
  * @property {string} engine
  * @property {Record<string, unknown>} engine_settings
- * @property {string} deck
+ * @property {string | null} deck none for a model the simulator serves
+ * @property {boolean} [served] read from what the simulator serves: a single pass, no energy
  * @property {number[]} energies_gev
  * @property {string[]} analyses
  */
@@ -33,10 +34,12 @@ const CHOICE_KEY = 'osprey.lattice.choice';
  * @property {Status} status
  * @property {string} [key]
  * @property {Record<string, unknown>} settings
- * @property {number} deadline_s
+ * @property {number} [deadline_s] a computed analysis's bound; a served read has none
  * @property {number} [elapsed_s]
  * @property {string} [error]
+ * @property {string} [reason] why a served analysis cannot be read
  * @property {string} [computed_at]
+ * @property {string} [read_at] when a served result was read
  * @property {Record<string, number | string | null>} [scalars]
  * @property {Record<string, string>} [units]
  */
@@ -52,7 +55,7 @@ const CHOICE_KEY = 'osprey.lattice.choice';
 
 /**
  * @typedef {object} Table
- * @property {Record<string, (number | null)[]>} columns
+ * @property {Record<string, (number | string | null)[]>} columns a label column holds names
  * @property {Record<string, string>} [units]
  */
 
@@ -166,12 +169,21 @@ export function query(choice, extra = {}) {
 }
 
 /**
+ * A numeric column; a missing value, or a name in a label column, is null.
  * @param {Table} table
  * @param {string} name
  * @returns {(number | null)[]}
  */
 function column(table, name) {
-  return table.columns[name] ?? [];
+  return (table.columns[name] ?? []).map((v) => (typeof v === 'number' ? v : null));
+}
+
+/**
+ * A column in millimetres from one in metres; a missing value stays missing.
+ * @param {(number | null)[]} values
+ */
+function mm(values) {
+  return values.map((v) => (v === null ? null : v * 1e3));
 }
 
 /** @param {number | null} tune */
@@ -322,6 +334,56 @@ export function charts(analysis, result) {
       }),
     ];
   }
+  if (analysis === 'beam_profile' && tables.profile) {
+    const t = tables.profile;
+    const s = column(t, 's');
+    return [
+      plot({
+        xLabel: 's [m]',
+        yLabel: 'E [MeV]',
+        series: [{ label: 'E', color: SERIES[0], x: s, y: column(t, 'energy_mev') }],
+        height: 200,
+      }),
+      plot({
+        xLabel: 's [m]',
+        yLabel: 'σ [mm]',
+        series: [
+          { label: 'σx', color: SERIES[0], x: s, y: mm(column(t, 'size_x_m')) },
+          { label: 'σy', color: SERIES[1], x: s, y: mm(column(t, 'size_y_m')) },
+          { label: 'σz', color: SERIES[2], x: s, y: mm(column(t, 'size_z_m')) },
+        ],
+      }),
+    ];
+  }
+  if (analysis === 'bpm_readings' && tables.bpms) {
+    const t = tables.bpms;
+    const s = column(t, 's');
+    // A BPM without a phase advance is a gap in its line, never a zero.
+    return [
+      plot({
+        xLabel: 's [m]',
+        yLabel: 'orbit [mm]',
+        series: [
+          { label: 'x', color: SERIES[0], x: s, y: mm(column(t, 'x_m')), mode: 'both' },
+          { label: 'y', color: SERIES[1], x: s, y: mm(column(t, 'y_m')), mode: 'both' },
+        ],
+      }),
+      plot({
+        xLabel: 's [m]',
+        yLabel: 'Δφ [deg]',
+        series: [
+          {
+            label: 'phase advance from the upstream BPM',
+            color: SERIES[2],
+            x: s,
+            y: column(t, 'phase_advance_deg'),
+            mode: 'both',
+          },
+        ],
+        height: 200,
+      }),
+    ];
+  }
   return [];
 }
 
@@ -354,6 +416,14 @@ export function showResult(panel, result) {
     );
     return;
   }
+  if (result.status === 'unavailable') {
+    setHtml(
+      panel.body,
+      `<div class="osprey-state"><p class="osprey-state-message">${esc(analysis)} unavailable</p>` +
+        `<p class="osprey-state-detail lt-reason">${esc(result.reason ?? '')}</p></div>`
+    );
+    return;
+  }
   if (result.status !== 'ready') {
     const elapsed = result.elapsed_s === undefined ? '' : ` for ${Math.round(result.elapsed_s)} s`;
     const what =
@@ -371,6 +441,7 @@ export function showResult(panel, result) {
         `<a class="osprey-btn" href="${EXPORT_URL}?${esc(query(panel.choice, { format }))}" download>${format.toUpperCase()}</a>`
     )
     .join('');
+  if (result.read_at) panel.meta.textContent = servedLine(result.read_at);
   setHtml(
     panel.body,
     `<div class="lt-charts">${charts(analysis, result).join('')}</div>` +
@@ -380,11 +451,20 @@ export function showResult(panel, result) {
 }
 
 /**
+ * The line under the toolbar for a served model: its values are what the simulator served.
+ * @param {string | undefined} readAt
+ */
+function servedLine(readAt) {
+  return `single pass · served values${readAt ? ` at ${readAt}` : ''}`;
+}
+
+/**
  * The line under the toolbar: what computed the numbers, and with which settings.
  * @param {ModelInfo} model
  * @param {Entry | undefined} entry
  */
 export function metaLine(model, entry) {
+  if (model.served) return servedLine(entry?.read_at);
   /** @param {Record<string, unknown>} settings */
   const list = (settings) =>
     Object.entries(settings)
@@ -405,6 +485,7 @@ const CHIPS = {
   queued: ['osprey-chip--info', 'queued'],
   failed: ['osprey-chip--err', 'failed'],
   absent: ['osprey-chip--info', 'not computed'],
+  unavailable: ['osprey-chip--warn', 'unavailable'],
 };
 
 /**
@@ -440,7 +521,7 @@ export function showState(panel, state) {
       )
       .join('')
   );
-  panel.energy.hidden = selected.energies_gev.length === 0;
+  panel.energy.hidden = Boolean(selected.served) || selected.energies_gev.length === 0;
   setHtml(
     panel.energy,
     selected.energies_gev
@@ -465,8 +546,17 @@ export function showState(panel, state) {
     panel.status.className = `osprey-chip ${tone}`;
     panel.status.textContent = text;
   }
+  // A served entry in the state has no read time; the result on screen has one.
+  const shown = panel.shown;
+  const readAt =
+    shown?.model === selected.name && shown.analysis === choice.analysis
+      ? shown.read_at
+      : undefined;
   panel.meta.hidden = false;
-  panel.meta.textContent = metaLine(selected, entry);
+  panel.meta.textContent = metaLine(
+    selected,
+    entry && readAt ? { ...entry, read_at: readAt } : entry
+  );
 }
 
 /**
