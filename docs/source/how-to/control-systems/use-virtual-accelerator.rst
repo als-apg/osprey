@@ -455,11 +455,11 @@ A scenario's sessions are laid down only by a deployment's first deploy, from
 its default set. ``osprey sim apply`` never adds or removes sessions: a set
 without ``demo-history`` drops its archive events and logbook entries only.
 
-A plot in a session is drawn from the machine's model, by a one-shot job in the
-Virtual Accelerator's image. The job needs that image and nothing running, and
-no stored archive. A deployment that runs no Virtual Accelerator container
-(the simulator served in process) has ``osprey up`` build the image for it the
-first time a default set with a plot is laid down.
+A session's plots are drawn from the machine's model, whose engines are
+installed in the Virtual Accelerator's image, so that deploy draws them in a
+one-shot job in that image. The job needs nothing running and no stored archive.
+A deployment that runs no Virtual Accelerator container (the simulator served in
+process) has ``osprey up`` build the image if the host does not hold it.
 
 Apply a scenario
 ----------------
@@ -1815,11 +1815,10 @@ channels"). When it finishes, it reports the span and the document count. Later
 deploys check the archive against the knobs now in force and skip the seed when
 it already covers them.
 
-The seed is written by a one-shot job that ``osprey up`` runs in the Virtual
-Accelerator's image, on the deployment's own network. Every seeded value is
-read from the machine's model, and that image is where the model's engines are
-installed. ``osprey sim apply`` rewrites the archive windows of a scenario
-through the same job, so the store has to be up when it runs.
+Every seeded value is read from the machine's model, and the model's engines
+are installed in the Virtual Accelerator's image. So ``osprey up`` writes the
+seed in a one-shot job in that image. ``osprey sim apply`` rewrites the affected
+windows of the archive through the same job, and needs the store up to do it.
 
 **The recorded present.** From then on the recorder samples the machine every
 10 seconds and stores what answered. A setpoint you write is readable out of the
