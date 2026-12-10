@@ -4218,36 +4218,21 @@ def _render_container_projects(
                 deployment=False,
             )
         )
-        _link_to_deployment(
-            contexts[0],
-            contexts[-1],
-            writable=_profile_knowledge_bundle_dir(layer_resolved.profile),
-        )
+        _refuse_own_cli_pin(contexts[0], contexts[-1])
     return contexts
 
 
-def _link_to_deployment(deployment: Path, login: Path, *, writable: str = "") -> None:
-    """Replace each file of *login*'s image context that the deployment's holds alike with a link to it.
+def _refuse_own_cli_pin(deployment: Path, login: Path) -> None:
+    """Refuse a login that pins another Claude Code version than the deployment.
 
     A login's image is built FROM the deployment's (see ``Dockerfile.j2``), which
-    carries the deployment's context at the sibling ``/app/<deployment>/``. So a
-    relative link reaches the same bytes in the image as on this host, and the
-    login's own layer holds only what its render changed (#3322).
-
-    Nothing under *writable* is linked: that is the directory the image hands to
-    the agent's user (the knowledge bundle, see ``Dockerfile.j2``), and a link
-    there would point at the deployment's root-owned copy. Nor is anything an
-    operator can claim in the render (``OWNABLE_PREFIXES``): the entrypoint
-    restores a claimed body there only onto a path inside the render, and a link
-    leaves it.
+    installs the one CLI every login runs, so the login's sessions would refuse
+    to start against it (#3322).
 
     Raises:
-        BuildProfileError: The login pins another Claude Code version than the
-            deployment. The CLI is installed in the deployment's image, so the
-            login's sessions would refuse to start against it.
+        BuildProfileError: The two contexts pin different versions.
     """
     from osprey.agent_runner.launcher import pinned_cli_version, project_claude_code_config
-    from osprey.interfaces.web_terminal.ownership import OWNABLE_PREFIXES
 
     own, base = (
         pinned_cli_version(project_claude_code_config(root / BUILD_DIR_NAME))
@@ -4260,23 +4245,6 @@ def _link_to_deployment(deployment: Path, login: Path, *, writable: str = "") ->
             f"deployment's, which installs one Claude Code for every login: set "
             f"claude_code.cli_version in profile.yml only."
         )
-    kept = [Path(BUILD_DIR_NAME, prefix) for prefix in OWNABLE_PREFIXES]
-    if writable:
-        kept.append(Path(writable))
-    for path in sorted(login.rglob("*")):
-        relative = path.relative_to(login)
-        twin = deployment / relative
-        alike = (
-            not any(relative.is_relative_to(own_dir) for own_dir in kept)
-            and path.is_file()
-            and not path.is_symlink()
-            and twin.is_file()
-            and not twin.is_symlink()
-            and path.read_bytes() == twin.read_bytes()
-        )
-        if alike:
-            path.unlink()
-            path.symlink_to(os.path.relpath(twin, path.parent))
 
 
 def _stage_tiered_dispatch_config(zones: _RenderZones, config: dict[str, Any]) -> Path | None:

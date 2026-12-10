@@ -377,8 +377,8 @@ What ``osprey build`` and ``osprey up`` do for the web tier
    (tagged ``<project>:local``, e.g. ``demo-readwrite:local``)
    from that rendered project — no registry, no CI. Each is built on top of
    the deployment's own image (``demo:local``), which it builds first: the
-   framework, Claude Code and the shared files are stored once, and a render's
-   image adds only what its render changed. Registry mode pulls them
+   framework and Claude Code are stored once, and a render's image adds only
+   its render. Registry mode pulls them
    instead; see :ref:`multi-user-registry-images`.
 
 #. **Brings up the web tier.** An nginx reverse proxy (container

@@ -833,11 +833,7 @@ def _no_venv(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
 def test_every_image_context_carries_the_wheels_and_installs_them(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The deployment's image installs the wheels; a login's image is built FROM it.
-
-    The login's context still holds the wheels, as links to the deployment's
-    copies, so its own layer adds no second copy (#3322).
-    """
+    """The deployment's image installs the wheels; a login's image is built FROM it (#3322)."""
     _no_venv(monkeypatch)
     repo = _repo_with_packages(tmp_path / "pkgs", DEPENDENCIES)
     (repo / "tiers").mkdir(exist_ok=True)
@@ -861,9 +857,6 @@ def test_every_image_context_carries_the_wheels_and_installs_them(
     assert "ring-kind==0.2.0" in dependencies and "knob-app==0.1.0" in dependencies
     for wheel in wheels:
         assert f"file:///tmp/deps-ctx/{DEPLOYMENT_PACKAGES_DIRNAME}/{wheel}" in dependencies
-        linked = login / DEPLOYMENT_PACKAGES_DIRNAME / wheel
-        assert linked.is_symlink()
-        assert linked.resolve() == (deployment / DEPLOYMENT_PACKAGES_DIRNAME / wheel).resolve()
     login_dockerfile = (login / BUILD_DIR_NAME / "Dockerfile").read_text(encoding="utf-8")
     assert "FROM ${OSPREY_DEPLOYMENT_IMAGE}\n" in login_dockerfile
     assert not [line for line in _install_lines(login_dockerfile) if FROZEN in line]

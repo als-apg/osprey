@@ -1,10 +1,9 @@
 {% if from_deployment_image -%}
 # Container image for {{ project_name }}: the deployment's image plus this
 # login's render — rendered by `osprey build`. Everything above the render is
-# the deployment's, so it is built once and every login's image shares it; this
-# context links each file it holds alike into the deployment's tree at the
-# sibling /app path. `osprey up` builds the deployment's image first and names
-# it here. By hand, from the deployment repo root:
+# the deployment's, so it is built once and every login's image shares it.
+# `osprey up` builds the deployment's image first and names it here. By hand,
+# from the deployment repo root:
 #   docker build --build-arg OSPREY_DEPLOYMENT_IMAGE=<deployment image> -t {{ project_name }} -f build/.image/{{ project_name }}/build/Dockerfile build/.image/{{ project_name }}
 ARG OSPREY_DEPLOYMENT_IMAGE
 FROM ${OSPREY_DEPLOYMENT_IMAGE}

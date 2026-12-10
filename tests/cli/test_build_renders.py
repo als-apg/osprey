@@ -14,7 +14,6 @@ from __future__ import annotations
 import copy
 import json
 import logging
-import os
 from pathlib import Path
 
 import pytest
@@ -132,50 +131,20 @@ def test_every_tier_and_app_has_an_image_context(built):
         assert f"/app/{project}/" in (render / ".mcp.json").read_text(encoding="utf-8"), name
 
 
-def _context(root: Path, pin: str | None, files: dict[str, str]) -> Path:
-    config = {"claude_code": {"cli_version": pin}} if pin else {}
-    for relative, text in {**files, "build/config.yml": yaml.safe_dump(config)}.items():
-        (root / relative).parent.mkdir(parents=True, exist_ok=True)
-        (root / relative).write_text(text, encoding="utf-8")
+def _context(root: Path, pin: str) -> Path:
+    (root / BUILD_DIR_NAME).mkdir(parents=True)
+    config = yaml.safe_dump({"claude_code": {"cli_version": pin}})
+    (root / BUILD_DIR_NAME / "config.yml").write_text(config, encoding="utf-8")
     return root
 
 
-def test_link_to_deployment_links_only_identical_files_outside_the_writable_dirs(tmp_path):
-    shared = {
-        "same.txt": "same",
-        "deep/same.txt": "deep",
-        "facility/knowledge/a.md": "kb",
-        "build/.claude/agents/a.md": "agent",
-    }
-    deployment = _context(tmp_path / "demo", "2.1.146", {**shared, "differs.txt": "base"})
-    login = _context(
-        tmp_path / "demo-ops", "2.1.146", {**shared, "differs.txt": "own", "only.txt": "own"}
-    )
-
-    build_cmd._link_to_deployment(deployment, login, writable="facility/knowledge")
-
-    for relative in ("same.txt", "deep/same.txt", "build/config.yml"):
-        link = login / relative
-        assert link.is_symlink(), relative
-        assert not Path(os.readlink(link)).is_absolute(), relative
-        assert link.resolve() == (deployment / relative).resolve()
-    for relative, text in (
-        ("differs.txt", "own"),
-        ("only.txt", "own"),
-        ("facility/knowledge/a.md", "kb"),
-        ("build/.claude/agents/a.md", "agent"),
-    ):
-        assert not (login / relative).is_symlink(), relative
-        assert (login / relative).read_text(encoding="utf-8") == text
-
-
-def test_link_to_deployment_refuses_a_login_with_its_own_cli_pin(tmp_path):
-    deployment = _context(tmp_path / "demo", "2.1.146", {"same.txt": "same"})
-    login = _context(tmp_path / "demo-ops", "2.1.147", {"same.txt": "same"})
+def test_a_login_with_its_own_cli_pin_is_refused(tmp_path):
+    deployment = _context(tmp_path / "demo", "2.1.146")
+    login = _context(tmp_path / "demo-ops", "2.1.147")
 
     with pytest.raises(BuildProfileError, match="claude_code.cli_version"):
-        build_cmd._link_to_deployment(deployment, login)
-    assert not (login / "same.txt").is_symlink()
+        build_cmd._refuse_own_cli_pin(deployment, login)
+    build_cmd._refuse_own_cli_pin(deployment, deployment)
 
 
 def test_the_build_reports_tier_and_app_render_counts(built):
