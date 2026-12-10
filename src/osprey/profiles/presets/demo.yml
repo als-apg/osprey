@@ -260,8 +260,8 @@ config:
   # simulator, and this deployment's baseline: it is the one machine here where
   # a write is harmless, while "live_standin", the stand-in declared above, is
   # a target the operator switches to on purpose. "epics" is your own control
-  # system. "doocs" and "tango" reach those control systems in place of
-  # Channel Access. Those four are every type `osprey init` will materialize;
+  # system. "doocs", "tango" and "opcua" reach those control systems in place
+  # of Channel Access. Those five are every type `osprey init` will materialize;
   # `osprey config --defaults` lists them too.
   # `control_system.connector.virtual_accelerator.serving: in_process` runs the
   # same simulator without containers, but cannot complete a plan.
@@ -271,8 +271,8 @@ config:
   # and requires your own
   # `control_system.target_switch.live_gateway_acknowledged` — the operator
   # saying those gateways really are this facility's.
-  # `osprey set connector=<type>` ("epics", "doocs" or "tango") makes your
-  # facility's machine the session baseline in place of the simulator, with
+  # `osprey set connector=<type>` ("epics", "doocs", "tango" or "opcua") makes
+  # your facility's machine the session baseline in place of the simulator, with
   # `osprey set config.archiver.type=<the archiver that records it>` and
   # `osprey set va_archiver=null`, because that store records the simulator.
   control_system.type: virtual_accelerator
@@ -386,6 +386,19 @@ config:
   # control_system.connector.tango.timeout_s: 5.0
   # Device attribute the target switch reads to prove this machine is reachable.
   # control_system.connector.tango.probe_channel: sys/tg_test/1/ampli
+  # OPC UA connector: one coordinate of its own, the one server this
+  # deployment speaks to, and a security block stated in full — `policy: none`
+  # included, because the policy is never defaulted. Secrets are named by
+  # environment variable, never written here.
+  # control_system.connector.opcua.url: opc.tcp://your-plc.example.com:4840
+  # control_system.connector.opcua.security.policy: basic256sha256
+  # control_system.connector.opcua.security.mode: sign_and_encrypt
+  # control_system.connector.opcua.security.certificate: /etc/osprey/opcua/client-cert.der
+  # control_system.connector.opcua.security.private_key: /etc/osprey/opcua/client-key.pem
+  # Seconds a read, a write or a browse waits before it is given up on.
+  # control_system.connector.opcua.timeout_s: 5.0
+  # Node the target switch reads to prove this machine is reachable.
+  # control_system.connector.opcua.probe_channel: ns=2;s=Magnet.Q1.Current
   # Target switch: how a running session moves between the connectors above.
   #
   # Seconds in-flight operations get to finish on the old target before it is

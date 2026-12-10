@@ -413,7 +413,7 @@ def test_a_connector_block_the_host_has_is_kept_without_a_pin(tmp_path: Path) ->
     assert leaves["control_system.connector.epics.timeout_s"] == 5.0
 
 
-@pytest.mark.parametrize("connector", ["virtual_accelerator", "doocs", "tango"])
+@pytest.mark.parametrize("connector", ["virtual_accelerator", "doocs", "tango", "opcua"])
 def test_no_connector_block_is_created(tmp_path: Path, connector: str) -> None:
     leaves = _leaves(_resolve(_repo(tmp_path, _APP))["config"])
     assert not [p for p in leaves if p.startswith(f"control_system.connector.{connector}.")]
