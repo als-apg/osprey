@@ -796,3 +796,47 @@ class TestNumeralsAreNotLabels:
 
     def test_a_label_that_is_no_numeral_is_its_index(self):
         assert _typed("Open", "Int32", ["Closed", "Open"]) == 1
+
+
+class TestOneSpellingPerIdentifier:
+    """Two texts of one node are one key, and so one limits record."""
+
+    @pytest.mark.parametrize(
+        ("spelled", "expected"),
+        [
+            ("ns=2;i=007", (2, "i=7")),
+            ("ns=02;i=7", (2, "i=7")),
+            (
+                "ns=2;g=09087E75-8E5E-499B-954F-F2A9603DB28A",
+                (2, "g=09087e75-8e5e-499b-954f-f2a9603db28a"),
+            ),
+            ("ns=2;b=0x6162", (2, "b=YWI=")),
+            ("ns=2;b=YWI=", (2, "b=YWI=")),
+            ("ns=2;b=0xd31d", (2, "b=0xd31d")),
+            ("ns=2;s=Q1;ns=3", (2, "s=Q1;ns=3")),
+        ],
+    )
+    def test_an_identifier_has_one_spelling(self, spelled, expected):
+        assert _split_address(spelled) == expected
+
+    @pytest.mark.parametrize(
+        "spelled",
+        [
+            "ns=2;g=09087e75-8e5e-499b-954f-f2a9603db28a;ns=3",
+            "ns=2;b=YWI=;ns=3",
+            "ns=2;g=not-a-guid",
+            "ns=2;b=not base64",
+            "ns=2;b=0x0=",
+        ],
+    )
+    def test_an_identifier_the_driver_would_read_otherwise_is_no_address(self, spelled):
+        """The driver splits on ``;``: a trailing ``ns=3`` would move the node to namespace 3."""
+        with pytest.raises(ValueError, match="Invalid OPC UA channel address"):
+            _split_address(spelled)
+
+    async def test_a_numeric_node_is_limited_under_a_padded_spelling(self, plant):
+        connector = await connected(plant, _limits_for("ns=0;i=2258", mode="optional"))
+        try:
+            assert connector._limits_name("i=02258") == "ns=0;i=2258"
+        finally:
+            await connector.disconnect()

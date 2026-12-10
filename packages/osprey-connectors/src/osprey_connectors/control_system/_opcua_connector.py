@@ -20,6 +20,8 @@ supervisor that owns the connector replaces it.
 """
 
 import asyncio
+import base64
+import binascii
 import enum
 import os
 import re
@@ -110,7 +112,8 @@ _INTEGER_TYPES = frozenset(
 _FLOAT_TYPES = frozenset({"Float", "Double"})
 
 _ADDRESS_RE = re.compile(
-    r"\A(?:ns=(?P<index>\d+);|nsu=(?P<uri>[^;]+);)?(?P<identifier>(?:i=\d+|[sgb]=.+))\Z",
+    r"\A(?:ns=(?P<index>\d+);|nsu=(?P<uri>[^;]+);)?"
+    r"(?P<identifier>(?:i=\d+|s=.+|[gb]=[^;]+))\Z",
     re.DOTALL,
 )
 
@@ -353,10 +356,47 @@ def _split_address(channel_address: str) -> tuple[int | str, str]:
         raise ValueError(
             f"Invalid OPC UA channel address '{channel_address}': expected {_ADDRESS_FORM}"
         )
+    try:
+        identifier = _one_spelling(match["identifier"])
+    except ValueError:
+        raise ValueError(
+            f"Invalid OPC UA channel address '{channel_address}': expected {_ADDRESS_FORM}"
+        ) from None
     uri = match["uri"]
     if uri is not None:
-        return uri, match["identifier"]
-    return int(match["index"] or 0), match["identifier"]
+        return uri, identifier
+    return int(match["index"] or 0), identifier
+
+
+def _one_spelling(identifier: str) -> str:
+    """The one spelling of an identifier, so that one node has one name.
+
+    The limits and the write door know a node by its text, and the server by
+    its value. ``i=007`` and ``i=7``, a GUID in either letter case, and a byte
+    string in base64 or in hex are each one node, so each is brought to one
+    text before anything compares it. A string identifier is its own text.
+
+    Raises:
+        ValueError: If a GUID or a byte string does not parse.
+    """
+    kind, _, text = identifier.partition("=")
+    if kind == "i":
+        return f"i={int(text)}"
+    if kind == "g":
+        return f"g={uuid.UUID(hex=text)}"
+    if kind == "b":
+        try:
+            if text.startswith("0x"):
+                data = bytes.fromhex(text[2:])
+            else:
+                data = base64.b64decode(text.encode("ascii"), validate=True)
+        except (binascii.Error, UnicodeEncodeError) as exc:
+            raise ValueError(str(exc)) from None
+        encoded = base64.b64encode(data).decode("ascii")
+        # The driver reads a leading 0x as hex, so base64 that happens to
+        # start with it is spelled as hex.
+        return f"b=0x{data.hex()}" if encoded.startswith("0x") else f"b={encoded}"
+    return identifier
 
 
 # -- Readings -----------------------------------------------------------------
