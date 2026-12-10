@@ -20,32 +20,37 @@ or a deployment-editing door: neither is a login-scoped setting.
 
 from __future__ import annotations
 
-import difflib
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
+from osprey.settings_changes.judge import (
+    Fault,
+    Refusal,
+    person_choice_registry_fault,
+    person_choice_render_fault,
+    person_skill_fault,
+)
 from osprey.settings_registry import Scope, SettingsRegistry
 from osprey_connectors.errors import BuildProfileError
 
-from .build_profile_document import APPROVAL_TOOLS_PATH, governed_policy_tools
+from .build_profile_document import governed_policy_tools
 from .build_profile_load import LoadedProfile, PersonDocument
 from .build_sources import config_leaves
 
 __all__ = [
     "AccessLevelApps",
+    "PersonFault",
     "SETTINGS_EDITING_SKILL",
     "access_level_apps",
     "access_level_profile",
     "judge_person_files",
     "person_layer_errors",
+    "person_layer_faults",
     "served_tools",
     "skill_is_shipped",
 ]
-
-#: The two approval choices a person may make: ask first, or run without asking.
-PERSON_CHOICES: tuple[str, ...] = ("always", "skip")
 
 #: The skill that edits the deployment's settings through the setup tool.
 SETTINGS_EDITING_SKILL = "setup-mode"
@@ -62,9 +67,6 @@ _SAFETY_REFUSALS: dict[str, str] = {
         "is the access level's default approval, which no person file changes"
     ),
 }
-
-#: Leading characters that spell taking a skill away instead of turning it on.
-_REMOVAL_MARKS = ("-", "!", "~")
 
 #: The frontmatter key through which a skill grants tools of its own.
 _GRANTS_TOOLS_KEY = "allowed-tools"
@@ -84,10 +86,13 @@ class AccessLevelApps:
         servers: The tool servers the build merges into the render, as profile
             ``mcp_servers`` specs keyed by server name.
         skills: The skill names the render carries from its applications.
+        panels: The id of every application panel the render shows, the panel a
+            ``shown_when: panel`` server's ``panel:<id>`` condition names.
     """
 
     servers: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     skills: frozenset[str] = frozenset()
+    panels: frozenset[str] = frozenset()
 
 
 def access_level_profile(
@@ -147,12 +152,19 @@ def access_level_apps(repo_root: Path, level: str) -> AccessLevelApps:
     if not apps.manifests or selection is None:
         return AccessLevelApps()
     servers: dict[str, Mapping[str, Any]] = {}
+    panels: set[str] = set()
     for manifest in apps.manifests:
         shown = selection.apps.get(manifest.name)
-        if manifest.tools is not None and shown is not None and shown.shown:
+        if shown is None or not shown.shown:
+            continue
+        if manifest.tools is not None:
             servers[manifest.name] = _project_server(manifest, manifest.tools)
+        # A shown application's panel block is on in the render even when it is
+        # hidden from the sidebar or offered to nobody.
+        if manifest.panel is not None:
+            panels.add(manifest.panel.id)
     skills = frozenset(skill for _app, skill in login_skills(apps.manifests, selection))
-    return AccessLevelApps(servers=servers, skills=skills)
+    return AccessLevelApps(servers=servers, skills=skills, panels=frozenset(panels))
 
 
 def served_tools(tier_render: LoadedProfile, apps: AccessLevelApps | None = None) -> set[str]:
@@ -162,13 +174,18 @@ def served_tools(tier_render: LoadedProfile, apps: AccessLevelApps | None = None
     document — framework servers as its ``claude_code`` subtree enables them,
     the profile's own ``mcp_servers`` and the applications' servers — names
     ``mcp__<server>__<tool>`` in a pre-tool hook rule or in its permission
-    allow or ask lists. A bare name several servers share is served once.
+    allow or ask lists. A bare name several servers share is served once. A
+    ``shown_when: panel`` application server counts only beside its panel: its
+    ``panel:<id>`` condition is true for every panel the render shows, the
+    access level's own and its applications'.
     """
+    from osprey.apps.projection import PANEL_CONDITION_PREFIX
     from osprey.registry.mcp import resolve_servers
 
     from .build_profile_emit import effective_config_subtree
     from .build_profile_model import _classifiable_server_spec
     from .profile_card import _registry_context, _render_config
+    from .templates.claude_code import _shown_panel_keys
 
     profile = tier_render.profile
     claude_code = effective_config_subtree(profile.config, ("claude_code",))
@@ -191,7 +208,10 @@ def served_tools(tier_render: LoadedProfile, apps: AccessLevelApps | None = None
         # The launch command plays no part in what a server exposes; stating one
         # keeps the registry from skipping a server that spells only a url.
         specs[name] = _classifiable_server_spec({"command": name, **dict(spec)})
-    ctx = _registry_context(profile, _render_config(profile))
+    rendered = _render_config(profile)
+    ctx = {**_registry_context(profile, rendered), **_shown_panel_keys(rendered)}
+    if apps is not None:
+        ctx.update({f"{PANEL_CONDITION_PREFIX}{panel}": True for panel in apps.panels})
     tools: set[str] = set()
     for server in resolve_servers({**claude_code, "servers": specs}, ctx):
         if not server["enabled"]:
@@ -222,6 +242,44 @@ def skill_is_shipped(entry: str, profile_dir: Path) -> bool:
     )
 
 
+@dataclass(frozen=True)
+class PersonFault:
+    """One refusal of a person file: the fault, where it is spelled, and the build's sentence.
+
+    Attributes:
+        refusal: The fault and its parameters, as the settings page's judge
+            (:mod:`osprey.settings_changes.judge`) fires it for the same input.
+        where: The person file's ``users/<name>.yml:<line>`` that spells it.
+        sentence: The build's and ``osprey validate``'s message for it.
+    """
+
+    refusal: Refusal
+    where: str
+    sentence: str
+
+
+def person_layer_faults(
+    person: PersonDocument,
+    *,
+    tier_render: LoadedProfile,
+    card: Any,
+    registry: SettingsRegistry,
+    apps: AccessLevelApps | None = None,
+) -> list[PersonFault]:
+    """Every fault of *person* laid over its access level; empty when it is accepted.
+
+    The arguments are :func:`person_layer_errors`'s.
+
+    Returns:
+        One fault per refusal, config settings first in the order the file
+        spells them, then skills.
+    """
+    level = _level_words(card)
+    faults = _config_faults(person, tier_render, registry, apps, level)
+    faults.extend(_skill_faults(person, tier_render, apps, level))
+    return faults
+
+
 def person_layer_errors(
     person: PersonDocument,
     *,
@@ -247,10 +305,10 @@ def person_layer_errors(
         One complete message per refusal, config settings first in the order
         the file spells them, then skills.
     """
-    level = _level_words(card)
-    errors = _config_errors(person, tier_render, registry, apps, level)
-    errors.extend(_skill_errors(person, tier_render, apps, level))
-    return errors
+    faults = person_layer_faults(
+        person, tier_render=tier_render, card=card, registry=registry, apps=apps
+    )
+    return [fault.sentence for fault in faults]
 
 
 def judge_person_files(
@@ -338,13 +396,93 @@ def _level_words(card: Any) -> str:
     return f"access level `{tier}`" if isinstance(tier, str) and tier else "this access level"
 
 
-def _config_errors(
+#: The close of every refusal of a setting no person file may hold.
+_ONLY = (
+    "a person file sets only per-action approval choices "
+    "(approval.tools.<tool>: always | skip) and skills."
+)
+
+
+def _sentence(refusal: Refusal, *, where: str, label: str, level: str) -> str:
+    """The build's message for one fault of person file *label*.
+
+    Built from the person file's ``where`` and ``label``, the access level's
+    ``level`` words and the fault's parameters.
+    """
+    p = refusal.params
+    fault = refusal.fault_id
+    if p.get("safety"):
+        return (
+            f"{where}: `{p['key']}` {_SAFETY_REFUSALS[p['key']]}. Remove `{p['dotted']}` "
+            f"from person file `{label}`; {_ONLY}"
+        )
+    if fault is Fault.NOT_PER_LOGIN:
+        scope = None if p["scope"] is None else Scope(p["scope"])
+        home = _SCOPE_HOMES.get(scope, "is not a setting OSPREY knows")  # type: ignore[arg-type]
+        return (
+            f"{where}: `{p['dotted']}` {home}, not for one person. Remove it from person "
+            f"file `{label}`; {_ONLY}"
+        )
+    if fault is Fault.PER_LOGIN_CHOICE:
+        return (
+            f"{where}: `{p['dotted']}` is {p['value']!r}; a person's approval choice is exactly "
+            f"`always` (ask first) or `skip` (run without asking), set as "
+            f"approval.tools.<tool>. Set one of those in person file `{label}`, or "
+            f"remove it."
+        )
+    if fault is Fault.FOLLOWS_WRITE_SWITCH:
+        return (
+            f"{where}: `{p['tool']}` is decided by the write switch (control_system.writes) "
+            f"of {level}, not by an approval choice. Remove `{p['dotted']}` from person file "
+            f"`{label}`."
+        )
+    if fault is Fault.APPROVAL_OFF:
+        return (
+            f"{where}: {level} runs with approval off (approval.enabled: false), so "
+            f"there is no approval for `{p['tool']}` to choose. Remove `{p['dotted']}` from "
+            f"person file `{label}`."
+        )
+    if fault is Fault.NOT_AN_ACTION:
+        hint = f" Did you mean `{p['close']}`?" if p.get("close") else ""
+        return (
+            f"{where}: `{p['tool']}` is not an action of {level}: no tool server serves "
+            f"it. Remove `{p['dotted']}` from person file `{label}`, or correct the tool "
+            f"name.{hint}"
+        )
+    if fault is Fault.SKILL_TURNED_OFF_PER_LOGIN:
+        return (
+            f"{where}: `{p['skill']}` takes a skill away; a person file only turns skills "
+            f"on. Remove it from person file `{label}`; turning a skill off is done for "
+            f"every login of {level}, in the access level's file under tiers/."
+        )
+    if fault is Fault.SKILL_NOT_SHIPPED:
+        return (
+            f"{where}: skill `{p['skill']}` is not shipped: it is neither an OSPREY library "
+            f"skill nor one of this deployment's own skills/<name>. Correct the name in "
+            f"person file `{label}`, or remove it."
+        )
+    if fault is Fault.SKILL_NO_SETUP_DOOR:
+        return (
+            f"{where}: skill `{p['skill']}` edits the deployment's settings, and {level} "
+            f"has no setup door (it denies the settings-editing tool). Remove it "
+            f"from person file `{label}`."
+        )
+    if fault is Fault.SKILL_GRANTS_TOOLS:
+        return (
+            f"{where}: skill `{p['skill']}` grants tools of its own (`{_GRANTS_TOOLS_KEY}` "
+            f"in its SKILL.md), which a person file may not add. Remove it from person "
+            f"file `{label}`."
+        )
+    raise AssertionError(f"a person file cannot fire {fault!r}")
+
+
+def _config_faults(
     person: PersonDocument,
     tier_render: LoadedProfile,
     registry: SettingsRegistry,
     apps: AccessLevelApps | None,
     level: str,
-) -> list[str]:
+) -> list[PersonFault]:
     from .build_profile_emit import effective_config_subtree
 
     label = person.label
@@ -356,87 +494,35 @@ def _config_errors(
     governed = governed_policy_tools(tier_render.document.raw)
     if apps is not None and apps.servers:
         governed = governed | governed_policy_tools({"mcp_servers": dict(apps.servers)})
-    served: set[str] | None = None
-    depth = len(APPROVAL_TOOLS_PATH)
+    served: list[set[str]] = []
 
-    errors: list[str] = []
+    def actions() -> set[str]:
+        if not served:
+            served.append(served_tools(tier_render, apps))
+        return served[0]
+
+    faults: list[PersonFault] = []
     for dotted, value in leaves.items():
-        where = person.source(dotted)
-        segments = tuple(dotted.split("."))
-        safety = next(
-            (
-                (key, reason)
-                for key, reason in _SAFETY_REFUSALS.items()
-                if segments[: len(key.split("."))] == tuple(key.split("."))
-            ),
-            None,
+        refusal = person_choice_registry_fault(registry, dotted, value) or (
+            person_choice_render_fault(
+                dotted, governed=governed, approval_on=approval_on, served=actions
+            )
         )
-        if safety is not None:
-            key, reason = safety
-            errors.append(
-                f"{where}: `{key}` {reason}. Remove `{dotted}` from person file `{label}`; "
-                f"a person file sets only per-action approval choices "
-                f"(approval.tools.<tool>: always | skip) and skills."
-            )
-            continue
-        scope = registry.scope_of_path(segments)
-        if scope is not Scope.LOGIN:
-            home = _SCOPE_HOMES.get(scope, "is not a setting OSPREY knows")  # type: ignore[arg-type]
-            errors.append(
-                f"{where}: `{dotted}` {home}, not for one person. Remove it from person "
-                f"file `{label}`; a person file sets only per-action approval choices "
-                f"(approval.tools.<tool>: always | skip) and skills."
-            )
-            continue
-        if (
-            len(segments) != depth + 1
-            or segments[:depth] != APPROVAL_TOOLS_PATH
-            or not isinstance(value, str)
-            or value not in PERSON_CHOICES
-        ):
-            errors.append(
-                f"{where}: `{dotted}` is {value!r}; a person's approval choice is exactly "
-                f"`always` (ask first) or `skip` (run without asking), set as "
-                f"approval.tools.<tool>. Set one of those in person file `{label}`, or "
-                f"remove it."
-            )
-            continue
-        tool = segments[depth]
-        if tool in governed:
-            errors.append(
-                f"{where}: `{tool}` is decided by the write switch (control_system.writes) "
-                f"of {level}, not by an approval choice. Remove `{dotted}` from person file "
-                f"`{label}`."
-            )
-            continue
-        if not approval_on:
-            errors.append(
-                f"{where}: {level} runs with approval off (approval.enabled: false), so "
-                f"there is no approval for `{tool}` to choose. Remove `{dotted}` from "
-                f"person file `{label}`."
-            )
-            continue
-        if served is None:
-            served = served_tools(tier_render, apps)
-        if tool not in served:
-            close = difflib.get_close_matches(tool, sorted(served), n=1)
-            hint = f" Did you mean `{close[0]}`?" if close else ""
-            errors.append(
-                f"{where}: `{tool}` is not an action of {level}: no tool server serves "
-                f"it. Remove `{dotted}` from person file `{label}`, or correct the tool "
-                f"name.{hint}"
-            )
-            continue
-        # Accepted. A choice equal to the access level's is recorded and changes nothing.
-    return errors
+        # Accepted otherwise. A choice equal to the access level's is recorded
+        # and changes nothing.
+        if refusal is not None:
+            where = person.source(dotted)
+            sentence = _sentence(refusal, where=where, label=label, level=level)
+            faults.append(PersonFault(refusal, where, sentence))
+    return faults
 
 
-def _skill_errors(
+def _skill_faults(
     person: PersonDocument,
     tier_render: LoadedProfile,
     apps: AccessLevelApps | None,
     level: str,
-) -> list[str]:
+) -> list[PersonFault]:
     from .profile_conventions import library_selection
 
     if not person.skills:
@@ -448,46 +534,33 @@ def _skill_errors(
     if apps is not None:
         carried |= set(apps.skills)
     profile_dir = tier_render.profile_dir
-    setup_door: bool | None = None
+    door: list[bool] = []
 
-    errors: list[str] = []
+    def setup_door() -> bool:
+        if not door:
+            door.append(_has_setup_door(profile))
+        return door[0]
+
+    faults: list[PersonFault] = []
     for entry in person.skills:
-        if entry.startswith(_REMOVAL_MARKS):
-            errors.append(
-                f"{where}: `{entry}` takes a skill away; a person file only turns skills "
-                f"on. Remove it from person file `{label}`; turning a skill off is done for "
-                f"every login of {level}, in the access level's file under tiers/."
-            )
-            continue
-        if entry in carried or any(
-            name in carried for name in library_selection("skills", [entry])
-        ):
+        refusal = person_skill_fault(
+            entry,
             # Already on for the access level: recorded, no effect.
-            continue
-        if not skill_is_shipped(entry, profile_dir):
-            errors.append(
-                f"{where}: skill `{entry}` is not shipped: it is neither an OSPREY library "
-                f"skill nor one of this deployment's own skills/<name>. Correct the name in "
-                f"person file `{label}`, or remove it."
-            )
-            continue
-        if SETTINGS_EDITING_SKILL in library_selection("skills", [entry]):
-            if setup_door is None:
-                setup_door = _has_setup_door(profile)
-            if not setup_door:
-                errors.append(
-                    f"{where}: skill `{entry}` edits the deployment's settings, and {level} "
-                    f"has no setup door (it denies the settings-editing tool). Remove it "
-                    f"from person file `{label}`."
-                )
-                continue
-        if _grants_tools(entry, profile_dir):
-            errors.append(
-                f"{where}: skill `{entry}` grants tools of its own (`{_GRANTS_TOOLS_KEY}` "
-                f"in its SKILL.md), which a person file may not add. Remove it from person "
-                f"file `{label}`."
-            )
-    return errors
+            carried=lambda name: (
+                name in carried
+                or any(each in carried for each in library_selection("skills", [name]))
+            ),
+            shipped=lambda name: skill_is_shipped(name, profile_dir),
+            edits_settings=lambda name: (
+                SETTINGS_EDITING_SKILL in library_selection("skills", [name])
+            ),
+            setup_door=setup_door,
+            grants_tools=lambda name: _grants_tools(name, profile_dir),
+        )
+        if refusal is not None:
+            sentence = _sentence(refusal, where=where, label=label, level=level)
+            faults.append(PersonFault(refusal, where, sentence))
+    return faults
 
 
 def _has_setup_door(profile: Any) -> bool:

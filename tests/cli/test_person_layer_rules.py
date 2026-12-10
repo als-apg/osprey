@@ -10,6 +10,7 @@ accepted no-op asserts an empty list.
 from __future__ import annotations
 
 import shutil
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -330,6 +331,30 @@ def test_app_server_tools_are_served_and_app_skills_already_on(tmp_path: Path) -
     ]
 
 
+def _panel_server(panel_id: str) -> dict[str, object]:
+    return {
+        "command": "python",
+        "permissions": {"allow": ["gauge_read"]},
+        "condition": f"panel:{panel_id}",
+    }
+
+
+def test_panel_app_server_tools_are_served_beside_its_shown_panel(tmp_path: Path) -> None:
+    apps = AccessLevelApps(servers={"gauge": _panel_server("gauge")}, panels=frozenset({"gauge"}))
+    errors = _errors(tmp_path, "config:\n  approval.tools.gauge_read: always\n", apps=apps)
+    assert errors == []
+
+
+def test_panel_app_server_tools_are_not_served_without_its_panel(tmp_path: Path) -> None:
+    apps = AccessLevelApps(servers={"gauge": _panel_server("gauge")}, panels=frozenset({"other"}))
+    errors = _errors(tmp_path, "config:\n  approval.tools.gauge_read: always\n", apps=apps)
+    assert errors == [
+        "users/alice.yml:2: `gauge_read` is not an action of access level `readonly`: no "
+        "tool server serves it. Remove `approval.tools.gauge_read` from person file "
+        "`users/alice.yml`, or correct the tool name. Did you mean `channel_read`?"
+    ]
+
+
 # --- predicates --------------------------------------------------------------
 
 
@@ -353,6 +378,22 @@ def test_skill_is_shipped(tmp_path: Path) -> None:
 def test_deployment_without_apps_adds_nothing(tmp_path: Path) -> None:
     root = _deployment(tmp_path)
     assert access_level_apps(root, "readonly") == AccessLevelApps()
+
+
+APP_DEPLOYMENT = Path(__file__).parents[1] / "config" / "application_deployment"
+
+
+def test_shown_panel_app_serves_its_tools_to_the_access_level(tmp_path: Path) -> None:
+    root = tmp_path / "deployment"
+    shutil.copytree(APP_DEPLOYMENT, root)
+    (root / "tiers").mkdir()
+    (root / "tiers" / "readonly.yml").write_text("name: Readonly\n", encoding="utf-8")
+    apps = access_level_apps(root, "readonly")
+    assert apps.panels == frozenset({"gauge"})
+    assert apps.servers["gauge"]["condition"] == "panel:gauge"
+    render = access_level_profile(root, root / "tiers" / "readonly.yml")
+    assert "gauge_read" in served_tools(render, apps)
+    assert "gauge_read" not in served_tools(render, replace(apps, panels=frozenset()))
 
 
 # --- write ceiling and deployment-editing doors -----------------------------
