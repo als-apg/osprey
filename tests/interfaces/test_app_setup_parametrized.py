@@ -135,6 +135,16 @@ def _build_optimizer_web(_tmp_path: Path) -> FastAPI:
     return app
 
 
+def _build_change_proposals(_tmp_path: Path) -> FastAPI:
+    # Mirrors tests/interfaces/change_proposals/test_service.py: an explicit
+    # (empty) environment and a gated build; the lifespan is never entered, so
+    # no forge is contacted.
+    os.environ.setdefault("OSPREY_TERMINAL_SECRET", "test-bluesky-web-secret")
+    from osprey.interfaces.change_proposals.app import create_app
+
+    return create_app(env={})
+
+
 def _build_history(_tmp_path: Path) -> FastAPI:
     # The history page lives in its own package, not under osprey/interfaces/;
     # its store settings default from the environment and are not read here.
@@ -152,6 +162,7 @@ INTERFACE_BUILDERS = [
     ("okf_panel", _build_okf_panel),
     ("bluesky_web", _build_bluesky_web),
     ("optimizer_web", _build_optimizer_web),
+    ("change_proposals", _build_change_proposals),
     ("theme_lab", _build_theme_lab),
     ("history", _build_history),
 ]
@@ -161,10 +172,10 @@ INTERFACE_BUILDERS = [
 #: ``.exists()``-guarded ``/static`` catch-all is (correctly) not mounted. The
 #: two shared mounts (``/static/fonts``, ``/design-system``) are still present.
 #: bluesky_web and optimizer_web serve their panel bundles at ``/bluesky`` and
-#: ``/optimizer`` instead. (theme_lab is
+#: ``/optimizer`` instead; change_proposals serves no page at all. (theme_lab is
 #: not here: it passes the design-system directory as its own ``static_dir``,
 #: so it does mount ``/static``.)
-_INTERFACES_WITHOUT_OWN_STATIC = {"bluesky_web", "optimizer_web"}
+_INTERFACES_WITHOUT_OWN_STATIC = {"bluesky_web", "optimizer_web", "change_proposals"}
 
 
 @pytest.fixture(params=INTERFACE_BUILDERS, ids=[name for name, _ in INTERFACE_BUILDERS])
