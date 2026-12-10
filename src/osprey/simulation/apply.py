@@ -127,7 +127,7 @@ class ArchiverSeedResult:
     """What one archive rewrite changed.
 
     ``skipped`` names why nothing happened when nothing did — a project with no
-    stored archive, an unreachable store, or an explicit opt-out. It is a
+    stored archive, or a store that has not been seeded yet. It is a
     reported outcome rather than a silent one: "the scenario is active but its
     history is not" is precisely the divergence this feature exists to remove,
     so it must never be something a caller has to infer from zero counts.

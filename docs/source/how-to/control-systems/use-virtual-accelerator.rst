@@ -490,7 +490,8 @@ commands in order:
 #. Apply the scenario with ``osprey sim apply vacuum-burst``. The command
    replaces the active set with the names you give it, plus ``nominal``. It
    then purges and reseeds the logbook and rewrites the affected windows of
-   the archive. Live values, history and narrative now tell one story.
+   the archive. A stored archive has to be up for that rewrite (``osprey up``).
+   Live values, history and narrative now tell one story.
 #. Check the simulator with ``osprey sim status``. It shows each served
    physics model's status and the log it writes.
 
