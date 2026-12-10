@@ -232,9 +232,9 @@ def _access_level_skill(tree: BaseTree, name: str) -> bool:
     """Whether an access level's file or an application turns skill ``name`` on."""
     for relative in sorted(tree.present):
         parts = relative.split("/")
-        tier = len(parts) == 2 and parts[0] == "tiers" and parts[1].endswith(".yml")
-        app = len(parts) == 3 and parts[0] == "apps" and parts[2] in ("app.yml", "app.yaml")
-        if not (tier or app):
+        access_level = len(parts) == 2 and parts[0] == "tiers" and parts[1].endswith(".yml")
+        application = len(parts) == 3 and parts[0] == "apps" and parts[2] in ("app.yml", "app.yaml")
+        if not (access_level or application):
             continue
         try:
             document = tree.document(relative)
