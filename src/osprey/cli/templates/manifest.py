@@ -37,6 +37,10 @@ MANIFEST_SCHEMA_VERSION = "1.3.0"
 #: project, and the next build restamps it.
 _RETIRED_CREATION_KEYS = ("data_bundle",)
 
+#: ``creation`` key recording that a render offers the settings-draft tool: set
+#: by the build for a render destined for a container, absent otherwise.
+SETTINGS_DRAFT_OFFERED_KEY = "settings_draft_offered"
+
 # Maps manifest YAML category keys to BuildArtifactCatalog canonical-name prefixes.
 # Needed because YAML convention uses underscores while registry uses hyphens.
 _MANIFEST_CATEGORY_PREFIX = {
@@ -551,6 +555,13 @@ def generate_manifest(
     if claude_md_template and claude_md_template != DEFAULT_CLAUDE_MD_TEMPLATE:
         creation_block["claude_md_template"] = claude_md_template
 
+    # A render that runs in a container offers the settings-draft tool, and only
+    # the build knows where its render will run. Recorded so a later regen —
+    # which has the render and nothing about its destination — renders the same
+    # permission list. A host render records nothing, as with the template above.
+    if context.get(SETTINGS_DRAFT_OFFERED_KEY):
+        creation_block[SETTINGS_DRAFT_OFFERED_KEY] = True
+
     manifest_data: dict[str, Any] = {
         "schema_version": MANIFEST_SCHEMA_VERSION,
         "creation": creation_block,
@@ -663,6 +674,25 @@ def recorded_claude_md_template(manifest: dict[str, Any] | None) -> str:
     if isinstance(value, str) and value:
         return value
     return DEFAULT_CLAUDE_MD_TEMPLATE
+
+
+def recorded_settings_draft_offered(manifest: dict[str, Any] | None) -> bool:
+    """Whether a built project's manifest records the settings-draft tool as offered.
+
+    Reads what :func:`generate_manifest` writes:
+    ``creation.settings_draft_offered``, present and ``true`` only for a render
+    destined for a container. A missing manifest, a malformed ``creation`` block,
+    or an absent key all mean a host render, which does not offer the tool.
+
+    Args:
+        manifest: A parsed project manifest, or ``None``.
+    """
+    if manifest is None:
+        return False
+    creation = manifest.get("creation")
+    if not isinstance(creation, dict):
+        return False
+    return creation.get(SETTINGS_DRAFT_OFFERED_KEY) is True
 
 
 def manifest_profile_path(project_dir: Path) -> Path | None:

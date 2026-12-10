@@ -1133,6 +1133,24 @@ def framework_agent_names() -> list[str]:
     )
 
 
+def settings_draft_offered(
+    project_root_override: Path | str | None,
+    runtime_venv_dir: Path | str | None,
+    runtime_interpreter: str | None,
+) -> bool:
+    """Whether a render built with these arguments runs in a container.
+
+    An image render names the image's interpreter, and an explicit runtime root
+    with no local venv is rendered for another machine. Both offer the
+    settings-draft tool; a host render does not. The build records the answer in
+    the render's manifest (``creation.settings_draft_offered``) because a regen
+    over the render has none of these arguments.
+    """
+    return runtime_interpreter is not None or (
+        project_root_override is not None and runtime_venv_dir is None
+    )
+
+
 def build_claude_code_context(
     template_root: Path,  # noqa: ARG001 - context-builder signature; this context is rebuilt from the project directory and the config
     jinja_env,  # noqa: ARG001 - context-builder signature; this context is rebuilt from the project directory and the config
@@ -1181,6 +1199,7 @@ def build_claude_code_context(
     preset = None
     claude_md_template = DEFAULT_CLAUDE_MD_TEMPLATE
     artifacts: dict[str, list[str]] = {}
+    draft_recorded = False
     if manifest_path.exists():
         try:
             manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -1189,6 +1208,7 @@ def build_claude_code_context(
             preset = creation.get("template")
             claude_md_template = manifest_mod.recorded_claude_md_template(manifest_data)
             artifacts = manifest_data.get("artifacts", {})
+            draft_recorded = manifest_mod.recorded_settings_draft_offered(manifest_data)
         except (json.JSONDecodeError, OSError):
             pass
 
@@ -1306,6 +1326,16 @@ def build_claude_code_context(
         plan_mode_denied_tools,
         resolve_agents,
         resolve_servers,
+    )
+
+    # The settings-draft tool is offered to every render that runs in a
+    # container. The build knows the destination and records it in the manifest;
+    # a regen inside the container (which knows neither) reads it back, so the
+    # two render the same permission list. A host render offers no tray, so its
+    # permission list stays without the row; the server still registers the tool
+    # only where a tray exists at run time.
+    ctx["settings_draft_offered"] = draft_recorded or settings_draft_offered(
+        project_root_override, runtime_venv_dir, runtime_interpreter
     )
 
     ctx["servers"] = resolve_servers(claude_code_config, ctx)
@@ -2893,34 +2923,36 @@ def _lint_write_tools_are_gated(ctx: dict, fw_pre_rules: list[dict]) -> None:
     the declared-gate warning above.
 
     It also carries one guard that is not about the built-ins at all: the
-    container's setup-capability check reads the profile's deny and not this
-    floor, so the two must not swap roles (see the check itself, below). It
-    lives here because this is the build's one lint that already holds the
-    rendered floor in its hand.
+    deployment-edit guards read the setup tool's deny from the profile and not
+    from this floor, so the two must not swap roles (see the check itself,
+    below). It lives here because this is the build's one lint that already
+    holds the rendered floor in its hand.
 
     Raises:
         BuildProfileError: Naming the first write-capable built-in that is
             neither hard-denied nor matched by any ``PreToolUse`` rule — or
             reporting that the setup tool has moved into
             :data:`~osprey.agent_runner.tool_names.DENY_DEFAULTS`, where the
-            container's capability check cannot see it.
+            deployment-edit guards cannot see it.
     """
-    # The container's chown of `build/config.yml` is decided one step earlier,
-    # from the PROFILE's own deny/remove_deny alone (build_cmd.
-    # _profile_setup_patch_capable) — it never sees this floor. That parity
-    # holds only while the setup tool is denied by profiles and not by
-    # DENY_DEFAULTS, so moving the deny down into the floor would leave every
-    # render reading as capable and hand every image's config.yml to the
-    # agent. Checked here rather than trusted: this is the one place that knows
-    # the floor's contents at build time.
+    # The setup tool is the host's deployment-edit door, and every guard that
+    # counts that door (the roster's tier and shared-card guards, the shared
+    # render lint, the person layer's setup door) reads it from the PROFILE's
+    # own deny/remove_deny through profile_conventions.is_setup_patch_capable —
+    # none of them sees this floor. That parity holds only while the setup
+    # tool is denied by profiles and not by DENY_DEFAULTS: moving the deny down
+    # into the floor would leave every render reading as holding the door
+    # while its settings.json denies the tool, so the guards would refuse
+    # shared logins and default tiers that hold nothing. Checked here rather
+    # than trusted: this is the one place that knows the floor's contents at
+    # build time.
     if any(fnmatchcase(SETUP_PATCH_TOOL, entry) for entry in DENY_DEFAULTS):
         raise BuildProfileError(
             f"{SETUP_PATCH_TOOL!r} is denied by the DENY_DEFAULTS floor, which the "
-            "container's setup-capability check does not read: every rendered "
-            "Dockerfile would chown build/config.yml to the agent's user while "
-            "the tool that edits it is in fact denied. Keep the deny in the "
-            "presets (claude_code.permissions.deny), or teach "
-            "build_cmd._profile_setup_patch_capable about the floor."
+            "deployment-edit guards do not read: every render would count as "
+            "holding the setup door while the tool is in fact denied. Keep the "
+            "deny in the presets (claude_code.permissions.deny), or teach "
+            "profile_conventions.is_setup_patch_capable about the floor."
         )
 
     from osprey_connectors.types import tier_allows
