@@ -4,7 +4,7 @@
     "canopy_version": "0.0.2.dev568+g395e2c692"
   },
   "files": {
-    "digest": "sha256:7f76b00186df002f9ec431cff4d42f32c84d6a7d3543bf88c6cc5e1bd1fe3cd1",
+    "digest": "sha256:2426606e9608da36dc384ea7afeefc3b5bf8020e8541f727229c47e1e501efcb",
     "list": [
       {
         "path": "screens/br/overview.screen.json",
@@ -57,6 +57,14 @@
       {
         "path": "screens/gtl/GTL.screen.json",
         "sha256": "04d7c530ae6e9dc50d7fc0c8a6948d33932da5248524a7117fc12182a62590bb"
+      },
+      {
+        "path": "screens/phoebus/_cavity.screen.json",
+        "sha256": "ad17325a37cafe4b976b222d8eee0155ecf3203c856efea54c9520bfc5b21b4e"
+      },
+      {
+        "path": "screens/phoebus/storage-ring-rf.screen.json",
+        "sha256": "a03c8febf9b98f4199bab0da30c70295040f44c583f379b25ee088e321cf60f1"
       },
       {
         "path": "screens/sr/_absorbers-02.screen.json",
@@ -208,6 +216,8 @@
     "common/embedded/_tv",
     "facility/overview",
     "gtl/GTL",
+    "phoebus/_cavity",
+    "phoebus/storage-ring-rf",
     "sr/_absorbers-02",
     "sr/_absorbers-04",
     "sr/_absorbers-05",
@@ -371,6 +381,25 @@
       "screen": "gtl/GTL",
       "role": "manifest",
       "sha256": "04d7c530ae6e9dc50d7fc0c8a6948d33932da5248524a7117fc12182a62590bb",
+      "declaredMacros": [],
+      "referencedMacros": []
+    },
+    {
+      "path": "screens/phoebus/_cavity.screen.json",
+      "screen": "phoebus/_cavity",
+      "role": "manifest",
+      "sha256": "ad17325a37cafe4b976b222d8eee0155ecf3203c856efea54c9520bfc5b21b4e",
+      "declaredMacros": [],
+      "referencedMacros": [
+        "DEV",
+        "P"
+      ]
+    },
+    {
+      "path": "screens/phoebus/storage-ring-rf.screen.json",
+      "screen": "phoebus/storage-ring-rf",
+      "role": "manifest",
+      "sha256": "a03c8febf9b98f4199bab0da30c70295040f44c583f379b25ee088e321cf60f1",
       "declaredMacros": [],
       "referencedMacros": []
     },
@@ -1866,6 +1895,134 @@
           "declared": false,
           "referencedIn": [
             "common/embedded/_tv"
+          ]
+        }
+      ],
+      "unresolvedRefs": [],
+      "unresolvedMacros": []
+    },
+    {
+      "id": "phoebus/_cavity",
+      "path": "screens/phoebus/_cavity.screen.json",
+      "instances": [
+        {
+          "instance": "",
+          "screen": "phoebus/_cavity",
+          "hidden": false
+        }
+      ],
+      "urlMacros": [
+        {
+          "name": "DEV",
+          "default": null,
+          "declared": false,
+          "referencedIn": [
+            "phoebus/_cavity"
+          ]
+        },
+        {
+          "name": "P",
+          "default": null,
+          "declared": false,
+          "referencedIn": [
+            "phoebus/_cavity"
+          ]
+        }
+      ],
+      "unresolvedRefs": [],
+      "unresolvedMacros": [
+        {
+          "screen": "phoebus/_cavity",
+          "instance": "",
+          "nodeId": "w-002"
+        },
+        {
+          "screen": "phoebus/_cavity",
+          "instance": "",
+          "nodeId": "w-004"
+        },
+        {
+          "screen": "phoebus/_cavity",
+          "instance": "",
+          "nodeId": "w-006"
+        },
+        {
+          "screen": "phoebus/_cavity",
+          "instance": "",
+          "nodeId": "w-008"
+        },
+        {
+          "screen": "phoebus/_cavity",
+          "instance": "",
+          "nodeId": "w-010"
+        },
+        {
+          "screen": "phoebus/_cavity",
+          "instance": "",
+          "nodeId": "w-012"
+        },
+        {
+          "screen": "phoebus/_cavity",
+          "instance": "",
+          "nodeId": "w-014"
+        },
+        {
+          "screen": "phoebus/_cavity",
+          "instance": "",
+          "nodeId": "w-016"
+        },
+        {
+          "screen": "phoebus/_cavity",
+          "instance": "",
+          "nodeId": "w-017"
+        },
+        {
+          "screen": "phoebus/_cavity",
+          "instance": "",
+          "nodeId": "w-019"
+        },
+        {
+          "screen": "phoebus/_cavity",
+          "instance": "",
+          "nodeId": "w-021"
+        }
+      ]
+    },
+    {
+      "id": "phoebus/storage-ring-rf",
+      "path": "screens/phoebus/storage-ring-rf.screen.json",
+      "instances": [
+        {
+          "instance": "",
+          "screen": "phoebus/storage-ring-rf",
+          "hidden": false
+        },
+        {
+          "instance": "/0:w-010",
+          "screen": "phoebus/_cavity",
+          "hidden": false
+        },
+        {
+          "instance": "/1:w-011",
+          "screen": "phoebus/_cavity",
+          "hidden": false
+        }
+      ],
+      "urlMacros": [
+        {
+          "name": "DEV",
+          "default": null,
+          "declared": false,
+          "referencedIn": [
+            "phoebus/_cavity"
+          ]
+        },
+        {
+          "name": "P",
+          "default": null,
+          "declared": false,
+          "referencedIn": [
+            "phoebus/_cavity"
           ]
         }
       ],
@@ -4605,6 +4762,72 @@
       "unresolvedMacro": false
     },
     {
+      "top": "phoebus/_cavity",
+      "screen": "phoebus/_cavity",
+      "instance": "",
+      "nodeId": "w-004",
+      "kind": "pv-text-input",
+      "pvAsWritten": "${P}:VOLTAGE:SP",
+      "pvResolved": "${P}:VOLTAGE:SP",
+      "local": false,
+      "unresolvedMacro": true
+    },
+    {
+      "top": "phoebus/_cavity",
+      "screen": "phoebus/_cavity",
+      "instance": "",
+      "nodeId": "w-008",
+      "kind": "pv-text-input",
+      "pvAsWritten": "${P}:TUNER:SP",
+      "pvResolved": "${P}:TUNER:SP",
+      "local": false,
+      "unresolvedMacro": true
+    },
+    {
+      "top": "phoebus/storage-ring-rf",
+      "screen": "phoebus/_cavity",
+      "instance": "/0:w-010",
+      "nodeId": "w-004",
+      "kind": "pv-text-input",
+      "pvAsWritten": "${P}:VOLTAGE:SP",
+      "pvResolved": "SR:RF:CAVITY:01:VOLTAGE:SP",
+      "local": false,
+      "unresolvedMacro": false
+    },
+    {
+      "top": "phoebus/storage-ring-rf",
+      "screen": "phoebus/_cavity",
+      "instance": "/0:w-010",
+      "nodeId": "w-008",
+      "kind": "pv-text-input",
+      "pvAsWritten": "${P}:TUNER:SP",
+      "pvResolved": "SR:RF:CAVITY:01:TUNER:SP",
+      "local": false,
+      "unresolvedMacro": false
+    },
+    {
+      "top": "phoebus/storage-ring-rf",
+      "screen": "phoebus/_cavity",
+      "instance": "/1:w-011",
+      "nodeId": "w-004",
+      "kind": "pv-text-input",
+      "pvAsWritten": "${P}:VOLTAGE:SP",
+      "pvResolved": "SR:RF:CAVITY:02:VOLTAGE:SP",
+      "local": false,
+      "unresolvedMacro": false
+    },
+    {
+      "top": "phoebus/storage-ring-rf",
+      "screen": "phoebus/_cavity",
+      "instance": "/1:w-011",
+      "nodeId": "w-008",
+      "kind": "pv-text-input",
+      "pvAsWritten": "${P}:TUNER:SP",
+      "pvResolved": "SR:RF:CAVITY:02:TUNER:SP",
+      "local": false,
+      "unresolvedMacro": false
+    },
+    {
       "top": "sr/_vacuum-01",
       "screen": "sr/_vacuum-01",
       "instance": "",
@@ -6362,6 +6585,14 @@
       "hidden": false
     },
     {
+      "topScreen": "phoebus/storage-ring-rf",
+      "screen": "phoebus/storage-ring-rf",
+      "instance": "",
+      "nodeId": "w-012",
+      "nodeType": "regular-button",
+      "hidden": false
+    },
+    {
       "topScreen": "sr/_vacuum-01",
       "screen": "sr/_vacuum-01",
       "instance": "",
@@ -7763,6 +7994,16 @@
       "nodeType": "regular-button",
       "file": "../bts/BTS.screen.json",
       "target": "bts/BTS",
+      "hidden": false
+    },
+    {
+      "topScreen": "phoebus/storage-ring-rf",
+      "screen": "phoebus/storage-ring-rf",
+      "instance": "",
+      "nodeId": "w-012",
+      "nodeType": "regular-button",
+      "file": "_cavity.screen.json",
+      "target": "phoebus/_cavity",
       "hidden": false
     },
     {

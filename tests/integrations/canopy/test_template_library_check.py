@@ -4,7 +4,8 @@ A project scaffolded from the template holds ``web/canopy/library`` with the
 orbit-feedback screen ``sr/orbit-feedback``, the generated landing page ``facility/overview``,
 booster screen ``br/overview`` and storage-ring sector screens ``sr/sector-NN``, the
 transfer-line panels ``gtl/GTL``
-and ``bts/BTS`` with the screens and images they embed under ``common/``, and the two
+and ``bts/BTS`` with the screens and images they embed under ``common/``, the converted
+Phoebus display ``phoebus/storage-ring-rf`` with the cavity block it embeds, and the two
 ``LIBRARY-REPORT`` files CANOPY generated for it. Two checks stand between that library and a running container, and a
 fresh project has to pass both without anyone regenerating anything:
 
@@ -70,7 +71,10 @@ def _sector_writes(n: int) -> list[str]:
 PANELS = ("bts/BTS", "gtl/GTL")
 EMBEDDED = ("_KnobDevice", "_bpm", "_tv")
 IMAGES = ("Light off", "Light on", "Paddle in", "Paddle out", "TV off", "TV on")
-LIBRARY_FILES = 3 + len(SECTORS) + len(DETAILS) + len(PANELS) + len(EMBEDDED) + len(IMAGES)
+# The converted Phoebus display and the cavity block it embeds once per cavity.
+PHOEBUS = "phoebus/storage-ring-rf"
+PHOEBUS_CAVITY = "phoebus/_cavity"
+LIBRARY_FILES = 5 + len(SECTORS) + len(DETAILS) + len(PANELS) + len(EMBEDDED) + len(IMAGES)
 
 
 def _panel_files() -> list[str]:
@@ -125,6 +129,9 @@ class TestWhatTheTemplateShips:
                 BOOSTER,
                 "screens/facility",
                 FACILITY_OVERVIEW,
+                "screens/phoebus",
+                f"screens/{PHOEBUS}.screen.json",
+                f"screens/{PHOEBUS_CAVITY}.screen.json",
                 "screens/sr",
                 ORBIT_FEEDBACK,
                 *(f"screens/{sector}.screen.json" for sector in SECTORS),
@@ -169,6 +176,8 @@ class TestWhatTheTemplateShips:
             *(f"common/embedded/{name}" for name in EMBEDDED),
             "facility/overview",
             "gtl/GTL",
+            PHOEBUS_CAVITY,
+            PHOEBUS,
             *sorted(["sr/orbit-feedback", *SECTORS, *DETAILS]),
         ]
 
@@ -205,20 +214,24 @@ class TestWhatTheTemplateShips:
         report = json.loads((library / REPORT_JSON).read_bytes())
         tops = [row["top"] for row in report["writeBindings"]]
         vacuum = {n: len(_sector_writes(n)) for n in range(1, 13)}
-        # The four at the end: _tv and _KnobDevice on their own, their macro-only
-        # names left unresolved.
-        assert len(tops) == 195 + 2 * sum(vacuum.values()) + 3 + 4
+        # The four after the sector-1 three: _tv and _KnobDevice on their own, their
+        # macro-only names left unresolved. The six at the end: each cavity's voltage
+        # and tuner setpoints, and the cavity block's two on its own.
+        assert len(tops) == 195 + 2 * sum(vacuum.values()) + 3 + 4 + 6
         assert {top: tops.count(top) for top in set(tops)} == {
             "gtl/GTL": 141,
             "bts/BTS": 53,
             "sr/orbit-feedback": 1,
             "common/embedded/_tv": 3,
             "common/embedded/_KnobDevice": 1,
+            PHOEBUS: 4,
+            PHOEBUS_CAVITY: 2,
             **{f"sr/sector-{n:02d}": w + (3 if n == 1 else 0) for n, w in vacuum.items()},
             **{f"sr/_vacuum-{n:02d}": w for n, w in vacuum.items()},
         }
-        # Every vacuum write is one push button; BTS and GTL have one each.
-        assert len(report["commandButtons"]) == 2 + 2 * sum(vacuum.values())
+        # Every vacuum write is one push button; BTS, GTL and the Phoebus display
+        # have one each.
+        assert len(report["commandButtons"]) == 3 + 2 * sum(vacuum.values())
         for key in ("executeActions", "absoluteUrls"):
             assert report[key] == [], key
 
@@ -251,6 +264,7 @@ class TestWhatTheTemplateShips:
                 for node, target in overview
             ),
             ("gtl/GTL", "w-429", "../bts/BTS.screen.json", "bts/BTS"),
+            (PHOEBUS, "w-012", "_cavity.screen.json", PHOEBUS_CAVITY),
         ]
 
 

@@ -1,0 +1,230 @@
+{
+  "schemaVersion": "1.0",
+  "kind": "screen",
+  "id": "storage-ring-rf",
+  "metadata": {
+    "title": "storage-ring-rf",
+    "source": {
+      "type": "bob-converter"
+    },
+    "size": {
+      "width": 630,
+      "height": 445
+    }
+  },
+  "root": {
+    "id": "w-001",
+    "type": "absolute-canvas",
+    "props": {
+      "width": 630,
+      "height": 445,
+      "backgroundColor": "#bbbbbb"
+    },
+    "geometry": {
+      "x": 0,
+      "y": 0,
+      "width": 630,
+      "height": 445
+    },
+    "children": [
+      {
+        "id": "w-002",
+        "type": "text-label",
+        "props": {
+          "text": "Storage ring RF",
+          "foregroundColor": "#000000",
+          "fontSize": 20
+        },
+        "geometry": {
+          "x": 10,
+          "y": 8,
+          "width": 400,
+          "height": 30
+        }
+      },
+      {
+        "id": "w-003",
+        "type": "group-box",
+        "props": {
+          "title": "Beam"
+        },
+        "geometry": {
+          "x": 10,
+          "y": 45,
+          "width": 610,
+          "height": 70
+        },
+        "children": [
+          {
+            "id": "w-004",
+            "type": "text-label",
+            "props": {
+              "text": "Beam current",
+              "foregroundColor": "#000000",
+              "fontSize": 14
+            },
+            "geometry": {
+              "x": 38,
+              "y": 73,
+              "width": 100,
+              "height": 20
+            }
+          },
+          {
+            "id": "w-005",
+            "type": "pv-label",
+            "props": {
+              "pv": "SR:DIAG:DCCT:01:CURRENT:RB",
+              "precision": 1,
+              "precisionFromPV": false,
+              "showUnits": true,
+              "foregroundColor": "#000000",
+              "backgroundColor": "#f0f0f0",
+              "fontSize": 14,
+              "align": "right",
+              "alarmBorder": true
+            },
+            "geometry": {
+              "x": 143,
+              "y": 73,
+              "width": 110,
+              "height": 20
+            }
+          },
+          {
+            "id": "w-006",
+            "type": "text-label",
+            "props": {
+              "text": "Lifetime",
+              "foregroundColor": "#000000",
+              "fontSize": 14
+            },
+            "geometry": {
+              "x": 278,
+              "y": 73,
+              "width": 70,
+              "height": 20
+            }
+          },
+          {
+            "id": "w-007",
+            "type": "pv-label",
+            "props": {
+              "pv": "SR:DIAG:DCCT:01:LIFETIME:RB",
+              "precision": 2,
+              "precisionFromPV": false,
+              "showUnits": true,
+              "foregroundColor": "#000000",
+              "backgroundColor": "#f0f0f0",
+              "fontSize": 14,
+              "align": "right",
+              "alarmBorder": true
+            },
+            "geometry": {
+              "x": 353,
+              "y": 73,
+              "width": 110,
+              "height": 20
+            }
+          },
+          {
+            "id": "w-008",
+            "type": "pv-led",
+            "props": {
+              "pv": "SR:DIAG:DCCT:01:STATUS:VALID",
+              "onColor": "#00ff00",
+              "offColor": "#643c3c",
+              "alarmBorder": true
+            },
+            "geometry": {
+              "x": 493,
+              "y": 73,
+              "width": 20,
+              "height": 20
+            }
+          },
+          {
+            "id": "w-009",
+            "type": "text-label",
+            "props": {
+              "text": "DCCT valid",
+              "foregroundColor": "#000000",
+              "fontSize": 14
+            },
+            "geometry": {
+              "x": 518,
+              "y": 73,
+              "width": 80,
+              "height": 20
+            }
+          }
+        ]
+      },
+      {
+        "id": "w-010",
+        "type": "embedded-display",
+        "props": {
+          "file": "_cavity.screen.json",
+          "macros": {
+            "DEV": "Cavity 1",
+            "P": "SR:RF:CAVITY:01"
+          },
+          "resize": "scroll"
+        },
+        "geometry": {
+          "x": 10,
+          "y": 125,
+          "width": 300,
+          "height": 270
+        }
+      },
+      {
+        "id": "w-011",
+        "type": "embedded-display",
+        "props": {
+          "file": "_cavity.screen.json",
+          "macros": {
+            "DEV": "Cavity 2",
+            "P": "SR:RF:CAVITY:02"
+          },
+          "resize": "scroll"
+        },
+        "geometry": {
+          "x": 320,
+          "y": 125,
+          "width": 300,
+          "height": 270
+        }
+      },
+      {
+        "id": "w-012",
+        "type": "regular-button",
+        "props": {
+          "label": "Cavity 1 display",
+          "actions": [
+            {
+              "type": "open_display",
+              "file": "_cavity.screen.json",
+              "target": "tab",
+              "macros": {
+                "DEV": "Cavity 1",
+                "P": "SR:RF:CAVITY:01"
+              },
+              "description": "Open cavity 1"
+            }
+          ],
+          "fontSize": 14,
+          "foregroundColor": "#000000",
+          "backgroundColor": "#d2d2d2"
+        },
+        "geometry": {
+          "x": 470,
+          "y": 405,
+          "width": 150,
+          "height": 30
+        }
+      }
+    ]
+  },
+  "macros": []
+}
