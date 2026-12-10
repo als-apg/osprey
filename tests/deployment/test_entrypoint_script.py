@@ -118,6 +118,11 @@ RENDER_NAMED_VARS = frozenset(
 #: container declares, colon-separated, each joined, probed and pruned exactly
 #: as a single-directory variable is.
 APP_STATE_VAR = "OSPREY_APP_STATE_DIRS"
+#: The settings-change request store's root and the terminal's login, read
+#: together: the join reaches the store only through the login's own binds
+#: under the root, never through the root itself.
+STORE_ROOT_VAR = "OSPREY_SETTINGS_CHANGES_DIR"
+TERMINAL_USER_VAR = "OSPREY_TERMINAL_USER"
 
 #: Who this container acts as, and the staged module that makes uid 1000 say so.
 IDENTITY_VAR = "OSPREY_CONTROL_IDENTITY"
@@ -228,7 +233,7 @@ class TestScriptShape:
         assert "join_mounted_groups() {" in section, "the slice lost the dispatcher"
         code = "\n".join(line for line in section.splitlines() if not line.lstrip().startswith("#"))
         read = set(re.findall(r"\bOSPREY_[A-Z_]+\b", code))
-        named = RENDER_NAMED_VARS | {APP_STATE_VAR}
+        named = RENDER_NAMED_VARS | {APP_STATE_VAR, STORE_ROOT_VAR, TERMINAL_USER_VAR}
         assert named <= read, f"a render-named mount is never joined: {read}"
         others = read - named
         assert not others, f"the join reads variables the render does not name: {others}"
@@ -266,6 +271,27 @@ class TestScriptShape:
             rf'^\s*probe_mounted_dir {APP_STATE_VAR} "\${entry}" write$', body, re.MULTILINE
         ), body
         assert f'"${{{APP_STATE_VAR}:-}}"' in body, "the list is not read with a default"
+
+    def test_the_request_store_login_binds_are_joined_and_probed(self, text: str):
+        """The store's group reaches the dropped user through the login's own
+        two binds: ``changes/<login>``, which the terminal writes, and
+        ``decisions/<login>``, which it only reads. The root and its two side
+        directories are mount points with no provisioned group, so joining
+        them would grant nothing; each bind is joined AND probed, in its own
+        mode, with both halves read with a default."""
+        body = _dispatcher_body(text)
+        assert f'"${{{STORE_ROOT_VAR}:-}}"' in body
+        assert f'"${{{TERMINAL_USER_VAR}:-}}"' in body
+        root = re.search(rf'^\s*(_\w+)="\$\{{{STORE_ROOT_VAR}:-\}}"$', body, re.MULTILINE)
+        login = re.search(rf'^\s*(_\w+)="\$\{{{TERMINAL_USER_VAR}:-\}}"$', body, re.MULTILINE)
+        assert root and login, body
+        for side, mode in (("changes", "write"), ("decisions", "read")):
+            path = f'"${root.group(1)}/{side}/${login.group(1)}"'
+            assert f"join_mounted_group {STORE_ROOT_VAR} {path}" in body, side
+            assert f"probe_mounted_dir {STORE_ROOT_VAR} {path} {mode}" in body, side
+        assert f'join_mounted_group {STORE_ROOT_VAR} "${{{STORE_ROOT_VAR}' not in body, (
+            "the store root is joined directly"
+        )
 
     def test_the_read_only_binds_are_the_only_read_probes(self, text: str):
         """The mode is per VARIABLE, not per container: the tree and the

@@ -1828,6 +1828,8 @@ def test_render_extra_mounts_render_as_extra_per_user_volume_lines() -> None:
         "./var/canopy_value_sets:/app/dls-gui/var/canopy_value_sets",
         "./var/write_ledger/requests:/opt/osprey/write_authorization/requests:ro",
         "./var/write_ledger:/opt/osprey/write_authorization/ledger_view:ro",
+        "./var/settings_changes/changes/bob:/opt/osprey/settings_changes/changes/bob",
+        "./var/settings_changes/decisions/bob:/opt/osprey/settings_changes/decisions/bob:ro",
         "/opt/site-data:/app/site-data:ro",
         "shared-cache:/app/cache",
     ]
@@ -1848,6 +1850,8 @@ def test_render_extra_mounts_render_as_extra_per_user_volume_lines() -> None:
         "./var/canopy_value_sets:/app/dls_controls-assistant/var/canopy_value_sets",
         "./var/write_ledger/requests:/opt/osprey/write_authorization/requests:ro",
         "./var/write_ledger:/opt/osprey/write_authorization/ledger_view:ro",
+        "./var/settings_changes/changes/alice:/opt/osprey/settings_changes/changes/alice",
+        "./var/settings_changes/decisions/alice:/opt/osprey/settings_changes/decisions/alice:ro",
     ]
 
 
@@ -1882,6 +1886,11 @@ def test_no_extra_mounts_leaves_only_the_default_volume_lines() -> None:
             "./var/canopy_value_sets:/app/dls_controls-assistant/var/canopy_value_sets",
             "./var/write_ledger/requests:/opt/osprey/write_authorization/requests:ro",
             "./var/write_ledger:/opt/osprey/write_authorization/ledger_view:ro",
+            f"./var/settings_changes/changes/{user}:/opt/osprey/settings_changes/changes/{user}",
+            (
+                f"./var/settings_changes/decisions/{user}"
+                f":/opt/osprey/settings_changes/decisions/{user}:ro"
+            ),
         ]
 
 

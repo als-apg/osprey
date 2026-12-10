@@ -114,6 +114,13 @@
           "agent_record_login_digest": str | None,
                                         # its sha256, the `agent_record_digest_label` label;
                                         #   None (a render outside the deploy path) emits none.
+          "settings_changes_mounts": [str, ...],
+                                        # this login's finished binds of the settings-change
+                                        #   request store: its own `changes/<login>` read-write
+                                        #   and `decisions/<login>` read-only; an admin's
+                                        #   `changes/` read-only (its own nested read-write) and
+                                        #   `decisions/` read-write. Built by
+                                        #   render._settings_changes_mounts().
           "screen_set_mounts": [str, ...],
                                         # one read-only bind per screen set the deploy config
                                         #   declares (`web.panels.canopy.screen_sets`), into
@@ -192,6 +199,22 @@
 
     value_sets_env: str, required
       The variable that names the mount's target to the entrypoint.
+
+    settings_changes_env: str, required
+      The variable naming the settings-change request store's root to the
+      terminal (`OSPREY_SETTINGS_CHANGES_DIR`); every terminal has one.
+
+    settings_changes_container_dir: str, required
+      That root inside the container, which each service's
+      `settings_changes_mounts` nest under.
+
+    settings_admins_env: str, required
+      The variable listing the deployment's settings admins
+      (`OSPREY_SETTINGS_ADMINS`), set on every terminal alike.
+
+    settings_admins: str, required (may be "")
+      The roster logins whose access level sets `web.config_panel.enabled`,
+      comma-separated and sorted; "" when the roster has no admin.
 
     ariel_mirror_gid: str, required (may be "")
       Group id of that host directory, for the same `group_add:` reason as
@@ -1163,6 +1186,12 @@ services:
          their group off them. #}
       - {{ write_requests_env }}={{ write_requests_container_dir }}
       - {{ write_ledger_view_env }}={{ write_ledger_view_container_dir }}
+      {#- WHERE this terminal keeps its settings-change requests and reads the
+         decisions on them (the binds below), and WHO the deployment's settings
+         admins are: the same on every terminal, so a regular login knows
+         whether a request has anyone to go to. #}
+      - {{ settings_changes_env }}={{ settings_changes_container_dir }}
+      - {{ settings_admins_env }}={{ settings_admins }}
 {%- if facility_bundle_source and svc.container_bundle_dir %}
       {#- The bundle mount's target, named for the same entrypoint contract: the
          root phase is to iterate exactly the directories these two variables
@@ -1681,6 +1710,14 @@ services:
       # grant whose lease lapsed or whose steps are spent. Grants, ledgers,
       # leases and requests only; the same group as the requests directory above.
       - {{ write_ledger_view_source }}:{{ write_ledger_view_container_dir }}:ro
+      # The settings-change request store: this login's own requests,
+      # read-write, and the decisions on them, read-only; an admin reads every
+      # login's requests and writes the decisions. The deploy provisions each
+      # directory setgid + group-writable, outside the render, so a rebuild
+      # keeps it.
+{%- for mount in svc.settings_changes_mounts %}
+      - {{ mount }}
+{%- endfor %}
 {%- for mount in svc.extra_mounts %}
       - {{ mount }}
 {%- endfor %}
