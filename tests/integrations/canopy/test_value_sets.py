@@ -32,12 +32,14 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def test_the_directory_is_keyed_by_the_target_and_shared(repo: Path) -> None:
+    """Created here, a level gets the mode the deploy gives it: shared with the
+    group, closed to everyone else."""
     directory = value_sets_dir("va")
 
     assert directory == repo / "var" / VALUE_SETS_DIR / "va"
     for level in (directory, directory.parent):
         mode = stat.S_IMODE(level.stat().st_mode)
-        assert mode & 0o777 == 0o775
+        assert mode & 0o777 == 0o770
         if level.stat().st_gid in os.getgroups():
             assert mode & stat.S_ISGID
 
