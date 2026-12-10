@@ -15,6 +15,10 @@ import './settings-page/permissions.js';
 import './settings-page/checks.js';
 import './settings-page/assistant.js';
 import './settings-page/notes.js';
+// The proposed changes and the change requests register their views the same way.
+import './settings-page/tray.js';
+import './settings-page/my-requests.js';
+import './settings-page/incoming.js';
 
 /**
  * The osprey-drawer custom element: an HTMLElement superset that adds
