@@ -8,6 +8,7 @@ like are therefore the protocol's own answers.
 """
 
 import asyncio
+from contextlib import ExitStack
 from datetime import UTC
 from unittest.mock import MagicMock, patch
 
@@ -34,6 +35,7 @@ from osprey_connectors.errors import (
     ConnectorUnavailableError,
 )
 from osprey_connectors.ipc import _frames as frames
+from osprey_connectors_tests._harness._ports import reserved_port
 from osprey_connectors_tests._opcua_plant import (
     CURRENT,
     MISSING,
@@ -47,7 +49,6 @@ from osprey_connectors_tests._opcua_plant import (
     WAVEFORM,
     Plant,
     connected,
-    free_port,
     quiet_asyncua,
 )
 from osprey_connectors_tests._write_fakes import arm_switch, writes_enabled_config
@@ -181,16 +182,18 @@ class TestConnectorBlock:
             )
 
     async def test_a_server_that_does_not_answer_is_an_unavailable_connector(self):
-        block = {
-            "url": f"opc.tcp://127.0.0.1:{free_port()}",
-            "security": NO_SECURITY,
-            "timeout_s": 1.0,
-        }
         with (
+            reserved_port() as port,
             patch(f"{MODULE}.LimitsValidator.from_config", return_value=None),
             pytest.raises(ConnectorUnavailableError, match="opc.tcp://127.0.0.1"),
         ):
-            await OPCUAConnector().connect(block)
+            await OPCUAConnector().connect(
+                {
+                    "url": f"opc.tcp://127.0.0.1:{port}",
+                    "security": NO_SECURITY,
+                    "timeout_s": 1.0,
+                }
+            )
 
     async def test_an_unset_password_variable_is_an_unavailable_connector(self, plant, monkeypatch):
         monkeypatch.delenv("OPCUA_TEST_PASSWORD", raising=False)
@@ -234,7 +237,8 @@ class TestSecuredSession:
         """A server that takes only signed and encrypted sessions from a known login."""
         server_certificate, server_key = await _mint(tmp_path, "server", "urn:osprey:test:server")
         certificate, key = await _mint(tmp_path, "client", "urn:osprey:test:client")
-        url = f"opc.tcp://127.0.0.1:{free_port()}"
+        held = ExitStack()
+        url = f"opc.tcp://127.0.0.1:{held.enter_context(reserved_port())}"
 
         server = Server(user_manager=_OneUser())
         await server.init()
@@ -260,8 +264,11 @@ class TestSecuredSession:
             },
             "auth": {"username": "osprey", "password_env": "OPCUA_TEST_PASSWORD"},
         }
-        yield block
-        await server.stop()
+        try:
+            yield block
+        finally:
+            await server.stop()
+            held.close()
 
     async def test_a_signed_and_encrypted_session_with_a_login_reads(self, secured):
         connector = OPCUAConnector()

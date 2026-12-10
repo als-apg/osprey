@@ -7,9 +7,8 @@ the protocol's own answers over loopback: no fake driver stands in for it.
 from __future__ import annotations
 
 import logging
-import socket
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import ExitStack, asynccontextmanager
 from datetime import UTC
 from typing import Any
 from unittest.mock import patch
@@ -17,6 +16,7 @@ from unittest.mock import patch
 from asyncua import Server, ua
 
 from osprey_connectors.control_system._opcua_connector import OPCUAConnector
+from osprey_connectors_tests._harness._ports import reserved_port
 
 MODULE = "osprey_connectors.control_system._opcua_connector"
 NAMESPACE = "urn:osprey:test:magnets"
@@ -32,13 +32,6 @@ MISSING = f"nsu={NAMESPACE};s=Q9.Nothing"
 NO_SECURITY = {"policy": "none"}
 
 
-def free_port() -> int:
-    """A loopback port nothing listens on."""
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
-
-
 def quiet_asyncua() -> None:
     """asyncua logs every refused write and closed socket at WARNING or above."""
     logging.getLogger("asyncua").setLevel(logging.CRITICAL)
@@ -47,8 +40,10 @@ def quiet_asyncua() -> None:
 class Plant:
     """One OPC UA server: a magnet's variables, as a plant would serve them."""
 
-    def __init__(self, port: int | None = None) -> None:
-        self.url = f"opc.tcp://127.0.0.1:{port or free_port()}"
+    def __init__(self) -> None:
+        # The port is this plant's own among the test processes until stop().
+        self._port = ExitStack()
+        self.url = f"opc.tcp://127.0.0.1:{self._port.enter_context(reserved_port())}"
         self.server: Server | None = None
         self.index = 0
         self.nodes: dict[str, Any] = {}
@@ -111,9 +106,12 @@ class Plant:
         self.server = server
 
     async def stop(self) -> None:
-        if self.server is not None:
-            await self.server.stop()
-            self.server = None
+        try:
+            if self.server is not None:
+                await self.server.stop()
+                self.server = None
+        finally:
+            self._port.close()
 
     async def held(self, address: str) -> object:
         """What the server holds for a node, read on the server itself."""
