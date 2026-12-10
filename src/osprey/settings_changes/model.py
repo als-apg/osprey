@@ -562,7 +562,10 @@ def load_request(obj: Any) -> Request:
         for item in _list(doc.get("lines"), "a request's lines")
     ]
     return Request(
-        id=doc.get("id"), sender=doc.get("sender"), created=doc.get("created"), lines=tuple(lines)
+        id=_text(doc.get("id"), "a request's id"),
+        sender=_text(doc.get("sender"), "a request's sender"),
+        created=_text(doc.get("created"), "a request's created time"),
+        lines=tuple(lines),
     )
 
 

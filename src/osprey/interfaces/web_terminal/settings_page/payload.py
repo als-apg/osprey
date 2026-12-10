@@ -227,7 +227,8 @@ def _manifest_flow() -> tuple[Mapping[str, Any], str]:
 
 def change_words() -> dict[str, Any]:
     """Every word of the settings-changes flow (the manifest's ``change_copy``), as JSON."""
-    return json.loads(json.dumps(_manifest_flow()[0]))
+    words: dict[str, Any] = json.loads(json.dumps(_manifest_flow()[0]))
+    return words
 
 
 def refuse_secret(reg: SettingsRegistry, path: str | Sequence[str]) -> None:
@@ -365,8 +366,8 @@ def _takes_effect(reg: SettingsRegistry, target: str) -> str:
 def _who_can_change(viewer: _Viewer, refusal: Refusal, target: str) -> str:
     found = handle_of(target)
     if found is not None and found[0] is SKILLS and refusal.fault_id is Fault.NOT_PROPOSABLE:
-        return viewer.words["who_can_change"]["admin"]
-    return viewer.words["who_can_change"][_WHO_BY_FAULT.get(refusal.fault_id, "in_the_files")]
+        return str(viewer.words["who_can_change"]["admin"])
+    return str(viewer.words["who_can_change"][_WHO_BY_FAULT.get(refusal.fault_id, "in_the_files")])
 
 
 def _change(
@@ -803,7 +804,7 @@ def _code_review(
     on = bool(readable and settings is not None and settings.enabled)
     level = settings.level if settings is not None else None
     time_limit = settings.time_limit if settings is not None else None
-    found = {
+    found: dict[str, Any] = {
         "label": _label(reg, "code_review.enabled"),
         "on": on,
         "readable": readable,
@@ -886,7 +887,7 @@ def _checks(facts: RenderFacts, reg: SettingsRegistry, viewer: _Viewer | None) -
     mode = _mode(facts, reg)
     limits_on = _limits_on(facts, reg)
     watchdog_on = _watchdog_on(facts, reg)
-    found = {
+    found: dict[str, Any] = {
         "label": section.label,
         "intro": list(copy["intro"]),
         "limits": {

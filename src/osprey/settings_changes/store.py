@@ -638,6 +638,7 @@ class RequestStore:
                 del decisions[line]
                 self._write_decisions(login, id, decisions)
                 return None
+            assert isinstance(to_state, DecisionState)
             if from_state is RequesterState.SENT:
                 if expected_hash is not None and expected_hash != line_hash(current):
                     raise StoreRefused("conflict", f"line {line!r} changed since it was read")

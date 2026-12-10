@@ -845,8 +845,8 @@ async def _preview(
     lines = answer.body.get("lines") if isinstance(answer.body, Mapping) else None
     if answer.status != 200 or not isinstance(lines, list):
         raise _refuse(409, _UNCHECKABLE)
-    seen = {
-        (item.get("request_id"), item.get("line")): item
+    seen: dict[tuple[str, str], dict[str, Any]] = {
+        (str(item.get("request_id")), str(item.get("line"))): dict(item)
         for item in lines
         if isinstance(item, Mapping)
     }
@@ -892,7 +892,8 @@ async def _accept_base(
 def _preview_view(seen: Mapping[str, Any]) -> dict[str, Any]:
     """One previewed line as the admin's page reads it."""
     refusal = refusal_of_verdict(seen.get("refusal"))
-    marks = seen.get("marks") if isinstance(seen.get("marks"), list) else []
+    found_marks = seen.get("marks")
+    marks = found_marks if isinstance(found_marks, list) else []
     return {
         "request_id": seen.get("request_id"),
         "handle": seen.get("line"),
@@ -1043,7 +1044,8 @@ async def _propose(request: Request, store: RequestStore, login: str, group: _Gr
             _move(store, login, entry, line, DecisionState.PREPARING, DecisionState.ACCEPTED)
             continue
         _move(store, login, entry, line, DecisionState.PREPARING, RequesterState.SENT)
-        marks = item.get("marks") if isinstance(item.get("marks"), list) else []
+        found_marks = item.get("marks")
+        marks = found_marks if isinstance(found_marks, list) else []
         moved.append(
             {
                 "request_id": entry.request.id,
@@ -1263,8 +1265,8 @@ async def post_prepare(body: LinesBody, request: Request) -> Any:
     refs = _refs(body)
     await _require_service(request)
     resolved = 0
-    for group in _stale_groups(_incoming(store), _now()):
-        await _propose(request, store, login, group)
+    for stale in _stale_groups(_incoming(store), _now()):
+        await _propose(request, store, login, stale)
         resolved += 1
     if resolved:
         _broadcast(request)
