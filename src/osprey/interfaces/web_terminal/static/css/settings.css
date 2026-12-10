@@ -164,6 +164,43 @@
   color: var(--text-muted);
 }
 
+/* A title with its "?" after it: the disc and its bubble are the design
+   system's shared info tip; only the spacing beside the title is set here. */
+.settings-page .with-help {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.settings-page .fixed-head .fixed-toggle {
+  flex: 1;
+  min-width: 0;
+}
+
+.settings-page .fixed-head .settings-info {
+  margin-right: var(--space-3);
+}
+
+/* The detail title's "?" sits right after the title, not at the far edge. */
+.settings-page .vhead .t-title:has(+ .settings-info) {
+  flex: 0 1 auto;
+}
+
+.settings-page .vhead .settings-info {
+  margin-right: auto;
+}
+
+/* ---- Assistant tabs: the shared segmented control, full width ---- */
+
+.settings-page .assistant-tabs {
+  display: flex;
+  margin: var(--space-2) var(--space-3) 0;
+}
+
+.settings-page .assistant-tabs > button {
+  flex: 1;
+}
+
 /* ---- Search and its answers ---- */
 
 .settings-page .search {
@@ -203,6 +240,106 @@
 .settings-page .ans .chn {
   overflow-wrap: normal;
   word-break: normal;
+}
+
+/* ---- Proposing a change: native controls on a detail's rows ---- */
+
+/* The control sits at the row's right end, after the label. */
+.settings-page .row .val:has(> select),
+.settings-page .row .val:has(> .toggle-switch) {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.settings-page .row select.osprey-field-input {
+  width: auto;
+  max-width: 220px;
+  font-size: var(--text-md);
+}
+
+.settings-page .row input.osprey-field-input {
+  width: 96px;
+  font-size: var(--text-md);
+}
+
+/* A control holding a staged value is outlined in the warning color. */
+.settings-page .is-proposed.osprey-field-input,
+.settings-page .toggle-switch.is-proposed .toggle-slider {
+  border-color: var(--color-warning);
+}
+
+/* "proposed" and the served marks, after the control. */
+.settings-page .proposed {
+  display: inline-flex;
+  flex: none;
+  gap: var(--space-1);
+  align-items: baseline;
+}
+
+.settings-page .proposed .mark {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.04em;
+  color: var(--settings-warning);
+}
+
+.settings-page .who-can-change {
+  flex: 0 1 auto;
+  min-width: 0;
+  text-align: right;
+}
+
+.settings-page .stage-error {
+  padding-top: 0;
+}
+
+/* The one-entry limits editor, opened in place under its row. */
+.settings-page .limit-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--bg-secondary);
+}
+
+.settings-page .limit-editor .fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.settings-page .limit-editor label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-page .limit-editor .writes {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.settings-page .limit-editor .writes label {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.settings-page .limit-editor .acts {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.settings-page .limit-editor .acts .grow {
+  flex: 1;
+}
+
+/* A staged limits cell: the old value struck through, the new one beside it. */
+.settings-page .limits-table s {
+  color: var(--text-muted);
+  margin-right: var(--space-1);
 }
 
 /* ---- Controls the details share ---- */

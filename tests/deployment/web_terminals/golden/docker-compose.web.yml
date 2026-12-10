@@ -55,6 +55,8 @@ services:
       - OSPREY_CONTROL_CONTEXT_DIR=/app/dls_controls-assistant/var/agent_data/control_target/alice
       - OSPREY_WRITE_REQUESTS_DIR=/opt/osprey/write_authorization/requests
       - OSPREY_WRITE_LEDGER_VIEW_DIR=/opt/osprey/write_authorization/ledger_view
+      - OSPREY_SETTINGS_CHANGES_DIR=/opt/osprey/settings_changes
+      - OSPREY_SETTINGS_ADMINS=
       - OSPREY_SIMULATOR_LOG_DIR=/app/dls_controls-assistant/var/simulator
       - OSPREY_GUARDED_RUN_DIR=/app/dls_controls-assistant/var/guarded_run
       - OSPREY_CANOPY_VALUE_SETS_DIR=/app/dls_controls-assistant/var/canopy_value_sets
@@ -108,6 +110,13 @@ services:
       # grant whose lease lapsed or whose steps are spent. Grants, ledgers,
       # leases and requests only; the same group as the requests directory above.
       - ./var/write_ledger:/opt/osprey/write_authorization/ledger_view:ro
+      # The settings-change request store: this login's own requests,
+      # read-write, and the decisions on them, read-only; an admin reads every
+      # login's requests and writes the decisions. The deploy provisions each
+      # directory setgid + group-writable, outside the render, so a rebuild
+      # keeps it.
+      - ./var/settings_changes/changes/alice:/opt/osprey/settings_changes/changes/alice
+      - ./var/settings_changes/decisions/alice:/opt/osprey/settings_changes/decisions/alice:ro
     healthcheck:
       # A bare `osprey web` with no OSPREY_WEB_PORT override falls back to the
       # layout's `web` slot at the deployment's own base (resolve_web_port in
@@ -148,6 +157,8 @@ services:
       - OSPREY_CONTROL_CONTEXT_DIR=/app/dls_controls-assistant/var/agent_data/control_target/bob
       - OSPREY_WRITE_REQUESTS_DIR=/opt/osprey/write_authorization/requests
       - OSPREY_WRITE_LEDGER_VIEW_DIR=/opt/osprey/write_authorization/ledger_view
+      - OSPREY_SETTINGS_CHANGES_DIR=/opt/osprey/settings_changes
+      - OSPREY_SETTINGS_ADMINS=
       - OSPREY_SIMULATOR_LOG_DIR=/app/dls_controls-assistant/var/simulator
       - OSPREY_GUARDED_RUN_DIR=/app/dls_controls-assistant/var/guarded_run
       - OSPREY_CANOPY_VALUE_SETS_DIR=/app/dls_controls-assistant/var/canopy_value_sets
@@ -201,6 +212,13 @@ services:
       # grant whose lease lapsed or whose steps are spent. Grants, ledgers,
       # leases and requests only; the same group as the requests directory above.
       - ./var/write_ledger:/opt/osprey/write_authorization/ledger_view:ro
+      # The settings-change request store: this login's own requests,
+      # read-write, and the decisions on them, read-only; an admin reads every
+      # login's requests and writes the decisions. The deploy provisions each
+      # directory setgid + group-writable, outside the render, so a rebuild
+      # keeps it.
+      - ./var/settings_changes/changes/bob:/opt/osprey/settings_changes/changes/bob
+      - ./var/settings_changes/decisions/bob:/opt/osprey/settings_changes/decisions/bob:ro
     healthcheck:
       # A bare `osprey web` with no OSPREY_WEB_PORT override falls back to the
       # layout's `web` slot at the deployment's own base (resolve_web_port in
@@ -241,6 +259,8 @@ services:
       - OSPREY_CONTROL_CONTEXT_DIR=/app/dls_controls-logbook/var/agent_data/control_target/logbook
       - OSPREY_WRITE_REQUESTS_DIR=/opt/osprey/write_authorization/requests
       - OSPREY_WRITE_LEDGER_VIEW_DIR=/opt/osprey/write_authorization/ledger_view
+      - OSPREY_SETTINGS_CHANGES_DIR=/opt/osprey/settings_changes
+      - OSPREY_SETTINGS_ADMINS=
       - OSPREY_SIMULATOR_LOG_DIR=/app/dls_controls-logbook/var/simulator
       - OSPREY_GUARDED_RUN_DIR=/app/dls_controls-logbook/var/guarded_run
       - OSPREY_CANOPY_VALUE_SETS_DIR=/app/dls_controls-logbook/var/canopy_value_sets
@@ -295,6 +315,13 @@ services:
       # grant whose lease lapsed or whose steps are spent. Grants, ledgers,
       # leases and requests only; the same group as the requests directory above.
       - ./var/write_ledger:/opt/osprey/write_authorization/ledger_view:ro
+      # The settings-change request store: this login's own requests,
+      # read-write, and the decisions on them, read-only; an admin reads every
+      # login's requests and writes the decisions. The deploy provisions each
+      # directory setgid + group-writable, outside the render, so a rebuild
+      # keeps it.
+      - ./var/settings_changes/changes/logbook:/opt/osprey/settings_changes/changes/logbook
+      - ./var/settings_changes/decisions/logbook:/opt/osprey/settings_changes/decisions/logbook:ro
     healthcheck:
       # A bare `osprey web` with no OSPREY_WEB_PORT override falls back to the
       # layout's `web` slot at the deployment's own base (resolve_web_port in

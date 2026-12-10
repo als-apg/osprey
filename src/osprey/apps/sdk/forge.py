@@ -1,36 +1,40 @@
-"""The forge the proposals go to: a GitLab project or a GitHub repository.
+"""The forge a change is proposed to: a GitLab project or a GitHub repository.
 
-A proposal needs seven things of a forge, and :class:`Forge` is those seven:
-whether a file exists on a branch, a file's bytes, one commit of several files
-on a new branch, a request to merge that branch, the open requests, removing a
-branch, and the account the token acts as. :class:`GitLab` and :class:`GitHub` answer them over each forge's REST
-API. Standard library only: the image the application runs in carries no forge
-client. ``urllib`` follows the proxy variables the deployment hands the
-container.
+A proposal needs these things of a forge, and :class:`Forge` is those things:
+whether a file exists on a branch, a file's bytes, every file under a folder,
+one commit of several files on a new branch, a request to merge that branch,
+the open requests, the open request of one branch, whether a branch exists,
+removing a branch, and the account the token acts as. :class:`GitLab` and
+:class:`GitHub` answer them over each forge's REST API. Standard library only:
+the image the application runs in carries no forge client. ``urllib`` follows
+the proxy variables the deployment hands the container.
 
 The token is read from the container's environment by :func:`from_env` and is
 sent in one header. It is in no answer, no error and no log line.
+
+Text that reaches a request's title or description from a person or a file
+passes through :func:`clean_line`, :func:`clean_block`, :func:`code` or
+:func:`fenced` first, so it cannot read as the forge's own markup.
 """
 
 from __future__ import annotations
 
 import base64
 import json
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-#: The variables the deployment hands the container.
-KIND_ENV = "PANEL_BUILDER_FORGE"
-URL_ENV = "PANEL_BUILDER_FORGE_URL"
-PROJECT_ENV = "PANEL_BUILDER_PROJECT"
-TOKEN_ENV = "PANEL_BUILDER_TOKEN"  # noqa: S105 -- names an environment variable, holds no secret
-#: Where a deployment names the variables it hands the container.
-PROFILE_ENV_KEY = "apps.panel-builder.services.panel-builder.env"
-#: GitHub's own address; a GitHub Enterprise server is named with ``URL_ENV``.
+#: The suffixes of the four variables :func:`from_env` reads after its prefix.
+KIND_SUFFIX = "_FORGE"
+URL_SUFFIX = "_FORGE_URL"
+PROJECT_SUFFIX = "_PROJECT"
+TOKEN_SUFFIX = "_TOKEN"  # noqa: S105 -- names an environment variable, holds no secret
+#: GitHub's own address; a GitHub Enterprise server is named by its address.
 GITHUB_API = "https://api.github.com"
 #: One request's bound, in seconds.
 TIMEOUT_S = 30.0
@@ -38,6 +42,10 @@ TIMEOUT_S = 30.0
 MAX_ERROR_CHARS = 300
 #: The largest file read back from the forge.
 MAX_READ_BYTES = 2 * 2**20
+#: The most files one folder read returns.
+MAX_TREE_FILES = 500
+#: Rows asked for per page of a list.
+_PAGE = 100
 
 
 class ForgeNotConfigured(RuntimeError):
@@ -94,6 +102,14 @@ class Forge(Protocol):
         """The bytes of *path* on *ref*; ``None`` when there is no such file."""
         ...
 
+    def files(self, path: str, ref: str) -> Mapping[str, bytes]:
+        """Every file under the folder *path* on *ref*, by its path in the repository.
+
+        An empty *path* is the whole repository; a folder that is not there is
+        no files. More than :data:`MAX_TREE_FILES` files is an error.
+        """
+        ...
+
     def commit(self, *, branch: str, base: str, message: str, files: Mapping[str, bytes]) -> None:
         """Create *branch* from *base* with one commit that writes *files*."""
         ...
@@ -104,6 +120,14 @@ class Forge(Protocol):
 
     def open_requests(self) -> list[OpenRequest]:
         """The open requests, newest first, one page."""
+        ...
+
+    def request_for(self, branch: str) -> OpenRequest | None:
+        """The open request from *branch* of this repository; ``None`` when there is none."""
+        ...
+
+    def branch_exists(self, branch: str) -> bool:
+        """Whether *branch* exists."""
         ...
 
     def delete_branch(self, branch: str) -> None:
@@ -201,6 +225,32 @@ def _quoted(text: str) -> str:
     return urllib.parse.quote(text, safe="")
 
 
+def _rows(answer: Any) -> list[dict[str, Any]]:
+    return [row for row in answer if isinstance(row, dict)] if isinstance(answer, list) else []
+
+
+def _folder(path: str) -> str:
+    """*path* as a folder prefix: ``""`` for the whole repository, else ending in ``/``."""
+    folder = path.strip("/")
+    return folder + "/" if folder else ""
+
+
+def _read_all(forge: Forge, name: str, paths: Iterable[str], ref: str) -> dict[str, bytes]:
+    """The bytes of every path in *paths* on *ref*, refusing more than the cap."""
+    listed = sorted(paths)
+    if len(listed) > MAX_TREE_FILES:
+        raise ForgeError(None, f"{name} holds more than {MAX_TREE_FILES} files there")
+    read = {path: forge.read(path, ref) for path in listed}
+    return {path: data for path, data in read.items() if data is not None}
+
+
+def _github_repository(project: str) -> tuple[str, str] | None:
+    owner, _, repository = project.partition("/")
+    if not owner or not repository or "/" in repository:
+        return None
+    return owner, repository
+
+
 class GitLab:
     """One GitLab project, over REST v4."""
 
@@ -234,6 +284,32 @@ class GitLab:
             if exc.response_code == 404:
                 return None
             raise
+
+    def files(self, path: str, ref: str) -> Mapping[str, bytes]:
+        folder = _folder(path)
+        paths: list[str] = []
+        page = 1
+        while True:
+            query = {"ref": ref, "recursive": "true", "per_page": str(_PAGE), "page": str(page)}
+            if folder:
+                query["path"] = folder.rstrip("/")
+            try:
+                rows = _rows(self._api.call("GET", "/repository/tree", query=query))
+            except ForgeError as exc:
+                if exc.response_code == 404:
+                    return {}
+                raise
+            paths += [
+                found
+                for row in rows
+                if row.get("type") == "blob"
+                and (found := _text(row, "path")) is not None
+                and found.startswith(folder)
+            ]
+            if len(rows) < _PAGE or len(paths) > MAX_TREE_FILES:
+                break
+            page += 1
+        return _read_all(self, self.name, paths, ref)
 
     def commit(self, *, branch: str, base: str, message: str, files: Mapping[str, bytes]) -> None:
         actions = []
@@ -275,26 +351,35 @@ class GitLab:
             raise ForgeError(None, "GitLab opened no merge request")
         return url
 
+    @staticmethod
+    def _request(row: dict[str, Any]) -> OpenRequest:
+        return OpenRequest(
+            title=_text(row, "title") or "",
+            web_url=_text(row, "web_url"),
+            branch=_text(row, "source_branch") or "",
+            created_at=_text(row, "created_at"),
+            number=_number(row, "iid"),
+            description=_text(row, "description") or "",
+            opened_by=_text(row.get("author"), "username"),
+        )
+
     def open_requests(self) -> list[OpenRequest]:
         answer = self._api.call(
             "GET",
             "/merge_requests",
-            query={"state": "opened", "order_by": "created_at", "per_page": "100"},
+            query={"state": "opened", "order_by": "created_at", "per_page": str(_PAGE)},
         )
-        rows = answer if isinstance(answer, list) else []
-        return [
-            OpenRequest(
-                title=_text(row, "title") or "",
-                web_url=_text(row, "web_url"),
-                branch=_text(row, "source_branch") or "",
-                created_at=_text(row, "created_at"),
-                number=_number(row, "iid"),
-                description=_text(row, "description") or "",
-                opened_by=_text(row.get("author"), "username"),
-            )
-            for row in rows
-            if isinstance(row, dict)
-        ]
+        return [self._request(row) for row in _rows(answer)]
+
+    def request_for(self, branch: str) -> OpenRequest | None:
+        answer = self._api.call(
+            "GET", "/merge_requests", query={"state": "opened", "source_branch": branch}
+        )
+        found = [self._request(row) for row in _rows(answer)]
+        return next((row for row in found if row.branch == branch), None)
+
+    def branch_exists(self, branch: str) -> bool:
+        return self._api.found("GET", f"/repository/branches/{_quoted(branch)}")
 
     def delete_branch(self, branch: str) -> None:
         self._api.call("DELETE", f"/repository/branches/{_quoted(branch)}")
@@ -319,16 +404,18 @@ class GitHub:
     request_mark = "#"
 
     def __init__(self, url: str, project: str, token: str, timeout_s: float = TIMEOUT_S) -> None:
-        owner, _, repository = project.partition("/")
-        if not owner or not repository or "/" in repository:
+        named = _github_repository(project)
+        if named is None:
             raise ForgeNotConfigured(
-                f"{PROJECT_ENV} names a GitHub repository as owner/name; it is {project!r}"
+                f"a GitHub repository is named as owner/name; it is {project!r}"
             )
+        owner, repository = named
         headers = {
             "Authorization": f"Bearer {token}",
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
         }
+        self._owner = owner
         self._repository = f"{owner}/{repository}".casefold()
         self._api = _Api(
             self.name,
@@ -363,6 +450,27 @@ class GitHub:
             if exc.response_code == 404:
                 return None
             raise
+
+    def files(self, path: str, ref: str) -> Mapping[str, bytes]:
+        folder = _folder(path)
+        try:
+            answer = self._api.call("GET", f"/git/trees/{_quoted(ref)}", query={"recursive": "1"})
+        except ForgeError as exc:
+            if exc.response_code == 404:
+                return {}
+            raise
+        if not isinstance(answer, dict):
+            raise ForgeError(None, "GitHub answered no tree")
+        if answer.get("truncated"):
+            raise ForgeError(None, "GitHub answered only part of the tree")
+        paths = [
+            found
+            for row in _rows(answer.get("tree"))
+            if row.get("type") == "blob"
+            and (found := _text(row, "path")) is not None
+            and found.startswith(folder)
+        ]
+        return _read_all(self, self.name, paths, ref)
 
     @staticmethod
     def _sha(answer: Any, what: str) -> str:
@@ -411,27 +519,35 @@ class GitHub:
             raise ForgeError(None, "GitHub opened no pull request")
         return url
 
+    def _request(self, row: dict[str, Any]) -> OpenRequest:
+        return OpenRequest(
+            title=_text(row, "title") or "",
+            web_url=_text(row, "html_url"),
+            branch=_text(row.get("head"), "ref") or "",
+            created_at=_text(row, "created_at"),
+            number=_number(row, "number"),
+            description=_text(row, "body") or "",
+            opened_by=_text(row.get("user"), "login"),
+            from_fork=self._from_fork(row.get("head")),
+        )
+
     def open_requests(self) -> list[OpenRequest]:
         answer = self._api.call(
             "GET",
             "/pulls",
-            query={"state": "open", "sort": "created", "direction": "desc", "per_page": "100"},
+            query={"state": "open", "sort": "created", "direction": "desc", "per_page": str(_PAGE)},
         )
-        rows = answer if isinstance(answer, list) else []
-        return [
-            OpenRequest(
-                title=_text(row, "title") or "",
-                web_url=_text(row, "html_url"),
-                branch=_text(row.get("head"), "ref") or "",
-                created_at=_text(row, "created_at"),
-                number=_number(row, "number"),
-                description=_text(row, "body") or "",
-                opened_by=_text(row.get("user"), "login"),
-                from_fork=self._from_fork(row.get("head")),
-            )
-            for row in rows
-            if isinstance(row, dict)
-        ]
+        return [self._request(row) for row in _rows(answer)]
+
+    def request_for(self, branch: str) -> OpenRequest | None:
+        answer = self._api.call(
+            "GET", "/pulls", query={"state": "open", "head": f"{self._owner}:{branch}"}
+        )
+        found = [self._request(row) for row in _rows(answer)]
+        return next((row for row in found if row.branch == branch and not row.from_fork), None)
+
+    def branch_exists(self, branch: str) -> bool:
+        return self._api.found("GET", f"/git/ref/heads/{urllib.parse.quote(branch, safe='/')}")
 
     def delete_branch(self, branch: str) -> None:
         self._api.call("DELETE", f"/git/refs/heads/{urllib.parse.quote(branch, safe='/')}")
@@ -443,36 +559,122 @@ class GitHub:
         return name
 
 
-def from_env(env: Mapping[str, str]) -> Forge:
+def from_env(
+    env: Mapping[str, str], *, prefix: str, profile_env_key: str | None, not_set_up: str
+) -> Forge:
     """The forge the container's environment names.
+
+    Args:
+        env: The environment to read.
+        prefix: The variables' common prefix: ``<prefix>_FORGE`` (``gitlab`` or
+            ``github``), ``<prefix>_FORGE_URL``, ``<prefix>_PROJECT`` and
+            ``<prefix>_TOKEN``.
+        profile_env_key: Where a deployment names those variables in
+            ``profile.yml``; ``None`` when they are read from its ``.env`` only.
+        not_set_up: The caller's sentence for a deployment that names no forge,
+            such as ``sharing a screen is not set up on this deployment``.
 
     Raises:
         ForgeNotConfigured: The kind, the token or the project is unset, the
-            kind is neither ``gitlab`` nor ``github``, or a GitLab has no address.
+            kind is neither ``gitlab`` nor ``github``, a GitLab has no address,
+            or a GitHub repository is not named as ``owner/name``.
     """
-    kind = env.get(KIND_ENV, "").strip().lower()
-    token = env.get(TOKEN_ENV, "").strip()
-    project = env.get(PROJECT_ENV, "").strip()
-    url = env.get(URL_ENV, "").strip()
+    kind_env, url_env = prefix + KIND_SUFFIX, prefix + URL_SUFFIX
+    project_env, token_env = prefix + PROJECT_SUFFIX, prefix + TOKEN_SUFFIX
+    kind = env.get(kind_env, "").strip().lower()
+    token = env.get(token_env, "").strip()
+    project = env.get(project_env, "").strip()
+    url = env.get(url_env, "").strip()
     unset = [
         name
-        for name, value in ((KIND_ENV, kind), (PROJECT_ENV, project), (TOKEN_ENV, token))
+        for name, value in ((kind_env, kind), (project_env, project), (token_env, token))
         if not value
     ]
     if unset:
+        named = (
+            f", and names them under {profile_env_key} in profile.yml" if profile_env_key else ""
+        )
         raise ForgeNotConfigured(
-            f"sharing a screen is not set up on this deployment: {', '.join(unset)} "
+            f"{not_set_up}: {', '.join(unset)} "
             f"{'is' if len(unset) == 1 else 'are'} not set. Whoever runs the deployment sets "
-            f"{KIND_ENV} (gitlab or github), {PROJECT_ENV} and {TOKEN_ENV} in its .env, and "
-            f"{URL_ENV} for a GitLab, and names them under "
-            f"{PROFILE_ENV_KEY} in profile.yml"
+            f"{kind_env} (gitlab or github), {project_env} and {token_env} in its .env, and "
+            f"{url_env} for a GitLab{named}"
         )
     if kind == "github":
+        if _github_repository(project) is None:
+            raise ForgeNotConfigured(
+                f"{project_env} names a GitHub repository as owner/name; it is {project!r}"
+            )
         return GitHub(url or GITHUB_API, project, token)
     if kind == "gitlab":
         if not url:
             raise ForgeNotConfigured(
-                f"{URL_ENV} is unset: a GitLab is named by its address, such as https://gitlab.com"
+                f"{url_env} is unset: a GitLab is named by its address, such as https://gitlab.com"
             )
         return GitLab(url, project, token)
-    raise ForgeNotConfigured(f"{KIND_ENV} is {kind!r}; it names gitlab or github")
+    raise ForgeNotConfigured(f"{kind_env} is {kind!r}; it names gitlab or github")
+
+
+# ── untrusted text ───────────────────────────────────────────────────────────
+
+
+def clean_line(text: Any, limit: int) -> str:
+    """*text* as one line: no control or format characters, whitespace runs joined, capped."""
+    kept = "".join(" " if ch in "\r\n\t\v\f" else ch for ch in str(text))
+    kept = "".join(ch for ch in kept if unicodedata.category(ch)[0] != "C")
+    kept = " ".join(kept.split())
+    return kept[:limit].rstrip()
+
+
+def clean_block(text: Any, limit: int) -> str:
+    """*text* as lines: newline and tab kept, every other control or format character dropped."""
+    text = str(text).replace("\r\n", "\n").replace("\r", "\n")
+    kept = "".join(ch for ch in text if ch in "\n\t" or unicodedata.category(ch)[0] != "C")
+    return kept.strip("\n")[:limit].rstrip()
+
+
+def inert(text: str) -> str:
+    """*text* with its backticks replaced, so it cannot end the code span or fence around it."""
+    return text.replace("`", "'")
+
+
+def code(text: Any, limit: int = 200) -> str:
+    """*text* as one inline code span; an empty value says so."""
+    cleaned = inert(clean_line(text, limit))
+    return f"`{cleaned}`" if cleaned else "(empty)"
+
+
+def fenced(text: str) -> str:
+    """*text* as a fenced block, every line behind ``| ``.
+
+    Backticks are replaced, and no line of the text starts a line of the
+    description: it cannot close the block, and a line such as ``/merge`` is
+    not at the start of a line even for a reader that ignores the fence.
+    """
+    body = "\n".join(f"| {line}".rstrip() for line in inert(text).split("\n"))
+    return "```text\n" + body + "\n```"
+
+
+__all__ = [
+    "GITHUB_API",
+    "KIND_SUFFIX",
+    "MAX_ERROR_CHARS",
+    "MAX_READ_BYTES",
+    "MAX_TREE_FILES",
+    "PROJECT_SUFFIX",
+    "TIMEOUT_S",
+    "TOKEN_SUFFIX",
+    "URL_SUFFIX",
+    "Forge",
+    "ForgeError",
+    "ForgeNotConfigured",
+    "GitHub",
+    "GitLab",
+    "OpenRequest",
+    "clean_block",
+    "clean_line",
+    "code",
+    "fenced",
+    "from_env",
+    "inert",
+]

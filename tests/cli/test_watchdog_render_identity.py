@@ -36,7 +36,9 @@ from typing import Any
 import pytest
 import yaml
 
+from osprey.settings_sources import SETTINGS_SOURCES_FILENAME, WATCHDOGS_OFF_SECTION
 from tests._preset_data import bundle_source_root
+from tests.cli.test_watchdogs_off_fact import _strip_the_section
 
 ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE_HOOKS = "src/osprey/templates/claude_code/claude/hooks"
@@ -216,7 +218,11 @@ def _render(source: Path, repo: Path, block: dict[str, Any] | None) -> dict[str,
         text=True,
     )
     assert done.returncode == 0, f"{done.stdout}\n{done.stderr}"
-    build = repo / "build"
+    return _snapshot(repo / "build")
+
+
+def _snapshot(build: Path) -> dict[str, str]:
+    """The render under *build*: path to content hash, no volatiles."""
     snapshot = {}
     for path in sorted(build.rglob("*")):
         relative = path.relative_to(build).as_posix()
@@ -265,6 +271,12 @@ def baseline(repo: Path) -> Iterator[tuple[dict[str, str], Path]]:
 def test_a_disabled_block_renders_what_no_block_renders(
     repo: Path, no_block: dict[str, str]
 ) -> None:
+    """Apart from naming the switched-off watchdogs, a disabled block renders nothing.
+
+    The one stated difference is each render's ``watchdogs_off`` section of its
+    sources file and the manifest that checksums that file; with the section
+    taken out, every byte is the no-block render's.
+    """
     disabled = _render(
         ROOT,
         repo,
@@ -273,7 +285,16 @@ def test_a_disabled_block_renders_what_no_block_renders(
             "idle-agent": {**AGENT, "enabled": False},
         },
     )
-    assert _differing(no_block, disabled) == []
+    build = repo / "build"
+    for sources in build.rglob(SETTINGS_SOURCES_FILENAME):
+        section = json.loads(sources.read_text(encoding="utf-8"))[WATCHDOGS_OFF_SECTION]
+        assert sorted(section) == ["idle-agent", "idle-decision"], sources
+    held = _strip_the_section(build)
+    assert held
+    assert _differing(no_block, disabled) == sorted(
+        held | {(Path(path).parent / MANIFEST_NAME).as_posix().removeprefix("./") for path in held}
+    )
+    assert _differing(no_block, _snapshot(build)) == []
 
 
 def test_the_comparison_sees_an_enabled_watchdog(repo: Path, no_block: dict[str, str]) -> None:

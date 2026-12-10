@@ -1737,6 +1737,11 @@ _EXPECTED_PANEL_ROUTES = {
     # The trigger hook's door. Reading and answering flags stay operator tier.
     ("POST", "/api/watchdog/prompt"),
     ("POST", "/api/focus"),
+    # The draft tool's two ways in: stage one judged line in its own login's
+    # tray, and list the rows that login may propose. Everything else under the
+    # settings-changes prefix stays operator tier.
+    ("POST", "/api/settings-changes/draft-line"),
+    ("GET", "/api/settings-changes/draftable"),
     # The proxy hop to the event dispatcher's MCP transport — the one entry
     # that is not panel arrangement. Its own properties are pinned below;
     # listing it here keeps this set an exhaustive statement of the tier.
@@ -1812,6 +1817,19 @@ _EXPECTED_OPERATOR_ROUTES = [
     ("GET", "/ws/operator"),
     ("DELETE", "/api/artifacts/abc"),
     ("GET", "/api/artifacts"),
+    # The person's own tray acts: listing and removing a staged line, sending,
+    # withdrawing, the sent requests and clearing finished lines. The draft
+    # tool stages and discovers only; it never sends or withdraws.
+    ("GET", "/api/settings-changes/draft"),
+    ("DELETE", "/api/settings-changes/draft/approval.tools.channel_read"),
+    ("POST", "/api/settings-changes/send"),
+    ("POST", "/api/settings-changes/withdraw"),
+    ("GET", "/api/settings-changes/mine"),
+    ("POST", "/api/settings-changes/clear-finished"),
+    # Exact match: no other spelling under the prefix is opened.
+    ("POST", "/api/settings-changes/draft-line/"),
+    ("PUT", "/api/settings-changes/draft-line"),
+    ("POST", "/api/settings-changes/draftable"),
 ]
 
 

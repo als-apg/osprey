@@ -38,13 +38,17 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 _FIXTURES = _REPO_ROOT / "tests" / "fixtures" / "settings_registry"
 RECORD_PATH = _FIXTURES / "protected_answers.json"
 
-#: The settings page's rows, in page order.
+#: The settings page's sections, in page order: the first screen itself, then
+#: its rows.
 PAGE_SECTIONS = (
+    ("first-screen", "Settings"),
+    ("assistant", "Assistant"),
     ("channel-limits", "Channel limits"),
     ("permissions", "Permissions"),
     ("checks", "Checks"),
     ("notes", "Notes"),
-    ("assistant", "Assistant"),
+    ("requests", "Your change requests"),
+    ("incoming", "Incoming change requests"),
 )
 
 #: The families the settings page shows, and the section that shows each: the
@@ -111,6 +115,31 @@ def test_the_packaged_manifest_loads(packaged: SettingsRegistry) -> None:
 
 def test_page_sections_are_the_page_rows_in_order(packaged: SettingsRegistry) -> None:
     assert tuple((s.id, s.label) for s in packaged.sections) == PAGE_SECTIONS
+
+
+def _one_sentence(text: object) -> bool:
+    return isinstance(text, str) and text.endswith(".") and text.count(". ") == 0
+
+
+def test_every_detail_tab_and_group_has_one_help_sentence(packaged: SettingsRegistry) -> None:
+    """The "?" beside each detail title, Assistant tab and permission group has its sentence."""
+    details = [s for s in packaged.sections if s.id != "first-screen"]
+    assert all(_one_sentence(s.copy.get("help")) for s in details), [
+        s.id for s in details if not _one_sentence(s.copy.get("help"))
+    ]
+    tabs = next(s for s in packaged.sections if s.id == "assistant").copy["tabs"]
+    assert set(tabs) == {"instructions", "helpers", "skills", "library"}
+    assert all(_one_sentence(tab["help"]) for tab in tabs.values())
+    perms = next(s for s in packaged.sections if s.id == "permissions").copy
+    groups = {
+        row.group
+        for dotted, row in packaged.keys.items()
+        if dotted.startswith("approval.tools.") and row.label and row.group
+    }
+    groups |= {perms["other_group"], perms["fixed_group"]}
+    helps = perms["group_help"]
+    assert groups <= set(helps), sorted(groups - set(helps))
+    assert all(_one_sentence(helps[group]) for group in groups)
 
 
 def test_the_shown_families_are_the_page_rows(packaged: SettingsRegistry) -> None:
@@ -213,4 +242,106 @@ def test_derived_protection_answers_the_pinned_record(packaged: SettingsRegistry
     assert not mismatches, (
         f"{len(mismatches)} path(s) answer differently from the pinned record "
         f"(path, recorded answer); fix the families, never the record: {mismatches[:20]}"
+    )
+
+
+# ── change fields ───────────────────────────────────────────────────────────
+
+#: The scope table's keyed rows a person may propose a change to: every
+#: per-action permission but the setup tool, which stays the access level's
+#: decision, plus the limits mode and the code-review settings under Checks.
+#: The code-review prompt is a file path the page cannot stage content for.
+PROPOSABLE_NON_TOOL_KEYS = frozenset(
+    {
+        "control_system.limits_checking.mode",
+        "code_review.enabled",
+        "code_review.level",
+        "code_review.modes",
+        "code_review.time_limit",
+    }
+)
+
+#: The permissions whose action reaches beyond OSPREY: publish, register a
+#: panel, the three stop/remove rows, start a job by hand and propose a screen
+#: for the shared library.
+ACTS_OUTSIDE_KEYS = frozenset(
+    {
+        "approval.tools.entry_publish",
+        "approval.tools.register_panel",
+        "approval.tools.stop_run",
+        "approval.tools.queue_stop",
+        "approval.tools.queue_remove",
+        "approval.tools.manual_fire",
+        "approval.tools.propose_panel",
+    }
+)
+
+#: The keyed strict lines: code review off, limits mode to written without a
+#: range check.
+STRICT_KEYS = frozenset({"code_review.enabled", "control_system.limits_checking.mode"})
+
+
+def _tool_keys(packaged: SettingsRegistry) -> list[str]:
+    return [
+        dotted
+        for dotted in packaged.keys
+        if dotted.startswith("approval.tools.") and dotted.count(".") == 2
+    ]
+
+
+def test_the_proposable_keys_are_the_scope_tables_rows(packaged: SettingsRegistry) -> None:
+    proposable = {dotted for dotted, row in packaged.keys.items() if row.proposable}
+    tools = {
+        dotted
+        for dotted in _tool_keys(packaged)
+        if packaged.family_of(dotted).id == "per-action-approval"
+    }
+    assert proposable == PROPOSABLE_NON_TOOL_KEYS | tools
+    assert not packaged.keys["approval.tools.setup_patch"].proposable
+
+
+def test_every_proposable_row_of_a_safety_family_carries_a_direction(
+    packaged: SettingsRegistry,
+) -> None:
+    for dotted, row in packaged.keys.items():
+        if row.proposable and packaged.family_of(dotted).safety:
+            assert row.direction is not None, dotted
+
+
+def test_every_served_permission_row_resolves_to_change_fields(
+    packaged: SettingsRegistry,
+) -> None:
+    served = [
+        dotted
+        for dotted in _tool_keys(packaged)
+        if packaged.family_of(dotted).id == "per-action-approval"
+    ]
+    served.append("approval.tools.a_deployment_app_tool")
+    for dotted in served:
+        fields = packaged.change_fields(dotted)
+        assert fields is not None and fields.proposable, dotted
+        assert fields.direction == settings_registry.Direction(
+            settings_registry.DirectionKind.STRICT_FIRST
+        ), dotted
+
+
+def test_an_unlisted_tool_resolves_to_the_policy_map_item(packaged: SettingsRegistry) -> None:
+    fields = packaged.change_fields(("approval", "tools", "not_a_listed_tool"))
+    assert fields == packaged.keys["approval.tools"].item_change
+    assert fields is not None and not fields.acts_outside and not fields.strict
+
+
+def test_the_actions_reaching_outside_are_marked(packaged: SettingsRegistry) -> None:
+    assert {d for d, row in packaged.keys.items() if row.acts_outside} == ACTS_OUTSIDE_KEYS
+
+
+def test_the_strict_keys_are_spec_sevens(packaged: SettingsRegistry) -> None:
+    assert {d for d, row in packaged.keys.items() if row.strict} == STRICT_KEYS
+
+
+def test_accept_all_leaves_only_loosening_and_acts_outside_lines(
+    packaged: SettingsRegistry,
+) -> None:
+    assert packaged.change_rules == settings_registry.ChangeRules(
+        accept_all_skips=frozenset({"loosens", "acts_outside"}),
     )

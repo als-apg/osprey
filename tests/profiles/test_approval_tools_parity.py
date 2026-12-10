@@ -13,8 +13,9 @@ the preset's resolved servers do not gate. Such a row governs nothing, reads as
 posture the deployment does not have, and nothing errors. That is what these
 tests pin, along with the one other surface the same set has to appear on: the
 manifest documents every shipped row, and a row it documents that no preset
-ships names an approval-gated framework tool and is marked unrendered, so the
-settings page can name that tool without the manifest claiming a preset sets it.
+ships names an approval-gated framework or bundled-application tool and is
+marked unrendered, so the settings page can name that tool without the manifest
+claiming a preset sets it.
 """
 
 from __future__ import annotations
@@ -83,6 +84,20 @@ def _framework_gated_tools() -> set[str]:
     }
 
 
+def _bundled_app_gated_tools() -> set[str]:
+    """The tools a bundled application's server attaches the approval hook to.
+
+    Its ``tools.approval`` entries and its ``tools.confirm`` entries, the two
+    lists ``registry.mcp`` turns into approval rules for an app's server.
+    """
+    tools: set[str] = set()
+    for app_file in sorted((PRESET_DIR / "apps").glob("*/app.yml")):
+        declared = (yaml.safe_load(app_file.read_text()) or {}).get("tools") or {}
+        for kind in ("approval", "confirm"):
+            tools.update(entry["tool"] for entry in declared.get(kind) or [])
+    return tools
+
+
 def test_the_manifest_documents_every_shipped_row_and_only_gated_extras(manifest) -> None:
     """Every shipped row is documented; an unshipped one is a gated tool no render writes."""
     rows = {
@@ -96,6 +111,7 @@ def test_the_manifest_documents_every_shipped_row_and_only_gated_extras(manifest
 
     assert shipped <= set(rows), sorted(shipped - set(rows))
     unshipped = set(rows) - shipped
-    assert unshipped <= _framework_gated_tools(), sorted(unshipped - _framework_gated_tools())
+    gated = _framework_gated_tools() | _bundled_app_gated_tools()
+    assert unshipped <= gated, sorted(unshipped - gated)
     rendered = sorted(tool for tool in unshipped if rows[tool].get("rendered", True))
     assert not rendered, f"rows no preset ships, not marked rendered: false: {rendered}"

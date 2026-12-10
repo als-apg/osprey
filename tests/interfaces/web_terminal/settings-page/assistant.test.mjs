@@ -7,6 +7,7 @@
 import { test, expect, describe, beforeEach } from 'vitest';
 
 import {
+  drawAssistant,
   reachesLine,
   renderAssistant,
 } from '../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/assistant.js';
@@ -32,6 +33,12 @@ function helper(over) {
 function payload() {
   return {
     label: 'Assistant',
+    tabs: {
+      instructions: { label: 'Instructions', help: 'The text read every session.' },
+      helpers: { label: 'Helpers', help: 'The helpers work is handed to.' },
+      skills: { label: 'Skills', help: 'The skills the assistant may use.' },
+      library: { help: 'Skills you may turn on for your login.' },
+    },
     instructions: {
       line: 'read every session',
       items: [
@@ -72,7 +79,22 @@ function payload() {
 
 /** @param {boolean} admin @returns {SettingsOverview} */
 function overview(admin) {
-  return { admin, rows: [], search: { channels: [], permissions: [], helpers: [], skills: [] } };
+  return {
+    admin,
+    rows: [],
+    search: {
+      channels: [],
+      permissions: [],
+      helpers: [],
+      skills: [],
+      copy: {
+        label: 'Settings',
+        search_placeholder: 'Find a channel, permission, helper or skill',
+        nothing_matches: 'Nothing matches.',
+        more_in: 'more in',
+      },
+    },
+  };
 }
 
 /** @type {HTMLElement} */
@@ -90,7 +112,7 @@ function texts(selector) {
 
 /**
  * @param {AssistantPayload} data
- * @param {{ name?: string, admin?: boolean }} [opts]
+ * @param {{ name?: string, kind?: string, admin?: boolean }} [opts]
  */
 function render(data, opts = {}) {
   return renderAssistant(
@@ -99,11 +121,19 @@ function render(data, opts = {}) {
       section: 'assistant',
       label: 'Assistant',
       ...(opts.name ? { name: opts.name } : {}),
+      ...(opts.kind ? { kind: opts.kind } : {}),
       overview: overview(opts.admin ?? false),
       back: () => {},
     },
     () => Promise.resolve(data)
   );
+}
+
+/** The tabs whose panel is shown. */
+function shownTabs() {
+  return [.../** @type {NodeListOf<HTMLElement>} */ (body.querySelectorAll('.assistant-tab'))]
+    .filter((panel) => !panel.hidden)
+    .map((panel) => panel.dataset.tab);
 }
 
 /** @param {string} name @returns {HTMLElement} */
@@ -160,7 +190,7 @@ describe('reachesLine', () => {
 describe('renderAssistant', () => {
   test('group heads come from the payload line and the three groups', async () => {
     await render(payload());
-    expect(texts('.ghead')).toEqual(['Instructions, read every session', 'Helpers', 'Skills']);
+    expect(texts('.ghead > .t')).toEqual(['Instructions, read every session', 'Helpers', 'Skills']);
   });
 
   test('instruction pieces show name and audience line, body quoted only when opened', async () => {
@@ -222,7 +252,9 @@ describe('renderAssistant', () => {
   test('there are no edit affordances: no inputs, toggles or other buttons than the openers', async () => {
     await render(payload());
     expect(body.querySelectorAll('input, select, textarea').length).toBe(0);
-    const buttons = [...body.querySelectorAll('button')];
+    const buttons = [...body.querySelectorAll('button')].filter(
+      (b) => !b.closest('.osprey-seg') && !b.classList.contains('osprey-info')
+    );
     expect(
       buttons.every((b) => b.classList.contains('row') && b.hasAttribute('aria-expanded'))
     ).toBe(true);
@@ -231,6 +263,7 @@ describe('renderAssistant', () => {
 
   test('a named helper is opened and brought into view', async () => {
     await render(payload(), { name: 'pyat-specialist' });
+    expect(shownTabs()).toEqual(['helpers']);
     expect(
       /** @type {HTMLElement} */ (item('pyat-specialist').querySelector('.settings-open')).hidden
     ).toBe(false);
@@ -247,11 +280,62 @@ describe('renderAssistant', () => {
   test('empty groups are omitted', async () => {
     await render({
       label: 'Assistant',
+      tabs: payload().tabs,
       instructions: { line: 'read every session', items: [] },
       helpers: [],
       skills: [],
     });
-    expect(texts('.ghead')).toEqual([]);
+    expect(texts('.ghead > .t')).toEqual([]);
+    expect(body.querySelector('.osprey-seg')).toBeNull();
+  });
+
+  test('one tab each for Instructions, Helpers and Skills, the first shown', async () => {
+    await render(payload());
+    const seg = /** @type {HTMLElement} */ (body.querySelector('.osprey-seg[role="group"]'));
+    expect(texts('.osprey-seg button')).toEqual(['Instructions', 'Helpers', 'Skills']);
+    expect(seg.querySelector('[aria-pressed="true"]')?.textContent).toBe('Instructions');
+    expect(shownTabs()).toEqual(['instructions']);
+    /** @type {HTMLElement} */ (seg.querySelector('[data-value="skills"]')).click();
+    expect(shownTabs()).toEqual(['skills']);
+    expect(seg.querySelector('[aria-pressed="true"]')?.textContent).toBe('Skills');
+  });
+
+  test('each tab title carries its "?" beside it, never inside a tab button', async () => {
+    await render(payload());
+    const tips = [...body.querySelectorAll('.ghead > .osprey-info')];
+    expect(tips.map((t) => t.querySelector('.osprey-tip')?.textContent)).toEqual([
+      'The text read every session.',
+      'The helpers work is handed to.',
+      'The skills the assistant may use.',
+    ]);
+    for (const tip of tips) {
+      expect(tip.tagName).toBe('BUTTON');
+      expect(tip.querySelector('.osprey-tip')?.getAttribute('role')).toBe('tooltip');
+      expect(tip.hasAttribute('aria-expanded')).toBe(false);
+    }
+    expect(body.querySelector('.osprey-seg .osprey-info')).toBeNull();
+  });
+
+  test('a tab with nothing to show is not drawn', async () => {
+    const data = payload();
+    data.helpers = [];
+    await render(data);
+    expect(texts('.osprey-seg button')).toEqual(['Instructions', 'Skills']);
+  });
+
+  test('a search answer lands in its tab: the tab is selected before the entry opens', async () => {
+    await render(payload(), { name: 'pyat-specialist', kind: 'helper' });
+    expect(shownTabs()).toEqual(['helpers']);
+    await render(payload(), { name: 'diagnose', kind: 'skill' });
+    expect(shownTabs()).toEqual(['skills']);
+  });
+
+  test('a redraw keeps the tab shown', async () => {
+    const data = payload();
+    await render(data);
+    /** @type {HTMLElement} */ (body.querySelector('.osprey-seg [data-value="helpers"]')).click();
+    drawAssistant(body, data);
+    expect(shownTabs()).toEqual(['helpers']);
   });
 
   test('a failed read shows one muted line', async () => {
@@ -275,5 +359,159 @@ describe('renderAssistant', () => {
     resolve(payload());
     await pending;
     expect(body.querySelector('.ghead')).toBeNull();
+  });
+});
+
+/** @typedef {import('../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/draft.js').Staging} Staging */
+/** @typedef {import('../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/draft.js').DraftLine} DraftLine */
+
+describe('skill switches', () => {
+  /**
+   * @param {{ lines?: DraftLine[], can_stage?: boolean }} [over]
+   * @returns {Staging & { staged: Array<[string, any]> }}
+   */
+  function staging(over = {}) {
+    /** @type {Array<[string, any]>} */
+    const staged = [];
+    const lines = over.lines ?? [];
+    return {
+      changes: {
+        admin: false,
+        can_stage: over.can_stage ?? true,
+        no_tray:
+          over.can_stage === false ? 'Proposed changes are not available on this login.' : null,
+        copy: {
+          tray: { proposed: 'proposed', add: 'Add to proposed changes' },
+          marks: { loosens: 'LOOSENS', tightens: 'TIGHTENS', acts_outside: 'acts outside OSPREY' },
+        },
+      },
+      line: (handle) => lines.find((l) => l.handle === handle) ?? null,
+      error: () => null,
+      stage: (handle, value) => void staged.push([handle, value]),
+      staged,
+    };
+  }
+
+  const NO_FILE =
+    'This login cannot keep choices of its own; it is shared, or its access level is decided at sign-in.';
+
+  /** As a regular login with a tray reads it. */
+  function regular() {
+    const data = payload();
+    data.skills[0].change = {
+      handle: 'skills:diagnose',
+      type: 'bool',
+      values: [],
+      current: true,
+      who_can_change: 'Only the admin can change this.',
+    };
+    data.skills[1].change = {
+      handle: 'person-skill:session-report',
+      type: 'bool',
+      values: [],
+      current: true,
+      may_propose: true,
+    };
+    data.skill_candidates = [
+      {
+        name: 'logbook-entry',
+        change: {
+          handle: 'person-skill:logbook-entry',
+          type: 'bool',
+          values: [],
+          current: false,
+          may_propose: true,
+        },
+      },
+    ];
+    return data;
+  }
+
+  test('a regular login turns on a library skill for this login only', () => {
+    const stage = staging();
+    drawAssistant(body, regular(), stage);
+    const row = item('logbook-entry');
+    expect(row.querySelector('.reach')?.textContent).toBe('this login only');
+    const input = /** @type {HTMLInputElement} */ (row.querySelector('input'));
+    expect(input.checked).toBe(false);
+    input.checked = true;
+    input.dispatchEvent(new Event('change'));
+    expect(stage.staged).toEqual([['person-skill:logbook-entry', true]]);
+    expect(texts('.ghead > .t')).toContain('From the OSPREY library');
+  });
+
+  test('an every-login skill: no switch for a regular login, and who can change it', () => {
+    drawAssistant(body, regular(), staging());
+    const row = item('diagnose');
+    expect(row.querySelector('input')).toBeNull();
+    expect(row.querySelector('.state')?.textContent).toBe('On');
+    expect(row.querySelector('.who-can-change')?.textContent).toBe(
+      'Only the admin can change this.'
+    );
+  });
+
+  test('the admin turns an every-login skill off for every login', () => {
+    const data = regular();
+    const change =
+      /** @type {import('../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/draft.js').RowChange} */ (
+        data.skills[0].change
+      );
+    delete change.who_can_change;
+    change.may_propose = true;
+    const stage = staging();
+    drawAssistant(body, data, stage);
+    const row = item('diagnose');
+    expect(row.querySelector('.reach')?.textContent).toBe('Off for every login');
+    const input = /** @type {HTMLInputElement} */ (row.querySelector('input'));
+    input.checked = false;
+    input.dispatchEvent(new Event('change'));
+    expect(stage.staged).toEqual([['skills:diagnose', false]]);
+  });
+
+  test('a staged skill reads proposed with the served mark', () => {
+    const lines = [
+      {
+        id: 'person-skill:logbook-entry',
+        handle: 'person-skill:logbook-entry',
+        old: false,
+        new: true,
+        marks: [],
+        reason: '',
+        drafted_by: 'person',
+      },
+    ];
+    drawAssistant(body, regular(), staging({ lines }));
+    const row = item('logbook-entry');
+    expect(/** @type {HTMLInputElement} */ (row.querySelector('input')).checked).toBe(true);
+    expect(row.querySelector('.proposed')?.textContent).toBe('proposed');
+  });
+
+  test('a login with no file of its own: no switch, and why', () => {
+    const data = regular();
+    data.skill_candidates = [
+      {
+        name: 'logbook-entry',
+        change: {
+          handle: 'person-skill:logbook-entry',
+          type: 'bool',
+          values: [],
+          current: false,
+          who_can_change: 'Changed by the admin in the files.',
+          person_file: false,
+          person_file_reason: NO_FILE,
+        },
+      },
+    ];
+    drawAssistant(body, data, staging());
+    const row = item('logbook-entry');
+    expect(row.querySelector('input')).toBeNull();
+    expect(row.querySelector('.who-can-change')?.textContent).toBe(NO_FILE);
+  });
+
+  test('no tray: no switches, no library list, and the no-tray line', () => {
+    drawAssistant(body, regular(), staging({ can_stage: false }));
+    expect(body.querySelector('input')).toBeNull();
+    expect(texts('.ghead > .t')).not.toContain('From the OSPREY library');
+    expect(texts('.no-tray')).toEqual(['Proposed changes are not available on this login.']);
   });
 });

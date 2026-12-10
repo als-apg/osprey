@@ -99,25 +99,39 @@ The settings page
 
 The settings page (**☰ More** › **Settings**, or ``⌘,``) answers, without
 opening a file, what the assistant in this terminal may do and what watches
-it. It shows the values this login's build runs with; it changes none of them.
-A setting changes in the deployment's files, followed by a rebuild — see
-:doc:`../build-profiles`.
+it, and it is where you ask for a change. It shows the values this login's
+build runs with. Nothing on the page changes a setting by itself: a change you
+propose goes to the admin, the admin turns the changes they accept into a pull
+request against the deployment's files, and the change takes effect once that
+pull request is merged and OSPREY is rebuilt and restarted (see
+:doc:`../build-profiles`).
 
-The first screen is a search box and five rows, each with its current value
+The first screen is a search box and these rows, each with its current value
 and a detail behind it:
 
+- **Assistant** — what the assistant works from, in three tabs:
+  **Instructions** (what it reads every session), **Helpers** (the helpers it
+  can hand work to and what each reaches) and **Skills**.
 - **Channel limits** — every channel with a limit: its range, largest step and
   unit, and the channels whose writes are refused. A line above the table says
   what happens to a channel that is not listed.
 - **Permissions** — every action that can stop for your approval, with whether
   it asks you first or runs without asking. Channel writes, Python runs and
   plan queueing follow the write switch on the control-target chip instead.
-- **Checks** — the channel limits check, code review and the watchdog, and
-  whether each is on. A check that is off right now is shown in amber.
+- **Checks** — the channel limits check, code review and the watchdogs, and
+  whether each is on. A check that is off right now is shown in amber, and a
+  watchdog the deployment ships switched off is listed as off.
 - **Notes** — the notes the assistant reads at the start of every session.
-  This is the one part of the page you can edit: add, change or delete a note.
-- **Assistant** — the instructions it reads every session, the helpers it can
-  hand work to and what each reaches, and its skills.
+  Notes are the one part of the page you edit directly, with no request:
+  add, change or delete a note.
+- **Your change requests** — the changes you have sent and where each one
+  stands. The admin login shows **Incoming change requests** instead: the
+  requests waiting for an answer, how many of them loosen a protection, and
+  how many accepted changes are not in a pull request yet.
+
+A **?** beside a detail's title, and beside each tab and group title inside
+it, says in one sentence what that part is about and what changing it does.
+Point at it, or reach it with the keyboard.
 
 The search box finds a channel, an action, a helper or a skill, grouped under
 Channels, Permissions, Helpers and Skills, and opens the matching detail.
@@ -127,6 +141,160 @@ than the login's tier is marked *this login only*.
 The admin login (``web.config_panel.enabled``, which the ``hello-world``
 preset and the ``admin`` tier set) also sees the safety switches under
 **Checks**, where it can turn a check off.
+
+.. _web-terminal-propose-change:
+
+Propose a change
+~~~~~~~~~~~~~~~~
+
+A row you may ask to change has controls of its own: a choice, a switch or a
+value. What you can propose, and where an accepted change is written:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 50 50
+
+   * - What you can propose
+     - Where it lands
+   * - Whether an action asks you first or runs without asking, and adding a
+       skill from OSPREY's library — for your login only
+     - Your login's :ref:`person file <multi-user-person-file>`,
+       ``users/<roster name>.yml``
+   * - Under **Checks**: what happens to a channel the limits do not list,
+       code review (on or off, what it does when it objects, which execution
+       modes it reviews, its time limit),
+       and turning a watchdog on or off
+     - ``profile.yml``, for every login
+   * - Turning a skill off for every login (the admin login only)
+     - ``profile.yml``
+   * - **Channel limits**: one channel's entry changed, added or removed
+     - The deployment's channel limits file
+
+Where the deployment's channel limits live in its machine repository, a limits
+change is made there: a limits line can be proposed and accepted, but no pull
+request is prepared for it.
+
+A row you cannot ask to change offers no control and says who can change it:
+only the admin, your access level (ask the admin), or the admin in the
+deployment's files. A per-login change is offered only where the login can
+keep choices of its own; on a shared login, or one whose access level is
+decided at sign-in, the page says so instead. Some values are shown here and
+never proposed: the instructions and helpers, and the values the build sets
+for the whole deployment, such as the watchdog's threshold or the longest
+time a check may stay off. Turning the channel limits check off, changing many
+limits at once and letting the assistant change OSPREY's settings without
+asking are not offered at all.
+
+Each change you make goes into **proposed changes** at the foot of the page,
+one line per setting:
+
+- The line is marked **LOOSENS** or **TIGHTENS**, and *acts outside OSPREY*
+  when the action reaches beyond it (publishing, registering a panel,
+  stopping or removing something, starting a job by hand). The page works the
+  mark out from the change; you do not choose it. Turning a watchdog on
+  tightens; turning one off loosens.
+- The line says whom it reaches: every login, or your login only.
+- A **Reason** box, marked *(optional)*, takes a note for the admin. No change
+  needs a reason. One you give is quoted in the pull request.
+- **Undo** drops one line; **Discard all** drops them all.
+
+Setting a value back to what it already is removes its line, and changing one
+setting twice leaves one line. Your proposed changes are kept when you reload
+the page. A value the setting does not take is refused on the spot, with a
+sentence that says why.
+
+.. _web-terminal-send-change-request:
+
+Send a change request
+~~~~~~~~~~~~~~~~~~~~~
+
+**Review and send** opens a review of your proposed changes. It names the
+admin they go to and whom each line reaches, and it says that nothing changes
+until the admin accepts, the pull request is merged and OSPREY restarts.
+**Send change request** sends them.
+
+**Your change requests** then lists each line as sent, withdrawn, accepted,
+declined (with the admin's reason, when they gave one), being prepared or in a
+pull request. While a line is unanswered, **Withdraw** takes it back. A sent
+request cannot be edited: withdraw it and send a new one.
+
+A request is recorded under the login you are signed in as, whatever the
+browser sends; on a shared login that is the shared login. Every login sees
+its own requests and no one else's. Requests are kept on disk, so they are
+still there after a restart or a rebuild.
+
+Where the deployment has no admin login, you can still propose changes, but
+the page offers no send and says that a request has no one to go to. A
+terminal run with ``osprey web`` straight on a host, outside a container, has
+no proposed changes at all, and the page says they are not available on this
+login.
+
+.. _web-terminal-accept-change-request:
+
+Accept a request and prepare the pull request
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+On the admin login, **Incoming change requests** lists every request waiting
+for an answer: who sent it and, for each line, its mark, the value running
+now, the value in the files, the value proposed, and the sender's reason when
+there is one. Every admin login sees the same list. For each line:
+
+- **Accept** moves it to the accepted list.
+- **Decline** closes it, with a reason for declining if you want to give one.
+- Some loosening changes are strict, among them removing a channel's limits
+  entry. Their button reads **Accept...** and asks you to type the setting's
+  name first.
+- **Accept all** accepts every waiting line except the ones to look at one by
+  one: lines that loosen or act outside OSPREY, strict lines, and lines whose
+  setting changed since the request. Those stay in the list.
+
+Each line's mark is worked out again against the deployment's current files
+when you accept it and again when the pull request is prepared. A line whose
+setting changed since it was sent shows *changed since the request* with its
+new mark, and must be accepted again. Two lines that change one setting are
+shown as conflicting and never go into a pull request together unnoticed.
+
+Your own changes as admin skip the request: **Add to pull request** puts them
+straight on the accepted list.
+
+**Prepare pull request** shows, before anything is opened, each file the
+accepted lines land in and whether that file is added or replaced. A line the
+deployment would refuse is flagged there, with a sentence saying why. Confirm,
+and OSPREY runs the build's checks on the files it would write; if they refuse
+the files, nothing is opened, the dialog says the pull request could not be
+prepared, and the lines are accepted again. Otherwise OSPREY opens one pull request on
+the deployment's repository: its title counts the changes and names who asked
+for them, it has one section per file, and each reason is quoted under its
+line. **Open pull request** takes you to it. Review and merge it on the forge,
+then rebuild and restart OSPREY for the changes to take effect.
+
+Accepting works without the pull-request service, but preparing a pull
+request needs the deployment's forge to be set up
+(:ref:`profile-change-proposals`). Until it is, **Prepare pull request** says
+that pull requests are not set up and the accepted lines wait. Once the
+service is set up, each accept is checked against the repository's base
+branch, and an accept is refused, with nothing recorded, while the service
+does not answer. If opening the pull request fails, OSPREY deletes the branch
+it made and the lines go back to accepted; if the service does not answer in
+time, the lines stay being prepared and the next **Prepare pull request**
+settles them.
+
+.. _web-terminal-draft-change:
+
+Ask the assistant to draft a change
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+In a container, every login's assistant can put a change into that login's
+proposed changes for you — ask it, say, to have an action run without asking
+you first. It uses the ``draft_setting_change`` tool, which can
+draft any change you could propose on the page yourself, and nothing else. The
+line appears in your proposed changes tagged *drafted by the assistant*, and
+the tag stays with it on the admin's side.
+
+A drafted line changes nothing and is not sent. You review it like any other,
+and sending it stays your step. The assistant's own permission to change a
+setting directly applies to the host-only setup tool, not to drafts: a setting
+the assistant may not write can still be drafted for you to send.
 
 .. _web-terminal-tiles:
 

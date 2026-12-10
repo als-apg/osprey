@@ -1,0 +1,143 @@
+/* OSPREY Web Terminal — Settings page: the proposed changes
+ *
+ * The footer pinned under the settings page while the tray holds a line, the
+ * tray's view (lines grouped by section, each with its values, marks, tag,
+ * optional reason and Undo) and the review dialog before a request is sent.
+ * Colour carries state only; capitals only for the marks.
+ */
+
+/* ---- The footer ---- */
+
+#settings-drawer .settings-footer {
+  flex: none;
+  border-top: 2px solid var(--border-default);
+  background: var(--bg-secondary);
+  padding: 8px var(--space-3);
+}
+
+#settings-drawer .settings-footer .tray-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+#settings-drawer .settings-footer .tray-count {
+  flex: 1;
+  font-size: var(--text-sm);
+}
+
+/* ---- The tray's view ---- */
+
+.settings-page .tray-view .sl {
+  padding: var(--space-2) var(--space-3);
+}
+
+.settings-page .tray-view .sl .top {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-height: 36px;
+}
+
+.settings-page .tray-view .sl .top .vals {
+  margin-left: auto;
+  font-size: var(--text-sm);
+}
+
+.settings-page .tray-view .sl .sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.settings-page .tray-view .mark {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.04em;
+  color: var(--settings-warning);
+}
+
+.settings-page .tray-view .tag.ai {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.settings-page .tray-view .reason {
+  flex: 1;
+  min-width: 10em;
+}
+
+.settings-page .tray-view .undo {
+  margin-left: auto;
+}
+
+.settings-page .tray-view .typed-name {
+  margin-top: var(--space-2);
+}
+
+.settings-page .tray-acts {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3);
+}
+
+.settings-page .tray-acts .discard {
+  margin-right: auto;
+}
+
+/* ---- The review dialog ---- */
+
+.settings-review-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal, 1000);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--overlay-black-40);
+  opacity: 0;
+  transition: opacity var(--duration-fast) ease;
+}
+
+.settings-review-overlay.visible {
+  opacity: 1;
+}
+
+.settings-review-dialog {
+  max-width: 28rem;
+  padding: var(--space-4);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+  color: var(--text-primary);
+}
+
+.settings-review-dialog .settings-confirm-title {
+  font-size: var(--text-xl);
+  font-weight: var(--weight-semibold);
+  margin-bottom: var(--space-2);
+}
+
+.settings-review-dialog .line {
+  padding: var(--space-1) 0;
+}
+
+.settings-review-dialog .sec {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.settings-review-dialog .warn {
+  color: var(--color-warning);
+}
+
+.settings-review-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}

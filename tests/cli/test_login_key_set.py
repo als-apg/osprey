@@ -44,6 +44,7 @@ _FACTS = frozenset(
         "bluesky_web",
         "optimizer",
         "optimizer_web",
+        "change_proposals",
         "virtual_accelerator",
         "nextcloud_bridge",
         "gchat_bridge",

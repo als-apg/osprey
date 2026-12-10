@@ -36,6 +36,7 @@ from osprey.deployment.compose_generator import (
     derived_compose_dirs,
     ensure_canopy_screen_set_dirs,
     ensure_control_target_dir,
+    ensure_settings_changes_dirs,
     ensure_shared_corpus_dir,
     ensure_spool_dir,
     ensure_state_dir,
@@ -1631,6 +1632,11 @@ def deploy_up_web_terminals(
     for identity in _audit_identities(config):
         ensure_spool_dir(repo_root, identity, relative_to=repo_root)
         ensure_state_dir(repo_root, identity, relative_to=repo_root)
+
+    # The settings-change request store, and each roster login's two
+    # directories in it: every terminal binds its own, an admin's binds the
+    # sides whole.
+    ensure_settings_changes_dirs(repo_root, _roster_identities(config), relative_to=repo_root)
 
     # The screen sets the profile declares: every terminal that shows the
     # screen viewer binds each one read-only, and podman refuses a bind whose

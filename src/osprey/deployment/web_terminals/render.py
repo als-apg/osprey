@@ -44,6 +44,7 @@ from osprey.config_guards import is_positive_int
 from osprey.deployment.compose_generator import (
     DISPATCH_WORKER_SERVICE_PREFIX,
     FIXED_SERVICE_AUDIT_IDENTITIES,
+    SETTINGS_CHANGES_CONTAINER_DIR,
     VALUE_SETS_DIR_ENV_VAR,
     WEB_TERMINAL_CHANNEL_SNAPSHOT,
     WRITE_LEDGER_VIEW_CONTAINER_DIR,
@@ -58,6 +59,7 @@ from osprey.deployment.compose_generator import (
     resolve_base_registry,
     resolve_project_name,
     resolve_repo_root,
+    settings_changes_relpath,
     simulated_target_configured,
     write_ledger_relpath,
     write_requests_relpath,
@@ -122,6 +124,12 @@ from osprey.services.auth_sidecar.roster_env import (
 # A stdlib-only leaf of the sidecar: the throttle's defaults and its one
 # validity predicate, shared with the sidecar that builds the throttle.
 from osprey.services.auth_sidecar.throttle import THROTTLE_DEFAULTS, throttle_problems
+from osprey.settings_changes.store import (
+    ADMINS_ENV,
+    CHANGES_DIR,
+    DECISIONS_DIR,
+    STORE_ROOT_ENV,
+)
 from osprey.utils.workspace import SPOOL_DIR_RELPATH, STATE_DIR_RELPATH
 from osprey_connectors.posture_store import CONTROL_CONTEXT_DIR_ENV_VAR, STATE_DIR_NAME
 from osprey_connectors.workspace import (
@@ -913,6 +921,27 @@ def web_stack_service_names(config: Any) -> WebStackServiceNames:
     )
 
 
+def _settings_changes_mounts(login: str, admin: bool) -> list[str]:
+    """One login's binds of the settings-change request store, finished.
+
+    Every login writes only its own ``changes/<login>`` and reads only its own
+    ``decisions/<login>``. An admin reads every login's ``changes/`` and writes
+    the whole ``decisions/`` side; its own ``changes/<login>`` nests read-write
+    inside the read-only side. Source and target come from the same login, so
+    a terminal cannot be given another login's directory.
+    """
+    source = repo_relative_mount_source(settings_changes_relpath())
+    target = SETTINGS_CHANGES_CONTAINER_DIR
+
+    def bind(path: str, read_only: bool) -> str:
+        return f"{source}/{path}:{target}/{path}" + (":ro" if read_only else "")
+
+    own_changes = bind(f"{CHANGES_DIR}/{login}", False)
+    if admin:
+        return [bind(CHANGES_DIR, True), own_changes, bind(DECISIONS_DIR, False)]
+    return [own_changes, bind(f"{DECISIONS_DIR}/{login}", True)]
+
+
 def render_web_terminals(
     config: Any,
     auth_env_digest: str | None = None,
@@ -937,6 +966,7 @@ def render_web_terminals(
     facility_name: str = "",
     shared_titles: Mapping[str, str] | None = None,
     agent_record_login_digests: Mapping[str, str] | None = None,
+    settings_admin_renders: set[str] | None = None,
 ) -> dict[str, str]:
     """Render the compose overlay, nginx fragment, and landing page for one facility config.
 
@@ -1099,6 +1129,13 @@ def render_web_terminals(
             the renders whose channel directory blocks name a host CA file under
             ``tls.ca_bundle``, mounted as ``archiver_ca_bundle_renders`` mounts
             the archiver's. ``None`` emits no mount.
+        settings_admin_renders: Render names whose rendered config sets
+            ``web.config_panel.enabled``: the admin login's access level. Each
+            login on one is a settings admin — named to every terminal in
+            ``OSPREY_SETTINGS_ADMINS`` and given both sides of the request
+            store (see :func:`_settings_changes_mounts`). Resolved from disk
+            and passed in for the same reason as ``dispatcher_renders``.
+            ``None`` makes no login an admin.
         canopy_renders: Render names whose project shows the CANOPY panel
             (:func:`osprey.deployment.web_terminals.roster.renders_declaring_panel`).
             Each such user's service binds every screen set the deploy config
@@ -1248,6 +1285,11 @@ def render_web_terminals(
     channel_catalog_mounts = _channel_catalog_mounts(root)
     record_digests = dict(agent_record_login_digests or {})
     service_names = web_stack_service_names(root)
+    settings_admins = sorted(
+        entry["name"]
+        for entry in resolved_users
+        if entry["render"] in (settings_admin_renders or set())
+    )
     services = []
     for entry in resolved_users:
         user_ports = allocate_ports(base_ports, entry["index"])
@@ -1307,6 +1349,10 @@ def render_web_terminals(
                 # roster name as everything above.
                 "agent_record_login_file": agent_record_credentials.login_file(entry["name"]),
                 "agent_record_login_digest": record_digests.get(entry["name"]),
+                # This login's binds of the settings-change request store.
+                "settings_changes_mounts": _settings_changes_mounts(
+                    entry["name"], entry["name"] in settings_admins
+                ),
                 # The two ends of this user's control-context bind, derived here
                 # for the same reason the spool and state pairs above are: they are one
                 # fact — the directory this terminal writes the record that
@@ -1860,6 +1906,12 @@ def render_web_terminals(
         "write_ledger_view_source": repo_relative_mount_source(write_ledger_relpath()),
         "write_ledger_view_container_dir": WRITE_LEDGER_VIEW_CONTAINER_DIR,
         "write_ledger_view_env": LEDGER_VIEW_DIR_ENV_VAR,
+        # The settings-change request store's root as every terminal sees it,
+        # and the deployment's settings admins, named to every terminal alike.
+        "settings_changes_env": STORE_ROOT_ENV,
+        "settings_changes_container_dir": SETTINGS_CHANGES_CONTAINER_DIR,
+        "settings_admins_env": ADMINS_ENV,
+        "settings_admins": ",".join(settings_admins),
         **auth_tls_ctx,
         # After the spread: the sidecar's image depends on registry.url and the
         # project name, which the auth stanza alone does not carry.

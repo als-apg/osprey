@@ -1572,6 +1572,10 @@ default. One row per image:
      - ``OSPREY_OPTIMIZER_WEB_IMAGE``
      - ``services.optimizer_web.image``
      - ``<project>-optimizer-web``
+   * - change_proposals
+     - ``OSPREY_CHANGE_PROPOSALS_IMAGE``
+     - ``services.change_proposals.image``
+     - ``<project>-change-proposals``
    * - virtual_accelerator
      - ``OSPREY_VA_IMAGE``
      - ``services.virtual_accelerator.image``

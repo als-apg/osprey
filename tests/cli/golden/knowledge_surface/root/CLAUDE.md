@@ -70,6 +70,13 @@ The directory is the control system's own list of every channel and the server s
 - Solve a served model's orbit response yourself with `mcp__python__model_response_matrix`; it writes nothing.
 - The **pyaml-tools** skill says how.
 
+## Served Single-Pass Models
+
+`BTS`, `LTB`: a served single-pass model's path does not close, and it serves what it computes on channels. `data/facility_facts.md` lists each such model's served quantities, with the channel and the s source of each.
+
+- A question about what such a model serves — its beam energy, beam sizes, BPM positions or phase advance along its path — is answered by reading those channels. Do not compute it on the model yourself, and do not delegate it to **pyat-specialist**.
+- A BPM's phase is its phase advance, the quantity bpm_phase_advance; its absolute phase, bpm_phase, is not accepted as a phase.
+
 ## Investigating Reported Events
 
 When the operator reports an event ("we saw X", "Y dropped"), the logbook

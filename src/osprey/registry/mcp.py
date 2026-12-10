@@ -505,7 +505,15 @@ _SPELLED_SERVERS: dict[str, ServerDefinition] = {
             "arrange_workspace",
             "drop_panel",
             "close_panel",
+            # Stages one tagged line in this login's own tray and changes
+            # nothing until the person sends it and the admin accepts it, so
+            # it neither asks nor is denied. Offered to container renders only,
+            # where a tray can exist.
+            "draft_setting_change",
         ],
+        optional_tools={
+            "draft_setting_change": OptionalTool("settings_draft_offered"),
+        },
         # The rail axis changes what the operator can launch at all, which the
         # on-screen verbs above do not: remove_panel_from_rail costs them the
         # ability to launch the panel back, add_panel_to_rail puts an entry in

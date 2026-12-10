@@ -1838,6 +1838,7 @@ _OSPREY_IMAGE_SUFFIXES: dict[str, str] = {
     "bluesky_web": "-bluesky-web",
     "optimizer": "-optimizer",
     "optimizer_web": "-optimizer-web",
+    "change_proposals": "-change-proposals",
     "gchat_bridge": "-gchat-bridge",
     "nextcloud_bridge": "-nextcloud-bridge",
     "teams_bridge": "-teams-bridge",
@@ -2855,13 +2856,15 @@ def _ca_name_servers(config):
     return f"{gateway.host}:{gateway.port}" if gateway.port else str(gateway.host)
 
 
-def _drives_target_ca_env(config, key, block):
+def _target_ca_env(config, key, block, *, required):
     """The Channel Access addressing of the bridge container *key*, or ``None``.
 
     Name-server TCP transport with broadcast discovery off, as the Bluesky lanes
     reach their machine: UDP discovery does not cross the container boundary. A
     container on the host network, or a target that does not speak Channel
-    Access, needs none.
+    Access, needs none. A container that drives the target cannot run without
+    it; one that only reads the target runs without it, and its reads find no
+    machine.
 
     :param config: The render's config.
     :type config: dict
@@ -2869,9 +2872,13 @@ def _drives_target_ca_env(config, key, block):
     :type key: str
     :param block: ``services.<key>``.
     :type block: dict
+    :param required: Whether a missing name server stops the render (a
+        container that drives the target) or leaves the container without
+        Channel Access addressing (one that only reads it).
+    :type required: bool
     :rtype: dict[str, str] or None
-    :raises DeploymentPreconditionError: The container is on the bridge against
-        a Channel Access target and no name server can be derived
+    :raises DeploymentPreconditionError: *required*, the container is on the
+        bridge against a Channel Access target and no name server can be derived
     """
     from osprey_connectors.ipc import ROLE_READ_ONLY, ROLE_WRITE_ACCESS
     from osprey_connectors.types import speaks_channel_access, tier_allows
@@ -2880,6 +2887,8 @@ def _drives_target_ca_env(config, key, block):
         return None
     name_servers = _ca_name_servers(config)
     if name_servers is None:
+        if not required:
+            return None
         section = config.get("control_system")
         role = ROLE_WRITE_ACCESS if tier_allows(section) else ROLE_READ_ONLY
         app = block.get("app")
@@ -3391,23 +3400,25 @@ def _inject_project_metadata(config):
                 services[key] = {**services[key], "writes_enabled": armed}
             config_with_labels["services"] = services
 
-    # What the app_runtime template's drives_target section reads beside that
-    # posture, for a deployed service declaring the role on its own block (a
-    # bundled template addresses its own machine and sets its own grace period).
+    # What the app_runtime template's drives_target and reads_target sections
+    # read beside that posture, for a deployed service declaring the role on its
+    # own block (a bundled template addresses its own machine and sets its own
+    # grace period).
     if isinstance(services, dict):
         deployed = [str(name) for name in config_with_labels.get("deployed_services") or []]
         services = dict(services)
         for key, block in services.items():
             if key not in deployed or not isinstance(block, Mapping):
                 continue
-            if block.get(SERVICE_ROLE_DRIVES_TARGET) is not True:
+            drives = block.get(SERVICE_ROLE_DRIVES_TARGET) is True
+            if not drives and block.get(SERVICE_ROLE_READS_TARGET) is not True:
                 continue
-            facts = {
-                "stop_grace_period": _drives_target_stop_grace_period(
+            facts: dict[str, object] = {}
+            if drives:
+                facts["stop_grace_period"] = _drives_target_stop_grace_period(
                     config_with_labels.get("control_system")
-                ),
-            }
-            ca_env = _drives_target_ca_env(config_with_labels, key, block)
+                )
+            ca_env = _target_ca_env(config_with_labels, key, block, required=drives)
             if ca_env is not None:
                 facts["ca_env"] = ca_env
             services[key] = {**block, **facts}
@@ -3437,6 +3448,14 @@ def _inject_project_metadata(config):
     # names the machine that wrote it. Both are provisioned host-side by
     # :func:`ensure_simulator_log_dirs` before compose runs.
     config_with_labels["osprey_simulator_log_sources"] = simulator_log_mount_sources()
+
+    # The settings-change request store, in its two spellings: the host bind
+    # source and where a container sees it. The change-proposals service binds
+    # the whole store read-only; it never writes a request or a decision.
+    config_with_labels["settings_changes_mount_source"] = repo_relative_mount_source(
+        settings_changes_relpath()
+    )
+    config_with_labels["settings_changes_container_dir"] = SETTINGS_CHANGES_CONTAINER_DIR
 
     return config_with_labels
 
@@ -3540,8 +3559,8 @@ APP_RUNTIME_CONTEXT: Mapping[str, str] = {
     "service_key": "the `services/<k>` directory basename and config-block key `<k>`",
     "service": (
         "the `services.<k>` block: `app`, `command`, `image`, `config_file`, "
-        "`audit_identity`, `drives_target`, `port`, `health`, `launch_token_env`, "
-        "`network`, `env`, `mounts`"
+        "`audit_identity`, `drives_target`, `reads_target`, `port`, `health`, "
+        "`launch_token_env`, `network`, `env`, `mounts`"
     ),
     **_PANEL_GRANT_NAMES,
     "osprey_images.worker": "the project image",
@@ -5327,6 +5346,7 @@ FIXED_SERVICE_AUDIT_IDENTITIES = {
     "bluesky_web": "bluesky-web",
     "optimizer": "optimizer",
     "optimizer_web": "optimizer-web",
+    "change_proposals": "change-proposals",
 }
 
 
@@ -6383,6 +6403,80 @@ def ensure_write_ledger_dirs(repo_root, relative_to=None):
     return gid
 
 
+#: The settings-change request store's directory under the state zone: every
+#: login's requests and the admins' decisions on them. Outside the render and
+#: the source zone, so a rebuild or redeploy keeps it.
+SETTINGS_CHANGES_DIR_NAME = "settings_changes"
+
+#: Where a web terminal sees the request store: the root its own binds of
+#: ``var/settings_changes`` nest under, named to it as
+#: :data:`osprey.settings_changes.store.STORE_ROOT_ENV`. Outside the
+#: container's ``var/``, so the entrypoint's hand-back sweep never reaches a
+#: read-only bind.
+SETTINGS_CHANGES_CONTAINER_DIR = "/opt/osprey/settings_changes"
+
+
+def settings_changes_relpath():
+    """``var/settings_changes``, the request store's root relative to the repo root.
+
+    :return: The repo-relative POSIX path
+    :rtype: str
+    """
+    from osprey.utils.workspace import STATE_DIR_NAME
+
+    return f"{STATE_DIR_NAME}/{SETTINGS_CHANGES_DIR_NAME}"
+
+
+def ensure_settings_changes_dirs(repo_root, logins=(), relative_to=None):
+    """Provision the request store's root, its two sides, and each login's directories.
+
+    ``var/settings_changes/{changes,decisions}/`` and, per login,
+    ``changes/<login>/`` and ``decisions/<login>/``, each setgid and
+    group-writable (see :func:`ensure_shared_corpus_dir`), each holding the
+    side's ``.lock`` file: a login's terminal writes its own requests and reads
+    its own decisions through read-only binds, where it can lock the
+    provisioned lock file but never create one. Created here, before compose
+    runs, for the root-owned-mount-source reason every provisioned bind has. A
+    login that is not a store name is skipped; its terminal has no tray.
+
+    :param repo_root: The deployment repo root
+    :type repo_root: str | pathlib.Path
+    :param logins: The roster logins to provision directories for
+    :type logins: Iterable[str]
+    :param relative_to: Root to spell the directories against in the INFO line
+    :type relative_to: str | pathlib.Path | None
+    :return: The group id of ``var/settings_changes/``, or ``None`` when it
+        could not be provisioned or the platform reports none
+    :rtype: int | None
+    """
+    from osprey.settings_changes.store import CHANGES_DIR, DECISIONS_DIR, LOCK_NAME, valid_name
+
+    provision = {
+        "relative_to": relative_to,
+        "label": "Settings-change store dir",
+        "noun": "settings-change store directory",
+        "consequence": "A person may be unable to stage, send or follow a settings change.",
+    }
+    root = Path(repo_root) / settings_changes_relpath()
+    gid = _ensure_group_shared_dir(root, exact=True, **provision)
+    for side in (CHANGES_DIR, DECISIONS_DIR):
+        _ensure_group_shared_dir(root / side, exact=True, **provision)
+    for login in logins:
+        if not valid_name(login):
+            logger.warning(f"Login {login!r} is not a store name; its terminal gets no tray.")
+            continue
+        for side in (CHANGES_DIR, DECISIONS_DIR):
+            directory = root / side / login
+            _ensure_group_shared_dir(directory, exact=True, **provision)
+            lock = directory / LOCK_NAME
+            try:
+                lock.touch(exist_ok=True)
+                lock.chmod(0o660)
+            except OSError as exc:
+                logger.warning(f"Could not provision {lock}: {exc}")
+    return gid
+
+
 def _ensure_agent_data_structure(config):
     """Ensure the agent-data directory and subdirectories exist before deployment.
 
@@ -6468,6 +6562,10 @@ def _ensure_agent_data_structure(config):
     # The holders' write ledger and its requests, bound read-only into every
     # web terminal (the requests) and read-write into a program that asks.
     ensure_write_ledger_dirs(project_root, relative_to=project_root)
+
+    # The settings-change request store's root and its two sides; each roster
+    # login's own directories are added on the web-stack up path.
+    ensure_settings_changes_dirs(project_root, relative_to=project_root)
 
     # The facility-knowledge bundle, for the same root-owned-mount-source reason
     # as the scenario state directory above — the qmd sidecar binds it READ-ONLY

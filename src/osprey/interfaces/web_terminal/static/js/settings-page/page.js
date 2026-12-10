@@ -5,8 +5,13 @@
  * rows, one per section) and the detail views, each replacing the first
  * screen under a `< Settings` back button. A detail's body is drawn by the
  * renderer registered for its section id; a section without one shows its
- * head alone. Every read goes through GET /api/settings once per opening;
- * reset() drops it so the next opening reads fresh.
+ * head alone. A view that is not a section (the proposed changes) is drawn
+ * the same way by the renderer registered for its id, and a footer pinned
+ * under the page is drawn by the footer renderers after every show. Every
+ * read goes through GET /api/settings once per opening;
+ * reset() drops it so the next opening reads fresh. Every word it writes is
+ * served with that read, but the two lines shown while there is none yet: the
+ * loading state and the failed read.
  */
 
 import { fetchJSON } from '../api.js';
@@ -17,18 +22,31 @@ import { renderState } from '/design-system/js/panel-state.js';
 import { rowValue, searchAnswers } from './search.js';
 
 /**
+ * The first screen's own words, served with the search index: its `label`
+ * (the page's name, which the back button reads) and the search box's words.
+ * @typedef {{
+ *   label: string,
+ *   search_placeholder: string,
+ *   nothing_matches: string,
+ *   more_in: string,
+ * }} FirstScreenCopy
+ */
+
+/**
  * The first-screen payload.
  * @typedef {{
  *   admin: boolean,
  *   rows: Array<import('./search.js').OverviewRow>,
- *   search: import('./search.js').SearchIndex,
+ *   changes?: import('./draft.js').ChangesOverview,
+ *   search: import('./search.js').SearchIndex & { copy: FirstScreenCopy },
  * }} SettingsOverview
  */
 
 /**
  * Where the page goes: a section's detail, optionally naming the entry the
- * detail should bring into view (a channel, an action, a helper or skill).
- * @typedef {{ section: string, name?: string }} SettingsTarget
+ * detail should bring into view (a channel, an action, a helper or skill) and
+ * the kind of answer it is, which tells a tabbed detail the tab to open.
+ * @typedef {{ section: string, name?: string, kind?: string }} SettingsTarget
  */
 
 /**
@@ -37,17 +55,42 @@ import { rowValue, searchAnswers } from './search.js';
  *   section: string,
  *   label: string,
  *   name?: string,
+ *   kind?: string,
  *   overview: SettingsOverview,
  *   back: () => void,
  * }) => void} DetailRenderer
  */
 
-/** @typedef {{ show: (target?: SettingsTarget | null) => Promise<void>, reset: () => void }} SettingsPage */
+/**
+ * Draws a view that is not a section: its title into `title`, its body into
+ * `body`, both redrawn by the view itself as long as `body` is on the page.
+ * @typedef {(body: HTMLElement, context: {
+ *   view: string,
+ *   title: HTMLElement,
+ *   overview: SettingsOverview,
+ *   back: () => void,
+ * }) => void} ViewRenderer
+ */
 
-const SEARCH_PLACEHOLDER = 'Find a channel, permission, helper or skill';
+/**
+ * Draws the footer pinned under the page after every show; returns how to
+ * stop following whatever it follows, called before the next draw and when
+ * the page resets.
+ * @typedef {(footer: HTMLElement, context: {
+ *   view: string | null,
+ *   overview: SettingsOverview,
+ *   open: (target: SettingsTarget) => void,
+ * }) => (() => void) | void} FooterRenderer
+ */
+
+/** @typedef {{ show: (target?: SettingsTarget | null) => Promise<void>, reset: () => void }} SettingsPage */
 
 /** @type {Map<string, DetailRenderer>} */
 const detailRenderers = new Map();
+/** @type {Map<string, ViewRenderer>} */
+const viewRenderers = new Map();
+/** @type {FooterRenderer[]} */
+const footerRenderers = [];
 
 /**
  * Register the renderer that draws a section's detail body.
@@ -56,6 +99,23 @@ const detailRenderers = new Map();
  */
 export function registerSettingsDetail(section, render) {
   detailRenderers.set(section, render);
+}
+
+/**
+ * Register the renderer of a view that is not a section, opened by its id.
+ * @param {string} view
+ * @param {ViewRenderer} render
+ */
+export function registerSettingsView(view, render) {
+  viewRenderers.set(view, render);
+}
+
+/**
+ * Register a renderer of the footer pinned under the page.
+ * @param {FooterRenderer} render
+ */
+export function registerSettingsFooter(render) {
+  if (!footerRenderers.includes(render)) footerRenderers.push(render);
 }
 
 /**
@@ -68,6 +128,39 @@ export function textEl(text, className, tag = 'div') {
   const node = el(tag, className);
   node.textContent = text;
   return node;
+}
+
+/**
+ * The "?" beside a title: the design system's shared info tip, its one
+ * sentence shown on hover and on keyboard focus. The disc never sits inside
+ * another button, so a tab or a toggle keeps its own click.
+ * @param {string} help  the sentence
+ * @param {string} title  the title it explains, for the disc's name
+ * @returns {HTMLButtonElement}
+ */
+export function infoTip(help, title) {
+  const info = /** @type {HTMLButtonElement} */ (el('button', 'osprey-info settings-info'));
+  info.type = 'button';
+  info.setAttribute('aria-label', `About ${title}`);
+  info.append(document.createTextNode('?'));
+  const tip = textEl(help, 'osprey-tip', 'span');
+  tip.setAttribute('role', 'tooltip');
+  info.append(tip);
+  return info;
+}
+
+/**
+ * A group or tab title with its "?" after it when it has a help sentence.
+ * @param {string} text
+ * @param {string | null | undefined} help
+ * @param {string} [className]
+ * @returns {HTMLElement}
+ */
+export function helpTitle(text, help, className = 'ghead') {
+  const head = el('div', `${className} with-help`);
+  head.append(textEl(text, 't', 'span'));
+  if (help) head.append(infoTip(help, text));
+  return head;
 }
 
 /** A clickable 36 px row: label, value, chevron. */
@@ -96,6 +189,32 @@ export function createSettingsPage(mount, options = {}) {
   let overview = null;
   let query = '';
   const shows = createLatestRequest(); // a newer show retires this one; its render is dropped
+  /** The footer, a sibling after the scrolling page so it stays in view. */
+  const footer = el('div', 'settings-footer');
+  footer.hidden = true;
+  /** @type {Array<() => void>} */
+  let footerStops = [];
+
+  function stopFooter() {
+    for (const stop of footerStops) stop();
+    footerStops = [];
+  }
+
+  /**
+   * @param {SettingsOverview} data
+   * @param {string | null} view
+   */
+  function drawFooter(data, view) {
+    stopFooter();
+    if (!footerRenderers.length) return;
+    if (!footer.isConnected) mount.after(footer);
+    footer.replaceChildren();
+    footer.hidden = true;
+    for (const render of footerRenderers) {
+      const stop = render(footer, { view, overview: data, open: (target) => void show(target) });
+      if (stop) footerStops.push(stop);
+    }
+  }
 
   function read() {
     if (!overview) {
@@ -122,8 +241,11 @@ export function createSettingsPage(mount, options = {}) {
     }
     if (!token.isCurrent()) return;
     const row = target ? data.rows.find((r) => r.id === target.section) : null;
+    const view = target && !row ? viewRenderers.get(target.section) : undefined;
     if (target && row) renderDetail(data, row, target);
+    else if (target && view) renderView(data, target.section, view);
     else renderHome(data);
+    drawFooter(data, target && (row || view) ? target.section : null);
   }
 
   function reset() {
@@ -131,16 +253,52 @@ export function createSettingsPage(mount, options = {}) {
     overview = null;
     query = '';
     mount.replaceChildren();
+    stopFooter();
+    footer.replaceChildren();
+    footer.hidden = true;
+  }
+
+  /**
+   * The `< Settings` head every detail and view shows.
+   * @param {SettingsOverview} data
+   * @param {string} text  the title
+   * @param {string | null} [help]  the sentence of the "?" beside the title
+   */
+  function viewHead(data, text, help = null) {
+    const head = el('div', 'vhead');
+    const back = /** @type {HTMLButtonElement} */ (el('button', 'osprey-btn sm ghost back'));
+    back.type = 'button';
+    back.append(icon('chevron-left'), document.createTextNode(data.search.copy.label));
+    back.addEventListener('click', () => void show());
+    const title = el('span', 't-title');
+    title.textContent = text;
+    head.append(back, title);
+    if (help) head.append(infoTip(help, text));
+    return { head, title };
+  }
+
+  /**
+   * @param {SettingsOverview} data
+   * @param {string} id
+   * @param {ViewRenderer} render
+   */
+  function renderView(data, id, render) {
+    const { head, title } = viewHead(data, '');
+    const body = el('div', 'settings-detail');
+    body.dataset.section = id;
+    mount.replaceChildren(head, body);
+    render(body, { view: id, title, overview: data, back: () => void show() });
   }
 
   /** @param {SettingsOverview} data */
   function renderHome(data) {
+    const words = data.search.copy;
     const search = el('div', 'search');
     const field = el('label', 'osprey-search');
     const input = /** @type {HTMLInputElement} */ (el('input'));
     input.type = 'search';
-    input.placeholder = SEARCH_PLACEHOLDER;
-    input.setAttribute('aria-label', SEARCH_PLACEHOLDER);
+    input.placeholder = words.search_placeholder;
+    input.setAttribute('aria-label', words.search_placeholder);
     input.autocomplete = 'off';
     input.value = query;
     field.appendChild(input);
@@ -165,7 +323,7 @@ export function createSettingsPage(mount, options = {}) {
       answers.replaceChildren();
       if (!searching) return;
       if (!groups.length) {
-        answers.appendChild(textEl('Nothing matches.', 'line sec'));
+        answers.appendChild(textEl(words.nothing_matches, 'line sec'));
         return;
       }
       for (const group of groups) {
@@ -180,13 +338,13 @@ export function createSettingsPage(mount, options = {}) {
           }
           button.addEventListener(
             'click',
-            () => void show({ section: answer.section, name: answer.name })
+            () => void show({ section: answer.section, name: answer.name, kind: answer.kind })
           );
           answers.appendChild(button);
         }
         if (group.more) {
           const label = data.rows.find((r) => r.id === group.section)?.label ?? group.group;
-          const more = navRow('', { text: `${group.more} more in ${label}`, warn: false });
+          const more = navRow('', { text: `${group.more} ${words.more_in} ${label}`, warn: false });
           more.addEventListener('click', () => void show({ section: group.section }));
           answers.appendChild(more);
         }
@@ -204,15 +362,8 @@ export function createSettingsPage(mount, options = {}) {
    * @param {SettingsTarget} target
    */
   function renderDetail(data, row, target) {
-    const head = el('div', 'vhead');
-    const back = /** @type {HTMLButtonElement} */ (el('button', 'osprey-btn sm ghost back'));
-    back.type = 'button';
-    back.append(icon('chevron-left'), document.createTextNode('Settings'));
+    const { head } = viewHead(data, row.label, row.help ?? null);
     const backHome = () => void show();
-    back.addEventListener('click', backHome);
-    const title = el('span', 't-title');
-    title.textContent = row.label;
-    head.append(back, title);
 
     const body = el('div', 'settings-detail');
     body.dataset.section = row.id;
@@ -223,6 +374,7 @@ export function createSettingsPage(mount, options = {}) {
         section: row.id,
         label: row.label,
         ...(target.name ? { name: target.name } : {}),
+        ...(target.kind ? { kind: target.kind } : {}),
         overview: data,
         back: backHome,
       });

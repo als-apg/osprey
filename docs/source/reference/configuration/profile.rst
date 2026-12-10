@@ -206,6 +206,12 @@ Profile YAML reference
        panel and relays its writes to the optimizer service; needs an
        ``optimizer:`` block. Its one key, ``port``, defaults to the port
        layout's ``optimizer_web`` slot (see :ref:`reference-ports`).
+   * - ``change_proposals``
+     - mapping
+     - absent
+     - Deploys the ``change-proposals`` service, which turns the settings
+       changes the admin accepted into one pull request on the deployment's
+       repository (see :ref:`profile-change-proposals`).
    * - ``nextcloud_bridge`` / ``gchat_bridge`` / ``teams_bridge`` / ``slack_bridge``
      - mapping
      - absent
@@ -2059,3 +2065,94 @@ there; every write is then refused ``auth_unreadable``.
 
    optimizer:
      environments_dir: optimizer/environments
+
+.. _profile-change-proposals:
+
+change_proposals
+================
+
+The ``change_proposals:`` section deploys the ``change-proposals`` service.
+On :ref:`the settings page <web-terminal-settings-page>`, people propose
+setting changes and send them to the admin; this service is what turns the
+changes the admin accepted into one pull request on the deployment's
+repository (:ref:`web-terminal-accept-change-request`). The block's presence
+is the switch, so an empty block turns it on:
+
+.. code-block:: yaml
+
+   change_proposals: {}
+
+It accepts one key; a misspelled or unknown key **fails the build** and prints
+the valid set:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Key
+     - What it does
+   * - ``port``
+     - The service's port. Defaults to its slot in the port layout, ``10086``
+       at the default base (:ref:`reference-ports`). The port is published on
+       the host's loopback address only.
+
+Without the block, people can still propose, send, accept and decline
+changes; only preparing the pull request is refused, with a sentence saying
+that pull requests are not set up.
+
+The service runs in a container of its own, and it is the one place the
+deployment's forge token for settings changes lives: no web terminal and no
+agent container is handed it. Only the admin access levels get its panel, so
+only an admin's terminal can reach it. It reads the deployment's change
+requests read-only and never writes them.
+
+Name the forge in the deployment's ``.env``. The token is a secret and must
+not go into a committed file. These variables reach this service's container
+only, with no list to keep in ``profile.yml``. Run ``osprey up`` again after
+changing them.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Variable
+     - Value
+   * - ``CHANGE_PROPOSALS_FORGE``
+     - ``gitlab`` or ``github``.
+   * - ``CHANGE_PROPOSALS_FORGE_URL``
+     - The forge's address. Required for GitLab (``https://gitlab.com`` or your
+       own server). For GitHub it defaults to ``https://api.github.com``; set
+       it to the API address of a GitHub Enterprise server.
+   * - ``CHANGE_PROPOSALS_PROJECT``
+     - The deployment's repository: ``group/project`` on GitLab, ``owner/name``
+       on GitHub.
+   * - ``CHANGE_PROPOSALS_TOKEN``
+     - A token that can push a branch and open a request. Give it the least
+       the forge allows for that: on GitLab a project access token with the
+       ``api`` scope and the Developer role, on GitHub a fine-grained token
+       limited to this repository, with read and write access to its contents
+       and pull requests. Either token can do more than that on the
+       repository; protect the base branch on the forge so the token
+       cannot write to it.
+   * - ``CHANGE_PROPOSALS_BASE_BRANCH``
+     - The branch pull requests are opened against. Default ``main``.
+   * - ``CHANGE_PROPOSALS_PROFILE_DIR``
+     - The folder in the repository that holds ``profile.yml``. Default ``.``,
+       the repository's root.
+
+With the block present and the forge left unset, the service still starts,
+and preparing a pull request is refused with the same sentence. When a pull
+request fails to open, the service deletes the branch it made and the changes
+go back to accepted; when the service does not answer in time, the changes
+stay being prepared until the next prepare settles them.
+
+Before it opens a pull request, the service checks each change against the
+repository as it is on the base branch and runs the build's checks on the
+files it would write. The admin's preview flags a change the deployment would
+refuse, with a sentence saying why. When the build's checks refuse the files,
+nothing is opened, the admin is told the pull request could not be prepared,
+and the changes are accepted again. Where the deployment's channel limits live
+in its machine repository, a limits change is made there, and no pull request
+is prepared for it. The
+image is built locally on the first ``osprey up``; set
+``OSPREY_CHANGE_PROPOSALS_IMAGE`` to run a published one.

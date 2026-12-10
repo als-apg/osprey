@@ -90,7 +90,7 @@ BACK = f"{PAGE} .vhead button.back"
 TITLE = f"{PAGE} .vhead .t-title"
 
 #: The five rows of the first screen, in order.
-SECTIONS = ("channel-limits", "permissions", "checks", "notes", "assistant")
+SECTIONS = ("assistant", "channel-limits", "permissions", "checks", "notes")
 
 #: The config key naming the limits-checking mode.
 LIMITS_MODE = "control_system.limits_checking.mode"
@@ -445,6 +445,7 @@ def test_admin_walk(fixture_renders: FixtureRenders, tmp_path, monkeypatch, chro
         _back(page)
 
         assistant = _open_row(page, "assistant")
+        assistant.locator(".assistant-tabs button[data-value='skills']").click()
         expect(assistant.locator(f".settings-item[data-name='{SETTINGS_SKILL}']")).to_be_visible()
         _back(page)
 
@@ -481,6 +482,7 @@ def test_person_walk(fixture_renders: FixtureRenders, tmp_path, monkeypatch, chr
         _back(page)
 
         assistant = _open_row(page, "assistant")
+        assistant.locator(".assistant-tabs button[data-value='skills']").click()
         skill = assistant.locator(f"div.row.settings-item[data-name='{PERSON_SKILL}']")
         expect(skill.locator(".state")).to_have_text(f"On, {login_only}")
         _assert_no_leaks(page)

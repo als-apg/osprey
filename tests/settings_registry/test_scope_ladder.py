@@ -46,6 +46,7 @@ LOGIN_KEYS_ADDED_AFTER_PIN = (
     "approval.tools.convert_legacy",
     "approval.tools.delete_draft",
     "approval.tools.request_push",
+    "approval.tools.propose_panel",
 )
 
 #: The manifest keys that answer ``login``: every ``approval.tools.<tool>`` key
@@ -97,6 +98,22 @@ RECORD_BEFORE_LOGIN_SHA256 = "037533c79062731ea8f945ac55fcf494916b5e85c980581933
 ADDED_AFTER_PIN = (
     "services.mongodb.memory",
     "modules.web_terminals.landing.visibility",
+    "services.<app-container>.reads_target",
+)
+
+#: Keys the record gained after that pin, each with its answer: the
+#: change-proposals service's block (``deployment``) and its panel entry
+#: (``tier``). Their lines are dropped before hashing.
+SCOPED_ADDED_AFTER_PIN = (
+    ("services.change_proposals.image", "deployment"),
+    ("services.change_proposals", "deployment"),
+    ("services.change_proposals.path", "deployment"),
+    ("services.change_proposals.port", "deployment"),
+    ("web.panels.change-proposals", "tier"),
+    ("web.panels.change-proposals.url", "tier"),
+    ("web.panels.change-proposals.door_only", "tier"),
+    ("web.panels.change-proposals.read_timeout_s", "tier"),
+    ("web.panels.change-proposals.enabled", "tier"),
 )
 
 #: Keys the record lost after that pin, each with the line it followed: the
@@ -150,6 +167,10 @@ def test_every_other_recorded_answer_is_unchanged() -> None:
     text = _record_text()
     for dotted in ADDED_AFTER_PIN:
         line = "  " + json.dumps({"key": dotted, "scope": "deployment"}) + ",\n"
+        assert text.count(line) == 1, dotted
+        text = text.replace(line, "")
+    for dotted, scope in SCOPED_ADDED_AFTER_PIN:
+        line = "  " + json.dumps({"key": dotted, "scope": scope}) + ",\n"
         assert text.count(line) == 1, dotted
         text = text.replace(line, "")
     for before, dotted, scope in REMOVED_AFTER_PIN:

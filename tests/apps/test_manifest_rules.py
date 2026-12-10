@@ -157,6 +157,30 @@ def test_drives_target_needs_the_osprey_runtime() -> None:
     assert err.field == "containers.knob-cache.drives_target"
 
 
+def test_reads_target_needs_the_osprey_runtime() -> None:
+    data = copy.deepcopy(KNOB)
+    data["containers"]["knob-cache"]["reads_target"] = True
+    err = _refused([_manifest(data)])
+    assert _rules(err) == ["reads_target_runtime"]
+    assert err.field == "containers.knob-cache.reads_target"
+
+
+def test_a_container_does_not_both_drive_and_read_the_target() -> None:
+    data = copy.deepcopy(KNOB)
+    data["containers"]["knob"]["reads_target"] = True
+    err = _refused([_manifest(data)])
+    assert _rules(err) == ["reads_target_drives_target"]
+    assert err.field == "containers.knob.reads_target"
+
+
+def test_a_container_that_reads_the_target_passes() -> None:
+    data = copy.deepcopy(KNOB)
+    data["containers"]["knob"]["drives_target"] = False
+    data["containers"]["knob"]["control_identity"] = False
+    data["containers"]["knob"]["reads_target"] = True
+    validate([_manifest(data)], logins={}, reserved=EMPTY)
+
+
 def test_control_identity_needs_drives_target() -> None:
     err = _refused([_manifest(containers__knob__drives_target=False)])
     assert _rules(err) == ["control_identity_drives_target"]

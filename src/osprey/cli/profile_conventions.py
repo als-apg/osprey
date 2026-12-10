@@ -1103,9 +1103,10 @@ def is_setup_patch_capable(config: Any) -> bool:
     """Whether ``config``'s render leaves the setup capability in the agent's hands.
 
     The posture question every later gate asks about a tier: can this render
-    still reach :data:`SETUP_PATCH_TOOL`? Consumed by the container's render
-    context, by the render-roster guard, and by the lint belt, so that all
-    three answer it the same way instead of each re-reading the deny list.
+    still reach :data:`SETUP_PATCH_TOOL`, the deployment-edit door? Consumed by
+    the render-roster guards, by the lint belt and by the person layer's setup
+    door, so that all three answer it the same way instead of each re-reading
+    the deny list.
 
     ``config`` is a **rendered render config** — the ``config.yml``-shaped
     document whose deny list lives at ``claude_code.permissions.deny``, read
@@ -1132,16 +1133,17 @@ def is_setup_patch_capable(config: Any) -> bool:
     ``d not in remove_deny``
     (:func:`osprey.cli.templates.claude_code._rendered_deny_list`).
 
-    **Parity is the criterion, not conservatism**, because the two consumers
-    pull in opposite directions. The container's Dockerfile *grants* the
-    ``build/config.yml`` chown on ``True``; the render-roster guard *refuses*
-    a ``default_tier`` or a shared card on ``True``. So there is no safe
+    **Parity is the criterion, not conservatism**, because the consumers
+    pull in opposite directions. The render-roster guard and the shared-render
+    lint *refuse* a ``default_tier``, a shared card or a shared login on
+    ``True``; the person layer *refuses* a settings-editing skill on ``False``,
+    since the skill has no door to edit through. So there is no safe
     direction to lean: an answer biased toward ``False`` waves a capable
-    render past the roster guard, and one biased toward ``True`` hands an
-    image's ``config.yml`` to an agent that cannot in fact patch it. The only
-    answer that serves both consumers is the render's own, which is why every
-    reading rule here is stated as a mirror of the render rather than as a
-    fail-safe. The parity itself is pinned by
+    render past the roster guard, and one biased toward ``True`` refuses
+    renders that hold nothing and grants a skill a door its render has
+    closed. The only answer that serves every consumer is the render's own,
+    which is why every reading rule here is stated as a mirror of the render
+    rather than as a fail-safe. The parity itself is pinned by
     ``test_the_predicate_matches_the_rendered_deny_list``.
 
     Args:

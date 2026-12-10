@@ -35,7 +35,7 @@
       {
         "key": "web/canopy/library/",
         "label": "web:canopy-library",
-        "digest": "8ba82aae9fd33158e7c39853bc54e332ef60159a602c006907c026d19146502f"
+        "digest": "39d3748d9bc4ef06e875f83aab3888eacc7216df56aedac246866913b1e93388"
       },
       {
         "key": "web/canopy/collections/",
@@ -100,10 +100,10 @@
       {
         "key": "apps/panel-builder/",
         "label": "app:panel-builder",
-        "digest": "59262a4cc88acb104b617177b0c6328febdc6e0aa95001a6a668fcf25ddb097e"
+        "digest": "b6966ff2b0cca306dec7775850f163993e17413724bc3b87b2181a9c5ef62074"
       }
     ],
-    "profile_hash": "sha256:3d7493e148b18fbaea69a57c254ded15dc65884ff35ba8bf2430b18cf61ffc74",
+    "profile_hash": "sha256:fecece99a82ab4be9cb80d6f0db0846fdfbe7de27786af8e084d6bcaa0e3d382",
     "preset_hash": "sha256:1c1640025ef57c7e38ff282828ee7fd75ff8e2db3008e9b82322deadac58775e"
   }
 }

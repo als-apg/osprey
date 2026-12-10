@@ -9,6 +9,11 @@
  * chips at all. One chip is active at a time: All, a name group, or one of the
  * filters. The Not listed filter names channels the table does not hold, so
  * it keeps no table row; the server pages those.
+ *
+ * The one-entry editor's rules live here too: the entry as typed, the value
+ * it stages, what is wrong with it while typing (finite numbers, min below
+ * max, a max step above 0 and at most max - min), and how a changed field
+ * compares with the value it was (`x2`, `+15%`).
  */
 
 /** The chip that keeps every row. */
@@ -32,6 +37,7 @@ export const FILTER_NOT_LISTED = 'not-listed';
  *   unit: string | null,
  *   unit_unknown: string | null,
  *   description: string | null,
+ *   change?: import('./draft.js').RowChange,
  * }} LimitRow
  */
 
@@ -64,6 +70,7 @@ export const FILTER_NOT_LISTED = 'not-listed';
  *   unit: string | null,
  *   unit_unknown: string | null,
  *   description: string | null,
+ *   change?: import('./draft.js').RowChange,
  * }} NotListedRow
  */
 
@@ -206,4 +213,123 @@ export function footerText(shown, total) {
  */
 export function numberText(value) {
   return value === null || value === undefined ? '' : String(value);
+}
+
+/**
+ * A limits entry as the server stages it.
+ * @typedef {{
+ *   min_value: number | null,
+ *   max_value: number | null,
+ *   max_step: number | null,
+ *   writable: boolean,
+ * }} LimitValue
+ */
+
+/**
+ * The editor's entry as typed: each number as its text.
+ * @typedef {{ min_value: string, max_value: string, max_step: string, writable: boolean }} LimitDraft
+ */
+
+/** The number fields of an entry, in the editor's order. */
+export const LIMIT_FIELDS = /** @type {const} */ (['min_value', 'max_value', 'max_step']);
+
+/**
+ * The editor's starting entry: the value shown, or an empty one that allows
+ * writes (adding a channel).
+ * @param {LimitValue | null | undefined} value
+ * @returns {LimitDraft}
+ */
+export function draftOf(value) {
+  if (!value) return { min_value: '', max_value: '', max_step: '', writable: true };
+  return {
+    min_value: numberText(value.min_value),
+    max_value: numberText(value.max_value),
+    max_step: numberText(value.max_step),
+    writable: value.writable !== false,
+  };
+}
+
+/**
+ * A typed number: null when empty, NaN when it is not a number.
+ * @param {string} text
+ * @returns {number | null}
+ */
+export function parseLimitNumber(text) {
+  const trimmed = String(text ?? '').trim();
+  if (!trimmed) return null;
+  const value = Number(trimmed);
+  return Number.isFinite(value) ? value : NaN;
+}
+
+/**
+ * The value the editor stages.
+ * @param {LimitDraft} draft
+ * @returns {LimitValue}
+ */
+export function limitValue(draft) {
+  return {
+    min_value: parseLimitNumber(draft.min_value),
+    max_value: parseLimitNumber(draft.max_value),
+    max_step: parseLimitNumber(draft.max_step),
+    writable: draft.writable,
+  };
+}
+
+/**
+ * What is wrong with the typed entry, checked while typing; null when nothing.
+ * `numbers`: every number typed must be finite, and min and max are
+ * required while writes are allowed (a refused entry may hold none);
+ * `order`: min must be below max; `step`: a max step must be above 0 and at
+ * most max - min.
+ * @param {LimitDraft} draft
+ * @returns {'numbers' | 'order' | 'step' | null}
+ */
+export function limitProblem(draft) {
+  const { min_value: min, max_value: max, max_step: step } = limitValue(draft);
+  if ([min, max, step].some((value) => value !== null && Number.isNaN(value))) return 'numbers';
+  if (!draft.writable && min === null && max === null && step === null) return null;
+  if (min === null || max === null) return 'numbers';
+  if (!(min < max)) return 'order';
+  if (step !== null && !(step > 0 && step <= max - min)) return 'step';
+  return null;
+}
+
+/**
+ * Whether two entries hold the same value.
+ * @param {LimitValue | null | undefined} a
+ * @param {LimitValue | null | undefined} b
+ */
+export function sameLimit(a, b) {
+  if (!a || !b) return !a && !b;
+  return (
+    a.min_value === b.min_value &&
+    a.max_value === b.max_value &&
+    a.max_step === b.max_step &&
+    a.writable === b.writable
+  );
+}
+
+/**
+ * How a changed number compares with the one it was: a whole multiple
+ * (`x2`), else the percentage (`+15%`, `-20%`), else, across zero, the
+ * difference (`+3`). Null when unchanged or there was none to compare with;
+ * `removed` when the number was taken away.
+ * @param {number | null | undefined} was
+ * @param {number | null} now
+ * @param {string} removed  the words for a number taken away
+ * @returns {string | null}
+ */
+export function changeWord(was, now, removed) {
+  if (was === null || was === undefined || Number.isNaN(was)) return null;
+  if (now === null) return removed;
+  if (Number.isNaN(now) || now === was) return null;
+  if (was === 0) return null;
+  const ratio = now / was;
+  if (ratio >= 2 && Number.isInteger(ratio)) return `x${ratio}`;
+  if (ratio > 0) {
+    const percent = Math.round((ratio - 1) * 100);
+    return `${percent >= 0 ? '+' : ''}${percent}%`;
+  }
+  const diff = Math.round((now - was) * 1e9) / 1e9;
+  return `${diff > 0 ? '+' : ''}${diff}`;
 }

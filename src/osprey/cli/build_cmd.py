@@ -76,6 +76,7 @@ from osprey.settings_sources import (
     PERSON_SKILLS_SECTION,
     SETTINGS_SOURCES_FILENAME,
     SETTINGS_SOURCES_SCHEMA,
+    WATCHDOGS_OFF_SECTION,
 )
 from osprey.utils.config_writer import (
     config_edit_session,
@@ -106,6 +107,7 @@ from .build_injectors import (
     _declare_bundled_host_bindings,
     _inject_bluesky,
     _inject_bluesky_web,
+    _inject_change_proposals,
     _inject_dispatch,
     _inject_gchat_bridge,
     _inject_limits_database,
@@ -142,7 +144,9 @@ from .build_persistence import (
 from .build_profile_presets import bundled_service_names, bundled_services_dir
 from .precondition_refusal import render_precondition_refusal
 from .repo_resolver import PROFILE_FILENAME, find_repo_root, repo_option
+from .templates.claude_code import settings_draft_offered
 from .templates.manager import TemplateManager
+from .templates.manifest import SETTINGS_DRAFT_OFFERED_KEY
 
 if TYPE_CHECKING:
     from osprey.apps.agents import AppAgent
@@ -192,6 +196,7 @@ __all__ = [
     "_format_junit_summary",
     "_inject_bluesky",
     "_inject_bluesky_web",
+    "_inject_change_proposals",
     "_inject_dispatch",
     "_inject_gchat_bridge",
     "_inject_limits_database",
@@ -1961,11 +1966,21 @@ class SourcesRecorder:
         provenance: The profile stage's record for this render's profile, or
             ``None`` when the profile was resolved without one; then a profile
             leaf names no file and a derivation names no field line.
+        watchdogs: The profile's ``watchdogs:`` map, whose switched-off
+            entries the document names.
     """
 
-    def __init__(self, render_dir: Path, provenance: ConfigProvenance | None) -> None:
+    def __init__(
+        self,
+        render_dir: Path,
+        provenance: ConfigProvenance | None,
+        watchdogs: Any = None,
+    ) -> None:
+        from .build_profile_watchdogs import disabled_watchdogs
+
         self._render_dir = render_dir
         self._provenance = provenance
+        self._watchdogs_off = disabled_watchdogs(watchdogs)
         table = {prefix: (name, field) for prefix, name, field in _TEMPLATE_DERIVATIONS}
         self._keys: dict[str, list[str]] = {}
         for dotted in self._leaves():
@@ -2045,7 +2060,10 @@ class SourcesRecorder:
         """The sources file's document over the render's final ``config.yml``.
 
         A person's render whose file turns skills on also names, per skill, the
-        person file's line (:data:`~osprey.settings_sources.PERSON_SKILLS_SECTION`).
+        person file's line (:data:`~osprey.settings_sources.PERSON_SKILLS_SECTION`);
+        a render whose profile declares a watchdog it ships switched off names
+        each such watchdog with the source of the ``watchdogs:`` block
+        (:data:`~osprey.settings_sources.WATCHDOGS_OFF_SECTION`).
         """
         document: dict[str, Any] = {
             "schema": SETTINGS_SOURCES_SCHEMA,
@@ -2057,6 +2075,9 @@ class SourcesRecorder:
         person_skills = self._provenance.person_skills() if self._provenance is not None else {}
         if person_skills:
             document[PERSON_SKILLS_SECTION] = person_skills
+        if self._watchdogs_off:
+            declared = self.field_source("watchdogs") or "profile.yml"
+            document[WATCHDOGS_OFF_SECTION] = dict.fromkeys(self._watchdogs_off, declared)
         return document
 
     def write(self) -> Path:
@@ -2691,6 +2712,7 @@ def _render_project(
     )
     from .build_profile_health import health_config_overrides
     from .build_profile_panels import (
+        admin_render_panels,
         apply_panel_selection,
         panel_selection_overrides,
         write_build_panels,
@@ -2840,7 +2862,9 @@ def _render_project(
         progress("  ✓ Base template rendered")
         # The template is the first writer of the render's config; every later
         # writer records the keys it writes, for the sources file below.
-        recorder = SourcesRecorder(render_dir, getattr(resolved, "provenance", None))
+        recorder = SourcesRecorder(
+            render_dir, getattr(resolved, "provenance", None), build_profile.watchdogs
+        )
         copy_enabled_watchdogs(build_profile.watchdogs, repo_root, render_dir)
 
         # One fact, two homes: a profile that also spells a key the live stand-in
@@ -3099,7 +3123,12 @@ def _render_project(
         # `config:`, and the Reach Contract copies addresses from the host's
         # render); only `enabled` moves, and it says one thing: selected here.
         projected_tabs = panel_selection_overrides(
-            [*(build_profile.web_panels or ()), *app_panels], _rendered_config(render_dir)
+            [
+                *(build_profile.web_panels or ()),
+                *app_panels,
+                *admin_render_panels(_rendered_config(render_dir)),
+            ],
+            _rendered_config(render_dir),
         )
         if projected_tabs:
             with recorder.step(
@@ -3292,6 +3321,13 @@ def _render_project(
     if build_profile.channel_finder_mode is not None:
         manifest_context["channel_finder_mode"] = build_profile.channel_finder_mode
     manifest_context["claude_md_template"] = build_profile.claude_md_template
+    # The same three arguments the re-render below is handed, so the recorded
+    # decision is the one that render makes.
+    runtime_root_override = shared.runtime_root or str(repo_root)
+    runtime_venv_dir = None if shared.runtime_root else shared.build_dir
+    manifest_context[SETTINGS_DRAFT_OFFERED_KEY] = settings_draft_offered(
+        runtime_root_override, runtime_venv_dir, shared.runtime_interpreter
+    )
     manager.generate_manifest(
         project_dir=render_dir,
         project_name=project_name,
@@ -3304,12 +3340,12 @@ def _render_project(
 
     manager.regenerate_claude_code(
         render_dir,
-        project_root_override=shared.runtime_root or str(repo_root),
+        project_root_override=runtime_root_override,
         # The venv is at its final path in the output zone and only joins the
         # staged tree during the swap, so the tree being written has none to
         # find. Not named for a --runtime-root render: the venv that exists at
         # run time is then the other machine's, not this one's.
-        runtime_venv_dir=None if shared.runtime_root else shared.build_dir,
+        runtime_venv_dir=runtime_venv_dir,
         # ...and when the caller KNOWS that other machine's interpreter, the
         # derivation is not consulted at all. Without this, every server command
         # and every hook command in a container render names this host's venv.
@@ -5500,59 +5536,12 @@ def _collect_profile_artifacts(
     return artifacts
 
 
-def _profile_setup_patch_capable(build_profile: Any) -> bool:
-    """Whether *build_profile*'s render leaves the setup capability in place.
-
-    :func:`~osprey.cli.profile_conventions.is_setup_patch_capable` answers this
-    for a rendered render config; this reaches the same answer one step
-    earlier, from the ``config:`` overrides that config is about to be written
-    from. The composition — deny minus ``remove_deny``, because a render tier
-    that lifts an inherited deny is capable — is NOT repeated here: the
-    overrides are assembled into the ``config.yml``-shaped document the
-    predicate reads and it does the subtraction, so there is one composition
-    for both callers to be wrong or right together.
-
-    The SPELLING is not owned here either, and deliberately no longer is.
-    ``claude_code.permissions.deny`` can be written as one dotted key, as a
-    ``claude_code.permissions:`` mapping holding ``deny``, or as a fully nested
-    ``claude_code:`` block, and all three reach the same leaf in the rendered
-    ``config.yml`` — ``config_update_fields`` takes any of them.
-    :func:`~osprey.deployment.web_terminals.roster.render_capability_document`
-    — the guard belt's reader, which already tries every split point — assembles
-    the document, so exactly one spelling reader exists in the codebase and this
-    verdict cannot disagree with the guard's about what a profile says.
-
-    Reading every spelling and unioning them is exact rather than merely broad
-    because a profile cannot carry two of them at once:
-    :func:`~osprey.cli.build_profile_load._reject_mixed_claude_code_spellings`
-    refuses a ``config:`` block that spells any ``claude_code`` path two ways,
-    since ``config_update_fields`` would silently apply one and discard the
-    other. Absent that refusal the union would be wrong in the direction that
-    matters: ``remove_deny`` GRANTS the capability, so unioning a dotted lift
-    with a nested deny would report ``True`` for a render whose
-    ``settings.json`` denies the tool.
-
-    Args:
-        build_profile: The resolved profile for the render being built.
-
-    Returns:
-        ``True`` when nothing the profile denies takes the setup tool away.
-    """
-    from osprey.deployment.web_terminals.roster import render_capability_document
-
-    from .profile_conventions import is_setup_patch_capable
-
-    overrides = build_profile.config if isinstance(build_profile.config, dict) else {}
-    return is_setup_patch_capable(render_capability_document(overrides))
-
-
 def _profile_lifts_edit(build_profile: Any) -> bool:
     """Whether *build_profile*'s render lifts ``Edit`` from the deny floor.
 
     Read from the ``config:`` overrides through
     :func:`~osprey.deployment.web_terminals.roster.render_capability_document`,
-    the one reader of every spelling ``claude_code.permissions`` can take, as
-    :func:`_profile_setup_patch_capable` reads the setup tool's deny.
+    the one reader of every spelling ``claude_code.permissions`` can take.
 
     Args:
         build_profile: The resolved profile for the render being built.
@@ -6165,6 +6154,10 @@ def _inject_services(
         with step("optimizer_web", "optimizer_web"):
             _inject_optimizer_web(build_profile.optimizer_web, project_path)
         injected.append("optimizer web")
+    if build_profile.change_proposals is not None:
+        with step("change_proposals", "change_proposals"):
+            _inject_change_proposals(build_profile.change_proposals, project_path)
+        injected.append("change proposals")
     if build_profile.virtual_accelerator is not None:
         with step("virtual_accelerator", "virtual_accelerator"):
             _inject_va(build_profile.virtual_accelerator, project_path)

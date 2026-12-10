@@ -1,15 +1,16 @@
 {
   "_comment": "Written by scripts/app_contract.py --refresh after SKILL.md was re-read against the contract. Do not edit by hand.",
-  "reviewed_against": "2026.11.1-1236-gbbd87b9ac1",
+  "reviewed_against": "2026.11.1-1299-g514bf66cd5",
   "files": {
     "apps/contract.py": "298c1b0e6f470ba57461c6ec4a8a5aded0ed50b1e16d5f5a9305ff162923771e",
-    "apps/manifest.py": "888f61ed1c1bf04b07c027a6a9e9dd8c812be3fc24aa3d7d8c2a618ad99fd22a",
-    "apps/rules.py": "38d656068b0493a338ebc5491ef0e2f03789b55be9e4f98b89d4e87f34031289",
+    "apps/manifest.py": "11dcc537d38316278d5669b1b478b94cb820fab0f0fadda38deb867ec50418d2",
+    "apps/rules.py": "7a7efaa8624efae32e1b2e9f2f1d83b44c195b7c1b2732f82a5ebefeca2d45f9",
     "apps/loader.py": "5aef2bd0c6e33c7d174ff994a01a4f67807372966ea52f0d5859c2a890148e96",
     "apps/agents.py": "05c9bfb9da6786598beec26c1081c4ed9f347490a2847d74c4f4b3add6c944f3",
     "apps/boundary.py": "aff99a596979b409175779e4f341c57d190b4e2b42abc317d5ad6eb004e6d788",
-    "apps/sdk/__init__.py": "e2e0337f72ee2892e6285fe01866de813ddaedffa261882868a5534d541d637a",
-    "cli/app_cmd.py": "95d8a8f15fe5a85cbca62b47803ccf7409bc87b7b3e04bd5637caa56febed2ce",
+    "apps/sdk/__init__.py": "ee25a08f853bd415bdf7d63010fa0f225b1aa391c744de5ea7f32e8c01e3c429",
+    "apps/sdk/forge.py": "6a99360c8712181f01a1fed5f8a5a9d30ceb7cc1df20bd8889878a00f73498fa",
+    "cli/app_cmd.py": "ccfeb46756a183a5ed59a98fb02485377bca4c121dd307efebcc9e786b745773",
     "apps/scaffold-app/app.yml": "f2403e9426beaaccf1d704267de390328326240558e0630835286be0c1e0aaa1",
     "apps/scaffold-app/panel/index.html": "533f9bd40597a5be85ecb92e4fd1a4a3957d6eeac615be4012699faef9e01db3",
     "apps/scaffold-app/panel/panel.css": "dc035b2150f5c731d299a3656826afb394beadd06f207d9c0dc7bdf02b2d6229",
@@ -27,7 +28,7 @@
     "apps/sdk/testing/__init__.py": "9ff665f654bdae7af959631c7aaa991b74116e84357184a4d9c1763423911c92",
     "interfaces/design_system/static/js/page-ready.js": "0e0d8dc51d0b2573cd3cff98cc78e93fa809aa463263ff7be4a7a32c66f19a94",
     "interfaces/web_terminal/static/js/panel-iframe-sync.js": "3bdbe2bbb5eb24413d0cc7935479beb0b559b9e94afb2d5689fad968dedea0d0",
-    "apps/projection.py": "cebd021fbadcf03c8dda5d2d65f6a09f9809d9800905568935098c39b14a548e",
+    "apps/projection.py": "8cf727a4c48cc0faf7166e95ecc11d1e1491ae7fdf8e3083e3dba62a348dbc06",
     "utils/owner_header.py": "6e4fd138c9252cf91becd0afc30b42307f8c539aa6db2fef48c108bdd67c3497",
     "utils/launch_token.py": "96bf265e19bfabed444d9a63b555039ed57eb65b332ea4bc7db6d8df81c6fabb"
   }

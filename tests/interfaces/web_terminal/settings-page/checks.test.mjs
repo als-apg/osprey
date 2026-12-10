@@ -186,6 +186,170 @@ describe('drawChecks', () => {
   });
 });
 
+/** @typedef {import('../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/draft.js').Staging} Staging */
+/** @typedef {import('../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/draft.js').DraftLine} DraftLine */
+/** @typedef {import('../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/draft.js').RowChange} RowChange */
+
+/** @param {string} handle @param {any} current @param {any[]} [values] @returns {RowChange} */
+function proposable(handle, current, values = []) {
+  return { handle, type: null, values, current, may_propose: true, assistant_may_draft: true };
+}
+
+/** The payload as a login with a tray reads it: every setting carries its change. */
+function withChanges(on = {}) {
+  const data = payload(on);
+  data.limits.change = proposable('control_system.limits_checking.mode', 'optional', [
+    'exclusive',
+    'optional',
+  ]);
+  data.code_review.change = proposable('code_review.enabled', data.code_review.on);
+  data.code_review.level.change = proposable('code_review.level', 'block', ['flag', 'block']);
+  data.code_review.time_limit.change = proposable('code_review.time_limit', 60);
+  data.watchdog.rows = [
+    {
+      name: 'readback-mismatch',
+      on: true,
+      change: proposable('watchdogs.readback-mismatch.enabled', true),
+    },
+    {
+      name: 'guard-circumvention',
+      on: false,
+      change: proposable('watchdogs.guard-circumvention.enabled', false),
+    },
+  ];
+  return data;
+}
+
+/**
+ * @param {{ lines?: DraftLine[], can_stage?: boolean }} [over]
+ * @returns {Staging & { staged: Array<[string, any]> }}
+ */
+function staging(over = {}) {
+  /** @type {Array<[string, any]>} */
+  const staged = [];
+  const lines = over.lines ?? [];
+  return {
+    changes: {
+      admin: false,
+      can_stage: over.can_stage ?? true,
+      no_tray:
+        over.can_stage === false ? 'Proposed changes are not available on this login.' : null,
+      copy: {
+        tray: { proposed: 'proposed', add: 'Add to proposed changes' },
+        marks: { loosens: 'LOOSENS', tightens: 'TIGHTENS', acts_outside: 'acts outside OSPREY' },
+      },
+    },
+    line: (handle) => lines.find((l) => l.handle === handle) ?? null,
+    error: () => null,
+    stage: (handle, value) => void staged.push([handle, value]),
+    staged,
+  };
+}
+
+describe('controls', () => {
+  test('the limits mode is a dropdown over its two served values', () => {
+    const stage = staging();
+    drawChecks(body, withChanges(), { staging: stage });
+    const select = /** @type {HTMLSelectElement} */ (check('limits').querySelector('select'));
+    expect([...select.options].map((o) => o.textContent)).toEqual([
+      'writes refused',
+      'written without a range check',
+    ]);
+    expect(select.value).toBe('optional');
+    select.value = 'exclusive';
+    select.dispatchEvent(new Event('change'));
+    expect(stage.staged).toEqual([['control_system.limits_checking.mode', 'exclusive']]);
+  });
+
+  test('code review is a switch; when it objects a dropdown; the time limit a number with Add', () => {
+    const stage = staging();
+    drawChecks(body, withChanges({ review: true }), { staging: stage });
+    const review = check('code-review');
+    const toggle = /** @type {HTMLInputElement} */ (review.querySelector('.toggle-switch input'));
+    expect(toggle.checked).toBe(true);
+    toggle.checked = false;
+    toggle.dispatchEvent(new Event('change'));
+    const level = /** @type {HTMLSelectElement} */ (review.querySelector('select'));
+    expect([...level.options].map((o) => o.textContent)).toEqual(['flags it', 'stops the run']);
+    level.value = 'flag';
+    level.dispatchEvent(new Event('change'));
+    const number = /** @type {HTMLInputElement} */ (review.querySelector('input[type="number"]'));
+    expect(number.value).toBe('60');
+    const add = /** @type {HTMLButtonElement} */ (review.querySelector('.add-change'));
+    expect(add.textContent).toBe('Add to proposed changes');
+    number.value = '';
+    number.dispatchEvent(new Event('input'));
+    expect(add.disabled).toBe(true);
+    number.value = '120';
+    number.dispatchEvent(new Event('input'));
+    add.click();
+    expect(stage.staged).toEqual([
+      ['code_review.enabled', false],
+      ['code_review.level', 'flag'],
+      ['code_review.time_limit', 120],
+    ]);
+  });
+
+  test('each watchdog has a switch: turn off a running one, turn on one shipped off', () => {
+    const stage = staging();
+    drawChecks(body, withChanges(), { staging: stage });
+    const rows = /** @type {HTMLElement[]} */ ([...body.querySelectorAll('.watchdog-row')]);
+    expect(rows.map((r) => r.dataset.name)).toEqual(['readback-mismatch', 'guard-circumvention']);
+    const inputs = rows.map((r) => /** @type {HTMLInputElement} */ (r.querySelector('input')));
+    expect(inputs.map((i) => i.checked)).toEqual([true, false]);
+    inputs[0].checked = false;
+    inputs[0].dispatchEvent(new Event('change'));
+    inputs[1].checked = true;
+    inputs[1].dispatchEvent(new Event('change'));
+    expect(stage.staged).toEqual([
+      ['watchdogs.readback-mismatch.enabled', false],
+      ['watchdogs.guard-circumvention.enabled', true],
+    ]);
+  });
+
+  test('a staged watchdog shows the staged state, proposed and the served mark', () => {
+    const lines = [
+      {
+        id: 'watchdogs.guard-circumvention.enabled',
+        handle: 'watchdogs.guard-circumvention.enabled',
+        old: false,
+        new: true,
+        marks: ['tightens'],
+        reason: '',
+        drafted_by: 'person',
+      },
+    ];
+    drawChecks(body, withChanges(), { staging: staging({ lines }) });
+    const row = /** @type {HTMLElement} */ (
+      body.querySelector('[data-name="guard-circumvention"]')
+    );
+    expect(/** @type {HTMLInputElement} */ (row.querySelector('input')).checked).toBe(true);
+    expect(texts('.proposed > span', row)).toEqual(['proposed', 'TIGHTENS']);
+  });
+
+  test('a setting the login may not propose shows who can change it', () => {
+    const data = withChanges();
+    data.limits.change = {
+      handle: 'control_system.limits_checking.mode',
+      type: 'enum',
+      values: ['exclusive', 'optional'],
+      current: 'optional',
+      who_can_change: 'Only the admin can change this.',
+    };
+    drawChecks(body, data, { staging: staging() });
+    expect(check('limits').querySelector('select')).toBeNull();
+    expect(check('limits').querySelector('.who-can-change')?.textContent).toBe(
+      'Only the admin can change this.'
+    );
+  });
+
+  test('no tray: values only and the no-tray line', () => {
+    drawChecks(body, withChanges({ review: true }), { staging: staging({ can_stage: false }) });
+    expect(body.querySelector('select, input, .add-change')).toBeNull();
+    expect(texts('.no-tray')).toEqual(['Proposed changes are not available on this login.']);
+  });
+});
+
 describe('in the page', () => {
   /** @type {{ switches: SafetySwitch[], can_change: boolean }} */
   let switches;
@@ -223,7 +387,18 @@ describe('in the page', () => {
           rows: [
             { id: 'checks', label: 'Checks', limits: true, code_review: true, watchdog: true },
           ],
-          search: { channels: [], permissions: [], helpers: [], skills: [] },
+          search: {
+            channels: [],
+            permissions: [],
+            helpers: [],
+            skills: [],
+            copy: {
+              label: 'Settings',
+              search_placeholder: 'Find a channel, permission, helper or skill',
+              nothing_matches: 'Nothing matches.',
+              more_in: 'more in',
+            },
+          },
         }),
     });
     await page.show({ section: 'checks' });

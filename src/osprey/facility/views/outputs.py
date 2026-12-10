@@ -98,9 +98,13 @@ def render_facility_outputs(
 
     Raises:
         FacilityBuildError: ``profile-invalid`` when the render's
-            ``simulation.models`` does not resolve against the facility file.
+            ``simulation.models`` does not resolve against the facility file;
+            ``view-unsupported`` when a model the pyAML view is written for
+            has a deck pyAT cannot load. Either stop comes before any file is
+            written.
     """
     from osprey.facility import views
+    from osprey.facility.views.pyaml import check_measured_decks
     from osprey_facility.records import FacilityRecords
     from osprey_facility.served import resolve_served
 
@@ -114,6 +118,7 @@ def render_facility_outputs(
         built_databases=built_databases,
         content_dir=content_dir,
     )
+    check_measured_decks(inputs)
     target = render_dir / FACILITY_FILE
     write_facility_file(target, doc)
     written = [target]

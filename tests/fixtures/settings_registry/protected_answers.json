@@ -138,6 +138,8 @@
   {"path": ["approval", "tools", "patch_node", "zz_unknown_child"], "protected": true},
   {"path": ["approval", "tools", "pause_job"], "protected": true},
   {"path": ["approval", "tools", "pause_job", "zz_unknown_child"], "protected": true},
+  {"path": ["approval", "tools", "propose_panel"], "protected": true},
+  {"path": ["approval", "tools", "propose_panel", "zz_unknown_child"], "protected": true},
   {"path": ["approval", "tools", "queue_remove"], "protected": true},
   {"path": ["approval", "tools", "queue_remove", "zz_unknown_child"], "protected": true},
   {"path": ["approval", "tools", "queue_stop"], "protected": true},

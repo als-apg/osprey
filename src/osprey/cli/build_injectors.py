@@ -53,6 +53,8 @@ from osprey.deployment.host_binding import (
     LISTENS_KEY,
     osprey_owns_binding,
 )
+from osprey.deployment.web_terminals.roster import CHANGE_PROPOSALS_PANEL_ID
+from osprey.interfaces.change_proposals import PREPARE_BUDGET_S
 from osprey.optimizer_connection import OPTIMIZER_PANEL_READ_TIMEOUT_S
 from osprey.repo_layout import entry as root_entry
 from osprey.utils.config_writer import (
@@ -86,6 +88,7 @@ if TYPE_CHECKING:
     )
     from osprey.cli.build_profile_archiver import VAArchiverConfig
     from osprey.cli.build_profile_model import BuildProfile
+    from osprey.cli.build_profile_schema import ChangeProposalsConfig
 
 logger = get_logger("build")
 
@@ -2047,6 +2050,107 @@ def _inject_optimizer_web(optimizer_web: OptimizerWebConfig, project_path: Path)
     logger.debug(
         "    Images:     `osprey up` builds the optimizer-web image locally. Use `--dev` to "
         "bake in your local osprey checkout; set OSPREY_OPTIMIZER_WEB_IMAGE to use a "
+        "published image."
+    )
+
+
+#: How much longer than one preparation's budget the admin terminal's panel
+#: proxy waits on the change-proposals service, so the service's own typed
+#: answer (or its timed-out refusal) reaches the page instead of the proxy's 502.
+CHANGE_PROPOSALS_PROXY_MARGIN_S = 10.0
+
+#: The ``web.panels.change-proposals.read_timeout_s`` the build writes (an
+#: explicit one in the profile's ``config:`` wins).
+CHANGE_PROPOSALS_PANEL_READ_TIMEOUT_S = PREPARE_BUDGET_S + CHANGE_PROPOSALS_PROXY_MARGIN_S
+
+
+def _inject_change_proposals(change_proposals: ChangeProposalsConfig, project_path: Path) -> None:
+    """Wire the change-proposals service and its door-only panel entry into a built project.
+
+    The same steps as :func:`_inject_optimizer_web`: copy the bundled
+    ``templates/services/change_proposals/`` compose template, write
+    ``services.change_proposals`` and register it in ``deployed_services``,
+    and register the ``web.panels.change-proposals`` entry at the service root:
+    ``door_only`` (proxied, listed nowhere), no label, and ``read_timeout_s``
+    lifting the panel proxy's 30 s bound above one preparation's budget (an
+    explicit ``url``, ``door_only`` or ``read_timeout_s`` from a config override
+    wins). No profile selects the entry: the build switches it on in an admin
+    access level's render only, so in every other render it stays off and
+    declares nothing.
+
+    Args:
+        change_proposals: Validated change-proposals configuration from the build profile.
+        project_path: Root of the built project.
+    """
+    src_dir = bundled_services_dir() / "change_proposals"
+    if not src_dir.is_dir():
+        logger.warning("No package template for the change_proposals service at %s", src_dir)
+        return
+
+    dest_services_root = project_path / SERVICES_DIR
+    dest_services_root.mkdir(exist_ok=True)
+    _copy_shared_service_partials(dest_services_root)
+    _refresh_service_dir(
+        src_dir,
+        dest_services_root / "change_proposals",
+        "change_proposals",
+        _user_owned_services(project_path),
+    )
+
+    config_path = project_path / "config.yml"
+    if not config_path.exists():
+        logger.warning("config.yml not found. Skipping the change_proposals config registration.")
+        return
+
+    config = load_config_document(config_path)
+
+    config.setdefault("services", {})
+    anchored_put(
+        config["services"],
+        "change_proposals",
+        _carry_authored_keys(
+            config["services"],
+            "change_proposals",
+            {"path": "./services/change_proposals", "port": change_proposals.port},
+        ),
+    )
+    deployed = config.get("deployed_services", []) or []
+    if "change_proposals" not in [str(s) for s in deployed]:
+        anchored_append(deployed, "change_proposals")
+    config["deployed_services"] = deployed
+
+    default_url = f"${{CHANGE_PROPOSALS_URL:-http://localhost:{change_proposals.port}}}"
+    panels = config.setdefault("web", {}).setdefault("panels", {})
+    panel_cfg = panels.get(CHANGE_PROPOSALS_PANEL_ID)
+    if panel_cfg is None:
+        anchored_put(
+            panels,
+            CHANGE_PROPOSALS_PANEL_ID,
+            {
+                "url": default_url,
+                "door_only": True,
+                "read_timeout_s": CHANGE_PROPOSALS_PANEL_READ_TIMEOUT_S,
+            },
+        )
+    else:
+        if not panel_cfg.get("url"):
+            anchored_put(panel_cfg, "url", default_url)
+        if "door_only" not in panel_cfg:
+            anchored_put(panel_cfg, "door_only", True)
+        # ``null`` is an explicit choice (unbounded), so only an absent key is filled.
+        if "read_timeout_s" not in panel_cfg:
+            anchored_put(panel_cfg, "read_timeout_s", CHANGE_PROPOSALS_PANEL_READ_TIMEOUT_S)
+
+    save_config_document(config_path, config)
+
+    logger.debug("  ✓ Injected the change-proposals service (port %d)", change_proposals.port)
+    logger.debug(
+        "    Forge:      name it in .env (CHANGE_PROPOSALS_FORGE, CHANGE_PROPOSALS_FORGE_URL, "
+        "CHANGE_PROPOSALS_PROJECT, CHANGE_PROPOSALS_TOKEN)."
+    )
+    logger.debug(
+        "    Images:     `osprey up` builds the change-proposals image locally. Use `--dev` "
+        "to bake in your local osprey checkout; set OSPREY_CHANGE_PROPOSALS_IMAGE to use a "
         "published image."
     )
 

@@ -41,6 +41,7 @@ from osprey.profiles.web_panels import (
 )
 
 __all__ = [
+    "admin_render_panels",
     "apply_panel_selection",
     "panel_id_errors",
     "panel_leaf_spellings",
@@ -76,6 +77,27 @@ def panel_selection_overrides(
         return {}
     shown = set(selected_panels) | UNIVERSAL_PANELS
     return {str(pid): str(pid) in shown for pid in panels}
+
+
+def admin_render_panels(rendered_config: Mapping[str, Any]) -> tuple[str, ...]:
+    """The panel entries the build selects for an admin access level's render.
+
+    The change-proposals service's door-only entry: no profile selects it,
+    because whether a render shows it is a fact of the render (the admin flag,
+    :func:`osprey.deployment.web_terminals.artifacts.config_is_settings_admin`),
+    not of a tab list. Every other render leaves it unselected, so the build
+    switches off any such block it carries.
+
+    Args:
+        rendered_config: The render's ``config.yml``, after the injectors.
+
+    Returns:
+        The ids to add to the selection; empty for a render that is no admin's.
+    """
+    from osprey.deployment.web_terminals.artifacts import config_is_settings_admin
+    from osprey.deployment.web_terminals.roster import CHANGE_PROPOSALS_PANEL_ID
+
+    return (CHANGE_PROPOSALS_PANEL_ID,) if config_is_settings_admin(rendered_config) else ()
 
 
 def apply_panel_selection(config_path: Path, projection: Mapping[str, bool]) -> None:

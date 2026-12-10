@@ -1154,6 +1154,34 @@ def _terminal_secrets(config: Any, root: Path) -> dict[str, str] | None:
     return secrets or None
 
 
+#: The rendered-config flag that marks the admin login's access level.
+SETTINGS_ADMIN_FLAG = "web.config_panel.enabled"
+
+
+def config_is_settings_admin(render_config: Any) -> bool:
+    """Whether a rendered config turns on :data:`SETTINGS_ADMIN_FLAG`.
+
+    Read the way the terminal reads its own flag
+    (:func:`osprey.interfaces.web_terminal.config_view.coerce_config_flag`,
+    default off).
+    """
+    from osprey.interfaces.web_terminal.config_view import coerce_config_flag
+
+    value: Any = render_config
+    for part in SETTINGS_ADMIN_FLAG.split("."):
+        value = value.get(part) if isinstance(value, Mapping) else None
+    return coerce_config_flag(SETTINGS_ADMIN_FLAG, value, False)
+
+
+def settings_admin_renders(config: Any, root: Path) -> set[str]:
+    """Renders whose rendered config is a settings admin's (:func:`config_is_settings_admin`)."""
+    return {
+        name
+        for name, document in rendered_configs(config, root).items()
+        if config_is_settings_admin(document)
+    }
+
+
 def resolve_render_inputs(config: Any, repo_root: Path | str) -> dict[str, Any]:
     """Every disk-derived input the deploy hands :func:`render_web_terminals`.
 
@@ -1241,6 +1269,9 @@ def resolve_render_inputs(config: Any, repo_root: Path | str) -> dict[str, Any]:
         # The renders that show the screen viewer: each binds the declared
         # screen sets into its library.
         "canopy_renders": renders_declaring_panel(config, root, CANOPY_PANEL),
+        # The admin login's access levels: each login on one is a settings
+        # admin, named to every terminal and given both sides of the store.
+        "settings_admin_renders": settings_admin_renders(config, root),
         # A pure read, like every other disk-derived input here: the deploy path
         # provisions the bundle directory before this render (see
         # deploy_up_web_terminals), and this asks what group it ended up with so

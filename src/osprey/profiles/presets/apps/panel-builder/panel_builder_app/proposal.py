@@ -33,20 +33,21 @@ area as JSON (:func:`record_line`). :func:`recorded` reads it back from an open 
 the draft a request was proposed from is known without guessing it from the
 branch. Nothing the author wrote can stand on that line.
 
-Standard library only. The forge is whatever object is handed in with the
-:class:`panel_builder_app.forge.Forge` interface, so the tests need no network.
+The forge is whatever object is handed in with the
+:class:`osprey.apps.sdk.forge.Forge` interface, so the tests need no network;
+the untrusted-text helpers are the SDK's (:mod:`osprey.apps.sdk.forge`).
 """
 
 from __future__ import annotations
 
 import json
 import re
-import unicodedata
-from collections.abc import Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import PurePosixPath
 from typing import Any
 
+from osprey.apps.sdk.forge import clean_block, clean_line, code, fenced
 from panel_builder_app import menu
 
 # ── the draft store's own rules (CANOPY's) ───────────────────────────────────
@@ -199,46 +200,6 @@ class Proposal:
     @property
     def screen_path(self) -> str:
         return next(iter(self.files))
-
-
-# ── untrusted text ───────────────────────────────────────────────────────────
-
-
-def clean_line(text: Any, limit: int) -> str:
-    """*text* as one line: no control or format characters, whitespace runs joined, capped."""
-    kept = "".join(" " if ch in "\r\n\t\v\f" else ch for ch in str(text))
-    kept = "".join(ch for ch in kept if unicodedata.category(ch)[0] != "C")
-    kept = " ".join(kept.split())
-    return kept[:limit].rstrip()
-
-
-def clean_block(text: Any, limit: int) -> str:
-    """*text* as lines: newline and tab kept, every other control or format character dropped."""
-    text = str(text).replace("\r\n", "\n").replace("\r", "\n")
-    kept = "".join(ch for ch in text if ch in "\n\t" or unicodedata.category(ch)[0] != "C")
-    return kept.strip("\n")[:limit].rstrip()
-
-
-def inert(text: str) -> str:
-    """*text* with its backticks replaced, so it cannot end the code span or fence around it."""
-    return text.replace("`", "'")
-
-
-def code(text: Any, limit: int = MAX_NAME_CHARS) -> str:
-    """*text* as one inline code span; an empty value says so."""
-    cleaned = inert(clean_line(text, limit))
-    return f"`{cleaned}`" if cleaned else "(empty)"
-
-
-def fenced(text: str) -> str:
-    """*text* as a fenced block, every line behind ``| ``.
-
-    Backticks are replaced, and no line of the text starts a line of the
-    description: it cannot close the block, and a line such as ``/merge`` is
-    not at the start of a line even for a reader that ignores the fence.
-    """
-    body = "\n".join(f"| {line}".rstrip() for line in inert(text).split("\n"))
-    return "```text\n" + body + "\n```"
 
 
 # ── reading the draft ────────────────────────────────────────────────────────
@@ -625,6 +586,7 @@ def describe(
     proposal: Proposal,
     *,
     replaces: bool,
+    replaced: Collection[str] = (),
     noun: str = "merge request",
     absent: list[str] | None = None,
     menu_note: str = "",
@@ -634,6 +596,8 @@ def describe(
     Args:
         proposal: The proposal.
         replaces: Whether the screen file is on the target branch already.
+        replaced: The other committed files (carried screens, images) that are
+            on the target branch already, so the request overwrites them.
         noun: What the forge calls the request.
         absent: The screens referred to that are neither carried nor in the
             library, as the screens spell them.
@@ -668,7 +632,22 @@ def describe(
     ]
     if proposal.parts:
         lines += ["**Screens it refers to, committed with it**", ""]
-        lines += [f"- {code(path)}" for path in proposal.parts]
+        lines += [
+            f"- {code(path)}"
+            + (" (replaces the file on the target branch)" if path in replaced else "")
+            for path in proposal.parts
+        ]
+        lines.append("")
+    others = sorted(path for path in replaced if path not in proposal.parts)
+    if others:
+        lines += [
+            "**Other files this replaces.** These are on the target branch already and the "
+            "request overwrites them:",
+            "",
+        ]
+        lines += [f"- {code(path)}" for path in others[:MAX_ROWS]]
+        if len(others) > MAX_ROWS:
+            lines.append(f"- and {len(others) - MAX_ROWS} more; read the files.")
         lines.append("")
     files = "these files" if proposal.parts else "this file"
     lines += [f"**Channels {files} can write**", ""]
@@ -769,6 +748,9 @@ def propose(forge: Any, settings: Settings, proposal: Proposal) -> dict[str, Any
             raise ProposalError("internal error: a file outside the panel folder")
     base = settings.base_branch
     replaces = forge.exists(proposal.screen_path, base)
+    replaced = [
+        path for path in proposal.files if path != proposal.screen_path and forge.exists(path, base)
+    ]
     absent = [ref for path, ref in proposal.expected.items() if not forge.exists(path, base)]
     files, menu_note = _with_menu(forge, settings, proposal)
     forge.commit(branch=proposal.branch, base=base, message=commit_message(proposal), files=files)
@@ -780,6 +762,7 @@ def propose(forge: Any, settings: Settings, proposal: Proposal) -> dict[str, Any
             description=describe(
                 proposal,
                 replaces=replaces,
+                replaced=replaced,
                 noun=forge.request_noun,
                 absent=absent,
                 menu_note=menu_note,

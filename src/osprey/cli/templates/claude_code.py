@@ -551,8 +551,8 @@ def config_derived_context(config: dict, project_dir: Path) -> dict[str, Any]:
         # terminology tables render from them.
         "facility_facts": facility_facts,
         "middle_layer_families": _middle_layer_families(facility),
-        # The gate for the pyat-specialist agent: a render that serves no model
-        # with a deck has no lattice for it to load. A plain truthiness test,
+        # The gate for the pyat-specialist agent: a render that serves no pyat
+        # model with a deck has no lattice for it to load. A plain truthiness test,
         # merged before resolve_agents runs, like the server gates above.
         "served_decks": _served_decks(facility_facts, facility),
         "simulator_dir": _simulator_dir(),
@@ -647,6 +647,11 @@ def config_derived_context(config: dict, project_dir: Path) -> dict[str, Any]:
         # The code-review hook's deadline — _build_framework_hook_rules renders it
         # as both the rule's timeout and the command's --deadline.
         "code_review_deadline_s": _code_review_deadline_s(config),
+        # The id of every panel block the render shows, and each application's
+        # read tools by full name: the brief offers an application's tools in its
+        # guidance only beside its shown panel, by the names its server serves.
+        "shown_panels": _shown_panels(config),
+        "app_read_tools": _app_read_tools(config),
         # `panel:<id>`, true for every panel block the render shows: the
         # condition a `shown_when: panel` application server carries, merged
         # before resolve_servers runs like the server gates above.
@@ -664,6 +669,17 @@ def _app_blocks(config: Mapping[str, Any]) -> list[tuple[str, Mapping[str, Any]]
     if not isinstance(apps, Mapping):
         return []
     return [(str(name), block) for name, block in apps.items() if isinstance(block, Mapping)]
+
+
+def _app_read_tools(config: Mapping[str, Any]) -> dict[str, list[str]]:
+    """Every ``apps.<name>.tools.read`` list, as ``mcp__<name>__<tool>``, by application name."""
+    found: dict[str, list[str]] = {}
+    for name, block in _app_blocks(config):
+        tools = block.get("tools")
+        read = tools.get("read") if isinstance(tools, Mapping) else None
+        if isinstance(read, list) and read:
+            found[name] = [f"mcp__{name}__{tool}" for tool in read]
+    return found
 
 
 def _app_agents(config: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
@@ -720,20 +736,22 @@ def _app_error_types(config: Mapping[str, Any]) -> dict[str, dict[str, str | Non
     return types
 
 
-def _shown_panel_keys(config: Mapping[str, Any]) -> dict[str, bool]:
-    """``{"panel:<id>": True}`` for every ``web.panels`` block the render shows."""
-    from osprey.apps.projection import PANEL_CONDITION_PREFIX
+def _shown_panels(config: Mapping[str, Any]) -> list[str]:
+    """The id of every ``web.panels`` block the render shows, sorted."""
     from osprey.profiles.web_panels import panel_spec_enabled
 
     web = config.get("web")
     panels = web.get("panels") if isinstance(web, Mapping) else None
     if not isinstance(panels, Mapping):
-        return {}
-    return {
-        f"{PANEL_CONDITION_PREFIX}{pid}": True
-        for pid, block in panels.items()
-        if panel_spec_enabled(block)
-    }
+        return []
+    return sorted(str(pid) for pid, block in panels.items() if panel_spec_enabled(block))
+
+
+def _shown_panel_keys(config: Mapping[str, Any]) -> dict[str, bool]:
+    """``{"panel:<id>": True}`` for every ``web.panels`` block the render shows."""
+    from osprey.apps.projection import PANEL_CONDITION_PREFIX
+
+    return {f"{PANEL_CONDITION_PREFIX}{pid}": True for pid in _shown_panels(config)}
 
 
 def _code_review_deadline_s(config: dict) -> int:
@@ -816,7 +834,7 @@ def _pyaml_dir() -> str:
     return f"{BUILD_DIR_NAME}/{VIEWS_DIR}/{path}"
 
 
-def _served_decks(facts: dict[str, Any], facility: dict[str, Any]) -> list[dict[str, str]]:
+def _served_decks(facts: dict[str, Any], facility: dict[str, Any]) -> list[dict[str, Any]]:
     """The decks a render serves that the pyat-specialist can load.
 
     Args:
@@ -824,28 +842,44 @@ def _served_decks(facts: dict[str, Any], facility: dict[str, Any]) -> list[dict[
         facility: The render's facility file (``{}`` when it holds none).
 
     Returns:
-        ``{"model", "path"}`` for each of the facts' served models, engine
-        other than ``texture``, whose facility-file record names a deck,
-        sorted by model; ``path`` is the file the simulator view writes the
-        deck to, relative to the deployment root, the directory
-        ``mcp__python__execute`` runs in.
+        One entry for each of the facts' served ``pyat`` models whose
+        facility-file record names a deck, sorted by model: ``model``;
+        ``path``, the file the simulator view writes the deck to, relative to
+        the deployment root, the directory ``mcp__python__execute`` runs in;
+        and ``periodic``, the facts' word on whether the model's path closes.
+        A single-pass entry also carries ``twiss_in``, the model's initial
+        conditions as the engine's ``prepare`` normalises them: every key, each
+        at its full length, as lists of floats.
+
+    Raises:
+        FacilityBuildError: a single-pass model's ``twiss_in`` is one the
+            engine refuses.
     """
     from osprey.facility.views.simulator import served_deck_path
-    from osprey_facility import TEXTURE
+    from osprey.simulation.engines.pyat import _normalise_twiss
 
-    paths = {
-        str(model.get("name")): served_deck_path(model)
+    records = {
+        str(model.get("name")): model
         for model in facility.get("models", [])
-        if isinstance(model, dict)
+        if isinstance(model, dict) and served_deck_path(model)
     }
-    return [
-        {"model": name, "path": f"{_simulator_dir()}/{paths[name]}"}
-        for name in sorted(
-            str(model["name"])
-            for model in facts.get("models", [])
-            if model.get("served") and model.get("engine") != TEXTURE and paths.get(model["name"])
-        )
-    ]
+    decks: list[dict[str, Any]] = []
+    for model in sorted(facts.get("models", []), key=lambda model: str(model["name"])):
+        name = str(model["name"])
+        record = records.get(name)
+        if not model.get("served") or model.get("engine") != "pyat" or record is None:
+            continue
+        entry: dict[str, Any] = {
+            "model": name,
+            "path": f"{_simulator_dir()}/{served_deck_path(record)}",
+            "periodic": model.get("periodic"),
+        }
+        if model.get("periodic") is False:
+            block = (record.get("settings") or {}).get("pyat") or {}
+            twiss = _normalise_twiss(block.get("twiss_in"), str(record["deck"]), name)
+            entry["twiss_in"] = {key: values.tolist() for key, values in twiss.items()}
+        decks.append(entry)
+    return decks
 
 
 def _middle_layer_families(facility: dict[str, Any]) -> dict[str, list[dict[str, str | None]]]:
@@ -1099,6 +1133,24 @@ def framework_agent_names() -> list[str]:
     )
 
 
+def settings_draft_offered(
+    project_root_override: Path | str | None,
+    runtime_venv_dir: Path | str | None,
+    runtime_interpreter: str | None,
+) -> bool:
+    """Whether a render built with these arguments runs in a container.
+
+    An image render names the image's interpreter, and an explicit runtime root
+    with no local venv is rendered for another machine. Both offer the
+    settings-draft tool; a host render does not. The build records the answer in
+    the render's manifest (``creation.settings_draft_offered``) because a regen
+    over the render has none of these arguments.
+    """
+    return runtime_interpreter is not None or (
+        project_root_override is not None and runtime_venv_dir is None
+    )
+
+
 def build_claude_code_context(
     template_root: Path,  # noqa: ARG001 - context-builder signature; this context is rebuilt from the project directory and the config
     jinja_env,  # noqa: ARG001 - context-builder signature; this context is rebuilt from the project directory and the config
@@ -1147,6 +1199,7 @@ def build_claude_code_context(
     preset = None
     claude_md_template = DEFAULT_CLAUDE_MD_TEMPLATE
     artifacts: dict[str, list[str]] = {}
+    draft_recorded = False
     if manifest_path.exists():
         try:
             manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -1155,6 +1208,7 @@ def build_claude_code_context(
             preset = creation.get("template")
             claude_md_template = manifest_mod.recorded_claude_md_template(manifest_data)
             artifacts = manifest_data.get("artifacts", {})
+            draft_recorded = manifest_mod.recorded_settings_draft_offered(manifest_data)
         except (json.JSONDecodeError, OSError):
             pass
 
@@ -1272,6 +1326,16 @@ def build_claude_code_context(
         plan_mode_denied_tools,
         resolve_agents,
         resolve_servers,
+    )
+
+    # The settings-draft tool is offered to every render that runs in a
+    # container. The build knows the destination and records it in the manifest;
+    # a regen inside the container (which knows neither) reads it back, so the
+    # two render the same permission list. A host render offers no tray, so its
+    # permission list stays without the row; the server still registers the tool
+    # only where a tray exists at run time.
+    ctx["settings_draft_offered"] = draft_recorded or settings_draft_offered(
+        project_root_override, runtime_venv_dir, runtime_interpreter
     )
 
     ctx["servers"] = resolve_servers(claude_code_config, ctx)
@@ -2859,34 +2923,36 @@ def _lint_write_tools_are_gated(ctx: dict, fw_pre_rules: list[dict]) -> None:
     the declared-gate warning above.
 
     It also carries one guard that is not about the built-ins at all: the
-    container's setup-capability check reads the profile's deny and not this
-    floor, so the two must not swap roles (see the check itself, below). It
-    lives here because this is the build's one lint that already holds the
-    rendered floor in its hand.
+    deployment-edit guards read the setup tool's deny from the profile and not
+    from this floor, so the two must not swap roles (see the check itself,
+    below). It lives here because this is the build's one lint that already
+    holds the rendered floor in its hand.
 
     Raises:
         BuildProfileError: Naming the first write-capable built-in that is
             neither hard-denied nor matched by any ``PreToolUse`` rule — or
             reporting that the setup tool has moved into
             :data:`~osprey.agent_runner.tool_names.DENY_DEFAULTS`, where the
-            container's capability check cannot see it.
+            deployment-edit guards cannot see it.
     """
-    # The container's chown of `build/config.yml` is decided one step earlier,
-    # from the PROFILE's own deny/remove_deny alone (build_cmd.
-    # _profile_setup_patch_capable) — it never sees this floor. That parity
-    # holds only while the setup tool is denied by profiles and not by
-    # DENY_DEFAULTS, so moving the deny down into the floor would leave every
-    # render reading as capable and hand every image's config.yml to the
-    # agent. Checked here rather than trusted: this is the one place that knows
-    # the floor's contents at build time.
+    # The setup tool is the host's deployment-edit door, and every guard that
+    # counts that door (the roster's tier and shared-card guards, the shared
+    # render lint, the person layer's setup door) reads it from the PROFILE's
+    # own deny/remove_deny through profile_conventions.is_setup_patch_capable —
+    # none of them sees this floor. That parity holds only while the setup
+    # tool is denied by profiles and not by DENY_DEFAULTS: moving the deny down
+    # into the floor would leave every render reading as holding the door
+    # while its settings.json denies the tool, so the guards would refuse
+    # shared logins and default tiers that hold nothing. Checked here rather
+    # than trusted: this is the one place that knows the floor's contents at
+    # build time.
     if any(fnmatchcase(SETUP_PATCH_TOOL, entry) for entry in DENY_DEFAULTS):
         raise BuildProfileError(
             f"{SETUP_PATCH_TOOL!r} is denied by the DENY_DEFAULTS floor, which the "
-            "container's setup-capability check does not read: every rendered "
-            "Dockerfile would chown build/config.yml to the agent's user while "
-            "the tool that edits it is in fact denied. Keep the deny in the "
-            "presets (claude_code.permissions.deny), or teach "
-            "build_cmd._profile_setup_patch_capable about the floor."
+            "deployment-edit guards do not read: every render would count as "
+            "holding the setup door while the tool is in fact denied. Keep the "
+            "deny in the presets (claude_code.permissions.deny), or teach "
+            "profile_conventions.is_setup_patch_capable about the floor."
         )
 
     from osprey_connectors.types import tier_allows

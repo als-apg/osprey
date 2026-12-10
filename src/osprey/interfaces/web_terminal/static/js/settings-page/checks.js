@@ -7,6 +7,17 @@
  * the reviewer's rules, quoted from GET /api/code-review (whose file path is
  * never shown).
  *
+ * A setting the login may propose carries its native control on its row,
+ * drawn from the row's `change` object: the limits mode as a dropdown over
+ * its two served values (turning the check off is never offered), code
+ * review as a switch, what it does when it objects as a dropdown, its time
+ * limit as a number ending in "Add to proposed changes", and each watchdog
+ * as a switch: "turn on" for one the deployment ships switched off beside
+ * "turn off" for a running one. A control stages a line in the tray
+ * (draft.js); the row then reads "proposed" with the marks the server
+ * returned. A row the login may not propose shows why; a login with no tray
+ * sees values only and the one no-tray line.
+ *
  * Live state comes from GET /api/safety-switches, which every login reads: a
  * check its switch has turned off reads in amber with who turned it off and
  * when, and a change frame re-draws the detail. Only the admin, and only when
@@ -20,23 +31,48 @@ import { offSentence, switchRow, watchSafetySwitches } from '../safety-switches.
 import { el } from '/design-system/js/dom.js';
 import { renderState } from '/design-system/js/panel-state.js';
 import { registerSettingsDetail, textEl } from './page.js';
+import {
+  NO_STAGING,
+  addButton,
+  changesOf,
+  errorNote,
+  followDraft,
+  liveStaging,
+  noTrayLine,
+  offersControl,
+  proposedNote,
+  refusalNote,
+  selectControl,
+  shownValue,
+  switchControl,
+} from './draft.js';
+
+/** @typedef {import('./draft.js').RowChange} RowChange */
+/** @typedef {import('./draft.js').Staging} Staging */
 
 /**
  * `GET /api/settings/checks`.
  * @typedef {{
  *   label: string,
  *   intro: string[],
- *   limits: { label: string, on: boolean, mode: string, value: string },
+ *   limits: { label: string, on: boolean, mode: string, value: string, change?: RowChange },
  *   code_review: {
  *     label: string,
  *     on: boolean,
  *     readable: boolean,
  *     value: string | null,
- *     level: { label: string, value: string | null },
- *     time_limit: { label: string, value: number | null },
+ *     change?: RowChange,
+ *     level: { label: string, value: string | null, change?: RowChange },
+ *     time_limit: { label: string, value: number | null, change?: RowChange },
  *     rules: { label: string, body: string | null },
  *   },
- *   watchdog: { label: string, on: boolean, value: string | null, meaning: string },
+ *   watchdog: {
+ *     label: string,
+ *     on: boolean,
+ *     value: string | null,
+ *     meaning: string,
+ *     rows?: Array<{ name: string, on: boolean, change: RowChange }>,
+ *   },
  * }} ChecksPayload
  */
 
@@ -48,6 +84,14 @@ const LEVEL_WORDS = Object.freeze(
   /** @type {Record<string, string>} */ ({
     flag: 'flags it',
     block: 'stops the run',
+  })
+);
+
+/** How each limits mode reads in its dropdown, by `control_system.limits_checking.mode`. */
+const MODE_WORDS = Object.freeze(
+  /** @type {Record<string, string>} */ ({
+    optional: 'written without a range check',
+    exclusive: 'writes refused',
   })
 );
 
@@ -71,6 +115,55 @@ function valueRow(label, value, warn = false) {
 }
 
 /**
+ * Put a setting's control on its row: the control where the login may
+ * propose it, then the "proposed" note or why there is no control. Returns
+ * the row's staging error line, if any, to go under it.
+ * @param {HTMLElement} row
+ * @param {Staging} staging
+ * @param {RowChange | undefined} change
+ * @param {(change: RowChange) => HTMLElement} control
+ * @returns {HTMLElement[]}
+ */
+function withControl(row, staging, change, control) {
+  if (offersControl(staging, change)) {
+    const holder = el('span', 'val ctl');
+    holder.appendChild(control(change));
+    row.appendChild(holder);
+  }
+  for (const note of [proposedNote(staging, change), refusalNote(staging, change)]) {
+    if (note) row.appendChild(note);
+  }
+  const error = errorNote(staging, change);
+  return error ? [row, error] : [row];
+}
+
+/**
+ * The time limit: a number ending in "Add to proposed changes".
+ * @param {Staging} staging
+ * @param {RowChange} change
+ * @param {string} label
+ */
+function numberControl(staging, change, label) {
+  const wrap = el('span', 'number-control');
+  const input = /** @type {HTMLInputElement} */ (el('input', 'osprey-field-input'));
+  input.type = 'number';
+  input.min = '0';
+  input.setAttribute('aria-label', label);
+  const shown = shownValue(staging, change);
+  input.value = shown === null || shown === undefined ? '' : String(shown);
+  if (staging.line(change.handle)) input.classList.add('is-proposed');
+  const add = addButton(staging);
+  const sync = () => {
+    add.disabled = input.value.trim() === '' || !Number.isFinite(Number(input.value));
+  };
+  input.addEventListener('input', sync);
+  add.addEventListener('click', () => staging.stage(change.handle, Number(input.value)));
+  sync();
+  wrap.append(input, add);
+  return wrap;
+}
+
+/**
  * The watchdog row's value: on or off, then what it watches for.
  * @param {ChecksPayload['watchdog']} watchdog
  */
@@ -83,15 +176,31 @@ function watchdogValue(watchdog) {
  * reviewer's rules quoted.
  * @param {ChecksPayload['code_review']} review
  * @param {string | null} rules
+ * @param {Staging} staging
  * @returns {HTMLElement[]}
  */
-function reviewDetails(review, rules) {
+function reviewDetails(review, rules, staging) {
   /** @type {HTMLElement[]} */
   const parts = [];
   const level = review.level.value;
-  if (level) parts.push(valueRow(review.level.label, LEVEL_WORDS[level] ?? level));
+  if (level) {
+    const word = (/** @type {any} */ value) => LEVEL_WORDS[value] ?? String(value);
+    parts.push(
+      ...withControl(valueRow(review.level.label, word(level)), staging, review.level.change, (c) =>
+        selectControl(staging, c, review.level.label, word)
+      )
+    );
+  }
   if (review.time_limit.value !== null) {
-    parts.push(valueRow(review.time_limit.label, `${review.time_limit.value} s`));
+    const label = review.time_limit.label;
+    parts.push(
+      ...withControl(
+        valueRow(label, `${review.time_limit.value} s`),
+        staging,
+        review.time_limit.change,
+        (c) => numberControl(staging, c, label)
+      )
+    );
   }
   const body = review.rules.body ?? rules;
   if (body) {
@@ -104,13 +213,32 @@ function reviewDetails(review, rules) {
 }
 
 /**
+ * One row per watchdog, the running ones first, each with its switch.
+ * @param {NonNullable<ChecksPayload['watchdog']['rows']>} rows
+ * @param {Staging} staging
+ * @returns {HTMLElement[]}
+ */
+function watchdogRows(rows, staging) {
+  return rows.flatMap((watchdog) => {
+    const row = valueRow(watchdog.name, watchdog.on ? 'on' : 'off', !watchdog.on);
+    row.classList.add('watchdog-row');
+    row.dataset.name = watchdog.name;
+    return withControl(row, staging, watchdog.change, (c) =>
+      switchControl(staging, c, watchdog.name)
+    );
+  });
+}
+
+/**
  * Draw the detail.
  * @param {HTMLElement} body
  * @param {ChecksPayload} data
- * @param {{ rules?: string | null, live?: SafetySwitchState | null, admin?: boolean }} [extra]
- *   the reviewer's rules text, the switches' live state, and whether the viewer is the admin
+ * @param {{ rules?: string | null, live?: SafetySwitchState | null, admin?: boolean, staging?: Staging }} [extra]
+ *   the reviewer's rules text, the switches' live state, whether the viewer is
+ *   the admin, and what the controls read and call (values only without it)
  */
 export function drawChecks(body, data, extra = {}) {
+  const staging = extra.staging ?? NO_STAGING;
   const live = extra.live ?? { switches: [], canChange: false };
   const showSwitches = extra.admin === true && live.canChange;
   /** @param {string} check */
@@ -125,13 +253,14 @@ export function drawChecks(body, data, extra = {}) {
    * @param {string} value
    * @param {boolean} off  off in the render
    * @param {HTMLElement[]} [details]
+   * @param {(row: HTMLElement) => HTMLElement[]} [control]  puts the check's own control on its row
    */
-  const block = (check, label, value, off, details = []) => {
+  const block = (check, label, value, off, details = [], control = (row) => [row]) => {
     const node = el('div', 'settings-check');
     node.dataset.check = check;
     const sw = switchFor(check);
     const liveOff = sw !== null && !sw.on;
-    node.appendChild(valueRow(label, value, off || liveOff));
+    node.append(...control(valueRow(label, value, off || liveOff)));
     if (sw && liveOff) node.appendChild(textEl(offSentence(sw), 'line warn live-off'));
     if (sw && showSwitches) node.appendChild(switchRow(sw, true));
     node.append(...details);
@@ -141,17 +270,32 @@ export function drawChecks(body, data, extra = {}) {
   const review = data.code_review;
   /** @type {HTMLElement[]} */
   const parts = (data.intro ?? []).map((line) => textEl(line, 'line sec'));
+  const noTray = noTrayLine(staging);
+  if (noTray) parts.unshift(noTray);
+  const modeWord = (/** @type {any} */ value) => MODE_WORDS[value] ?? String(value);
   parts.push(
     el('div', 'rule'),
-    block('limits', data.limits.label, data.limits.value, !data.limits.on),
+    block('limits', data.limits.label, data.limits.value, !data.limits.on, [], (row) =>
+      withControl(row, staging, data.limits.change, (c) =>
+        selectControl(staging, c, data.limits.label, modeWord)
+      )
+    ),
     block(
       'code-review',
       review.label,
       review.on ? 'on' : (review.value ?? 'off'),
       !review.on,
-      review.on ? reviewDetails(review, extra.rules ?? null) : []
+      review.on ? reviewDetails(review, extra.rules ?? null, staging) : [],
+      (row) =>
+        withControl(row, staging, review.change, (c) => switchControl(staging, c, review.label))
     ),
-    block('watchdog', data.watchdog.label, watchdogValue(data.watchdog), !data.watchdog.on)
+    block(
+      'watchdog',
+      data.watchdog.label,
+      watchdogValue(data.watchdog),
+      !data.watchdog.on,
+      watchdogRows(data.watchdog.rows ?? [], staging)
+    )
   );
   body.replaceChildren(...parts);
 }
@@ -204,14 +348,20 @@ async function loadChecks(body, context) {
     data.code_review.on && data.code_review.rules.body === null ? await readRules() : null;
   if (!body.isConnected) return;
   const admin = context.overview.admin === true;
-  drawChecks(body, data, { rules, live, admin });
+  const changes = changesOf(context.overview);
+  const staging = changes ? liveStaging(changes) : NO_STAGING;
+  let current = live;
+  const redraw = () => drawChecks(body, data, { rules, live: current, admin, staging });
+  redraw();
   const stop = watchSafetySwitches((state) => {
     if (!body.isConnected) {
       stop();
       return;
     }
-    drawChecks(body, data, { rules, live: state, admin });
+    current = state;
+    redraw();
   });
+  followDraft(body, changes, redraw);
 }
 
 registerSettingsDetail('checks', renderChecks);

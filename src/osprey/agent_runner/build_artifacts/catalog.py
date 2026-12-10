@@ -673,6 +673,14 @@ def _get_default_artifacts() -> list[BuildArtifact]:
             is_directory=True,
         ),
         BuildArtifact(
+            canonical_name="services/change_proposals",
+            template_path="change_proposals",
+            output_path="services/change_proposals",
+            description="Change-proposals service compose template + image context",
+            template_root="services",
+            is_directory=True,
+        ),
+        BuildArtifact(
             canonical_name="services/graphdb",
             template_path="graphdb",
             output_path="services/graphdb",

@@ -9,6 +9,7 @@ a secret value — and leave the values themselves to ``settings_page/test_paylo
 # ruff: noqa: F811
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -34,6 +35,9 @@ from tests.interfaces.web_terminal.settings_page.conftest import (  # noqa: F401
 )
 
 _DETAILS = ("channel-limits", "permissions", "checks", "assistant")
+
+#: The first screen's rows for a login without a tray, in page order.
+_FIRST_SCREEN_ROWS = ["assistant", "channel-limits", "permissions", "checks", "notes"]
 
 
 class _Notes:
@@ -88,9 +92,10 @@ class TestOverFixtureRenders:
         assert body == {
             "admin": False,
             "rows": payload.overview(facts, notes_count=3)["rows"],
+            "changes": payload.changes(environ=os.environ),
             "search": payload.search_index(facts),
         }
-        assert [row["id"] for row in body["rows"]] == [s.id for s in registry().sections]
+        assert [row["id"] for row in body["rows"]] == _FIRST_SCREEN_ROWS
         assert next(r for r in body["rows"] if r["id"] == "notes")["count"] == 3
 
     @pytest.mark.parametrize("admin", [True, False])
@@ -193,7 +198,28 @@ def bare_project(tmp_path) -> Path:
 def test_overview_reads_a_project_without_a_render(bare_project):
     response = _client(bare_project).get("/api/settings")
     assert response.status_code == 200
-    assert [row["id"] for row in response.json()["rows"]] == [s.id for s in registry().sections]
+    assert [row["id"] for row in response.json()["rows"]] == _FIRST_SCREEN_ROWS
+
+
+@pytest.mark.usefixtures("notes")
+@pytest.mark.parametrize(
+    ("panels", "configured"),
+    [
+        ([{"id": "change-proposals", "url": "http://cp:1", "configDefined": True}], True),
+        # A runtime registration squatting the id is not the deployment's entry.
+        ([{"id": "change-proposals", "url": "http://cp:1"}], False),
+        ([], False),
+    ],
+    ids=["declared", "runtime-squat", "absent"],
+)
+def test_the_admin_is_told_pull_requests_are_set_up_by_the_declared_entry(
+    bare_project, panels, configured
+):
+    client = _client(bare_project, admin=True)
+    client.app.state.custom_panels = panels
+    changes = client.get("/api/settings").json()["changes"]
+    assert changes["forge_configured"] is configured
+    assert (changes["no_forge"] is None) is configured
 
 
 @pytest.mark.usefixtures("notes")

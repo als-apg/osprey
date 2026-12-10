@@ -29,6 +29,7 @@ from osprey.interfaces.web_terminal.slash_commands import (
 from osprey.settings_sources import (
     PERSON_SKILLS_SECTION,
     SETTINGS_SOURCES_FILENAME,
+    WATCHDOGS_OFF_SECTION,
     read_settings_sources,
 )
 
@@ -113,6 +114,34 @@ def test_admin_render_differs_from_the_regular_one_where_the_login_does(
     assert (regular.config.get("web", {}).get("config_panel", {}).get("enabled")) is not True
     assert "setup-mode" in {skill.name for skill in admin.skills}
     assert "setup-mode" not in {skill.name for skill in regular.skills}
+
+
+def test_watchdogs_off_are_the_sources_record_s(fixture_renders: FixtureRenders) -> None:
+    regular = read_render(fixture_renders.regular)
+    assert regular.sources is not None
+    record = json.loads((fixture_renders.regular / SETTINGS_SOURCES_FILENAME).read_text())
+    # The demo preset declares guard-circumvention and ships it switched off.
+    assert list(record[WATCHDOGS_OFF_SECTION]) == ["guard-circumvention"]
+    assert dict(regular.watchdogs_off) == record[WATCHDOGS_OFF_SECTION]
+    assert regular.watchdogs_off is regular.sources.watchdogs_off
+    with pytest.raises(TypeError):
+        regular.watchdogs_off["other"] = "x"  # type: ignore[index]
+    # A deployment that declares no watchdog has none to name.
+    person = read_render(fixture_renders.person)
+    assert person.sources is not None
+    assert dict(person.watchdogs_off) == {} == dict(person.sources.watchdogs_off)
+
+
+def test_watchdogs_off_is_empty_without_a_sources_record(
+    fixture_renders: FixtureRenders, tmp_path: Path
+) -> None:
+    render = tmp_path / "render"
+    shutil.copytree(fixture_renders.regular, render, symlinks=True)
+    (render / SETTINGS_SOURCES_FILENAME).unlink()
+    facts = read_render(render)
+    assert facts.sources is None
+    assert dict(facts.watchdogs_off) == {}
+    assert SETTINGS_SOURCES_FILENAME in facts.unreadable
 
 
 # ── the person layer ────────────────────────────────────────────────────────
@@ -376,6 +405,8 @@ def test_the_build_writes_the_shared_file_name() -> None:
         {"schema": 1},
         {"schema": 1, "keys": {"a.b": "default"}},
         {"schema": 1, "keys": {}, PERSON_SKILLS_SECTION: {"x": 3}},
+        {"schema": 1, "keys": {}, WATCHDOGS_OFF_SECTION: {"x": 3}},
+        {"schema": 1, "keys": {}, WATCHDOGS_OFF_SECTION: ["x"]},
         [],
     ],
 )

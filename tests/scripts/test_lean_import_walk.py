@@ -216,4 +216,4 @@ def test_the_walk_needs_exactly_one_known_package_key(
     _install(site, CONNECTORS)
     result = _walk(python, *args)
     assert result.returncode == 2
-    assert "usage: lean_import_walk.py <connectors|facility|panels>" in result.stderr
+    assert "usage: lean_import_walk.py <connectors|facility|panels|pyorbit>" in result.stderr

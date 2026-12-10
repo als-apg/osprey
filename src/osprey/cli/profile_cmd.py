@@ -2091,19 +2091,15 @@ def _materialize_profile_directory(
         applications = init_applications(normalized_preset, set_pairs)
         if applications:
             from .build_profile_merge import compute_preset_hash
-            from .build_profile_updates import APP_PROVENANCE_FILENAME, app_provenance_text
+            from .build_profile_updates import copy_bundled_app
 
             preset_hash = compute_preset_hash(normalized_preset)
             for app_name in applications:
-                app_target = target / APPS_DIRNAME / app_name
-                shutil.copytree(
+                copy_bundled_app(
                     preset_dir / APPS_DIRNAME / app_name,
-                    app_target,
-                    ignore=shutil.ignore_patterns("__pycache__", "*.py[co]"),
-                )
-                (app_target / APP_PROVENANCE_FILENAME).write_text(
-                    app_provenance_text(app_target, normalized_preset, preset_hash),
-                    encoding="utf-8",
+                    target / APPS_DIRNAME / app_name,
+                    normalized_preset,
+                    preset_hash,
                 )
             logger.debug("  Applications: %s", ", ".join(f"{name}/" for name in applications))
 

@@ -545,6 +545,21 @@ join_mounted_groups() {
     join_mounted_group OSPREY_STATE_DIR "${OSPREY_STATE_DIR:-}"
     probe_mounted_dir OSPREY_STATE_DIR "${OSPREY_STATE_DIR:-}" write
 
+    # The settings-change request store: this login's own requests, which the
+    # terminal writes, and the decisions on them, which it reads. Joined
+    # through the per-login binds and never through the root, because the root
+    # and its two side directories exist only as mount points in here and
+    # carry no provisioned group. Both halves are named by the render; a
+    # terminal missing either has no store to reach.
+    _store_root="${OSPREY_SETTINGS_CHANGES_DIR:-}"
+    _store_login="${OSPREY_TERMINAL_USER:-}"
+    if [ -n "$_store_root" ] && [ -n "$_store_login" ]; then
+        join_mounted_group OSPREY_SETTINGS_CHANGES_DIR "$_store_root/changes/$_store_login"
+        probe_mounted_dir OSPREY_SETTINGS_CHANGES_DIR "$_store_root/changes/$_store_login" write
+        join_mounted_group OSPREY_SETTINGS_CHANGES_DIR "$_store_root/decisions/$_store_login"
+        probe_mounted_dir OSPREY_SETTINGS_CHANGES_DIR "$_store_root/decisions/$_store_login" read
+    fi
+
     # An application container's declared state directories: one LIST,
     # colon-separated, each entry joined and probed under the list's name.
     # Split by parameter expansion rather than IFS, so neither the helpers'

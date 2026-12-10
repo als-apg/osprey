@@ -18,6 +18,14 @@ Turning them into the words a person reads is the payload's job.
 A file the render lacks or that cannot be read is data, not an error: it reads
 as an empty fact and its render-relative name is listed in
 :attr:`RenderFacts.unreadable`.
+
+:func:`change_facts` turns one read into what the change judge
+(:mod:`osprey.settings_changes.judge`) needs of the requesting login, from the
+same render: whether the login's card is shared or its access level is decided
+at sign-in (the roster the render carries), whether a per-connector key sets
+the limits mode, and whether the turn-state hook runs. The deployment's admins
+are the one fact no render carries; they come from the environment the
+terminal was started with.
 """
 
 from __future__ import annotations
@@ -30,6 +38,7 @@ from pathlib import Path, PurePosixPath
 from types import MappingProxyType
 from typing import Any, Literal
 
+from osprey.settings_changes.judge import ChangeFacts
 from osprey.settings_sources import SettingsSources, read_settings_sources
 
 __all__ = [
@@ -41,6 +50,7 @@ __all__ = [
     "LimitsFacts",
     "RenderFacts",
     "SkillFact",
+    "change_facts",
     "lookup",
     "read_render",
 ]
@@ -61,6 +71,16 @@ RULES_DIR = ".claude/rules"
 
 #: The config block of the limits policy.
 _LIMITS_CHECKING = ("control_system", "limits_checking")
+
+#: The config block of the per-connector settings.
+_CONNECTORS = ("control_system", "connector")
+
+#: The roster the render carries.
+_WEB_TERMINALS = ("modules", "web_terminals")
+
+#: A rendered hook command that runs the turn-state hook, which a running
+#: watchdog needs to confirm the session is idle.
+_TURN_STATE_HOOK = re.compile(r"\bosprey_turn_state\.py\b")
 
 LimitsState = Literal["loaded", "not_configured", "unreadable"]
 
@@ -212,6 +232,10 @@ class RenderFacts:
         helpers: The helper agents, sorted by name.
         skills: The skills, sorted by name.
         instructions: The instruction files, sorted by name.
+        watchdogs_off: Each watchdog the profile declares and the render ships
+            switched off -> the source of the profile's ``watchdogs:`` block,
+            from the sources record; empty when there is none or the record is
+            unreadable.
         unreadable: Render-relative names of the files that were missing or
             could not be read, sorted.
     """
@@ -226,6 +250,7 @@ class RenderFacts:
     helpers: tuple[HelperFact, ...]
     skills: tuple[SkillFact, ...]
     instructions: tuple[InstructionFact, ...]
+    watchdogs_off: Mapping[str, str]
     unreadable: tuple[str, ...]
 
 
@@ -481,5 +506,126 @@ def read_render(render_dir: Path) -> RenderFacts:
         helpers=reading.helpers(),
         skills=reading.skills(sources),
         instructions=reading.instructions(),
+        watchdogs_off=sources.watchdogs_off if sources is not None else MappingProxyType({}),
         unreadable=tuple(sorted(reading.unreadable)),
+    )
+
+
+# ── what the change judge needs of one login ───────────────────────────────
+
+
+def _thaw(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return {key: _thaw(item) for key, item in value.items()}
+    if isinstance(value, tuple):
+        return [_thaw(item) for item in value]
+    return value
+
+
+def _short(tool: str) -> str:
+    """The bare action name of a tool id: ``mcp__<server>__<tool>`` reads ``<tool>``."""
+    return tool.rsplit("__", 1)[-1] if tool.startswith("mcp__") else tool
+
+
+def _turn_state_hook(render_dir: Path) -> bool:
+    """Whether any hook rule of the render's agent settings runs the turn-state hook."""
+    try:
+        hooks = _read_json(render_dir / SETTINGS_FILE)["hooks"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    if not isinstance(hooks, Mapping):
+        return False
+    for rules in hooks.values():
+        for rule in rules if isinstance(rules, list) else ():
+            for hook in (rule.get("hooks") or ()) if isinstance(rule, Mapping) else ():
+                command = hook.get("command") if isinstance(hook, Mapping) else None
+                if isinstance(command, str) and _TURN_STATE_HOOK.search(command):
+                    return True
+    return False
+
+
+def _login_card(config: Mapping[str, Any], login: str) -> tuple[bool, bool, bool]:
+    """``(on roster, shared, decided at sign-in)`` of *login*'s card in the render's roster."""
+    from osprey.deployment.web_terminals.roster import (
+        authored_people,
+        entry_is_shared,
+        sign_in_decides_tier,
+    )
+
+    subtree = _thaw(lookup(config, _WEB_TERMINALS))
+    if not isinstance(subtree, dict):
+        return False, False, False
+    shared_logins = subtree.get("shared")
+    if isinstance(shared_logins, list) and login in shared_logins:
+        return True, True, False
+    for entry in authored_people(subtree):
+        name = entry.get("name") if isinstance(entry, Mapping) else entry
+        if name != login:
+            continue
+        try:
+            shared = isinstance(entry, Mapping) and entry_is_shared(dict(entry))
+        except ValueError:
+            # A card whose access cannot be read is not one person's own.
+            shared = True
+        return True, shared, sign_in_decides_tier(entry, subtree)
+    return False, False, False
+
+
+def _setup_door(config: Mapping[str, Any]) -> bool:
+    from osprey.cli.profile_conventions import is_setup_patch_capable
+    from osprey.deployment.web_terminals.roster import render_capability_document
+
+    return is_setup_patch_capable(render_capability_document(_thaw(config)))
+
+
+def _limits_mode_keys(config: Mapping[str, Any]) -> tuple[str, ...]:
+    """The per-connector keys of the render that set a limits mode, sorted."""
+    connectors = lookup(config, _CONNECTORS)
+    if not isinstance(connectors, Mapping):
+        return ()
+    found = []
+    for kind, block in connectors.items():
+        if lookup(block, (*_LIMITS_CHECKING[1:], "mode")) is not None:
+            found.append(".".join((*_CONNECTORS, str(kind), *_LIMITS_CHECKING[1:], "mode")))
+    return tuple(sorted(found))
+
+
+def change_facts(facts: RenderFacts, login: str, environ: Mapping[str, str]) -> ChangeFacts:
+    """What the change judge needs of *login*, from its render's *facts*.
+
+    Args:
+        facts: The requesting login's render, as :func:`read_render` read it.
+        login: The requesting login.
+        environ: The terminal's environment, whose admin list
+            (:data:`osprey.settings_changes.store.ADMINS_ENV`) names the
+            deployment's admins.
+
+    Returns:
+        The facts :func:`osprey.settings_changes.judge.judge_change` reads.
+    """
+    from osprey.settings_changes.store import admins_from
+
+    on_roster, shared, sign_in = _login_card(facts.config, login)
+    added = {
+        PurePosixPath(entry).name
+        for entry in (facts.sources.person_skills if facts.sources is not None else {})
+    }
+    watchdogs = facts.config.get("watchdogs")
+    return ChangeFacts(
+        config=facts.config,
+        sources=facts.sources.keys if facts.sources is not None else MappingProxyType({}),
+        skills=frozenset(skill.name for skill in facts.skills),
+        person_skills=frozenset(added)
+        | frozenset(skill.name for skill in facts.skills if skill.person_file),
+        served_tools=frozenset(_short(tool) for tool in facts.approval_tools),
+        governed_tools=frozenset(_short(tool) for tool in facts.governed_tools),
+        watchdogs_on=frozenset(watchdogs) if isinstance(watchdogs, Mapping) else frozenset(),
+        watchdogs_off=frozenset(facts.watchdogs_off),
+        turn_state_hook=_turn_state_hook(facts.render_dir),
+        on_roster=on_roster,
+        shared_login=shared,
+        sign_in_decides_level=sign_in,
+        setup_door=_setup_door(facts.config),
+        limits_mode_keys=_limits_mode_keys(facts.config),
+        admins=admins_from(environ),
     )

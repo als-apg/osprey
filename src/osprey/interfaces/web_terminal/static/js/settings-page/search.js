@@ -21,6 +21,7 @@
  *   instructions?: number,
  *   helpers?: number,
  *   skills?: number,
+ *   help?: string | null,
  * }} OverviewRow
  */
 

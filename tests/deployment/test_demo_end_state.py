@@ -35,7 +35,10 @@ from click.testing import CliRunner
 
 from osprey.deployment.compose_generator import _dispatch_worker_corpus_mounts
 from osprey.deployment.web_terminals import env_production, render_images, roster
-from osprey.deployment.web_terminals.artifacts import resolve_render_inputs
+from osprey.deployment.web_terminals.artifacts import (
+    config_is_settings_admin,
+    resolve_render_inputs,
+)
 from osprey.deployment.web_terminals.env_production import ensure_env_production
 from osprey.deployment.web_terminals.lint import lint_shared_render, lint_web_terminals
 from osprey.deployment.web_terminals.render_naming import RENDER_KIND_SHARED
@@ -305,6 +308,7 @@ def test_reach(stack: Path, config: dict, served: dict[str, roster.ServedRender]
         ),
         "stop_grace_renders": lambda cfg: config_stop_period(cfg) > 0,
         "canopy_renders": lambda cfg: roster.config_declares_panel(cfg, "canopy"),
+        "settings_admin_renders": config_is_settings_admin,
     }
     keyed = {"launch_token_renders", "application_token_renders"}
     assert set(predicates) | keyed == set(grants)

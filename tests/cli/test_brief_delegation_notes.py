@@ -112,3 +112,23 @@ def test_agent_without_note_renders_its_description(path):
 def test_disabled_agent_with_note_renders_nothing(path):
     text = _render(path, _ctx({}, [_agent("kb-fixture", enabled=False, delegation=KB_NOTE)]))
     assert "kb-fixture" not in text
+
+
+def test_single_pass_guidance_leaves_the_agent_roster_unchanged():
+    def agents_roster(text: str) -> str:
+        start = text.index("## Agents")
+        return text[start : text.index("\n## ", start + 1)].rstrip()
+
+    enabled = {"facility-knowledge": True, "pyat-specialist": True}
+    plain = _render(CLAUDE_MD, _ctx(enabled))
+    ctx = _ctx(enabled)
+    ctx["facility_facts"] = {
+        "models": [
+            {"name": "LINE", "engine": "pyat", "served": True, "solve": None, "periodic": False}
+        ]
+    }
+    with_line = _render(CLAUDE_MD, ctx)
+
+    assert "## Served Single-Pass Models" in with_line
+    assert "## Served Single-Pass Models" not in plain
+    assert agents_roster(with_line) == agents_roster(plain)

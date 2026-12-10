@@ -20,6 +20,7 @@ from osprey.deployment.web_terminals import roster
 from osprey.deployment.web_terminals.auth_credentials import terminal_secret_var
 from osprey.deployment.web_terminals.roster import (
     BLUESKY_PANEL_ID,
+    CHANGE_PROPOSALS_PANEL_ID,
     OPTIMIZER_PANEL_ID,
     PanelRosterGrant,
     panel_roster_grant_table,
@@ -37,11 +38,14 @@ def _projected(panel_id: str = "knob-demo") -> dict:
 # ---------------------------------------------------------------------------
 
 
-def test_the_bluesky_and_optimizer_rows_are_built_in() -> None:
+def test_the_bluesky_optimizer_and_change_proposals_rows_are_built_in() -> None:
     assert panel_roster_grant_table({}) == {
         BLUESKY_PANEL_ID: PanelRosterGrant(service="bluesky_web"),
         OPTIMIZER_PANEL_ID: PanelRosterGrant(
             service="optimizer_web", names_single_user_operator=True
+        ),
+        CHANGE_PROPOSALS_PANEL_ID: PanelRosterGrant(
+            service="change_proposals", names_single_user_operator=True, loopback_only=True
         ),
     }
 
@@ -52,7 +56,12 @@ def test_a_projected_row_is_read_off_the_rendered_service_block() -> None:
     assert table["knob-demo"] == PanelRosterGrant(
         service="knob-demo", names_single_user_operator=True, loopback_only=True
     )
-    assert set(table) == {BLUESKY_PANEL_ID, OPTIMIZER_PANEL_ID, "knob-demo"}
+    assert set(table) == {
+        BLUESKY_PANEL_ID,
+        OPTIMIZER_PANEL_ID,
+        CHANGE_PROPOSALS_PANEL_ID,
+        "knob-demo",
+    }
 
 
 @pytest.mark.parametrize(

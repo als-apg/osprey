@@ -95,6 +95,7 @@ from osprey.deployment.qmd_service import DEFAULT_PORT as QMD_DEFAULT_PORT
 from osprey.deployment.qmd_service import PORT_CONFIG_KEY as QMD_PORT_CONFIG_KEY
 from osprey.deployment.web_terminals.roster import (
     BLUESKY_PANEL_ID,
+    CHANGE_PROPOSALS_PANEL_ID,
     EVENTS_PANEL_ID,
     OPTIMIZER_PANEL_ID,
     as_dict,
@@ -604,6 +605,16 @@ def _bluesky_panel_on(config: Mapping[str, Any]) -> bool:
 
 def _optimizer_panel_on(config: Mapping[str, Any]) -> bool:
     return config_declares_panel(config, OPTIMIZER_PANEL_ID)
+
+
+def _change_proposals_panel_on(config: Mapping[str, Any]) -> bool:
+    return config_declares_panel(config, CHANGE_PROPOSALS_PANEL_ID)
+
+
+def _settings_admin(config: Mapping[str, Any]) -> bool:
+    from osprey.deployment.web_terminals.artifacts import config_is_settings_admin
+
+    return config_is_settings_admin(config)
 
 
 def _panel_url_resolves(panel_id: str) -> Predicate:
@@ -1148,6 +1159,41 @@ REACH_CONTRACTS: dict[str, ReachContract] = {
         note=(
             "the panel proxy dials the sidecar at web.panels.optimizer.url with the "
             "user's own secret"
+        ),
+    ),
+    # The change-proposals service, contracted like the OPTIMIZER tab's sidecar
+    # but declared by access level rather than by tab: no profile selects its
+    # door-only entry, so an attached render is told it exactly when that
+    # render is an admin's, and the build selects it there. The service's own
+    # compose carries the reverse roster grant, keyed on the same declaration.
+    "change_proposals": ReachContract(
+        service="change_proposals",
+        consumers=(
+            Consumer(
+                name="change-proposals panel entry",
+                switch_key=f"web.panels.{CHANGE_PROPOSALS_PANEL_ID}",
+                is_on=_change_proposals_panel_on,
+                resolves=_panel_url_resolves(CHANGE_PROPOSALS_PANEL_ID),
+                dial=_panel_dial(CHANGE_PROPOSALS_PANEL_ID),
+            ),
+        ),
+        projected=(
+            *(
+                ProjectedKey(f"web.panels.{CHANGE_PROPOSALS_PANEL_ID}.{leaf}", gate=_settings_admin)
+                for leaf in ("url", "door_only")
+            ),
+            # The host's setting, as the OPTIMIZER's: the proxy must wait as
+            # long as one pull-request preparation may take.
+            ProjectedKey(
+                f"web.panels.{CHANGE_PROPOSALS_PANEL_ID}.read_timeout_s",
+                gate=_settings_admin,
+                host_setting=True,
+            ),
+        ),
+        names_external=_panel_url_resolves(CHANGE_PROPOSALS_PANEL_ID),
+        note=(
+            "an admin terminal's panel proxy dials the service at "
+            "web.panels.change-proposals.url with the admin's own secret"
         ),
     ),
     "event_dispatcher": ReachContract(

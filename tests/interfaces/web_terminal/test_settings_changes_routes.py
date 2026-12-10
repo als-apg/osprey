@@ -1,0 +1,376 @@
+"""The requester's settings-changes routes, over a real person render.
+
+The routes are mounted on a bare app whose terminal login is the person
+fixture's ``alice`` and whose tray is a store under ``tmp_path``. A shim
+middleware stands in for the gate's panel-token admission, stamping the mark
+the gate leaves on a request it admitted on the panel token, so the tests can
+send the draft tool's writes beside the person's own.
+
+Every refusal a test receives is run through the page's leak checks, and so
+is every sentence a route can refuse with: no route answers with a config key, a file, a tool id or a Claude Code
+name.
+"""
+
+# ruff: noqa: F811
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from osprey.interfaces import web_auth
+from osprey.interfaces.common_middleware import PANEL_ADMISSION_STATE_KEY
+from osprey.interfaces.web_terminal.routes import settings_changes as routes
+from osprey.interfaces.web_terminal.settings_page.payload import change_words
+from osprey.settings_changes.model import DraftedBy, Line
+from osprey.settings_changes.store import (
+    ADMINS_ENV,
+    STORE_ROOT_ENV,
+    RequestStore,
+    Side,
+)
+from osprey.settings_registry import registry
+from tests.interfaces.web_terminal.conftest import bare_route_app
+from tests.interfaces.web_terminal.settings_page.conftest import (  # noqa: F401
+    PERSON,
+    FixtureRenders,
+    fixture_renders,
+)
+from tests.interfaces.web_terminal.settings_page.test_no_ids_on_page import (
+    _CLAUDE_CODE,
+    _FILE_EXTENSION,
+    _LEADING_SLASH,
+    _TOKEN,
+    _TOOL_ID,
+)
+
+pytestmark = pytest.mark.slow
+
+ADMIN = "carol"
+P = routes.PREFIX
+
+#: A login-scoped approval choice alice may propose: ``skip`` today.
+TOOL = "approval.tools.channel_read"
+#: A deployment check alice may propose: off today, turning it on tightens.
+CHECK = "code_review.enabled"
+#: A watchdog turn-on line, the one marked change that needs no reason.
+WATCHDOG_ON = "watchdogs.sweep.enabled"
+
+_DOTTED_KEYS = frozenset(key for key in registry().keys if "." in key)
+
+
+def _assert_no_leak(text: str) -> None:
+    """A refusal names no tool id, file, Claude Code name or config key."""
+    assert not _TOOL_ID.search(text), text
+    assert not (_FILE_EXTENSION.search(text) or _LEADING_SLASH.search(text)), text
+    assert not _CLAUDE_CODE.search(text), text
+    assert not any(token.rstrip(".") in _DOTTED_KEYS for token in _TOKEN.findall(text)), text
+
+
+class _PanelAdmission:
+    """Stamps the gate's panel-token admission mark on requests carrying ``x-panel``."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
+        if scope["type"] == "http" and (b"x-panel", b"1") in scope.get("headers", []):
+            scope.setdefault("state", {})[PANEL_ADMISSION_STATE_KEY] = True
+        await self.app(scope, receive, send)
+
+
+PANEL = {"x-panel": "1"}
+
+
+@pytest.fixture
+def store_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    root = tmp_path / "store"
+    root.mkdir()
+    monkeypatch.setenv(STORE_ROOT_ENV, str(root))
+    monkeypatch.setenv(ADMINS_ENV, ADMIN)
+    return root
+
+
+@pytest.fixture
+def app(fixture_renders: FixtureRenders, store_root: Path):
+    assert store_root.is_dir()
+    built = bare_route_app(
+        routes.router, project_cwd=str(fixture_renders.person), terminal_user=PERSON
+    )
+    built.add_middleware(_PanelAdmission)
+    return built
+
+
+@pytest.fixture
+def client(app) -> TestClient:
+    return TestClient(app)
+
+
+def _refused(response, status: int, sentence: str) -> None:
+    assert response.status_code == status, response.text
+    detail = response.json()["detail"]
+    _assert_no_leak(detail)
+    assert detail == sentence
+
+
+def _stage(client: TestClient, handle: str, new: Any, *, reason: str = "", **kw) -> dict:
+    response = client.post(
+        f"{P}/draft-line", json={"handle": handle, "new": new, "reason": reason}, **kw
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _tray(client: TestClient) -> dict[str, dict]:
+    return {line["id"]: line for line in client.get(f"{P}/draft").json()["lines"]}
+
+
+def _incoming(root: Path) -> dict[str, Line]:
+    admin = RequestStore(root, ADMIN, admin=True)
+    return {line.id: line for entry in admin.incoming() for line in entry.request.lines}
+
+
+# ---------------------------------------------------------------------------
+# Staging
+
+
+class TestDraftLine:
+    def test_a_staged_line_carries_server_marks_and_a_refresh_frame(self, client, app):
+        found = _stage(client, TOOL, "always")
+        line = found["line"]
+        assert line["old"] == "skip" and line["new"] == "always"
+        assert line["marks"] == ["tightens"]
+        assert line["drafted_by"] == "person" and line["state"] == "draft"
+        assert "needs_reason" not in line
+        app.state.broadcaster.broadcast.assert_called_with({"type": routes.REFRESH_FRAME})
+
+    def test_loosening_is_marked(self, client):
+        _stage(client, CHECK, True)
+        assert _tray(client)[CHECK]["marks"] == ["tightens"]
+        _stage(client, CHECK, False)  # back to the value the person saw
+        assert CHECK not in _tray(client)
+
+    def test_the_value_first_seen_removes_the_line(self, client):
+        _stage(client, TOOL, "always")
+        found = _stage(client, TOOL, "skip")
+        assert found == {"line": None, "removed": True}
+        assert _tray(client) == {}
+
+    def test_a_row_the_login_cannot_propose_is_refused(self, client):
+        response = client.post(f"{P}/draft-line", json={"handle": "web.port", "new": 1})
+        _refused(response, 400, change_words()["faults"]["not_proposable"])
+
+    def test_a_value_outside_the_domain_is_refused(self, client):
+        response = client.post(f"{P}/draft-line", json={"handle": TOOL, "new": "sometimes"})
+        assert response.status_code == 400
+        _assert_no_leak(response.json()["detail"])
+        assert response.json()["detail"] in change_words()["faults"].values()
+
+    def test_the_sender_is_the_terminal_login_never_the_body(self, client, store_root):
+        client.post(f"{P}/draft-line", json={"handle": TOOL, "new": "always", "sender": "bob"})
+        assert (store_root / "changes" / PERSON).is_dir()
+        assert not (store_root / "changes" / "bob").exists()
+
+
+class TestDraftedBy:
+    def test_a_panel_token_write_is_the_assistants(self, client):
+        line = _stage(client, TOOL, "always", headers=PANEL)["line"]
+        assert line["drafted_by"] == "assistant"
+
+    def test_an_operator_write_claiming_the_assistant_is_the_persons(self, client):
+        response = client.post(
+            f"{P}/draft-line",
+            json={"handle": TOOL, "new": "always", "drafted_by": "assistant"},
+        )
+        assert response.json()["line"]["drafted_by"] == "person"
+
+    def test_the_persons_reason_keeps_the_assistant_tag_through_send(self, client, store_root):
+        _stage(client, TOOL, "always", headers=PANEL)
+        line = _stage(client, TOOL, "always", reason="needed for the shift")["line"]
+        assert line["drafted_by"] == "assistant" and line["reason"] == "needed for the shift"
+        assert client.post(f"{P}/send").status_code == 200
+        assert _incoming(store_root)[TOOL].drafted_by is DraftedBy.ASSISTANT
+
+    def test_an_assistant_merge_into_a_persons_line_reads_assistant(self, client, store_root):
+        _stage(client, CHECK, True, reason="review every edit")
+        assert _tray(client)[CHECK]["drafted_by"] == "person"
+        _stage(client, TOOL, "always", reason="asks first")
+        merged = _stage(client, CHECK, True, headers=PANEL)["line"]
+        assert merged["drafted_by"] == "assistant"
+        assert merged["reason"] == "review every edit"
+        sent = client.post(f"{P}/send").json()["request"]
+        by_id = {line["id"]: line for line in sent["lines"]}
+        assert by_id[CHECK]["drafted_by"] == "assistant"
+        assert by_id[TOOL]["drafted_by"] == "person"
+        assert _incoming(store_root)[CHECK].drafted_by is DraftedBy.ASSISTANT
+
+
+# ---------------------------------------------------------------------------
+# Discovery, listing and removing
+
+
+class TestTray:
+    def test_draftable_rows_are_the_proposable_ones(self, client):
+        rows = {row["handle"]: row for row in client.get(f"{P}/draftable").json()["rows"]}
+        assert rows[TOOL]["current"] == "skip"
+        assert rows[TOOL]["values"] == ["always", "skip"]
+        assert rows[TOOL]["label"]
+        assert rows[CHECK]["type"] == "bool"
+        assert "web.port" not in rows
+
+    def test_draftable_is_open_to_the_panel_token(self, client):
+        assert client.get(f"{P}/draftable", headers=PANEL).status_code == 200
+
+    def test_a_line_is_removed_once(self, client, app):
+        _stage(client, TOOL, "always")
+        app.state.broadcaster.broadcast.reset_mock()
+        assert client.delete(f"{P}/draft/{TOOL}").json() == {"removed": True}
+        app.state.broadcaster.broadcast.assert_called_once()
+        _refused(client.delete(f"{P}/draft/{TOOL}"), 404, routes._STORE_SENTENCES["not_found"])
+
+
+# ---------------------------------------------------------------------------
+# Sending, withdrawing, clearing
+
+
+class TestSend:
+    def test_a_loosening_line_without_a_reason_is_sent(self, client, store_root):
+        store = RequestStore(store_root, PERSON)
+        store.put_line(
+            PERSON, Line.draft(TOOL, "always", "skip", marks={"loosens"}), by=DraftedBy.PERSON
+        )
+        response = client.post(f"{P}/send")
+        assert response.status_code == 200, response.text
+        (sent,) = response.json()["request"]["lines"]
+        assert sent["marks"] == ["loosens"]
+        assert sent["reason"] == "" and sent["state"] == "sent"
+
+    def test_a_drafted_line_without_a_reason_is_sent(self, client):
+        _stage(client, TOOL, "always", headers=PANEL)
+        response = client.post(f"{P}/send")
+        assert response.status_code == 200, response.text
+        (sent,) = response.json()["request"]["lines"]
+        assert sent["reason"] == "" and sent["drafted_by"] == "assistant"
+
+    def test_a_sent_line_records_its_source_fact_and_verdict(self, client):
+        _stage(client, TOOL, "always", reason="asks first")
+        _stage(client, CHECK, True, reason="review")
+        sent = {line["id"]: line for line in client.post(f"{P}/send").json()["request"]["lines"]}
+        assert sent[TOOL]["state"] == "sent"
+        assert sent[TOOL]["source_fact"]["value"] == "skip"
+        assert isinstance(sent[TOOL]["source_fact"]["sources"], list)
+        assert sent[TOOL]["send_verdict"] == {"fault_id": None}
+        assert sent[CHECK]["source_fact"]["value"] is False
+        assert _tray(client) == {}
+
+    def test_a_watchdog_turned_on_sends_without_a_reason(self, client, store_root):
+        store = RequestStore(store_root, PERSON)
+        line = Line.draft(WATCHDOG_ON, False, True, marks={"tightens"})
+        store.put_line(PERSON, line, by=DraftedBy.PERSON)
+        response = client.post(f"{P}/send")
+        assert response.status_code == 200, response.text
+        (sent,) = response.json()["request"]["lines"]
+        assert sent["reason"] == "" and sent["state"] == "sent"
+        assert sent["source_fact"] == {"on": False}
+        assert "fault_id" in sent["send_verdict"]
+
+    def test_nothing_staged_is_refused(self, client):
+        _refused(client.post(f"{P}/send"), 409, routes._STORE_SENTENCES["empty"])
+
+    def test_no_admin_is_refused(self, client, monkeypatch):
+        monkeypatch.delenv(ADMINS_ENV)
+        _stage(client, TOOL, "always", reason="r")
+        _refused(client.post(f"{P}/send"), 409, change_words()["no_admin"])
+
+
+class TestAfterSend:
+    def _sent(self, client) -> str:
+        _stage(client, TOOL, "always", reason="asks first")
+        return client.post(f"{P}/send").json()["request"]["id"]
+
+    def test_withdraw_then_clear_finished(self, client):
+        request_id = self._sent(client)
+        (entry,) = client.get(f"{P}/mine").json()["requests"]
+        assert entry["id"] == request_id and entry["lines"][0]["state"] == "sent"
+        response = client.post(f"{P}/withdraw", json={"request_id": request_id, "line_id": TOOL})
+        assert response.status_code == 200, response.text
+        (entry,) = client.get(f"{P}/mine").json()["requests"]
+        assert entry["lines"][0]["state"] == "withdrawn"
+        assert client.post(f"{P}/clear-finished").json() == {"removed": 1}
+        assert client.post(f"{P}/clear-finished").json() == {"removed": 0}
+
+    def test_a_decided_line_cannot_be_withdrawn(self, client, store_root):
+        request_id = self._sent(client)
+        admin = RequestStore(store_root, ADMIN, admin=True)
+        admin.transition(Side.DECISION, request_id, TOOL, "sent", "accepted", ADMIN, sender=PERSON)
+        response = client.post(f"{P}/withdraw", json={"request_id": request_id, "line_id": TOOL})
+        assert response.status_code == 409
+        _assert_no_leak(response.json()["detail"])
+        assert response.json()["detail"] in routes._STORE_SENTENCES.values()
+
+    def test_an_unknown_request_is_refused(self, client):
+        self._sent(client)
+        response = client.post(f"{P}/withdraw", json={"request_id": "nope", "line_id": TOOL})
+        assert response.status_code in (403, 404)
+        _assert_no_leak(response.json()["detail"])
+
+
+# ---------------------------------------------------------------------------
+# No tray, tiers, leaks
+
+_ROUTES = [
+    ("GET", f"{P}/draftable", None),
+    ("POST", f"{P}/draft-line", {"handle": TOOL, "new": "always"}),
+    ("GET", f"{P}/draft", None),
+    ("DELETE", f"{P}/draft/{TOOL}", None),
+    ("POST", f"{P}/send", None),
+    ("POST", f"{P}/withdraw", {"request_id": "r", "line_id": TOOL}),
+    ("GET", f"{P}/mine", None),
+    ("POST", f"{P}/clear-finished", None),
+]
+
+
+@pytest.mark.parametrize(("method", "path", "body"), _ROUTES)
+def test_every_route_refuses_without_a_tray(client, monkeypatch, method, path, body):
+    monkeypatch.delenv(STORE_ROOT_ENV)
+    response = client.request(method, path, json=body)
+    _refused(response, 409, change_words()["no_tray"])
+
+
+def test_every_route_is_served():
+    # The admin routes are listed by test_settings_changes_admin.
+    served = {
+        (method, route.path)
+        for route in routes.router.routes
+        for method in route.methods
+        if not route.path.startswith(f"{P}/admin/")
+    }
+    expected = {
+        (method, path.replace(f"/{TOOL}", "/{line_id:path}")) for method, path, _ in _ROUTES
+    }
+    assert expected == served
+
+
+def test_the_panel_token_opens_only_draft_line_and_draftable():
+    panel = {(method, path) for method, path in web_auth.PANEL_TIER_ROUTES if path.startswith(P)}
+    assert panel == {("POST", f"{P}/draft-line"), ("GET", f"{P}/draftable")}
+    for method, path, _ in _ROUTES:
+        expected = web_auth.Tier.PANEL if (method, path) in panel else web_auth.Tier.OPERATOR
+        assert web_auth.classify(method, path, False) is expected, (method, path)
+
+
+def test_every_sentence_a_route_can_refuse_with_passes_the_leak_checks():
+    words = change_words()
+    sentences = [
+        *words["faults"].values(),
+        words["no_tray"],
+        words["no_admin"],
+        *routes._STORE_SENTENCES.values(),
+        routes._NOT_YOURS,
+        routes._UNREADABLE,
+        routes._HIDDEN_VALUE,
+    ]
+    for sentence in sentences:
+        _assert_no_leak(sentence)

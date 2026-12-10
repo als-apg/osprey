@@ -31,6 +31,7 @@ from test_render_defaults_golden import (
 _BUILT_IMAGE_KEYS = {
     "bluesky": "bluesky_bridge",
     "bluesky_web": "bluesky_web",
+    "change_proposals": "change_proposals",
     "event_dispatcher": "dispatch",
     "gchat_bridge": "gchat_bridge",
     "nextcloud_bridge": "nextcloud_bridge",

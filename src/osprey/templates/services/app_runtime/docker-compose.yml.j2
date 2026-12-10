@@ -35,7 +35,11 @@
     either refuses every owned write. The tree is bound on every render, `never`
     included: it is also where a read learns which machine the request's owner is
     on, and a `never` render refuses every write before an owner is read, so the
-    bind arms nothing. #}
+    bind arms nothing. The reads_target section hands a container that reads
+    the target and writes nothing to it the staged config (the deployed
+    machines, addressed across the compose network) and the read-only run:
+    never the login map, the control tree or the guarded-run directory, so it
+    holds nothing an owned write is judged by. #}
 
 services:
   {{ key }}:
@@ -147,11 +151,26 @@ services:
       {{ name }}: "{{ value }}"
 {%- endfor %}
 {%- endif %}
+{%- elif svc.reads_target %}
+      # A read-only run: the container reads the target and writes nothing to
+      # it, so every connector write it makes is refused.
+      OSPREY_EXECUTION_MODE: readonly
+      # The staged config, bound below over the image's: it addresses the
+      # deployed machines across the compose network. Both loaders read it.
+      CONFIG_FILE: {{ osprey_container_project_dir }}/build/config.yml
+      OSPREY_CONFIG: {{ osprey_container_project_dir }}/build/config.yml
+{%- if svc.ca_env %}
+      # Channel Access from the bridge: the target's name server, with broadcast
+      # discovery off, since UDP discovery does not cross the container boundary.
+{%- for name, value in svc.ca_env.items() %}
+      {{ name }}: "{{ value }}"
+{%- endfor %}
+{%- endif %}
 {%- endif %}
       TZ: {{ system.timezone }}
 {{- hostenv.passthrough(svc) }}
 {{- net.ports(svc, ['127.0.0.1:' ~ svc.port ~ ':' ~ svc.port] if svc.port else []) }}
-{%- if config_file or state_mounts or corpus_mounts or identity or svc.drives_target or mounts %}
+{%- if config_file or state_mounts or corpus_mounts or identity or svc.drives_target or svc.reads_target or mounts %}
     # Bind-mount sources are relative to the pinned compose project directory,
     # which is the deployment REPO ROOT.
     volumes:
@@ -171,6 +190,8 @@ services:
       - ./build/services/{{ key }}/config.yml:{{ osprey_container_project_dir }}/build/config.yml:ro
       - {{ osprey_guarded_run_mount.source }}:{{ osprey_container_guarded_run_dir }}
       - {{ osprey_control_tree_mount_source }}:{{ osprey_container_control_tree_dir }}:ro
+{%- elif svc.reads_target %}
+      - ./build/services/{{ key }}/config.yml:{{ osprey_container_project_dir }}/build/config.yml:ro
 {%- endif %}
 {%- for mount in mounts %}
 {#- The deployment's own mounts (`apps.<name>.services.<key>.mounts`), each

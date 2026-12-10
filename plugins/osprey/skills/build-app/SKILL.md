@@ -153,6 +153,10 @@ layout is refused by both commands with the script that moves it; run that
 script first. Read the copied files before changing them:
 they are the reference implementation of every pattern below.
 
+`osprey app add <name>` is a different command: it copies an app that ships
+with OSPREY (`panel-builder`, `lattice`) into the repo unchanged and lists it.
+Use it when the user wants one of those, not an app of their own.
+
 Give it its config:
 
 ```yaml
@@ -171,7 +175,8 @@ container has nothing to read it, so its `config:` is refused.
 Edit `app.yml` last-to-first as you add things, but understand it first: a
 route the tools call must be in `panel.agent_routes`; a tool must be under
 `tools.read`, `tools.approval` or `tools.confirm`; the backend container that writes needs
-`drives_target: true`. Take keys and defaults from the summary.
+`drives_target: true`; one that only reads it needs `reads_target: true`. Take keys and
+defaults from the summary.
 
 `contract` is checked before anything else in the file: it must be the number
 step 0 printed. A missing key, or another number, is refused alone, with a
@@ -203,6 +208,13 @@ Application Contract*; this skill does not restate it.
   install) reach a `runtime: osprey` container through the deployment's
   `apps.<name>.services.<container>.mounts`, always read-only. Read their
   paths from the app's config; the app does not name host paths.
+- An app that proposes files to a repository for review (a GitLab merge
+  request or a GitHub pull request) uses `osprey.apps.sdk.forge`, the one
+  forge client: `from_env(env, prefix=..., profile_env_key=..., not_set_up=...)`
+  reads `<PREFIX>_FORGE`, `_FORGE_URL`, `_PROJECT` and `_TOKEN` from the
+  backend container's environment, never the tool server's. Text a person or
+  a draft wrote goes into a title or description only through its `clean_line`,
+  `clean_block`, `code` or `fenced`. Tests hand `create_app` a fake forge.
 - `create_app(connector_for=..., config=...)` takes a fake connector and a
   config, so routes are testable without a machine.
 
@@ -369,6 +381,7 @@ containers:                   # optional; a panel and armed write tools need one
     command: [python, -m, <package>.server]
     health: /health
     drives_target: true       # the container reaches the control system
+                              # or reads_target: true: reads it, every write refused
     state: var/<name>         # kept across restarts
     corpora: [<corpus>]       # optional; qmd corpora bound read-only, runtime: osprey only
 panel:

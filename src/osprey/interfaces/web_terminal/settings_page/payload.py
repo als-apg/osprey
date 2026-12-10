@@ -24,26 +24,88 @@ Invariants:
   follows the approval hook's own rule (``approval.enabled`` false runs every
   action without asking; otherwise the tool's policy, else the default policy,
   else ``always``; only ``skip`` runs without asking).
+- A row a person may ask to change carries a ``change`` object, built for the
+  viewing login. Whether the login may propose it is decided by the change
+  judge's one row predicate (:func:`osprey.settings_changes.judge.row_refusal`),
+  never by the payload: a row the login may propose carries ``may_propose``; one
+  it may not carries ``who_can_change`` instead, and a per-login row the login
+  cannot keep a person file for says so with ``person_file: false``. The
+  ``change.handle`` is the row's change target; it is never displayed, and it is
+  the one field besides the quoted ones that may spell a config key. A payload
+  built for no login carries no ``change`` object.
 """
 
 from __future__ import annotations
 
+import functools
 import json
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any
 
+import yaml
+
+from osprey.deployment.web_terminals.roster import CHANGE_PROPOSALS_PANEL_ID
 from osprey.interfaces.web_terminal.settings_page.render_reader import (
     SETTINGS_FILE,
     LimitEntry,
     RenderFacts,
+    change_facts,
     lookup,
 )
-from osprey.settings_registry import PageSection, SettingsRegistry, registry
+from osprey.settings_changes.handles import (
+    LIMITS,
+    PERSON_SKILL,
+    SKILLS,
+    WATCHDOG,
+    FileKind,
+    handle_of,
+)
+from osprey.settings_changes.judge import (
+    COPY_BLOCK,
+    LIMITS_MODE,
+    PERSON_CHOICES,
+    ChangeFacts,
+    Fault,
+    Refusal,
+    judge_change,
+    key_type,
+    person_choice_render_fault,
+    row_refusal,
+)
+from osprey.settings_changes.marks import handle_fields
+from osprey.settings_changes.model import (
+    ChangeModelError,
+    DecisionState,
+    Line,
+    RequesterState,
+    file_kind_of,
+)
+from osprey.settings_changes.store import (
+    RequestStore,
+    StoreError,
+    StoreRefused,
+    admins_from,
+    store_root,
+    tray_available,
+)
+from osprey.settings_registry import (
+    ChangeFields,
+    Direction,
+    PageSection,
+    SettingsRegistry,
+    TakesEffect,
+    packaged_manifest_path,
+    registry,
+)
 
 __all__ = [
     "NOT_LISTED_PAGE",
     "SecretValueRefused",
     "assistant",
+    "change_words",
+    "changes",
     "channel_limits",
     "checks",
     "humanize",
@@ -85,6 +147,48 @@ _MCP_FILE = ".mcp.json"
 #: A render-data person-file label starts with this.
 _PERSON_SOURCE = "users/"
 
+#: The page section that is the first screen itself, not a row of it.
+_FIRST_SCREEN = "first-screen"
+
+#: The copy entry holding a section's first-screen row words.
+_ROW_WORDS = "first_screen"
+
+#: The manifest flag naming which requests row the admin's first screen shows.
+_ADMIN_SHOWS = "admin_shows"
+
+#: ``admin_shows`` when the admin's first screen shows both requests rows.
+_ADMIN_SHOWS_BOTH = "both"
+
+#: The first-screen rows of the settings-changes flow: a login's own requests,
+#: and the requests waiting for the admin.
+_REQUESTS = "requests"
+_INCOMING = "incoming"
+
+#: The change mark of a line that loosens a setting.
+_LOOSENS = "loosens"
+
+#: Which ``who_can_change`` words a refusal of a whole row reads, by fault. A
+#: fault not listed reads ``in_the_files``; a skill for every login reads
+#: ``admin`` (see :func:`_who_can_change`).
+_WHO_BY_FAULT = MappingProxyType(
+    {
+        Fault.SET_BY_ACCESS_LEVEL: "access_level",
+        Fault.NO_PERSON_FILE: "access_level",
+        Fault.APPROVAL_OFF: "access_level",
+        Fault.FOLLOWS_WRITE_SWITCH: "access_level",
+        Fault.NOT_AN_ACTION: "access_level",
+    }
+)
+
+#: The value type of a switch handle's row (a skill or a watchdog, on or off).
+_SWITCH_TYPE = "bool"
+
+#: The value type of a limits entry's row.
+_LIMITS_TYPE = "limits"
+
+#: The limits entry fields a limits row's ``current`` carries.
+_LIMIT_FIELDS = ("min_value", "max_value", "max_step", "writable")
+
 
 class SecretValueRefused(Exception):
     """A payload was about to carry the value of a key the registry marks secret."""
@@ -98,6 +202,33 @@ def _section(reg: SettingsRegistry, section_id: str) -> PageSection:
         if section.id == section_id:
             return section
     raise KeyError(f"the registry has no page section {section_id!r}")
+
+
+def _plain(copy: Any) -> Any:
+    """Registry copy as plain JSON values: read-only maps and tuples thawed."""
+    if isinstance(copy, Mapping):
+        return {str(name): _plain(child) for name, child in copy.items()}
+    if isinstance(copy, str):
+        return copy
+    return [_plain(child) for child in copy]
+
+
+@functools.lru_cache(maxsize=1)
+def _manifest_flow() -> tuple[Mapping[str, Any], str]:
+    """The packaged manifest's ``change_copy`` block and ``admin_shows`` flag."""
+    document = yaml.safe_load(packaged_manifest_path().read_text(encoding="utf-8")) or {}
+    words = {
+        name: part
+        for name, part in (document.get(COPY_BLOCK) or {}).items()
+        if name != "provisional"
+    }
+    return _plain(words), str(document.get(_ADMIN_SHOWS) or _INCOMING)
+
+
+def change_words() -> dict[str, Any]:
+    """Every word of the settings-changes flow (the manifest's ``change_copy``), as JSON."""
+    words: dict[str, Any] = json.loads(json.dumps(_manifest_flow()[0]))
+    return words
 
 
 def refuse_secret(reg: SettingsRegistry, path: str | Sequence[str]) -> None:
@@ -164,6 +295,191 @@ def _write_switch_phrases(reg: SettingsRegistry, tools: Iterable[str]) -> list[s
     return _dedupe(phrases.get(_short(tool)) or humanize(tool) for tool in tools)
 
 
+# ── change objects ──────────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True, slots=True)
+class _Viewer:
+    """The login a payload's change objects are built for.
+
+    Attributes:
+        reg: The registry.
+        login: The viewing login.
+        facts: What the change judge reads of the login's render.
+        tray: Whether the login has a tray to stage changes in.
+        words: The settings-changes words.
+    """
+
+    reg: SettingsRegistry
+    login: str
+    facts: ChangeFacts
+    tray: bool
+    words: Mapping[str, Any]
+
+
+def _viewer(
+    facts: RenderFacts, reg: SettingsRegistry, login: str, environ: Mapping[str, str] | None
+) -> _Viewer | None:
+    """The viewer the change objects are built for; ``None`` when no login views.
+
+    Without a login there is no one to propose a change, so no row carries a
+    ``change`` object.
+    """
+    if not login:
+        return None
+    environ = environ if environ is not None else {}
+    return _Viewer(
+        reg=reg,
+        login=login,
+        facts=change_facts(facts, login, environ),
+        tray=tray_available(environ, login),
+        words=_manifest_flow()[0],
+    )
+
+
+def _direction(direction: Direction | None) -> dict[str, Any] | None:
+    if direction is None:
+        return None
+    value = direction.value
+    if isinstance(value, tuple | frozenset | set):
+        value = list(value)
+    return {"kind": direction.kind.value, "value": value}
+
+
+def _takes_effect(reg: SettingsRegistry, target: str) -> str:
+    """When an accepted change to ``target`` reaches the deployment.
+
+    A config key reads its family's answer, through the map key above it when
+    it has no row of its own; a handle lands in a deployment file, which every
+    rebuild reads.
+    """
+    if handle_of(target) is None:
+        segments = target.split(".")
+        for depth in (len(segments), len(segments) - 1):
+            try:
+                return reg.family_of(".".join(segments[:depth])).takes_effect.value
+            except KeyError:
+                continue
+    return TakesEffect.REBUILD.value
+
+
+def _who_can_change(viewer: _Viewer, refusal: Refusal, target: str) -> str:
+    found = handle_of(target)
+    if found is not None and found[0] is SKILLS and refusal.fault_id is Fault.NOT_PROPOSABLE:
+        return str(viewer.words["who_can_change"]["admin"])
+    return str(viewer.words["who_can_change"][_WHO_BY_FAULT.get(refusal.fault_id, "in_the_files")])
+
+
+def _change(
+    viewer: _Viewer,
+    target: str,
+    *,
+    kind: str | None,
+    values: Iterable[Any],
+    current: Any,
+    fields: ChangeFields | None,
+    refusal: Refusal | None,
+    directions: Mapping[str, Direction] | None = None,
+) -> dict[str, Any]:
+    """One row's ``change`` object for the viewing login.
+
+    ``refusal`` is the row's refusal for the login, ``None`` when the login may
+    propose it. ``directions`` replaces ``direction`` with one per field, for
+    a row whose value has several fields (a limits entry).
+    """
+    fields = fields or ChangeFields()
+    found: dict[str, Any] = {
+        "handle": target,
+        "type": kind,
+        "values": list(values),
+        "current": current,
+        "takes_effect": _takes_effect(viewer.reg, target),
+        "direction": (
+            {name: _direction(direction) for name, direction in directions.items()}
+            if directions is not None
+            else _direction(fields.direction)
+        ),
+        "strict": fields.strict,
+        "acts_outside": fields.acts_outside,
+    }
+    if refusal is None:
+        found["may_propose"] = True
+        found["assistant_may_draft"] = viewer.tray
+        return found
+    found["who_can_change"] = _who_can_change(viewer, refusal, target)
+    found["assistant_may_draft"] = False
+    if refusal.fault_id is Fault.NO_PERSON_FILE:
+        found["person_file"] = False
+        found["person_file_reason"] = viewer.words["faults"][Fault.NO_PERSON_FILE.value]
+    return found
+
+
+def _key_change(viewer: _Viewer, dotted: str, current: Any) -> dict[str, Any]:
+    """The ``change`` object of config key ``dotted``, whose value is ``current``.
+
+    A per-login key offers only the values a person's own file may hold, and
+    is judged against the login's access level as well: an approval choice is
+    no choice under approval off, for an action the write switch decides, or
+    for one the access level does not serve.
+    """
+    reg = viewer.reg
+    kind, values = key_type(reg, dotted)
+    refusal = row_refusal(reg, viewer.facts, viewer.login, dotted)
+    try:
+        per_login = file_kind_of(dotted, reg) is FileKind.PERSON
+    except ChangeModelError:
+        per_login = False
+    if per_login:
+        values = tuple(value for value in values if value in PERSON_CHOICES)
+        if refusal is None and dotted.startswith("approval.tools."):
+            refusal = person_choice_render_fault(
+                dotted,
+                governed=viewer.facts.governed_tools,
+                approval_on=viewer.facts.approval_on,
+                served=lambda: viewer.facts.served_tools,
+            )
+    return _change(
+        viewer,
+        dotted,
+        kind=kind,
+        values=values,
+        current=current,
+        fields=reg.change_fields(dotted),
+        refusal=refusal,
+    )
+
+
+def _switch_change(viewer: _Viewer, target: str, current: bool) -> dict[str, Any]:
+    """The ``change`` object of a skill or watchdog switch, on when ``current``."""
+    found = handle_of(target)
+    assert found is not None, target
+    handle, name = found
+    return _change(
+        viewer,
+        target,
+        kind=_SWITCH_TYPE,
+        values=(),
+        current=current,
+        fields=handle_fields(handle, name),
+        refusal=row_refusal(viewer.reg, viewer.facts, viewer.login, target),
+    )
+
+
+def _limits_change(viewer: _Viewer, address: str, current: Any) -> dict[str, Any]:
+    """The ``change`` object of channel ``address``'s limits entry (``None``: none yet)."""
+    target = LIMITS.target(address)
+    return _change(
+        viewer,
+        target,
+        kind=_LIMITS_TYPE,
+        values=(),
+        current=current,
+        fields=ChangeFields(proposable=True),
+        refusal=row_refusal(viewer.reg, viewer.facts, viewer.login, target),
+        directions=LIMITS.field_directions,
+    )
+
+
 # ── permissions ─────────────────────────────────────────────────────────────
 
 
@@ -216,7 +532,9 @@ def _fixed_served(facts: RenderFacts) -> list[str]:
     return found
 
 
-def _permission_rows(facts: RenderFacts, reg: SettingsRegistry) -> list[dict[str, Any]]:
+def _permission_rows(
+    facts: RenderFacts, reg: SettingsRegistry, viewer: _Viewer | None = None
+) -> list[dict[str, Any]]:
     copy = _section(reg, "permissions").copy
     governed = set(facts.governed_tools)
     approval_on = _approval_on(facts, reg)
@@ -231,40 +549,63 @@ def _permission_rows(facts: RenderFacts, reg: SettingsRegistry) -> list[dict[str
         group = row.group if row is not None and label is not None else None
         asks = approval_on and _policy(facts, reg, short) != _SKIP
         scope = reg.scope_of_path(("approval", "tools", short))
-        rows.append(
-            {
-                "label": label or humanize(tool),
-                "group": group or copy["other_group"],
-                "value": copy["asks"] if asks else copy["runs"],
-                "asks": asks,
-                "scope": None if scope is None else scope.value,
-                "login_only": copy["login_only"] if _login_only(facts, dotted) else None,
-            }
-        )
+        found = {
+            "label": label or humanize(tool),
+            "group": group or copy["other_group"],
+            "value": copy["asks"] if asks else copy["runs"],
+            "asks": asks,
+            "scope": None if scope is None else scope.value,
+            "login_only": copy["login_only"] if _login_only(facts, dotted) else None,
+        }
+        if viewer is not None:
+            found["change"] = _key_change(viewer, dotted, _policy(facts, reg, short))
+        rows.append(found)
     return rows
 
 
-def permissions(facts: RenderFacts, reg: SettingsRegistry | None = None) -> dict[str, Any]:
+def permissions(
+    facts: RenderFacts,
+    reg: SettingsRegistry | None = None,
+    *,
+    login: str = "",
+    environ: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
     """The Permissions detail: the governed actions, grouped, with their values.
+
+    Args:
+        facts: The render read.
+        reg: The registry; the packaged one when ``None``.
+        login: The viewing login, whom the rows' ``change`` objects are for;
+            empty, no row carries one.
+        environ: The terminal's environment (the tray's store root and the
+            admin list); none when ``None``.
 
     Returns:
         ``label``; ``approval_off`` (the sentence when the approval check is
         off, else ``None``); ``write_switch`` (the phrases of the actions that
         follow the write switch, and the sentence end ``follows``); ``groups``
-        (each ``name`` with its ``rows``: ``label``, ``value``, ``asks``,
-        ``scope`` and the ``login_only`` mark or ``None``); ``fixed`` (its
-        ``label`` and the sentences of the fixed actions the render serves).
+        (each ``name``, its ``help`` sentence, and its ``rows``: ``label``,
+        ``value``, ``asks``, ``scope``, the ``login_only`` mark or ``None``,
+        and ``change``); ``fixed`` (its ``label``, ``help`` and the sentences
+        of the fixed actions the render serves).
     """
     reg = reg or registry()
+    return _permissions(facts, reg, _viewer(facts, reg, login, environ))
+
+
+def _permissions(
+    facts: RenderFacts, reg: SettingsRegistry, viewer: _Viewer | None
+) -> dict[str, Any]:
     section = _section(reg, "permissions")
     copy = section.copy
     switch = _write_switch_phrases(reg, facts.governed_tools)
     groups: dict[str, list[dict[str, Any]]] = {}
-    for row in _permission_rows(facts, reg):
+    for row in _permission_rows(facts, reg, viewer):
         group = row.pop("group")
         groups.setdefault(group, []).append(row)
     other = copy["other_group"]
     ordered = [name for name in groups if name != other] + ([other] if other in groups else [])
+    helps = copy.get("group_help", {})
     return {
         "label": section.label,
         "approval_off": None if _approval_on(facts, reg) else copy["approval_off"],
@@ -272,9 +613,12 @@ def permissions(facts: RenderFacts, reg: SettingsRegistry | None = None) -> dict
             "actions": switch,
             "follows": copy["follows_write_switch"] if switch else None,
         },
-        "groups": [{"name": name, "rows": groups[name]} for name in ordered],
+        "groups": [
+            {"name": name, "help": helps.get(name), "rows": groups[name]} for name in ordered
+        ],
         "fixed": {
             "label": copy["fixed_group"],
+            "help": helps.get(copy["fixed_group"]),
             "items": [copy["fixed"][key] for key in _fixed_served(facts)],
         },
     }
@@ -298,11 +642,23 @@ def _units(facts: RenderFacts) -> dict[str, Any]:
 
 
 def _limit_row(
-    entry: LimitEntry, known: Mapping[str, Any], copy: Mapping[str, Any]
+    entry: LimitEntry,
+    known: Mapping[str, Any],
+    copy: Mapping[str, Any],
+    viewer: _Viewer | None = None,
 ) -> dict[str, Any]:
     channel = known.get(entry.address)
     unit = None if channel is None else channel.unit
-    return {
+    change = (
+        {}
+        if viewer is None
+        else {
+            "change": _limits_change(
+                viewer, entry.address, {name: getattr(entry, name) for name in _LIMIT_FIELDS}
+            )
+        }
+    )
+    return change | {
         "name": entry.address,
         "min": entry.min_value,
         "max": entry.max_value,
@@ -315,8 +671,17 @@ def _limit_row(
     }
 
 
-def channel_limits(facts: RenderFacts, reg: SettingsRegistry | None = None) -> dict[str, Any]:
+def channel_limits(
+    facts: RenderFacts,
+    reg: SettingsRegistry | None = None,
+    *,
+    login: str = "",
+    environ: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
     """The Channel limits detail: every limit entry of the render, with its unit.
+
+    ``login`` and ``environ`` are as for :func:`permissions`; each row's
+    ``change`` object is its limits entry's.
 
     Returns:
         ``label``; ``mode`` and its read-only ``mode_line``; ``on`` (whether
@@ -325,15 +690,22 @@ def channel_limits(facts: RenderFacts, reg: SettingsRegistry | None = None) -> d
         ``None``); ``has_channel_database`` (``False`` hides the Not listed
         filter and answers); ``words`` (the filter and cell words); ``count``;
         ``page_size``; ``rows`` (``name``, ``min``, ``max``, ``max_step``,
-        ``writable``, ``refused``, ``unit`` or ``unit_unknown``, ``description``).
+        ``writable``, ``refused``, ``unit`` or ``unit_unknown``, ``description``,
+        ``change``).
     """
     reg = reg or registry()
+    return _channel_limits(facts, reg, _viewer(facts, reg, login, environ))
+
+
+def _channel_limits(
+    facts: RenderFacts, reg: SettingsRegistry, viewer: _Viewer | None
+) -> dict[str, Any]:
     section = _section(reg, "channel-limits")
     copy = section.copy
     mode = _mode(facts, reg)
     on = _limits_on(facts, reg)
     known = _units(facts)
-    rows = [_limit_row(entry, known, copy) for entry in facts.limits.entries]
+    rows = [_limit_row(entry, known, copy, viewer) for entry in facts.limits.entries]
     return {
         "label": section.label,
         "mode": mode,
@@ -359,6 +731,9 @@ def not_listed(
     query: str = "",
     offset: int = 0,
     reg: SettingsRegistry | None = None,
+    *,
+    login: str = "",
+    environ: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """One page of the database channels the limits table does not list.
 
@@ -367,12 +742,15 @@ def not_listed(
         query: Matched case-insensitively against any part of the name.
         offset: The first match to return.
         reg: The registry; the packaged one when ``None``.
+        login: The viewing login, as for :func:`permissions`.
+        environ: The terminal's environment, as for :func:`permissions`.
 
     Returns:
         ``available`` (``False`` when the render has no channel database, and
         then nothing else is listed); ``total`` matches; ``offset``;
         ``next_offset`` or ``None``; ``rows`` (``name``, ``unit`` or
-        ``unit_unknown``, ``description``), at most :data:`NOT_LISTED_PAGE`.
+        ``unit_unknown``, ``description``, and ``change``: adding the
+        channel's limits entry), at most :data:`NOT_LISTED_PAGE`.
     """
     reg = reg or registry()
     copy = _section(reg, "channel-limits").copy
@@ -388,6 +766,7 @@ def not_listed(
     start = max(offset, 0)
     page = matches[start : start + NOT_LISTED_PAGE]
     end = start + len(page)
+    viewer = _viewer(facts, reg, login, environ)
     return {
         "available": True,
         "total": len(matches),
@@ -400,6 +779,7 @@ def not_listed(
                 "unit_unknown": None if channel.unit else copy["unit_unknown"],
                 "description": channel.description,
             }
+            | ({} if viewer is None else {"change": _limits_change(viewer, channel.address, None)})
             for channel in page
         ],
     }
@@ -408,7 +788,9 @@ def not_listed(
 # ── checks ──────────────────────────────────────────────────────────────────
 
 
-def _code_review(facts: RenderFacts, reg: SettingsRegistry) -> dict[str, Any]:
+def _code_review(
+    facts: RenderFacts, reg: SettingsRegistry, viewer: _Viewer | None = None
+) -> dict[str, Any]:
     from osprey.services.code_review.settings import ReviewConfigError, load_review_settings
 
     copy = _section(reg, "checks").copy
@@ -420,23 +802,30 @@ def _code_review(facts: RenderFacts, reg: SettingsRegistry) -> dict[str, Any]:
     except ReviewConfigError:
         settings, readable = None, False
     on = bool(readable and settings is not None and settings.enabled)
-    return {
+    level = settings.level if settings is not None else None
+    time_limit = settings.time_limit if settings is not None else None
+    found: dict[str, Any] = {
         "label": _label(reg, "code_review.enabled"),
         "on": on,
         "readable": readable,
         "value": None if on else copy["code_review_off"],
         "level": {
             "label": _label(reg, "code_review.level"),
-            "value": settings.level if on and settings is not None else None,
+            "value": level if on else None,
         },
         "time_limit": {
             "label": _label(reg, "code_review.time_limit"),
-            "value": settings.time_limit if on and settings is not None else None,
+            "value": time_limit if on else None,
         },
         # The reviewer's rules live in the deployment's source tree, which the
         # page never reads; only their label is served.
         "rules": {"label": _label(reg, "code_review.prompt"), "body": None},
     }
+    if viewer is not None:
+        found["change"] = _key_change(viewer, "code_review.enabled", on)
+        found["level"]["change"] = _key_change(viewer, "code_review.level", level)
+        found["time_limit"]["change"] = _key_change(viewer, "code_review.time_limit", time_limit)
+    return found
 
 
 def _watchdog_on(facts: RenderFacts, reg: SettingsRegistry) -> bool:
@@ -448,23 +837,57 @@ def _watchdog_on(facts: RenderFacts, reg: SettingsRegistry) -> bool:
     )
 
 
-def checks(facts: RenderFacts, reg: SettingsRegistry | None = None) -> dict[str, Any]:
+def _watchdog_rows(facts: RenderFacts, reg: SettingsRegistry, viewer: _Viewer) -> list[dict]:
+    """One row per watchdog: the running ones, then the ones shipped switched off.
+
+    A running watchdog's ``change`` turns it off; a switched-off one's turns it on.
+    """
+    watchdogs = _value(facts, reg, ("watchdogs",))
+    running = [
+        str(name)
+        for name, entry in (watchdogs.items() if isinstance(watchdogs, Mapping) else ())
+        if isinstance(entry, Mapping) and entry.get("enabled") is True
+    ]
+    off = [name for name in facts.watchdogs_off if name not in running]
+    return [
+        {"name": name, "on": on, "change": _switch_change(viewer, WATCHDOG.target(name), on)}
+        for names, on in ((running, True), (off, False))
+        for name in names
+    ]
+
+
+def checks(
+    facts: RenderFacts,
+    reg: SettingsRegistry | None = None,
+    *,
+    login: str = "",
+    environ: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
     """The Checks detail: limits, code review and watchdog, on or off.
+
+    ``login`` and ``environ`` are as for :func:`permissions`.
 
     Returns:
         ``label``; ``intro`` sentences; ``limits`` (``label``, ``on``,
-        ``mode``, ``value``); ``code_review`` (``label``, ``on``, ``readable``,
-        ``value`` when off, ``level``, ``time_limit`` and ``rules`` each with
-        its ``label`` and ``value``/``body``); ``watchdog`` (``label``, ``on``,
-        ``value``, ``meaning``).
+        ``mode``, ``value``, and the mode's ``change``); ``code_review``
+        (``label``, ``on``, ``readable``, ``value`` when off, ``change``,
+        ``level`` and ``time_limit`` each with its ``label``, ``value`` and
+        ``change``, and ``rules`` with its ``label`` and ``body``);
+        ``watchdog`` (``label``, ``on``, ``value``, ``meaning``, and ``rows``:
+        each watchdog's ``name``, ``on`` and ``change``, the running ones
+        first, then the ones the deployment ships switched off).
     """
     reg = reg or registry()
+    return _checks(facts, reg, _viewer(facts, reg, login, environ))
+
+
+def _checks(facts: RenderFacts, reg: SettingsRegistry, viewer: _Viewer | None) -> dict[str, Any]:
     section = _section(reg, "checks")
     copy = section.copy
     mode = _mode(facts, reg)
     limits_on = _limits_on(facts, reg)
     watchdog_on = _watchdog_on(facts, reg)
-    return {
+    found: dict[str, Any] = {
         "label": section.label,
         "intro": list(copy["intro"]),
         "limits": {
@@ -473,7 +896,7 @@ def checks(facts: RenderFacts, reg: SettingsRegistry | None = None) -> dict[str,
             "mode": mode,
             "value": copy["limits"][mode] if limits_on else copy["limits_off"],
         },
-        "code_review": _code_review(facts, reg),
+        "code_review": _code_review(facts, reg, viewer),
         "watchdog": {
             "label": _label(reg, "watchdogs"),
             "on": watchdog_on,
@@ -481,6 +904,10 @@ def checks(facts: RenderFacts, reg: SettingsRegistry | None = None) -> dict[str,
             "meaning": copy["watchdog"],
         },
     }
+    if viewer is not None:
+        found["limits"]["change"] = _key_change(viewer, LIMITS_MODE, mode)
+        found["watchdog"]["rows"] = _watchdog_rows(facts, reg, viewer)
+    return found
 
 
 # ── assistant ───────────────────────────────────────────────────────────────
@@ -503,23 +930,88 @@ def _helper(tools: Sequence[str], governed: set[str], reg: SettingsRegistry) -> 
     }
 
 
-def assistant(facts: RenderFacts, reg: SettingsRegistry | None = None) -> dict[str, Any]:
+def _skill_change(viewer: _Viewer, name: str, person_file: bool) -> dict[str, Any]:
+    """Turning off a skill the render carries: the login's own, or every login's."""
+    target = (PERSON_SKILL if person_file else SKILLS).target(name)
+    return _switch_change(viewer, target, True)
+
+
+def _library_skills() -> list[str]:
+    from osprey.cli.templates.artifact_library import list_artifacts
+
+    return list_artifacts("skills")
+
+
+def _skill_candidates(facts: RenderFacts, viewer: _Viewer) -> list[dict[str, Any]]:
+    """The installed library skills the render does not carry, each as a person skill.
+
+    A candidate is judged as the line turning it on for the login would be;
+    one the judge refuses for what the skill is (not shipped, editing settings
+    without the setup door, bringing actions) is no candidate. One refused only
+    because the login cannot keep a person file is listed, saying so.
+    """
+    carried = {skill.name for skill in facts.skills}
+    found = []
+    for name in _library_skills():
+        if name in carried:
+            continue
+        target = PERSON_SKILL.target(name)
+        line = Line.draft(target, False, True, reg=viewer.reg)
+        refusal = judge_change(viewer.reg, viewer.facts, viewer.login, line)
+        if refusal is not None and refusal.fault_id is not Fault.NO_PERSON_FILE:
+            continue
+        found.append(
+            {
+                "name": name,
+                "change": _change(
+                    viewer,
+                    target,
+                    kind=_SWITCH_TYPE,
+                    values=(),
+                    current=False,
+                    fields=handle_fields(PERSON_SKILL, name),
+                    refusal=refusal,
+                ),
+            }
+        )
+    return found
+
+
+def assistant(
+    facts: RenderFacts,
+    reg: SettingsRegistry | None = None,
+    *,
+    login: str = "",
+    environ: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
     """The Assistant detail: instruction pieces, helpers and skills.
 
+    ``login`` and ``environ`` are as for :func:`permissions`.
+
     Returns:
-        ``label``; ``instructions`` (its ``line`` and ``items``: ``name``,
+        ``label``; ``tabs`` (``instructions``, ``helpers`` and ``skills``, each
+        with its ``label`` and ``help`` sentence, and the ``help`` of the
+        ``library`` group); ``instructions`` (its ``line`` and ``items``: ``name``,
         ``description``, ``body``); ``helpers`` (``name``, ``description`` and
         the Reaches parts: ``reaches``, ``write_switch``,
         ``follows_write_switch``, ``no_machine_writes``); ``skills``
-        (``name``, ``description`` and the ``login_only`` mark or ``None``).
+        (``name``, ``description``, the ``login_only`` mark or ``None``, and
+        the ``change`` turning it off); ``skill_candidates`` (the installed
+        library skills the render does not carry: ``name`` and the ``change``
+        turning it on for this login).
     """
     reg = reg or registry()
+    return _assistant(facts, reg, _viewer(facts, reg, login, environ))
+
+
+def _assistant(facts: RenderFacts, reg: SettingsRegistry, viewer: _Viewer | None) -> dict[str, Any]:
     section = _section(reg, "assistant")
     copy = section.copy
     login_only = _section(reg, "permissions").copy["login_only"]
     governed = set(facts.governed_tools)
-    return {
+    found = {
         "label": section.label,
+        "tabs": _plain(copy["tabs"]),
         "instructions": {
             "line": copy["instructions"],
             "items": [
@@ -538,9 +1030,17 @@ def assistant(facts: RenderFacts, reg: SettingsRegistry | None = None) -> dict[s
                 "description": skill.description,
                 "login_only": login_only if skill.person_file else None,
             }
+            | (
+                {}
+                if viewer is None
+                else {"change": _skill_change(viewer, skill.name, skill.person_file)}
+            )
             for skill in facts.skills
         ],
     }
+    if viewer is not None:
+        found["skill_candidates"] = _skill_candidates(facts, viewer)
+    return found
 
 
 # ── notes ───────────────────────────────────────────────────────────────────
@@ -565,25 +1065,126 @@ def notes(notes_count: int | None, reg: SettingsRegistry | None = None) -> dict[
 # ── first screen and search ─────────────────────────────────────────────────
 
 
+#: The request states a login's requests row counts, and the state each line
+#: state is counted under: a line being prepared is an accepted one.
+_REQUEST_COUNTS = MappingProxyType(
+    {
+        RequesterState.SENT: "sent",
+        DecisionState.ACCEPTED: "accepted",
+        DecisionState.PREPARING: "accepted",
+        DecisionState.DECLINED: "declined",
+        DecisionState.IN_PULL_REQUEST: "in_pull_request",
+    }
+)
+
+
+def _store(environ: Mapping[str, str], login: str, *, admin: bool) -> RequestStore:
+    return RequestStore(store_root(environ), login, admin=admin)
+
+
+def _requests_row(reg: SettingsRegistry, environ: Mapping[str, str], login: str) -> dict[str, Any]:
+    """The login's own requests row: a line count per request state.
+
+    A store that cannot be read counts nothing: ``count`` is ``None``.
+    """
+    words = _section(reg, _REQUESTS).copy
+    counts = dict.fromkeys(words[_ROW_WORDS], 0)
+    try:
+        for filed in _store(environ, login, admin=False).mine(login):
+            for line in filed.request.lines:
+                state = _REQUEST_COUNTS.get(filed.state(line.id))
+                if state in counts:
+                    counts[state] += 1
+    except (StoreError, StoreRefused, OSError):
+        return {"count": None, "counts": None, "value": None}
+    total = sum(counts.values())
+    return {"count": total, "counts": counts, "value": None if total else words["empty"]}
+
+
+def _incoming_row(reg: SettingsRegistry, environ: Mapping[str, str], login: str) -> dict[str, Any]:
+    """The admin's incoming row: the lines waiting for a decision, how many loosen,
+    and the accepted lines not yet in a pull request.
+
+    The row reads empty only when nothing waits and nothing accepted waits to
+    be prepared, so "Prepare pull request" stays reachable. A store that cannot
+    be read counts nothing: ``count`` is ``None``.
+    """
+    words = _section(reg, _INCOMING).copy
+    try:
+        states = [
+            (line, filed.state(line.id))
+            for filed in _store(environ, login, admin=True).incoming()
+            for line in filed.request.lines
+        ]
+    except (StoreError, StoreRefused, OSError):
+        return {"count": None, "loosens": None, "accepted": None, "value": None}
+    waiting = [line for line, state in states if state is RequesterState.SENT]
+    accepted = sum(state is DecisionState.ACCEPTED for _, state in states)
+    loosens = sum(_LOOSENS in line.marks for line in waiting)
+    return {
+        "count": len(waiting),
+        "loosens": loosens,
+        "accepted": accepted,
+        "value": None if waiting or accepted else words["empty"],
+    }
+
+
+def _request_rows(
+    reg: SettingsRegistry, environ: Mapping[str, str] | None, login: str, admin: bool
+) -> dict[str, dict[str, Any]]:
+    """The first screen's request rows for ``login``; none where it has no tray.
+
+    Every login but the admin shows its own requests; the admin shows the
+    requests waiting for it, and its own as well when ``admin_shows`` is
+    ``both``.
+    """
+    environ = environ if environ is not None else {}
+    if not tray_available(environ, login):
+        return {}
+    rows = {}
+    if not admin or _manifest_flow()[1] == _ADMIN_SHOWS_BOTH:
+        rows[_REQUESTS] = _requests_row(reg, environ, login)
+    if admin:
+        rows[_INCOMING] = _incoming_row(reg, environ, login)
+    return rows
+
+
 def overview(
     facts: RenderFacts,
     notes_count: int | None = None,
     reg: SettingsRegistry | None = None,
+    *,
+    login: str = "",
+    environ: Mapping[str, str] | None = None,
+    admin: bool = False,
 ) -> dict[str, Any]:
-    """The first screen: the five rows, each with its label and one value.
+    """The first screen: its rows, each with its label, one value and its words.
 
     A value is served as counts and on/off facts, plus the registry's sentence
     where the registry has one for the state (an empty table, the approval
-    check off, no notes).
+    check off, no notes). ``copy`` holds the section's first-screen words, the
+    phrases the page joins with the counts and facts into the row's value. A
+    section the first screen has no value for is not one of its rows.
+
+    Where the login has a tray, the requests rows join: every login but the
+    admin has ``requests`` (``count`` of its lines and ``counts`` per state),
+    the admin has ``incoming`` (``count`` of the lines waiting and how many
+    ``loosens``) in its place, or beside it when the manifest's
+    ``admin_shows`` is ``both``.
 
     Args:
         facts: The render read.
         notes_count: How many notes the login has; the notes store is outside
             the render, so the caller reads it. ``None`` when unknown.
         reg: The registry; the packaged one when ``None``.
+        login: The viewing login.
+        environ: The terminal's environment (the tray's store root); none
+            when ``None``.
+        admin: Whether the viewing login is the admin.
 
     Returns:
-        ``rows``, in page order, each with ``id`` and ``label``.
+        ``rows``, in page order, each with ``id``, ``label``, ``copy`` and
+        ``help`` (the one sentence the detail's "?" shows).
     """
     reg = reg or registry()
     limits = channel_limits(facts, reg)
@@ -606,10 +1207,14 @@ def overview(
             "skills": len(helped["skills"]),
         },
     }
+    values |= _request_rows(reg, environ, login, admin)
     return {
         "rows": [
-            {"id": section.id, "label": section.label} | values.get(section.id, {})
+            {"id": section.id, "label": section.label}
+            | values[section.id]
+            | {"copy": _plain(section.copy.get(_ROW_WORDS, {})), "help": section.copy.get("help")}
             for section in reg.sections
+            if section.id in values
         ]
     }
 
@@ -620,17 +1225,22 @@ def search_index(facts: RenderFacts, reg: SettingsRegistry | None = None) -> dic
     The index carries channel names, action labels with their value words, and
     helper and skill names with their one-line descriptions; never a raw config
     value. Channels the limits table does not list are answered by
-    :func:`not_listed`.
+    :func:`not_listed`. It carries the first screen's own words too, which the
+    search box and the answers print.
 
     Returns:
         ``channels`` (``name``, ``refused``), ``permissions`` (``label``,
         ``value``, ``group``), ``helpers`` and ``skills`` (``name``,
-        ``description``), each entry naming the ``section`` it opens.
+        ``description``), each entry naming the ``section`` it opens; and
+        ``copy``: the first screen's ``label`` (the page's name, which every
+        detail's back button reads) and its words.
     """
     reg = reg or registry()
     copy = _section(reg, "channel-limits").copy
+    first = _section(reg, _FIRST_SCREEN)
     perms = permissions(facts, reg)
     return {
+        "copy": {"label": first.label} | _plain(first.copy),
         "channels": [
             {
                 "name": entry.address,
@@ -657,4 +1267,55 @@ def search_index(facts: RenderFacts, reg: SettingsRegistry | None = None) -> dic
             {"name": skill.name, "description": skill.description, "section": "assistant"}
             for skill in facts.skills
         ],
+    }
+
+
+def changes(
+    *,
+    login: str = "",
+    environ: Mapping[str, str] | None = None,
+    admin: bool = False,
+    panels: Iterable[str] = (),
+) -> dict[str, Any]:
+    """What the first screen knows of proposing changes from this login.
+
+    The tray and the admin list are the terminal's, not the render's.
+
+    Args:
+        login: The viewing login.
+        environ: The terminal's environment (the tray's store root and the
+            admin list); none when ``None``.
+        admin: Whether the viewing login is the admin.
+        panels: The ids of the panel entries the terminal's config declares,
+            door-only ones included. The change-proposals service's entry
+            among them is what says pull requests are set up: the forge and
+            its token live in that service's container, never in the terminal.
+
+    Returns:
+        ``admin``; ``admins`` (the deployment's admin logins, sorted) and
+        ``admin_present``; ``can_stage`` (whether the login has a tray) and
+        ``no_tray`` (the sentence when it has none, else ``None``);
+        ``can_send`` (a tray and an admin to send to) and ``no_admin`` (the
+        sentence when the deployment has no admin login, else ``None``);
+        ``forge_configured`` (an admin whose render declares the
+        change-proposals service) and ``no_forge`` (the sentence for an admin
+        without it, else ``None``); and ``copy``, every word of the
+        settings-changes flow.
+    """
+    environ = environ if environ is not None else {}
+    words = _manifest_flow()[0]
+    admins = sorted(admins_from(environ))
+    tray = tray_available(environ, login)
+    forge = admin and CHANGE_PROPOSALS_PANEL_ID in set(panels)
+    return {
+        "admin": admin,
+        "admins": admins,
+        "admin_present": bool(admins),
+        "can_stage": tray,
+        "no_tray": None if tray else words["no_tray"],
+        "can_send": tray and bool(admins),
+        "no_admin": None if admins else words["no_admin"],
+        "forge_configured": forge,
+        "no_forge": words["no_forge"] if admin and not forge else None,
+        "copy": change_words(),
     }

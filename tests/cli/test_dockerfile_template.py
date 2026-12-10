@@ -1256,52 +1256,22 @@ class TestConfigStaysRootOwned:
         assert text == _render_template()
 
 
-class TestProfileSetupPatchCapable:
-    """`build_cmd._profile_setup_patch_capable` reads every override spelling.
+class TestSetupDoorReading:
+    """The deployment-edit guards read the setup tool's deny from the profile.
 
-    It answers, from a profile's `config:` overrides, the question
-    `profile_conventions.is_setup_patch_capable` answers for a rendered config,
-    and reaches it through the same document reader so the two cannot disagree.
+    `profile_conventions.is_setup_patch_capable`, fed by
+    `roster.render_capability_document`, is the one reading behind every guard
+    that counts the setup door. It reads a profile's `config:` overrides in
+    every spelling and never sees the framework's `DENY_DEFAULTS` floor, which
+    the build checks stays silent about the tool.
     """
 
-    def test_both_override_spellings_are_read(self):
-        """Dotted and nested reach the same rendered key, so both must count.
+    @staticmethod
+    def _holds_door(config) -> bool:
+        from osprey.cli.profile_conventions import is_setup_patch_capable
+        from osprey.deployment.web_terminals.roster import render_capability_document
 
-        The presets write dotted overrides and say so in a comment, but a
-        nested `claude_code:` mapping lands on the same key in `config.yml`. A
-        privilege check that saw only one spelling would call a profile capable
-        no matter what the other spelling denied.
-        """
-        from osprey.cli.build_cmd import _profile_setup_patch_capable
-
-        tool = "mcp__osprey_workspace__setup_patch"
-
-        class _Profile:
-            def __init__(self, config):
-                self.config = config
-
-        nested_deny = _Profile({"claude_code": {"permissions": {"deny": [tool]}}})
-        assert _profile_setup_patch_capable(nested_deny) is False
-
-        nested_lift = _Profile(
-            {"claude_code": {"permissions": {"deny": [tool], "remove_deny": [tool]}}}
-        )
-        assert _profile_setup_patch_capable(nested_lift) is True
-
-        # A block spelling one `claude_code` path two ways cannot be built —
-        # parsing it is refused by
-        # `build_profile_load._reject_mixed_claude_code_spellings`, because
-        # `config_update_fields` would discard one of the two silently (pinned
-        # in tests/cli/test_build_profile.py). The helper still reads every
-        # spelling, which is what makes its union exact rather than merely
-        # broad: each list is at most one spelling's value.
-        mixed = _Profile(
-            {
-                "claude_code.permissions.deny": [tool],
-                "claude_code": {"permissions": {"remove_deny": [tool]}},
-            }
-        )
-        assert _profile_setup_patch_capable(mixed) is True
+        return is_setup_patch_capable(render_capability_document(config))
 
     @pytest.mark.parametrize(
         "spelling",
@@ -1316,38 +1286,44 @@ class TestProfileSetupPatchCapable:
         ],
     )
     @pytest.mark.parametrize("key,capable", [("deny", False), ("remove_deny", True)])
-    def test_the_container_and_the_guard_read_every_spelling_the_same(
-        self, spelling, key: str, capable: bool
-    ):
-        """One reader for one question, across all three split points.
-
-        `claude_code.permissions.deny` can be written as one dotted key, as a
+    def test_every_spelling_is_read(self, spelling, key: str, capable: bool):
+        """`claude_code.permissions.deny` can be written as one dotted key, as a
         `claude_code.permissions:` mapping, or fully nested, and all three
-        render the same leaf. Both sides come from
-        `render_capability_document`, so the two verdicts are the same verdict.
+        render the same leaf; a guard that saw only one would miss the others.
         """
-        from osprey.cli.build_cmd import _profile_setup_patch_capable
-        from osprey.cli.profile_conventions import is_setup_patch_capable
-        from osprey.deployment.web_terminals.roster import render_capability_document
-
         tool = "mcp__osprey_workspace__setup_patch"
         config = {"claude_code.permissions.deny": [tool]} if key == "remove_deny" else {}
         config.update(spelling(key, [tool]))
+        assert self._holds_door(config) is capable
 
-        class _Profile:
-            def __init__(self, config):
-                self.config = config
-
-        guard_verdict = is_setup_patch_capable(render_capability_document(config))
-        assert _profile_setup_patch_capable(_Profile(config)) is guard_verdict is capable
+    def test_the_door_follows_the_profile_permissions(self):
+        """A tier adds the deny, and a higher tier lifts it with `remove_deny`.
+        Reading the deny alone would call the admin tier denied.
+        """
+        tool = "mcp__osprey_workspace__setup_patch"
+        assert self._holds_door({}) is True
+        assert self._holds_door({"claude_code.permissions.deny": [tool]}) is False
+        assert (
+            self._holds_door(
+                {
+                    "claude_code.permissions.deny": [tool],
+                    "claude_code.permissions.remove_deny": [tool],
+                }
+            )
+            is True
+        )
+        assert (
+            self._holds_door({"claude_code.permissions.deny": ["mcp__osprey_workspace__*"]})
+            is False
+        )
 
     def test_the_floor_does_not_deny_the_setup_tool(self):
-        """The parity this whole derivation rests on.
+        """The parity the guards rest on.
 
-        The capability check reads the PROFILE's deny; it never sees the
-        framework's `DENY_DEFAULTS` floor. While the floor is silent about the
-        setup tool the two agree — and if the deny ever moved down into the
-        floor, every render would read as capable.
+        The guards read the PROFILE's deny; they never see the framework's
+        `DENY_DEFAULTS` floor. While the floor is silent about the setup tool
+        the two agree — and if the deny ever moved down into the floor, every
+        render would read as holding the door while its settings.json denies it.
         """
         from fnmatch import fnmatchcase
 
@@ -1357,50 +1333,15 @@ class TestProfileSetupPatchCapable:
         assert not [e for e in DENY_DEFAULTS if fnmatchcase(SETUP_PATCH_TOOL, e)]
 
     def test_the_build_refuses_a_floor_that_denies_the_setup_tool(self, monkeypatch):
-        """And the build says so rather than rendering a wrong verdict."""
+        """And the build says so rather than letting the guards misread it."""
         from osprey.cli.templates import claude_code
         from osprey_connectors.errors import BuildProfileError
 
         monkeypatch.setattr(
             claude_code, "DENY_DEFAULTS", (*claude_code.DENY_DEFAULTS, "mcp__osprey_workspace__*")
         )
-        with pytest.raises(BuildProfileError, match="chown build/config.yml"):
+        with pytest.raises(BuildProfileError, match="deployment-edit guards do not read"):
             claude_code._lint_write_tools_are_gated({}, [])
-
-    def test_capability_is_derived_from_the_profile_permissions(self):
-        """The value the real render context carries, over the two spellings a
-        profile uses: a tier adds the deny, and a higher tier lifts it with
-        `remove_deny`. Reading the deny alone would call the admin tier denied.
-        """
-        from osprey.cli.build_cmd import _profile_setup_patch_capable
-
-        class _Profile:
-            def __init__(self, config):
-                self.config = config
-
-        tool = "mcp__osprey_workspace__setup_patch"
-        assert _profile_setup_patch_capable(_Profile({})) is True
-        assert (
-            _profile_setup_patch_capable(_Profile({"claude_code.permissions.deny": [tool]}))
-            is False
-        )
-        assert (
-            _profile_setup_patch_capable(
-                _Profile(
-                    {
-                        "claude_code.permissions.deny": [tool],
-                        "claude_code.permissions.remove_deny": [tool],
-                    }
-                )
-            )
-            is True
-        )
-        assert (
-            _profile_setup_patch_capable(
-                _Profile({"claude_code.permissions.deny": ["mcp__osprey_workspace__*"]})
-            )
-            is False
-        )
 
 
 @pytest.fixture(scope="module")

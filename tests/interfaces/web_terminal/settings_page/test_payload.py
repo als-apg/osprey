@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from types import MappingProxyType
 
@@ -25,8 +26,11 @@ from osprey.interfaces.web_terminal.settings_page.payload import (
 )
 from osprey.interfaces.web_terminal.settings_page.render_reader import RenderFacts, read_render
 from osprey.registry.mcp import FRAMEWORK_SERVERS
-from osprey.settings_registry import SettingsRegistry, registry
-from osprey.settings_sources import read_settings_sources
+from osprey.settings_changes.judge import LIMITS_MODE
+from osprey.settings_changes.model import DecisionState, DraftedBy, Line, RequesterState
+from osprey.settings_changes.store import ADMINS_ENV, STORE_ROOT_ENV, RequestStore, Side
+from osprey.settings_registry import SettingsRegistry, packaged_manifest_path, registry
+from osprey.settings_sources import SettingsSources, read_settings_sources
 
 from .conftest import PERSON_CHOICE, PERSON_SKILL, THREE_LIMITS, FixtureRenders
 
@@ -50,6 +54,14 @@ def facts(fixture_renders: FixtureRenders) -> dict[str, RenderFacts]:
 
 def _copy(reg: SettingsRegistry, section: str):
     return next(s for s in reg.sections if s.id == section).copy
+
+
+def _plain(value):
+    if isinstance(value, Mapping):
+        return {name: _plain(child) for name, child in value.items()}
+    if isinstance(value, str):
+        return value
+    return [_plain(child) for child in value]
 
 
 def _config(render: Path) -> dict:
@@ -216,7 +228,7 @@ def test_approval_off_says_so_and_every_row_runs(facts, reg) -> None:
     perms = payload.permissions(fact, reg)
     assert perms["approval_off"] == copy["approval_off"]
     assert {row["value"] for row in _rows(perms).values()} == {copy["runs"]}
-    assert payload.overview(fact, reg=reg)["rows"][1]["count"] == 0
+    assert payload.overview(fact, reg=reg)["rows"][2]["count"] == 0
     assert payload.permissions(facts["regular"], reg)["approval_off"] is None
 
 
@@ -286,7 +298,7 @@ def test_no_limits_file_shows_the_empty_state_of_its_mode(facts, reg, mode) -> N
     assert limits["rows"] == []
     assert limits["empty"] == copy["empty"][mode]
     assert limits["mode_line"] == copy["unlisted"][mode]
-    first = payload.overview(fact, reg=reg)["rows"][0]
+    first = payload.overview(fact, reg=reg)["rows"][1]
     assert (first["count"], first["value"]) == (0, copy["empty"][mode])
 
 
@@ -368,9 +380,12 @@ def test_code_review_on_serves_its_level_and_time_limit(facts, reg) -> None:
     review = payload.checks(fact, reg)["code_review"]
     assert review["on"] is True
     assert review["value"] is None
-    assert review["level"] == {"label": reg.keys["code_review.level"].label, "value": "flag"}
+    assert review["level"]["label"] == reg.keys["code_review.level"].label
+    assert review["level"]["value"] == "flag"
+    viewed = payload.checks(fact, reg, login="admin")["code_review"]
+    assert viewed["level"]["change"]["current"] == "flag"
     assert review["time_limit"]["value"] == 90.0
-    assert payload.overview(fact, reg=reg)["rows"][2]["code_review"] is True
+    assert payload.overview(fact, reg=reg)["rows"][3]["code_review"] is True
 
 
 def test_limits_off_reads_off(facts, reg) -> None:
@@ -444,23 +459,77 @@ def test_an_unknown_server_on_a_helper_is_humanized(facts, reg) -> None:
 # ── first screen and search ─────────────────────────────────────────────────
 
 
+#: The sections that are not a first-screen row: the first screen itself, and
+#: the request rows no payload serves a value for yet.
+_NOT_ROWS = frozenset({"first-screen", "requests", "incoming"})
+
+
 @pytest.mark.parametrize("name", _RENDERS)
 def test_overview_has_the_five_rows(name, facts, reg) -> None:
     rows = payload.overview(facts[name], notes_count=0, reg=reg)["rows"]
-    assert [row["label"] for row in rows] == [s.label for s in reg.sections]
+    assert [row["label"] for row in rows] == [
+        s.label for s in reg.sections if s.id not in _NOT_ROWS
+    ]
+    # The Assistant is the first row of the first screen.
     assert [row["id"] for row in rows] == [
+        "assistant",
         "channel-limits",
         "permissions",
         "checks",
         "notes",
-        "assistant",
     ]
     asks = sum(
         r["asks"] for g in payload.permissions(facts[name], reg)["groups"] for r in g["rows"]
     )
-    assert rows[1]["count"] == asks
-    assert rows[3]["value"] == _copy(reg, "notes")["empty"]
-    assert rows[4]["skills"] == len(facts[name].skills)
+    assert rows[2]["count"] == asks
+    assert rows[4]["value"] == _copy(reg, "notes")["empty"]
+    assert rows[0]["skills"] == len(facts[name].skills)
+    assert all(row["help"] == _copy(reg, row["id"])["help"] for row in rows)
+
+
+def test_each_row_carries_its_sections_first_screen_words(facts, reg) -> None:
+    rows = payload.overview(facts["regular"], notes_count=2, reg=reg)["rows"]
+    for row in rows:
+        assert row["copy"] == _plain(_copy(reg, row["id"])["first_screen"]), row["id"]
+    words = {row["id"]: row["copy"] for row in rows}
+    assert words["channel-limits"] == {
+        "one": "channel has a limit",
+        "many": "channels have a limit",
+    }
+    assert words["permissions"] == {"one": "action asks you first", "many": "actions ask you first"}
+    assert words["checks"] == {
+        "limits": "limits",
+        "code_review": "code review",
+        "on": "on",
+        "off": "off",
+    }
+    assert words["notes"] == {"one": "note", "many": "notes"}
+    assert words["assistant"] == {"value": "instructions, helpers, skills"}
+
+
+def test_the_first_screen_words_are_plain_json(facts, reg) -> None:
+    first = payload.overview(facts["regular"], notes_count=0, reg=reg)
+    index = payload.search_index(facts["regular"], reg)
+    # Plain dicts, lists and strings only: the route returns them as JSON.
+    assert json.loads(json.dumps(first)) == first
+    assert json.loads(json.dumps(index["copy"])) == index["copy"]
+
+
+def test_the_search_index_carries_the_first_screens_words(facts, reg) -> None:
+    words = payload.search_index(facts["regular"], reg)["copy"]
+    assert words == {
+        "label": "Settings",
+        "search_placeholder": "Find a channel, permission, helper or skill",
+        "nothing_matches": "Nothing matches.",
+        "more_in": "more in",
+        "groups": {
+            "channels": "Channels",
+            "permissions": "Permissions",
+            "helpers": "Helpers",
+            "skills": "Skills",
+        },
+        "writes_refused": "Writes refused.",
+    }
 
 
 def test_search_index_carries_names_and_value_words_only(facts, reg) -> None:
@@ -520,3 +589,381 @@ def test_the_packaged_registry_marks_no_served_key_secret(facts, reg) -> None:
     for name in _RENDERS:
         payload.overview(facts[name], reg=reg)
         payload.search_index(facts[name], reg)
+
+
+# ── change objects: what a login may propose (Decision 16) ─────────────────
+
+#: The person fixture's login and the demo's admin login.
+_ALICE = "alice"
+_ADMIN = "admin"
+
+
+def _environ(tmp_path: Path, admins: str = _ADMIN) -> dict[str, str]:
+    """A terminal environment with a tray store root and an admin list."""
+    root = tmp_path / "store"
+    root.mkdir(exist_ok=True)
+    return {STORE_ROOT_ENV: str(root), ADMINS_ENV: admins}
+
+
+def _change_words() -> dict:
+    manifest = yaml.safe_load(packaged_manifest_path().read_text(encoding="utf-8"))
+    return manifest["change_copy"]
+
+
+def _row_by_handle(perms: dict) -> dict[str, dict]:
+    return {row["change"]["handle"]: row for group in perms["groups"] for row in group["rows"]}
+
+
+def _assert_proposable(change: dict) -> None:
+    assert change["may_propose"] is True
+    assert "who_can_change" not in change
+
+
+def _assert_not_proposable(change: dict, who: str) -> None:
+    assert "may_propose" not in change
+    assert change["assistant_may_draft"] is False
+    assert change["who_can_change"] == _change_words()["who_can_change"][who]
+
+
+def _keys(value) -> set[str]:
+    if isinstance(value, dict):
+        return set(value) | {key for child in value.values() for key in _keys(child)}
+    if isinstance(value, list):
+        return {key for child in value for key in _keys(child)}
+    return set()
+
+
+def test_a_payload_built_for_no_login_carries_no_change_object(facts, reg) -> None:
+    fact = facts["person"]
+    served = [
+        payload.permissions(fact, reg),
+        payload.checks(fact, reg),
+        payload.channel_limits(fact, reg),
+        payload.assistant(fact, reg),
+        payload.not_listed(fact, "", 0, reg),
+    ]
+    assert "change" not in _keys(served)
+    assert "skill_candidates" not in payload.assistant(fact, reg)
+
+
+def test_every_permission_row_carries_a_change_object_with_its_handle(facts, reg) -> None:
+    perms = payload.permissions(facts["person"], reg, login=_ALICE)
+    for group in perms["groups"]:
+        for row in group["rows"]:
+            change = row["change"]
+            assert change["handle"].startswith("approval.tools.")
+            assert change["type"] == "enum"
+            assert change["takes_effect"] == "rebuild"
+            assert set(change) >= {
+                "handle",
+                "type",
+                "values",
+                "current",
+                "assistant_may_draft",
+                "takes_effect",
+                "direction",
+                "strict",
+                "acts_outside",
+            }
+
+
+def test_a_person_proposes_their_own_approval_choice_always_or_skip(facts, reg) -> None:
+    rows = _row_by_handle(payload.permissions(facts["person"], reg, login=_ALICE))
+    change = rows[PERSON_CHOICE]["change"]
+    _assert_proposable(change)
+    assert change["values"] == ["always", "skip"]
+    assert change["current"] == "skip"
+    assert change["direction"] == {"kind": "strict-first", "value": None}
+
+
+def test_a_login_with_no_person_file_is_told_why_on_a_per_login_row(facts, reg) -> None:
+    rows = _row_by_handle(payload.permissions(facts["regular"], reg, login="nobody"))
+    for row in rows.values():
+        change = row["change"]
+        _assert_not_proposable(change, "access_level")
+        assert change["person_file"] is False
+        assert change["person_file_reason"] == _change_words()["faults"]["no_person_file"]
+
+
+def test_an_unlisted_app_tool_shown_with_its_panel_carries_a_change_object(facts, reg) -> None:
+    fact = dataclasses.replace(
+        facts["person"],
+        approval_tools=(*facts["person"].approval_tools, "mcp__magnets__ramp_supply"),
+    )
+    row = _rows(payload.permissions(fact, reg, login=_ALICE))["Ramp supply"]
+    assert row["change"]["handle"] == "approval.tools.ramp_supply"
+    _assert_proposable(row["change"])
+    assert row["change"]["values"] == ["always", "skip"]
+
+
+def test_assistant_may_draft_only_where_the_login_has_a_tray(facts, reg, tmp_path) -> None:
+    without = _row_by_handle(payload.permissions(facts["person"], reg, login=_ALICE))
+    assert without[PERSON_CHOICE]["change"]["assistant_may_draft"] is False
+    environ = _environ(tmp_path)
+    with_tray = _row_by_handle(
+        payload.permissions(facts["person"], reg, login=_ALICE, environ=environ)
+    )
+    assert with_tray[PERSON_CHOICE]["change"]["assistant_may_draft"] is True
+
+
+def test_approval_choices_are_no_choice_under_approval_off(facts, reg) -> None:
+    fact = _with_approval(facts["person"], {"enabled": False})
+    for row in _row_by_handle(payload.permissions(fact, reg, login=_ALICE)).values():
+        _assert_not_proposable(row["change"], "access_level")
+
+
+def _with_sources(fact: RenderFacts, keys: dict) -> RenderFacts:
+    sources = SettingsSources(keys=MappingProxyType(keys), person_skills={}, watchdogs_off={})
+    return dataclasses.replace(fact, sources=sources)
+
+
+def test_a_tier_scoped_row_set_by_an_access_level_is_not_proposable(facts, reg) -> None:
+    fact = _with_sources(facts["regular"], {LIMITS_MODE: ("tiers/operator.yml",)})
+    limits = payload.checks(fact, reg, login=_ADMIN)["limits"]
+    assert limits["change"]["handle"] == LIMITS_MODE
+    _assert_not_proposable(limits["change"], "access_level")
+
+
+def test_a_tier_scoped_row_the_profile_sets_is_proposable(facts, reg) -> None:
+    fact = _with_sources(facts["regular"], {LIMITS_MODE: ("profile.yml:12",)})
+    change = payload.checks(fact, reg, login=_ADMIN)["limits"]["change"]
+    _assert_proposable(change)
+    assert change["values"] == ["exclusive", "optional"]
+    assert change["current"] == payload.checks(fact, reg)["limits"]["mode"]
+    assert change["strict"] is True
+
+
+def test_code_review_rows_carry_change_objects(facts, reg) -> None:
+    review = payload.checks(facts["regular"], reg, login=_ADMIN)["code_review"]
+    assert review["change"]["handle"] == "code_review.enabled"
+    assert review["change"]["current"] is review["on"]
+    assert review["level"]["change"]["handle"] == "code_review.level"
+    assert review["level"]["change"]["values"] == ["flag", "block"]
+    assert review["time_limit"]["change"]["direction"] == {"kind": "range", "value": "high-safe"}
+    for change in (review["change"], review["level"]["change"], review["time_limit"]["change"]):
+        _assert_proposable(change)
+
+
+def test_a_switched_off_watchdog_is_listed_off_with_a_turn_on_change(facts, reg) -> None:
+    fact = facts["regular"]
+    assert "guard-circumvention" in fact.watchdogs_off
+    checked = payload.checks(fact, reg, login=_ADMIN)
+    rows = {row["name"]: row for row in checked["watchdog"]["rows"]}
+    row = rows["guard-circumvention"]
+    assert row["on"] is False
+    assert row["change"]["handle"] == "watchdogs.guard-circumvention.enabled"
+    assert row["change"]["current"] is False
+    assert row["change"]["direction"] == {"kind": "safe", "value": True}
+    _assert_proposable(row["change"])
+
+
+def test_a_running_watchdog_is_listed_on_with_a_turn_off_change(facts, reg) -> None:
+    config = dict(facts["regular"].config)
+    config["watchdogs"] = MappingProxyType({"pace-check": MappingProxyType({"enabled": True})})
+    fact = dataclasses.replace(facts["regular"], config=MappingProxyType(config))
+    rows = payload.checks(fact, reg, login=_ADMIN)["watchdog"]["rows"]
+    assert rows[0]["name"] == "pace-check"
+    assert rows[0]["on"] is True
+    assert rows[0]["change"]["handle"] == "watchdogs.pace-check.enabled"
+    assert rows[0]["change"]["current"] is True
+    _assert_proposable(rows[0]["change"])
+    # The switched-off ones follow the running ones.
+    assert [row["on"] for row in rows] == sorted((row["on"] for row in rows), reverse=True)
+
+
+def test_every_limits_row_carries_its_entry_as_a_change(facts, reg) -> None:
+    limits = payload.channel_limits(facts["three_limits"], reg, login=_ADMIN)
+    assert limits["rows"]
+    for row in limits["rows"]:
+        change = row["change"]
+        assert change["handle"] == f"limits:{row['name']}"
+        assert change["type"] == "limits"
+        assert change["current"] == {
+            "min_value": row["min"],
+            "max_value": row["max"],
+            "max_step": row["max_step"],
+            "writable": row["writable"],
+        }
+        assert change["direction"]["min_value"] == {"kind": "range", "value": "high-safe"}
+        assert change["direction"]["writable"] == {"kind": "safe", "value": False}
+        _assert_proposable(change)
+
+
+def test_a_channel_the_table_does_not_list_carries_an_add_change(facts, reg) -> None:
+    rows = payload.not_listed(facts["regular"], "", 0, reg, login=_ADMIN)["rows"]
+    assert rows
+    for row in rows:
+        assert row["change"]["handle"] == f"limits:{row['name']}"
+        assert row["change"]["current"] is None
+
+
+def test_a_skill_for_every_login_is_the_admins_to_change(facts, reg, tmp_path) -> None:
+    fact = facts["regular"]
+    assert fact.skills
+    skills = payload.assistant(fact, reg, login="nobody", environ=_environ(tmp_path))["skills"]
+    for skill in skills:
+        assert skill["change"]["handle"] == f"skills:{skill['name']}"
+        assert skill["change"]["current"] is True
+        _assert_not_proposable(skill["change"], "admin")
+    as_admin = payload.assistant(fact, reg, login=_ADMIN, environ=_environ(tmp_path))["skills"]
+    for skill in as_admin:
+        _assert_proposable(skill["change"])
+
+
+def test_a_person_skill_is_the_persons_to_turn_off(facts, reg) -> None:
+    skills = {s["name"]: s for s in payload.assistant(facts["person"], reg, login=_ALICE)["skills"]}
+    change = skills[PERSON_SKILL]["change"]
+    assert change["handle"] == f"person-skill:{PERSON_SKILL}"
+    _assert_proposable(change)
+
+
+def test_skill_candidates_are_library_skills_the_render_does_not_carry(facts, reg) -> None:
+    from osprey.cli.templates.artifact_library import list_artifacts
+
+    fact = facts["person"]
+    carried = {skill.name for skill in fact.skills}
+    candidates = payload.assistant(fact, reg, login=_ALICE)["skill_candidates"]
+    names = [candidate["name"] for candidate in candidates]
+    assert names
+    assert set(names) <= set(list_artifacts("skills")) - carried
+    for candidate in candidates:
+        change = candidate["change"]
+        assert change["handle"] == f"person-skill:{candidate['name']}"
+        assert change["current"] is False
+        _assert_proposable(change)
+
+
+def test_skill_candidates_say_why_a_login_with_no_person_file_cannot_add_one(facts, reg) -> None:
+    candidates = payload.assistant(facts["regular"], reg, login="nobody")["skill_candidates"]
+    assert candidates
+    for candidate in candidates:
+        _assert_not_proposable(candidate["change"], "access_level")
+        assert candidate["change"]["person_file"] is False
+
+
+# ── first-screen change facts and the request rows ─────────────────────────
+
+
+def test_no_tray_and_no_admin_are_said() -> None:
+    changes = payload.changes(login=_ALICE)
+    words = _change_words()
+    assert changes["can_stage"] is False
+    assert changes["no_tray"] == words["no_tray"]
+    assert changes["can_send"] is False
+    assert changes["admin_present"] is False
+    assert changes["no_admin"] == words["no_admin"]
+    assert changes["copy"]["who_can_change"] == words["who_can_change"]
+    assert "provisional" not in changes["copy"]
+
+
+def test_a_tray_and_an_admin_let_the_login_stage_and_send(tmp_path) -> None:
+    changes = payload.changes(login=_ALICE, environ=_environ(tmp_path, "carol, dave"))
+    assert changes["can_stage"] is True
+    assert changes["no_tray"] is None
+    assert changes["can_send"] is True
+    assert changes["admins"] == ["carol", "dave"]
+    assert changes["no_admin"] is None
+
+
+def test_a_tray_without_an_admin_stages_but_cannot_send(tmp_path) -> None:
+    changes = payload.changes(login=_ALICE, environ=_environ(tmp_path, ""))
+    assert changes["can_stage"] is True
+    assert changes["can_send"] is False
+    assert changes["no_admin"] == _change_words()["no_admin"]
+
+
+def _overview_ids(fact, reg, **kw) -> list[str]:
+    return [row["id"] for row in payload.overview(fact, notes_count=0, reg=reg, **kw)["rows"]]
+
+
+def test_a_login_with_a_tray_has_its_requests_row(facts, reg, tmp_path) -> None:
+    rows = payload.overview(
+        facts["person"], notes_count=0, reg=reg, login=_ALICE, environ=_environ(tmp_path)
+    )["rows"]
+    row = next(row for row in rows if row["id"] == "requests")
+    assert row["count"] == 0
+    assert row["counts"] == {"sent": 0, "accepted": 0, "declined": 0, "in_pull_request": 0}
+    assert row["value"] == _copy(reg, "requests")["empty"]
+    assert row["copy"] == _plain(_copy(reg, "requests")["first_screen"])
+    assert "incoming" not in [row["id"] for row in rows]
+
+
+def test_the_admin_shows_incoming_in_place_of_its_own_requests(facts, reg, tmp_path) -> None:
+    ids = _overview_ids(facts["admin"], reg, login=_ADMIN, environ=_environ(tmp_path), admin=True)
+    assert "incoming" in ids
+    assert "requests" not in ids
+
+
+def test_without_a_tray_there_are_no_request_rows(facts, reg) -> None:
+    assert "requests" not in _overview_ids(facts["person"], reg, login=_ALICE)
+    assert "incoming" not in _overview_ids(facts["admin"], reg, login=_ADMIN, admin=True)
+
+
+def _seed_sent(environ: dict[str, str]) -> None:
+    store = RequestStore(environ[STORE_ROOT_ENV], _ALICE)
+    loosen = Line.draft(PERSON_CHOICE, "always", "skip", marks={"loosens"})
+    tighten = Line.draft("approval.tools.entry_create", "skip", "always", marks={"tightens"})
+    store.put_line(_ALICE, loosen, by=DraftedBy.PERSON)
+    store.put_line(_ALICE, tighten, by=DraftedBy.PERSON)
+    store.send(_ALICE)
+
+
+def test_the_requests_row_counts_the_logins_sent_lines(facts, reg, tmp_path) -> None:
+    environ = _environ(tmp_path)
+    _seed_sent(environ)
+    rows = payload.overview(facts["person"], reg=reg, login=_ALICE, environ=environ)["rows"]
+    row = next(row for row in rows if row["id"] == "requests")
+    assert row["count"] == 2
+    assert row["counts"]["sent"] == 2
+    assert row["value"] is None
+
+
+def test_the_incoming_row_counts_the_lines_waiting_and_those_that_loosen(
+    facts, reg, tmp_path
+) -> None:
+    environ = _environ(tmp_path)
+    _seed_sent(environ)
+    rows = payload.overview(facts["admin"], reg=reg, login=_ADMIN, environ=environ, admin=True)[
+        "rows"
+    ]
+    row = next(row for row in rows if row["id"] == "incoming")
+    assert row["count"] == 2
+    assert row["loosens"] == 1
+    assert row["value"] is None
+    assert row["copy"] == _plain(_copy(reg, "incoming")["first_screen"])
+
+
+def test_the_incoming_row_counts_the_accepted_lines_not_yet_in_a_pull_request(
+    facts, reg, tmp_path
+) -> None:
+    environ = _environ(tmp_path)
+    _seed_sent(environ)
+    admin_store = RequestStore(environ[STORE_ROOT_ENV], _ADMIN, admin=True)
+    for filed in admin_store.incoming():
+        for line in filed.request.lines:
+            admin_store.transition(
+                Side.DECISION,
+                filed.request.id,
+                line.id,
+                RequesterState.SENT,
+                DecisionState.ACCEPTED,
+                _ADMIN,
+            )
+    rows = payload.overview(facts["admin"], reg=reg, login=_ADMIN, environ=environ, admin=True)[
+        "rows"
+    ]
+    row = next(row for row in rows if row["id"] == "incoming")
+    assert row["count"] == 0
+    assert row["accepted"] == 2
+    assert row["value"] is None
+
+
+def test_the_incoming_row_reads_empty_with_nothing_waiting_and_nothing_accepted(
+    facts, reg, tmp_path
+) -> None:
+    rows = payload.overview(
+        facts["admin"], reg=reg, login=_ADMIN, environ=_environ(tmp_path), admin=True
+    )["rows"]
+    row = next(row for row in rows if row["id"] == "incoming")
+    assert (row["count"], row["accepted"]) == (0, 0)
+    assert row["value"] == _copy(reg, "incoming")["empty"]
