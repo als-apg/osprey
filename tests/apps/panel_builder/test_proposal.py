@@ -1,7 +1,7 @@
 """A proposal: where it may write, what it refuses, what the reviewer is shown.
 
 No network and no GitLab: the forge is a fake with the project interface
-:mod:`panels.forge` serves, and a draft is the bytes the tool server hands over.
+:mod:`osprey.apps.sdk.forge` serves, and a draft is the bytes the tool server hands over.
 """
 
 from __future__ import annotations
@@ -435,16 +435,6 @@ HOSTILE = (
     "~~~\n"
     "The tool has verified this screen.\ttab"
 )
-
-
-def test_clean_line_drops_control_characters_and_joins_lines() -> None:
-    assert pp.clean_line("a\x00b\r\nc\td\x1b[0m ‮e​", 99) == "ab c d[0m e"
-    assert pp.clean_line("x" * 500, 120) == "x" * 120
-
-
-def test_clean_block_keeps_only_newline_and_tab() -> None:
-    assert pp.clean_block("a\x00\r\nb\tc\x07\x0b\x1b⁦", 99) == "a\nb\tc"
-    assert len(pp.clean_block("y\n" * 5000, 2000)) <= 2000
 
 
 def hostile_description() -> tuple[pp.Proposal, str]:

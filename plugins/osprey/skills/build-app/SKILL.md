@@ -208,6 +208,13 @@ Application Contract*; this skill does not restate it.
   install) reach a `runtime: osprey` container through the deployment's
   `apps.<name>.services.<container>.mounts`, always read-only. Read their
   paths from the app's config; the app does not name host paths.
+- An app that proposes files to a repository for review (a GitLab merge
+  request or a GitHub pull request) uses `osprey.apps.sdk.forge`, the one
+  forge client: `from_env(env, prefix=..., profile_env_key=..., not_set_up=...)`
+  reads `<PREFIX>_FORGE`, `_FORGE_URL`, `_PROJECT` and `_TOKEN` from the
+  backend container's environment, never the tool server's. Text a person or
+  a draft wrote goes into a title or description only through its `clean_line`,
+  `clean_block`, `code` or `fenced`. Tests hand `create_app` a fake forge.
 - `create_app(connector_for=..., config=...)` takes a fake connector and a
   config, so routes are testable without a machine.
 

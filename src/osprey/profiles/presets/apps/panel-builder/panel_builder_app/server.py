@@ -11,7 +11,8 @@ on every login, whatever its write tier, and writes nothing to the control
 system.
 
 The forge is a GitLab project or a GitHub repository, named by the container's
-environment (:mod:`panel_builder_app.forge`).
+``PANEL_BUILDER_*`` environment and answered by the SDK's client
+(:mod:`osprey.apps.sdk.forge`).
 
 The author is the login the terminal named on the request, never an argument.
 """
@@ -31,19 +32,45 @@ import uvicorn
 from fastapi import FastAPI, HTTPException, Request
 
 from osprey.apps.sdk import OWNER_STATE_KEY, configure_app, owner_from_header
+from osprey.apps.sdk.forge import (
+    Forge,
+    ForgeError,
+    ForgeNotConfigured,
+    OpenRequest,
+    clean_line,
+    from_env,
+)
 from panel_builder_app import APP_NAME, DRAFTS_ROUTE, NOT_SET_UP_STATUS, PROPOSALS_ROUTE
-from panel_builder_app.forge import Forge, ForgeError, ForgeNotConfigured, OpenRequest, from_env
 from panel_builder_app.proposal import (
     ProposalError,
     Recorded,
     Settings,
     build_proposal,
-    clean_line,
     propose,
     recorded,
 )
 
 logger = logging.getLogger(__name__)
+
+#: The prefix of the variables that name the forge: ``PANEL_BUILDER_FORGE``,
+#: ``PANEL_BUILDER_FORGE_URL``, ``PANEL_BUILDER_PROJECT`` and ``PANEL_BUILDER_TOKEN``.
+FORGE_PREFIX = "PANEL_BUILDER"
+#: Where a deployment names the variables it hands the container.
+PROFILE_ENV_KEY = f"apps.{APP_NAME}.services.{APP_NAME}.env"
+#: What a deployment that names no forge is told.
+NOT_SET_UP = "sharing a screen is not set up on this deployment"
+
+
+def forge_from_env(env: Mapping[str, str]) -> Forge:
+    """The forge the container's ``PANEL_BUILDER_*`` variables name.
+
+    Raises:
+        ForgeNotConfigured: The variables name no forge, or name one wrongly.
+    """
+    return from_env(
+        env, prefix=FORGE_PREFIX, profile_env_key=PROFILE_ENV_KEY, not_set_up=NOT_SET_UP
+    )
+
 
 #: The largest request body read. The draft reader hands over 32 MiB at most; base64
 #: adds a third.
@@ -140,7 +167,7 @@ def create_app(
 
     def the_forge() -> Forge:
         try:
-            return forge() if forge is not None else from_env(environment)
+            return forge() if forge is not None else forge_from_env(environment)
         except ForgeNotConfigured as exc:
             raise HTTPException(status_code=NOT_SET_UP_STATUS, detail=str(exc)) from exc
 
@@ -160,7 +187,7 @@ def create_app(
 
     def configured() -> bool:
         try:
-            from_env(environment)
+            forge_from_env(environment)
         except ForgeNotConfigured:
             return forge is not None
         return True
