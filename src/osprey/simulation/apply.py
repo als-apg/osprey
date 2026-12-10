@@ -548,6 +548,43 @@ def activate_default_scenarios(
     return result.active
 
 
+def default_set_draws_plots(config: Mapping[str, Any], project_dir: Path | str) -> bool:
+    """Whether :func:`activate_default_scenarios` would lay down a session history with a plot.
+
+    True when the target the stored data follows has no scenario state yet and
+    a scenario its default set names holds a session that declares a plot. A
+    plot is drawn by the archive job, so a caller that must not activate a set
+    whose history it cannot draw makes sure of the job's image first.
+
+    Args:
+        config: The project's loaded ``config.yml``.
+        project_dir: The deployment repo root.
+
+    Raises:
+        ValueError: If the key is malformed or a session block does not parse.
+    """
+    from osprey.simulation.session_artifacts import PLOT_FORM
+    from osprey_facility.sessions import parse_sessions
+
+    project_dir = Path(project_dir)
+    scenarios = view_scenarios(project_dir)
+    if scenarios is None:
+        return False
+    state_dir = target_state_dir(config, project_dir, HISTORY_TARGET)
+    if (state_dir / ACTIVE_SCENARIOS_FILENAME).is_file():
+        return False
+    for name in resolve_default_scenarios(config, HISTORY_TARGET):
+        raw = (scenarios.get(name) or {}).get("sessions")
+        if not raw:
+            continue
+        for session in parse_sessions(raw, prefix=f"{name}.sessions"):
+            for part in session.parts:
+                for turn in part.turns:
+                    if any(artifact.form == PLOT_FORM for artifact in turn.artifacts):
+                        return True
+    return False
+
+
 #: Namespace of every stable id a scenario's session history carries: transcript
 #: ids, session keys and artifact entry ids are ``uuid5`` names under it, so the
 #: same deployment derives the same ids on every deploy and the hub's lay-down

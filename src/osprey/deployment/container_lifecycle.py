@@ -5789,6 +5789,20 @@ def _stage_ariel_store(
         )
 
 
+def _draws_session_plots(config: dict, project_dir: Path) -> bool:
+    """Whether this start's default activation lays down a session history with a plot.
+
+    ``False`` for defaults that cannot be read: the activation refuses those
+    itself, and reports why.
+    """
+    from osprey.simulation.apply import default_set_draws_plots
+
+    try:
+        return default_set_draws_plots(config, project_dir)
+    except Exception:
+        return False
+
+
 def _activate_default_scenarios(
     config: dict, project_dir: Path, archive_job: _DeployArchiveJob | None = None
 ) -> tuple[str, ...]:
@@ -5797,9 +5811,10 @@ def _activate_default_scenarios(
     Run before the archiver and ARIEL stages, which then seed the history and the
     narrative of the set written here. A second simulator instance the
     deployment runs is given its own start set after it
-    (:func:`_activate_instance_scenarios`). Never fatal: a deployment whose defaults
-    cannot be activated still comes up on ``nominal``, and the warning names the
-    command that activates them.
+    (:func:`_activate_instance_scenarios`). A deployment whose defaults cannot be
+    activated still comes up on ``nominal``, and the warning names the command
+    that activates them. One failure is fatal: the image that draws the plots
+    of the set's session history does not build.
 
     :param config: Raw deploy config.
     :param project_dir: The deployment repo root.
@@ -5807,6 +5822,8 @@ def _activate_default_scenarios(
         activated set's session history; ``None`` when the render holds none.
     :returns: The set activated on the target the stored data follows, or ``()``
         when nothing was activated there.
+    :raises DeploymentError: When the archive job's image does not build for a
+        default set whose session history holds a plot.
     """
     from osprey.simulation.apply import activate_default_scenarios
     from osprey.simulation.targets import (
@@ -5832,6 +5849,12 @@ def _activate_default_scenarios(
     # instances had sets of their own mounts one state into both, so nothing is
     # handed over until the deployment is built again.
     shared = bool(others) and render_shares_scenario_state(config, project_dir)
+    # A session history is laid down by the first activation alone, and its
+    # plots are drawn in the job's image. So an image that does not build stops
+    # the start here, ahead of the activation, with the build's own error: the
+    # next start still finds no set chosen and lays the history down in full.
+    if archive_job is not None and _draws_session_plots(config, project_dir):
+        archive_job.ensure_image()
     try:
         active = activate_default_scenarios(
             config,
