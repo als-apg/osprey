@@ -66,7 +66,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 09, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 10, 2026"/>
   </head>
   
   
@@ -869,7 +869,10 @@ sets it <code class="docutils literal notranslate"><span class="pre">asked</span
 A tier adds lists by name and its config keys win; it never subtracts and never
 carries a deployment fact such as services, data or ports. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code>
 lays each tier over the base and renders it into its own project, and
-<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> builds one container image from each. Every arrow in the drawing
+<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> builds one container image from each, on top of the deployment’s
+own image. That image installs the framework and Claude Code once for every
+tier, so <code class="docutils literal notranslate"><span class="pre">claude_code.cli_version</span></code> belongs in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>: a tier that pins
+another version is refused by <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code>. Every arrow in the drawing
 is a build step, never a runtime lookup: the web server never asks <em>who is
 this user and what tier are they?</em> Identity lives in the roster and the login
 wall; capability lives in the render.</p>

@@ -66,7 +66,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 09, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 10, 2026"/>
   </head>
   
   
@@ -981,7 +981,10 @@ reported as a stale or partial build, with a rebuild as the remedy.</p></li>
 <li><p><strong>The start builds each image.</strong> In the preset’s local mode
 (<code class="docutils literal notranslate"><span class="pre">image_source:</span> <span class="pre">local</span></code>), <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> builds one image per render
 (tagged <code class="docutils literal notranslate"><span class="pre">&lt;project&gt;:local</span></code>, e.g. <code class="docutils literal notranslate"><span class="pre">demo-readwrite:local</span></code>)
-from that rendered project — no registry, no CI. Registry mode pulls them
+from that rendered project — no registry, no CI. Each is built on top of
+the deployment’s own image (<code class="docutils literal notranslate"><span class="pre">demo:local</span></code>), which it builds first: the
+framework and Claude Code are stored once, and a render’s image adds only
+its render. Registry mode pulls them
 instead; see <a class="reference internal" href="#multi-user-registry-images"><span class="std std-ref">Pull the terminal images from a registry</span></a>.</p></li>
 <li><p><strong>Brings up the web tier.</strong> An nginx reverse proxy (container
 <code class="docutils literal notranslate"><span class="pre">demo-nginx</span></code>) serves the landing page on
@@ -1077,9 +1080,20 @@ else, and that value wins.</p>
 <p>The scaffolded pipeline builds only the facility’s own service images, not
 these, so the facility’s pipeline must push them.
 Put that job in <code class="docutils literal notranslate"><span class="pre">ops/ci-extra.yml</span></code> (see <a class="reference internal" href="../../deploy-a-facility.html"><span class="doc">Deploy a Facility</span></a>).
-Build each image from its rendered project, <code class="docutils literal notranslate"><span class="pre">build/&lt;project_name&gt;-&lt;render&gt;</span></code>:
-the same render <code class="docutils literal notranslate"><span class="pre">image_source:</span> <span class="pre">local</span></code> builds as
-<code class="docutils literal notranslate"><span class="pre">&lt;project_name&gt;-&lt;render&gt;:local</span></code>.</p>
+Build the deployment’s image first, from <code class="docutils literal notranslate"><span class="pre">build/.image/&lt;project_name&gt;</span></code>, then
+each login’s image from its own context, <code class="docutils literal notranslate"><span class="pre">build/.image/&lt;project_name&gt;-&lt;render&gt;</span></code>,
+naming the deployment’s image in a build argument. These are the same builds
+<code class="docutils literal notranslate"><span class="pre">image_source:</span> <span class="pre">local</span></code> runs as <code class="docutils literal notranslate"><span class="pre">&lt;project_name&gt;:local</span></code> and
+<code class="docutils literal notranslate"><span class="pre">&lt;project_name&gt;-&lt;render&gt;:local</span></code>:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>docker<span class="w"> </span>build<span class="w"> </span>-t<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$DEPLOYMENT_IMAGE</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>-f<span class="w"> </span>build/.image/demo/build/Dockerfile<span class="w"> </span>build/.image/demo
+docker<span class="w"> </span>build<span class="w"> </span>-t<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$REGISTRY</span><span class="s2">/web-terminal-readwrite:</span><span class="nv">$TAG</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--build-arg<span class="w"> </span><span class="nv">OSPREY_DEPLOYMENT_IMAGE</span><span class="o">=</span><span class="s2">&quot;</span><span class="nv">$DEPLOYMENT_IMAGE</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>-f<span class="w"> </span>build/.image/demo-readwrite/build/Dockerfile<span class="w"> </span>build/.image/demo-readwrite
+</pre></div>
+</div>
+<p>A login’s image holds only its own render on top of the deployment’s, so the
+registry stores the shared layers once per build rather than once per login.</p>
 <p>The pipeline pushes the auth sidecar under its name too, unless
 <code class="docutils literal notranslate"><span class="pre">modules.web_terminals.auth.image</span></code> pins a published one; see <a class="reference internal" href="login.html"><span class="doc">Require a Login</span></a>.</p>
 <p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">scaffold</span> <span class="pre">web-terminals</span> <span class="pre">lint</span></code>, <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">profile</span> <span class="pre">validate</span></code> and
