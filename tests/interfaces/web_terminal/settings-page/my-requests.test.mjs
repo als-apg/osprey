@@ -455,8 +455,9 @@ describe('clear finished', () => {
   });
 
   test('not offered when the copy serves no word for it', async () => {
-    const rest = { ...COPY };
-    delete rest.clear_finished;
+    const rest = Object.fromEntries(
+      Object.entries(COPY).filter(([word]) => word !== 'clear_finished')
+    );
     await openRequests({ copy: rest });
     expect(detail().querySelectorAll('.sl')).toHaveLength(7);
     expect(buttonIn(detail(), 'Clear finished')).toBeUndefined();
