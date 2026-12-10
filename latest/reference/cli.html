@@ -1869,6 +1869,9 @@ freezes the apply-time anchor to an ISO-8601 instant so seeded logbook
 dates are reproducible; a naive value takes the facility timezone, and the
 <code class="docutils literal notranslate"><span class="pre">OSPREY_SIM_NOW</span></code> environment variable is read when the option is absent.
 It never adds or removes the scenario sessions a first deploy laid down.
+The archive rewrite runs as a one-shot job in the virtual accelerator’s
+image and writes to the running store, so the deployment has to be up
+(<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code>).
 <code class="docutils literal notranslate"><span class="pre">--target</span></code> names the simulator instance whose set is replaced, with the
 default <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">list</span></code> has; the other instance keeps its set. The
 stored data follows the <code class="docutils literal notranslate"><span class="pre">va</span></code> set: on <code class="docutils literal notranslate"><span class="pre">standin</span></code> the command changes

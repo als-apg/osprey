@@ -995,6 +995,11 @@ as the profile key <code class="docutils literal notranslate"><span class="pre">
 <p>A scenario’s sessions are laid down only by a deployment’s first deploy, from
 its default set. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span></code> never adds or removes sessions: a set
 without <code class="docutils literal notranslate"><span class="pre">demo-history</span></code> drops its archive events and logbook entries only.</p>
+<p>A session’s plots are drawn from the machine’s model, whose engines are
+installed in the Virtual Accelerator’s image, so that deploy draws them in a
+one-shot job in that image. The job needs nothing running and no stored archive.
+A deployment that runs no Virtual Accelerator container (the simulator served in
+process) has <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> build the image if the host does not hold it.</p>
 </section>
 <section id="apply-a-scenario">
 <h3>Apply a scenario<a class="headerlink" href="#apply-a-scenario" title="Link to this heading">#</a></h3>
@@ -1022,7 +1027,8 @@ with <code class="docutils literal notranslate"><span class="pre">*</span></code
 <li><p>Apply the scenario with <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span> <span class="pre">vacuum-burst</span></code>. The command
 replaces the active set with the names you give it, plus <code class="docutils literal notranslate"><span class="pre">nominal</span></code>. It
 then purges and reseeds the logbook and rewrites the affected windows of
-the archive. Live values, history and narrative now tell one story.</p></li>
+the archive. A stored archive has to be up for that rewrite (<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code>).
+Live values, history and narrative now tell one story.</p></li>
 <li><p>Check the simulator with <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">status</span></code>. It shows each served
 physics model’s status and the log it writes.</p></li>
 </ol>
@@ -2440,6 +2446,10 @@ goes, every 15 seconds or so (“seeding archive: N documents written across N
 channels”). When it finishes, it reports the span and the document count. Later
 deploys check the archive against the knobs now in force and skip the seed when
 it already covers them.</p>
+<p>Every seeded value is read from the machine’s model, and the model’s engines
+are installed in the Virtual Accelerator’s image. So <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> writes the
+seed in a one-shot job in that image. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span></code> rewrites the affected
+windows of the archive through the same job, and needs the store up to do it.</p>
 <p><strong>The recorded present.</strong> From then on the recorder samples the machine every
 10 seconds and stores what answered. A setpoint you write is readable out of the
 archive within about half a minute. A channel that did not answer contributes
