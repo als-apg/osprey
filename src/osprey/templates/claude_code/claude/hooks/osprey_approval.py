@@ -338,7 +338,7 @@ _FALLBACK_WRITE_PATTERNS = [
     r"\.write_attributes\s*\(",
     r"\.write_params\s*\(",
     r"\.call_method\s*\(",
-    r"\.send_request\s*\(",
+    r"\._?send_request\s*\(",
     r"\b(?:Write|Call|HistoryUpdate|AddNodes|AddReferences|DeleteNodes|DeleteReferences)Request\s*\(",
     # LabVIEW
     r"labview\.set_control\(",

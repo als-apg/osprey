@@ -24,6 +24,7 @@ from osprey.services.python_executor.execution.net_guard import render_net_guard
 # patched when the script imports their module, not before it runs.
 from osprey.services.python_executor.write_surface import (
     _ARMED_BLOCKED,
+    _ARMED_BY_REQUEST,
     _ARMED_CA_PROVIDER,
     _ARMED_CHECKED,
     _ARMED_RPC,
@@ -31,6 +32,8 @@ from osprey.services.python_executor.write_surface import (
     _CLIENT_LIBRARY_SYMBOLS,
     _CLIENT_LOADER_ROWS,
     _FRAMEWORK_WRITE_TARGETS,
+    _OPCUA_CALL_REQUESTS,
+    _OPCUA_WRITE_REQUESTS,
     _READONLY_WRITE_TARGETS,
     CLIENT_PACKAGES,
 )
@@ -171,6 +174,9 @@ def armed_contract(*, refuse_rpc: bool) -> dict:
         "ca_provider_targets": _armed_rows(
             {row: reason for row, reason in _ARMED_CHECKED.items() if row[0] in _ARMED_CA_PROVIDER}
         ),
+        "request_targets": _armed_rows(_ARMED_BY_REQUEST),
+        "write_requests": dict(_OPCUA_WRITE_REQUESTS),
+        "call_requests": dict(_OPCUA_CALL_REQUESTS),
     }
 
 
@@ -1101,7 +1107,9 @@ if not _execution_dir.exists():
         otherwise refuses with :data:`RAW_CLIENT_WRITE_MARKER`. A pvaPy channel
         opened on Channel Access is refused the same way, since its put is a raw
         Channel Access write (:data:`_ARMED_CA_PROVIDER`); one opened on
-        PVAccess is left to :meth:`_get_pva_limits_guard`. With a limits
+        PVAccess is left to :meth:`_get_pva_limits_guard`. An OPC UA request
+        funnel is answered by the request it is handed
+        (:data:`_ARMED_BY_REQUEST`). With a limits
         validator the rpc rows of :data:`_ARMED_RPC` refuse as well: an rpc, a
         Tango command or an OPC UA method call carries no value a limit could
         bound.

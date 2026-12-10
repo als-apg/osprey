@@ -57,13 +57,16 @@ refusing it would refuse reading a group at all. A readonly run is covered
 because ``tango`` cannot be imported there; an armed run's group
 refusals sit on the Python class only.
 
-asyncua's floor is the request itself. Every service call, reads included,
-goes out through ``UaSession._send_request`` and the socket protocol's
-``send_request``, which take any request object, so
-``client.uaclient.protocol.send_request(ua.WriteRequest(...))`` writes past the
-rows below. Neither has a row: refusing them would refuse every read. A
-readonly run is covered because ``asyncua`` cannot be imported there; an armed
-run's refusals sit on the service methods only.
+asyncua sends every service call, reads included, through one request funnel
+(``UaSession._send_request``, ``UaClient._send_request`` and the socket
+protocol's ``send_request`` and ``_send_request``), and that funnel takes any
+request object. It has no row in the table, because refusing it would refuse
+every read; an armed run answers it per call instead, by the service the
+request asks for (:data:`_ARMED_BY_REQUEST`). A hand-built write request is
+refused like a blocked row, and a method call like the ``call`` rows. python-opcua's socket client is
+answered the same way. Below the funnel, hand-encoded bytes written to the
+socket transport stay open. A readonly run is covered because ``asyncua``
+cannot be imported there.
 
 The table is split three ways because the three groups are answered
 differently by the *static* import check:
@@ -736,6 +739,61 @@ _ARMED_RPC: dict[tuple[str, str], str] = {
     ): "the OPC UA Call service every python-opcua method call funnels into",
 }
 
+#: The OPC UA request funnels, each with its reason. Every service call goes out
+#: through these, reads included, so they sit outside
+#: :data:`_CLIENT_WRITE_TARGETS`: a readonly run refuses every row of that table,
+#: and the connector reads through these in every mode. An armed run answers
+#: each call by the request it carries: a request for a service in
+#: :data:`_OPCUA_WRITE_REQUESTS` is refused like :data:`_ARMED_BLOCKED` unless
+#: the write door is open, one in :data:`_OPCUA_CALL_REQUESTS` gets the answer
+#: the ``call`` rows of :data:`_ARMED_RPC` give, and any other request passes.
+#: A request the block cannot identify as one of the client's own request
+#: classes, carrying a standard service id, is refused like a write.
+_ARMED_BY_REQUEST: dict[tuple[str, str], str] = {
+    (
+        "asyncua.client.ua_session.UaSession",
+        "_send_request",
+    ): "the funnel every UaSession service call sends its request through",
+    (
+        "asyncua.client.ua_client.UaClient",
+        "_send_request",
+    ): "the funnel UaSession and the channel and session services send through",
+    (
+        "asyncua.client.ua_client.UASocketProtocol",
+        "send_request",
+    ): "the socket protocol's request call, which takes any request object",
+    (
+        "asyncua.client.ua_client.UASocketProtocol",
+        "_send_request",
+    ): "the socket protocol's serialising call, the last Python step before the socket",
+    (
+        "opcua.client.ua_client.UASocketClient",
+        "send_request",
+    ): "python-opcua's socket request call, which takes any request object",
+    (
+        "opcua.client.ua_client.UASocketClient",
+        "_send_request",
+    ): "python-opcua's serialising call, the last Python step before the socket",
+}
+
+#: OPC UA requests an armed run refuses through :data:`_ARMED_BY_REQUEST`, by
+#: class name, each with the binary encoding id the specification gives it
+#: (OPC UA Part 6), which is what the server reads off the wire. The services
+#: match the write rows of :data:`_ARMED_BLOCKED`: attribute writes, history
+#: updates and edits of the address space.
+_OPCUA_WRITE_REQUESTS: dict[str, int] = {
+    "WriteRequest": 673,
+    "HistoryUpdateRequest": 700,
+    "AddNodesRequest": 488,
+    "AddReferencesRequest": 494,
+    "DeleteNodesRequest": 500,
+    "DeleteReferencesRequest": 506,
+}
+
+#: The OPC UA method-call request, answered like the ``call`` rows of
+#: :data:`_ARMED_RPC`.
+_OPCUA_CALL_REQUESTS: dict[str, int] = {"CallRequest": 712}
+
 #: Client entry points an armed run lets through: they write no device, so the
 #: connector has nothing to check on them.
 _ARMED_PASSED: dict[tuple[str, str], str] = {
@@ -759,11 +817,14 @@ __all__ = [
     "_CLIENT_LOADER_ROWS",
     "_CLIENT_WRITE_TARGETS",
     "_ARMED_BLOCKED",
+    "_ARMED_BY_REQUEST",
     "_ARMED_CA_PROVIDER",
     "_ARMED_CHECKED",
     "_ARMED_PASSED",
     "_ARMED_RPC",
     "_ESCAPE_ROUTES",
     "_FRAMEWORK_WRITE_TARGETS",
+    "_OPCUA_CALL_REQUESTS",
+    "_OPCUA_WRITE_REQUESTS",
     "_READONLY_WRITE_TARGETS",
 ]

@@ -353,6 +353,15 @@ raw Channel Access write, the one ``caput`` makes, so it is refused here like
 provider, so the block records the provider as each channel is constructed.
 A channel it holds no record for is refused rather than trusted.
 
+OPC UA's request funnel is answered per request (``_ARMED_BY_REQUEST``).
+asyncua sends every service call, reads included, through
+``UaSession._send_request`` and the socket protocol's ``send_request``, which
+take any request object, so they are not rows of the table above. A request
+for a write service handed to them directly is refused like a raw write, a
+method call gets the ``_ARMED_RPC`` answer, and every other request passes. A
+request the block cannot identify as one of asyncua's own is refused.
+python-opcua's socket client is answered the same way.
+
 ``_ARMED_CHECKED`` --- **limits-checked, not refused**: the PVAccess puts.
 The connector reads PVAccess but does not write it yet. So a raw put is the
 one PVAccess write route a ``readwrite`` run has, and refusing it would take
