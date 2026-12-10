@@ -395,6 +395,7 @@ config:
   # control_system.connector.opcua.security.mode: sign_and_encrypt
   # control_system.connector.opcua.security.certificate: /etc/osprey/opcua/client-cert.der
   # control_system.connector.opcua.security.private_key: /etc/osprey/opcua/client-key.pem
+  # control_system.connector.opcua.security.server_certificate: /etc/osprey/opcua/server-cert.der
   # Seconds a read, a write or a browse waits before it is given up on.
   # control_system.connector.opcua.timeout_s: 5.0
   # Node the target switch reads to prove this machine is reachable.

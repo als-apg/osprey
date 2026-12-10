@@ -314,11 +314,14 @@ Pick a control system
 
       ``security.policy`` is required: ``none``, ``basic256sha256``,
       ``aes128_sha256_rsaoaep`` or ``aes256_sha256_rsapss``. Any policy but
-      ``none`` takes a ``mode`` and the client's ``certificate`` and
-      ``private_key``; ``server_certificate`` holds the session to that one
-      server certificate. Passwords never sit in the config: ``auth`` and
+      ``none`` takes a ``mode``, the client's ``certificate`` and
+      ``private_key``, and the ``server_certificate`` the session is held
+      to. Passwords never sit in the config: ``auth`` and
       ``private_key_password_env`` name the environment variables that hold
-      them.
+      them. A script or notebook run starts from a scrubbed environment, so
+      list those variables under ``python_executor.child_env_passthrough``
+      for such a run to open a session; without them it reports the connector
+      unavailable.
 
       A read that does not answer within ``timeout_s`` raises
       ``TimeoutError``, and a write that runs out is reported ``unconfirmed``,

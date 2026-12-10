@@ -18,6 +18,10 @@ from asyncua.server.user_managers import User, UserManager, UserRole
 from cryptography.x509.oid import ExtendedKeyUsageOID
 
 from osprey_connectors.control_system._base import ChannelValue, WriteOutcome
+from osprey_connectors.control_system._limits_validator import (
+    ChannelLimitsConfig,
+    LimitsValidator,
+)
 from osprey_connectors.control_system._opcua_connector import (
     OPCUAConnector,
     _read_security,
@@ -37,6 +41,7 @@ from osprey_connectors_tests._opcua_plant import (
     MODULE,
     NAMESPACE,
     NO_SECURITY,
+    SETPOINT,
     TEMPERATURE,
     VALVE,
     WAVEFORM,
@@ -154,13 +159,26 @@ class TestConnectorBlock:
                 "mode": "sign_and_encrypt",
                 "certificate": "/etc/opcua/client.der",
                 "private_key": "/etc/opcua/client.pem",
+                "server_certificate": "/etc/opcua/server.der",
                 "private_key_password_env": "OPCUA_KEY_PASSWORD",
             }
         )
         assert security.policy == "basic256sha256"
         assert security.mode == "sign_and_encrypt"
-        assert security.server_certificate is None
+        assert str(security.server_certificate) == "/etc/opcua/server.der"
         assert security.private_key_password_env == "OPCUA_KEY_PASSWORD"
+
+    def test_a_policy_without_the_server_certificate_is_refused(self):
+        """An encrypted session to an unnamed server is encrypted to whoever answers."""
+        with pytest.raises(ValueError, match="security.server_certificate` is required"):
+            _read_security(
+                {
+                    "policy": "basic256sha256",
+                    "mode": "sign_and_encrypt",
+                    "certificate": "/etc/opcua/client.der",
+                    "private_key": "/etc/opcua/client.pem",
+                }
+            )
 
     async def test_a_server_that_does_not_answer_is_an_unavailable_connector(self):
         block = {
@@ -701,3 +719,80 @@ class TestLostSession:
         await asyncio.sleep(0.05)
         assert not stale.done()
         stale.cancel()
+
+
+# --------------------------------------------------------------------------------------
+# One node, several spellings, one limits record
+# --------------------------------------------------------------------------------------
+
+
+def _limits_for(address: str, *, mode: str) -> LimitsValidator:
+    """A validator holding one record, for *address* as spelled, capped at 10."""
+    return LimitsValidator(
+        {
+            address: ChannelLimitsConfig(
+                channel_address=address, min_value=0.0, max_value=10.0, writable=True
+            )
+        },
+        {"mode": mode},
+    )
+
+
+class TestLimitsUnderAnotherSpelling:
+    """The record is found by the node: ``mode: optional`` writes an unlisted channel unlimited."""
+
+    @pytest.fixture(autouse=True)
+    def _writes_on(self):
+        with (
+            patch(f"{MODULE}.get_facility_timezone", return_value=UTC),
+            patch("osprey_connectors.config.get_config_value", side_effect=writes_enabled_config),
+        ):
+            yield
+
+    async def test_a_node_listed_by_uri_is_limited_when_written_by_index(self, plant):
+        connector = await connected(plant, _limits_for(SETPOINT, mode="optional"))
+        by_index = f"ns={plant.index};s=Q1.Setpoint"
+        try:
+            with pytest.raises(ChannelLimitsViolationError):
+                await connector.write_channel(by_index, 50.0)
+            allowed = await connector.write_channel(by_index, 5.0)
+        finally:
+            await connector.disconnect()
+
+        assert allowed.outcome is WriteOutcome.CONFIRMED
+        assert await plant.held(SETPOINT) == 5.0
+
+    async def test_a_node_listed_by_index_is_limited_when_written_by_uri(self, plant):
+        by_index = f"ns={plant.index};s=Q1.Setpoint"
+        connector = await connected(plant, _limits_for(by_index, mode="optional"))
+        try:
+            with pytest.raises(ChannelLimitsViolationError):
+                await connector.write_channel(SETPOINT, 50.0)
+        finally:
+            await connector.disconnect()
+
+        assert await plant.held(SETPOINT) == 1.0
+
+    async def test_a_batch_is_limited_under_the_other_spelling_too(self, plant):
+        connector = await connected(plant, _limits_for(SETPOINT, mode="optional"))
+        try:
+            results = await connector.write_multiple_channels(
+                [(f"ns={plant.index};s=Q1.Setpoint", 50.0)]
+            )
+        finally:
+            await connector.disconnect()
+
+        assert [(r.outcome, r.refusal_reason) for r in results] == [
+            (WriteOutcome.REFUSED, "LIMITS")
+        ]
+        assert await plant.held(SETPOINT) == 1.0
+
+
+class TestNumeralsAreNotLabels:
+    def test_a_numeral_that_is_also_a_label_is_not_mapped_to_its_index(self):
+        """The limits read "1" as the number 1; the index of a state named "1" is another value."""
+        with pytest.raises(TypeError):
+            _typed("1", "Int32", ["1", "2"])
+
+    def test_a_label_that_is_no_numeral_is_its_index(self):
+        assert _typed("Open", "Int32", ["Closed", "Open"]) == 1

@@ -9,7 +9,7 @@ control_system:
         mode: sign_and_encrypt                # or sign
         certificate: /etc/osprey/opcua/client-cert.der
         private_key: /etc/osprey/opcua/client-key.pem
-        # server_certificate: /etc/osprey/opcua/server-cert.der
+        server_certificate: /etc/osprey/opcua/server-cert.der   # the one server the session is held to
         # private_key_password_env: OPCUA_KEY_PASSWORD
       # auth:                                 # optional; without it the session is anonymous
       #   username: osprey

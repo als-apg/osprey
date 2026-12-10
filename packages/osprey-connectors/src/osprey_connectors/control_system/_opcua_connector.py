@@ -302,12 +302,19 @@ def _read_security(value: object) -> _Security:
     for name, required in (
         ("certificate", True),
         ("private_key", True),
-        ("server_certificate", False),
+        ("server_certificate", True),
     ):
         path = value.get(name)
         if path is None and not required:
             paths[name] = None
             continue
+        if path is None and name == "server_certificate":
+            # Without it the session would be encrypted to whichever
+            # certificate the endpoint presents, and so to anyone in between.
+            raise ValueError(
+                f"`{_BLOCK}.security.server_certificate` is required with a policy: "
+                "the session is held to that one server certificate"
+            )
         if not isinstance(path, str) or not path.strip():
             raise ValueError(f"`{_BLOCK}.security.{name}` must name a file")
         paths[name] = Path(path)
@@ -455,6 +462,15 @@ def _type_name(variant_type: object) -> str:
     return name if isinstance(name, str) else str(variant_type)
 
 
+def _is_numeral(text: str) -> bool:
+    """Whether *text* spells a number, as the limits validator would read it."""
+    try:
+        float(text)
+    except ValueError:
+        return False
+    return True
+
+
 def _typed(value: object, type_name: str, labels: list[str] | None) -> object:
     """*value* as the node's built-in type takes it.
 
@@ -472,7 +488,16 @@ def _typed(value: object, type_name: str, labels: list[str] | None) -> object:
         value = tolist()
     if isinstance(value, list | tuple):
         return [_typed(item, type_name, labels) for item in value]
-    if isinstance(value, str) and labels and value in labels and type_name != "String":
+    # A numeral is never a label: the limits read it as the number it spells,
+    # so sending the index of a state that happens to be named "1" would send
+    # a value the limits never saw.
+    if (
+        isinstance(value, str)
+        and labels
+        and value in labels
+        and type_name != "String"
+        and not _is_numeral(value)
+    ):
         value = labels.index(value)
 
     if type_name == "Boolean":
@@ -547,8 +572,8 @@ class OPCUAConnector(ControlSystemConnector):
             config: The opcua block. ``url`` is the server's endpoint
                 (``opc.tcp://host:4840``). ``security`` states the policy:
                 ``policy: none``, or a policy with its ``mode``, the client's
-                ``certificate`` and ``private_key`` and optionally the
-                ``server_certificate`` to hold the server to. ``auth`` names a
+                ``certificate`` and ``private_key`` and the
+                ``server_certificate`` the session is held to. ``auth`` names a
                 ``username`` and the ``password_env`` variable holding its
                 password; without it the session is anonymous. ``timeout_s``
                 is the seconds one call is given (default 5.0).
@@ -826,6 +851,26 @@ class OPCUAConnector(ControlSystemConnector):
         except (ValueError, ChannelUnreachableError):
             return address.strip()
 
+    def _limits_name(self, channel_address: str) -> str:
+        """The name the limits database holds this node under.
+
+        A node has several spellings (its namespace by index or by URI), and a
+        limits database holds it under one. Asked under another, the database
+        would answer that it has no record, which under ``mode: optional`` is
+        permission to write with no limits. So the record is found by the
+        node, not by the spelling; an address the database does not hold under
+        any spelling keeps its own.
+        """
+        validator = self._limits_validator
+        listed: object = getattr(validator, "limits", None) if validator else None
+        if not isinstance(listed, Mapping) or channel_address in listed:
+            return channel_address
+        key = self.channel_key(channel_address)
+        for name in listed:
+            if isinstance(name, str) and self.channel_key(name) == key:
+                return name
+        return channel_address
+
     # -- Reading --------------------------------------------------------------
 
     async def _read_values(self, node_ids: list[_NodeId]) -> list[_DataValue]:
@@ -1061,7 +1106,7 @@ class OPCUAConnector(ControlSystemConnector):
             _split_address(channel_address)
         except ValueError as exc:
             return channel_address, self._validation_refusal(channel_address, value, exc)
-        return channel_address, None
+        return self._limits_name(channel_address), None
 
     async def _variant_type(self, key: str, node_id: _NodeId) -> object:
         """The built-in type the node's value is sent as, cached per node."""
@@ -1140,6 +1185,9 @@ class OPCUAConnector(ControlSystemConnector):
         from osprey_connectors.errors import ChannelLimitsViolationError
 
         bound = self._bound(timeout)
+        # The limits and the confirmation policy are asked under the name the
+        # database holds this node by, whichever spelling the caller used.
+        limits_name = self._limits_name(channel_address)
 
         # Step 1: Validate limits (FAIL CLOSED) in a worker thread, as every
         # connector does: the validator is synchronous, and its max_step check
@@ -1152,9 +1200,7 @@ class OPCUAConnector(ControlSystemConnector):
 
             def _validate() -> _CheckNotMade | None:
                 try:
-                    validator.validate(
-                        channel_address, value, read_current=self.current_value_reader()
-                    )
+                    validator.validate(limits_name, value, read_current=self.current_value_reader())
                     logger.debug(f"✓ Limits validation passed: {channel_address}={value}")
                 except ChannelLimitsViolationError:
                     raise  # limits refusal propagates unchanged (carries LIMITS semantics)
@@ -1203,7 +1249,7 @@ class OPCUAConnector(ControlSystemConnector):
         # and is taken as given; only an omitted one is resolved from the limits
         # database.
         if confirm is None:
-            confirm = self._resolve_confirm(channel_address)
+            confirm = self._resolve_confirm(limits_name)
 
         if not confirm:
             logger.debug(f"OPC UA write (unconfirmed by request): {channel_address} = {value}")

@@ -133,6 +133,9 @@ def get_framework_standard_patterns() -> dict[str, list[str]]:
             r"\.write_attributes\s*\(",  # client.uaclient.write_attributes(nodeids, dvs)
             r"\.write_params\s*\(",  # node.write_params(params)
             r"\.call_method\s*\(",  # node.call_method(method, *args) - an OPC UA method call
+            # A request built by hand and sent below the service methods.
+            r"\.send_request\s*\(",  # uaclient.protocol.send_request(request)
+            r"\b(?:Write|Call|HistoryUpdate|AddNodes|AddReferences|DeleteNodes|DeleteReferences)Request\s*\(",  # ua.WriteRequest(...)
             # ============================================================
             # CIRCUMVENTION DETECTION: LabVIEW (potential patterns)
             # ============================================================

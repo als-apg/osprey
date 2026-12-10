@@ -1734,10 +1734,8 @@ keys:
   control_system.connector.opcua.security.server_certificate:
     rendered: false
     covered-by: control_system.connector.opcua
-    note: >-
-      Pins the server's certificate. Unset, the server's certificate is not
-      pinned.
-    default: null
+    default: no-fallback
+    default_note: the server certificate the session is held to; required unless the policy is none
     path: protect
   control_system.connector.opcua.security.private_key_password_env: {rendered: false, covered-by: control_system.connector.opcua, default: null}
   control_system.connector.opcua.auth:
