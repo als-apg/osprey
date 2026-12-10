@@ -417,10 +417,8 @@ What a tier file and a person file may set
 A multi-user deployment renders each login from up to three files, merged in
 this order: ``profile.yml``, then the login's file under ``tiers/`` (its
 access level), then — for a person who has one — the person file
-``users/<name>.yml``. Each later file wins where it may set something.
-
-.. raw:: html
-   :file: ../../_diagrams/person-layer.html
+``users/<name>.yml`` (:ref:`multi-user-person-file`). Each later file wins
+where it may set something.
 
 Every config key has a **scope**, the narrowest file allowed to set it:
 
@@ -445,16 +443,12 @@ Every config key has a **scope**, the narrowest file allowed to set it:
        (``approval.tools.<tool>``)
      - Any of the three, a person file included
 
-A key nested under another takes the scope of the nearest key the settings
-registry names.
+A key nested under another takes the scope of the nearest key that has one.
 
 **A tier file** carries the top-level keys :doc:`/how-to/build-profiles` lists
-for a login, and under ``config:`` any key of scope ``tier`` or ``login``. A key
-of scope ``deployment``, or a key nested under one, is refused by ``osprey
-build`` and ``osprey validate``, naming its line and its home — for
-``images.tag`` on line 4 of ``tiers/readwrite.yml``: *tiers/readwrite.yml:4
-sets images.tag, which the deployment decides for every login: set it in
-profile.yml and remove it from tiers/readwrite.yml.*
+for a login, and under ``config:`` any key of scope ``tier`` or ``login``.
+``osprey build`` and ``osprey validate`` refuse a key of scope ``deployment``,
+naming its line and ``profile.yml`` as its home.
 
 **A person file** holds one person's own approval choices and extra skills,
 so they need no access level of their own. It carries two top-level keys and
@@ -468,9 +462,8 @@ nothing else:
   ``agent/skills/<name>/SKILL.md``. A skill is turned off only for every login
   of an access level, in its file under ``tiers/``.
 
-Anything else is refused, naming the file, the line and the fix
-(:ref:`multi-user-person-file`). ``osprey validate users/<name>.yml`` checks
-one person file against the deployment it sits in.
+Anything else is refused, naming the line. ``osprey validate
+users/<name>.yml`` checks one person file.
 
 
 .. _profile-derived-keys:

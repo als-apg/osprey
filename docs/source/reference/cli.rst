@@ -282,9 +282,8 @@ directories, the facility tree, service templates, lifecycle steps, env vars,
 every login file under ``tiers/`` and every person file under ``users/`` —
 then lints the declared web stack against the config a build would render. Every
 problem found is reported, not just the first, in the words ``osprey build``
-uses. A person file is judged against the deployment it sits in: that its name
-is a person on the roster whose own card it can be laid over, and that it sets
-only what a person file may (:ref:`profile-layer-scope`). Exits 0 when the profile is
+uses. A person file must name a person on the roster and set only what a
+person file may (:ref:`profile-layer-scope`). Exits 0 when the profile is
 valid, 2 with the accumulated errors when it is not, so a CI job can gate on it.
 
 The profile is yours to edit, so no difference from the preset ``osprey init``
@@ -726,23 +725,14 @@ these verbs act on that roster, which lives in the profile. Every verb takes
 ``osprey users list`` joins the rendered roster, shared logins and each
 render's ``control_system.writes`` by the rules the render and the login service
 apply.
-When anyone on the roster has a person file, the users table gains an
-``own file`` column naming it, marked ``(not built yet)`` where the last build
-did not render it, and a closing line names those people with ``osprey build``
-as the remedy. ``--json`` carries the same as each card's ``own_file`` and the
-document's ``own_files_not_built``.
+When anyone has a person file, the table gains an ``own file`` column, marked
+``(not built yet)`` where the last build did not render it.
 ``--live`` adds container state and last sign-in from the running stack; off the
 host, or with the stack down, those read as a dash. Sign-ins come from the agent
 record, in UTC, so a dash there means the record holds none, not that the person
 never signed in. The grid appears only under
 ``password`` and ``oidc``, the two methods that enforce ``access``; under
 ``none`` and ``token`` the command says what opens a card instead.
-
-``osprey users remove`` deletes the person file ``users/<name>.yml`` only
-once the roster edit has landed, so a later re-add of the same name starts
-from their tier alone. A name that is on no roster but still has a person file
-— a roster edited by hand — has only that file deleted: left behind, it would
-fail the next build.
 
 ``osprey users login-url`` builds the URL from that user's operator secret in
 the repository's ``.env``, which ``osprey up`` mints for every roster user in
