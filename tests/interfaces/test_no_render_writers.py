@@ -3,10 +3,15 @@
 The files that decide what the agent may do — the render's ``config.yml`` and
 its ``.claude/`` artifacts — and the operator's source zone they are built from
 change in exactly one way: the operator edits the source and runs
-``osprey build``. A request a browser can send must not be a second way. The
-one durable store a request may write that sits outside the state zone is the
-notes store, Claude Code's per-project ``memory/`` directory, which lives under
-``CLAUDE_CONFIG_DIR`` and not in the deployment at all.
+``osprey build``. A request a browser can send must not be a second way. Two
+durable stores a request may write sit outside the state zone, and neither is
+in the deployment at all: the notes store, Claude Code's per-project
+``memory/`` directory under ``CLAUDE_CONFIG_DIR``, and the request store, the
+settings-changes root the deploy names in ``OSPREY_SETTINGS_CHANGES_DIR``. A
+terminal writes the request store on two sides only: its own login's
+``changes/<login>/`` and, being an admin's, ``decisions/``. The request store
+is snapshotted on its own and every write it shows is checked against those
+two sides: a write anywhere else in it fails, as a write to the render does.
 
 This module carries no list of writers to check. It walks the route table of
 the web terminal and of ARIEL as the two apps serve it, takes every route that
@@ -25,6 +30,21 @@ A route whose only effect needs hardware or a live session cannot be driven
 over a fixture, and is not: it is named in :data:`NOT_DRIVEN` with the reason it
 cannot write any of the three locations, and that table is itself checked to
 name routes that still exist.
+
+The request store is a second store, not a second build. What the build writes
+for the pinned deployments is therefore what it wrote before the store existed,
+apart from five declared deltas, each named by path in :data:`_DECLARED_FILES`:
+the ``watchdogs_off`` section of a render's ``settings-sources.json``; the draft
+tool's allow row in an image's ``.claude/settings.json``; the request store's
+group-join block in every ``entrypoint.sh``; the commented ``change_proposals``
+block in an image's ``profile.yml``; and the forge client's move to
+``osprey.apps.sdk.forge``, which changes the panel-builder app an image copies,
+its wheels and the preset base naming it.
+:class:`TestTheBuildMovesOnlyByItsDeclaredDeltas` holds the person-layer golden
+to that: every digest outside the declared files is compared with the one
+recorded before the store. What each of the first two deltas adds is checked by
+stripping it elsewhere, over real builds: ``tests/cli/test_watchdogs_off_fact.py``
+and ``tests/cli/test_draft_tool_reach.py``.
 """
 
 from __future__ import annotations
@@ -44,7 +64,9 @@ from fastapi.testclient import TestClient
 
 from osprey import repo_layout
 from osprey.interfaces.common_middleware import FORM_UPLOAD_HEADER
+from osprey.settings_changes.store import CHANGES_DIR, DECISIONS_DIR
 from tests._builds import build_demo
+from tests.cli.test_person_layer_baseline import DEPLOYMENTS, MANIFEST_NAME, load_golden
 
 pytestmark = [
     pytest.mark.slow,
@@ -83,15 +105,57 @@ _PATH_VALUES: dict[str, str] = {
     "authorization": "0" * 32,
     "panel_id": "artifacts",
     "stored": "sweep.txt",
+    "line_id": "approval.tools.channel_read",
 }
 
 #: Body fields a route reads from a free-form JSON body its schema does not
-#: declare, by ``(METHOD, path)``.
+#: declare, and the fields that name the seeded line each admin change route
+#: moves, by ``(METHOD, path)``.
 _UNDECLARED_FIELDS: dict[tuple[str, str], dict[str, Any]] = {
     ("POST", "/api/claude-memory"): {"filename": "sweep-note.md", "content": "sweep"},
     ("POST", "/api/panel-op/open-set"): {"members": ["artifacts"]},
     ("POST", "/api/panel-op/drop"): {"source": {"tab": "artifacts"}, "target": {}},
+    ("POST", "/api/settings-changes/draft-line"): {
+        "handle": "approval.tools.channel_read",
+        "new": "always",
+    },
+    ("POST", "/api/settings-changes/withdraw"): {
+        "request_id": "0" * 32,
+        "line_id": "approval.tools.channel_read",
+    },
+    ("POST", "/api/settings-changes/admin/accept"): {
+        "request_id": "1" * 32,
+        "line_id": "approval.tools.archiver_read",
+    },
+    ("POST", "/api/settings-changes/admin/decline"): {
+        "request_id": "2" * 32,
+        "line_id": "approval.tools.entry_create",
+        "reason": "sweep",
+    },
+    ("POST", "/api/settings-changes/admin/send-and-accept"): {
+        "line_id": "approval.tools.archiver_read",
+    },
+    ("POST", "/api/settings-changes/admin/preview"): {
+        "lines": [{"request_id": "1" * 32, "line_id": "approval.tools.archiver_read"}],
+    },
+    ("POST", "/api/settings-changes/admin/prepare"): {
+        "lines": [{"request_id": "1" * 32, "line_id": "approval.tools.archiver_read"}],
+    },
 }
+
+#: The terminal's login (a roster login of the admin tier) and a second roster
+#: login whose sent request the store holds, one line of it accepted.
+TERMINAL_LOGIN = "carol"
+OTHER_LOGIN = "alice"
+
+#: The settings-changes line the seeded store and the sweep's bodies name.
+SEEDED_LINE = "approval.tools.channel_read"
+
+#: Where the two stores and the watch directory sit inside the sweep's scratch
+#: directory.
+STORE_DIR = "settings-changes"
+NOTES_DIR = "claude-config"
+WATCH_DIR = "_watch"
 
 _PARAM = re.compile(r"\{([^}:]+)(?::[^}]*)?\}")
 
@@ -149,7 +213,7 @@ NOT_DRIVEN: dict[tuple[str, str, str], str] = {
 #: Floor on how many routes the walk must drive, so a walk that finds nothing
 #: cannot pass by checking nothing. BUMP THIS DELIBERATELY when a mutating route
 #: is added, as a second acknowledgement that the surface grew.
-MIN_DRIVEN_ROUTES = 50
+MIN_DRIVEN_ROUTES = 61
 
 
 # ---- the fixture render ---- #
@@ -181,7 +245,7 @@ def admin_render(tmp_path_factory: pytest.TempPathFactory) -> AdminRender:
 @pytest.fixture
 def notes_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Claude Code's state root, where the notes store lives, under ``tmp_path``."""
-    home = tmp_path / "claude-config"
+    home = tmp_path / NOTES_DIR
     home.mkdir()
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
     return home
@@ -452,16 +516,26 @@ class Sweep:
         driven: ``(app, METHOD, path, status)`` per route sent a request.
         walked: ``(app, METHOD, path)`` per mutating route found.
         changes: One line per guarded path that differs afterwards.
+        store_changes: One line per request-store path that differs afterwards,
+            labelled ``store/<path under the store root>``.
     """
 
     driven: list[tuple[str, str, str, int]]
     walked: list[tuple[str, str, str]]
     changes: list[str]
+    store_changes: list[str]
 
 
-def _sweep(target: AdminRender, watch_dir: Path, extra: Any = None) -> Sweep:
-    """Start the web terminal, snapshot, drive every route of both apps, stop, snapshot."""
+def _sweep(
+    target: AdminRender, watch_dir: Path, extra: Any = None, scratch: Path | None = None
+) -> Sweep:
+    """Start the web terminal, snapshot, drive every route of both apps, stop, snapshot.
+
+    With *scratch*, the request store at ``scratch/settings-changes`` is
+    snapshotted on its own around the same walk.
+    """
     roots = _guarded_roots(target)
+    store_roots = {"store": scratch / STORE_DIR} if scratch is not None else {}
     driven: list[tuple[str, str, str, int]] = []
     walked: list[tuple[str, str, str]] = []
     with _terminal_client(target.render, watch_dir) as client:
@@ -469,6 +543,7 @@ def _sweep(target: AdminRender, watch_dir: Path, extra: Any = None) -> Sweep:
         # .claude/ from config.yml, which is the build's own regeneration
         # (the container entrypoint runs it as root) and no request.
         before = _snapshot(roots)
+        store_before = _snapshot(store_roots)
         if extra is not None:
             extra(client.app)
         walked += _mutating("terminal", client.app)
@@ -476,16 +551,98 @@ def _sweep(target: AdminRender, watch_dir: Path, extra: Any = None) -> Sweep:
     with _ariel_client(target.render) as client:
         walked += _mutating("ariel", client.app)
         driven += _drive(client, "ariel")
-    return Sweep(driven=driven, walked=walked, changes=_changes(before, _snapshot(roots)))
+    return Sweep(
+        driven=driven,
+        walked=walked,
+        changes=_changes(before, _snapshot(roots)),
+        store_changes=_changes(store_before, _snapshot(store_roots)),
+    )
+
+
+def _outside_the_sides(store_changes: list[str], login: str = TERMINAL_LOGIN) -> list[str]:
+    """The request-store changes a terminal of *login* had no business making.
+
+    It writes its own login's requests and, as an admin's, the decision side;
+    the store root itself and the two side directories may appear when first made.
+    """
+    allowed = (f"store/{CHANGES_DIR}/{login}/", f"store/{DECISIONS_DIR}/")
+    containers = {
+        "store",
+        f"store/{CHANGES_DIR}",
+        f"store/{DECISIONS_DIR}",
+        f"store/{CHANGES_DIR}/{login}",
+    }
+    return [
+        line
+        for line in store_changes
+        if not (label := line.split(None, 1)[1]).startswith(allowed) and label not in containers
+    ]
 
 
 @pytest.fixture
-def sweep(admin_render: AdminRender, notes_home: Path, tmp_path: Path) -> Sweep:
+def change_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A request store outside the deployment, seeded so the change routes move lines.
+
+    The terminal's login holds a sent request (id ``"0" * 32``, which the
+    withdraw body names) and two draft lines (one the delete names, one the
+    admin's send-and-accept takes); a second login holds a sent request whose
+    line the terminal's login accepted, and two more sent requests (ids
+    ``"1" * 32`` and ``"2" * 32``) the admin's accept and decline decide.
+    """
+    from osprey.settings_changes import store as store_module
+    from osprey.settings_changes.model import DraftedBy, Line
+
+    root = tmp_path / STORE_DIR
+    root.mkdir()
+    monkeypatch.setenv("OSPREY_TERMINAL_USER", TERMINAL_LOGIN)
+    monkeypatch.setenv(store_module.STORE_ROOT_ENV, str(root))
+    monkeypatch.setenv(store_module.ADMINS_ENV, TERMINAL_LOGIN)
+
+    def line(handle: str = SEEDED_LINE) -> Line:
+        return Line.draft(handle, "skip", "always", marks={"tightens"})
+
+    def loosening(handle: str) -> Line:
+        # "Accept all" leaves a loosening line undecided, so the withdraw and
+        # the decline that the walk sends after it still find theirs sent.
+        return Line.draft(handle, "always", "skip", marks={"loosens"})
+
+    own = store_module.RequestStore(root, TERMINAL_LOGIN)
+    with patch.object(store_module, "_new_request_id", return_value="0" * 32):
+        own.put_line(TERMINAL_LOGIN, loosening(SEEDED_LINE), by=DraftedBy.PERSON)
+    own.send(TERMINAL_LOGIN)
+    own.put_line(TERMINAL_LOGIN, line(), by=DraftedBy.PERSON)
+    own.put_line(TERMINAL_LOGIN, line("approval.tools.archiver_read"), by=DraftedBy.PERSON)
+    other = store_module.RequestStore(root, OTHER_LOGIN)
+    other.put_line(OTHER_LOGIN, line(), by=DraftedBy.PERSON)
+    sent = other.send(OTHER_LOGIN)
+    admin = store_module.RequestStore(root, TERMINAL_LOGIN, admin=True)
+    admin.transition(
+        store_module.Side.DECISION,
+        sent.id,
+        SEEDED_LINE,
+        "sent",
+        "accepted",
+        TERMINAL_LOGIN,
+        sender=OTHER_LOGIN,
+    )
+    for request_id, seeded in (
+        ("1" * 32, line("approval.tools.archiver_read")),
+        ("2" * 32, loosening("approval.tools.entry_create")),
+    ):
+        with patch.object(store_module, "_new_request_id", return_value=request_id):
+            other.put_line(OTHER_LOGIN, seeded, by=DraftedBy.PERSON)
+        other.send(OTHER_LOGIN)
+    return root
+
+
+@pytest.fixture
+def sweep(admin_render: AdminRender, notes_home: Path, change_store: Path, tmp_path: Path) -> Sweep:
     """One sweep over the admin render, Claude Code's state root under *notes_home*."""
     assert notes_home.is_dir()
-    watch_dir = tmp_path / "_watch"
+    assert change_store == tmp_path / STORE_DIR
+    watch_dir = tmp_path / WATCH_DIR
     watch_dir.mkdir()
-    return _sweep(admin_render, watch_dir)
+    return _sweep(admin_render, watch_dir, scratch=tmp_path)
 
 
 # ---- the assertions ---- #
@@ -515,6 +672,32 @@ class TestNoRouteWritesTheRender:
         assert note.is_file()
         assert admin_render.repo not in note.parents
 
+    def test_the_request_store_is_written_only_on_the_logins_sides(self, sweep: Sweep):
+        """The second durable store: the walk writes it, and only where the login may."""
+        assert sweep.store_changes, "the walk wrote nothing to the request store"
+        outside = _outside_the_sides(sweep.store_changes)
+        assert outside == [], (
+            "a request wrote the request store outside the terminal login's own "
+            "requests and the decision side:\n  " + "\n  ".join(outside)
+        )
+        labels = [line.split(None, 1)[1] for line in sweep.store_changes]
+        assert any(label.startswith(f"store/{CHANGES_DIR}/{TERMINAL_LOGIN}/") for label in labels)
+        assert any(label.startswith(f"store/{DECISIONS_DIR}/") for label in labels)
+
+    def test_the_draft_tool_reaches_only_the_draft_line_and_the_draftable_list(self):
+        """The panel token's only ways into settings changes are the draft tool's two."""
+        from osprey.interfaces import web_auth
+
+        reached = {
+            (method, path)
+            for method, path in web_auth.panel_tier_routes()
+            if path.startswith("/api/settings-changes")
+        }
+        assert reached == {
+            ("POST", "/api/settings-changes/draft-line"),
+            ("GET", "/api/settings-changes/draftable"),
+        }
+
 
 class TestWalkIsLoadBearing:
     def test_walk_covers_both_apps_and_names_only_served_routes(self, sweep: Sweep):
@@ -522,6 +705,31 @@ class TestWalkIsLoadBearing:
         assert {app for app, _, _, _ in sweep.driven} == {"terminal", "ariel"}
         stale = sorted(set(NOT_DRIVEN) - set(sweep.walked))
         assert stale == [], f"NOT_DRIVEN names routes that are no longer served: {stale}"
+
+    def test_the_change_routes_make_real_transitions(self, sweep: Sweep):
+        """Each change route, the admin's included, moved a seeded line rather than refusing.
+
+        Preview and prepare are the exception: the render declares no pull
+        request service, so both answer that pull requests are not set up.
+        """
+        driven = {
+            (method, path): status
+            for app, method, path, status in sweep.driven
+            if app == "terminal" and path.startswith("/api/settings-changes/")
+        }
+        assert driven == {
+            ("DELETE", "/api/settings-changes/draft/{line_id:path}"): 200,
+            ("POST", "/api/settings-changes/admin/accept"): 200,
+            ("POST", "/api/settings-changes/admin/accept-all"): 200,
+            ("POST", "/api/settings-changes/admin/decline"): 200,
+            ("POST", "/api/settings-changes/admin/prepare"): 409,
+            ("POST", "/api/settings-changes/admin/preview"): 409,
+            ("POST", "/api/settings-changes/admin/send-and-accept"): 200,
+            ("POST", "/api/settings-changes/clear-finished"): 200,
+            ("POST", "/api/settings-changes/draft-line"): 200,
+            ("POST", "/api/settings-changes/send"): 200,
+            ("POST", "/api/settings-changes/withdraw"): 200,
+        }
 
     def test_not_driven_entries_carry_a_reason(self):
         blank = sorted(route for route, why in NOT_DRIVEN.items() if not why.strip())
@@ -549,3 +757,298 @@ class TestWalkIsLoadBearing:
             config.write_bytes(original)
         assert ("terminal", "POST", "/api/sweep-probe", 200) in result.driven
         assert "changed  config.yml" in result.changes
+
+    @pytest.mark.usefixtures("notes_home")
+    def test_a_route_that_writes_another_logins_requests_is_reported(
+        self, admin_render: AdminRender, change_store: Path, tmp_path: Path
+    ):
+        """The store's mutation twin: a write off the login's sides is found."""
+        forged = change_store / CHANGES_DIR / OTHER_LOGIN / "forged.json"
+
+        def add_writer(app: FastAPI) -> None:
+            @app.post("/api/sweep-store-probe")
+            def probe() -> dict[str, bool]:
+                forged.write_text("{}")
+                return {"ok": True}
+
+        watch_dir = tmp_path / WATCH_DIR
+        watch_dir.mkdir()
+        result = _sweep(admin_render, watch_dir, extra=add_writer, scratch=tmp_path)
+        assert ("terminal", "POST", "/api/sweep-store-probe", 200) in result.driven
+        assert f"created  store/{CHANGES_DIR}/{OTHER_LOGIN}/forged.json" in _outside_the_sides(
+            result.store_changes
+        )
+
+    def test_the_sides_check_allows_only_the_logins_own_and_the_decisions(self):
+        lines = [
+            f"created  store/{CHANGES_DIR}/{TERMINAL_LOGIN}",
+            f"changed  store/{CHANGES_DIR}/{TERMINAL_LOGIN}/{'0' * 32}.json",
+            f"created  store/{DECISIONS_DIR}/{OTHER_LOGIN}/{'1' * 32}.json",
+            f"created  store/{CHANGES_DIR}/{OTHER_LOGIN}/{'1' * 32}.json",
+            "created  store/stray.json",
+        ]
+        assert _outside_the_sides(lines) == lines[3:]
+
+
+#: The files of the five declared deltas, each by path. A manifest beside one of
+#: them is left out with it (:func:`_is_declared`).
+_DECLARED_FILES: tuple[re.Pattern[str], ...] = tuple(
+    re.compile(pattern)
+    for pattern in (
+        # (a) the watchdogs_off section of a render's sources file.
+        r"^(?:.+/)?settings-sources\.json$",
+        # (b) the draft tool's allow row in an image's settings file.
+        r"^\.image/[^/]+/build/\.claude/settings\.json$",
+        # (c) the request store's group-join block in every render's and image's entrypoint.
+        r"^(?:[^/]+/)?entrypoint\.sh$",
+        r"^\.image/[^/]+/build/entrypoint\.sh$",
+        # (d) the commented change_proposals block in an image's profile.
+        r"^\.image/[^/]+/profile\.yml$",
+        # (e) the forge client's move to osprey.apps.sdk.forge: the panel-builder app
+        # copied into an image, its wheels and the preset base naming it.
+        r"^\.image/[^/]+/apps/panel-builder/\.provenance$",
+        r"^\.image/[^/]+/apps/panel-builder/panel_builder_app/(?:forge|proposal|server)\.py$",
+        r"^\.image/[^/]+/\.osprey/preset-base/apps\.yml$",
+        r"^(?:\.image/[^/]+/)?osprey-deployment-packages/panel_builder-0\.1\.0-py3-none-any\.whl$",
+    )
+)
+
+#: Per deployment, the fingerprint of every golden path and digest outside the
+#: declared deltas (:func:`_outside_the_deltas`), as the build recorded them at the
+#: post-sync commit 514bf66cd5, before the request store existed. The golden
+#: committed at that commit is older (its base_sha is the pre-merge one), so these
+#: come from regenerating it there. Changing one declares another delta: name it in
+#: the module docstring and PLAN.md's Guards line. :func:`_record` says how to
+#: recompute both records.
+_OUTSIDE_THE_DELTAS_BEFORE_THE_STORE: dict[str, str] = {
+    "hello-world": "f04b43db474560a782a8d6688d18522531a9ae7feb4faa24199a29c32236ed73",
+    "demo": "89a4873e54d5a650f88e78202084d0ba130acc584eef36a56878e4fe825cee3d",
+    "person-layer-fixture": "ae8924eb02c162c819b5ae5dc9503a5c8e12c2b5fb2675e86f1d213e5eb6531f",
+}
+
+#: The same digests per area (:func:`_area`), so a failure names where the build moved.
+_AREAS_BEFORE_THE_STORE: dict[str, dict[str, str]] = {
+    "hello-world": {
+        ".claude": "52d8e2b6f323",
+        ".dockerignore": "64338d2bc260",
+        ".env.example": "f971e0ddf1b4",
+        ".gitignore": "f11a141b2fcf",
+        ".image/hello-world": "629c274b469f",
+        ".mcp.json": "dc27f7c1a909",
+        "CLAUDE.md": "237486aced15",
+        "Dockerfile": "2199cf2e0a4b",
+        "README.md": "d7a04aa78e11",
+        "_mcp_servers": "cee98627487e",
+        "config.yml": "6394b2099e72",
+        "data": "5723ae5276c8",
+        "docker": "99cb1a2d22ad",
+        "env-chain.json": "76c7ee6445a8",
+        "facility.json": "d0a6f80999ff",
+        "osprey-labels.override.yml": "d50b9a301a2c",
+        "services": "5eb0e80fef76",
+        "web_terminals": "049df41a8919",
+    },
+    "demo": {
+        ".claude": "7f26340f4de7",
+        ".dockerignore": "64338d2bc260",
+        ".env.example": "daa825643e40",
+        ".gitignore": "f11a141b2fcf",
+        ".image/demo": "21be4e34087c",
+        ".image/demo-admin": "5fc1a5bfcf1b",
+        ".image/demo-channel-finder": "a43eeedbf325",
+        ".image/demo-knowledge": "6880ed7b76cc",
+        ".image/demo-logbook": "851342efb0d4",
+        ".image/demo-readonly": "72b6a95d7712",
+        ".image/demo-readwrite": "311a8fa04ae4",
+        ".mcp.json": "d0681df23390",
+        "CLAUDE.md": "fe4b2d3247b6",
+        "Dockerfile": "2f9347911dac",
+        "README.md": "4ba8be3b120f",
+        "config.yml": "9de92f868737",
+        "data": "f5f60d7363b3",
+        "demo-admin": "65193a9bc8b3",
+        "demo-channel-finder": "83e3db2314c4",
+        "demo-knowledge": "01ab73d1731b",
+        "demo-logbook": "1d1684410e72",
+        "demo-readonly": "899a280c4121",
+        "demo-readwrite": "95c69b6d00c8",
+        "docker": "434755b737f1",
+        "env-chain.json": "e37e0d44d6e4",
+        "facility.json": "e09d82024da2",
+        "osprey-deployment-packages": "97a5ea521ec0",
+        "osprey-labels.override.yml": "949ffb448338",
+        "services": "d324709e2602",
+        "triggers.yml": "07d7fb000125",
+        "web_terminals": "ebbc81d3604e",
+    },
+    "person-layer-fixture": {
+        ".claude": "52d8e2b6f323",
+        ".dockerignore": "64338d2bc260",
+        ".env.example": "d62ec945a1a5",
+        ".gitignore": "f11a141b2fcf",
+        ".image/pl": "9db0756c2eee",
+        ".image/pl-readonly": "1324733366c2",
+        ".mcp.json": "dc27f7c1a909",
+        "CLAUDE.md": "237486aced15",
+        "Dockerfile": "f80152fab385",
+        "README.md": "d96e47ae94f8",
+        "config.yml": "dc1a3ba8ca39",
+        "data": "6845148f9588",
+        "docker": "c64de427dede",
+        "env-chain.json": "8070e54eb8aa",
+        "facility.json": "d9de259a2a86",
+        "osprey-labels.override.yml": "7ae55acd9ea3",
+        "pl-readonly": "bf289854339b",
+        "services": "e2a1a16d64ec",
+    },
+}
+
+
+def _is_declared(path: str, files: dict[str, str]) -> bool:
+    """Whether ``path`` is a declared delta's file, or the manifest beside one.
+
+    A manifest is judged by its place, not by what moved: it pins the files beside
+    it, so it moves whenever a declared file there does, and every neighbour outside
+    the declared files is compared on its own.
+    """
+    if any(pattern.match(path) for pattern in _DECLARED_FILES):
+        return True
+    folder, _, name = path.rpartition("/")
+    if name != MANIFEST_NAME:
+        return False
+    return any(
+        other.rpartition("/")[0] == folder and any(p.match(other) for p in _DECLARED_FILES)
+        for other in files
+    )
+
+
+def _area(path: str) -> str:
+    """Where a path sits: its top-level entry, or an image's ``.image/<name>``."""
+    parts = path.split("/")
+    return "/".join(parts[:2]) if parts[0] == ".image" and len(parts) > 2 else parts[0]
+
+
+def _fingerprint(entries: list[tuple[str, str]]) -> str:
+    digest = hashlib.sha256()
+    for path, value in sorted(entries):
+        digest.update(f"{path}\0{value}\n".encode())
+    return digest.hexdigest()
+
+
+def _outside(files: dict[str, str]) -> list[tuple[str, str]]:
+    return [(path, value) for path, value in files.items() if not _is_declared(path, files)]
+
+
+def _outside_the_deltas(files: dict[str, str]) -> str:
+    """One fingerprint of every path and digest that no declared delta may move."""
+    return _fingerprint(_outside(files))
+
+
+def _areas(files: dict[str, str]) -> dict[str, str]:
+    """A short fingerprint of the paths outside the deltas, per area."""
+    grouped: dict[str, list[tuple[str, str]]] = {}
+    for path, value in _outside(files):
+        grouped.setdefault(_area(path), []).append((path, value))
+    return {area: _fingerprint(entries)[:12] for area, entries in sorted(grouped.items())}
+
+
+def _record(golden: dict[str, Any]) -> tuple[dict[str, str], dict[str, dict[str, str]]]:
+    """Both records of the build before the store, from a golden.
+
+    Regenerate the golden at the post-sync commit in a detached worktree, read the
+    records from it, then remove the worktree::
+
+        git worktree add --detach /tmp/golden-514bf66 514bf66cd5
+        cd /tmp/golden-514bf66 && PYTHONPATH=src:.:packages/osprey-connectors/tests \\
+            <this tree>/.venv/bin/python tests/cli/test_person_layer_baseline.py
+        cd <this tree> && ./.venv/bin/python -c "import json; \\
+            from tests.interfaces.test_no_render_writers import _record; \\
+            print(_record(json.load(open(\\
+            '/tmp/golden-514bf66/tests/cli/golden/person_layer_baseline.json'))))"
+        git worktree remove --force /tmp/golden-514bf66
+    """
+    deployments = golden["deployments"]
+    return (
+        {name: _outside_the_deltas(d["files"]) for name, d in deployments.items()},
+        {name: _areas(d["files"]) for name, d in deployments.items()},
+    )
+
+
+def _moved_areas(before: dict[str, str], now: dict[str, str]) -> list[str]:
+    return sorted(area for area in before.keys() | now.keys() if before.get(area) != now.get(area))
+
+
+class TestTheBuildMovesOnlyByItsDeclaredDeltas:
+    @pytest.mark.parametrize("deployment", DEPLOYMENTS)
+    def test_nothing_outside_the_declared_deltas_moved(self, deployment: str):
+        files = load_golden()["deployments"][deployment]["files"]
+        moved = _moved_areas(_AREAS_BEFORE_THE_STORE[deployment], _areas(files))
+        assert _outside_the_deltas(files) == _OUTSIDE_THE_DELTAS_BEFORE_THE_STORE[deployment], (
+            f"{deployment}: files outside the declared deltas are added, removed or built "
+            f"differently than before the request store, under: {', '.join(moved) or '?'}. "
+            "Regenerate the golden at 514bf66cd5 (see _OUTSIDE_THE_DELTAS_BEFORE_THE_STORE) "
+            "and diff it with golden/person_layer_baseline.json for the files."
+        )
+
+    def test_the_record_covers_every_deployment_the_golden_records(self):
+        assert set(_OUTSIDE_THE_DELTAS_BEFORE_THE_STORE) == set(DEPLOYMENTS)
+        assert set(_AREAS_BEFORE_THE_STORE) == set(DEPLOYMENTS)
+
+    def test_only_the_declared_files_and_their_manifests_are_left_out(self):
+        declared = [
+            "settings-sources.json",
+            "alice/settings-sources.json",
+            ".image/alice/build/.claude/settings.json",
+            "entrypoint.sh",
+            "alice/entrypoint.sh",
+            ".image/alice/build/entrypoint.sh",
+            ".image/alice/profile.yml",
+            ".image/alice/apps/panel-builder/.provenance",
+            ".image/alice/apps/panel-builder/panel_builder_app/forge.py",
+            ".image/alice/apps/panel-builder/panel_builder_app/proposal.py",
+            ".image/alice/apps/panel-builder/panel_builder_app/server.py",
+            ".image/alice/.osprey/preset-base/apps.yml",
+            "osprey-deployment-packages/panel_builder-0.1.0-py3-none-any.whl",
+            ".image/alice/osprey-deployment-packages/panel_builder-0.1.0-py3-none-any.whl",
+            MANIFEST_NAME,
+            f"alice/{MANIFEST_NAME}",
+            f".image/alice/build/{MANIFEST_NAME}",
+        ]
+        compared = [
+            ".claude/settings.json",
+            "alice/.claude/settings.json",
+            ".image/alice/build/Dockerfile",
+            ".image/alice/build/.claude/hooks/entrypoint.sh",
+            ".image/alice/tiers/profile.yml",
+            ".image/alice/apps/panel-builder/panel_builder_app/__init__.py",
+            ".image/alice/apps/other/.provenance",
+            "apps/panel-builder/panel_builder_app/server.py",
+            ".osprey/preset-base/apps.yml",
+            "osprey-deployment-packages/other-0.1.0-py3-none-any.whl",
+            f"services/archive/{MANIFEST_NAME}",
+        ]
+        files = dict.fromkeys(declared + compared, "0" * 64)
+        assert sorted(path for path in files if not _is_declared(path, files)) == sorted(compared)
+
+    def test_a_move_outside_the_deltas_changes_the_fingerprint_and_one_inside_does_not(self):
+        files = {"entrypoint.sh": "0" * 64, MANIFEST_NAME: "0" * 64, "config.yml": "0" * 64}
+        before = _outside_the_deltas(files)
+        assert _outside_the_deltas({**files, "entrypoint.sh": "1" * 64}) == before
+        assert _outside_the_deltas({**files, MANIFEST_NAME: "1" * 64}) == before
+        assert _outside_the_deltas({**files, "config.yml": "1" * 64}) != before
+        assert _outside_the_deltas({**files, "forge.py": "0" * 64}) != before
+        assert _outside_the_deltas({"entrypoint.sh": "0" * 64, MANIFEST_NAME: "0" * 64}) != before
+
+    def test_a_failure_names_the_areas_that_moved(self):
+        files = {
+            "config.yml": "0" * 64,
+            ".image/alice/build/Dockerfile": "0" * 64,
+            ".image/bob/build/Dockerfile": "0" * 64,
+            "entrypoint.sh": "0" * 64,
+        }
+        before = _areas(files)
+        assert ".image/alice" in before and "entrypoint.sh" not in before
+        now = {**files, ".image/bob/build/Dockerfile": "1" * 64, "entrypoint.sh": "1" * 64}
+        del now["config.yml"]
+        now["services/new.j2"] = "0" * 64
+        assert _moved_areas(before, _areas(now)) == [".image/bob", "config.yml", "services"]
