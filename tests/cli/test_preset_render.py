@@ -37,7 +37,7 @@ Covers six angles:
    is announced on the landing page the same way the other two are.
 6. The ADMIN tier — ``tiers/admin``, the one layer that lifts the
    floor back: in-process (what it overrides, and that it is the only tier
-   :func:`~osprey.cli.build_cmd._profile_setup_patch_capable` calls capable),
+   the deployment-edit guards count as holding the setup door),
    on the base preset's roster and catalog, and on the real render, where the
    admin ``.claude/settings.json`` ships the setup tool in ``ask`` rather than
    ``deny`` with the approval hook still matching it — and where both rendered
@@ -56,7 +56,7 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
-from osprey.cli.build_cmd import _profile_setup_patch_capable, build
+from osprey.cli.build_cmd import build
 from osprey.cli.build_profile import BuildProfile, resolve_build_profile
 from osprey.cli.build_profile_presets import _load_preset_raw, list_tiers
 from osprey.cli.init_cmd import init
@@ -64,6 +64,7 @@ from osprey.cli.profile_conventions import SETUP_PATCH_TOOL, is_setup_patch_capa
 from osprey.deployment.staleness import DriftState, check_drift
 from osprey.deployment.web_terminals.auth_credentials import seeded_logins_report
 from osprey.deployment.web_terminals.lint import lint_web_terminals
+from osprey.deployment.web_terminals.roster import render_capability_document
 from osprey.utils.workspace import APPS_DIRNAME, TIERS_DIRNAME
 from tests.cli._lifecycle_build import rendered_config
 
@@ -386,17 +387,22 @@ class TestDemoAdminPreset:
         assert SETUP_PATCH_TOOL in profile.config.get(REMOVE_DENY_KEY, [])
 
     def test_admin_is_the_only_setup_patch_capable_tier(self, resolve_preset) -> None:
-        """The posture the container's render context is built from.
+        """The posture the deployment-edit guards read.
 
-        ``_profile_setup_patch_capable`` composes deny minus ``remove_deny``,
+        :func:`is_setup_patch_capable` composes deny minus ``remove_deny``,
         which is why the admin tier reads capable while carrying the same deny
-        entry as the layers that are not. It decides whether the image chowns
-        ``build/config.yml`` to the agent's user, so a layer landing on the
-        wrong side of it is a filesystem privilege, not a cosmetic one.
+        entry as the layers that are not. The setup tool is the host's
+        deployment-edit door, so a layer landing on the wrong side of it is a
+        privilege the roster guards count, not a cosmetic one.
         """
-        assert _profile_setup_patch_capable(resolve_preset(ADMIN_LAYER)) is True
+
+        def holds_door(preset_name: str) -> bool:
+            config = resolve_preset(preset_name).config
+            return is_setup_patch_capable(render_capability_document(config))
+
+        assert holds_door(ADMIN_LAYER) is True
         for preset_name in FLOOR_PRESETS:
-            assert _profile_setup_patch_capable(resolve_preset(preset_name)) is False, preset_name
+            assert holds_door(preset_name) is False, preset_name
 
     def test_admin_preset_enables_the_config_panel(self, resolve_preset) -> None:
         assert resolve_preset(ADMIN_LAYER).config.get(CONFIG_PANEL_KEY) is True
