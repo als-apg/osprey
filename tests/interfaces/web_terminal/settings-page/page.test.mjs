@@ -8,6 +8,8 @@ import { test, expect, describe, beforeEach, vi } from 'vitest';
 
 import {
   createSettingsPage,
+  helpTitle,
+  infoTip,
   registerSettingsDetail,
 } from '../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/page.js';
 
@@ -16,11 +18,25 @@ function overview() {
   return {
     admin: false,
     rows: [
+      {
+        id: 'assistant',
+        label: 'Assistant',
+        instructions: 2,
+        helpers: 7,
+        skills: 12,
+        help: 'What the assistant is given every session.',
+      },
       { id: 'channel-limits', label: 'Channel limits', count: 217, value: null },
       { id: 'permissions', label: 'Permissions', count: 14, value: null },
-      { id: 'checks', label: 'Checks', limits: true, code_review: false, watchdog: false },
+      {
+        id: 'checks',
+        label: 'Checks',
+        limits: true,
+        code_review: false,
+        watchdog: false,
+        help: 'The checks every write passes.',
+      },
       { id: 'notes', label: 'Notes', count: 3, value: null },
-      { id: 'assistant', label: 'Assistant', instructions: 2, helpers: 7, skills: 12 },
     ],
     search: {
       channels: [
@@ -33,8 +49,32 @@ function overview() {
       permissions: [],
       helpers: [],
       skills: [{ name: 'session-report', description: 'Writes a report', section: 'assistant' }],
+      copy: {
+        label: 'Settings',
+        search_placeholder: 'Find a channel, permission, helper or skill',
+        nothing_matches: 'Nothing matches.',
+        more_in: 'more in',
+      },
     },
   };
+}
+
+/** The overview with other words served for the first screen. */
+function reworded() {
+  const data = overview();
+  data.search.copy = {
+    label: 'Preferences',
+    search_placeholder: 'Look something up',
+    nothing_matches: 'No answer.',
+    more_in: 'further under',
+  };
+  data.search.permissions = ['one', 'two', 'three', 'four', 'five', 'six'].map((n) => ({
+    label: `Logbook ${n}`,
+    value: 'Asks me first',
+    group: 'Logbook',
+    section: 'permissions',
+  }));
+  return data;
 }
 
 /** @type {HTMLElement} */
@@ -57,19 +97,21 @@ describe('first screen', () => {
     const input = /** @type {HTMLInputElement} */ (mount.querySelector('.search input'));
     expect(input.placeholder).toBe('Find a channel, permission, helper or skill');
     expect(texts('.settings-rows .lbl')).toEqual([
+      'Assistant',
       'Channel limits',
       'Permissions',
       'Checks',
       'Notes',
-      'Assistant',
     ]);
     expect(texts('.settings-rows .val')).toEqual([
+      'instructions, helpers, skills',
       '217 channels have a limit',
       '14 actions ask you first',
       'limits on, code review off',
       '3 notes',
-      'instructions, helpers, skills',
     ]);
+    // The "?" belongs to the detail titles, not to the first screen's rows.
+    expect(mount.querySelector('.settings-rows .osprey-info')).toBeNull();
   });
 
   test('a failed read shows a muted line and the next show reads again', async () => {
@@ -141,7 +183,36 @@ describe('search', () => {
     /** @type {HTMLElement} */ (mount.querySelector('.ans')).click();
     await vi.waitFor(() => expect(render).toHaveBeenCalled());
     expect(mount.querySelector('.vhead .t-title')?.textContent).toBe('Assistant');
-    expect(render.mock.calls[0][1]).toMatchObject({ section: 'assistant', name: 'session-report' });
+    expect(render.mock.calls[0][1]).toMatchObject({
+      section: 'assistant',
+      name: 'session-report',
+      kind: 'skill',
+    });
+  });
+});
+
+describe('served words', () => {
+  test('the search box, the answers and the back button write the words served', async () => {
+    registerSettingsDetail('checks', vi.fn());
+    const page = createSettingsPage(mount, { load: () => Promise.resolve(reworded()) });
+    await page.show();
+    const input = /** @type {HTMLInputElement} */ (mount.querySelector('.search input'));
+    expect(input.placeholder).toBe('Look something up');
+    expect(input.getAttribute('aria-label')).toBe('Look something up');
+
+    input.value = 'zzz';
+    input.dispatchEvent(new Event('input'));
+    expect(mount.querySelector('.settings-answers')?.textContent).toBe('No answer.');
+
+    input.value = 'logbook';
+    input.dispatchEvent(new Event('input'));
+    const more = [...mount.querySelectorAll('.settings-answers .row .val')].map(
+      (n) => n.textContent
+    );
+    expect(more).toEqual(['2 further under Permissions']);
+
+    await page.show({ section: 'checks' });
+    expect(mount.querySelector('.vhead .back')?.textContent).toBe('Preferences');
   });
 });
 
@@ -156,6 +227,10 @@ describe('details and the back stack', () => {
     /** @type {HTMLElement} */ (mount.querySelector('[data-section="checks"]')).click();
     await vi.waitFor(() => expect(mount.querySelector('.vhead')).not.toBeNull());
     expect(mount.querySelector('.vhead .back')?.textContent).toBe('Settings');
+    expect(mount.querySelector('.vhead .t-title')?.textContent).toBe('Checks');
+    expect(mount.querySelector('.vhead .t-title + .osprey-info .osprey-tip')?.textContent).toBe(
+      'The checks every write passes.'
+    );
     expect(mount.querySelector('.settings-detail')?.textContent).toBe('checks body');
     expect(mount.querySelector('.search')).toBeNull();
 
@@ -195,5 +270,35 @@ describe('details and the back stack', () => {
     await Promise.all([first, second]);
     expect(mount.querySelector('.vhead')).toBeNull();
     expect(mount.querySelector('.settings-rows')).not.toBeNull();
+  });
+});
+
+describe('help discs', () => {
+  test('a detail with no help sentence has no "?"', async () => {
+    registerSettingsDetail('notes', () => {});
+    const page = createSettingsPage(mount, { load: () => Promise.resolve(overview()) });
+    await page.show({ section: 'notes' });
+    expect(mount.querySelector('.vhead .t-title')?.textContent).toBe('Notes');
+    expect(mount.querySelector('.vhead .osprey-info')).toBeNull();
+  });
+
+  test('the disc is a focusable button holding a role=tooltip bubble, with no open state', () => {
+    const disc = infoTip('One short sentence.', 'Checks');
+    expect(disc.tagName).toBe('BUTTON');
+    expect(disc.type).toBe('button');
+    expect(disc.classList.contains('osprey-info')).toBe(true);
+    expect(disc.getAttribute('aria-label')).toBe('About Checks');
+    expect(disc.hasAttribute('aria-expanded')).toBe(false);
+    const tip = /** @type {HTMLElement} */ (disc.querySelector('.osprey-tip'));
+    expect(tip.getAttribute('role')).toBe('tooltip');
+    expect(tip.textContent).toBe('One short sentence.');
+  });
+
+  test('a titled head puts its disc after the title, and none without a sentence', () => {
+    const head = helpTitle('Logbook', 'Writing entries.');
+    expect(head.classList.contains('ghead')).toBe(true);
+    expect(head.querySelector(':scope > .t')?.textContent).toBe('Logbook');
+    expect(head.querySelector(':scope > .t + .osprey-info')).not.toBeNull();
+    expect(helpTitle('Logbook', null).querySelector('.osprey-info')).toBeNull();
   });
 });

@@ -1,19 +1,41 @@
 // @ts-check
 /* OSPREY Web Terminal — the settings page's Permissions detail
  *
- * Read side only: every action the approval check governs in this login's
- * render, grouped, with its value as text. Above the groups, the sentence
- * when the approval check is off, and the one sentence naming the actions
- * that follow the write switch instead of a value here. The fixed actions sit
- * under a collapsed disclosure. A value set for this login only carries the
- * mark the server spells. Every word comes from GET /api/settings/permissions.
+ * Every action the approval check governs in this login's render, grouped.
+ * Above the groups, the sentence when the approval check is off, and the one
+ * sentence naming the actions that follow the write switch instead of a value
+ * here. The fixed actions sit under a collapsed disclosure. A value set for
+ * this login only carries the mark the server spells.
+ *
+ * A row the login may propose is a native dropdown over the values its
+ * `change` object serves (asks me first, runs without asking); picking one
+ * stages a line in the tray (draft.js), and the row then reads "proposed"
+ * with the marks the server returned. A row the login may not propose shows
+ * its value and why; a login with no tray sees values only and the one
+ * no-tray line. Every word comes from GET /api/settings/permissions and the
+ * settings-changes copy of GET /api/settings.
  */
 
 import { fetchJSON } from '../api.js';
 import { el } from '/design-system/js/dom.js';
 import { icon } from '/design-system/js/icons.js';
 import { renderState } from '/design-system/js/panel-state.js';
-import { registerSettingsDetail, textEl } from './page.js';
+import { helpTitle, infoTip, registerSettingsDetail, textEl } from './page.js';
+import {
+  NO_STAGING,
+  changesOf,
+  errorNote,
+  followDraft,
+  liveStaging,
+  noTrayLine,
+  offersControl,
+  proposedNote,
+  refusalNote,
+  selectControl,
+} from './draft.js';
+
+/** @typedef {import('./draft.js').RowChange} RowChange */
+/** @typedef {import('./draft.js').Staging} Staging */
 
 /**
  * One governed action.
@@ -23,6 +45,7 @@ import { registerSettingsDetail, textEl } from './page.js';
  *   asks: boolean,
  *   scope: string | null,
  *   login_only: string | null,
+ *   change?: RowChange,
  * }} PermissionRow
  */
 
@@ -32,8 +55,8 @@ import { registerSettingsDetail, textEl } from './page.js';
  *   label: string,
  *   approval_off: string | null,
  *   write_switch: { actions: string[], follows: string | null },
- *   groups: Array<{ name: string, rows: PermissionRow[] }>,
- *   fixed: { label: string, items: string[] },
+ *   groups: Array<{ name: string, help?: string | null, rows: PermissionRow[] }>,
+ *   fixed: { label: string, help?: string | null, items: string[] },
  * }} PermissionsPayload
  */
 
@@ -53,24 +76,59 @@ export function writeSwitchSentence(writeSwitch) {
   return `${list} ${writeSwitch.follows}`;
 }
 
-/** @param {PermissionRow} row */
-function permissionRow(row) {
+/** The approval policy that skips asking; every other policy asks. */
+const SKIP = 'skip';
+
+/**
+ * How each approval policy reads: the words the rows themselves are served
+ * with, by whether they ask.
+ * @param {PermissionsPayload} data
+ * @returns {(value: any) => string}
+ */
+export function policyWords(data) {
+  /** @type {{ asks?: string, runs?: string }} */
+  const words = {};
+  for (const group of data.groups ?? []) {
+    for (const row of group.rows) {
+      if (row.asks) words.asks ??= row.value;
+      else words.runs ??= row.value;
+    }
+  }
+  return (value) => (value === SKIP ? words.runs : words.asks) ?? String(value);
+}
+
+/**
+ * @param {PermissionRow} row
+ * @param {Staging} staging
+ * @param {(value: any) => string} word
+ * @returns {HTMLElement[]}  the row, and its staging error under it
+ */
+function permissionRow(row, staging, word) {
   const node = el('div', 'row');
   node.dataset.name = row.label;
   const lbl = el('span', 'lbl wide');
   lbl.textContent = row.label;
   const val = el('span', 'val');
-  val.textContent = row.value;
+  const change = row.change;
+  if (offersControl(staging, change)) {
+    val.appendChild(selectControl(staging, change, row.label, word));
+  } else {
+    val.textContent = row.value;
+  }
   node.append(lbl, val);
   if (row.login_only) {
     const mark = el('span', 'sec login-only');
     mark.textContent = row.login_only;
     node.appendChild(mark);
   }
-  return node;
+  for (const note of [proposedNote(staging, change), refusalNote(staging, change)]) {
+    if (note) node.appendChild(note);
+  }
+  const error = errorNote(staging, change);
+  return error ? [node, error] : [node];
 }
 
-/** @param {{ label: string, items: string[] }} fixed */
+/** @param {{ label: string, help?: string | null, items: string[] }} fixed */
 function fixedSection(fixed) {
   const wrap = el('div', 'settings-fixed');
   const toggle = /** @type {HTMLButtonElement} */ (el('button', 'osprey-nav-row row fixed-toggle'));
@@ -90,7 +148,11 @@ function fixedSection(fixed) {
     toggle.setAttribute('aria-expanded', String(open));
     chev.replaceChildren(icon(open ? 'chevron-down' : 'chevron-right'));
   });
-  wrap.append(toggle, list);
+  // The "?" sits beside the toggle, never inside it, so the toggle keeps its click.
+  const head = el('div', 'fixed-head with-help');
+  head.append(toggle);
+  if (fixed.help) head.append(infoTip(fixed.help, fixed.label));
+  wrap.append(head, list);
   return wrap;
 }
 
@@ -99,18 +161,22 @@ function fixedSection(fixed) {
  * @param {HTMLElement} body
  * @param {PermissionsPayload} data
  * @param {string} [name]  the action to bring into view
+ * @param {Staging} [staging]  what the controls read and call; values only without one
  */
-export function drawPermissions(body, data, name) {
+export function drawPermissions(body, data, name, staging = NO_STAGING) {
+  const word = policyWords(data);
   /** @type {HTMLElement[]} */
   const parts = [];
+  const noTray = noTrayLine(staging);
+  if (noTray) parts.push(noTray);
   if (data.approval_off) parts.push(textEl(data.approval_off, 'line warn approval-off'));
   const sentence = writeSwitchSentence(data.write_switch ?? { actions: [], follows: null });
   if (sentence) parts.push(textEl(sentence, 'line write-switch'));
   for (const group of data.groups ?? []) {
     const block = el('div', 'settings-group');
     block.dataset.group = group.name;
-    block.appendChild(textEl(group.name, 'ghead'));
-    for (const row of group.rows) block.appendChild(permissionRow(row));
+    block.appendChild(helpTitle(group.name, group.help));
+    for (const row of group.rows) block.append(...permissionRow(row, staging, word));
     parts.push(el('div', 'rule'), block);
   }
   if (data.fixed?.items?.length) parts.push(el('div', 'rule'), fixedSection(data.fixed));
@@ -146,7 +212,10 @@ async function loadPermissions(body, context) {
     return;
   }
   if (!body.isConnected) return;
-  drawPermissions(body, data, context.name);
+  const changes = changesOf(context.overview);
+  const staging = changes ? liveStaging(changes) : NO_STAGING;
+  drawPermissions(body, data, context.name, staging);
+  followDraft(body, changes, () => drawPermissions(body, data, undefined, staging));
 }
 
 registerSettingsDetail('permissions', renderPermissions);

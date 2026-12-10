@@ -55,7 +55,18 @@ function stubFetch() {
           json: async () => ({
             admin: false,
             rows: [{ id: 'notes', label: 'Notes', count: 1, value: null }],
-            search: { channels: [], permissions: [], helpers: [], skills: [] },
+            search: {
+              channels: [],
+              permissions: [],
+              helpers: [],
+              skills: [],
+              copy: {
+                label: 'Settings',
+                search_placeholder: 'Find a channel, permission, helper or skill',
+                nothing_matches: 'Nothing matches.',
+                more_in: 'more in',
+              },
+            },
           }),
         };
       }

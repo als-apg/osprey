@@ -21,6 +21,14 @@ import {
   pageEnd,
   revealEnd,
 } from '../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/limits-model.js';
+import {
+  changeWord,
+  draftOf,
+  limitProblem,
+  limitValue,
+  parseLimitNumber,
+  sameLimit,
+} from '../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/limits-model.js';
 
 /** @typedef {import('../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/limits-model.js').LimitRow} LimitRow */
 /** @typedef {import('../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/limits-model.js').LimitsPayload} LimitsPayload */
@@ -275,5 +283,73 @@ describe('numbers', () => {
     expect(numberText(0.01)).toBe('0.01');
     expect(numberText(null)).toBe('');
     expect(numberText(undefined)).toBe('');
+  });
+});
+
+describe('the one-entry editor', () => {
+  /** @param {Partial<import('../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/limits-model.js').LimitDraft>} over */
+  const draft = (over) => ({
+    min_value: '-12',
+    max_value: '12',
+    max_step: '',
+    writable: true,
+    ...over,
+  });
+
+  test('the starting entry is the value shown; a new one is empty and allows writes', () => {
+    expect(draftOf({ min_value: 500, max_value: 500.8, max_step: 0.01, writable: true })).toEqual({
+      min_value: '500',
+      max_value: '500.8',
+      max_step: '0.01',
+      writable: true,
+    });
+    expect(draftOf(null)).toEqual({ min_value: '', max_value: '', max_step: '', writable: true });
+  });
+
+  test('typed numbers: empty is none, text that is not a number is NaN', () => {
+    expect(parseLimitNumber(' 1.5 ')).toBe(1.5);
+    expect(parseLimitNumber('')).toBeNull();
+    expect(parseLimitNumber('abc')).toBeNaN();
+    expect(parseLimitNumber('Infinity')).toBeNaN();
+    expect(limitValue(draft({ max_step: '0.5' }))).toEqual({
+      min_value: -12,
+      max_value: 12,
+      max_step: 0.5,
+      writable: true,
+    });
+  });
+
+  test('checked while typing: finite numbers, min below max, 0 < max step <= max - min', () => {
+    expect(limitProblem(draft({}))).toBeNull();
+    expect(limitProblem(draft({ min_value: '' }))).toBe('numbers');
+    expect(limitProblem(draft({ max_value: 'x' }))).toBe('numbers');
+    expect(limitProblem(draft({ max_step: 'x' }))).toBe('numbers');
+    expect(limitProblem(draft({ min_value: '12' }))).toBe('order');
+    expect(limitProblem(draft({ min_value: '13' }))).toBe('order');
+    expect(limitProblem(draft({ max_step: '0' }))).toBe('step');
+    expect(limitProblem(draft({ max_step: '-1' }))).toBe('step');
+    expect(limitProblem(draft({ max_step: '24' }))).toBeNull();
+    expect(limitProblem(draft({ max_step: '24.5' }))).toBe('step');
+    expect(limitProblem(draft({ min_value: '', max_value: '', writable: false }))).toBeNull();
+    expect(limitProblem(draft({ min_value: '', writable: false }))).toBe('numbers');
+  });
+
+  test('how a changed number compares with the one it was', () => {
+    expect(changeWord(0.01, 0.02, 'max step removed')).toBe('x2');
+    expect(changeWord(10, 11.5, '')).toBe('+15%');
+    expect(changeWord(10, 8, '')).toBe('-20%');
+    expect(changeWord(0.01, null, 'max step removed')).toBe('max step removed');
+    expect(changeWord(-1, 2, '')).toBe('+3');
+    expect(changeWord(12, 12, '')).toBeNull();
+    expect(changeWord(null, 5, '')).toBeNull();
+    expect(changeWord(0, 5, '')).toBeNull();
+  });
+
+  test('two entries are the same only when every field is', () => {
+    const a = { min_value: 1, max_value: 2, max_step: null, writable: true };
+    expect(sameLimit(a, { ...a })).toBe(true);
+    expect(sameLimit(a, { ...a, writable: false })).toBe(false);
+    expect(sameLimit(null, null)).toBe(true);
+    expect(sameLimit(a, null)).toBe(false);
   });
 });

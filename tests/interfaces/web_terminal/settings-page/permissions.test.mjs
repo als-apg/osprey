@@ -6,11 +6,30 @@
 
 import { test, expect, describe, beforeEach, afterEach, vi } from 'vitest';
 
+/** @type {Array<(data: any) => void>} */
+const frames = [];
+vi.mock(
+  '../../../../src/osprey/interfaces/web_terminal/static/js/api.js',
+  async (importOriginal) => ({
+    .../** @type {object} */ (await importOriginal()),
+    createEventSource: (/** @type {string} */ _url, /** @type {any} */ handlers) => {
+      frames.push(handlers.onMessage);
+      return { stop: () => {} };
+    },
+  })
+);
+
 import { createSettingsPage } from '../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/page.js';
 import {
   drawPermissions,
+  policyWords,
   writeSwitchSentence,
 } from '../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/permissions.js';
+import { resetDraft } from '../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/draft.js';
+
+/** @typedef {import('../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/draft.js').Staging} Staging */
+/** @typedef {import('../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/draft.js').DraftLine} DraftLine */
+/** @typedef {import('../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/draft.js').ChangesOverview} ChangesOverview */
 
 /** @typedef {import('../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/permissions.js').PermissionsPayload} PermissionsPayload */
 
@@ -81,7 +100,72 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  resetDraft();
+  frames.length = 0;
 });
+
+/** @param {Partial<ChangesOverview>} [over] @returns {ChangesOverview} */
+function changes(over = {}) {
+  return {
+    admin: false,
+    can_stage: true,
+    no_tray: null,
+    can_send: true,
+    no_admin: null,
+    copy: {
+      tray: { proposed: 'proposed', add: 'Add to proposed changes' },
+      marks: { loosens: 'LOOSENS', tightens: 'TIGHTENS', acts_outside: 'acts outside OSPREY' },
+    },
+    ...over,
+  };
+}
+
+/** The payload with a `change` object on every row, as a login with a tray reads it. */
+function proposable() {
+  const data = payload();
+  const tools = ['logbook_draft', 'logbook_publish', 'register_panel'];
+  let i = 0;
+  for (const group of data.groups) {
+    for (const row of group.rows) {
+      row.change = {
+        handle: `approval.tools.${tools[i++]}`,
+        type: 'enum',
+        values: ['always', 'skip'],
+        current: row.asks ? 'always' : 'skip',
+        may_propose: true,
+        assistant_may_draft: true,
+      };
+    }
+  }
+  return data;
+}
+
+/**
+ * @param {{ changes?: ChangesOverview | null, lines?: DraftLine[], errors?: Record<string, string> }} [over]
+ * @returns {Staging & { staged: Array<[string, any]> }}
+ */
+function staging(over = {}) {
+  /** @type {Array<[string, any]>} */
+  const staged = [];
+  const lines = over.lines ?? [];
+  return {
+    changes: over.changes === undefined ? changes() : over.changes,
+    line: (handle) => lines.find((line) => line.handle === handle) ?? null,
+    error: (handle) => over.errors?.[handle] ?? null,
+    stage: (handle, value) => void staged.push([handle, value]),
+    staged,
+  };
+}
+
+/** @param {string} handle @param {any} value @param {string[]} marks @returns {DraftLine} */
+function line(handle, value, marks) {
+  return { id: handle, handle, old: 'always', new: value, marks, reason: '', drafted_by: 'person' };
+}
+
+/** @param {string} name */
+function rowNamed(name) {
+  return /** @type {HTMLElement} */ (body.querySelector(`[data-name="${name}"]`));
+}
 
 /** @param {string} selector @param {ParentNode} [root] */
 function texts(selector, root = body) {
@@ -112,7 +196,7 @@ describe('writeSwitchSentence', () => {
 });
 
 describe('drawPermissions', () => {
-  test('groups with one row per action and its value as text, no controls', () => {
+  test('without staging: one row per action and its value as text, no controls', () => {
     drawPermissions(body, payload());
     expect(texts('.ghead')).toEqual(['Logbook', 'Panels']);
     expect(texts('.settings-group .row .lbl')).toEqual([
@@ -188,6 +272,115 @@ describe('drawPermissions', () => {
   });
 });
 
+describe('controls', () => {
+  test('the policies read as the rows are served', () => {
+    const word = policyWords(payload());
+    expect(word('always')).toBe('Asks me first');
+    expect(word('selective')).toBe('Asks me first');
+    expect(word('skip')).toBe('Runs without asking');
+  });
+
+  test('a row the login may propose is a native dropdown over its served values', () => {
+    drawPermissions(body, proposable(), undefined, staging());
+    const selects = /** @type {HTMLSelectElement[]} */ ([...body.querySelectorAll('select')]);
+    expect(selects).toHaveLength(3);
+    expect(selects.map((s) => s.getAttribute('aria-label'))).toEqual([
+      'Draft an entry',
+      'Publish to the facility logbook',
+      'Register a new panel',
+    ]);
+    expect([...selects[0].options].map((o) => o.textContent)).toEqual([
+      'Asks me first',
+      'Runs without asking',
+    ]);
+    expect(selects.map((s) => s.value)).toEqual(['always', 'skip', 'always']);
+    expect(body.querySelector('.proposed, .who-can-change, .no-tray')).toBeNull();
+  });
+
+  test('picking a value stages it for the row', () => {
+    const stage = staging();
+    drawPermissions(body, proposable(), undefined, stage);
+    const select = /** @type {HTMLSelectElement} */ (
+      rowNamed('Draft an entry').querySelector('select')
+    );
+    select.value = 'skip';
+    select.dispatchEvent(new Event('change'));
+    expect(stage.staged).toEqual([['approval.tools.logbook_draft', 'skip']]);
+  });
+
+  test('a staged row shows the staged value, "proposed" and the served marks', () => {
+    const lines = [line('approval.tools.register_panel', 'skip', ['loosens', 'acts_outside'])];
+    drawPermissions(body, proposable(), undefined, staging({ lines }));
+    const row = rowNamed('Register a new panel');
+    expect(/** @type {HTMLSelectElement} */ (row.querySelector('select')).value).toBe('skip');
+    expect(texts('.proposed > span', row)).toEqual(['proposed', 'LOOSENS', 'acts outside OSPREY']);
+    expect(body.querySelectorAll('.proposed')).toHaveLength(1);
+  });
+
+  test('a row the login may not propose shows its value and who can change it', () => {
+    const data = proposable();
+    const row = data.groups[0].rows[0];
+    row.change = {
+      handle: 'approval.tools.logbook_draft',
+      type: 'enum',
+      values: ['always', 'skip'],
+      current: 'always',
+      who_can_change: 'Set by your access level; ask the admin.',
+      assistant_may_draft: false,
+    };
+    drawPermissions(body, data, undefined, staging());
+    const node = rowNamed('Draft an entry');
+    expect(node.querySelector('select')).toBeNull();
+    expect(node.querySelector('.val')?.textContent).toBe('Asks me first');
+    expect(node.querySelector('.who-can-change')?.textContent).toBe(
+      'Set by your access level; ask the admin.'
+    );
+  });
+
+  test('a login that cannot keep choices of its own is told why, with no control', () => {
+    const data = proposable();
+    const reason =
+      'This login cannot keep choices of its own; it is shared, or its access level is decided at sign-in.';
+    for (const group of data.groups) {
+      for (const row of group.rows) {
+        const change =
+          /** @type {import('../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/draft.js').RowChange} */ (
+            row.change
+          );
+        delete change.may_propose;
+        change.who_can_change = 'Changed by the admin in the files.';
+        change.person_file = false;
+        change.person_file_reason = reason;
+      }
+    }
+    drawPermissions(body, data, undefined, staging());
+    expect(body.querySelector('select')).toBeNull();
+    expect(texts('.who-can-change')).toEqual([reason, reason, reason]);
+  });
+
+  test('no tray: values only, and the one no-tray line', () => {
+    const noTray = 'Proposed changes are not available on this login.';
+    drawPermissions(
+      body,
+      proposable(),
+      undefined,
+      staging({ changes: changes({ can_stage: false, no_tray: noTray }) })
+    );
+    expect(body.querySelector('select')).toBeNull();
+    expect(body.querySelector('.who-can-change')).toBeNull();
+    expect(texts('.no-tray')).toEqual([noTray]);
+    expect(body.firstElementChild?.classList.contains('no-tray')).toBe(true);
+  });
+
+  test('a refused staging shows the server sentence under the row', () => {
+    const errors = {
+      'approval.tools.logbook_draft': 'Not added: That value is not one this setting takes.',
+    };
+    drawPermissions(body, proposable(), undefined, staging({ errors }));
+    expect(texts('.stage-error')).toEqual([errors['approval.tools.logbook_draft']]);
+  });
+});
+
 describe('in the page', () => {
   /** @param {unknown} detail */
   function stubFetch(detail) {
@@ -206,7 +399,18 @@ describe('in the page', () => {
     return {
       admin: false,
       rows: [{ id: 'permissions', label: 'Permissions', count: 2, value: null }],
-      search: { channels: [], permissions: [], helpers: [], skills: [] },
+      search: {
+        channels: [],
+        permissions: [],
+        helpers: [],
+        skills: [],
+        copy: {
+          label: 'Settings',
+          search_placeholder: 'Find a channel, permission, helper or skill',
+          nothing_matches: 'Nothing matches.',
+          more_in: 'more in',
+        },
+      },
     };
   }
 
@@ -220,6 +424,53 @@ describe('in the page', () => {
       true
     );
     expect(texts('.ghead', mount)).toEqual(['Logbook', 'Panels']);
+  });
+
+  test('a login with a tray picks a value: the line is staged and the row reads proposed', async () => {
+    /** @type {DraftLine[]} */
+    let tray = [];
+    /** @type {any[]} */
+    const posted = [];
+    const json = (/** @type {any} */ data) => ({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      json: async () => data,
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (/** @type {string} */ url, /** @type {RequestInit} */ init) => {
+        if (url.endsWith('/api/settings/permissions')) return json(proposable());
+        if (url.endsWith('/api/settings-changes/draft')) return json({ lines: tray });
+        if (url.endsWith('/api/settings-changes/draft-line')) {
+          const sent = JSON.parse(String(init.body));
+          posted.push(sent);
+          const staged = line(sent.handle, sent.new, ['loosens']);
+          tray = [staged];
+          return json({ line: staged, removed: false });
+        }
+        return { ok: false, status: 404, statusText: 'Not Found' };
+      })
+    );
+    const mount = /** @type {HTMLElement} */ (document.getElementById('settings-page'));
+    const page = createSettingsPage(mount, {
+      load: () => Promise.resolve({ ...overview(), changes: changes() }),
+    });
+    await page.show({ section: 'permissions' });
+    await vi.waitFor(() => expect(mount.querySelectorAll('select')).toHaveLength(3));
+    const select = /** @type {HTMLSelectElement} */ (
+      mount.querySelector('[data-name="Draft an entry"] select')
+    );
+    select.value = 'skip';
+    select.dispatchEvent(new Event('change'));
+    await vi.waitFor(() =>
+      expect(texts('[data-name="Draft an entry"] .proposed > span', mount)).toEqual([
+        'proposed',
+        'LOOSENS',
+      ])
+    );
+    expect(posted).toEqual([{ handle: 'approval.tools.logbook_draft', new: 'skip', reason: '' }]);
+    expect(frames).toHaveLength(1);
   });
 
   test('a failed read shows a muted line', async () => {
