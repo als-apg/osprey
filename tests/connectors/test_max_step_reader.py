@@ -12,6 +12,7 @@ tests hold each one to reading through its OWN client, and hold the simulator
 limit for real.
 """
 
+import asyncio
 from unittest.mock import MagicMock
 
 import pytest
@@ -26,6 +27,7 @@ from osprey_connectors.control_system._limits_validator import (
 )
 from osprey_connectors.control_system._va_in_process_connector import VAInProcessConnector
 from osprey_connectors.errors import ChannelLimitsViolationError
+from osprey_connectors_tests import _opcua_plant as opcua
 from osprey_connectors_tests._epics_fakes import FakeChannel, ca_connector, ca_reading
 from osprey_connectors_tests._write_fakes import arm_switch, writes_enabled_config
 from tests.connectors._driver_fakes import driven_through
@@ -143,6 +145,14 @@ async def test_the_tango_connector_reads_with_its_device_proxy():
         proxy.read_attribute.assert_called_once_with("Current")
 
         await conn.disconnect()
+
+
+async def test_the_opcua_connector_reads_with_its_session():
+    """The validator runs in a worker thread, and the read hops to the session's loop."""
+    async with opcua.served() as (plant, connector):
+        await plant.hold(opcua.SETPOINT, CURRENT)
+
+        assert await asyncio.to_thread(connector.current_value_reader(), opcua.SETPOINT) == CURRENT
 
 
 # ---------------------------------------------------------------------------

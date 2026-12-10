@@ -16,6 +16,9 @@ through untouched:
 - **DOOCS** — a fake ``doocs4py`` module whose ``get`` raises for one address.
 - **TANGO** — a fake ``tango`` module whose ``DeviceProxy.read_attribute``
   raises for one address.
+- **OPC UA** — asyncua's own server over loopback, asked for a node it does
+  not have. The batch is one Read request, so the failure is that node's bad
+  status in the answer and not a raise.
 
 A connector may also answer a channel *present* with no value; ``read_channels``
 treats a ``None`` value as a failed read too, which the runtime tests below pin
@@ -39,6 +42,7 @@ from osprey_connectors.control_system._base import ChannelValue
 from osprey_connectors.control_system._epics_connector import EPICSConnector
 from osprey_connectors.control_system._va_in_process_connector import VAInProcessConnector
 from osprey_connectors.errors import ChannelReadFailedError
+from osprey_connectors_tests import _opcua_plant as opcua
 from osprey_connectors_tests._epics_fakes import ECA_TIMEOUT, FakeChannel, ca_connector, ca_reading
 from tests.connectors._driver_fakes import device_attribute, driven_through, eq_data
 from tests.facility.served_tree import in_process_config, served_tree
@@ -196,11 +200,30 @@ async def _read_tango(scenario: ReadScenario, _monkeypatch, _tmp_path) -> tuple[
     return TANGO_ADDRESSES, result
 
 
+# ---------------------------------------------------------------------------
+# OPC UA — seam: a real server asked for a node it does not have
+# ---------------------------------------------------------------------------
+
+OPCUA_ADDRESSES = [opcua.CURRENT, opcua.MISSING, opcua.SETPOINT]
+
+
+async def _read_opcua(scenario: ReadScenario, _monkeypatch, _tmp_path) -> tuple[list[str], dict]:
+    assert scenario.absent == (OPCUA_ADDRESSES.index(opcua.MISSING),)
+    async with opcua.served() as (plant, connector):
+        for position, address in enumerate(OPCUA_ADDRESSES):
+            if position not in scenario.absent:
+                await plant.hold(address, VALUES[position])
+        result = await connector.read_multiple_channels(OPCUA_ADDRESSES)
+
+    return OPCUA_ADDRESSES, result
+
+
 _DRIVERS = {
     "in_process": _read_mock,
     "epics": _read_epics,
     "doocs": _read_doocs,
     "tango": _read_tango,
+    "opcua": _read_opcua,
 }
 
 _ROWS = [(name, MIDDLE_READ_RAISES) for name in _DRIVERS]
@@ -326,7 +349,8 @@ def _connector_classes():
     }
 
 
-@pytest.mark.parametrize("connector_name", list(_DRIVERS))
+# OPC UA has no row: its batch is one Read request, with no per-channel read to cancel.
+@pytest.mark.parametrize("connector_name", [name for name in _DRIVERS if name != "opcua"])
 async def test_a_cancelled_channel_read_is_raised_from_the_batch(connector_name):
     """A cancelled read never comes back as a reading.
 
