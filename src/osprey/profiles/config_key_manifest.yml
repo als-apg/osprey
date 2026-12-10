@@ -388,11 +388,11 @@ keys:
   agent_record.clickhouse.memory: {rendered: false, evidence: '"agent_record\.clickhouse\.memory"', default: 2g}
   # ── Code review ─────────────────────────────────────────────────────
   # Read uncached from the rendered file by osprey.services.code_review.settings.
-  code_review.enabled: {type: bool, label: Code review, rendered: false, evidence: 'code_review\.enabled must be', default: false}
-  code_review.level: {type: enum, values: [flag, block], label: When it objects, rendered: false, evidence: 'code_review\.level must be', default: block}
+  code_review.enabled: {type: bool, label: Code review, proposable: true, direction: {safe: true}, strict: true, rendered: false, evidence: 'code_review\.enabled must be', default: false}
+  code_review.level: {type: enum, values: [flag, block], label: When it objects, proposable: true, direction: {safe: block}, rendered: false, evidence: 'code_review\.level must be', default: block}
   code_review.prompt: {type: text, label: Reviewer rules, rendered: false, evidence: 'code_review\.prompt must be', default: agent/code_review/reviewer.md, path: {exempt: 'already-confined'}}
-  code_review.modes: {type: list, label: Execution modes reviewed, rendered: false, evidence: 'code_review\.modes must be', default: [readwrite]}
-  code_review.time_limit: {type: number, label: Review time limit (s), rendered: false, evidence: 'code_review\.time_limit must be', default: 60.0}
+  code_review.modes: {type: list, label: Execution modes reviewed, proposable: true, direction: {members: [readonly, readwrite]}, rendered: false, evidence: 'code_review\.modes must be', default: [readwrite]}
+  code_review.time_limit: {type: number, label: Review time limit (s), proposable: true, direction: {range: high-safe}, rendered: false, evidence: 'code_review\.time_limit must be', default: 60.0}
   deployment.bind_address:
     rendered: false
     evidence: 'deployment\.get\("bind_address"\)'
@@ -984,6 +984,14 @@ keys:
       `services.event_dispatcher.image`.
     default: derived
     default_note: osprey_images.optimizer_web
+  services.change_proposals.image:
+    rendered: false
+    evidence: 'OSPREY_CHANGE_PROPOSALS_IMAGE:-\{\{ services\.change_proposals\.image'
+    note: >-
+      OSPREY-built image, same layering and build rule as
+      `services.event_dispatcher.image`.
+    default: derived
+    default_note: osprey_images.change_proposals
   services.optimizer.redis_image:
     rendered: false
     evidence: 'OSPREY_OPTIMIZER_REDIS_IMAGE:-\{\{ svc\.redis_image'
@@ -1159,6 +1167,9 @@ keys:
   services.optimizer_web: {rendered: false, evidence: 'hostenv\.passthrough\(services\.optimizer_web\)', default: null}
   services.optimizer_web.path: {rendered: false, evidence: 'service_config\["path"\]', default: no-fallback, default_note: "the compose generator indexes service_config['path'] and raises when absent; the optimizer-web injector writes ./services/optimizer_web", path: protect}
   services.optimizer_web.port: {rendered: false, evidence: '"optimizer-web": "services\.optimizer_web\.port"', default: derived, default_note: the layout's optimizer_web slot at this deployment's port base}
+  services.change_proposals: {rendered: false, evidence: 'hostenv\.passthrough\(services\.change_proposals\)', default: null}
+  services.change_proposals.path: {rendered: false, evidence: 'service_config\["path"\]', default: no-fallback, default_note: "the compose generator indexes service_config['path'] and raises when absent; the change-proposals injector writes ./services/change_proposals", path: protect}
+  services.change_proposals.port: {rendered: false, evidence: '"change-proposals": "services\.change_proposals\.port"', default: derived, default_note: the layout's change_proposals slot at this deployment's port base}
   # The server fleet service: live in the demo preset's deploying render, whose
   # `channel_directory.fleet` block makes the server fleet injector write it.
   services.server_fleet: {evidence: 'set svc = \(services \| default\(\{\}, true\)\)\.server_fleet', default: null, note: "Written by the build exactly when channel_directory.fleet is set; the server fleet service"}
@@ -1295,6 +1306,11 @@ keys:
   web.panels.optimizer.path: {rendered: false, covered-by: web.panels.events.path, default: /optimizer/, path: {exempt: 'not-a-path (URL path)'}}
   web.panels.optimizer.label: {rendered: false, covered-by: web.panels.events.label, default: Optimizer}
   web.panels.optimizer.read_timeout_s: {rendered: false, covered-by: web.panels.<app-panel>.read_timeout_s, default: derived, default_note: "the optimizer client's 80 s budget plus a 10 s margin (OPTIMIZER_PANEL_READ_TIMEOUT_S), written by the optimizer-web injector; the host's setting, projected into attached renders (an explicit null included), which may not set their own"}
+  web.panels.change-proposals: {rendered: false, covered-by: web.panels, default: n/a}
+  web.panels.change-proposals.url: {rendered: false, covered-by: web.panels.events.url, default: derived, default_note: "the change-proposals service's loopback URL, written by the change-proposals injector"}
+  web.panels.change-proposals.door_only: {rendered: false, evidence: '"door_only": True', default: derived, default_note: "always true: the entry is proxied for the admin terminal and listed on no rail, settings row or panel list"}
+  web.panels.change-proposals.read_timeout_s: {rendered: false, covered-by: web.panels.<app-panel>.read_timeout_s, default: derived, default_note: "one preparation's 90 s budget plus a 10 s margin (CHANGE_PROPOSALS_PANEL_READ_TIMEOUT_S), written by the change-proposals injector; the host's setting, projected into admin renders"}
+  web.panels.change-proposals.enabled: {rendered: false, covered-by: web.panels, default: derived, default_note: "true in an admin access level's render, false in every other render that carries the entry"}
 
   # ── Projected from a deployment's applications (notes.application_families) ──
   services.<app-container>:
@@ -1440,7 +1456,7 @@ keys:
       everywhere else.
   approval.tools:
     type: map
-    item: {type: enum, values: [always, selective, skip]}
+    item: {type: enum, values: [always, selective, skip], proposable: true, direction: strict-first}
     label: Policy per action
     covered-by: approval
     note: >-
@@ -1452,6 +1468,8 @@ keys:
   approval.tools.channel_read:
     type: enum
     values: [always, selective, skip]
+    proposable: true
+    direction: strict-first
     label: Read channel values
     group: Reading
     same-value: true
@@ -1463,15 +1481,20 @@ keys:
       vacuity guard -- a match that no longer proved a reader existed.
     default: derived
     default_note: falls through to approval.default_policy
-  approval.tools.archiver_read: {type: enum, values: [always, selective, skip], label: Read archived history, group: Reading, same-value: true, evidence: 'archiver_read', default: derived, default_note: falls through to approval.default_policy}
+  approval.tools.archiver_read: {type: enum, values: [always, selective, skip], label: Read archived history, group: Reading, same-value: true, evidence: 'archiver_read', default: derived, default_note: falls through to approval.default_policy, proposable: true, direction: strict-first}
+  # The settings-draft tool stages a line in the login's own tray and never
+  # writes, so it is allowed without asking and is no per-login choice.
   approval.tools.setup_patch: {type: enum, values: [always, selective, skip], label: Change OSPREY settings, same-value: true, evidence: 'setup_patch', default: derived, default_note: falls through to approval.default_policy}
   # The logbook write pair is stated by demo and by the `logbook`
   # app, and parity compares root presets only, so neither carries a same-value
   # mark: with one root stating it, the mark would compare nothing.
-  approval.tools.entry_create: {type: enum, values: [always, selective, skip], label: Draft an entry, group: Logbook, evidence: 'entry_create', default: derived, default_note: falls through to approval.default_policy}
+  approval.tools.entry_create: {type: enum, values: [always, selective, skip], label: Draft an entry, group: Logbook, evidence: 'entry_create', default: derived, default_note: falls through to approval.default_policy, proposable: true, direction: strict-first}
   approval.tools.entry_publish:
     type: enum
     values: [always, selective, skip]
+    proposable: true
+    direction: strict-first
+    acts_outside: true
     label: Publish to the facility logbook
     group: Logbook
     evidence: 'entry_publish'
@@ -1486,15 +1509,15 @@ keys:
   # because the reader is the same approval table `execute` is read from, and a
   # bare literal would pin the tool name instead of the policy key.
   approval.tools.add_panel_to_rail:
-    {type: enum, values: [always, selective, skip], label: Add a panel to my rail, group: Panels,
+    {type: enum, values: [always, selective, skip], label: Add a panel to my rail, group: Panels, proposable: true, direction: strict-first,
      same-value: true, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.remove_panel_from_rail:
-    {type: enum, values: [always, selective, skip], label: Remove a panel from my rail, group: Panels,
+    {type: enum, values: [always, selective, skip], label: Remove a panel from my rail, group: Panels, proposable: true, direction: strict-first,
      same-value: true, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.register_panel:
-    {type: enum, values: [always, selective, skip], label: Register a new panel, group: Panels,
+    {type: enum, values: [always, selective, skip], label: Register a new panel, group: Panels, proposable: true, direction: strict-first, acts_outside: true,
      same-value: true, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   # The approval-gated framework tools no root preset spells a policy for:
@@ -1504,67 +1527,73 @@ keys:
   # `covered-by` because the reader is the approval table the rows above are
   # read from.
   approval.tools.write_plan:
-    {type: enum, values: [always, selective, skip], label: Write a plan, group: Bluesky plans,
+    {type: enum, values: [always, selective, skip], label: Write a plan, group: Bluesky plans, proposable: true, direction: strict-first,
      rendered: false, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.validate_plan:
-    {type: enum, values: [always, selective, skip], label: Validate a plan (dry run), group: Bluesky plans,
+    {type: enum, values: [always, selective, skip], label: Validate a plan (dry run), group: Bluesky plans, proposable: true, direction: strict-first,
      rendered: false, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.stop_run:
-    {type: enum, values: [always, selective, skip], label: Stop a run, group: Bluesky plans,
+    {type: enum, values: [always, selective, skip], label: Stop a run, group: Bluesky plans, proposable: true, direction: strict-first, acts_outside: true,
      rendered: false, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.queue_stop:
-    {type: enum, values: [always, selective, skip], label: Stop the queue, group: Bluesky plans,
+    {type: enum, values: [always, selective, skip], label: Stop the queue, group: Bluesky plans, proposable: true, direction: strict-first, acts_outside: true,
      rendered: false, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.queue_remove:
-    {type: enum, values: [always, selective, skip], label: Remove a plan from the queue, group: Bluesky plans,
+    {type: enum, values: [always, selective, skip], label: Remove a plan from the queue, group: Bluesky plans, proposable: true, direction: strict-first, acts_outside: true,
      rendered: false, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.pause_job:
-    {type: enum, values: [always, selective, skip], label: Pause a run, group: Optimizer,
+    {type: enum, values: [always, selective, skip], label: Pause a run, group: Optimizer, proposable: true, direction: strict-first,
      rendered: false, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.cancel_job:
-    {type: enum, values: [always, selective, skip], label: Cancel a run, group: Optimizer,
+    {type: enum, values: [always, selective, skip], label: Cancel a run, group: Optimizer, proposable: true, direction: strict-first,
      rendered: false, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.draft_concept:
-    {type: enum, values: [always, selective, skip], label: Draft a facility concept, group: Knowledge and events,
+    {type: enum, values: [always, selective, skip], label: Draft a facility concept, group: Knowledge and events, proposable: true, direction: strict-first,
      rendered: false, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.manual_fire:
-    {type: enum, values: [always, selective, skip], label: Start a scheduled job by hand, group: Knowledge and events,
+    {type: enum, values: [always, selective, skip], label: Start a scheduled job by hand, group: Knowledge and events, proposable: true, direction: strict-first, acts_outside: true,
      rendered: false, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.new_screen:
-    {type: enum, values: [always, selective, skip], label: Start a new screen, group: Panel builder,
+    {type: enum, values: [always, selective, skip], label: Start a new screen, group: Panel builder, proposable: true, direction: strict-first,
      rendered: false, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.patch_node:
-    {type: enum, values: [always, selective, skip], label: Change part of a screen, group: Panel builder,
+    {type: enum, values: [always, selective, skip], label: Change part of a screen, group: Panel builder, proposable: true, direction: strict-first,
      rendered: false, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.add_node:
-    {type: enum, values: [always, selective, skip], label: Add an element to a screen, group: Panel builder,
+    {type: enum, values: [always, selective, skip], label: Add an element to a screen, group: Panel builder, proposable: true, direction: strict-first,
      rendered: false, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.remove_node:
-    {type: enum, values: [always, selective, skip], label: Remove an element from a screen, group: Panel builder,
+    {type: enum, values: [always, selective, skip], label: Remove an element from a screen, group: Panel builder, proposable: true, direction: strict-first,
      rendered: false, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.convert_legacy:
-    {type: enum, values: [always, selective, skip], label: Convert an older screen, group: Panel builder,
+    {type: enum, values: [always, selective, skip], label: Convert an older screen, group: Panel builder, proposable: true, direction: strict-first,
      rendered: false, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.delete_draft:
-    {type: enum, values: [always, selective, skip], label: Delete a screen draft, group: Panel builder,
+    {type: enum, values: [always, selective, skip], label: Delete a screen draft, group: Panel builder, proposable: true, direction: strict-first,
      rendered: false, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.request_push:
-    {type: enum, values: [always, selective, skip], label: Ask to publish a screen, group: Panel builder,
+    {type: enum, values: [always, selective, skip], label: Ask to publish a screen, group: Panel builder, proposable: true, direction: strict-first,
+     rendered: false, covered-by: approval.tools, default: derived,
+     default_note: falls through to approval.default_policy}
+  # The panel-builder application's proposal tool: it opens a request on the
+  # deployment's forge, so its action reaches beyond OSPREY.
+  approval.tools.propose_panel:
+    {type: enum, values: [always, selective, skip], label: Propose a screen for the shared library, group: Panel builder, proposable: true, direction: strict-first, acts_outside: true,
      rendered: false, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   hooks:
@@ -1732,6 +1761,9 @@ keys:
   control_system.limits_checking.mode:
     type: enum
     values: [exclusive, optional]
+    proposable: true
+    direction: strict-first
+    strict: true
     label: Channels not in the table
     evidence: '_limits_mode\(block\.get\(mode_leaf\)\)'
     note: >-
@@ -5727,86 +5759,193 @@ notes:
       instance key with it before looking for a row.
 
 # ---------------------------------------------------------------------------
+# change_rules — which proposed-change lines "accept all" leaves for the admin
+# to decide one by one, named by mark (loosens, tightens, acts_outside). A line
+# that only tightens goes through with the rest of the request; a strict line
+# (its name typed) and a line whose base moved are always left. No line needs a
+# reason: the reason is optional on every line and, when given, is carried to
+# the pull request as quoted text.
+# ---------------------------------------------------------------------------
+change_rules:
+  accept_all_skips: [loosens, acts_outside]
+
+# ---------------------------------------------------------------------------
+# admin_shows — which requests row the admin login's first screen shows:
+# `incoming` (the requests waiting for the admin, in place of the admin's own
+# requests) or `both`. Every other login shows its own requests.
+# ---------------------------------------------------------------------------
+admin_shows: incoming
+
+# ---------------------------------------------------------------------------
+# change_copy — every word of the settings-changes flow that is not a page
+# section's own: the page sentence of each refusal by its fault id, who may
+# change a row the login cannot propose, why the tray, the admin or pull
+# requests are missing, the tray and review dialog, the drafted tag, the marks,
+# the request states and the pull request's title and section words. Looked up
+# by name; no entry names a config key, a file or a tool id. A sentence that
+# carries a count or a login is served as its parts. `provisional: true` until
+# the owner settles the words.
+# ---------------------------------------------------------------------------
+change_copy:
+  provisional: true
+  # The page's sentence for each refusal, by fault id.
+  faults:
+    not_proposable: This setting is not one you can ask to change here.
+    not_in_domain: That value is not one this setting takes.
+    value_unchanged: That is already the value.
+    limits_off: Turning the limits check off is not offered on this page.
+    bulk_limits: The limits table changes one channel at a time.
+    settings_editing_unasked: Changing OSPREY settings always asks first.
+    retired_spelling: This setting has a newer name; ask for the change under that one.
+    set_by_access_level: This is set by your access level; ask the admin to change it there.
+    not_per_login: This setting applies to every login, not to one.
+    per_login_choice: For this login only, an action either asks you first or runs without asking.
+    no_person_file: This login cannot keep choices of its own; it is shared, or its access level is decided at sign-in.
+    follows_write_switch: This action follows the write switch at the top of the window, not an approval choice.
+    approval_off: The approval check is off for your access level, so there is no choice to make.
+    not_an_action: This action is not one your access level serves.
+    skill_turned_off_per_login: A skill is turned off for every login of an access level, never for one login.
+    skill_not_shipped: This skill is not shipped with this deployment.
+    skill_no_setup_door: This skill changes the deployment's settings, which your access level cannot do.
+    skill_grants_tools: This skill brings actions of its own, which a login cannot add for itself.
+    watchdog_on: This watchdog cannot be turned on here; the check it reports to does not run in this deployment.
+  # Why a row offers no change to this login.
+  who_can_change:
+    admin: Only the admin can change this.
+    access_level: Set by your access level; ask the admin.
+    in_the_files: Changed by the admin in the files.
+  no_tray: Proposed changes are not available on this login.
+  no_admin: This deployment has no admin login, so a request has no one to go to.
+  no_forge: Pull requests are not set up for this deployment, so accepted changes cannot be prepared yet.
+  # The proposed changes at the foot of the page, by the person who stages them.
+  tray:
+    count:
+      one: proposed change
+      many: proposed changes
+    proposed: proposed
+    add: Add to proposed changes
+    review_and_send: Review and send
+    add_to_pull_request: Add to pull request
+    reason: Reason
+    # Beside the reason box of every line: no change needs a reason.
+    optional: (optional)
+    remind: Remind admin to revert on
+    no_date: no date
+    every_login: applies to every login
+    # "applies to <login> only"
+    applies_to: applies to
+    only: only
+    undo: Undo
+    discard_all: Discard all
+    send_to: Send to
+  # The dialog before sending: "Send <count> changes to <admin>?"
+  review:
+    send: Send
+    change:
+      one: change
+      many: changes
+    to: to
+    nothing_changes: Nothing changes until the admin accepts, the pull request is merged and OSPREY restarts.
+    back: Back
+    send_request: Send change request
+  # The admin's view of the requests waiting.
+  incoming:
+    loosens_only: Loosens only
+    by_channel: By channel
+    running: running
+    in_the_files: in the files
+    proposed: proposed
+    accept: Accept
+    accept_typed: Accept...
+    type_name: Type the name to accept.
+    decline: Decline
+    decline_reason: Reason for declining
+    accept_all: Accept all
+    remind_to_revert: remind to revert
+    changed_since: changed since the request
+    conflicts_with: conflicts with
+    accepted_waiting: Accepted, not yet in a pull request
+    prepare: Prepare pull request
+    open: Open pull request
+  drafted: drafted by the assistant
+  marks:
+    loosens: LOOSENS
+    tightens: TIGHTENS
+    acts_outside: acts outside OSPREY
+  # A request line's state as the person who sent it reads it.
+  states:
+    sent: sent
+    withdrawn: withdrawn
+    accepted: accepted
+    declined: declined
+    preparing: being prepared
+    in_pull_request: in a pull request
+    live: live
+  withdraw: Withdraw
+  # The pull request: "Settings: <count> changes from <logins>", then one
+  # section per file, added or replaced, one entry per line; a line's reason,
+  # when it has one, is quoted under it.
+  pull_request:
+    title:
+      prefix: "Settings:"
+      one: change from
+      many: changes from
+    sections:
+      added: added
+      replaced: replaced
+    entry:
+      sent_by: sent by
+      accepted_by: accepted by
+      reason: reason
+
+# ---------------------------------------------------------------------------
 # page_sections — the settings page's rows, in page order. The one place a
 # section's name and its page copy live; a family names its section by `id`.
 # `copy` holds every sentence, value word and empty state the section prints,
 # looked up by name, so the page composes no words of its own. A map keyed by
 # a limits mode, a tool or a server holds one phrase per mode, tool or server.
-# `provisional: true` until the owner settles the words.
+# `provisional: true` until the owner settles the words. A section's
+# `first_screen` copy holds the words of its first-screen row's value; the
+# `first-screen` section is the first screen itself, the page every detail's
+# back button returns to and the command palette groups its answers under,
+# both by the section's label; it is not a row of it.
 # ---------------------------------------------------------------------------
 page_sections:
-  - id: channel-limits
-    label: Channel limits
+  - id: first-screen
+    label: Settings
     provisional: true
     copy:
-      # The first-screen value and the table's footer when the limits table is
-      # empty, by control_system.limits_checking.mode.
-      empty:
-        optional: no channel has a limit; every write goes unchecked
-        exclusive: no channel has a limit; every write is refused
-      # The read-only mode line above the table, by mode.
-      unlisted:
-        optional: "Channels not in the table: written without a range check."
-        exclusive: "Channels not in the table: writes refused."
-      refused: writes refused
-      no_max_step: No max step
-      not_listed: Not listed
-      unit_unknown: unit unknown
-  - id: permissions
-    label: Permissions
-    provisional: true
-    copy:
-      asks: Asks me first
-      runs: Runs without asking
-      # Printed above the rows when approval.enabled is false; every row then
-      # reads `runs`.
-      approval_off: The approval check is off, so every action here runs without asking.
-      # Actions that follow the write switch instead of a policy, one phrase
-      # per governed tool; the page joins the phrases into one sentence ending
-      # in `follows_write_switch`.
-      write_switch_actions:
-        channel_write: Channel writes
-        phoebus_drive: Writes from operator screens
-        execute: Python runs
-        execute_file: Python runs
-        pyaml_measure: PyAML measurements
-        queue_add: Queueing or starting a plan
-        queue_start: Queueing or starting a plan
-      follows_write_switch: follow the write switch at the top of the window.
-      # A tool with no manifest row is listed under this group by a humanized name.
-      other_group: Other actions
-      fixed_group: Fixed
-      # The fixed actions: listed, never a policy the page offers.
-      fixed:
-        setup_patch: "Change OSPREY settings: always asks."
-        health_check_full: "Full health check: asks; changed by the admin in the files."
-      login_only: this login only
-  - id: checks
-    label: Checks
-    provisional: true
-    copy:
-      intro:
-        - The write switch at the top of the window decides first.
-        - Your approval is set per action under Permissions.
-      # The Limits row's value, by control_system.limits_checking.mode.
-      limits:
-        optional: on; channels not in the table are written without a range check
-        exclusive: on; channels not in the table are refused
-      limits_off: "off: every write goes unchecked"
-      code_review_off: "off"
-      watchdog: watches for attempts to get past a check
-      watchdog_off: "off"
-  - id: notes
-    label: Notes
-    provisional: true
-    copy:
-      intro: yours, read at session start
-      empty: no notes yet
-      footer: Notes do not change a check or a limit.
+      search_placeholder: Find a channel, permission, helper or skill
+      nothing_matches: Nothing matches.
+      # Printed after the count of answers past the cap and before the
+      # section's label.
+      more_in: more in
+      # The search answers' groups, in the order the page lists them.
+      groups:
+        channels: Channels
+        permissions: Permissions
+        helpers: Helpers
+        skills: Skills
+      writes_refused: Writes refused.
   - id: assistant
     label: Assistant
     provisional: true
     copy:
+      # The "?" beside a title: one short sentence on what the section, tab or
+      # group holds and what changing it does.
+      help: What the assistant is given every session; changing it changes what it knows and can do.
+      tabs:
+        instructions:
+          label: Instructions
+          help: The text the assistant reads at the start of every session.
+        helpers:
+          label: Helpers
+          help: The helpers the assistant hands work to, and what each one reaches.
+        skills:
+          label: Skills
+          help: The skills the assistant may use; turning one on or off changes what it can do.
+        library:
+          help: OSPREY skills this deployment does not carry, which you may turn on for your login.
       instructions: read every session
       no_machine_writes: No machine writes
       # Appended to a governed tool's phrase on a helper's Reaches line.
@@ -5827,6 +5966,133 @@ page_sections:
         osprey_workspace: the workspace and its panels
         phoebus: operator screens
         python: Python runs
+      first_screen:
+        value: instructions, helpers, skills
+  - id: channel-limits
+    label: Channel limits
+    provisional: true
+    copy:
+      help: The range and step each channel may be written within; changing one changes which writes are checked or refused.
+      # The first-screen value and the table's footer when the limits table is
+      # empty, by control_system.limits_checking.mode.
+      empty:
+        optional: no channel has a limit; every write goes unchecked
+        exclusive: no channel has a limit; every write is refused
+      # The read-only mode line above the table, by mode.
+      unlisted:
+        optional: "Channels not in the table: written without a range check."
+        exclusive: "Channels not in the table: writes refused."
+      refused: writes refused
+      first_screen:
+        one: channel has a limit
+        many: channels have a limit
+      no_max_step: No max step
+      not_listed: Not listed
+      unit_unknown: unit unknown
+  - id: permissions
+    label: Permissions
+    provisional: true
+    copy:
+      help: Which actions wait for your approval before they run; changing one decides whether you are asked first.
+      asks: Asks me first
+      runs: Runs without asking
+      # Printed above the rows when approval.enabled is false; every row then
+      # reads `runs`.
+      approval_off: The approval check is off, so every action here runs without asking.
+      # Actions that follow the write switch instead of a policy, one phrase
+      # per governed tool; the page joins the phrases into one sentence ending
+      # in `follows_write_switch`.
+      write_switch_actions:
+        channel_write: Channel writes
+        phoebus_drive: Writes from operator screens
+        execute: Python runs
+        execute_file: Python runs
+        pyaml_measure: PyAML measurements
+        queue_add: Queueing or starting a plan
+        queue_start: Queueing or starting a plan
+      follows_write_switch: follow the write switch at the top of the window.
+      # A tool with no manifest row is listed under this group by a humanized name.
+      other_group: Other actions
+      fixed_group: Fixed
+      # The "?" beside each group head, by the group's name; every group the
+      # page can draw has one.
+      group_help:
+        Reading: Reading channels and their archived history; reads change nothing on the machine.
+        Settings: Drafting a change to these settings, which only becomes one when it is sent.
+        Logbook: Drafting logbook entries and publishing them to the facility logbook.
+        Panels: Adding, removing and registering the panels on your rail.
+        Bluesky plans: Writing, checking and stopping Bluesky plans and their queue.
+        Optimizer: Pausing and cancelling optimizer runs.
+        Knowledge and events: Drafting facility concepts and starting scheduled jobs by hand.
+        Panel builder: Building, changing and publishing operator screens.
+        Other actions: Actions outside the groups above; each asks or runs as shown.
+        Fixed: Actions whose approval is set in the files and cannot be changed here.
+      # The fixed actions: listed, never a policy the page offers.
+      fixed:
+        setup_patch: "Change OSPREY settings: always asks."
+        health_check_full: "Full health check: asks; changed by the admin in the files."
+      login_only: this login only
+      first_screen:
+        one: action asks you first
+        many: actions ask you first
+  - id: checks
+    label: Checks
+    provisional: true
+    copy:
+      help: The checks every write passes before it reaches the machine; turning one off lets writes through unchecked.
+      intro:
+        - The write switch at the top of the window decides first.
+        - Your approval is set per action under Permissions.
+      # The Limits row's value, by control_system.limits_checking.mode.
+      limits:
+        optional: on; channels not in the table are written without a range check
+        exclusive: on; channels not in the table are refused
+      limits_off: "off: every write goes unchecked"
+      code_review_off: "off"
+      watchdog: watches for attempts to get past a check
+      watchdog_off: "off"
+      # The row's value names the limits check and code review, each on or off.
+      first_screen:
+        limits: limits
+        code_review: code review
+        "on": "on"
+        "off": "off"
+  - id: notes
+    label: Notes
+    provisional: true
+    copy:
+      help: Your own notes, read at the start of each session; they change no check or limit.
+      intro: yours, read at session start
+      empty: no notes yet
+      footer: Notes do not change a check or a limit.
+      first_screen:
+        one: note
+        many: notes
+  # The login's own requests: shown to every login.
+  - id: requests
+    label: Your change requests
+    provisional: true
+    copy:
+      help: The changes you asked for, and where each one stands.
+      # The row's value: a count per request state, joined in this order.
+      first_screen:
+        sent: sent
+        accepted: accepted
+        declined: declined
+        in_pull_request: in a pull request
+      empty: no change requests yet
+  # The requests waiting for the admin: shown to the admin login only.
+  - id: incoming
+    label: Incoming change requests
+    provisional: true
+    copy:
+      help: The change requests waiting for you to accept or decline.
+      # The row's value: the waiting count, then how many of them loosen, and
+      # the accepted lines not yet in a pull request ("2 accepted").
+      first_screen:
+        loosens: loosens
+        accepted: accepted
+      empty: none waiting
 
 # ---------------------------------------------------------------------------
 # setting_families — every key above belongs to exactly one family; see the

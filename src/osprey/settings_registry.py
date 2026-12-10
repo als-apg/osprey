@@ -13,12 +13,28 @@ The manifest carries three things this module reads:
   reads, a row may carry ``type``, ``values``, ``item`` (the type of a map's
   children), ``label``, ``group`` (the heading the page lists it under),
   ``secret`` (a credential the page never serves), ``runtime_write`` and
-  ``derived_from``. Every other field is kept verbatim in :attr:`KeyRow.raw`.
+  ``derived_from``, and the change fields: ``proposable`` (a person may ask
+  for a change to it on the settings page), ``direction`` (which way a change
+  loosens it), ``acts_outside`` (the action it governs reaches beyond OSPREY)
+  and ``strict`` (accepting a loosening change needs the name typed). A
+  ``proposable`` row must state a ``direction``. A map's ``item`` may carry the
+  change fields too: they answer for a child that has no row of its own. Every
+  other field is kept verbatim in :attr:`KeyRow.raw`.
 * ``page_sections:`` — the ordered ``{id, label, copy, provisional}`` list of
   settings-page sections; the one place a section name and its page copy live.
 * ``setting_families:`` — ``id -> {label, meaning, scope, change_by,
   agent_may_change, safety, takes_effect, page, keys, protects_unlisted,
   exempts_unlisted}``.
+* ``change_rules:`` — ``{accept_all_skips}``: the marks whose lines "accept
+  all" leaves for the admin to decide one by one. Absent, every mark is
+  skipped. A line's reason is always optional; no rule asks for one.
+
+Direction grammar. ``direction`` takes one of four forms: ``strict-first`` (an
+enum whose ``values`` run from strictest to loosest), ``{safe: <value>}`` (the
+one value that is safe; leaving it loosens), ``{range: low-safe}`` or
+``{range: high-safe}`` (a number whose lower, or higher, values are safer) and
+``{members: [...]}`` (a list whose listed members are the safe set; dropping
+one loosens).
 
 Family grammar. A family's ``keys`` are globs in manifest key syntax: a ``<name>``
 segment stands for one segment, and a trailing ``.*`` stands for the key and its
@@ -66,6 +82,11 @@ PACKAGED_MANIFEST_FILENAME = "config_key_manifest.yml"
 _KEYS_SECTION = "keys"
 _SECTIONS_SECTION = "page_sections"
 _FAMILIES_SECTION = "setting_families"
+_CHANGE_RULES_SECTION = "change_rules"
+
+#: The marks a change line can carry: a computed loosening or tightening, and an
+#: action that reaches beyond OSPREY.
+CHANGE_MARKS = ("loosens", "tightens", "acts_outside")
 
 
 class SettingsRegistryError(ValueError):
@@ -122,11 +143,31 @@ class ValueType(StrEnum):
 #: Per-key fields this module reads; a row's other fields belong to the
 #: config-key guard and pass through in :attr:`KeyRow.raw` unchecked.
 _KEY_FIELDS = frozenset(
-    {"type", "values", "item", "label", "group", "secret", "runtime_write", "derived_from"}
+    {
+        "type",
+        "values",
+        "item",
+        "label",
+        "group",
+        "secret",
+        "runtime_write",
+        "derived_from",
+        "proposable",
+        "direction",
+        "acts_outside",
+        "strict",
+    }
 )
 
-#: Fields of an ``item`` spec (the type of a map's children).
-_ITEM_FIELDS = frozenset({"type", "values"})
+#: The change fields, on a key row or on a map's ``item``.
+_CHANGE_FLAGS = ("proposable", "acts_outside", "strict")
+
+#: Fields of an ``item`` spec (the type of a map's children, and the change
+#: fields of a child with no row of its own).
+_ITEM_FIELDS = frozenset({"type", "values", "direction", *_CHANGE_FLAGS})
+
+#: Fields of the ``change_rules`` block.
+_CHANGE_RULES_FIELDS = ("accept_all_skips",)
 
 #: Fields of one ``page_sections`` entry.
 _SECTION_FIELDS = frozenset({"id", "label", "copy", "provisional"})
@@ -148,6 +189,65 @@ _FAMILY_FIELDS = frozenset(_FAMILY_REQUIRED) | {"page", "protects_unlisted", "ex
 
 #: Fields of one ``protects_unlisted`` / ``exempts_unlisted`` entry.
 _UNLISTED_FIELDS = frozenset({"path", "reason"})
+
+
+class DirectionKind(StrEnum):
+    """How a setting's values order from safe to loose (see the module's direction grammar)."""
+
+    #: An enum whose ``values`` run from strictest to loosest.
+    STRICT_FIRST = "strict-first"
+    #: One value is safe; any other loosens.
+    SAFE = "safe"
+    #: A number; :attr:`Direction.value` is ``low-safe`` or ``high-safe``.
+    RANGE = "range"
+    #: A list; :attr:`Direction.value` is the safe set of members.
+    MEMBERS = "members"
+
+
+#: The two ends a ``range`` direction may name as safe.
+RANGE_ENDS = ("low-safe", "high-safe")
+
+
+@dataclass(frozen=True, slots=True)
+class Direction:
+    """Which way a change to a setting loosens it.
+
+    Attributes:
+        kind: The direction's form.
+        value: The safe value (``safe``), the safe end (``range``), the safe
+            set as a tuple (``members``), or ``None`` (``strict-first``).
+    """
+
+    kind: DirectionKind
+    value: Any = None
+
+
+@dataclass(frozen=True, slots=True)
+class ChangeFields:
+    """What the change workflow needs to know of one setting.
+
+    Attributes:
+        proposable: Whether a person may ask for a change to it on the page.
+        direction: Which way a change loosens it, or ``None``.
+        acts_outside: Whether the action it governs reaches beyond OSPREY.
+        strict: Whether accepting a loosening change needs the name typed.
+    """
+
+    proposable: bool = False
+    direction: Direction | None = None
+    acts_outside: bool = False
+    strict: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class ChangeRules:
+    """The manifest's ``change_rules``: which marked lines "accept all" skips.
+
+    Attributes:
+        accept_all_skips: The marks whose lines "accept all" leaves undecided.
+    """
+
+    accept_all_skips: frozenset[str] = frozenset(CHANGE_MARKS)
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,6 +299,9 @@ class KeyRow:
         runtime_write: Whether the running deployment writes beneath this path.
         derived_from: The phrase naming what the build derives the key from,
             or ``None`` for a key the profile sets.
+        change: The key's own change fields.
+        item_change: The change fields of a child of this map with no row of
+            its own, from the ``item`` spec, or ``None``.
         raw: Read-only view of the whole manifest row.
     """
 
@@ -211,7 +314,29 @@ class KeyRow:
     secret: bool = False
     runtime_write: bool = False
     derived_from: str | None = None
+    change: ChangeFields = ChangeFields()
+    item_change: ChangeFields | None = None
     raw: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
+
+    @property
+    def proposable(self) -> bool:
+        """Whether a person may ask for a change to this key on the page."""
+        return self.change.proposable
+
+    @property
+    def direction(self) -> Direction | None:
+        """Which way a change to this key loosens it, or ``None``."""
+        return self.change.direction
+
+    @property
+    def acts_outside(self) -> bool:
+        """Whether the action this key governs reaches beyond OSPREY."""
+        return self.change.acts_outside
+
+    @property
+    def strict(self) -> bool:
+        """Whether accepting a loosening change to this key needs its name typed."""
+        return self.change.strict
 
 
 @dataclass(frozen=True, slots=True)
@@ -392,6 +517,7 @@ class SettingsRegistry:
         keys: Every manifest key by dotted name, in manifest order.
         families: The setting families, in manifest order.
         sections: The page sections, in page order.
+        change_rules: Which marked change lines "accept all" skips.
     """
 
     keys: Mapping[str, KeyRow]
@@ -399,6 +525,7 @@ class SettingsRegistry:
     sections: tuple[PageSection, ...]
     #: Each key's family id, resolved once at load.
     _family_ids: Mapping[str, str] = field(repr=False, compare=False)
+    change_rules: ChangeRules = ChangeRules()
     #: The protection table, filled on first use by :meth:`_protection`.
     _protection_memo: dict[str, tuple[tuple[str, ...], frozenset[tuple[str, ...]]]] = field(
         default_factory=dict, init=False, repr=False, compare=False
@@ -443,6 +570,33 @@ class SettingsRegistry:
         if best is not None:
             family_id = best[1]
         return None if family_id is None else self._family(family_id).scope
+
+    def change_fields(self, dotted: str | Sequence[str]) -> ChangeFields | None:
+        """The change fields of the setting at ``dotted``, or ``None`` when no row answers.
+
+        ``dotted`` is spelled as for :meth:`scope_of_path`. A manifest key
+        answers with its own row; otherwise the most specific placeholder key of
+        the same depth; otherwise the ``item`` of the map key directly above,
+        so a tool with no row of its own under ``approval.tools`` answers with
+        that map's item spec.
+        """
+        segments = _path_segments(dotted)
+        if not segments:
+            return None
+        exact = self.keys.get(".".join(segments))
+        if exact is not None:
+            return exact.change
+        matches = [
+            (glob.specificity(), key)
+            for key, glob in self._key_globs().get(len(segments), ())
+            if glob.matches(segments)
+        ]
+        if matches:
+            return self.keys[max(matches)[1]].change
+        parent = self.keys.get(".".join(segments[:-1]))
+        if parent is not None and parent.item_change is not None:
+            return parent.item_change
+        return None
 
     def is_keyed(self, path: str | Sequence[str]) -> bool:
         """Whether ``path`` is, or lies below, a manifest key.
@@ -585,6 +739,96 @@ def _check_type_spec(where: str, spec: Mapping[str, Any], problems: _Problems) -
         problems.add(f"{where}: type enum needs values")
 
 
+def _parse_direction(where: str, spec: Mapping[str, Any], problems: _Problems) -> Direction | None:
+    """Validate the ``direction`` of a key row or an ``item`` against its type."""
+    raw = spec.get("direction")
+    if raw is None:
+        return None
+    kind, values = spec.get("type"), spec.get("values")
+    if raw == DirectionKind.STRICT_FIRST:
+        if not (isinstance(values, list) and len(values) > 1):
+            problems.add(f"{where}: direction strict-first needs at least two values")
+            return None
+        return Direction(DirectionKind.STRICT_FIRST)
+    if not (isinstance(raw, Mapping) and len(raw) == 1):
+        problems.add(
+            f"{where}: direction must be strict-first or one of {{safe: <value>}}, "
+            "{range: low-safe|high-safe}, {members: [...]}"
+        )
+        return None
+    [(form, value)] = raw.items()
+    if form == DirectionKind.SAFE:
+        if isinstance(values, list) and value not in values:
+            problems.add(f"{where}: direction safe value {value!r} is not one of its values")
+            return None
+        if kind == ValueType.BOOL and not isinstance(value, bool):
+            problems.add(f"{where}: direction safe value of a bool must be true or false")
+            return None
+        return Direction(DirectionKind.SAFE, value)
+    if form == DirectionKind.RANGE:
+        if kind not in (ValueType.INT, ValueType.NUMBER):
+            problems.add(f"{where}: direction range needs type int or number")
+            return None
+        if value not in RANGE_ENDS:
+            problems.add(f"{where}: direction range must be low-safe or high-safe")
+            return None
+        return Direction(DirectionKind.RANGE, value)
+    if form == DirectionKind.MEMBERS:
+        if kind != ValueType.LIST:
+            problems.add(f"{where}: direction members needs type list")
+            return None
+        if not (isinstance(value, list) and value):
+            problems.add(f"{where}: direction members must be a non-empty list")
+            return None
+        return Direction(DirectionKind.MEMBERS, tuple(value))
+    problems.add(f"{where}: unknown direction form {form!r}")
+    return None
+
+
+def _parse_change(where: str, spec: Mapping[str, Any], problems: _Problems) -> ChangeFields:
+    """Validate the change fields of a key row or an ``item``."""
+    for flag in _CHANGE_FLAGS:
+        if flag in spec and not isinstance(spec[flag], bool):
+            problems.add(f"{where}: {flag} must be true or false")
+    direction = _parse_direction(where, spec, problems)
+    proposable = spec.get("proposable") is True
+    if proposable and "direction" not in spec:
+        problems.add(f"{where}: a proposable setting needs a direction")
+    return ChangeFields(
+        proposable=proposable,
+        direction=direction,
+        acts_outside=spec.get("acts_outside") is True,
+        strict=spec.get("strict") is True,
+    )
+
+
+def _parse_change_rules(raw: Any, problems: _Problems) -> ChangeRules:
+    """Validate the ``change_rules`` block; absent, the strictest rules."""
+    if raw is None:
+        return ChangeRules()
+    if not isinstance(raw, Mapping):
+        problems.add(f"{_CHANGE_RULES_SECTION} must be a mapping")
+        return ChangeRules()
+    for name in sorted(set(raw) - set(_CHANGE_RULES_FIELDS)):
+        problems.add(f"{_CHANGE_RULES_SECTION}: unknown field {name!r}")
+    parsed: dict[str, frozenset[str]] = {}
+    for name in _CHANGE_RULES_FIELDS:
+        where = f"{_CHANGE_RULES_SECTION} {name}"
+        entries = raw.get(name)
+        if not isinstance(entries, list) or not all(
+            isinstance(entry, str) and entry.strip() for entry in entries
+        ):
+            problems.add(f"{where}: must be a list of names")
+            continue
+        for entry in entries:
+            if entry not in CHANGE_MARKS:
+                problems.add(f"{where}: {entry!r} is not a mark, one of {list(CHANGE_MARKS)}")
+        parsed[name] = frozenset(entries)
+    if len(parsed) != len(_CHANGE_RULES_FIELDS):
+        return ChangeRules()
+    return ChangeRules(**parsed)
+
+
 def _parse_key(dotted: str, row: Any, problems: _Problems) -> KeyRow:
     where = f"key {dotted!r}"
     if not isinstance(row, Mapping):
@@ -593,6 +837,7 @@ def _parse_key(dotted: str, row: Any, problems: _Problems) -> KeyRow:
     _check_type_spec(where, row, problems)
     item = row.get("item")
     item_view: Mapping[str, Any] | None = None
+    item_change: ChangeFields | None = None
     if item is not None:
         if not isinstance(item, Mapping):
             problems.add(f"{where}: item must be a mapping")
@@ -602,6 +847,8 @@ def _parse_key(dotted: str, row: Any, problems: _Problems) -> KeyRow:
             if "type" not in item:
                 problems.add(f"{where}: item needs a type")
             _check_type_spec(f"{where} item", item, problems)
+            if any(name in item for name in ("direction", *_CHANGE_FLAGS)):
+                item_change = _parse_change(f"{where} item", item, problems)
             item_view = MappingProxyType(
                 {
                     name: tuple(value) if isinstance(value, list) else value
@@ -616,6 +863,7 @@ def _parse_key(dotted: str, row: Any, problems: _Problems) -> KeyRow:
             problems.add(f"{where}: {text} must be a non-empty string")
     if "group" in row and "label" not in row:
         problems.add(f"{where}: group needs a label")
+    change = _parse_change(where, row, problems)
     kind = row.get("type")
     values = row.get("values")
     return KeyRow(
@@ -632,6 +880,8 @@ def _parse_key(dotted: str, row: Any, problems: _Problems) -> KeyRow:
         secret=row.get("secret") is True,
         runtime_write=row.get("runtime_write") is True,
         derived_from=row.get("derived_from"),
+        change=change,
+        item_change=item_change,
         raw=MappingProxyType(dict(row)),
     )
 
@@ -907,6 +1157,7 @@ def load_registry(path: Path) -> SettingsRegistry:
         raw_families = {}
     parsed = (_parse_family(str(fid), raw, problems) for fid, raw in raw_families.items())
     families = tuple(family for family in parsed if family is not None)
+    change_rules = _parse_change_rules(document.get(_CHANGE_RULES_SECTION), problems)
     problems.raise_if_any(path)
 
     resolved = _resolve_families(keys, families, problems)
@@ -919,6 +1170,7 @@ def load_registry(path: Path) -> SettingsRegistry:
         families=families,
         sections=sections,
         _family_ids=MappingProxyType(resolved),
+        change_rules=change_rules,
     )
 
 
