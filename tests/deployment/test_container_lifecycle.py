@@ -97,9 +97,13 @@ def captured_argv(stubbed_start, monkeypatch, tmp_path):
     monkeypatch.setattr(
         container_lifecycle, "get_runtime_command", lambda config: ["docker", "compose"]
     )
-    # Every deployment builds the project image, which agent-record runs on;
-    # that build has its own tests, and these are about the compose argv.
+    # Every deployment builds the project image, which agent-record runs on
+    # and every render image is built FROM; that build has its own tests, and
+    # these are about the compose argv.
     monkeypatch.setattr(container_lifecycle, "_build_project_image", lambda *a, **k: None)
+    monkeypatch.setattr(
+        container_lifecycle, "build_deployment_image", lambda *a, **k: "deployment:local"
+    )
 
     def _fake_run(cmd, env=None, check=False, **kwargs):  # noqa: ARG001 - subprocess.run's keywords
         captured["cmd"] = cmd
@@ -309,9 +313,13 @@ def captured_web_runs(stubbed_start, monkeypatch, tmp_path):
         return []
 
     monkeypatch.setattr(provision, "write_web_terminal_artifacts", _fake_write_artifacts)
-    # Every deployment builds the project image, which agent-record runs on;
-    # that build has its own tests, and these are about the compose argv.
+    # Every deployment builds the project image, which agent-record runs on
+    # and every render image is built FROM; that build has its own tests, and
+    # these are about the compose argv.
     monkeypatch.setattr(container_lifecycle, "_build_project_image", lambda *a, **k: None)
+    monkeypatch.setattr(
+        container_lifecycle, "build_deployment_image", lambda *a, **k: "deployment:local"
+    )
 
     def _fake_run(cmd, env=None, check=False, **kwargs):  # noqa: ARG001 - subprocess.run's keywords
         calls.append({"cmd": list(cmd), "env": env})
@@ -751,9 +759,13 @@ def _mode_wiring_collab(monkeypatch, tmp_path):
         container_lifecycle, "get_runtime_command", lambda config: ["docker", "compose"]
     )
     monkeypatch.setattr(provision, "write_web_terminal_artifacts", lambda config, dest_dir=".": [])
-    # Every deployment builds the project image, which agent-record runs on;
-    # that build has its own tests, and these are about the compose argv.
+    # Every deployment builds the project image, which agent-record runs on
+    # and every render image is built FROM; that build has its own tests, and
+    # these are about the compose argv.
     monkeypatch.setattr(container_lifecycle, "_build_project_image", lambda *a, **k: None)
+    monkeypatch.setattr(
+        container_lifecycle, "build_deployment_image", lambda *a, **k: "deployment:local"
+    )
     # The host-port preflight ahead of the mode branch has its own tests and
     # would probe this roster's real index ports on the machine running the
     # suite. Inert here so the mode-wiring tests exercise only the
@@ -2403,41 +2415,33 @@ def test_project_image_build_cmd_carries_the_site_build_args(tmp_path):
 
 
 @pytest.mark.usefixtures("no_site_env")
-def test_project_and_render_builds_share_one_site_arg_producer(tmp_path):
-    """Two builders, one producer: an image built for a render and the project
-    image must not end up trusting different CAs or resolving from different
-    indexes on the same host."""
-    from osprey.deployment.web_terminals import render_images
-
-    config = _site_config(tmp_path, offline=True)
-    project = container_lifecycle._project_image_build_cmd(config, "docker", str(tmp_path))
-    tier = render_images._render_image_build_cmd(
-        "docker", str(tmp_path), "demo:local", "myfacility", config
-    )
-
-    site_args = set(container_lifecycle.site_image_build_args(config, tmp_path))
-    assert site_args, "the fixture config declares site axes"
-    assert site_args <= set(project)
-    assert site_args <= set(tier)
-
-
-@pytest.mark.usefixtures("no_site_env")
 def test_a_stated_image_platform_reaches_every_managed_build(tmp_path):
-    """The project and render builders extend the one producer the sidecar does too."""
+    """The project builder extends the one producer the sidecar does too, and a
+    render's image is built FROM the project image rather than from a base of
+    its own (#3322)."""
+    from osprey.deployment.compose_generator import resolve_image_platform
     from osprey.deployment.web_terminals import render_images
 
     config = {"project_name": "myfacility", "images": {"platform": "linux/amd64"}}
     project = container_lifecycle._project_image_build_cmd(config, "docker", str(tmp_path))
     tier = render_images._render_image_build_cmd(
-        "docker", str(tmp_path), "demo:local", "myfacility", config
+        "docker",
+        str(tmp_path),
+        "demo:local",
+        "myfacility",
+        "myfacility:local",
+        resolve_image_platform(config),
     )
 
     assert container_lifecycle.site_image_build_args(config, tmp_path) == [
         "--platform",
         "linux/amd64",
     ]
+    assert project[project.index("--platform") + 1] == "linux/amd64"
+    assert tier[tier.index("--build-arg") + 1] == "OSPREY_DEPLOYMENT_IMAGE=myfacility:local"
+    # The tier's FROM must find the deployment's image on the platform it was built for.
+    assert tier[tier.index("--platform") + 1] == "linux/amd64"
     for cmd in (project, tier):
-        assert cmd[cmd.index("--platform") + 1] == "linux/amd64"
         assert cmd[-1] == str(tmp_path)
 
 
@@ -2599,9 +2603,13 @@ def _wiring_calls(stubbed_start, monkeypatch, tmp_path):
         "subprocess",
         run=lambda *a, **k: completed(),
     )
-    # Every deployment builds the project image, which agent-record runs on;
-    # that build has its own tests, and these are about the compose argv.
+    # Every deployment builds the project image, which agent-record runs on
+    # and every render image is built FROM; that build has its own tests, and
+    # these are about the compose argv.
     monkeypatch.setattr(container_lifecycle, "_build_project_image", lambda *a, **k: None)
+    monkeypatch.setattr(
+        container_lifecycle, "build_deployment_image", lambda *a, **k: "deployment:local"
+    )
     monkeypatch.setattr(
         container_lifecycle,
         "log_endpoint_summary",

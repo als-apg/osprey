@@ -226,7 +226,10 @@ sets it ``asked``, ``admin.yml`` sets it ``allowed`` and lifts the floor.
 A tier adds lists by name and its config keys win; it never subtracts and never
 carries a deployment fact such as services, data or ports. ``osprey build``
 lays each tier over the base and renders it into its own project, and
-``osprey up`` builds one container image from each. Every arrow in the drawing
+``osprey up`` builds one container image from each, on top of the deployment's
+own image. That image installs the framework and Claude Code once for every
+tier, so ``claude_code.cli_version`` belongs in ``profile.yml``: a tier that pins
+another version is refused by ``osprey build``. Every arrow in the drawing
 is a build step, never a runtime lookup: the web server never asks *who is
 this user and what tier are they?* Identity lives in the roster and the login
 wall; capability lives in the render.

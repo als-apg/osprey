@@ -33,6 +33,7 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
+from osprey.deployment import container_lifecycle
 from osprey.deployment.compose_generator import _dispatch_worker_corpus_mounts
 from osprey.deployment.web_terminals import env_production, render_images, roster
 from osprey.deployment.web_terminals.artifacts import resolve_render_inputs
@@ -259,6 +260,12 @@ def test_one_list(
         lambda runtime, context, tag, *rest: ["docker", "build", tag],
     )
     monkeypatch.setattr(render_images, "run_captured", lambda cmd, **kw: built_tags.append(cmd[-1]))
+    deployments: list[Path] = []
+    monkeypatch.setattr(
+        container_lifecycle,
+        "build_deployment_image",
+        lambda config, dev_mode, env, context: deployments.append(Path(context)),
+    )
 
     # The grant walk.
     resolve_render_inputs(config, stack)
@@ -271,12 +278,14 @@ def test_one_list(
     ensure_env_production(config, stack)
     assert set(env_seen) == SERVED
 
-    # The image build, dry: one local image per served render.
+    # The image build, dry: the deployment's image once, from its own container
+    # repo, then one local image per served render on top of it.
     cards = resolve_cards(config["modules"]["web_terminals"], config.get("registry") or {})
     monkeypatch.chdir(stack)
     render_images.build_render_images(config, cards, False, dict(os.environ))
     projects = {render.project for render in served.values()}
     assert sorted(built_tags) == sorted(f"{project}:local" for project in projects)
+    assert [context.name for context in deployments] == [config["project_name"]]
 
     # Lint's per-render reader at the rendered altitude.
     roster_seen.clear()

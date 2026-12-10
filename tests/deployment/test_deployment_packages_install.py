@@ -833,7 +833,7 @@ def _no_venv(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
 def test_every_image_context_carries_the_wheels_and_installs_them(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The deployment's image and a login's render image, from one build."""
+    """The deployment's image installs the wheels; a login's image is built FROM it (#3322)."""
     _no_venv(monkeypatch)
     repo = _repo_with_packages(tmp_path / "pkgs", DEPENDENCIES)
     (repo / "tiers").mkdir(exist_ok=True)
@@ -847,17 +847,22 @@ def test_every_image_context_carries_the_wheels_and_installs_them(
     wheels = ["knob_app-0.1.0-py3-none-any.whl", "ring_kind-0.2.0-py3-none-any.whl"]
     contexts = sorted((repo / BUILD_DIR_NAME / IMAGE_DIR_NAME).iterdir())
     assert [c.name for c in contexts] == ["pkgs", "pkgs-viewer"]
+    deployment, login = contexts
     for context in contexts:
         staged = context / DEPLOYMENT_PACKAGES_DIRNAME
         assert sorted(p.name for p in staged.glob("*.whl")) == wheels
         assert not list(context.glob("*.whl")), "a root wheel would be reinstalled as osprey"
-        dockerfile = (context / BUILD_DIR_NAME / "Dockerfile").read_text(encoding="utf-8")
-        dependencies = _dependency_run(dockerfile)
-        assert "ring-kind==0.2.0" in dependencies and "knob-app==0.1.0" in dependencies
-        for wheel in wheels:
-            assert f"file:///tmp/deps-ctx/{DEPLOYMENT_PACKAGES_DIRNAME}/{wheel}" in dependencies
-        assert "./kinds/ring" not in dockerfile
-        assert not re.search(re.escape(str(tmp_path)), dockerfile)
+    dockerfile = (deployment / BUILD_DIR_NAME / "Dockerfile").read_text(encoding="utf-8")
+    dependencies = _dependency_run(dockerfile)
+    assert "ring-kind==0.2.0" in dependencies and "knob-app==0.1.0" in dependencies
+    for wheel in wheels:
+        assert f"file:///tmp/deps-ctx/{DEPLOYMENT_PACKAGES_DIRNAME}/{wheel}" in dependencies
+    login_dockerfile = (login / BUILD_DIR_NAME / "Dockerfile").read_text(encoding="utf-8")
+    assert "FROM ${OSPREY_DEPLOYMENT_IMAGE}\n" in login_dockerfile
+    assert not [line for line in _install_lines(login_dockerfile) if FROZEN in line]
+    for text in (dockerfile, login_dockerfile):
+        assert "./kinds/ring" not in text
+        assert not re.search(re.escape(str(tmp_path)), text)
     # The record the swap put in place reaches the wheels the swap put beside it.
     record = tomllib.loads((repo / BUILD_DIR_NAME / "pyproject.toml").read_text(encoding="utf-8"))
     for source in record["tool"]["uv"]["sources"].values():
