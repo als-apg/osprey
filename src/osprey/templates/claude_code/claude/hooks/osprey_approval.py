@@ -295,7 +295,7 @@ except Exception:  # pragma: no cover - render without the renderer
 _HOOK_ENTERED_AT = time.monotonic()
 
 # Fallback write patterns: used when osprey is not importable (e.g., standalone hook).
-# Must stay in sync with get_framework_standard_patterns()["write"] (26 patterns).
+# Must stay in sync with get_framework_standard_patterns()["write"] (30 patterns).
 # The parity test in test_approval_hook.py enforces this.
 _FALLBACK_WRITE_PATTERNS = [
     # osprey.runtime unified API
@@ -332,6 +332,12 @@ _FALLBACK_WRITE_PATTERNS = [
     # DOOCS (doocs4py) - anchored to doocs4py; a bare r"\.set\s*\(" would
     # flag every set() call in ordinary analysis code
     r"\bdoocs4py\b[\s\S]*?\.set\s*\(",
+    # OPC UA (asyncua, python-opcua) - write_attribute and set_value are
+    # matched above
+    r"\.write_values?\s*\(",
+    r"\.write_attributes\s*\(",
+    r"\.write_params\s*\(",
+    r"\.call_method\s*\(",
     # LabVIEW
     r"labview\.set_control\(",
     r"\.SetControlValue\(",
@@ -339,7 +345,7 @@ _FALLBACK_WRITE_PATTERNS = [
     r"connector\.write_channel\(",
 ]
 
-# Pattern detection: prefer framework module (regex-based, config-driven, 26 patterns)
+# Pattern detection: prefer framework module (regex-based, config-driven, 30 patterns)
 # with graceful fallback to regex matching against _FALLBACK_WRITE_PATTERNS
 try:
     from osprey.services.python_executor.analysis.pattern_detection import (

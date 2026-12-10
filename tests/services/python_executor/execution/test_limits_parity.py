@@ -88,8 +88,8 @@ def test_synchronous_group_put_is_in_the_table_and_blocked():
 
 
 def test_rpc_bucket_holds_the_actions_only():
-    """The rpc split covers p4p rpc, pvaPy's ``RpcClient.invoke`` and the Tango
-    command spellings, nothing else."""
+    """The rpc split covers p4p rpc, pvaPy's ``RpcClient.invoke``, the Tango
+    command spellings and the OPC UA method calls, nothing else."""
     assert set(_ARMED_RPC) == {
         *((f"p4p.client.{f}.Context", "rpc") for f in ("raw", "thread", "asyncio", "cothread")),
         *(
@@ -99,7 +99,24 @@ def test_rpc_bucket_holds_the_actions_only():
         ),
         ("PyTango.DeviceProxy", "command_inout"),
         ("pvaccess.RpcClient", "invoke"),
+        ("asyncua.Node", "call_method"),
+        ("asyncua.client.ua_client.UaClient", "call"),
+        ("asyncua.client.ua_session.UaSession", "call"),
+        ("opcua.Node", "call_method"),
+        ("opcua.client.ua_client.UaClient", "call"),
     }
+
+
+def test_every_opcua_write_service_is_blocked():
+    """The session services every asyncua write funnels into, and the delegating
+    copies on ``UaClient`` the connector writes through, are refused outside the
+    write door; nothing of asyncua or python-opcua passes an armed run."""
+    for owner in ("asyncua.client.ua_client.UaClient", "asyncua.client.ua_session.UaSession"):
+        for attr in ("write", "write_attributes"):
+            assert (owner, attr) in _ARMED_BLOCKED
+    assert ("opcua.client.ua_client.UaClient", "write") in _ARMED_BLOCKED
+    assert not any(dotted.startswith(("asyncua.", "opcua.")) for dotted, _attr in _ARMED_PASSED)
+    assert not any(dotted.startswith(("asyncua.", "opcua.")) for dotted, _attr in _ARMED_CHECKED)
 
 
 def test_passed_bucket_holds_the_non_device_writes_only():

@@ -122,15 +122,24 @@ TANGO_COMMAND_REFUSAL = (
     "Tango command refused in a limits-checked run: a command carries no value to bound"
 )
 
+#: Refusal an OPC UA method call raises in a limits-checked readwrite run: a
+#: method call is an action on the server with arbitrary arguments, not a
+#: channel value a limit could bound.
+OPCUA_METHOD_REFUSAL = (
+    "OPC UA method call refused in a limits-checked run: a method call carries no value to bound"
+)
+
 #: The rpc refusal texts the armed block receives, keyed by dotted prefix. The
 #: block picks the text keyed by the longest prefix of ``dotted.attr``, so these
-#: four keys cover every row of :data:`_ARMED_RPC`; a row they did not cover
-#: would make the install raise rather than refuse with nothing to say.
+#: keys cover every row of :data:`_ARMED_RPC`; a row they did not cover would
+#: make the install raise rather than refuse with nothing to say.
 ARMED_RPC_REFUSALS: dict[str, str] = {
     "p4p": PVA_RPC_REFUSAL,
     "pvaccess": PVA_RPC_REFUSAL,
     "tango": TANGO_COMMAND_REFUSAL,
     "PyTango": TANGO_COMMAND_REFUSAL,
+    "asyncua": OPCUA_METHOD_REFUSAL,
+    "opcua": OPCUA_METHOD_REFUSAL,
 }
 
 
@@ -758,7 +767,8 @@ if not _execution_dir.exists():
                     '''Limits-check put() on one p4p Context class.
 
                     rpc() is not touched here: the armed raw-put block refuses
-                    it in a limits-checked run, beside the Tango commands.
+                    it in a limits-checked run, beside the Tango commands and
+                    the OPC UA method calls.
                     '''
                     if hasattr(_context_cls, 'put'):
                         _original_p4p_put = _context_cls.put
@@ -1092,8 +1102,9 @@ if not _execution_dir.exists():
         opened on Channel Access is refused the same way, since its put is a raw
         Channel Access write (:data:`_ARMED_CA_PROVIDER`); one opened on
         PVAccess is left to :meth:`_get_pva_limits_guard`. With a limits
-        validator the rpc rows of :data:`_ARMED_RPC` refuse as well: an rpc or a
-        Tango command carries no value a limit could bound.
+        validator the rpc rows of :data:`_ARMED_RPC` refuse as well: an rpc, a
+        Tango command or an OPC UA method call carries no value a limit could
+        bound.
 
         It occupies the readonly guard's slot — exactly one of the two is
         emitted — and is independent of the limits validator, which only

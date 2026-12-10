@@ -57,6 +57,14 @@ refusing it would refuse reading a group at all. A readonly run is covered
 because ``tango`` cannot be imported there; an armed run's group
 refusals sit on the Python class only.
 
+asyncua's floor is the request itself. Every service call, reads included,
+goes out through ``UaSession._send_request`` and the socket protocol's
+``send_request``, which take any request object, so
+``client.uaclient.protocol.send_request(ua.WriteRequest(...))`` writes past the
+rows below. Neither has a row: refusing them would refuse every read. A
+readonly run is covered because ``asyncua`` cannot be imported there; an armed
+run's refusals sit on the service methods only.
+
 The table is split three ways because the three groups are answered
 differently by the *static* import check:
 
@@ -194,6 +202,97 @@ _CLIENT_WRITE_TARGETS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "write_attributes",
             "write_read_attribute",
             "command_inout",
+        ),
+    ),
+    # --- OPC UA (asyncua). Every client write ends in a service call on the
+    # session: ``Node`` writes and ``Client.write_values`` reach
+    # ``UaSession.write`` / ``write_attributes`` (a ``Node`` holds the session,
+    # not the ``UaClient``), and ``UaClient`` keeps delegating copies of the
+    # same services, which is the spelling the OPC UA connector writes through.
+    # The session row is the one every spelling funnels into; the ``Node`` and
+    # ``Client`` rows name the channel in a refusal. ``call`` and
+    # ``call_method`` invoke an OPC UA method, an action rather than a value
+    # write. The node-management and history services edit the server's
+    # address space and archive. ``asyncua.sync`` needs no row: its wrappers
+    # look the asyncio method up on the wrapped object at call time, so they
+    # land on the rows here.
+    (
+        "asyncua.Node",
+        (
+            "write_value",
+            "set_value",
+            "set_data_value",
+            "write_attribute",
+            "write_params",
+            "set_attr_bit",
+            "unset_attr_bit",
+            "set_writable",
+            "set_read_only",
+            "write_array_dimensions",
+            "write_value_rank",
+            "write_data_type_definition",
+            "set_event_notifier",
+            "history_update",
+            "call_method",
+        ),
+    ),
+    ("asyncua.Client", ("write_values", "set_values")),
+    (
+        "asyncua.client.ua_client.UaClient",
+        (
+            "write",
+            "write_attributes",
+            "history_update",
+            "add_nodes",
+            "add_references",
+            "delete_references",
+            "delete_nodes",
+            "call",
+        ),
+    ),
+    (
+        "asyncua.client.ua_session.UaSession",
+        (
+            "write",
+            "write_attributes",
+            "history_update",
+            "add_nodes",
+            "add_references",
+            "delete_references",
+            "delete_nodes",
+            "call",
+        ),
+    ),
+    # --- OPC UA (python-opcua), the deprecated predecessor of asyncua under
+    # the import name ``opcua``. Its ``Node`` holds the ``UaClient`` directly,
+    # so the ``UaClient`` row is its funnel.
+    (
+        "opcua.Node",
+        (
+            "set_value",
+            "set_data_value",
+            "set_attribute",
+            "set_attr_bit",
+            "unset_attr_bit",
+            "set_writable",
+            "set_read_only",
+            "set_array_dimensions",
+            "set_value_rank",
+            "set_event_notifier",
+            "call_method",
+        ),
+    ),
+    ("opcua.Client", ("set_values",)),
+    (
+        "opcua.client.ua_client.UaClient",
+        (
+            "write",
+            "history_update",
+            "add_nodes",
+            "add_references",
+            "delete_references",
+            "delete_nodes",
+            "call",
         ),
     ),
 )
@@ -431,6 +530,82 @@ _ARMED_BLOCKED: dict[tuple[str, str], str] = {
     ("pvaccess.CaIoc", "start"): (
         "starts an in-process IOC, whose scanned records can write real channels"
     ),
+    **{
+        ("asyncua.Node", attr): "OPC UA attribute write on a node; put through the connector"
+        for attr in (
+            "write_value",
+            "set_value",
+            "set_data_value",
+            "write_attribute",
+            "write_params",
+            "set_attr_bit",
+            "unset_attr_bit",
+            "set_writable",
+            "set_read_only",
+            "write_array_dimensions",
+            "write_value_rank",
+            "write_data_type_definition",
+            "set_event_notifier",
+        )
+    },
+    ("asyncua.Node", "history_update"): (
+        "rewrites the server's history of a node; the connector has no route for it"
+    ),
+    ("asyncua.Client", "write_values"): "OPC UA value writes to a list of nodes in one call",
+    ("asyncua.Client", "set_values"): "OPC UA value writes to a list of nodes in one call",
+    **{
+        (owner, attr): (
+            "the OPC UA Write service every asyncua write funnels into; "
+            "the connector's own write calls through it with the door open"
+        )
+        for owner in ("asyncua.client.ua_client.UaClient", "asyncua.client.ua_session.UaSession")
+        for attr in ("write", "write_attributes")
+    },
+    **{
+        (owner, attr): (
+            "edits the server's address space or history, not a channel value; "
+            "the connector has no route for it"
+        )
+        for owner in ("asyncua.client.ua_client.UaClient", "asyncua.client.ua_session.UaSession")
+        for attr in (
+            "history_update",
+            "add_nodes",
+            "add_references",
+            "delete_references",
+            "delete_nodes",
+        )
+    },
+    **{
+        ("opcua.Node", attr): "OPC UA attribute write, reached under the legacy python-opcua"
+        for attr in (
+            "set_value",
+            "set_data_value",
+            "set_attribute",
+            "set_attr_bit",
+            "unset_attr_bit",
+            "set_writable",
+            "set_read_only",
+            "set_array_dimensions",
+            "set_value_rank",
+            "set_event_notifier",
+        )
+    },
+    ("opcua.Client", "set_values"): "OPC UA value writes, reached under the legacy python-opcua",
+    ("opcua.client.ua_client.UaClient", "write"): (
+        "the OPC UA Write service every python-opcua write funnels into"
+    ),
+    **{
+        ("opcua.client.ua_client.UaClient", attr): (
+            "edits the server's address space or history under the legacy python-opcua"
+        )
+        for attr in (
+            "history_update",
+            "add_nodes",
+            "add_references",
+            "delete_references",
+            "delete_nodes",
+        )
+    },
 }
 
 #: PVAccess client puts an armed run lets through to the limits check rather
@@ -497,8 +672,8 @@ _ARMED_CA_PROVIDER: dict[str, str] = {
 }
 
 #: Client entry points that are actions rather than channel writes, and keep
-#: their own split in an armed run: an rpc payload or a Tango
-#: command has no channel address and no value a connector write could carry.
+#: their own split in an armed run: an rpc payload, a Tango command or an OPC UA
+#: method call has no channel address and no value a connector write could carry.
 _ARMED_RPC: dict[tuple[str, str], str] = {
     ("p4p.client.raw.Context", "rpc"): "a PVAccess rpc: an arbitrary payload, not a channel write",
     (
@@ -539,6 +714,26 @@ _ARMED_RPC: dict[tuple[str, str], str] = {
         "command_inout",
     ): "a Tango command, reached under the legacy PyTango name",
     ("pvaccess.RpcClient", "invoke"): "a pvaPy rpc: an arbitrary payload, not a channel write",
+    (
+        "asyncua.Node",
+        "call_method",
+    ): "an OPC UA method call: an action on the server, not a channel write",
+    (
+        "asyncua.client.ua_client.UaClient",
+        "call",
+    ): "the OPC UA Call service every asyncua method call funnels into",
+    (
+        "asyncua.client.ua_session.UaSession",
+        "call",
+    ): "the OPC UA Call service every asyncua method call funnels into",
+    (
+        "opcua.Node",
+        "call_method",
+    ): "an OPC UA method call through the legacy python-opcua package",
+    (
+        "opcua.client.ua_client.UaClient",
+        "call",
+    ): "the OPC UA Call service every python-opcua method call funnels into",
 }
 
 #: Client entry points an armed run lets through: they write no device, so the

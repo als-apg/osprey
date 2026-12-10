@@ -260,6 +260,8 @@ def _find_channel(dotted: str, attr: str, args: tuple, kwargs: dict) -> Any:
         target = args[1] if len(args) > 1 else kwargs.get("attr_name")
         attribute = target if isinstance(target, str) else getattr(target, "name", None)
         return f"{owner}/{attribute}" if isinstance(attribute, str) else owner
+    if root in ("asyncua", "opcua"):
+        return _opcua_target(dotted, attr, args, kwargs)
     # Module-level puts (pyepics caput, aioca, caproto's sync client, doocs4py)
     # take the channel first. Anything else: a bound object that names its
     # channel, else the first argument spelled like one.
@@ -275,6 +277,31 @@ def _find_channel(dotted: str, attr: str, args: tuple, kwargs: dict) -> Any:
     for keyword in ("pvname", "pv", "pv_name", "pvs", "name", "address"):
         if keyword in kwargs:
             return kwargs[keyword]
+    return None
+
+
+def _node_id_text(node: Any) -> Any:
+    """An OPC UA node, or its NodeId, spelled ``ns=2;s=...``; None otherwise."""
+    to_string = getattr(getattr(node, "nodeid", node), "to_string", None)
+    return to_string() if callable(to_string) else None
+
+
+def _opcua_target(dotted: str, attr: str, args: tuple, kwargs: dict) -> Any:
+    """The nodes a refused asyncua or python-opcua call names."""
+    if dotted.endswith(".Node"):
+        # A bound node method: the node is the channel.
+        return _node_id_text(args[0])
+    if dotted.endswith(".Client"):
+        # write_values(self, nodes, values)  # noqa: ERA001 -- a call signature
+        nodes = kwargs.get("nodes", args[1] if len(args) > 1 else ())
+        return [_node_id_text(node) for node in nodes]
+    # The session services: write(self, params), write_attributes(self, nodeids, ...)
+    if attr == "write_attributes":
+        nodeids = kwargs.get("nodeids", args[1] if len(args) > 1 else ())
+        return [_node_id_text(nodeid) for nodeid in nodeids]
+    if attr == "write":
+        params = kwargs.get("params", args[1] if len(args) > 1 else None)
+        return [_node_id_text(item.NodeId) for item in getattr(params, "NodesToWrite", ())]
     return None
 
 
