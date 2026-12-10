@@ -44,6 +44,7 @@ import osprey
 from osprey.cli.build_cmd import _profile_image_checks_context
 from osprey.cli.templates.manager import TemplateManager
 from osprey.integrations.canopy import LIBRARY_SUBPATH, image_check
+from osprey.integrations.canopy.library import library_list
 from osprey.port_layout import DEFAULT_PORT_BASE, layout_ports
 from osprey.profiles.sidecar_panels import SIDECAR_PANELS
 
@@ -347,7 +348,10 @@ class TestAStaleReport:
 
         current = _run(rendered_check, test_interpreter_bin, deployment)
         assert current.returncode == 0, current.stdout + current.stderr
-        assert current.stdout == "report is current (48 files, --served-at library)\n"
+        # The count is the library's own listing, so a screen added to the template
+        # moves it without an edit here.
+        files = len(library_list(library).splitlines())
+        assert current.stdout == f"report is current ({files} files, --served-at library)\n"
 
         screen_file = library / "screens" / "sr" / "orbit-feedback.screen.json"
         screen = json.loads(screen_file.read_bytes())
