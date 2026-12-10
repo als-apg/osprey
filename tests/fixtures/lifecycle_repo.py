@@ -1587,6 +1587,16 @@ claude_md_template: CLAUDE.md.j2
 # optimizer_web:
 #   port: <host port>
 
+# --- Settings pull requests --------------------------------------------------
+# Lets the admin turn accepted settings changes into one pull request on the
+# deployment's repository. The forge and its token are named in .env
+# (CHANGE_PROPOSALS_FORGE, CHANGE_PROPOSALS_FORGE_URL, CHANGE_PROPOSALS_PROJECT,
+# CHANGE_PROPOSALS_TOKEN) and reach this service's container only. The service
+# takes the change_proposals slot of this deployment's port block; a `port`
+# key in this block pins it outside that block.
+#
+# change_proposals: {}
+
 # --- Nextcloud bridge --------------------------------------------------------
 # Answers questions asked from a Nextcloud Talk room. The trigger name must
 # match one declared in the dispatch triggers file.

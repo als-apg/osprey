@@ -92,6 +92,7 @@ from .build_profile_schema import (
     BlueskyConfig,
     BlueskyExternalConfig,
     BlueskyWebConfig,
+    ChangeProposalsConfig,
     DispatchConfig,
     EnvConfig,
     EnvironmentConfig,
@@ -447,6 +448,7 @@ _KNOWN_PROFILE_KEYS = frozenset(
         "bluesky_web",
         "optimizer",
         "optimizer_web",
+        "change_proposals",
         "nextcloud_bridge",
         "gchat_bridge",
         "teams_bridge",
@@ -505,6 +507,7 @@ LOGIN_DEPLOYMENT_FACTS = frozenset(
         "bluesky_web",
         "optimizer",
         "optimizer_web",
+        "change_proposals",
         "virtual_accelerator",
         "nextcloud_bridge",
         "gchat_bridge",
@@ -776,6 +779,7 @@ _KNOWN_BLUESKY_KEYS = frozenset(f.name for f in fields(BlueskyConfig))
 # deployment on its default target with no word said.
 _KNOWN_OPTIMIZER_KEYS = frozenset(f.name for f in fields(OptimizerConfig))
 _KNOWN_OPTIMIZER_WEB_KEYS = frozenset(f.name for f in fields(OptimizerWebConfig))
+_KNOWN_CHANGE_PROPOSALS_KEYS = frozenset(f.name for f in fields(ChangeProposalsConfig))
 
 # Keys recognized inside the ``bluesky.external:`` block, derived from its
 # dataclass exactly as the parent block's are, and for the same reason.
@@ -1557,15 +1561,14 @@ def _reject_permission_list_shapes(config: Any) -> None:
     """Refuse a ``config:`` block whose permission lists are not lists of strings.
 
     The one place a loose spelling of ``claude_code.permissions.deny`` and
-    friends is caught, so that everything downstream may assume the shape. Three
-    readers compose these lists — the ``settings.json`` render, the container's
-    setup-capability check
-    (``build_cmd._profile_setup_patch_capable``), and the render predicate
+    friends is caught, so that everything downstream may assume the shape. Two
+    readers compose these lists — the ``settings.json`` render and the
+    deployment-edit guards' predicate
     :func:`osprey.cli.profile_conventions.is_setup_patch_capable` — and a
     non-list makes them disagree in *both* directions at once: a bare-string
     ``deny`` renders 34 single-character deny entries and denies the tool
     nowhere, while a bare-string ``remove_deny`` lifts by substring and can drop
-    a deny nobody named. There is no reading that is right for all three, so the
+    a deny nobody named. There is no reading that is right for both, so the
     profile is refused instead of guessed at.
 
     Runs on the fully-resolved ``config:`` block, so no source escapes: the
@@ -1632,14 +1635,16 @@ def _reject_mixed_claude_code_spellings(config: Any) -> None:
     come from inside the profile, and nothing says which of them the author
     meant to win, so the shape is refused.
 
-    It is a privilege question and not only a tidiness one. The container's
-    setup-capability check reads BOTH spellings and unions them, which is exact
-    only while at most one of them is present: a profile carrying
+    It is a privilege question and not only a tidiness one. The deployment-edit
+    guards' reader
+    (:func:`~osprey.deployment.web_terminals.roster.render_capability_document`)
+    reads BOTH spellings and unions them, which is exact only while at most one
+    of them is present: a profile carrying
     ``claude_code.permissions.remove_deny: [setup_patch]`` beside
     ``claude_code: {permissions: {deny: [setup_patch]}}`` renders a
     ``config.yml`` with the deny and no lift — settings.json denies the tool —
-    while the union reads the lift and chowns ``build/config.yml`` to the agent.
-    Refusing the shape is what makes that union honest.
+    while the union reads the lift and counts the render as holding the setup
+    door. Refusing the shape is what makes that union honest.
 
     Args:
         config: The profile's ``config:`` block.
@@ -2436,6 +2441,18 @@ def _parse_profile(raw: dict[str, Any]) -> BuildProfile:
             port=optimizer_web_raw.get("port", default_port("optimizer_web", base=port_base)),
         )
 
+    change_proposals_raw = raw.get("change_proposals")
+    change_proposals = None
+    if change_proposals_raw is not None:
+        if not isinstance(change_proposals_raw, dict):
+            raise BuildProfileError("Profile 'change_proposals' must be a mapping")
+        _reject_unknown_block_keys(
+            change_proposals_raw, _KNOWN_CHANGE_PROPOSALS_KEYS, "change_proposals"
+        )
+        change_proposals = ChangeProposalsConfig(
+            port=change_proposals_raw.get("port", default_port("change_proposals", base=port_base)),
+        )
+
     nextcloud_bridge_raw = raw.get("nextcloud_bridge")
     nextcloud_bridge = None
     if nextcloud_bridge_raw is not None:
@@ -2570,6 +2587,7 @@ def _parse_profile(raw: dict[str, Any]) -> BuildProfile:
         bluesky_web=bluesky_web,
         optimizer=optimizer,
         optimizer_web=optimizer_web,
+        change_proposals=change_proposals,
         nextcloud_bridge=nextcloud_bridge,
         gchat_bridge=gchat_bridge,
         teams_bridge=teams_bridge,

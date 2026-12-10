@@ -65,6 +65,7 @@ from .build_profile_schema import (
     AppEntry,
     BlueskyConfig,
     BlueskyWebConfig,
+    ChangeProposalsConfig,
     DispatchConfig,
     EnvConfig,
     EnvironmentConfig,
@@ -183,6 +184,7 @@ _SLOT_CLAIM_ALIASES: dict[str, tuple[str, ...]] = {
     "bluesky_web": ("bluesky_web.port",),
     "optimizer": ("optimizer.port",),
     "optimizer_web": ("optimizer_web.port",),
+    "change_proposals": ("change_proposals.port",),
     "mongo": ("va_archiver.port_host",),
 }
 """Ledger keys that move a layout slot under a name other than the slot's own.
@@ -526,6 +528,7 @@ class BuildProfile:
     bluesky_web: BlueskyWebConfig | None = None
     optimizer: OptimizerConfig | None = None
     optimizer_web: OptimizerWebConfig | None = None
+    change_proposals: ChangeProposalsConfig | None = None
     nextcloud_bridge: NextcloudBridgeProfileConfig | None = None
     gchat_bridge: GChatBridgeProfileConfig | None = None
     teams_bridge: TeamsBridgeProfileConfig | None = None
@@ -1420,6 +1423,9 @@ class BuildProfile:
 
         if self.optimizer_web is not None:
             claimed["optimizer_web.port"] = self.optimizer_web.port
+
+        if self.change_proposals is not None:
+            claimed["change_proposals.port"] = self.change_proposals.port
 
         if self.dispatch is not None:
             d = self.dispatch
@@ -2537,6 +2543,11 @@ class BuildProfile:
                     "OPTIMIZER panel's sidecar relays to the optimizer service this "
                     "deployment runs"
                 )
+
+        if self.change_proposals is not None and not (1 <= self.change_proposals.port <= 65535):
+            errors.append(
+                f"change_proposals.port must be in 1..65535 (got {self.change_proposals.port})"
+            )
 
         # Validate the archiver store's knobs, and its agreement with the rest
         # of the profile — see va_archiver_errors for why the rules live beside

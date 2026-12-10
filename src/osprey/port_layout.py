@@ -221,6 +221,10 @@ LAYOUT: tuple[PortSlot, ...] = (
     # The model solver: a declared engine's model responses, solved on the VA
     # image, on loopback (``osprey.services.model_solver`` resolves its URLs).
     PortSlot("model_solver", 85, "services", "services.model_solver.port"),
+    # The change-proposals service: opens a deployment's accepted settings
+    # changes as one pull request, reached only through an admin's terminal and
+    # published on loopback only.
+    PortSlot("change_proposals", 86, "services", "services.change_proposals.port"),
     # Virtual-accelerator instance n >= 2, at index n - 2. Instance 1 is the
     # Channel Access exception and is not in the block at all.
     PortSlot("va_standin", 90, "services", "services.live_standin.port"),
