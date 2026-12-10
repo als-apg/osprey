@@ -1247,6 +1247,13 @@ REACH_CONTRACTS: dict[str, ReachContract] = {
         # carries (`osprey_connectors.archive_targets`), not about the recorder.
         note="a host-side writer; a render reads the store, not the recorder",
     ),
+    "archive_job": ReachContract(
+        service="archive_job",
+        no_client_reach=True,
+        # One-shot jobs that open no socket: each runs once, answers on its
+        # standard output and is gone.
+        note="one-shot jobs that listen on nothing; nothing dials them",
+    ),
     "dispatch_worker": ReachContract(
         service="dispatch_worker",
         no_client_reach=True,

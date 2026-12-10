@@ -537,6 +537,14 @@ def _get_default_artifacts() -> list[BuildArtifact]:
             is_directory=True,
         ),
         BuildArtifact(
+            canonical_name="services/archive_job",
+            template_path="archive_job",
+            output_path="services/archive_job",
+            description="Archive job compose template (one-shot jobs on the VA image)",
+            template_root="services",
+            is_directory=True,
+        ),
+        BuildArtifact(
             canonical_name="services/mongodb",
             template_path="mongodb",
             output_path="services/mongodb",

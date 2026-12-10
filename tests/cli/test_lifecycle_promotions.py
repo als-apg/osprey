@@ -33,7 +33,6 @@ import logging
 import re
 import subprocess
 from collections.abc import Iterator
-from contextlib import nullcontext
 from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -57,6 +56,7 @@ from osprey.deployment.web_terminals import (
 )
 from osprey.repo_layout import entry
 from osprey.simulation import apply
+from tests._archive_job import deploy_archive_jobs_in_process
 from tests._preset_data import create_project_as_built
 from tests._renders import tier_render
 from tests._scoped_stdlib import scoped
@@ -471,7 +471,7 @@ class TestSubStepRows:
         _stub_reapply(monkeypatch, active=("nominal", "bpm_dropout"), archiver_describe="rewrote 3")
         printed.open_phase()
 
-        container_lifecycle._reapply_active_scenarios({}, tmp_path)
+        container_lifecycle._reapply_active_scenarios({}, tmp_path, object())
 
         assert_sub_step(printed, "scenarios re-applied: nominal, bpm_dropout")
         assert "(rewrote 3)" in printed.flowed
@@ -488,7 +488,7 @@ class TestSubStepRows:
         _stub_reapply(monkeypatch, active=("nominal",), archiver_describe=None)
         printed.open_phase()
 
-        container_lifecycle._reapply_active_scenarios({}, tmp_path)
+        container_lifecycle._reapply_active_scenarios({}, tmp_path, object())
 
         assert_sub_step(printed, "scenarios re-applied: nominal")
         assert "(" not in printed.flowed.split("scenarios re-applied")[-1]
@@ -498,7 +498,7 @@ class TestSubStepRows:
         _stub_reapply(monkeypatch, active=("nominal",), archiver=None)
         printed.open_phase()
 
-        container_lifecycle._reapply_active_scenarios({}, tmp_path)
+        container_lifecycle._reapply_active_scenarios({}, tmp_path, object())
 
         assert_sub_step(printed, "scenarios re-applied: nominal")
         assert "(" not in printed.flowed.split("scenarios re-applied")[-1]
@@ -531,7 +531,7 @@ class TestDemotedRows:
 
     def test_having_no_simulator_view_to_reseed_is_a_debug_line(self, tmp_path, caplog):
         with caplog.at_level(logging.DEBUG):
-            container_lifecycle._reapply_active_scenarios({}, tmp_path)
+            container_lifecycle._reapply_active_scenarios({}, tmp_path, object())
 
         assert _levels_for(caplog, "no scenarios to re-apply") == {logging.DEBUG}
 
@@ -711,22 +711,15 @@ def archiver_stubs(monkeypatch: pytest.MonkeyPatch) -> dict:
     monkeypatch.setattr(container_lifecycle, "compose_base_cmd", lambda *a, **k: ["docker"])
     monkeypatch.setattr(container_lifecycle, "_env_file_args", lambda *a, **k: [])
     monkeypatch.setattr(container_lifecycle, "run_captured", lambda *a, **k: None)
-    monkeypatch.setattr(
-        container_lifecycle,
-        "_archiver_seed_inputs",
-        lambda config, project_dir: nullcontext(
-            SimpleNamespace(addresses=["SR:BPM1:X", "SR:BPM2:X"])
-        ),
-    )
+    deploy_archive_jobs_in_process(monkeypatch, addresses=["SR:BPM1:X", "SR:BPM2:X"])
     monkeypatch.setattr(container_lifecycle, "_wait_for_archiver_store", lambda *a, **k: None)
     monkeypatch.setattr(container_lifecycle, "_reapply_active_scenarios", lambda *a, **k: None)
 
-    knobs = SimpleNamespace(
+    # Real knobs: they cross to the archive job in its request.
+    knobs = seed_mod.SeedKnobs(
         retention_days=7, hot_span_hours=6, hot_cadence_sec=1, tail_cadence_sec=60
     )
-    monkeypatch.setattr(
-        seed_mod, "SeedKnobs", SimpleNamespace(from_config=staticmethod(lambda config: knobs))
-    )
+    monkeypatch.setattr(seed_mod.SeedKnobs, "from_config", classmethod(lambda cls, config: knobs))
     monkeypatch.setattr(seed_mod, "seed_fingerprint", lambda *a, **k: "fp")
     # The real comparison object, not a stand-in: the knob diff is rendered from
     # its `differences` and recorded from its `describe()`, so a fake carrying
@@ -739,12 +732,15 @@ def archiver_stubs(monkeypatch: pytest.MonkeyPatch) -> dict:
         ),
     )
     monkeypatch.setattr(
-        seed_mod,
-        "seed_base",
-        lambda *a, **k: SimpleNamespace(describe=lambda: "seeded 10 documents x 2 channels"),
+        seed_mod, "seed_base", lambda *a, **k: seed_mod.SeedReport(documents=10, channels=2)
     )
 
     class _Collection:
+        # The path the archive job checks the store on before it writes.
+        database = SimpleNamespace(
+            client=SimpleNamespace(admin=SimpleNamespace(command=lambda name: {"ok": 1}))
+        )
+
         def drop(self) -> None:
             pass
 

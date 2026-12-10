@@ -12,6 +12,13 @@ built project, writes the seed file for the host identity through
 :func:`~osprey.simulation.apply.write_scenario_sessions` at the anchor the
 activation persisted, and lays it down with the hub's own
 :func:`~osprey.interfaces.web_terminal.scenario_sessions.lay_down_scenario_sessions`.
+
+The session history holds plots, and a plot is rendered by the archive job in
+the virtual accelerator's image, from the built project alone: nothing of the
+deployment is started here. A first ``osprey up`` builds that image; this test
+stands where that start would, so its project is a ``--dev`` render (the image
+is this checkout) and the job builds the image the host does not hold yet. The
+image is removed again when the test ends.
 It then resumes session 1 (``sector-7-beam-loss``, the 14:32 beam loss
 yesterday) with the pinned CLI:
 
@@ -32,6 +39,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -77,6 +85,25 @@ _CURRENT_VALUE = re.compile(r"\d+(?:\.\d+)?\s*mA\b")
 
 #: The drop, as the archive holds it: about 18 mA, from 500 to about 482 mA.
 _DROP = re.compile(r"\b(?:1[5-9]|2[0-1])(?:\.\d+)?\s*mA\b|\b4[78]\d(?:\.\d+)?\s*mA\b")
+
+
+def _remove_va_image(repo: Path) -> None:
+    """Remove the virtual accelerator image the plots' job built for this project."""
+    from osprey.deployment.engine_image import va_image_identity_from_config
+    from osprey.deployment.runtime_helper import get_runtime_command
+
+    config = yaml.safe_load((render_dir(repo) / "config.yml").read_text(encoding="utf-8"))
+    subprocess.run(
+        [
+            get_runtime_command(config)[0],
+            "image",
+            "rm",
+            "-f",
+            va_image_identity_from_config(config).tag,
+        ],
+        capture_output=True,
+        check=False,
+    )
 
 
 def _lay_down_session_1(repo: Path, monkeypatch: pytest.MonkeyPatch) -> str:
@@ -147,6 +174,7 @@ async def test_demo_history_resume_runs_a_turn_on_a_seeded_session(
         template="demo",
         provider="als-apg",
         model="claude-haiku-5-5",
+        dev=True,
     )
     sessions_dir = claude_project_dir(render_dir(repo))
     try:
@@ -190,3 +218,4 @@ async def test_demo_history_resume_runs_a_turn_on_a_seeded_session(
         # The run uses the developer's Claude Code state; take this render's
         # session directory (keyed by its tmp path) back out of it.
         shutil.rmtree(sessions_dir, ignore_errors=True)
+        _remove_va_image(repo)

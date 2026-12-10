@@ -455,6 +455,12 @@ A scenario's sessions are laid down only by a deployment's first deploy, from
 its default set. ``osprey sim apply`` never adds or removes sessions: a set
 without ``demo-history`` drops its archive events and logbook entries only.
 
+A session's plots are drawn from the machine's model, whose engines are
+installed in the Virtual Accelerator's image, so that deploy draws them in a
+one-shot job in that image. The job needs nothing running and no stored archive.
+A deployment that runs no Virtual Accelerator container (the simulator served in
+process) has ``osprey up`` build the image if the host does not hold it.
+
 Apply a scenario
 ----------------
 
@@ -484,7 +490,8 @@ commands in order:
 #. Apply the scenario with ``osprey sim apply vacuum-burst``. The command
    replaces the active set with the names you give it, plus ``nominal``. It
    then purges and reseeds the logbook and rewrites the affected windows of
-   the archive. Live values, history and narrative now tell one story.
+   the archive. A stored archive has to be up for that rewrite (``osprey up``).
+   Live values, history and narrative now tell one story.
 #. Check the simulator with ``osprey sim status``. It shows each served
    physics model's status and the log it writes.
 
@@ -1808,6 +1815,11 @@ goes, every 15 seconds or so ("seeding archive: N documents written across N
 channels"). When it finishes, it reports the span and the document count. Later
 deploys check the archive against the knobs now in force and skip the seed when
 it already covers them.
+
+Every seeded value is read from the machine's model, and the model's engines
+are installed in the Virtual Accelerator's image. So ``osprey up`` writes the
+seed in a one-shot job in that image. ``osprey sim apply`` rewrites the affected
+windows of the archive through the same job, and needs the store up to do it.
 
 **The recorded present.** From then on the recorder samples the machine every
 10 seconds and stores what answered. A setpoint you write is readable out of the

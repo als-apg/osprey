@@ -1,12 +1,14 @@
 # The mongodb service owns the archiver store: one collection of
-# `{date: ISODate, <PV>: value}` documents, written by the base seeder (host
-# CLI, over the published port below), by `osprey sim apply` when a scenario
-# rewrites event windows, and by the archiver_recorder service (in-network)
-# when a Virtual Accelerator is being recorded. `MongoDBArchiverConnector`
-# reads it. There is one store and one timeline — seeded history and recorded
-# history are the same documents in the same collection.
+# `{date: ISODate, <PV>: value}` documents, written by the archive job — the
+# base seed `osprey up` stages and the event windows `osprey sim apply`
+# rewrites, both run in-network in the Virtual Accelerator's image (see the
+# archive_job service fragment) — and by the
+# archiver_recorder service (in-network) when a Virtual Accelerator is being
+# recorded. `MongoDBArchiverConnector` reads it. There is one store and one
+# timeline — seeded history and recorded history are the same documents in the
+# same collection.
 #
-# Neither the database nor the collection is created here: the seeder creates
+# Neither the database nor the collection is created here: the seed creates
 # them, together with the `{date: 1}` index the connector's sort needs and the
 # TTL index that expires per-document `expireAt` stamps. That ordering is
 # deliberate — `osprey up` stages this service first, seeds, and only
@@ -51,9 +53,9 @@ services:
     # seed. Under the limit it sizes the cache from the limit instead.
     mem_limit: 2g
     ports:
-      # Published for the HOST side of the archiver: the agent's connector, the
-      # base seeder inside `osprey up`, and `osprey sim apply`'s event
-      # rewrite all reach the store this way (bind_address defaults to
+      # Published for the HOST side of the archiver: the agent's connector and
+      # `osprey up`, which reads the seed manifest to decide whether the store
+      # needs seeding, reach the store this way (bind_address defaults to
       # loopback, so it is not exposed off-box). In-network consumers use the
       # `archiver-mongodb` alias below instead and never this port mapping.
       #
@@ -66,7 +68,7 @@ services:
       # Sourced from the project .env: `osprey up` mints a strong
       # MONGO_ROOT_PASSWORD when unset, and the agent-side connector block
       # (`archiver.mongodb_archiver.auth.password_env: MONGO_ROOT_PASSWORD`), the
-      # seeder and the recorder all read that SAME variable, so container and
+      # archive job and the recorder all read that SAME variable, so container and
       # readers authenticate with one value. Mirrors postgres's
       # ARIEL_DB_PASSWORD convention, including the absence of a `password:`
       # key in the `services.mongodb` config block — one set there would be
@@ -90,10 +92,10 @@ services:
       - archiver_mongodb_data:/data/db
     networks:
       # The container_name above is per-project, so pin the name in-network
-      # consumers actually address as an alias. The recorder resolves
-      # `archiver-mongodb` (it cannot use the host-published port from inside
-      # the network), and the dispatch worker overrides the agent's archiver
-      # host with the same name. Naming the ROLE rather than the compose
+      # consumers actually address as an alias. The recorder and the archive
+      # job resolve `archiver-mongodb` (they cannot use the host-published port
+      # from inside the network), and the dispatch worker overrides the agent's
+      # archiver host with the same name. Naming the ROLE rather than the compose
       # service key keeps both consumers correct if the service key ever moves.
       osprey-network:
         aliases:
@@ -103,7 +105,7 @@ services:
       # authentication, so this probe needs no credentials — which is what
       # keeps the healthcheck from becoming a second place the minted password
       # has to be spelled. It proves the server is accepting connections and
-      # answering commands, which is exactly the condition the seeder and the
+      # answering commands, which is exactly the condition `osprey up` and the
       # recorder wait on.
       test: ["CMD-SHELL", "mongosh --quiet --eval 'db.adminCommand(\"ping\")'"]
       interval: 10s

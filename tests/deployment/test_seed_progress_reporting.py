@@ -3,8 +3,9 @@
 Seeding an archive base is the one deploy step that runs for minutes, so its
 progress callback is bridged to the open phase: each firing that survives the
 rate limit becomes a ``· seeding archive: …`` line. These tests drive the
-callback directly with synthetic :class:`SeedReport` values — no store, no
-containers — and assert the three things the bridge owns: what a line says,
+callback directly with synthetic progress events, as the archive job that runs
+the seed reports them — no store, no containers — and assert the three things
+the bridge owns: what a line says,
 that the rate limit holds, and that a callback outside a verb is inert.
 """
 
@@ -21,7 +22,6 @@ from osprey.cli.phase_reporter import (
     install_reporter,
 )
 from osprey.deployment import container_lifecycle
-from osprey_connectors.simulation.archive import SeedReport
 
 
 class RecordingReporter(PhaseReporter):
@@ -72,9 +72,9 @@ def steps(reporter: RecordingReporter) -> list[str]:
     ]
 
 
-def a_report(documents: int, channels: int = 12) -> SeedReport:
-    """A running report as the seeder hands one to the callback."""
-    return SeedReport(documents=documents, channels=channels, chunks=1, elapsed_s=1.0)
+def a_report(documents: int, channels: int = 12) -> dict[str, object]:
+    """A progress event as the archive job's base seed reports one."""
+    return {"event": "progress", "documents": documents, "channels": channels}
 
 
 def test_progress_reports_documents_and_channels_as_a_step(phase, monkeypatch):
