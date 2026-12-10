@@ -1,4 +1,4 @@
-"""Tests for the ``doocs`` / ``doocs_archiver`` / ``tango`` connector type surface.
+"""Tests for the ``doocs`` / ``doocs_archiver`` / ``tango`` / ``opcua`` connector type surface.
 
 These connectors ship in-tree, so each name has to agree across every layer
 that speaks it: the type constants, the factory's built-in registration, the
@@ -6,7 +6,7 @@ framework registry, and the CLI entry points. The DOOCS connectors were once
 reachable only through a dotted class path because no name had been minted for
 them; these tests pin the name in every layer.
 
-No driver (``doocs4py``, PyTango) is imported here -- each connector defers that
+No driver (``doocs4py``, PyTango, asyncua) is imported here -- each connector defers that
 import to ``connect()``, which is what makes registering them unconditionally
 safe on machines without that control system. That property is pinned in a
 fresh interpreter by
@@ -55,6 +55,13 @@ _ROWS = [
         "tango",
         "TangoConnector",
         "osprey_connectors.control_system._tango_connector",
+        "control_system",
+    ),
+    _Row(
+        types.OPCUA,
+        "opcua",
+        "OPCUAConnector",
+        "osprey_connectors.control_system._opcua_connector",
         "control_system",
     ),
 ]

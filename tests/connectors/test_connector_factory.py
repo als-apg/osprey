@@ -144,6 +144,7 @@ _EVERY_BUILTIN_CONTROL_SYSTEM = (
     types.VIRTUAL_ACCELERATOR,
     types.DOOCS,
     types.TANGO,
+    types.OPCUA,
     types.LIVE_STANDIN,
 )
 _EVERY_BUILTIN_ARCHIVER = (

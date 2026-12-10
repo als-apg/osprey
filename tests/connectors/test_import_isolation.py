@@ -74,7 +74,7 @@ def test_limits_validator_reaches_for_no_control_system_client():
         "    {'FOO': ChannelLimitsConfig(channel_address='FOO', max_step=5.0, writable=True)},"
         "    {'mode': 'exclusive'}, {});"
         "v.validate('FOO', 1.0, read_current=lambda _a: 0.0);"
-        "bad = sorted({'epics', 'p4p', 'tango', 'caproto', 'doocs4py'} & set(sys.modules));"
+        "bad = sorted({'epics', 'p4p', 'tango', 'caproto', 'doocs4py', 'asyncua'} & set(sys.modules));"
         "assert not bad, f'the limits validator imported a control-system client: {bad}';"
         "print('CLEAN')"
     )
@@ -125,11 +125,12 @@ def test_identity_imports_no_osprey_module():
     ("driver", "type_name", "registry", "connector_module"),
     [
         ("tango", "tango", "control_system", "control_system._tango_connector"),
+        ("asyncua", "opcua", "control_system", "control_system._opcua_connector"),
         ("doocs4py", "doocs", "control_system", "control_system._doocs_connector"),
         ("doocs4py", "doocs_archiver", "archiver", "archiver._doocs_archiver_connector"),
         ("pymongo", "mongodb_archiver", "archiver", "archiver._mongodb_archiver_connector"),
     ],
-    ids=["tango", "doocs", "doocs_archiver", "mongodb_archiver"],
+    ids=["tango", "opcua", "doocs", "doocs_archiver", "mongodb_archiver"],
 )
 def test_builtin_registration_needs_no_driver(driver, type_name, registry, connector_module):
     """A built-in registers on a machine where its driver cannot be imported.
