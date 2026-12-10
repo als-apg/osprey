@@ -305,8 +305,8 @@ Pick a control system
       namespace named by its URI, ``nsu=urn:plant:magnets;s=Magnet.Q1.Current``.
       A namespace index can change when the server restarts and its URI
       cannot, so the URI form is the one to write into a limits database; both
-      name the same channel. The block names the one server the connector
-      speaks to and how the session is secured:
+      name the same channel. The block names the one ``opc.tcp://`` server
+      the connector speaks to and how the session is secured:
 
       .. literalinclude:: examples/control-system-opcua.yml
          :language: yaml
@@ -316,7 +316,7 @@ Pick a control system
       ``aes128_sha256_rsaoaep`` or ``aes256_sha256_rsapss``. Any policy but
       ``none`` takes a ``mode``, the client's ``certificate`` and
       ``private_key``, and the ``server_certificate`` the session is held
-      to. Passwords never sit in the config: ``auth`` and
+      to. Passwords are not written into the config: ``auth`` and
       ``private_key_password_env`` name the environment variables that hold
       them. A script or notebook run starts from a scrubbed environment, so
       list those variables under ``python_executor.child_env_passthrough``
