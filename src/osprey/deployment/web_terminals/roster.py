@@ -315,6 +315,11 @@ BLUESKY_PANEL_ID = "bluesky"
 #: The optimizer-web sidecar's tab, granted the same way as :data:`BLUESKY_PANEL_ID`.
 OPTIMIZER_PANEL_ID = "optimizer"
 
+#: The change-proposals service's panel entry. Only an admin access level's
+#: render declares it, as a door-only entry no rail or list shows, so its grant
+#: names exactly the cards whose terminal acts as the admin.
+CHANGE_PROPOSALS_PANEL_ID = "change-proposals"
+
 
 def config_declares_panel(config: Any, panel_id: str) -> bool:
     """True if ``config`` declares ``web.panels.<panel_id>`` and hasn't disabled it.
@@ -1143,7 +1148,8 @@ class PanelRosterGrant:
     :ivar names_single_user_operator: Whether, on a deployment with no
         web-terminal roster, the deployment-wide secret is accepted under the
         single-user operator's name (``deployment.host_identity``). Every
-        application row does; among the built-ins only the OPTIMIZER does.
+        application row does; among the built-ins the OPTIMIZER and the
+        change-proposals service do.
     :ivar loopback_only: Whether the service publishes on loopback whatever
         ``deployment.bind_address`` says, as an application container does.
         ``False`` for a service that publishes on the deployment's interface:
@@ -1183,6 +1189,11 @@ class PanelGrant(TypedDict):
 BUILTIN_PANEL_ROSTER_GRANTS: Mapping[str, PanelRosterGrant] = {
     BLUESKY_PANEL_ID: PanelRosterGrant(service="bluesky_web"),
     OPTIMIZER_PANEL_ID: PanelRosterGrant(service="optimizer_web", names_single_user_operator=True),
+    # Published on loopback whatever the bind address, so the single-user
+    # operator's alias holds on every interface.
+    CHANGE_PROPOSALS_PANEL_ID: PanelRosterGrant(
+        service="change_proposals", names_single_user_operator=True, loopback_only=True
+    ),
 }
 
 
@@ -3199,14 +3210,11 @@ def render_capability_document(*layers: Any) -> dict[str, Any]:
             ``remove_deny`` (the render already applied it), which reduces the
             subtraction to a no-op rather than needing a separate path.
 
-    :func:`osprey.cli.build_cmd._profile_setup_patch_capable` calls this with
-    the one layer it holds, and answers a narrower question with the result
-    (may the image chown ``build/config.yml`` to the agent's user). It used to
-    assemble its own document from its own reading of the spellings, and the
-    two readings drifted: it never learned the ``claude_code.permissions:``
-    split point, so a profile that denied the setup tool that way was reported
-    capable by the container and denied by the guard. One reader is the fix —
-    the verdict already came from one predicate, and now the document does too.
+    Every caller that asks whether a render holds the setup door — the guards
+    here, the shared-render lint, the person layer — goes through this one
+    reader rather than assembling its own document, so no caller can miss a
+    spelling (the ``claude_code.permissions:`` split point included) that
+    another reads.
 
     Returns:
         A document with both lists present, ready for

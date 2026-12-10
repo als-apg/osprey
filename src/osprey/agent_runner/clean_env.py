@@ -92,6 +92,12 @@ a run through the optimizer MCP server, which is never handed the token, and a
 person starts it from the OPTIMIZER panel, whose sidecar
 (:mod:`osprey.interfaces.optimizer_web.relay`) is the one process outside the
 service that holds it.
+
+The settings pull-request forge (``CHANGE_PROPOSALS_*``, the deployment
+repository's token among them) is handed to the change-proposals service's
+container and to no terminal or agent container. :func:`build_base_child_env`
+drops the whole family all the same, so a child never inherits it even from a
+parent whose environment carries it by mistake.
 """
 
 from __future__ import annotations
@@ -106,6 +112,9 @@ from osprey.utils.sensitive_env import PANEL_TOKEN_ENV, strip_sensitive
 from osprey.utils.shell_resolver import user_bin_dirs
 
 _STRIP_PREFIXES = ("CLAUDECODE", "CLAUDE_CODE_")
+
+#: The settings pull-request forge's variables: never an agent child's.
+FORGE_ENV_PREFIX = "CHANGE_PROPOSALS_"
 
 # Claude Code's telemetry switches start with the stripped prefix but are
 # configuration, not session markers, so they survive the strip on both the
@@ -198,6 +207,8 @@ def build_base_child_env() -> dict[str, str]:
        it genuinely closes those names on the real child-process paths, but on
        the SDK overlay path an absent key is inherited from ``os.environ``
        anyway, which makes it defence-in-depth there rather than a boundary.
+       The settings pull-request forge's variables (:data:`FORGE_ENV_PREFIX`)
+       are dropped in the same step.
     3. Turn the CLI's task-list tools on (:data:`TASK_TOOLS_ENV`), so every
        child lists them whatever model it runs.
     4. Resolve the auth-token conflict: when token-based auth is configured
@@ -215,7 +226,11 @@ def build_base_child_env() -> dict[str, str]:
         A fresh env dict, ready for path-specific keys to be overlaid. The
         caller's own ``os.environ`` is never mutated.
     """
-    env = strip_sensitive(strip_claude_code_env(dict(os.environ)))
+    env = {
+        key: value
+        for key, value in strip_sensitive(strip_claude_code_env(dict(os.environ))).items()
+        if not key.startswith(FORGE_ENV_PREFIX)
+    }
     # After the strip, which removes whatever value the parent carried.
     env.update(TASK_TOOLS_ENV)
 

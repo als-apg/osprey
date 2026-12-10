@@ -1838,6 +1838,7 @@ _OSPREY_IMAGE_SUFFIXES: dict[str, str] = {
     "bluesky_web": "-bluesky-web",
     "optimizer": "-optimizer",
     "optimizer_web": "-optimizer-web",
+    "change_proposals": "-change-proposals",
     "gchat_bridge": "-gchat-bridge",
     "nextcloud_bridge": "-nextcloud-bridge",
     "teams_bridge": "-teams-bridge",
@@ -3447,6 +3448,14 @@ def _inject_project_metadata(config):
     # names the machine that wrote it. Both are provisioned host-side by
     # :func:`ensure_simulator_log_dirs` before compose runs.
     config_with_labels["osprey_simulator_log_sources"] = simulator_log_mount_sources()
+
+    # The settings-change request store, in its two spellings: the host bind
+    # source and where a container sees it. The change-proposals service binds
+    # the whole store read-only; it never writes a request or a decision.
+    config_with_labels["settings_changes_mount_source"] = repo_relative_mount_source(
+        settings_changes_relpath()
+    )
+    config_with_labels["settings_changes_container_dir"] = SETTINGS_CHANGES_CONTAINER_DIR
 
     return config_with_labels
 
@@ -5337,6 +5346,7 @@ FIXED_SERVICE_AUDIT_IDENTITIES = {
     "bluesky_web": "bluesky-web",
     "optimizer": "optimizer",
     "optimizer_web": "optimizer-web",
+    "change_proposals": "change-proposals",
 }
 
 
@@ -6393,6 +6403,80 @@ def ensure_write_ledger_dirs(repo_root, relative_to=None):
     return gid
 
 
+#: The settings-change request store's directory under the state zone: every
+#: login's requests and the admins' decisions on them. Outside the render and
+#: the source zone, so a rebuild or redeploy keeps it.
+SETTINGS_CHANGES_DIR_NAME = "settings_changes"
+
+#: Where a web terminal sees the request store: the root its own binds of
+#: ``var/settings_changes`` nest under, named to it as
+#: :data:`osprey.settings_changes.store.STORE_ROOT_ENV`. Outside the
+#: container's ``var/``, so the entrypoint's hand-back sweep never reaches a
+#: read-only bind.
+SETTINGS_CHANGES_CONTAINER_DIR = "/opt/osprey/settings_changes"
+
+
+def settings_changes_relpath():
+    """``var/settings_changes``, the request store's root relative to the repo root.
+
+    :return: The repo-relative POSIX path
+    :rtype: str
+    """
+    from osprey.utils.workspace import STATE_DIR_NAME
+
+    return f"{STATE_DIR_NAME}/{SETTINGS_CHANGES_DIR_NAME}"
+
+
+def ensure_settings_changes_dirs(repo_root, logins=(), relative_to=None):
+    """Provision the request store's root, its two sides, and each login's directories.
+
+    ``var/settings_changes/{changes,decisions}/`` and, per login,
+    ``changes/<login>/`` and ``decisions/<login>/``, each setgid and
+    group-writable (see :func:`ensure_shared_corpus_dir`), each holding the
+    side's ``.lock`` file: a login's terminal writes its own requests and reads
+    its own decisions through read-only binds, where it can lock the
+    provisioned lock file but never create one. Created here, before compose
+    runs, for the root-owned-mount-source reason every provisioned bind has. A
+    login that is not a store name is skipped; its terminal has no tray.
+
+    :param repo_root: The deployment repo root
+    :type repo_root: str | pathlib.Path
+    :param logins: The roster logins to provision directories for
+    :type logins: Iterable[str]
+    :param relative_to: Root to spell the directories against in the INFO line
+    :type relative_to: str | pathlib.Path | None
+    :return: The group id of ``var/settings_changes/``, or ``None`` when it
+        could not be provisioned or the platform reports none
+    :rtype: int | None
+    """
+    from osprey.settings_changes.store import CHANGES_DIR, DECISIONS_DIR, LOCK_NAME, valid_name
+
+    provision = {
+        "relative_to": relative_to,
+        "label": "Settings-change store dir",
+        "noun": "settings-change store directory",
+        "consequence": "A person may be unable to stage, send or follow a settings change.",
+    }
+    root = Path(repo_root) / settings_changes_relpath()
+    gid = _ensure_group_shared_dir(root, exact=True, **provision)
+    for side in (CHANGES_DIR, DECISIONS_DIR):
+        _ensure_group_shared_dir(root / side, exact=True, **provision)
+    for login in logins:
+        if not valid_name(login):
+            logger.warning(f"Login {login!r} is not a store name; its terminal gets no tray.")
+            continue
+        for side in (CHANGES_DIR, DECISIONS_DIR):
+            directory = root / side / login
+            _ensure_group_shared_dir(directory, exact=True, **provision)
+            lock = directory / LOCK_NAME
+            try:
+                lock.touch(exist_ok=True)
+                lock.chmod(0o660)
+            except OSError as exc:
+                logger.warning(f"Could not provision {lock}: {exc}")
+    return gid
+
+
 def _ensure_agent_data_structure(config):
     """Ensure the agent-data directory and subdirectories exist before deployment.
 
@@ -6478,6 +6562,10 @@ def _ensure_agent_data_structure(config):
     # The holders' write ledger and its requests, bound read-only into every
     # web terminal (the requests) and read-write into a program that asks.
     ensure_write_ledger_dirs(project_root, relative_to=project_root)
+
+    # The settings-change request store's root and its two sides; each roster
+    # login's own directories are added on the web-stack up path.
+    ensure_settings_changes_dirs(project_root, relative_to=project_root)
 
     # The facility-knowledge bundle, for the same root-owned-mount-source reason
     # as the scenario state directory above — the qmd sidecar binds it READ-ONLY

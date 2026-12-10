@@ -393,6 +393,7 @@ SCENARIOS: tuple[Scenario, ...] = (
             "archiver_recorder",
             "bluesky",
             "bluesky_web",
+            "change_proposals",
             "gchat_bridge",
             "nextcloud_bridge",
             "optimizer",
@@ -409,6 +410,7 @@ SCENARIOS: tuple[Scenario, ...] = (
             "archiver_recorder",
             "bluesky",
             "bluesky_web",
+            "change_proposals",
             "gchat_bridge",
             "nextcloud_bridge",
             "optimizer",
@@ -477,6 +479,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         templates=(
             "bluesky",
             "bluesky_web",
+            "change_proposals",
             "event_dispatcher",
             "gchat_bridge",
             "nextcloud_bridge",
