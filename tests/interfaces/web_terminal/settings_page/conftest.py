@@ -16,6 +16,11 @@ The renders:
 - ``no_limits``: ``regular`` with its limits database file gone.
 - ``no_channels``: a render with no channel database (``person_login``,
   hello-world, whose facility file lists no channel).
+
+The owner-walk fixture deployment (:mod:`tests.fixtures.settings_walk`) is built
+once per run too: ``walk`` declares the change-proposals service and
+``walk_no_service`` does not. Each is checked on build to open on the rows the
+walk stages first.
 """
 
 from __future__ import annotations
@@ -28,6 +33,7 @@ from pathlib import Path
 import pytest
 
 from tests._builds import init_project, run_build
+from tests.fixtures.settings_walk import Walk, build_walk, walk_rows
 
 #: The person, the choice and the skill of the person fixture.
 PERSON = "alice"
@@ -130,3 +136,19 @@ def fixture_renders(tmp_path_factory: pytest.TempPathFactory) -> FixtureRenders:
         no_channels=person_login,
         repos=(demo, person_repo),
     )
+
+
+@pytest.fixture(scope="session")
+def walk(tmp_path_factory: pytest.TempPathFactory) -> Walk:
+    """The owner-walk deployment with the change-proposals service declared."""
+    built = build_walk(tmp_path_factory.mktemp("settings-walk"), service=True)
+    walk_rows(built)
+    return built
+
+
+@pytest.fixture(scope="session")
+def walk_no_service(tmp_path_factory: pytest.TempPathFactory) -> Walk:
+    """The owner-walk deployment without the change-proposals service."""
+    built = build_walk(tmp_path_factory.mktemp("settings-walk-no-service"), service=False)
+    walk_rows(built)
+    return built
