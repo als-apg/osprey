@@ -310,6 +310,7 @@ never names it.
 
 - ``setup_inspect`` -- Inspect OSPREY agent configuration (config files, env vars, MCP state).
 - ``setup_patch`` -- Modify an OSPREY configuration file (config.yml or .mcp.json).
+- ``draft_setting_change`` -- Add one proposed settings change to this login's own proposed changes on the settings page, tagged as drafted by the assistant. It writes no file and no setting and never sends; the person sends it (see :ref:`web-terminal-draft-change`). Registered only where the login has proposed changes, which is every web-terminal login in a container.
 
 
 Python Executor

@@ -172,11 +172,13 @@ set it nowhere, OSPREY reports it when the deployment starts.
      - The repository that holds the library: ``group/project`` on GitLab,
        ``owner/name`` on GitHub.
    * - ``PANEL_BUILDER_TOKEN``
-     - A token that may push a new branch and open a request, and nothing
-       more: on GitLab a project access token with the ``api`` scope and the
-       Developer role, on GitHub a fine-grained token with read and write
-       access to the repository's contents and pull requests. Protect the base
-       branch on the forge, so the token cannot write to it.
+     - A token that can push a branch and open a request. Give it the least
+       the forge allows for that: on GitLab a project access token with the
+       ``api`` scope and the Developer role, on GitHub a fine-grained token
+       limited to this repository, with read and write access to its contents
+       and pull requests. Either token can do more than that on the
+       repository; protect the base branch on the forge so the token
+       cannot write to it.
    * - ``PANEL_BUILDER_LIBRARY_PATH``
      - The library's folder in the repository. Default ``web/canopy/library``.
    * - ``PANEL_BUILDER_TARGET_DIR``
@@ -193,6 +195,10 @@ set it nowhere, OSPREY reports it when the deployment starts.
 
 If the deployment reaches the forge through a proxy, add its proxy variables
 (``HTTPS_PROXY``, ``NO_PROXY`` and the like) to the same ``env:`` list.
+
+These variables serve screens only. The pull requests that carry accepted
+settings changes come from a separate service with its own variables and its
+own token (:ref:`profile-change-proposals`).
 
 You can also leave the forge out. The deployment then builds and starts as
 usual, people can build screens, and no draft carries a review mark. If

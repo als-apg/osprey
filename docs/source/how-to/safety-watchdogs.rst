@@ -352,6 +352,15 @@ To turn one watchdog off, set ``enabled: false`` and rebuild. A disabled
 watchdog leaves no trace in the render. With none enabled, sessions behave as
 if the feature were not there.
 
+From a web terminal, any login can ask for that change instead of editing the
+file: **Settings** › **Checks** lists every watchdog, the running ones with
+**turn off** and the ones the deployment ships switched off with **turn on**.
+Either one goes to the admin as a change request to ``profile.yml``; turning
+a watchdog off is marked as loosening, turning one on as tightening, and
+neither needs a reason. It takes effect once the admin's pull request is
+merged and the deployment rebuilt (see
+:ref:`web-terminal-propose-change`).
+
 To pause the watchdogs of one web terminal without a rebuild:
 
 #. Open **Settings** › **Checks** on the admin login. The switches show only

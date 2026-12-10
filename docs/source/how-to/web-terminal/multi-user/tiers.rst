@@ -107,8 +107,8 @@ permissions, because permissions are a property of a project's ``config.yml``
      - Yes, and only here: the ``setup-mode`` skill, the ``setup_patch``
        tool and the raw terminal
      - Operator chat, with the EVENTS and BLUESKY panels, plus the raw
-       terminal, and the safety switches and the audit list on the settings
-       page
+       terminal, and the safety switches, the audit list and the incoming
+       change requests on the settings page
 
 .. _multi-user-tiers-posture:
 
@@ -172,6 +172,17 @@ read-only tier.
         - deny (floor)
         - ask + approval hook on a host; refused inside a container
         - deny (floor)
+      * - ``mcp__osprey_workspace__draft_setting_change``
+        - allowed inside a container: adds a line to this login's own proposed
+          changes, writes no setting
+        - as readonly
+        - as readonly
+        - as readonly; a host render has no proposed changes and no tool
+      * - Settings page: accept change requests and prepare the pull request
+        - not offered
+        - not offered
+        - enabled
+        - not offered
       * - Admin switches and audit list (``web.config_panel.enabled``)
         - 403
         - 403
@@ -421,8 +432,12 @@ rendered artifacts — reads its configuration once and caches it for the life
 of the process, and nothing watches the file. So an edit outside those
 hook-read keys takes effect on the next build and restart: ``setup_patch``
 prepares a change; it is not a live control. Inside a container there is
-nothing to prepare, because ``setup_patch`` refuses there and the change goes
-into the deployment's files and a rebuild.
+nothing to prepare, because ``setup_patch`` refuses there. A change made from a
+container goes through :ref:`the settings page <web-terminal-propose-change>`
+instead: any login proposes it (its assistant can draft it with
+``draft_setting_change``), the admin accepts it and prepares a pull request
+against the deployment's files, and it takes effect once that is merged and
+the deployment is rebuilt.
 
 **A run-time edit is invisible to the drift check.** ``osprey up`` compares
 ``build/`` against ``profile.yml`` and the files that profile names — it never
@@ -442,8 +457,9 @@ deployment is the deploy host's shell, not a tier.
 
 So the admin tier's real distinction is not a wider set of live knobs. It is
 having the deployment-editing surfaces at all — ``setup-mode``, ``setup_patch``
-on a host and the raw terminal — holding the safety switches, and being the
-login that drives the rebuild and restart that make an edit real.
+on a host and the raw terminal — holding the safety switches, deciding the
+change requests other logins send, and being the login that drives the
+rebuild and restart that make an edit real.
 
 Checked, not merely conventional
 ================================
