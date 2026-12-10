@@ -1643,6 +1643,15 @@ class Tier(Enum):
 #: and answering them are operator acts, absent here, so an agent cannot release
 #: its own hold.
 #:
+#: ``POST /api/settings-changes/draft-line`` and ``GET
+#: /api/settings-changes/draftable`` are the draft tool's only ways in: the tool
+#: stages one judged line in its own login's tray, and lists the rows that login
+#: may propose. A line written on this credential is marked drafted by the
+#: assistant, and nothing it stages takes effect until the person sends it, the
+#: admin accepts it and a human merges the pull request. Listing and removing
+#: tray lines, sending, withdrawing and every admin decision are operator acts,
+#: absent here.
+#:
 #: What is deliberately *absent* matters as much as what is present:
 #: ``GET /api/panel-focus`` (a real route) and ``POST /api/panel-layout`` (which
 #: writes the persisted layout) are operator-only, as is every config, scaffold,
@@ -1664,6 +1673,8 @@ PANEL_TIER_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("POST", "/api/agent-build"),
         ("POST", "/api/watchdog/prompt"),
         ("POST", "/api/focus"),
+        ("POST", "/api/settings-changes/draft-line"),
+        ("GET", "/api/settings-changes/draftable"),
         ("GET", "/panel/events/mcp"),
         ("POST", "/panel/events/mcp"),
         ("DELETE", "/panel/events/mcp"),

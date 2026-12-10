@@ -79,6 +79,9 @@ from osprey.interfaces.web_terminal.routes.proxy import (
     panel_withheld,
 )
 from osprey.interfaces.web_terminal.routes.safety_switches import router as safety_switch_router
+from osprey.interfaces.web_terminal.routes.settings_changes import (
+    router as settings_changes_router,
+)
 from osprey.interfaces.web_terminal.routes.settings_page import router as settings_page_router
 from osprey.interfaces.web_terminal.routes.watchdog import make_notifier
 from osprey.interfaces.web_terminal.routes.watchdog import router as watchdog_router
@@ -259,6 +262,9 @@ SHELL_STYLE_BUNDLES: dict[str, tuple[str, ...]] = {
         "/static/css/watchdog-alert.css",
         "/static/css/sessions.css",
         "/static/css/settings.css",
+        "/static/css/settings-tray.css",
+        "/static/css/settings-my-requests.css",
+        "/static/css/settings-incoming.css",
         "/static/css/tour.css",
         "/static/css/login-nudge.css",
         "/static/css/undo-notice.css",
@@ -2492,6 +2498,7 @@ def create_app(
     app.include_router(watchdog_router)
     app.include_router(safety_switch_router)
     app.include_router(settings_page_router)
+    app.include_router(settings_changes_router)
 
     @app.get("/")
     async def root(request: Request):
