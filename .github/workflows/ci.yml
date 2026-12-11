@@ -687,6 +687,9 @@ jobs:
 
     - name: Run the V1 contract tests
       # The guard holds the connectors to the venv's site-packages, never the tag's source tree.
+      # The deselected test pins the tag's exact set of built-in types, which the OPC UA
+      # connector (#3328) grew by `opcua`. Remove the deselect when CONTRACT_TAG moves to the
+      # first release that carries it.
       run: >-
         python3 scripts/ci/compat_lane.py --package connectors pytest
         --python "$CONTRACT_DIR/.venv/bin/python" --cwd "$CONTRACT_DIR"
@@ -695,6 +698,7 @@ jobs:
         packages/osprey-connectors/tests/osprey_connectors_tests/contract_v1
         -m "not wallclock" -n 4 --dist loadgroup
         --timeout=600 --timeout-method=signal
+        --deselect tests/osprey_connectors_tests/contract_v1/test_connector_factory.py::test_the_builtin_table_names_each_builtin_and_loads_its_class
 
     - *capture-diagnostics
 
