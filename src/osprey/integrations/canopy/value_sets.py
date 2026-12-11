@@ -34,7 +34,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from osprey_connectors.safety_file import atomic_replace
+from osprey_connectors.safety_file import SHARED_DIR_MODE, atomic_replace
 
 __all__ = [
     "MAX_CHANNELS",
@@ -62,11 +62,6 @@ _MAX_TEXT_CHARS = 4096
 
 #: The largest set file read back, in bytes.
 _MAX_FILE_BYTES = 4 * 1024 * 1024
-
-#: The mode a directory created here gets: setgid and group-writable, so every
-#: web terminal of the deployment, each under its own uid, reads and replaces
-#: the same sets.
-_DIR_MODE = 0o2775
 
 #: The mode a set file gets, whatever the umask.
 _FILE_MODE = 0o664
@@ -118,8 +113,10 @@ def _open_target_dir(directory: Path) -> int:
 
     The store's root and the target's directory are shared by every identity
     of the deployment, so each is opened relative to its parent's descriptor
-    and never through a link. A directory created here gets :data:`_DIR_MODE`;
-    one that exists keeps the mode the deploy gave it.
+    and never through a link. A directory created here gets the deploy's
+    ``SHARED_DIR_MODE`` (setgid, group-writable, closed to others), so every
+    web terminal of the deployment, each under its own uid, reads and replaces
+    the same sets; one that exists keeps the mode the deploy gave it.
 
     Returns:
         The directory's open descriptor, which the caller closes.
@@ -151,7 +148,7 @@ def _open_target_dir(directory: Path) -> int:
             os.close(parent)
         if made:
             try:
-                os.fchmod(fd, _DIR_MODE)
+                os.fchmod(fd, SHARED_DIR_MODE)
             except OSError:
                 os.close(fd)
                 raise unusable from None
