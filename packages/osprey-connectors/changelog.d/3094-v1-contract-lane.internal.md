@@ -1,0 +1,1 @@
+Every pull request and every release tag runs the V1 contract release's `contract_v1` tests, checked out from `osprey-connectors-v2026.12.1`, against the connectors built at HEAD (`ci.yml`, job `connectors-v1-contract`). The nightly no longer runs a framework release's own connector tests, which reach into internals no release promises to keep.
