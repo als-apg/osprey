@@ -815,15 +815,14 @@ _DECLARED_FILES: tuple[re.Pattern[str], ...] = tuple(
 
 #: Per deployment, the fingerprint of every golden path and digest outside the
 #: declared deltas (:func:`_outside_the_deltas`), as the build recorded them at the
-#: post-sync commit 514bf66cd5, before the request store existed. The golden
-#: committed at that commit is older (its base_sha is the pre-merge one), so these
-#: come from regenerating it there. Changing one declares another delta: name it in
-#: the module docstring and PLAN.md's Guards line. :func:`_record` says how to
-#: recompute both records.
+#: merge of main's FROM-deployment images (39a95b644a). The deltas cover every path
+#: the request store writes, so these equal the build before the store on that
+#: base. Changing one declares another delta: name it in the module docstring and
+#: PLAN.md's Guards line. :func:`_record` says how to recompute both records.
 _OUTSIDE_THE_DELTAS_BEFORE_THE_STORE: dict[str, str] = {
-    "hello-world": "f04b43db474560a782a8d6688d18522531a9ae7feb4faa24199a29c32236ed73",
-    "demo": "89a4873e54d5a650f88e78202084d0ba130acc584eef36a56878e4fe825cee3d",
-    "person-layer-fixture": "ae8924eb02c162c819b5ae5dc9503a5c8e12c2b5fb2675e86f1d213e5eb6531f",
+    "hello-world": "01ad3bee4b0c059babcaea71c373149663b9107d8a183432f66c5f446050f2e1",
+    "demo": "6a6b80e8657c9d692f908fba41caa3e584e5e8e3608a9e9671d11bc4cad17839",
+    "person-layer-fixture": "19f30783666aa9996e8a91158d56a6f46465218cc1fa6e7e0bd4596f1cdf4ff3",
 }
 
 #: The same digests per area (:func:`_area`), so a failure names where the build moved.
@@ -833,10 +832,10 @@ _AREAS_BEFORE_THE_STORE: dict[str, dict[str, str]] = {
         ".dockerignore": "64338d2bc260",
         ".env.example": "f971e0ddf1b4",
         ".gitignore": "f11a141b2fcf",
-        ".image/hello-world": "629c274b469f",
+        ".image/hello-world": "4da297a07450",
         ".mcp.json": "dc27f7c1a909",
         "CLAUDE.md": "237486aced15",
-        "Dockerfile": "2199cf2e0a4b",
+        "Dockerfile": "b45a3935d6ba",
         "README.md": "d7a04aa78e11",
         "_mcp_servers": "cee98627487e",
         "config.yml": "6394b2099e72",
@@ -845,7 +844,7 @@ _AREAS_BEFORE_THE_STORE: dict[str, dict[str, str]] = {
         "env-chain.json": "76c7ee6445a8",
         "facility.json": "d0a6f80999ff",
         "osprey-labels.override.yml": "d50b9a301a2c",
-        "services": "5eb0e80fef76",
+        "services": "ee62bb553868",
         "web_terminals": "049df41a8919",
     },
     "demo": {
@@ -853,31 +852,31 @@ _AREAS_BEFORE_THE_STORE: dict[str, dict[str, str]] = {
         ".dockerignore": "64338d2bc260",
         ".env.example": "daa825643e40",
         ".gitignore": "f11a141b2fcf",
-        ".image/demo": "21be4e34087c",
-        ".image/demo-admin": "5fc1a5bfcf1b",
-        ".image/demo-channel-finder": "a43eeedbf325",
-        ".image/demo-knowledge": "6880ed7b76cc",
-        ".image/demo-logbook": "851342efb0d4",
-        ".image/demo-readonly": "72b6a95d7712",
-        ".image/demo-readwrite": "311a8fa04ae4",
+        ".image/demo": "f5b144d42fbe",
+        ".image/demo-admin": "9e8254baa48a",
+        ".image/demo-channel-finder": "d022e99aff97",
+        ".image/demo-knowledge": "e2f429acedef",
+        ".image/demo-logbook": "d1a5f5586edb",
+        ".image/demo-readonly": "501d46923986",
+        ".image/demo-readwrite": "0fca9d9be1e5",
         ".mcp.json": "d0681df23390",
         "CLAUDE.md": "fe4b2d3247b6",
-        "Dockerfile": "2f9347911dac",
+        "Dockerfile": "2853dc604521",
         "README.md": "4ba8be3b120f",
         "config.yml": "9de92f868737",
-        "data": "f5f60d7363b3",
-        "demo-admin": "65193a9bc8b3",
-        "demo-channel-finder": "83e3db2314c4",
-        "demo-knowledge": "01ab73d1731b",
-        "demo-logbook": "1d1684410e72",
-        "demo-readonly": "899a280c4121",
-        "demo-readwrite": "95c69b6d00c8",
+        "data": "f6d05a54587b",
+        "demo-admin": "f9b56e997e8b",
+        "demo-channel-finder": "0b837fae9bdf",
+        "demo-knowledge": "d9635ca438d4",
+        "demo-logbook": "fa5707b73456",
+        "demo-readonly": "bd4fee29ab58",
+        "demo-readwrite": "2a370a05ad2e",
         "docker": "434755b737f1",
         "env-chain.json": "e37e0d44d6e4",
-        "facility.json": "e09d82024da2",
+        "facility.json": "a97ace693af1",
         "osprey-deployment-packages": "97a5ea521ec0",
-        "osprey-labels.override.yml": "949ffb448338",
-        "services": "d324709e2602",
+        "osprey-labels.override.yml": "73ddbabf53dc",
+        "services": "8850ef8f05dd",
         "triggers.yml": "07d7fb000125",
         "web_terminals": "ebbc81d3604e",
     },
@@ -886,11 +885,11 @@ _AREAS_BEFORE_THE_STORE: dict[str, dict[str, str]] = {
         ".dockerignore": "64338d2bc260",
         ".env.example": "d62ec945a1a5",
         ".gitignore": "f11a141b2fcf",
-        ".image/pl": "9db0756c2eee",
-        ".image/pl-readonly": "1324733366c2",
+        ".image/pl": "e19041c86598",
+        ".image/pl-readonly": "a250144ae623",
         ".mcp.json": "dc27f7c1a909",
         "CLAUDE.md": "237486aced15",
-        "Dockerfile": "f80152fab385",
+        "Dockerfile": "3498fa434a1b",
         "README.md": "d96e47ae94f8",
         "config.yml": "dc1a3ba8ca39",
         "data": "6845148f9588",
@@ -898,8 +897,8 @@ _AREAS_BEFORE_THE_STORE: dict[str, dict[str, str]] = {
         "env-chain.json": "8070e54eb8aa",
         "facility.json": "d9de259a2a86",
         "osprey-labels.override.yml": "7ae55acd9ea3",
-        "pl-readonly": "bf289854339b",
-        "services": "e2a1a16d64ec",
+        "pl-readonly": "0d5fef6b97bd",
+        "services": "32477c19e5c1",
     },
 }
 
@@ -955,17 +954,18 @@ def _areas(files: dict[str, str]) -> dict[str, str]:
 def _record(golden: dict[str, Any]) -> tuple[dict[str, str], dict[str, dict[str, str]]]:
     """Both records of the build before the store, from a golden.
 
-    Regenerate the golden at the post-sync commit in a detached worktree, read the
-    records from it, then remove the worktree::
+    Regenerate the golden at the recorded commit in a detached worktree under
+    ``.claude/scratch/``, read the records from it, then remove the worktree::
 
-        git worktree add --detach /tmp/golden-514bf66 514bf66cd5
-        cd /tmp/golden-514bf66 && PYTHONPATH=src:.:packages/osprey-connectors/tests \\
+        git worktree add --detach .claude/scratch/golden-39a95b6 39a95b644a
+        cd .claude/scratch/golden-39a95b6 && \\
+            PYTHONPATH=src:.:packages/osprey-connectors/tests \\
             <this tree>/.venv/bin/python tests/cli/test_person_layer_baseline.py
         cd <this tree> && ./.venv/bin/python -c "import json; \\
             from tests.interfaces.test_no_render_writers import _record; \\
             print(_record(json.load(open(\\
-            '/tmp/golden-514bf66/tests/cli/golden/person_layer_baseline.json'))))"
-        git worktree remove --force /tmp/golden-514bf66
+            '.claude/scratch/golden-39a95b6/tests/cli/golden/person_layer_baseline.json'))))"
+        git worktree remove --force .claude/scratch/golden-39a95b6
     """
     deployments = golden["deployments"]
     return (
@@ -986,7 +986,7 @@ class TestTheBuildMovesOnlyByItsDeclaredDeltas:
         assert _outside_the_deltas(files) == _OUTSIDE_THE_DELTAS_BEFORE_THE_STORE[deployment], (
             f"{deployment}: files outside the declared deltas are added, removed or built "
             f"differently than before the request store, under: {', '.join(moved) or '?'}. "
-            "Regenerate the golden at 514bf66cd5 (see _OUTSIDE_THE_DELTAS_BEFORE_THE_STORE) "
+            "Regenerate the golden at 39a95b644a (see _OUTSIDE_THE_DELTAS_BEFORE_THE_STORE) "
             "and diff it with golden/person_layer_baseline.json for the files."
         )
 

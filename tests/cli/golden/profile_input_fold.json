@@ -17,8 +17,8 @@
         "digest": "b114bd3f0234a577c3fee6dedef252d098e4dc7b0b75f945e65a41670dd2ce8d"
       }
     ],
-    "profile_hash": "sha256:415c5cfbe12d24fd6aee1569af77b5aa779ef44df602e99292dd3a7bbd60c882",
-    "preset_hash": "sha256:ff6d1b0ca8c3339b22fc0b661ef5c353c106bf7e5991a9c18bbdb649bfb1d008"
+    "profile_hash": "sha256:11d1323282bb67f862d1c28b37cc7fefa51bb738e2611269a4361c9c138fb790",
+    "preset_hash": "sha256:fe5db225cd6063d472efecb81af5e3737ee41ab58449466abb27d865273a5a92"
   },
   "demo": {
     "inputs": [
@@ -70,7 +70,7 @@
       {
         "key": "tiers/admin.yml",
         "label": "tier",
-        "digest": "d129a762f2015d8cd2c471a11287ae9ac3e7d11f7c2d145f6b054bd2f64e745d"
+        "digest": "1c4f4261d40a9dd43a4a8eefb75d16559c5964506f18da5f017f03690f4dd457"
       },
       {
         "key": "tiers/channel-finder.yml",
@@ -100,10 +100,10 @@
       {
         "key": "apps/panel-builder/",
         "label": "app:panel-builder",
-        "digest": "b2ba6981b6cdf81dcc15d8329e88655733dfb4fdeebe8dd91530437a293dd3cb"
+        "digest": "b6966ff2b0cca306dec7775850f163993e17413724bc3b87b2181a9c5ef62074"
       }
     ],
-    "profile_hash": "sha256:6c6dce55fed312a9b16d877de960db843ec2f682427ffeabd7a5de820f188a24",
-    "preset_hash": "sha256:f418d12d73a3eb23542dc18ee2056bb35e88ed8a9debc66e26a8fb84e59c0dce"
+    "profile_hash": "sha256:1bc9b8a184069016e1ee701e283b1752d8c418876d03bc405d4a64d3aad27466",
+    "preset_hash": "sha256:1c1640025ef57c7e38ff282828ee7fd75ff8e2db3008e9b82322deadac58775e"
   }
 }
