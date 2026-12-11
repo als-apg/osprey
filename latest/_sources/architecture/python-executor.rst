@@ -128,7 +128,7 @@ Ten safety layers are applied in sequence:
 3. **Readonly import denylist** (``check_readonly_imports``)---a
    ``readonly`` run may not import control-system client libraries
    (``epics``, ``epicscorelibs``, ``aioca``, ``p4p``, ``caproto``,
-   ``pvaccess``, ``tango``, ``doocs4py``) at all. Reads go through
+   ``pvaccess``, ``tango``, ``doocs4py``, ``asyncua``, ``opcua``) at all. Reads go through
    ``read_channel()``. The list is derived from the client half of the write
    surface below, so a client added there is denied at import in the same
    change.
@@ -255,6 +255,20 @@ resolved dynamically:
     well as on ``DeviceProxy``. A Tango command acts on the device rather
     than reading it.
 
+- **OPC UA** (``asyncua``, and the legacy ``opcua`` package):
+
+  - ``Node.write_value`` and its aliases, ``write_attribute``,
+    ``write_params`` and the other attribute setters on ``Node``
+  - ``Client.write_values``
+  - ``write`` and ``write_attributes`` on the client's ``UaClient`` and on the
+    ``UaSession`` every ``Node`` writes through, so ``asyncua.sync`` and a
+    node built by hand are covered too
+  - the node-management and history-update services (``add_nodes``,
+    ``delete_nodes``, ``add_references``, ``delete_references``,
+    ``history_update``), which edit the server's address space
+  - ``call_method`` and the ``call`` service beneath it. An OPC UA method
+    acts on the server rather than reading a value.
+
 **Acquisition frameworks.** These drive hardware through a client below them,
 so their write entry points refuse. They are also ordinary document and
 analysis libraries, so *importing* them stays allowed in a ``readonly`` run:
@@ -319,6 +333,10 @@ recorded.
 - **Tango** --- the attribute writes on ``DeviceProxy`` (also under the
   legacy ``PyTango`` name), ``AttributeProxy.write`` and its variants, and
   ``Group.write_attribute``
+- **OPC UA** --- every write above except the method calls, in ``asyncua``
+  and the legacy ``opcua`` package. The node-management and history-update
+  services are refused here too: the connector has no route for them, so no
+  connector write can stand in for one
 - **pvaPy**:
 
   - ``MultiChannel.put`` and ``putAsDoubleArray``, a write to a list of
@@ -334,6 +352,15 @@ raw Channel Access write, the one ``caput`` makes, so it is refused here like
 ``caput`` (``_ARMED_CA_PROVIDER``). pvaPy gives a channel no way to name its
 provider, so the block records the provider as each channel is constructed.
 A channel it holds no record for is refused rather than trusted.
+
+OPC UA's request funnel is answered per request (``_ARMED_BY_REQUEST``).
+asyncua sends every service call, reads included, through
+``UaSession._send_request`` and the socket protocol's ``send_request``, which
+take any request object, so they are not rows of the table above. A request
+for a write service handed to them directly is refused like a raw write, a
+method call gets the ``_ARMED_RPC`` answer, and every other request passes. A
+request the block cannot identify as one of asyncua's own is refused.
+python-opcua's socket client is answered the same way.
 
 ``_ARMED_CHECKED`` --- **limits-checked, not refused**: the PVAccess puts.
 The connector reads PVAccess but does not write it yet. So a raw put is the
@@ -351,9 +378,10 @@ check and is refused. A run with limits off lets them through. They move to
   ``asyncPut``, ``parsePut`` and ``parsePutGet``, on a channel opened on
   PVAccess (pvaPy's default) only
 
-``_ARMED_RPC`` --- p4p's ``Context.rpc``, pvaPy's ``RpcClient.invoke`` and
-Tango's ``command_inout`` (on ``DeviceProxy``, ``Connection`` and ``Group``).
-An rpc payload or a Tango command has no channel value a connector write could
+``_ARMED_RPC`` --- p4p's ``Context.rpc``, pvaPy's ``RpcClient.invoke``,
+Tango's ``command_inout`` (on ``DeviceProxy``, ``Connection`` and ``Group``)
+and OPC UA's ``call_method`` and ``call`` service. An rpc payload, a Tango
+command or an OPC UA method call has no channel value a connector write could
 carry, so no ``write_channel`` call can stand in for one. An executor run with
 the limits database on **refuses** them, because nothing could bound them; a
 run with limits off **lets them through**.

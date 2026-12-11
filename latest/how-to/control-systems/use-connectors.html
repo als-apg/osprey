@@ -978,7 +978,68 @@ the operator to interpret.</p>
 </div>
 </div>
 <input id="sd-tab-item-4" name="sd-tab-set-0" type="radio">
-<label class="sd-tab-label" data-sync-group="cs" data-sync-id="va" for="sd-tab-item-4">
+<label class="sd-tab-label" data-sync-group="cs" data-sync-id="opcua" for="sd-tab-item-4">
+OPC UA</label><div class="sd-tab-content docutils">
+<p>OPC UA, the protocol PLCs and industrial controllers speak. A channel
+address is a NodeId: <code class="docutils literal notranslate"><span class="pre">ns=2;s=Magnet.Q1.Current</span></code>, or with the
+namespace named by its URI, <code class="docutils literal notranslate"><span class="pre">nsu=urn:plant:magnets;s=Magnet.Q1.Current</span></code>.
+A namespace index can change when the server restarts and its URI
+cannot, so the URI form is the one to write into a limits database; both
+name the same channel. The block names the one <code class="docutils literal notranslate"><span class="pre">opc.tcp://</span></code> server
+the connector speaks to and how the session is secured:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">control_system</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">opcua</span>
+<span class="w">  </span><span class="nt">connector</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">opcua</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">url</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">opc.tcp://plc.facility.edu:4840</span><span class="w">    </span><span class="c1"># the one server this connector speaks to</span>
+<span class="w">      </span><span class="nt">timeout_s</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">5.0</span><span class="w">                          </span><span class="c1"># seconds per call</span>
+<span class="w">      </span><span class="nt">security</span><span class="p">:</span><span class="w">                               </span><span class="c1"># required; `policy: none` is stated, never assumed</span>
+<span class="w">        </span><span class="nt">policy</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">basic256sha256</span>
+<span class="w">        </span><span class="nt">mode</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">sign_and_encrypt</span><span class="w">                </span><span class="c1"># or sign</span>
+<span class="w">        </span><span class="nt">certificate</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/etc/osprey/opcua/client-cert.der</span>
+<span class="w">        </span><span class="nt">private_key</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/etc/osprey/opcua/client-key.pem</span>
+<span class="w">        </span><span class="nt">server_certificate</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/etc/osprey/opcua/server-cert.der</span><span class="w">   </span><span class="c1"># the one server the session is held to</span>
+<span class="w">        </span><span class="c1"># private_key_password_env: OPCUA_KEY_PASSWORD</span>
+<span class="w">      </span><span class="c1"># auth:                                 # optional; without it the session is anonymous</span>
+<span class="w">      </span><span class="c1">#   username: osprey</span>
+<span class="w">      </span><span class="c1">#   password_env: OPCUA_PASSWORD</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">security.policy</span></code> is required: <code class="docutils literal notranslate"><span class="pre">none</span></code>, <code class="docutils literal notranslate"><span class="pre">basic256sha256</span></code>,
+<code class="docutils literal notranslate"><span class="pre">aes128_sha256_rsaoaep</span></code> or <code class="docutils literal notranslate"><span class="pre">aes256_sha256_rsapss</span></code>. Any policy but
+<code class="docutils literal notranslate"><span class="pre">none</span></code> takes a <code class="docutils literal notranslate"><span class="pre">mode</span></code>, the client’s <code class="docutils literal notranslate"><span class="pre">certificate</span></code> and
+<code class="docutils literal notranslate"><span class="pre">private_key</span></code>, and the <code class="docutils literal notranslate"><span class="pre">server_certificate</span></code> the session is held
+to. Passwords are not written into the config: <code class="docutils literal notranslate"><span class="pre">auth</span></code> and
+<code class="docutils literal notranslate"><span class="pre">private_key_password_env</span></code> name the environment variables that hold
+them. A script or notebook run starts from a scrubbed environment, so
+list those variables under <code class="docutils literal notranslate"><span class="pre">python_executor.child_env_passthrough</span></code>
+for such a run to open a session; without them it reports the connector
+unavailable.</p>
+<p>A read that does not answer within <code class="docutils literal notranslate"><span class="pre">timeout_s</span></code> raises
+<code class="docutils literal notranslate"><span class="pre">TimeoutError</span></code>, and a write that runs out is reported <code class="docutils literal notranslate"><span class="pre">unconfirmed</span></code>,
+as for DOOCS and TANGO. A session the server drops is not rebuilt in
+place: every later call reports the connector unavailable until it is
+replaced.</p>
+<p>Only the Value attribute of <strong>Variable</strong> nodes is exposed. OPC UA
+<em>methods</em> (the Call service) carry arbitrary payloads the limits
+database cannot bound, so they have no seam in the connector contract –
+the same reason TANGO exposes no commands.</p>
+<p>A write is sent as the node’s own data type, because a server refuses
+any other: a whole-numbered float becomes an integer for an integer
+node, and a state written as its label becomes its index on a node that
+reports its states. Reads report the status code as the channel’s alarm
+state (Uncertain as a minor alarm, Bad as a major one).</p>
+<p>The connector requires <code class="docutils literal notranslate"><span class="pre">asyncua</span></code>. The import is deferred to
+<code class="docutils literal notranslate"><span class="pre">connect()</span></code>, so the name registers everywhere and only fails – with a
+clear <code class="docutils literal notranslate"><span class="pre">ImportError</span></code> – where <code class="docutils literal notranslate"><span class="pre">asyncua</span></code> is not installed.</p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>OPC UA confirms a write the way every connector does: one fresh read
+of the node, compared exactly against the value that was sent.</p>
+</div>
+</div>
+<input id="sd-tab-item-5" name="sd-tab-set-0" type="radio">
+<label class="sd-tab-label" data-sync-group="cs" data-sync-id="va" for="sd-tab-item-5">
 Virtual Accelerator</label><div class="sd-tab-content docutils">
 <p>The containerized simulator, over real EPICS Channel Access – it behaves
 like <code class="docutils literal notranslate"><span class="pre">epics</span></code> but tracks setpoints through the simulator’s LUME-backed
@@ -991,8 +1052,8 @@ simulator in process can’t run plans):</p>
 <p>See <a class="reference internal" href="use-virtual-accelerator.html"><span class="doc">Use the Virtual Accelerator</span></a> for running it and
 <a class="reference internal" href="../../architecture/virtual-accelerator.html"><span class="doc">Virtual Accelerator</span></a> for how it works.</p>
 </div>
-<input id="sd-tab-item-5" name="sd-tab-set-0" type="radio">
-<label class="sd-tab-label" data-sync-group="cs" data-sync-id="custom" for="sd-tab-item-5">
+<input id="sd-tab-item-6" name="sd-tab-set-0" type="radio">
+<label class="sd-tab-label" data-sync-group="cs" data-sync-id="custom" for="sd-tab-item-6">
 Your own</label><div class="sd-tab-content docutils">
 <p>Any other stack OSPREY does not ship a connector for: write a custom
 connector against the same interface and register it with
@@ -1012,8 +1073,8 @@ config is read, and again when the connector connects.</p>
 <p>Historical data goes through a parallel <code class="docutils literal notranslate"><span class="pre">archiver:</span></code> block, chosen
 independently of the control system:</p>
 <div class="sd-tab-set docutils">
-<input checked="checked" id="sd-tab-item-6" name="sd-tab-set-1" type="radio">
-<label class="sd-tab-label" data-sync-group="cs" data-sync-id="in-process" for="sd-tab-item-6">
+<input checked="checked" id="sd-tab-item-7" name="sd-tab-set-1" type="radio">
+<label class="sd-tab-label" data-sync-group="cs" data-sync-id="in-process" for="sd-tab-item-7">
 Mock</label><div class="sd-tab-content docutils">
 <p>History for the addresses of the built facility file — the development
 default:</p>
@@ -1022,8 +1083,8 @@ default:</p>
 </pre></div>
 </div>
 </div>
-<input id="sd-tab-item-7" name="sd-tab-set-1" type="radio">
-<label class="sd-tab-label" data-sync-group="cs" data-sync-id="epics" for="sd-tab-item-7">
+<input id="sd-tab-item-8" name="sd-tab-set-1" type="radio">
+<label class="sd-tab-label" data-sync-group="cs" data-sync-id="epics" for="sd-tab-item-8">
 EPICS</label><div class="sd-tab-content docutils">
 <p>The EPICS Archiver Appliance:</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">archiver</span><span class="p">:</span>
@@ -1077,8 +1138,8 @@ worker, so the same key works in a container; the file must be on the
 deploy host when <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> runs. <code class="docutils literal notranslate"><span class="pre">images.site_ca</span></code> remains the way
 to add a CA to every image.</p>
 </div>
-<input id="sd-tab-item-8" name="sd-tab-set-1" type="radio">
-<label class="sd-tab-label" data-sync-group="cs" data-sync-id="doocs" for="sd-tab-item-8">
+<input id="sd-tab-item-9" name="sd-tab-set-1" type="radio">
+<label class="sd-tab-label" data-sync-group="cs" data-sync-id="doocs" for="sd-tab-item-9">
 DOOCS</label><div class="sd-tab-content docutils">
 <p>DOOCS <em>local histories</em> — only meaningful alongside <code class="docutils literal notranslate"><span class="pre">type:</span> <span class="pre">doocs</span></code>, and
 needing the same environment-supplied <code class="docutils literal notranslate"><span class="pre">doocs4py</span></code>:</p>
@@ -1089,8 +1150,8 @@ needing the same environment-supplied <code class="docutils literal notranslate"
 </pre></div>
 </div>
 </div>
-<input id="sd-tab-item-9" name="sd-tab-set-1" type="radio">
-<label class="sd-tab-label" data-sync-group="cs" data-sync-id="mongodb" for="sd-tab-item-9">
+<input id="sd-tab-item-10" name="sd-tab-set-1" type="radio">
+<label class="sd-tab-label" data-sync-group="cs" data-sync-id="mongodb" for="sd-tab-item-10">
 MongoDB</label><div class="sd-tab-content docutils">
 <p>For facilities that store time-series PV data in MongoDB rather than an
 EPICS Archiver Appliance:</p>
@@ -1164,8 +1225,8 @@ are still returned correctly, each on its own timestamp series. The
 connector’s MongoDB client ships with OSPREY, so there is nothing extra
 to install.</p>
 </div>
-<input id="sd-tab-item-10" name="sd-tab-set-1" type="radio">
-<label class="sd-tab-label" data-sync-group="cs" data-sync-id="mya" for="sd-tab-item-10">
+<input id="sd-tab-item-11" name="sd-tab-set-1" type="radio">
+<label class="sd-tab-label" data-sync-group="cs" data-sync-id="mya" for="sd-tab-item-11">
 MYA</label><div class="sd-tab-content docutils">
 <p>MYA, Jefferson Lab’s archiver, read over its <code class="docutils literal notranslate"><span class="pre">myquery</span></code> HTTP service.
 Every key is optional – the <code class="docutils literal notranslate"><span class="pre">jlab-archiver-client</span></code> library carries its

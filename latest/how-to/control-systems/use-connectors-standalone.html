@@ -617,10 +617,10 @@ DEMO:MODE 1 STANDBY
 reads as its integer index, with the state’s name in <code class="docutils literal notranslate"><span class="pre">metadata.enum_label</span></code>.
 <code class="docutils literal notranslate"><span class="pre">read_multiple_channels</span></code> leaves out a channel that failed to read rather than
 raising, so check the keys of what it returns.</p>
-<p>Every connector answers the same methods. To read a DOOCS or Tango control
-system, change <code class="docutils literal notranslate"><span class="pre">type</span></code> and its <code class="docutils literal notranslate"><span class="pre">connector</span></code> block;
-<a class="reference internal" href="use-connectors.html"><span class="doc">Use Connectors</span></a> has the block for each, and the client library the DOOCS
-and Tango connectors need, which this package does not install.</p>
+<p>Every connector answers the same methods. To read a DOOCS, Tango or OPC UA
+control system, change <code class="docutils literal notranslate"><span class="pre">type</span></code> and its <code class="docutils literal notranslate"><span class="pre">connector</span></code> block;
+<a class="reference internal" href="use-connectors.html"><span class="doc">Use Connectors</span></a> has the block for each, and the client library the DOOCS,
+Tango and OPC UA connectors need, which this package does not install.</p>
 </section>
 <section id="read-history">
 <h2>Read history<a class="headerlink" href="#read-history" title="Link to this heading">#</a></h2>

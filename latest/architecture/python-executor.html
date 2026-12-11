@@ -607,7 +607,7 @@ execution mode; see
 <li><p><strong>Readonly import denylist</strong> (<code class="docutils literal notranslate"><span class="pre">check_readonly_imports</span></code>)—a
 <code class="docutils literal notranslate"><span class="pre">readonly</span></code> run may not import control-system client libraries
 (<code class="docutils literal notranslate"><span class="pre">epics</span></code>, <code class="docutils literal notranslate"><span class="pre">epicscorelibs</span></code>, <code class="docutils literal notranslate"><span class="pre">aioca</span></code>, <code class="docutils literal notranslate"><span class="pre">p4p</span></code>, <code class="docutils literal notranslate"><span class="pre">caproto</span></code>,
-<code class="docutils literal notranslate"><span class="pre">pvaccess</span></code>, <code class="docutils literal notranslate"><span class="pre">tango</span></code>, <code class="docutils literal notranslate"><span class="pre">doocs4py</span></code>) at all. Reads go through
+<code class="docutils literal notranslate"><span class="pre">pvaccess</span></code>, <code class="docutils literal notranslate"><span class="pre">tango</span></code>, <code class="docutils literal notranslate"><span class="pre">doocs4py</span></code>, <code class="docutils literal notranslate"><span class="pre">asyncua</span></code>, <code class="docutils literal notranslate"><span class="pre">opcua</span></code>) at all. Reads go through
 <code class="docutils literal notranslate"><span class="pre">read_channel()</span></code>. The list is derived from the client half of the write
 surface below, so a client added there is denied at import in the same
 change.</p></li>
@@ -724,6 +724,21 @@ well as on <code class="docutils literal notranslate"><span class="pre">DevicePr
 than reading it.</p></li>
 </ul>
 </li>
+<li><p><strong>OPC UA</strong> (<code class="docutils literal notranslate"><span class="pre">asyncua</span></code>, and the legacy <code class="docutils literal notranslate"><span class="pre">opcua</span></code> package):</p>
+<ul>
+<li><p><code class="docutils literal notranslate"><span class="pre">Node.write_value</span></code> and its aliases, <code class="docutils literal notranslate"><span class="pre">write_attribute</span></code>,
+<code class="docutils literal notranslate"><span class="pre">write_params</span></code> and the other attribute setters on <code class="docutils literal notranslate"><span class="pre">Node</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">Client.write_values</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">write</span></code> and <code class="docutils literal notranslate"><span class="pre">write_attributes</span></code> on the client’s <code class="docutils literal notranslate"><span class="pre">UaClient</span></code> and on the
+<code class="docutils literal notranslate"><span class="pre">UaSession</span></code> every <code class="docutils literal notranslate"><span class="pre">Node</span></code> writes through, so <code class="docutils literal notranslate"><span class="pre">asyncua.sync</span></code> and a
+node built by hand are covered too</p></li>
+<li><p>the node-management and history-update services (<code class="docutils literal notranslate"><span class="pre">add_nodes</span></code>,
+<code class="docutils literal notranslate"><span class="pre">delete_nodes</span></code>, <code class="docutils literal notranslate"><span class="pre">add_references</span></code>, <code class="docutils literal notranslate"><span class="pre">delete_references</span></code>,
+<code class="docutils literal notranslate"><span class="pre">history_update</span></code>), which edit the server’s address space</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">call_method</span></code> and the <code class="docutils literal notranslate"><span class="pre">call</span></code> service beneath it. An OPC UA method
+acts on the server rather than reading a value.</p></li>
+</ul>
+</li>
 </ul>
 <p><strong>Acquisition frameworks.</strong> These drive hardware through a client below them,
 so their write entry points refuse. They are also ordinary document and
@@ -785,6 +800,10 @@ recorded.</p>
 <li><p><strong>Tango</strong> — the attribute writes on <code class="docutils literal notranslate"><span class="pre">DeviceProxy</span></code> (also under the
 legacy <code class="docutils literal notranslate"><span class="pre">PyTango</span></code> name), <code class="docutils literal notranslate"><span class="pre">AttributeProxy.write</span></code> and its variants, and
 <code class="docutils literal notranslate"><span class="pre">Group.write_attribute</span></code></p></li>
+<li><p><strong>OPC UA</strong> — every write above except the method calls, in <code class="docutils literal notranslate"><span class="pre">asyncua</span></code>
+and the legacy <code class="docutils literal notranslate"><span class="pre">opcua</span></code> package. The node-management and history-update
+services are refused here too: the connector has no route for them, so no
+connector write can stand in for one</p></li>
 <li><p><strong>pvaPy</strong>:</p>
 <ul>
 <li><p><code class="docutils literal notranslate"><span class="pre">MultiChannel.put</span></code> and <code class="docutils literal notranslate"><span class="pre">putAsDoubleArray</span></code>, a write to a list of
@@ -802,6 +821,14 @@ raw Channel Access write, the one <code class="docutils literal notranslate"><sp
 <code class="docutils literal notranslate"><span class="pre">caput</span></code> (<code class="docutils literal notranslate"><span class="pre">_ARMED_CA_PROVIDER</span></code>). pvaPy gives a channel no way to name its
 provider, so the block records the provider as each channel is constructed.
 A channel it holds no record for is refused rather than trusted.</p>
+<p>OPC UA’s request funnel is answered per request (<code class="docutils literal notranslate"><span class="pre">_ARMED_BY_REQUEST</span></code>).
+asyncua sends every service call, reads included, through
+<code class="docutils literal notranslate"><span class="pre">UaSession._send_request</span></code> and the socket protocol’s <code class="docutils literal notranslate"><span class="pre">send_request</span></code>, which
+take any request object, so they are not rows of the table above. A request
+for a write service handed to them directly is refused like a raw write, a
+method call gets the <code class="docutils literal notranslate"><span class="pre">_ARMED_RPC</span></code> answer, and every other request passes. A
+request the block cannot identify as one of asyncua’s own is refused.
+python-opcua’s socket client is answered the same way.</p>
 <p><code class="docutils literal notranslate"><span class="pre">_ARMED_CHECKED</span></code> — <strong>limits-checked, not refused</strong>: the PVAccess puts.
 The connector reads PVAccess but does not write it yet. So a raw put is the
 one PVAccess write route a <code class="docutils literal notranslate"><span class="pre">readwrite</span></code> run has, and refusing it would take
@@ -818,9 +845,10 @@ clients</p></li>
 <code class="docutils literal notranslate"><span class="pre">asyncPut</span></code>, <code class="docutils literal notranslate"><span class="pre">parsePut</span></code> and <code class="docutils literal notranslate"><span class="pre">parsePutGet</span></code>, on a channel opened on
 PVAccess (pvaPy’s default) only</p></li>
 </ul>
-<p><code class="docutils literal notranslate"><span class="pre">_ARMED_RPC</span></code> — p4p’s <code class="docutils literal notranslate"><span class="pre">Context.rpc</span></code>, pvaPy’s <code class="docutils literal notranslate"><span class="pre">RpcClient.invoke</span></code> and
-Tango’s <code class="docutils literal notranslate"><span class="pre">command_inout</span></code> (on <code class="docutils literal notranslate"><span class="pre">DeviceProxy</span></code>, <code class="docutils literal notranslate"><span class="pre">Connection</span></code> and <code class="docutils literal notranslate"><span class="pre">Group</span></code>).
-An rpc payload or a Tango command has no channel value a connector write could
+<p><code class="docutils literal notranslate"><span class="pre">_ARMED_RPC</span></code> — p4p’s <code class="docutils literal notranslate"><span class="pre">Context.rpc</span></code>, pvaPy’s <code class="docutils literal notranslate"><span class="pre">RpcClient.invoke</span></code>,
+Tango’s <code class="docutils literal notranslate"><span class="pre">command_inout</span></code> (on <code class="docutils literal notranslate"><span class="pre">DeviceProxy</span></code>, <code class="docutils literal notranslate"><span class="pre">Connection</span></code> and <code class="docutils literal notranslate"><span class="pre">Group</span></code>)
+and OPC UA’s <code class="docutils literal notranslate"><span class="pre">call_method</span></code> and <code class="docutils literal notranslate"><span class="pre">call</span></code> service. An rpc payload, a Tango
+command or an OPC UA method call has no channel value a connector write could
 carry, so no <code class="docutils literal notranslate"><span class="pre">write_channel</span></code> call can stand in for one. An executor run with
 the limits database on <strong>refuses</strong> them, because nothing could bound them; a
 run with limits off <strong>lets them through</strong>.</p>

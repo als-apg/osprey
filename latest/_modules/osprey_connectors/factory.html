@@ -1135,6 +1135,13 @@
         <span class="s2">&quot;TangoConnector&quot;</span><span class="p">,</span>
         <span class="s2">&quot;TANGO Controls control system connector (requires PyTango)&quot;</span><span class="p">,</span>
     <span class="p">),</span>
+    <span class="n">BuiltinConnector</span><span class="p">(</span>
+        <span class="n">types</span><span class="o">.</span><span class="n">OPCUA</span><span class="p">,</span>
+        <span class="s2">&quot;control_system&quot;</span><span class="p">,</span>
+        <span class="s2">&quot;osprey_connectors.control_system._opcua_connector&quot;</span><span class="p">,</span>
+        <span class="s2">&quot;OPCUAConnector&quot;</span><span class="p">,</span>
+        <span class="s2">&quot;OPC UA control system connector (requires asyncua)&quot;</span><span class="p">,</span>
+    <span class="p">),</span>
     <span class="c1"># The live stand-in is a soft IOC, so the EPICS connector is what reaches</span>
     <span class="c1"># it — but it registers under its own name rather than sharing &#39;epics&#39;.</span>
     <span class="c1"># The registry key is what build_control_system_connector() stamps onto</span>

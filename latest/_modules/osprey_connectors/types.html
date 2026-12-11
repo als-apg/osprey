@@ -508,6 +508,7 @@
     <span class="s2">&quot;MOCK_ARCHIVER&quot;</span><span class="p">,</span>
     <span class="s2">&quot;MONGODB_ARCHIVER&quot;</span><span class="p">,</span>
     <span class="s2">&quot;MYA_ARCHIVER&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;OPCUA&quot;</span><span class="p">,</span>
     <span class="s2">&quot;RETIRED_CONTROL_SYSTEM_TYPES&quot;</span><span class="p">,</span>
     <span class="s2">&quot;SERVED&quot;</span><span class="p">,</span>
     <span class="s2">&quot;SERVING_KEY&quot;</span><span class="p">,</span>
@@ -583,6 +584,7 @@
 <span class="n">VIRTUAL_ACCELERATOR</span> <span class="o">=</span> <span class="s2">&quot;virtual_accelerator&quot;</span>
 <span class="n">DOOCS</span> <span class="o">=</span> <span class="s2">&quot;doocs&quot;</span>
 <span class="n">TANGO</span> <span class="o">=</span> <span class="s2">&quot;tango&quot;</span>
+<span class="n">OPCUA</span> <span class="o">=</span> <span class="s2">&quot;opcua&quot;</span>
 
 <span class="c1">#: The live stand-in: a facility-shaped soft IOC a deployment runs for itself.</span>
 <span class="c1">#: A connector type of its own — served by the EPICS connector, but keyed apart</span>
@@ -612,6 +614,7 @@
 <span class="n">TRANSPORT_CA</span> <span class="o">=</span> <span class="s2">&quot;ca&quot;</span>
 <span class="n">_TRANSPORT_DOOCS</span> <span class="o">=</span> <span class="s2">&quot;doocs&quot;</span>
 <span class="n">_TRANSPORT_TANGO</span> <span class="o">=</span> <span class="s2">&quot;tango&quot;</span>
+<span class="n">_TRANSPORT_OPCUA</span> <span class="o">=</span> <span class="s2">&quot;opcua&quot;</span>
 
 <span class="c1">#: The wire each built-in type speaks when it is served over a network. There</span>
 <span class="c1">#: is no PVAccess row: the EPICS-family connectors carry PVAccess channels beside</span>
@@ -623,6 +626,7 @@
     <span class="n">LIVE_STANDIN</span><span class="p">:</span> <span class="n">TRANSPORT_CA</span><span class="p">,</span>
     <span class="n">DOOCS</span><span class="p">:</span> <span class="n">_TRANSPORT_DOOCS</span><span class="p">,</span>
     <span class="n">TANGO</span><span class="p">:</span> <span class="n">_TRANSPORT_TANGO</span><span class="p">,</span>
+    <span class="n">OPCUA</span><span class="p">:</span> <span class="n">_TRANSPORT_OPCUA</span><span class="p">,</span>
 <span class="p">}</span>
 
 <span class="c1"># -- Retired type names --</span>
@@ -646,7 +650,7 @@
 <span class="n">MYA_ARCHIVER</span> <span class="o">=</span> <span class="s2">&quot;mya_archiver&quot;</span>
 
 <span class="c1"># -- CLI choice lists (only types with implementations) --</span>
-<span class="n">CLI_CONTROL_SYSTEM_TYPES</span> <span class="o">=</span> <span class="p">[</span><span class="n">EPICS</span><span class="p">,</span> <span class="n">VIRTUAL_ACCELERATOR</span><span class="p">,</span> <span class="n">DOOCS</span><span class="p">,</span> <span class="n">TANGO</span><span class="p">]</span>
+<span class="n">CLI_CONTROL_SYSTEM_TYPES</span> <span class="o">=</span> <span class="p">[</span><span class="n">EPICS</span><span class="p">,</span> <span class="n">VIRTUAL_ACCELERATOR</span><span class="p">,</span> <span class="n">DOOCS</span><span class="p">,</span> <span class="n">TANGO</span><span class="p">,</span> <span class="n">OPCUA</span><span class="p">]</span>
 <span class="n">_CLI_ARCHIVER_TYPES</span> <span class="o">=</span> <span class="p">[</span>
     <span class="n">MOCK_ARCHIVER</span><span class="p">,</span>
     <span class="n">EPICS_ARCHIVER</span><span class="p">,</span>
