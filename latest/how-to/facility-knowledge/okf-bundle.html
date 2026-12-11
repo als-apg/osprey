@@ -747,8 +747,9 @@ single-user deployment and behind a per-user mount alike. In the operator
 chat, clicking such a link opens the KNOWLEDGE panel in
 the workspace at that concept.</p>
 <p><strong>The facility-knowledge subagent.</strong> When it is enabled in a project’s
-config, the main OSPREY agent delegates facility knowledge questions to this
-dedicated specialist rather than handling them inline. The subagent has
+config, the main OSPREY agent looks up a single concept itself and hands
+a question that needs several documents read and combined to this
+dedicated specialist. The subagent has
 access only to the four read-only tools (<code class="docutils literal notranslate"><span class="pre">list_concepts</span></code>,
 <code class="docutils literal notranslate"><span class="pre">read_concept</span></code>, <code class="docutils literal notranslate"><span class="pre">search</span></code>, <code class="docutils literal notranslate"><span class="pre">view_asset</span></code>) and follows a fixed
 retrieval strategy: list first to orient, search to narrow, read to
