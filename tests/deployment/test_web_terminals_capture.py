@@ -184,6 +184,8 @@ def _stub_render_builds(monkeypatch, tmp_path, units, build_cmd=None):
         "_render_image_build_cmd",
         lambda *args: list(build_cmd) if build_cmd else ["docker", "build", "."],
     )
+    # The deployment's image every render is built FROM; its build has its own tests.
+    monkeypatch.setattr(container_lifecycle, "build_deployment_image", lambda *a, **k: "demo:local")
 
 
 def _unit(project: str, render: str, tmp_path) -> dict:
@@ -274,7 +276,9 @@ def test_render_build_is_watched_under_its_own_image_tag(monkeypatch, tmp_path):
 def test_render_image_build_cmd_pins_plain_progress_on_docker(tmp_path):
     """The live view is parsed from BuildKit's plain stream, so plain is pinned
     rather than left to `auto` degrading under the capture pipe."""
-    cmd = render_images._render_image_build_cmd("docker", str(tmp_path), "demo", "ops", {}, "demo")
+    cmd = render_images._render_image_build_cmd(
+        "docker", str(tmp_path), "demo", "ops", "demo:local"
+    )
     assert cmd[cmd.index("--progress") + 1] == "plain"
     assert cmd[-1] == str(tmp_path)  # the flag lands ahead of the context
 
@@ -282,38 +286,11 @@ def test_render_image_build_cmd_pins_plain_progress_on_docker(tmp_path):
 def test_render_image_build_cmd_omits_plain_progress_on_podman(tmp_path):
     """`podman build` has no `--progress` — the same caveat `with_plain_progress`
     carries for compose. An unknown flag there would fail the deploy outright."""
-    cmd = render_images._render_image_build_cmd("podman", str(tmp_path), "demo", "ops", {}, "demo")
+    cmd = render_images._render_image_build_cmd(
+        "podman", str(tmp_path), "demo", "ops", "demo:local"
+    )
     assert "--progress" not in cmd
     assert cmd[-1] == str(tmp_path)
-
-
-def test_render_image_build_cmd_carries_the_site_build_args(monkeypatch, tmp_path):
-    """A render image is built on the same host as the project image, so it
-    gets the same site CA, package index and offline mode — from the FACILITY
-    config, which is the only place those are declared."""
-    for name in compose_generator.SITE_IMAGE_AXES:
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.delenv("OSPREY_OFFLINE", raising=False)
-    ca = tmp_path / "site-ca.pem"
-    ca.write_text("-----BEGIN CERTIFICATE-----\n")
-    config = {
-        "project_name": "demo",
-        "offline": True,
-        "images": {"site_ca": str(ca), "pip_index_url": "https://mirror.example.org/simple"},
-    }
-
-    cmd = render_images._render_image_build_cmd(
-        "docker", str(tmp_path), "demo", "ops", config, "demo"
-    )
-
-    args = dict(
-        arg.split("=", 1) for flag, arg in zip(cmd, cmd[1:], strict=False) if flag == "--build-arg"
-    )
-    assert args["OSPREY_SITE_CA"] == container_lifecycle.SITE_CA_CONTEXT_FILENAME
-    assert args["PIP_INDEX_URL"] == "https://mirror.example.org/simple"
-    assert args["OSPREY_OFFLINE"] == "1"
-    # Staged into THIS render's own context, which is what COPY can reach.
-    assert (tmp_path / container_lifecycle.SITE_CA_CONTEXT_FILENAME).is_file()
 
 
 # --------------------------------------------------------------------------

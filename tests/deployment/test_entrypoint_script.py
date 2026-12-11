@@ -1679,7 +1679,7 @@ class TestTheFloorInARootlessContainer:
             f"probe osprey -w {spool}",
             f"probe osprey -x {spool}",
         ]
-        assert "joined osprey to group root (gid 0)" in run.stderr
+        assert "joined osprey to group root (gid 0" in run.stderr
 
     def test_the_log_says_why_the_floor_was_lifted(self, sandbox: Sandbox):
         spool = sandbox.spool_mount(gid=0)
@@ -1688,8 +1688,27 @@ class TestTheFloorInARootlessContainer:
 
         lifted = [line for line in run.stderr.splitlines() if "rootless container" in line]
         assert len(lifted) == 1, run.stderr
+        assert "joined osprey to group root" in lifted[0]
         assert SPOOL_VAR in lifted[0]
         assert str(spool) in lifted[0]
+
+    def test_the_rootless_join_is_said_once_for_binds_sharing_gid_0(self, sandbox: Sandbox):
+        """Every bind the host user provisioned presents as gid 0, so the
+        rootless fact belongs to the one join, not to each bind: a start log
+        that repeats it per bind reads as a fault where there is none."""
+        spool = sandbox.spool_mount(gid=0)
+        bundle = sandbox.bundle_mount(gid=0)
+        mirror = sandbox.mirror_mount(gid=0)
+
+        run = sandbox.run(
+            spool_dir=spool, bundle_dir=bundle, mirror_dir=mirror, uid_map=ROOTLESS_UID_MAP
+        )
+
+        lifted = [line for line in run.stderr.splitlines() if "rootless container" in line]
+        assert len(lifted) == 1, run.stderr
+        assert "joined osprey to group root" in lifted[0]
+        assert _usermods(run) == ["usermod root osprey"]
+        assert _warnings(run) == [], run.stderr
 
     def test_gid_0_stays_refused_under_the_identity_map(self, sandbox: Sandbox):
         """A rootful daemon — Docker Desktop's remap included — runs under the

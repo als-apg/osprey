@@ -293,7 +293,8 @@ class ArchiverClientMissingError(DeploymentPreconditionError):
     """A deploy would seed an archiver store, but pymongo is not importable here.
 
     "Here" is the load-bearing word, and it is why this carries its own type
-    rather than a bare :class:`RuntimeError`. OSPREY seeds the store *in the
+    rather than a bare :class:`RuntimeError`. OSPREY reads the store's seed
+    manifest, which decides whether the store is seeded at all, *in the
     process running the CLI*, not in the project's ``build/.venv`` and not in
     the project image — so the one lever an operator reaches for first, a
     ``dependencies:`` entry in the build profile, cannot satisfy it. That entry

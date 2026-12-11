@@ -39,6 +39,7 @@ from osprey.cli.build_profile_schema import (
 )
 from osprey.deployment.compose_generator import (
     AGENT_RECORD_TEMPLATE_DIR,
+    ARCHIVE_JOB_TEMPLATE_DIR,
     SERVICES_DIR,
     TEMPLATE_FILENAME,
 )
@@ -440,6 +441,11 @@ def _copy_service_templates(project_path: Path) -> int:
     if AGENT_RECORD_TEMPLATE_DIR not in names:
         names.append(AGENT_RECORD_TEMPLATE_DIR)
         deployed.append(AGENT_RECORD_TEMPLATE_DIR)
+    # The archive job's template travels with every project, like the agent
+    # record's: whether its compose file is rendered is decided at the render,
+    # from the store the deployment runs and the plots its facility declares.
+    if ARCHIVE_JOB_TEMPLATE_DIR not in names:
+        names.append(ARCHIVE_JOB_TEMPLATE_DIR)
 
     if not names:
         return 0

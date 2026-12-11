@@ -238,7 +238,10 @@ carries a deployment fact such as services, data or ports. A ``config:`` key the
 deployment decides for every login, such as the roster or ``images.tag``, is
 refused in a tier file, naming ``profile.yml`` as its home. ``osprey build``
 lays each tier over the base and renders it into its own project, and
-``osprey up`` builds one container image from each. Every arrow in the drawing
+``osprey up`` builds one container image from each, on top of the deployment's
+own image. That image installs the framework and Claude Code once for every
+tier, so ``claude_code.cli_version`` belongs in ``profile.yml``: a tier that pins
+another version is refused by ``osprey build``. Every arrow in the drawing
 is a build step, never a runtime lookup: the web server never asks *who is
 this user and what tier are they?* Identity lives in the roster and the login
 wall; capability lives in the render.

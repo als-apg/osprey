@@ -115,10 +115,13 @@ def test_every_image_context_holds_the_wheels_and_the_payload(built) -> None:
         assert not list((context / PAYLOAD_DIRNAME).rglob("*.whl"))
 
 
-def test_the_image_dockerfile_still_installs_the_wheels_from_its_context_root(built) -> None:
+def test_only_the_deployment_image_installs_the_wheels_from_its_context_root(built) -> None:
+    """A login's image is built FROM the deployment's, which installs every package (#3322)."""
     repo, _ = built
+    project = yaml.safe_load((repo / "build" / "config.yml").read_text())["project_name"]
     for context in _image_contexts(repo):
-        assert "*.wh[l]" in (context / "build" / "Dockerfile").read_text()
+        installs = "*.wh[l]" in (context / "build" / "Dockerfile").read_text()
+        assert installs == (context.name == project), context.name
 
 
 # --------------------------------------------------------------------------- #

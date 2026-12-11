@@ -34,12 +34,13 @@ from osprey.simulation.apply import (
     event_window,
     persisted_scenario_anchor,
 )
-from osprey.simulation.session_artifacts import PLOT_DIV_ID, render_session_artifacts
+from osprey.simulation.session_artifacts import PLOT_DIV_ID
 from osprey_connectors.archiver import field_name
 from osprey_connectors.config import get_facility_timezone
 from osprey_connectors.simulation.series import anchored_instant
 from osprey_facility.records import FacilityRecords
 from osprey_facility.sessions import parse_sessions, resolve
+from tests._archive_job import seeded_session_artifacts
 from tests._builds import FRAMEWORK_CHECKS
 
 TEMPLATE_FACILITY = Path(__file__).resolve().parents[2] / "src/osprey/templates/facilities/example"
@@ -93,8 +94,8 @@ def config(project: Path) -> dict:
 def plot(project: Path) -> dict[str, dict[str, Any]]:
     """The seeded loss plot's traces, by channel."""
     raw = yaml.safe_load(SCENARIO_FILE.read_text(encoding="utf-8"))["sessions"]
-    payloads = render_session_artifacts(
-        project, NAMES, resolve(parse_sessions(raw), ANCHOR), ANCHOR
+    payloads = seeded_session_artifacts(
+        project, NAMES, "demo-history", resolve(parse_sessions(raw), ANCHOR), ANCHOR
     )
     html = payloads[PLOT_KEY].content.decode("utf-8")
     marker = f'Plotly.newPlot(                        "{PLOT_DIV_ID}",'

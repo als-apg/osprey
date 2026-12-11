@@ -2816,6 +2816,8 @@ def _render_project(
     # facility file reaches the render only after them, so the name travels
     # from the build's in-memory facility document.
     context["facility_name"] = _facility_display_name(shared.facility, project_name)
+    # A login's image is the deployment's image plus its own render (#3322).
+    context["from_deployment_image"] = not deployment
 
     # The facility description is the profile's when the render names its
     # path, `rules/facility`: the convention copy carries the profile's file in
@@ -4620,6 +4622,7 @@ def _render_container_projects(
                 deployment=False,
             )
         )
+        _refuse_own_cli_pin(contexts[0], contexts[-1])
     for person_file, tier_file, project, person_resolved in shared.persons or ():
         contexts.append(
             _render_container_project(
@@ -4634,7 +4637,33 @@ def _render_container_projects(
                 person_file=person_file,
             )
         )
+        _refuse_own_cli_pin(contexts[0], contexts[-1])
     return contexts
+
+
+def _refuse_own_cli_pin(deployment: Path, login: Path) -> None:
+    """Refuse a login that pins another Claude Code version than the deployment.
+
+    A login's image is built FROM the deployment's (see ``Dockerfile.j2``), which
+    installs the one CLI every login runs, so the login's sessions would refuse
+    to start against it (#3322).
+
+    Raises:
+        BuildProfileError: The two contexts pin different versions.
+    """
+    from osprey.agent_runner.launcher import pinned_cli_version, project_claude_code_config
+
+    own, base = (
+        pinned_cli_version(project_claude_code_config(root / BUILD_DIR_NAME))
+        for root in (login, deployment)
+    )
+    if own != base:
+        raise BuildProfileError(
+            f"The login {login.name!r} pins claude_code.cli_version {own or 'unset'}, but the "
+            f"deployment pins {base or 'unset'}. A login's image is built from the "
+            f"deployment's, which installs one Claude Code for every login: set "
+            f"claude_code.cli_version in profile.yml only."
+        )
 
 
 def _stage_tiered_dispatch_config(zones: _RenderZones, config: dict[str, Any]) -> Path | None:

@@ -1165,6 +1165,9 @@ _FROM = re.compile(
     re.IGNORECASE,
 )
 _DEBIAN_BASE = re.compile(r"^(?:python:.+-slim|node:.*-bookworm.*)$")
+#: A login's image starts FROM the deployment's, which the project template's
+#: other branch renders — on the Debian bases this guard checks there (#3322).
+_DEPLOYMENT_BASE = "${OSPREY_DEPLOYMENT_IMAGE}"
 
 
 def _shell_failures(text: str) -> list[str]:
@@ -1180,7 +1183,7 @@ def _shell_failures(text: str) -> list[str]:
                 failures.append(f"unreadable base: {line}")
                 continue
             image = match["image"]
-            if image not in stages and not _DEBIAN_BASE.match(image):
+            if image not in stages | {_DEPLOYMENT_BASE} and not _DEBIAN_BASE.match(image):
                 failures.append(f"not a Debian base: {line}")
             if match["stage"]:
                 stages.add(match["stage"])

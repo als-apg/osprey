@@ -45,7 +45,10 @@ was retaken when the ES1 detector head temperature gained its nominal of
 injection fixture's ``variables.json``
 was retaken when a limits record's range came to be written as floats,
 ``[0.0, 10.0]`` for ``[0, 10]``; with the integers put back the file has the
-previous digest.
+previous digest. The example facility's ``scenarios.json`` was retaken when
+the ``demo-history`` logbook entry DEMO-036 came to report the beam loss with
+its cause unknown, and no longer the sector 7 vacuum burst; with the old entry
+text and tags put back the file has the previous digest.
 """
 
 from __future__ import annotations
