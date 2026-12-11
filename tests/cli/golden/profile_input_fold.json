@@ -55,7 +55,7 @@
       {
         "key": "agent/rules/",
         "label": "convention:rules",
-        "digest": "56ca52aab2689d0978de40f0cbe5c3c822c2fcf16293e1c8fc86bfd7ff44e59b"
+        "digest": "30602e5372d14f9cf9cb74f066c9ce3bbc7cd63316a6379e2da583ab2e3e9f25"
       },
       {
         "key": "agent/context/",
@@ -103,7 +103,7 @@
         "digest": "b2ba6981b6cdf81dcc15d8329e88655733dfb4fdeebe8dd91530437a293dd3cb"
       }
     ],
-    "profile_hash": "sha256:6c6dce55fed312a9b16d877de960db843ec2f682427ffeabd7a5de820f188a24",
+    "profile_hash": "sha256:78f9f57bb5552ba78ab19759a802bd7605def62fda4e6558d7f8d080c7c324aa",
     "preset_hash": "sha256:f418d12d73a3eb23542dc18ee2056bb35e88ed8a9debc66e26a8fb84e59c0dce"
   }
 }
