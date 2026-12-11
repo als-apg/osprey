@@ -842,7 +842,7 @@ class ScenarioClockEnum(str, Enum):
     """
     passes = "passes"
     """
-    The ticks of the step counted since the active set last changed. The keyed motion of a read (drift, couplings, noise, pulse traces) and the time stamp of a post follow the counted ticks, so every read between two ticks reads the same instant; the time-driven evolution of a child and its deadlines stay on the wall clock. The time stamps start again from a fixed epoch at every change of the active set, so they go back in time there.
+    The ticks of the step counted since the active set last changed. The keyed motion of a read (drift, couplings, noise, pulse traces) and the time stamp of a post follow the counted ticks, so every read between two ticks reads the same instant; the time-driven evolution of a child and its deadlines stay on the wall clock. The time stamps start again from a fixed epoch at every change of the active set, so they go back in time there. A tick that falls while a client reads several channels gives it readings of two steps; a scenario that states `writes_per_step` counts the steps from the client's writes instead, and no read straddles one.
     """
 
 
@@ -2285,6 +2285,7 @@ class Scenario(ConfiguredBaseModel):
     start_on: Optional[list[str]] = Field(default=None, description="""The simulator targets (`va`, `standin`) whose instances start in the scenario, for a scenario that starts on some instances and not on others; stated in place of `start: true`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Scenario'], 'list_elements_ordered': True} })
     still: Optional[Any] = Field(default=None, description="""`all`, or a list of addresses and selections: while the scenario is active, those readings serve without drift, couplings or noise. A selection is `{model|place, group, signal, engine_role, plane}` and names a model or a place.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Scenario']} })
     clock: Optional[ScenarioClockEnum] = Field(default=None, description="""The clock a simulator instance reads its motion and stamps its posts at while the scenario is active; absent means `wall`. A set holding one scenario that states `passes` serves the counted ticks, and every change of the active set counts from zero again.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Scenario']} })
+    writes_per_step: Optional[int] = Field(default=None, description="""Stated beside `clock: passes`: the step advances once per this many client puts that reached the machine, accepted or refused by it, and no longer once per periodic pass. No pass and no read moves the step then, so every reading between two puts is of one step and two runs of one client program read the same values at the same call. Absent, the step advances once per periodic pass. A set holding one scenario that states it counts writes, by the smallest number stated.""", ge=1, json_schema_extra = { "linkml_meta": {'domain_of': ['Scenario']} })
 
 
 class Relation(ConfiguredBaseModel):

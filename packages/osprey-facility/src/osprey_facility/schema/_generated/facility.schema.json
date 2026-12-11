@@ -2603,6 +2603,20 @@
           "default": null,
           "description": "Simulated IOCs (`sim-<model>`, `sim-texture`) stopped while the scenario is active: none of their channels answers a reader, the one exception to the rule that a simulated read always answers.",
           "title": "Stopped Servers"
+        },
+        "writes_per_step": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Stated beside `clock: passes`: the step advances once per this many client puts that reached the machine, accepted or refused by it, and no longer once per periodic pass. No pass and no read moves the step then, so every reading between two puts is of one step and two runs of one client program read the same values at the same call. Absent, the step advances once per periodic pass. A set holding one scenario that states it counts writes, by the smallest number stated.",
+          "title": "Writes Per Step"
         }
       },
       "required": [

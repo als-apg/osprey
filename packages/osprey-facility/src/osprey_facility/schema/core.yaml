@@ -61,7 +61,10 @@ enums:
           read between two ticks reads the same instant; the time-driven
           evolution of a child and its deadlines stay on the wall clock. The
           time stamps start again from a fixed epoch at every change of the
-          active set, so they go back in time there.
+          active set, so they go back in time there. A tick that falls
+          while a client reads several channels gives it readings of two
+          steps; a scenario that states `writes_per_step` counts the steps
+          from the client's writes instead, and no read straddles one.
 
   plane_enum:
     description: The transverse plane a wiring record steers or reads.
@@ -1248,6 +1251,18 @@ classes:
           at while the scenario is active; absent means `wall`. A set holding
           one scenario that states `passes` serves the counted ticks, and
           every change of the active set counts from zero again.
+      writes_per_step:
+        range: integer
+        minimum_value: 1
+        description: >-
+          Stated beside `clock: passes`: the step advances once per this many
+          client puts that reached the machine, accepted or refused by it,
+          and no longer once per periodic pass. No pass and no read moves
+          the step then, so every reading between two puts is of one step and
+          two runs of one client program read the same values at the same
+          call. Absent, the step advances once per periodic pass. A set
+          holding one scenario that states it counts writes, by the smallest
+          number stated.
 
   Relation:
     description: One claim, from one source, that two things are related.

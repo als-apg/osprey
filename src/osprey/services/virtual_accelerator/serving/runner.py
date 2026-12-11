@@ -95,6 +95,15 @@ carry one; on the ``wall`` clock a post carries the wall clock's instant, as it
 always did. The put record and the scheduling of passes stay on the wall
 clock.
 
+While the active scenarios have the clock count writes, the runner counts
+every client put that reaches the run loop, as its pass starts and whether
+the pass then succeeds or fails; puts taken into one pass are counted
+together. When the count moves the step, the runner first reads every served
+name at the new step and posts those a client does not hold yet, then runs
+the put's pass, so the put completes with every reading of the new step
+posted. A put refused before it is queued, a model RPC write and the
+runner's own passes count nothing.
+
 Every model access happens on the run loop's thread. The composite is not
 thread-safe, so a model RPC call taken on a p4p worker thread is answered by
 a job the run loop runs, never on the thread that received it; that rule is
@@ -418,6 +427,7 @@ class ModelRunner(Runner):
         while following is not None:
             item = following
             merged, following = self._queued_writes(item)
+            self._count_writes(1 + len(merged) if item["values"] else 0)
             if not merged:
                 self._serve(item)
                 continue
@@ -692,6 +702,28 @@ class ModelRunner(Runner):
         case, so the first periodic pass after it always reads the count one.
         """
         self._step_clock.tick()
+
+    def _count_writes(self, count: int) -> None:
+        """Count ``count`` client puts about to be served; post a new step's readings first.
+
+        Only a step clock that counts writes counts them. When the step
+        changes, every served name is read at the new step and those a client
+        does not hold yet are posted, before the puts' pass runs and so before
+        they complete; the pass itself is run as any write pass is. A read
+        that fails is recorded as a failed pass and the puts are served all
+        the same.
+        """
+        if not count or not self._step_clock.wrote(count):
+            return
+        try:
+            roster = Runner._cycle_output_names(self)
+            self._cycle_requested_names = tuple(roster)
+            values = self.model.get(roster) if roster else {}
+            self._publish(values, time.time(), written=None, periodic=True)
+        except Exception as exc:
+            error = str(exc) or type(exc).__name__
+            LOG.exception("Pass of a new step failed: (%s)", error)
+            self._write_health(error)
 
     def _timed_between_slices(self) -> frozenset[str]:
         """Run a timed pass if one is due; the names it posted, else none."""

@@ -3274,6 +3274,15 @@ class _Records:
             yield from self._still(name, files, scenario)
             yield from self._channel_faults(name, files, scenario.get("channel_faults"))
             yield from self._stopped_servers(name, files, scenario.get("stopped_servers"))
+            if scenario.get("writes_per_step") is not None and scenario.get("clock") != "passes":
+                yield self._error(
+                    "value-invalid",
+                    "scenario",
+                    name,
+                    files,
+                    "`writes_per_step` is stated without `clock: passes`, so no clock counts by it",
+                    "write `clock: passes` beside it, or remove `writes_per_step`",
+                )
             if problem := start_error(scenario):
                 yield self._error(
                     "value-invalid", "scenario", name, files, problem, f"write {START_SPELLINGS}"

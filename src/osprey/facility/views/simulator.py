@@ -171,6 +171,7 @@ _SCENARIO_BLOCKS = (
     "channel_faults",
     "stopped_servers",
     "clock",
+    "writes_per_step",
 )
 
 #: The scenario blocks keyed by channel address.

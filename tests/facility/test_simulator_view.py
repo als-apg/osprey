@@ -1523,6 +1523,17 @@ def test_a_scenarios_clock_is_carried_verbatim(
     assert entry == scenario
 
 
+def test_a_scenarios_writes_of_a_step_are_carried_verbatim(
+    tmp_path: Path, built_demo: BuiltProject
+) -> None:
+    scenario = {"name": "written", "clock": "passes", "writes_per_step": 2}
+
+    (entry,) = [
+        e for e in _rendered_scenarios(tmp_path, built_demo, [scenario]) if e["name"] == "written"
+    ]
+    assert entry == scenario
+
+
 def test_stopped_servers_of_an_unserved_model_are_marked_inactive_and_left_out_of_the_stop(
     tmp_path: Path, built_demo: BuiltProject
 ) -> None:
