@@ -1,1 +1,0 @@
-An OPC UA control system connector, type `opcua`: it reads, writes and subscribes to the Variable nodes of one server, addressed by NodeId (`ns=2;s=Name` or `nsu=<namespace uri>;s=Name`), and needs `asyncua`, which the package does not install.
