@@ -9,6 +9,7 @@ channel is a setpoint the texture holds, written and read back as it is.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -37,12 +38,24 @@ READBACK = "CV1:BEAM:CURRENT"
 READBACK_VALUE = 500.0
 
 
-def _channel(address: str, *, role: str, unit: str) -> dict[str, Any]:
-    return {
+def channel(
+    address: str,
+    *,
+    role: str,
+    unit: str = "",
+    value_type: str = "float",
+    options: Sequence[str] | None = None,
+    pair: str | None = None,
+) -> dict[str, Any]:
+    """One channel record of ``variables.json``, served by the texture.
+
+    A setpoint is writable and, unless ``pair`` names another channel, its own readback.
+    """
+    record: dict[str, Any] = {
         "address": address,
         "role": role,
-        "pair": address if role == "setpoint" else None,
-        "value_type": "float",
+        "pair": pair or (address if role == "setpoint" else None),
+        "value_type": value_type,
         "unit": unit,
         "description": f"{address}, served by the texture.",
         "writable": role == "setpoint",
@@ -50,21 +63,37 @@ def _channel(address: str, *, role: str, unit: str) -> dict[str, Any]:
         "owner": "texture",
         "on": None,
     }
+    if options is not None:
+        record["options"] = list(options)
+    return record
 
 
-def write_view(render_root: Path) -> Path:
+def write_view(
+    render_root: Path,
+    *,
+    channels: Sequence[Mapping[str, Any]] = (),
+    seeds: Mapping[str, Mapping[str, Any]] | None = None,
+) -> Path:
     """Write the view under *render_root* and return its directory.
 
+    The view serves :data:`SETPOINTS` and :data:`READBACK`, then *channels*
+    (records as :func:`channel` makes them) with their *seeds* by address.
     The render's ``config.yml`` is the caller's: a deployment writes it beside
     the ``data/`` tree, which is where the in-process simulator looks for the view.
     """
-    channels = [_channel(address, role="setpoint", unit="A") for address in SETPOINTS]
-    channels.append(_channel(READBACK, role="readback", unit="mA"))
-    seeds = {address: {"nominal": value} for address, value in SETPOINTS.items()}
-    seeds[READBACK] = {"nominal": READBACK_VALUE}
+    records: list[Mapping[str, Any]] = [
+        *(channel(address, role="setpoint", unit="A") for address in SETPOINTS),
+        channel(READBACK, role="readback", unit="mA"),
+        *channels,
+    ]
+    seeded: dict[str, Mapping[str, Any]] = {
+        **{address: {"nominal": value} for address, value in SETPOINTS.items()},
+        READBACK: {"nominal": READBACK_VALUE},
+        **(seeds or {}),
+    }
     documents: dict[str, dict[str, Any]] = {
         SERVED_MODELS_FILE: {"models": ["texture"]},
-        ADDRESSES_FILE: {"channels": sorted(c["address"] for c in channels), "status": []},
+        ADDRESSES_FILE: {"channels": sorted(c["address"] for c in records), "status": []},
         VARIABLES_FILE: {
             "code": CODE,
             "models": [
@@ -77,9 +106,9 @@ def write_view(render_root: Path) -> Path:
                     "wiring": [],
                 }
             ],
-            "channels": channels,
+            "channels": records,
         },
-        SEEDS_FILE: {"seeds": seeds},
+        SEEDS_FILE: {"seeds": seeded},
         SCENARIOS_FILE: {"scenarios": [{"name": "nominal"}]},
     }
     view = render_root / Path(*VIEW_RELPATH.parts)
