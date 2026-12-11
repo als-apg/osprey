@@ -229,10 +229,68 @@ def test_the_watchdog_starts_in_the_chat_with_knowledge_open() -> None:
     assert watchdog.layout == Layout(surface="chat", active="okf", tiles=("okf",))
 
 
-def test_the_landing_starts_in_the_chat_beside_the_artifacts_tile() -> None:
-    """The Artifacts tile has no sidebar entry, so the layout names none as active."""
-    assert LANDING.layout == Layout(surface="chat", active=None, tiles=("artifacts",))
+def test_the_landing_starts_in_the_chat_beside_the_screens_tile() -> None:
+    """The take opens on the Screens tile; the first artifact opened takes its place."""
+    assert LANDING.layout == Layout(surface="chat", active="canopy", tiles=("canopy",))
     validate_videos([LANDING])
+
+
+def test_the_landing_records_only_once_the_facility_overview_is_drawn() -> None:
+    from docs.screenshots.video_landing import overview_drawn
+
+    assert LANDING.before_record is overview_drawn
+
+
+class _OverviewPage:
+    """A page whose Screens tile answers each read with the next of *states*."""
+
+    def __init__(self, states, frame=True) -> None:
+        self.states = list(states)
+        self.frame = frame
+        self.waits = 0
+
+    def query_selector(self, selector):
+        assert 'data-panel-id="canopy"' in selector
+        if not self.frame:
+            return None
+        page = self
+        return SimpleNamespace(
+            content_frame=lambda: SimpleNamespace(
+                evaluate=lambda _js: page.states.pop(0) if len(page.states) > 1 else page.states[0]
+            )
+        )
+
+    def wait_for_timeout(self, _ms) -> None:
+        self.waits += 1
+
+
+def test_overview_drawn_waits_for_the_overview_tab_selected_and_drawn() -> None:
+    from docs.screenshots.video_landing import overview_drawn
+
+    page = _OverviewPage(
+        [
+            {"selected": True, "status": "loading"},
+            {"selected": False, "status": "drawn"},
+            {"selected": True, "status": "drawn"},
+        ]
+    )
+    overview_drawn(SimpleNamespace(page=page))
+    assert page.waits == 2
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        _OverviewPage([{"selected": True, "status": "loading"}]),
+        _OverviewPage([], frame=False),
+    ],
+)
+def test_overview_drawn_fails_the_take_when_the_overview_never_draws(page) -> None:
+    from docs.screenshots import video_landing
+    from docs.screenshots.video_probes import ProbeFailed
+
+    with pytest.raises(ProbeFailed, match="facility overview"):
+        video_landing.overview_drawn(SimpleNamespace(page=page))
 
 
 def test_the_code_review_video_shows_the_rule_before_the_mark_and_the_prompt() -> None:
