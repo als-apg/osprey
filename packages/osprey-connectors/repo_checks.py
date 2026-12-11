@@ -417,4 +417,14 @@ LANES: tuple[Lane, ...] = (
             "scripts/ci/compat_matrix.py",
         ),
     ),
+    Lane(
+        "connectors-v1-contract",
+        "installs the V1 contract release's tests",
+        (
+            "packages/osprey-connectors/**",
+            "scripts/ci/compat_lane.py",
+            "scripts/ci/pytest_plugins/connectors_compat_guard.py",
+            "scripts/check_connectors_v1_freeze.py",
+        ),
+    ),
 )

@@ -4,7 +4,8 @@
 ``--package`` names the package under test (:data:`LANES`): ``connectors``
 for ci.yml's ``connectors-compat`` (Lane A) and
 ``framework-at-connectors-floor`` (Lane B) and the nightly
-``compat-nightly.yml``, ``facility`` for the facility lanes. The
+``compat-nightly.yml`` (Lane A), and ``connectors-v1-contract``; ``facility`` for
+the facility lanes. The
 lanes call these commands rather than spell the steps out, so a dispatched
 nightly dry run against a named release exercises the code a PR runs:
 
@@ -26,13 +27,15 @@ nightly dry run against a named release exercises the code a PR runs:
 ``assert-installed``
     That the named modules import from the venv's site-packages (Lane B: the
     floor release, not the workspace member).
-``replace-tree``
-    Swaps a release checkout's ``<package dir>/src`` for the package
-    installed in its venv, so a path the release's tests compute to "its
-    connectors" (a child process's ``PYTHONPATH``) names the package under
-    test. ``replace-connectors-tree`` is its older name.
+``install-contract`` (connectors only)
+    The test environment of a checkout of the V1 contract release
+    (``osprey-connectors-v<version>``, scripts/check_connectors_v1_freeze.py
+    ``V1_CONTRACT_TAG``), its own locked dependencies and test group, with the
+    package under test in place of the release's: its ``contract_v1`` tests,
+    which name only public connector names, then run unchanged against it.
+    No framework is installed.
 ``pytest``
-    The release's or the framework's package-facing suites, with the
+    The framework's or the contract release's package-facing suites, with the
     :data:`GUARD_PLUGIN` holding the named modules to site-packages and the
     package's ``source-text-tests`` deselected.
 
@@ -48,7 +51,6 @@ import importlib.util
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import zipfile
@@ -237,25 +239,35 @@ def outside_site_packages(info: dict[str, object], modules: Iterable[str]) -> li
     ]
 
 
-def install(lane: Lane, venv: Path, framework: str, under_test: str, extra: str | None) -> None:
-    requirement, expected = target(lane, under_test)
-    python = venv_python(venv)
-    spec = f"osprey-framework{f'[{extra}]' if extra else ''}=={framework}"
-    # `if-necessary` takes a pre-release only where nothing stable satisfies a
-    # requirement — a pin that names one included, since no stable satisfies
-    # `==X.YbN`. That is its meaning since uv 0.12, which made the older
-    # `if-necessary-or-explicit` a deprecated alias of it (and warns on it).
-    prerelease = "--prerelease=if-necessary"
-    _must(["uv", "venv", "--clear", venv, "--python", PYTHON_VERSION])
-    _must(["uv", "pip", "install", "--python", python, prerelease, spec])
-    # With dependencies, then checked: a dependency the package added must
-    # be installed, and one the release pins differently must show here
-    # rather than as a quiet downgrade.
+#: `if-necessary` takes a pre-release only where nothing stable satisfies a
+#: requirement — a pin that names one included, since no stable satisfies
+#: `==X.YbN`. That is its meaning since uv 0.12, which made the older
+#: `if-necessary-or-explicit` a deprecated alias of it (and warns on it).
+PRERELEASE = "--prerelease=if-necessary"
+
+
+def _put_under_test(lane: Lane, python: Path, requirement: str) -> None:
+    """Install the package under test over whatever the venv holds, then check the venv.
+
+    With dependencies: a dependency the package added must be installed, and
+    one the venv pins differently must show in ``uv pip check`` rather than as
+    a quiet downgrade.
+    """
     _must(
-        ["uv", "pip", "install", "--python", python, prerelease]
+        ["uv", "pip", "install", "--python", python, PRERELEASE]
         + ["--reinstall-package", lane.dist, requirement]
     )
     _must(["uv", "pip", "check", "--python", python])
+
+
+def install(lane: Lane, venv: Path, framework: str, under_test: str) -> None:
+    requirement, expected = target(lane, under_test)
+    python = venv_python(venv)
+    _must(["uv", "venv", "--clear", venv, "--python", PYTHON_VERSION])
+    _must(
+        ["uv", "pip", "install", "--python", python, PRERELEASE, f"osprey-framework=={framework}"]
+    )
+    _put_under_test(lane, python, requirement)
     info = probe(python)
     found = installed_version(lane, info)
     print(f"osprey-framework {info['framework']} / {lane.dist} {found}")
@@ -349,17 +361,30 @@ def assert_installed(
         print(f"{name}: {origins[name]}")
 
 
-def replace_tree(lane: Lane, venv: Path, release_dir: Path) -> None:
-    info = probe(venv_python(venv), lane.import_name)
-    if outside_site_packages(info, [lane.import_name]):
-        raise LaneError(f"the {lane.dist} under test is not installed in the venv")
-    installed = Path(str(info["origins"][lane.import_name])).parent  # type: ignore[index]
-    tree = release_dir / lane.package_dir / "src"
-    shutil.rmtree(tree, ignore_errors=True)
-    shutil.copytree(
-        installed, tree / lane.import_name, ignore=shutil.ignore_patterns("__pycache__")
+def install_contract(lane: Lane, contract_dir: Path, under_test: str) -> None:
+    """The contract release's test venv, ``<contract_dir>/.venv``, with the package under test.
+
+    ``uv sync`` installs the release's locked dependencies and its ``dev``
+    group but not the package itself (``--no-install-project``): the
+    release's source is never built, so a shallow checkout of its tag serves.
+    """
+    if lane is not CONNECTORS:
+        raise LaneError(f"the V1 contract is {CONNECTORS.dist}'s, not {lane.dist}'s")
+    requirement, expected = target(lane, under_test)
+    python = venv_python(contract_dir / ".venv")
+    _must(
+        ["uv", "sync", "--directory", contract_dir, "--locked", "--package", lane.dist]
+        + ["--no-install-project", "--python", PYTHON_VERSION]
     )
-    print(f"{tree / lane.import_name} is now a copy of {installed}")
+    _put_under_test(lane, python, requirement)
+    info = probe(python, lane.import_name)
+    misplaced = outside_site_packages(info, [lane.import_name])
+    if misplaced:
+        raise LaneError("; ".join(misplaced))
+    found = installed_version(lane, info)
+    print(f"{lane.dist} {found} in {contract_dir}")
+    if found != expected:
+        raise LaneError(f"{lane.dist} {found} is installed, not {expected}")
 
 
 def pytest_command(python: Path, deselect: Iterable[str], pytest_args: Sequence[str]) -> list[str]:
@@ -384,7 +409,7 @@ def run_pytest(
         "CONNECTORS_COMPAT_INSTALLED": " ".join(installed),
     }
     # Anchored here: the child starts in *cwd*, where a relative interpreter path
-    # (the nightly's `release/.venv/bin/python` with `--cwd release`) would be read
+    # (the contract lane's `contract/.venv/bin/python` with `--cwd contract`) would be read
     # against the wrong directory. absolute(), not resolve(): a venv's python is
     # a symlink, and resolving it would leave the venv.
     argv = pytest_command(python.absolute(), source_text_tests(lane), pytest_args)
@@ -405,7 +430,6 @@ def main(argv: Iterable[str] | None = None) -> int:
         required=True,
         help="head (the wheel built in dist/), or a release of the package from PyPI",
     )
-    step.add_argument("--extra", help="an extra of osprey-framework to install, e.g. dev")
     step = commands.add_parser("check", help="Lane A's checks on an installed venv")
     step.add_argument("--venv", type=Path, required=True)
     step.add_argument(
@@ -421,12 +445,15 @@ def main(argv: Iterable[str] | None = None) -> int:
         help="the version of the package that must be installed",
     )
     step = commands.add_parser(
-        "replace-tree",
-        aliases=["replace-connectors-tree"],
-        help="point a release's tree at the venv's",
+        "install-contract", help="the V1 contract release's tests with the package under test"
     )
-    step.add_argument("--venv", type=Path, required=True)
-    step.add_argument("--release-dir", type=Path, required=True)
+    step.add_argument("--contract-dir", type=Path, required=True)
+    step.add_argument(
+        "--under-test",
+        dest="under_test",
+        required=True,
+        help="head (the wheel built in dist/), or a release of the package from PyPI",
+    )
     step = commands.add_parser("pytest", help="the suites, guarded, source-text tests deselected")
     step.add_argument("--python", type=Path, required=True)
     step.add_argument("--cwd", type=Path, default=Path.cwd())
@@ -437,13 +464,13 @@ def main(argv: Iterable[str] | None = None) -> int:
 
     try:
         if args.command == "install":
-            install(lane, args.venv, args.framework, args.under_test, args.extra)
+            install(lane, args.venv, args.framework, args.under_test)
         elif args.command == "check":
             return check(lane, args.venv, args.workdir)
         elif args.command == "assert-installed":
             assert_installed(lane, args.python, args.module, args.expected_version)
-        elif args.command in ("replace-tree", "replace-connectors-tree"):
-            replace_tree(lane, args.venv, args.release_dir)
+        elif args.command == "install-contract":
+            install_contract(lane, args.contract_dir, args.under_test)
         else:
             pytest_args = (
                 args.pytest_args[1:] if args.pytest_args[:1] == ["--"] else args.pytest_args
