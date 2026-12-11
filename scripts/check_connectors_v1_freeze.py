@@ -16,6 +16,11 @@ A public object is one griffe judges public: in ``__all__`` where a module has
 one, otherwise not ``_``-prefixed; names re-exported from private modules count
 under their public path.
 
+The maintainer can accept an addition into V1. Each one is listed below, exactly:
+a new public name by its path (``ACCEPTED_NAMES``), and a public value that grew
+by the text inserted into it (``ACCEPTED_INSERTIONS``). Anything else at the same
+path is a departure like any other.
+
 While the clone lacks the tag (not cut yet, or tags not fetched) the guard
 stands down and says so.
 """
@@ -38,6 +43,25 @@ V1_CONTRACT_TAG = "osprey-connectors-v2026.12.1"
 PACKAGE = "osprey_connectors"
 SOURCE = "packages/osprey-connectors/src"
 RULE = 'the contribute skill, "osprey-connectors V1 is frozen"'
+
+#: Public names the maintainer accepted into V1 after the tag.
+ACCEPTED_NAMES: frozenset[str] = frozenset(
+    {
+        # The OPC UA control system connector's type name.
+        "osprey_connectors.types.OPCUA",
+    }
+)
+
+#: Public values the maintainer let grow after the tag, by the text inserted into
+#: each as griffe prints it. The value with that text taken out is the tag's.
+ACCEPTED_INSERTIONS: dict[str, str] = {
+    "osprey_connectors.types.CLI_CONTROL_SYSTEM_TYPES": ", OPCUA",
+    "osprey_connectors.factory.BUILTIN_CONNECTORS": (
+        "BuiltinConnector(types.OPCUA, 'control_system', "
+        "'osprey_connectors.control_system._opcua_connector', 'OPCUAConnector', "
+        "'OPC UA control system connector (requires asyncua)'), "
+    ),
+}
 
 
 def has_tag(repo: Path, tag: str) -> bool:
@@ -90,6 +114,15 @@ def _load(repo: Path, tag: str | None) -> griffe.Object | griffe.Alias:
     return griffe.load_git(PACKAGE, ref=tag, repo=repo, search_paths=[SOURCE], **options)
 
 
+def _is_accepted_insertion(breakage: griffe.Breakage) -> bool:
+    """Whether *breakage* is a value that grew by exactly its accepted insertion."""
+    inserted = ACCEPTED_INSERTIONS.get(breakage.obj.path)
+    if inserted is None or breakage.kind is not griffe.BreakageKind.ATTRIBUTE_CHANGED_VALUE:
+        return False
+    old, new = str(breakage.old_value), str(breakage.new_value)
+    return new.count(inserted) == 1 and new.replace(inserted, "") == old
+
+
 def departures(repo: Path, tag: str) -> dict[str, list[str]] | None:
     """Each departure from *tag*'s public API, as path -> what changed; None without the tag."""
     if not has_tag(repo, tag):
@@ -101,9 +134,11 @@ def departures(repo: Path, tag: str) -> dict[str, list[str]] | None:
         # from ``__all__`` whose object stays, and names a re-export by its definition.
         if breakage.kind is griffe.BreakageKind.OBJECT_REMOVED:
             continue
+        if _is_accepted_insertion(breakage):
+            continue
         change = f"{breakage.kind.value}: {breakage.old_value} -> {breakage.new_value}"
         found.setdefault(breakage.obj.path, []).append(change)
-    was, now = public_paths(old), public_paths(new)
+    was, now = public_paths(old), public_paths(new) - ACCEPTED_NAMES
     # A module or class brings its members; the outermost object is the departure.
     for paths, change in ((now - was, "new public API"), (was - now, "no longer public API")):
         for path in sorted(paths):

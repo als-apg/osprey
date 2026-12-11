@@ -292,6 +292,9 @@ dev = [
     "pytest",
     "setuptools-scm",  # The build backend under hatch-vcs, called directly by the version-parity test
     "pytest-asyncio",
+    # The OPC UA connector's driver, which the connectors package does not install.
+    # It ships a server beside its client, and the connector's tests run against it.
+    "asyncua>=2.1",
     "pytest-cov",  # Code coverage reporting
     "pytest-order",  # Run flaky/in-debug e2e tests first via @pytest.mark.order
     "pytest-rerunfailures",  # Absorb rare LLM nondeterminism in agentic e2e via @pytest.mark.flaky
@@ -586,8 +589,12 @@ ladder = "osprey.simulation.engines.ladder"
 # Each entry may be dropped once the ambient window has moved past that
 # package's upload date; none is load-bearing beyond making the resolve
 # reproducible.
+#
+# asyncua is the one entry that holds a package BACK: 2.2.0 was uploaded on
+# 2026-12-06, inside the seven-day window when the dependency was added, so the
+# lock takes 2.1.0. Drop the entry at the next lock refresh after 2026-12-13.
 [tool.uv]
-exclude-newer-package = { lume-pyat = "2026-09-18T00:00:00Z", lume-pva-apg = "2026-11-11T00:00:00Z", accelerator-middle-layer-apg = "2026-10-18T00:00:00Z" }
+exclude-newer-package = { lume-pyat = "2026-09-18T00:00:00Z", lume-pva-apg = "2026-11-11T00:00:00Z", accelerator-middle-layer-apg = "2026-10-18T00:00:00Z", asyncua = "2026-12-03T00:00:00Z" }
 # soupsieve 3+ needs Python 3.11.5. Without these floors, the lock's Python 3.11.0–3.11.4
 # fork keeps the newest soupsieve preference and backs beautifulsoup4 (via nbconvert) off to
 # 4.6.3 from 2018 instead; with them, that fork takes soupsieve 2.10 and a current bs4.

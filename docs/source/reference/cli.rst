@@ -242,7 +242,7 @@ a database file.
 
 One shorthand stands in for a longer key path: ``connector=`` writes
 ``config.control_system.type``. It takes the built-in types ``epics``,
-``virtual_accelerator``, ``doocs``, ``tango`` and ``live_standin``; whether the
+``virtual_accelerator``, ``doocs``, ``tango``, ``opcua`` and ``live_standin``; whether the
 simulator runs in process is set by
 ``config.control_system.connector.virtual_accelerator.serving``. (Control
 systems beyond the bundled ones are reachable through custom connector

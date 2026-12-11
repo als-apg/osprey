@@ -156,6 +156,7 @@ dev = [
     "pytest-timeout",
     "pytest-xdist",
     "cryptography",  # tests/osprey_connectors_tests/_loopback_https.py mints its certificates
+    "asyncua>=2.1",  # the OPC UA connector's driver; test_opcua_connector.py runs its server
 ]
 
 # Read by the standalone lane; a run from the repository root uses the root's.

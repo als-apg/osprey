@@ -17,6 +17,10 @@ to it. Only the rows whose owner is one of those fakes are installed, so a
 real client library already imported by another test is never patched; the
 fixture from :mod:`tests.runtime._patch_restore` restores the fakes and drops
 the block's import-hook finder.
+
+OPC UA is the exception: asyncua ships a server, so its connector writes to a
+real one over loopback with the block armed on the installed library's own
+Write service, and what the server holds is the evidence.
 """
 
 from __future__ import annotations
@@ -41,8 +45,13 @@ from osprey_connectors.control_system._va_connector import VirtualAcceleratorCon
 from osprey_connectors.control_system._va_in_process_connector import VAInProcessConnector
 from osprey_connectors.control_system.write_door import door_is_open
 from osprey_connectors.errors import RAW_CLIENT_WRITE_MARKER, ChannelWriteBlockedError
+from osprey_connectors_tests._write_fakes import arm_switch, writes_enabled_config
+from tests.connectors._opcua_floor import HAS_OPCUA, NEEDS_OPCUA
 from tests.facility.served_tree import in_process_config, served_tree
 from tests.runtime._patch_restore import restore_patches  # noqa: F401
+
+if HAS_OPCUA:
+    from osprey_connectors_tests import _opcua_plant as opcua
 
 #: Row owners that resolve to a fake below and to nothing a real library owns.
 _FAKE_OWNERS = frozenset({"epics", "epics.PV", "aioca", "tango.DeviceProxy", "doocs4py"})
@@ -300,3 +309,65 @@ def test_mock_connector_writes_still_work_with_the_block_armed(fakes, monkeypatc
     assert read.value == pytest.approx(4.25)
     assert door_is_open() is False
     assert all(not calls for calls in (m.calls for m in fakes.values()))
+
+
+#: The owners of the Write service every asyncua write funnels into.
+_OPCUA_SERVICES = frozenset(
+    {"asyncua.client.ua_client.UaClient", "asyncua.client.ua_session.UaSession"}
+)
+
+
+@NEEDS_OPCUA
+def test_opcua_connector_write_passes_and_a_raw_service_write_is_refused(
+    monkeypatch,
+    tmp_path,
+    restore_patches,  # noqa: F811
+):
+    """The connector's write reaches the server; the same service call made raw does not."""
+    import asyncua.client.ua_client
+    import asyncua.client.ua_session
+    from asyncua import ua
+
+    restore_patches(
+        asyncua.client.ua_client,
+        asyncua.client.ua_client.UaClient,
+        asyncua.client.ua_session,
+        asyncua.client.ua_session.UaSession,
+    )
+    rows: dict[str, list[str]] = {}
+    for dotted, attr in _ARMED_BLOCKED:
+        if dotted in _OPCUA_SERVICES and attr in ("write", "write_attributes"):
+            rows.setdefault(dotted, []).append(attr)
+    assert set(rows) == _OPCUA_SERVICES
+    arm_switch(monkeypatch, tmp_path / "armed-data")
+    monkeypatch.setattr("osprey_connectors.config.get_config_value", writes_enabled_config)
+
+    async def main():
+        async with opcua.served() as (plant, connector):
+            # Armed once the session is open, as a run arms it before its code runs.
+            raw_put_block.install(
+                "armed",
+                blocked_targets=tuple((dotted, tuple(attrs)) for dotted, attrs in rows.items()),
+                rpc_targets=(),
+                refuse_rpc=False,
+                marker=RAW_CLIENT_WRITE_MARKER,
+                rpc_refusals={},
+            )
+            result = await connector.write_channel(opcua.SETPOINT, 3.0, confirm=False)
+            after_connector = await plant.held(opcua.SETPOINT)
+
+            node_id = ua.NodeId("Q1.Setpoint", plant.index)
+            value = ua.DataValue(ua.Variant(4.0, ua.VariantType.Double))
+            with pytest.raises(ChannelWriteBlockedError) as caught:
+                await connector._session.uaclient.write_attributes([node_id], [value])
+            return result, after_connector, await plant.held(opcua.SETPOINT), caught.value, node_id
+
+    result, after_connector, after_raw, refusal, node_id = asyncio.run(main())
+
+    assert result.outcome is WriteOutcome.UNREQUESTED, result.error_message
+    assert after_connector == 3.0
+    assert door_is_open() is False
+    assert refusal.reason == "RAW_CLIENT_WRITE"
+    assert refusal.channel_address == node_id.to_string()
+    assert RAW_CLIENT_WRITE_MARKER in str(refusal)
+    assert after_raw == 3.0

@@ -37,6 +37,7 @@ A connector is built by `ConnectorFactory` from its registered type name, after
 | control system | `live_standin` | The facility-shaped soft IOC a deployment runs for itself, over Channel Access |
 | control system | `doocs` | DOOCS servers (needs `doocs4py`) |
 | control system | `tango` | Tango device servers (needs `pytango`) |
+| control system | `opcua` | The Variable nodes of one OPC UA server (needs `asyncua`) |
 | archiver | `epics_archiver` | The EPICS Archiver Appliance |
 | archiver | `mongodb_archiver` | A deployment's own MongoDB time-series store |
 | archiver | `doocs_archiver` | DOOCS local history (needs `doocs4py`) |
@@ -165,7 +166,7 @@ base `epicscorelibs` ships, so nothing else is needed to talk to real IOCs),
 simulated machine's models. `pymongo` is imported inside `connect()`, which
 keeps registration cheap; it is not optional.
 
-Three connectors need a client library this package does not declare, because
+Some connectors need a client library this package does not declare, because
 only a site that runs that control system or archiver wants it. Each is imported
 when the connector connects, never when the package is imported or the connector
 registered, so a machine without it finds out only when it uses that connector:
@@ -173,6 +174,7 @@ registered, so a machine without it finds out only when it uses that connector:
 - **`doocs4py`** — `doocs` and `doocs_archiver`. The DOOCS environment supplies
   it.
 - **`pytango`** — `tango`.
+- **`asyncua`** — `opcua`.
 - **`jlab-archiver-client`** — `mya_archiver`.
 
 ## Stability
