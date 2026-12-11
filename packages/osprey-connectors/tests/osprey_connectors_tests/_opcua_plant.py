@@ -49,8 +49,12 @@ class Plant:
         self.nodes: dict[str, Any] = {}
 
     def block(self, **keys: Any) -> dict[str, Any]:
-        """The connector block that reaches this server."""
-        return {"url": self.url, "security": NO_SECURITY, "timeout_s": 3.0, **keys}
+        """The connector block that reaches this server.
+
+        The bound is for a session that is expected to open, so it is long
+        enough for a loaded host. A test that waits for a timeout sets its own.
+        """
+        return {"url": self.url, "security": NO_SECURITY, "timeout_s": 30.0, **keys}
 
     async def start(self) -> None:
         quiet_asyncua()

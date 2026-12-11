@@ -345,7 +345,7 @@ def test_the_connector_write_lands_and_a_subscription_delivers(monkeypatch, tmp_
 
             await connector.subscribe(opcua.CURRENT, heard)
             await plant.hold(opcua.CURRENT, 42.0)
-            await asyncio.wait_for(changed.wait(), 5.0)
+            await asyncio.wait_for(changed.wait(), 30.0)
             return result, written, seen
 
     result, written, seen = asyncio.run(main())

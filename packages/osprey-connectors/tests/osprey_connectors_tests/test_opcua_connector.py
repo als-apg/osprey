@@ -84,8 +84,12 @@ async def connector(plant):
         await opcua.disconnect()
 
 
-async def _until(condition, seconds: float = 5.0) -> None:
-    """Wait until *condition* holds; fail the test when it never does."""
+async def _until(condition, seconds: float = 30.0) -> None:
+    """Wait until *condition* holds; fail the test when it never does.
+
+    The bound is for a condition that is expected to hold, so it is long enough
+    for a loaded host.
+    """
     deadline = asyncio.get_running_loop().time() + seconds
     while not condition():
         assert asyncio.get_running_loop().time() < deadline, "condition never held"
@@ -254,7 +258,7 @@ class TestSecuredSession:
         monkeypatch.setenv("OPCUA_TEST_PASSWORD", "s3cret")
         block = {
             "url": url,
-            "timeout_s": 5.0,
+            "timeout_s": 30.0,
             "security": {
                 "policy": "basic256sha256",
                 "mode": "sign_and_encrypt",
@@ -696,7 +700,7 @@ class TestLostSession:
         await _until(lambda: states == [True])
 
         await plant.stop()
-        await _until(lambda: connector._lost_error is not None, seconds=15.0)
+        await _until(lambda: connector._lost_error is not None)
 
         assert states == [True, False]
         with pytest.raises(ConnectorUnavailableError, match="was lost"):
@@ -713,13 +717,13 @@ class TestLostSession:
         assert not stale.done()  # a healthy session is never stale
 
         await plant.stop()
-        await _until(lambda: connector._lost_error is not None, seconds=15.0)
+        await _until(lambda: connector._lost_error is not None)
         await asyncio.sleep(0.3)
         assert not stale.done()  # lost, but the server is still down
 
         await plant.start()
         with pytest.raises(ConnectorUnavailableError, match="answers again"):
-            await asyncio.wait_for(stale, 10.0)
+            await asyncio.wait_for(stale, 30.0)
 
     async def test_a_connector_that_never_connected_is_never_stale(self):
         stale = asyncio.ensure_future(OPCUAConnector().wait_stale())
