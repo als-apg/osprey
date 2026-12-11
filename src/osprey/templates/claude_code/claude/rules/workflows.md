@@ -1,6 +1,6 @@
 ---
-summary: Task planning, agent delegation, and parallel execution
-description: How to plan work, delegate to specialized agents, and run independent tasks in parallel
+summary: Task list and parallel execution
+description: How to keep the task list current and run independent tasks in parallel
 ---
 
 # Workflow Rules
@@ -13,13 +13,6 @@ it current:
 - Mark a task in progress when you start it, before its first tool call.
 - Mark it completed as soon as it is done, before you start the next one.
 - Do not leave the updates for the end of the turn.
-
-## Delegate to Specialized Agents
-
-When a task falls within a specialized agent's scope, always delegate to that
-agent. Do NOT attempt the work yourself — agents carry domain-specific prompts,
-constrained tool sets, and tailored strategies that produce better, safer
-results.
 
 ## Run Independent Tasks in Parallel
 
