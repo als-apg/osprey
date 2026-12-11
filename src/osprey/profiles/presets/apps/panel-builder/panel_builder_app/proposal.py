@@ -80,7 +80,10 @@ WRITE_CAPABLE_TYPES = frozenset(
 CHANNEL_KEY = re.compile(
     r"pv|pvName|channel|[A-Za-z0-9]+_channels?|[a-z][A-Za-z0-9]*(?:Channel|PV)"
 )
-SKIPPED_PROPS = frozenset({"actions", "macros", "rules"})
+#: Props whose channels are not the node's own. A hover label reads its lines'
+#: channels only while it shows (the viewer's ``collectPVs`` rule), so they are
+#: never a write.
+SKIPPED_PROPS = frozenset({"actions", "macros", "rules", "hoverLabelLines"})
 #: Props a rule must not retarget (CANOPY's library rule): what a screen
 #: loads, does or binds. A channel key counts too.
 RULE_REF_PROPS = frozenset({"file", "actions", "macros", "src", "onImage", "offImage"})
