@@ -27,11 +27,14 @@ from osprey_connectors.control_system._limits_validator import (
 )
 from osprey_connectors.control_system._va_in_process_connector import VAInProcessConnector
 from osprey_connectors.errors import ChannelLimitsViolationError
-from osprey_connectors_tests import _opcua_plant as opcua
 from osprey_connectors_tests._epics_fakes import FakeChannel, ca_connector, ca_reading
 from osprey_connectors_tests._write_fakes import arm_switch, writes_enabled_config
 from tests.connectors._driver_fakes import driven_through
+from tests.connectors._opcua_floor import HAS_OPCUA, NEEDS_OPCUA
 from tests.facility.served_tree import in_process_config, served_tree
+
+if HAS_OPCUA:
+    from osprey_connectors_tests import _opcua_plant as opcua
 
 CURRENT = 10.0
 
@@ -147,6 +150,7 @@ async def test_the_tango_connector_reads_with_its_device_proxy():
         await conn.disconnect()
 
 
+@NEEDS_OPCUA
 async def test_the_opcua_connector_reads_with_its_session():
     """The validator runs in a worker thread, and the read hops to the session's loop."""
     async with opcua.served() as (plant, connector):

@@ -42,10 +42,13 @@ from osprey_connectors.control_system._base import ChannelValue
 from osprey_connectors.control_system._epics_connector import EPICSConnector
 from osprey_connectors.control_system._va_in_process_connector import VAInProcessConnector
 from osprey_connectors.errors import ChannelReadFailedError
-from osprey_connectors_tests import _opcua_plant as opcua
 from osprey_connectors_tests._epics_fakes import ECA_TIMEOUT, FakeChannel, ca_connector, ca_reading
 from tests.connectors._driver_fakes import device_attribute, driven_through, eq_data
+from tests.connectors._opcua_floor import HAS_OPCUA, NEEDS_OPCUA
 from tests.facility.served_tree import in_process_config, served_tree
+
+if HAS_OPCUA:
+    from osprey_connectors_tests import _opcua_plant as opcua
 
 # The value each of the three requested channels holds; the middle one is the
 # channel that fails.
@@ -204,18 +207,17 @@ async def _read_tango(scenario: ReadScenario, _monkeypatch, _tmp_path) -> tuple[
 # OPC UA — seam: a real server asked for a node it does not have
 # ---------------------------------------------------------------------------
 
-OPCUA_ADDRESSES = [opcua.CURRENT, opcua.MISSING, opcua.SETPOINT]
-
 
 async def _read_opcua(scenario: ReadScenario, _monkeypatch, _tmp_path) -> tuple[list[str], dict]:
-    assert scenario.absent == (OPCUA_ADDRESSES.index(opcua.MISSING),)
+    addresses = [opcua.CURRENT, opcua.MISSING, opcua.SETPOINT]
+    assert scenario.absent == (addresses.index(opcua.MISSING),)
     async with opcua.served() as (plant, connector):
-        for position, address in enumerate(OPCUA_ADDRESSES):
+        for position, address in enumerate(addresses):
             if position not in scenario.absent:
                 await plant.hold(address, VALUES[position])
-        result = await connector.read_multiple_channels(OPCUA_ADDRESSES)
+        result = await connector.read_multiple_channels(addresses)
 
-    return OPCUA_ADDRESSES, result
+    return addresses, result
 
 
 _DRIVERS = {
@@ -226,7 +228,15 @@ _DRIVERS = {
     "opcua": _read_opcua,
 }
 
-_ROWS = [(name, MIDDLE_READ_RAISES) for name in _DRIVERS]
+_ROWS = [
+    pytest.param(
+        name,
+        MIDDLE_READ_RAISES,
+        id=f"{name}-{MIDDLE_READ_RAISES.name}",
+        marks=NEEDS_OPCUA if name == "opcua" else (),
+    )
+    for name in _DRIVERS
+]
 
 
 # ---------------------------------------------------------------------------
@@ -237,7 +247,6 @@ _ROWS = [(name, MIDDLE_READ_RAISES) for name in _DRIVERS]
 @pytest.mark.parametrize(
     ("connector_name", "scenario"),
     _ROWS,
-    ids=[f"{name}-{scenario.name}" for name, scenario in _ROWS],
 )
 class TestReadMultipleParity:
     """The same partial failure gets the same result shape from every connector."""

@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.connectors._opcua_floor import NEEDS_OPCUA
 from tests.facility.served_tree import served_tree
 
 SRC = str(Path(__file__).resolve().parents[2] / "src")
@@ -124,13 +125,35 @@ def test_identity_imports_no_osprey_module():
 @pytest.mark.parametrize(
     ("driver", "type_name", "registry", "connector_module"),
     [
-        ("tango", "tango", "control_system", "control_system._tango_connector"),
-        ("asyncua", "opcua", "control_system", "control_system._opcua_connector"),
-        ("doocs4py", "doocs", "control_system", "control_system._doocs_connector"),
-        ("doocs4py", "doocs_archiver", "archiver", "archiver._doocs_archiver_connector"),
-        ("pymongo", "mongodb_archiver", "archiver", "archiver._mongodb_archiver_connector"),
+        pytest.param(
+            "tango", "tango", "control_system", "control_system._tango_connector", id="tango"
+        ),
+        pytest.param(
+            "asyncua",
+            "opcua",
+            "control_system",
+            "control_system._opcua_connector",
+            id="opcua",
+            marks=NEEDS_OPCUA,
+        ),
+        pytest.param(
+            "doocs4py", "doocs", "control_system", "control_system._doocs_connector", id="doocs"
+        ),
+        pytest.param(
+            "doocs4py",
+            "doocs_archiver",
+            "archiver",
+            "archiver._doocs_archiver_connector",
+            id="doocs_archiver",
+        ),
+        pytest.param(
+            "pymongo",
+            "mongodb_archiver",
+            "archiver",
+            "archiver._mongodb_archiver_connector",
+            id="mongodb_archiver",
+        ),
     ],
-    ids=["tango", "opcua", "doocs", "doocs_archiver", "mongodb_archiver"],
 )
 def test_builtin_registration_needs_no_driver(driver, type_name, registry, connector_module):
     """A built-in registers on a machine where its driver cannot be imported.

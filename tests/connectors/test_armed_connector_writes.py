@@ -45,10 +45,13 @@ from osprey_connectors.control_system._va_connector import VirtualAcceleratorCon
 from osprey_connectors.control_system._va_in_process_connector import VAInProcessConnector
 from osprey_connectors.control_system.write_door import door_is_open
 from osprey_connectors.errors import RAW_CLIENT_WRITE_MARKER, ChannelWriteBlockedError
-from osprey_connectors_tests import _opcua_plant as opcua
 from osprey_connectors_tests._write_fakes import arm_switch, writes_enabled_config
+from tests.connectors._opcua_floor import HAS_OPCUA, NEEDS_OPCUA
 from tests.facility.served_tree import in_process_config, served_tree
 from tests.runtime._patch_restore import restore_patches  # noqa: F401
+
+if HAS_OPCUA:
+    from osprey_connectors_tests import _opcua_plant as opcua
 
 #: Row owners that resolve to a fake below and to nothing a real library owns.
 _FAKE_OWNERS = frozenset({"epics", "epics.PV", "aioca", "tango.DeviceProxy", "doocs4py"})
@@ -314,6 +317,7 @@ _OPCUA_SERVICES = frozenset(
 )
 
 
+@NEEDS_OPCUA
 def test_opcua_connector_write_passes_and_a_raw_service_write_is_refused(
     monkeypatch,
     tmp_path,

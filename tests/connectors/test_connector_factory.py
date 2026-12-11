@@ -139,12 +139,14 @@ class TestConnectorFactory:
 
 # Written out here rather than read from ``_BUILTIN_CONTROL_SYSTEMS`` /
 # ``_BUILTIN_ARCHIVERS``: a name dropped from a tuple must still produce a case.
+# The connectors floor has no OPC UA connector, so its name is listed where the
+# installed package has it (test_builtin_type_registration.py holds that it does here).
 _EVERY_BUILTIN_CONTROL_SYSTEM = (
     types.EPICS,
     types.VIRTUAL_ACCELERATOR,
     types.DOOCS,
     types.TANGO,
-    types.OPCUA,
+    *((types.OPCUA,) if hasattr(types, "OPCUA") else ()),
     types.LIVE_STANDIN,
 )
 _EVERY_BUILTIN_ARCHIVER = (

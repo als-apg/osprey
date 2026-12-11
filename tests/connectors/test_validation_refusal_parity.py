@@ -19,10 +19,13 @@ import pytest
 
 from osprey_connectors.control_system._base import WriteOutcome
 from osprey_connectors.control_system._va_in_process_connector import VAInProcessConnector
-from osprey_connectors_tests import _opcua_plant as opcua
 from osprey_connectors_tests._write_fakes import arm_switch, writes_enabled_config
 from tests.connectors._driver_fakes import driven_through
+from tests.connectors._opcua_floor import HAS_OPCUA, driver_params
 from tests.facility.served_tree import in_process_config, served_tree
+
+if HAS_OPCUA:
+    from osprey_connectors_tests import _opcua_plant as opcua
 
 VALUE_SENT = 5.0
 
@@ -132,7 +135,7 @@ _DRIVERS = {
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("connector_name", list(_DRIVERS), ids=list(_DRIVERS))
+@pytest.mark.parametrize("connector_name", driver_params(_DRIVERS))
 async def test_a_validation_error_refuses_the_write_and_sends_nothing(
     connector_name, monkeypatch, tmp_path
 ):

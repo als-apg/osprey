@@ -21,7 +21,6 @@ from osprey_connectors.types import (
     EPICS,
     IN_PROCESS,
     LIVE_STANDIN,
-    OPCUA,
     SERVED,
     TANGO,
     TARGET_LIVE,
@@ -37,6 +36,7 @@ from osprey_connectors.types import (
     switch_capable,
     talks_to_network,
 )
+from tests.connectors._opcua_floor import NEEDS_OPCUA
 
 DOTTED = "my_pkg.module.MyConnector"
 
@@ -68,7 +68,15 @@ ROWS = [
     pytest.param({"type": LIVE_STANDIN}, SERVED, TRANSPORT_CA, True, True, id="live-standin"),
     pytest.param({"type": DOOCS}, SERVED, "doocs", False, True, id="doocs"),
     pytest.param({"type": TANGO}, SERVED, "tango", False, True, id="tango"),
-    pytest.param({"type": OPCUA}, SERVED, "opcua", False, True, id="opcua"),
+    pytest.param(
+        {"type": "opcua"},
+        SERVED,
+        "opcua",
+        False,
+        True,
+        id="opcua",
+        marks=NEEDS_OPCUA,
+    ),
     pytest.param({"type": DOTTED}, SERVED, None, False, True, id="dotted"),
 ]
 

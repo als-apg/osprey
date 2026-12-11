@@ -65,12 +65,15 @@ from osprey_connectors.control_system._base import ChannelValue, WriteOutcome
 from osprey_connectors.control_system._va_in_process_connector import VAInProcessConnector
 from osprey_connectors.errors import ChannelUnreachableError
 from osprey_connectors.ipc import _frames as frames
-from osprey_connectors_tests import _opcua_plant as opcua
 from osprey_connectors_tests._epics_fakes import FakeAioca, FakeChannel, ca_connector, ca_reading
 from osprey_connectors_tests._stall import Stall
 from osprey_connectors_tests._write_fakes import arm_switch, writes_enabled_config
 from tests.connectors._driver_fakes import device_attribute, driven_through, eq_data
+from tests.connectors._opcua_floor import HAS_OPCUA, driver_params
 from tests.facility.served_tree import in_process_config, served_tree
+
+if HAS_OPCUA:
+    from osprey_connectors_tests import _opcua_plant as opcua
 
 # The one value every scenario writes, and the value a channel that did not
 # keep it holds instead.
@@ -406,7 +409,7 @@ _DRIVERS = {
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("connector_name", list(_DRIVERS), ids=list(_DRIVERS))
+@pytest.mark.parametrize("connector_name", driver_params(_DRIVERS))
 @pytest.mark.parametrize("scenario", _SCENARIOS, ids=[s.name for s in _SCENARIOS])
 class TestWriteOutcomeParity:
     """The same situation gets the same outcome word from every connector."""
@@ -554,9 +557,7 @@ _UNREACHABLE_DRIVERS = {
 _TRANSLATING = ["doocs", "tango"]
 
 
-@pytest.mark.parametrize(
-    "connector_name", list(_UNREACHABLE_DRIVERS), ids=list(_UNREACHABLE_DRIVERS)
-)
+@pytest.mark.parametrize("connector_name", driver_params(_UNREACHABLE_DRIVERS))
 class TestUnreachableChannelParity:
     """A channel that cannot be reached is an unreachable channel on every connector."""
 
@@ -666,7 +667,7 @@ _READERS = {
 }
 
 
-@pytest.mark.parametrize("connector_name", list(_READERS), ids=list(_READERS))
+@pytest.mark.parametrize("connector_name", driver_params(_READERS))
 class TestReadingCrossesTheConnectorHost:
     """A reading served through the connector host arrives as it was read."""
 
@@ -789,11 +790,11 @@ async def _stall_opcua(action: str) -> StalledRun:
 _STALL_DRIVERS = {
     "doocs": (_stall_doocs, "FAC/DEV/LOC/PROP"),
     "tango": (_stall_tango, "sr/power_supply/ps01/Current"),
-    "opcua": (_stall_opcua, opcua.SETPOINT),
+    "opcua": (_stall_opcua, opcua.SETPOINT if HAS_OPCUA else None),
 }
 
 
-@pytest.mark.parametrize("connector_name", list(_STALL_DRIVERS), ids=list(_STALL_DRIVERS))
+@pytest.mark.parametrize("connector_name", driver_params(_STALL_DRIVERS))
 class TestStalledTransportParity:
     """A transport that never returns cannot hold a call past its bound."""
 
