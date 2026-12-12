@@ -54,6 +54,7 @@ __all__ = [
     "expire_due",
     "parse_move",
     "read_history",
+    "saved_detail",
     "read_record",
 ]
 
@@ -284,6 +285,15 @@ def parse_move(body: Any, name: str | None = None) -> Move:
     return Move(name=name, state=state, reason=reason, hours=hours)
 
 
+def saved_detail(gesture: str, *, changed: bool, until: float | None, reason: str | None) -> str:
+    """The audit detail of a saved move, the same whichever store saved it."""
+    return (
+        f"{gesture} outcome=switch_set changed={changed}"
+        f" until={until if until is not None else '-'}"
+        f" reason={json.dumps(reason, ensure_ascii=False)}"
+    )
+
+
 # ---------------------------------------------------------------------------
 # Writing
 # ---------------------------------------------------------------------------
@@ -333,13 +343,6 @@ def _append_history(directory: Path, entry: Mapping[str, Any]) -> None:
         os.close(fd)
 
 
-def _readable_dir(login_dir: Path | str) -> Path:
-    directory = Path(login_dir)
-    if not directory.is_dir():
-        raise Refused(409, UNREADABLE)
-    return directory
-
-
 def apply_move(login_dir: Path | str, move: Move, *, by: str, now: float) -> Applied:
     """Write one move to a login directory and list it in its history.
 
@@ -347,7 +350,9 @@ def apply_move(login_dir: Path | str, move: Move, *, by: str, now: float) -> App
     validation (or a directory that is missing) refuses the move with 409 and
     is left byte-identical.
     """
-    directory = _readable_dir(login_dir)
+    directory = Path(login_dir)
+    if not directory.is_dir():
+        raise Refused(409, UNREADABLE)
     with _locked(directory):
         records = read_record(directory)
         if records.unreadable:

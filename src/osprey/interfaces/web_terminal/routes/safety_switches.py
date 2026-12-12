@@ -32,7 +32,6 @@ what the watchdog's answer route names too; the process identity only without on
 
 from __future__ import annotations
 
-import json
 import logging
 import time
 from collections.abc import Mapping
@@ -49,7 +48,7 @@ from osprey.interfaces.common_middleware import (
     forwarded_identity,
 )
 from osprey.interfaces.live_switches import SERVICE_NAME, SWITCHES_ROUTE
-from osprey.interfaces.live_switches.store import Move, Refused, parse_move
+from osprey.interfaces.live_switches.store import Move, Refused, parse_move, saved_detail
 from osprey.interfaces.web_terminal.door_service import (
     NoService,
     PanelTokenRefused,
@@ -59,7 +58,6 @@ from osprey.interfaces.web_terminal.door_service import (
 from osprey.interfaces.web_terminal.routes.admin_gate import _require_config_panel
 from osprey.interfaces.web_terminal.safety_switches import (
     SAFETY_SWITCH_FRAME,
-    MemoryStore,
     SafetySwitches,
     switches_of,
 )
@@ -158,9 +156,7 @@ def _move_in_memory(
         request,
         DECISION_ALLOWED,
         "switch_set",
-        f"{gesture} outcome=switch_set changed={changed}"
-        f" until={until if until is not None else '-'}"
-        f" reason={json.dumps(move.reason, ensure_ascii=False)}",
+        saved_detail(gesture, changed=changed, until=until, reason=move.reason),
     )
     return changed
 
@@ -244,7 +240,7 @@ async def set_switch(name: str, body: SwitchMove, request: Request) -> dict[str,
         _record(request, DECISION_REFUSED, outcome, f"{gesture} outcome={outcome}")
         raise HTTPException(status_code=exc.status, detail=exc.detail) from None
     gesture = f"switch={name} state={move.state} by={login}"
-    if isinstance(switches.store, MemoryStore):
+    if switches.in_memory:
         changed = _move_in_memory(request, switches, move, login, gesture)
     else:
         changed = await _move_through_service(request, switches, move, gesture)

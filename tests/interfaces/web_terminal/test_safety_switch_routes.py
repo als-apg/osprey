@@ -239,7 +239,7 @@ def test_bad_hours_answer_422_and_reach_no_backend_memory(
     assert answer.status_code == 422
     assert isinstance(answer.json()["detail"], str)
     assert switches.is_on(WATCHDOG_SWITCH)
-    assert switches.store.history == []
+    assert switches.store.history() == []
     [line] = _switch_lines(audit)
     assert line["decision"] == "refused"
     assert line["reason"] == "invalid_move"
@@ -261,7 +261,7 @@ def test_hours_on_a_switch_on_is_refused() -> None:
     with client:
         answer = client.post(URL, json={"state": "on", "hours": 2})
     assert answer.status_code == 422
-    assert switches.store.history == []
+    assert switches.store.history() == []
 
 
 def test_a_bad_state_is_422_with_a_sentence() -> None:
@@ -270,7 +270,7 @@ def test_a_bad_state_is_422_with_a_sentence() -> None:
         answer = client.post(URL, json={"state": "sideways"})
     assert answer.status_code == 422
     assert answer.json()["detail"].endswith("nothing was changed.")
-    assert switches.store.history == []
+    assert switches.store.history() == []
 
 
 def test_a_body_that_is_not_json_is_422() -> None:
@@ -278,7 +278,7 @@ def test_a_body_that_is_not_json_is_422() -> None:
     with client:
         answer = _raw(client, "not json")
     assert answer.status_code == 422
-    assert switches.store.history == []
+    assert switches.store.history() == []
 
 
 def test_an_unregistered_switch_is_404_unknown_switch(audit: list[dict[str, Any]]) -> None:
@@ -324,7 +324,7 @@ def test_the_memory_store_files_the_line_with_reason_and_until(
     row = switches.row(WATCHDOG_SWITCH)
     assert row["reason"] == "beam study"
     assert row["until"] is not None
-    [entry] = switches.store.history
+    [entry] = switches.store.history()
     assert entry["reason"] == "beam study"
     assert entry["until"] == row["until"]
     [line] = _switch_lines(audit)
@@ -437,7 +437,7 @@ def test_a_non_admin_tier_is_refused_on_both_backends(store: Path) -> None:
     switches = _registered(MemoryStore())
     with terminal(switches, admin=False) as client:
         assert client.post(URL, json={"state": "off"}).status_code == 403
-    assert switches.store.history == []
+    assert switches.store.history() == []
 
     calls = Calls(service_app(store))
     served = _registered(ServiceStore(store / ADMIN))
@@ -451,7 +451,7 @@ def test_a_panel_token_request_is_refused_in_memory(audit: list[dict[str, Any]])
     with client:
         answer = client.post(URL, json={"state": "off"}, headers={"x-panel": "1"})
     assert answer.status_code == 403
-    assert switches.store.history == []
+    assert switches.store.history() == []
     assert switches.is_on(WATCHDOG_SWITCH)
     [line] = _switch_lines(audit)
     assert line["reason"] == "panel_token"

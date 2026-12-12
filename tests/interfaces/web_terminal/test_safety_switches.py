@@ -527,7 +527,7 @@ def test_an_end_time_pushes_a_frame_and_writes_nothing():
     asyncio.run(run())
 
     assert {"type": SAFETY_SWITCH_FRAME, "name": WATCHDOG_SWITCH, "on": True} in frames
-    assert len(switches.store.history) == 1
+    assert len(switches.store.history()) == 1
 
 
 def test_a_service_backed_registry_never_moves_a_switch_itself(tmp_path):
@@ -546,7 +546,7 @@ def test_with_no_store_named_the_memory_backend_moves_in_process():
     assert switches.set(WATCHDOG_SWITCH, on=False, by="carol", reason="noisy")
     assert not switches.is_on(WATCHDOG_SWITCH)
     assert switches.row(WATCHDOG_SWITCH)["reason"] == "noisy"
-    [entry] = switches.store.history
+    [entry] = switches.store.history()
     assert entry["name"] == WATCHDOG_SWITCH
     assert entry["state"] == "off"
     assert entry["reason"] == "noisy"

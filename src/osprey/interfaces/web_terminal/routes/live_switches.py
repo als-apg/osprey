@@ -24,25 +24,13 @@ from typing import Any
 
 from fastapi import APIRouter, Request
 
-from osprey.interfaces.live_switches.store import read_history
-from osprey.interfaces.web_terminal.safety_switches import (
-    SafetySwitches,
-    ServiceStore,
-    switches_of,
-)
+from osprey.interfaces.web_terminal.safety_switches import SafetySwitches, switches_of
 from osprey.interfaces.web_terminal.settings_page.payload import live_switch_words
 
 router = APIRouter()
 
 _MOVE = "move"
 _EXPIRY = "expiry"
-
-
-def _raw_history(switches: SafetySwitches) -> list[dict[str, Any]]:
-    store = switches.store
-    if isinstance(store, ServiceStore):
-        return read_history(store.login_dir)
-    return list(getattr(store, "history", []))
 
 
 def _label(name: Any, switches: SafetySwitches, words: Mapping[str, Any]) -> str | None:
@@ -72,7 +60,7 @@ def history_entries(switches: SafetySwitches) -> list[dict[str, Any]]:
     words = live_switch_words()
     history_words = words["history"]
     entries: list[dict[str, Any]] = []
-    for raw in _raw_history(switches):
+    for raw in switches.store.history():
         if not isinstance(raw, Mapping):
             continue
         label = _label(raw.get("name"), switches, words)

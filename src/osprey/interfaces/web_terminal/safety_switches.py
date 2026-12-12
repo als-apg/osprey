@@ -57,7 +57,7 @@ from osprey.interfaces.live_switches import (
     STORE_ROOT_ENV,
     WATCHDOG_SWITCH,
 )
-from osprey.interfaces.live_switches.store import Record, Records, read_record
+from osprey.interfaces.live_switches.store import Record, Records, read_history, read_record
 
 __all__ = [
     "CODE_REVIEW_SWITCH",
@@ -120,6 +120,10 @@ class ServiceStore:
     def records(self) -> Records:
         return self._records
 
+    def history(self) -> list[dict[str, Any]]:
+        """This login's moves and expiries, oldest first, as the service listed them."""
+        return read_history(self.login_dir)
+
     def poll(self) -> bool:
         if self._signature is not None and self._stat() == self._signature:
             return False
@@ -131,15 +135,21 @@ class ServiceStore:
 
 
 class MemoryStore:
-    """The switches of a bare launch: in this process only, with its moves listed in ``history``."""
+    """The switches of a bare launch: in this process only, with its moves listed by :meth:`history`."""
 
     def __init__(self) -> None:
         self._by_name: dict[str, Record] = {}
-        #: Every move, oldest first, in the shape of the service's history lines.
-        self.history: list[dict[str, Any]] = []
+        self._moves: list[dict[str, Any]] = []
 
     def records(self) -> Records:
         return Records(by_name=dict(self._by_name))
+
+    def history(self) -> list[dict[str, Any]]:
+        """Every move, oldest first, in the shape of the service's history lines."""
+        return list(self._moves)
+
+    def refresh(self) -> None:
+        """Nothing to re-read: the state is this process's own."""
 
     def poll(self) -> bool:
         return False
@@ -154,14 +164,14 @@ class MemoryStore:
         reason: str | None = None,
         until: float | None = None,
     ) -> Record:
-        """Record a move of *name* and list it in :attr:`history`; the record written."""
+        """Record a move of *name* and list it in :meth:`history`; the record written."""
         record = (
             Record(state="on", by=by, at=now, reason=reason)
             if on
             else Record(state="off", by=by, at=now, until=until, reason=reason)
         )
         self._by_name[name] = record
-        self.history.append({"kind": "move", "name": name, **record.to_json()})
+        self._moves.append({"kind": "move", "name": name, **record.to_json()})
         return record
 
 
@@ -220,6 +230,11 @@ class SafetySwitches:
         self._push: Push | None = None
 
     @property
+    def in_memory(self) -> bool:
+        """Whether the switches live in this process only, so a restart returns to the profile."""
+        return isinstance(self.store, MemoryStore)
+
+    @property
     def unreadable(self) -> bool:
         """Whether the store could not be read, so every switch reads on."""
         return self.store.records().unreadable
@@ -255,7 +270,7 @@ class SafetySwitches:
         record and :meth:`refresh` reads it back. ``RuntimeError`` there.
         """
         switch = self._switches[name]
-        if not isinstance(self.store, MemoryStore):
+        if not self.in_memory:
             raise RuntimeError("the live-switches service moves this switch, not the terminal")
         if switch.on == on and (on or (switch.record is not None and switch.record.until == until)):
             return False
@@ -267,8 +282,7 @@ class SafetySwitches:
 
     def refresh(self) -> None:
         """Re-read the store now (after a move the service saved) and apply it."""
-        if isinstance(self.store, ServiceStore):
-            self.store.refresh()
+        self.store.refresh()
         self._apply()
 
     def poll(self) -> bool:

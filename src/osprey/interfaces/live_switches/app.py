@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import json
 import logging
 import os
 import time
@@ -44,6 +43,7 @@ from osprey.interfaces.live_switches.store import (
     expire_due,
     parse_move,
     read_record,
+    saved_detail,
 )
 from osprey.settings_changes.store import ADMINS_ENV, admins_from
 from osprey.utils.owner_header import owner_from_header
@@ -243,16 +243,13 @@ def create_app(*, env: Mapping[str, str] | None = None, secure: bool = True) -> 
             )
             return JSONResponse(status_code=exc.status, content={"detail": exc.detail})
         record = applied.record
-        detail = (
-            f"{gesture} outcome=switch_set changed={applied.changed}"
-            f" until={record.until if record.until is not None else '-'}"
-            f" reason={json.dumps(record.reason, ensure_ascii=False)}"
-        )
         _record(
             decision=DECISION_ALLOWED,
             reason="switch_set",
             subject=AUDIT_SUBJECT_MOVE,
-            detail=detail,
+            detail=saved_detail(
+                gesture, changed=applied.changed, until=record.until, reason=record.reason
+            ),
         )
         if timers is not None:
             timers.schedule(owner, parsed.name, record.until)
