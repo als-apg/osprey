@@ -214,7 +214,7 @@ def _get_default_artifacts() -> list[BuildArtifact]:
             canonical_name="rules/workflows",
             template_path="claude/rules/workflows.md",
             output_path=".claude/rules/workflows.md",
-            description="Task planning, agent delegation, and parallel execution",
+            description="Task list and parallel execution",
         ),
         BuildArtifact(
             canonical_name="rules/python-execution",

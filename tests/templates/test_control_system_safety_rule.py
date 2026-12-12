@@ -220,11 +220,15 @@ RAW_PUT_LINES = {
         'device.write_attribute("Current", 150)',
         'dev.write_attribute("Setpoint", 150)',
     ),
+    "opcua": (
+        "await node.write_value(150.0)",
+        "await client.write_values([node], [150.0])",
+    ),
 }
 
 
 @pytest.mark.parametrize(
-    "cs_type", ["epics", "virtual_accelerator", "live_standin", "doocs", "tango"]
+    "cs_type", ["epics", "virtual_accelerator", "live_standin", "doocs", "tango", "opcua"]
 )
 def test_raw_put_lines_say_refused_and_name_write_channel(cs_type):
     """Where the runtime refuses a raw client put, the rule says so -- a put
@@ -465,7 +469,7 @@ def test_the_pvaccess_block_splits_on_the_provider(cs_type):
     assert len([line for line in content.splitlines() if line.startswith("ctxt.put(")]) == 1
 
 
-@pytest.mark.parametrize("cs_type", ["doocs", "tango", IN_PROCESS, CUSTOM_TYPE])
+@pytest.mark.parametrize("cs_type", ["doocs", "tango", "opcua", IN_PROCESS, CUSTOM_TYPE])
 def test_non_epics_branches_have_no_pvaccess_lines(cs_type):
     """pvaPy is an EPICS client; naming it elsewhere would describe a guard
     the branch's deployment has no use for."""
@@ -478,11 +482,16 @@ def test_non_epics_branches_have_no_pvaccess_lines(cs_type):
 #: Every section word a direct render is asked about, with the wire's libraries.
 CA_TYPES = ("epics", "virtual_accelerator", "live_standin")
 NO_WIRE_TYPES = (IN_PROCESS, CUSTOM_TYPE)
-LIBRARY_LINES = {"ca": "import epics", "doocs": "import doocs4py", "tango": "import tango"}
+LIBRARY_LINES = {
+    "ca": "import epics",
+    "doocs": "import doocs4py",
+    "tango": "import tango",
+    "opcua": "from asyncua import Client",
+}
 GENERIC_LINE = "DO NOT use any direct hardware library calls"
 
 
-@pytest.mark.parametrize("cs_type", [*CA_TYPES, "doocs", "tango", *NO_WIRE_TYPES])
+@pytest.mark.parametrize("cs_type", [*CA_TYPES, "doocs", "tango", "opcua", *NO_WIRE_TYPES])
 def test_each_transport_renders_exactly_its_block(cs_type):
     """The prohibited block is the one for the wire the connector speaks, and a
     connector with no known wire gets the generic line and no library."""
@@ -500,13 +509,20 @@ def test_each_transport_renders_exactly_its_block(cs_type):
         assert GENERIC_LINE in content
 
 
-@pytest.mark.parametrize("cs_type", [*CA_TYPES, "doocs", "tango", *NO_WIRE_TYPES])
+@pytest.mark.parametrize("cs_type", [*CA_TYPES, "doocs", "tango", "opcua", *NO_WIRE_TYPES])
 def test_no_rule_names_a_protocol_without_a_connector(cs_type):
-    """No connector speaks OPC-UA or LabVIEW, so no render names either."""
+    """OPC UA is named only where the connector speaks it; no connector speaks
+    LabVIEW, so no render names it."""
     content = _render_template_directly(cs_type, set()).casefold()
+    speaks_opcua = connector_transport(section_for(cs_type)) == "opcua"
 
-    for word in ("OPC-UA", "OPCUA", "LabVIEW"):
+    for word in ("OPC UA", "OPC-UA", "OPCUA", "asyncua"):
+        if speaks_opcua:
+            continue
         assert word.casefold() not in content, f"{cs_type}: names {word!r}"
+    if speaks_opcua:
+        assert "OPC UA".casefold() in content
+    assert "LabVIEW".casefold() not in content, f"{cs_type}: names 'LabVIEW'"
 
 
 @pytest.mark.parametrize(
@@ -515,6 +531,7 @@ def test_no_rule_names_a_protocol_without_a_connector(cs_type):
         *((cs_type, "EPICS Channel Access") for cs_type in CA_TYPES),
         ("doocs", "DOOCS"),
         ("tango", "Tango Controls"),
+        ("opcua", "OPC UA"),
         *((cs_type, "Control System") for cs_type in NO_WIRE_TYPES),
     ],
 )

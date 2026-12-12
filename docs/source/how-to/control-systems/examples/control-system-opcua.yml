@@ -1,0 +1,16 @@
+control_system:
+  type: opcua
+  connector:
+    opcua:
+      url: opc.tcp://plc.facility.edu:4840    # the one server this connector speaks to
+      timeout_s: 5.0                          # seconds per call
+      security:                               # required; `policy: none` is stated, never assumed
+        policy: basic256sha256
+        mode: sign_and_encrypt                # or sign
+        certificate: /etc/osprey/opcua/client-cert.der
+        private_key: /etc/osprey/opcua/client-key.pem
+        server_certificate: /etc/osprey/opcua/server-cert.der   # the one server the session is held to
+        # private_key_password_env: OPCUA_KEY_PASSWORD
+      # auth:                                 # optional; without it the session is anonymous
+      #   username: osprey
+      #   password_env: OPCUA_PASSWORD

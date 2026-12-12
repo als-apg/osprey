@@ -131,6 +131,7 @@ STREAMS: tuple[Stream, ...] = (
             ("package", "Package Build"),
             ("connectors-standalone", "Connectors Standalone Tests"),
             ("connectors-compat", "Connectors Compat"),
+            ("connectors-v1-contract", "Connectors V1 Contract Tests"),
             ("framework-at-connectors-floor", "Framework at Connectors Floor Tests"),
         ),
         lean_forbidden=frozenset({*_AGENT_STACK, "osprey"}),

@@ -23,12 +23,11 @@ KB_NOTE = (
     "Looks up facility-specific documented knowledge: subsystem descriptions, device "
     "specifications, operational procedures, safety rules, physics references, and "
     "terminology.\n"
-    "For ANY question about documented facility content — procedures, subsystem "
-    "descriptions, device specs, safety rules, or facility-specific terminology — "
-    "delegate to **kb-fixture**. Do NOT call `list_concepts`, `read_concept`, or "
-    "`search` yourself; use **kb-fixture** to retrieve and synthesize bundle content. "
-    "You may call `view_asset` yourself with an image path **kb-fixture** returned; "
-    "finding images stays delegated."
+    "For documented facility content — procedures, subsystem descriptions, device specs, "
+    "safety rules, or facility-specific terminology — look up one concept yourself with "
+    "`list_concepts`, `read_concept` or `search`. Use **kb-fixture** when the answer needs "
+    "several documents read and combined. Look at an image a concept embeds with "
+    "`view_asset`, by its bundle path."
 )
 
 

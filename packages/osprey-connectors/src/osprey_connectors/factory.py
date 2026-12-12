@@ -663,6 +663,13 @@ BUILTIN_CONNECTORS: tuple[BuiltinConnector, ...] = (
         "TangoConnector",
         "TANGO Controls control system connector (requires PyTango)",
     ),
+    BuiltinConnector(
+        types.OPCUA,
+        "control_system",
+        "osprey_connectors.control_system._opcua_connector",
+        "OPCUAConnector",
+        "OPC UA control system connector (requires asyncua)",
+    ),
     # The live stand-in is a soft IOC, so the EPICS connector is what reaches
     # it — but it registers under its own name rather than sharing 'epics'.
     # The registry key is what build_control_system_connector() stamps onto

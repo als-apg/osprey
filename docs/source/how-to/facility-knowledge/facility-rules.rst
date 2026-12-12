@@ -30,7 +30,7 @@ What the ``demo`` preset ships
      - Yes
    * - ``control-system-safety.md``
      - Which control protocol the deployment's connector speaks (EPICS Channel
-       Access, DOOCS, Tango) and the required ``osprey.runtime`` write path.
+       Access, DOOCS, Tango, OPC UA) and the required ``osprey.runtime`` write path.
      - Yes
    * - ``timezone.md``
      - The facility timezone used to interpret timestamps.

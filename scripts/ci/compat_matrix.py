@@ -252,7 +252,7 @@ def retired_frameworks(
 def source_text_tests(
     package: Package, document: Mapping[str, Any] | None = None, *, root: Path = REPO_ROOT
 ) -> list[str]:
-    """The node ids Lane B and the nightly deselect: tests that read a source tree.
+    """The node ids Lane B deselects: tests that read a source tree.
 
     Raises:
         ValueError: An entry is not a ``tests/...py[::name]`` node id.

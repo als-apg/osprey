@@ -11422,6 +11422,7 @@ PACKAGE_LANES = {
             "package",
             "connectors-standalone",
             "connectors-compat",
+            "connectors-v1-contract",
             "framework-at-connectors-floor",
         }
     ),
@@ -15249,13 +15250,17 @@ def test_the_lookup_lane_map__mutation_renames_a_key() -> None:
 RELEASE_STREAMS_SCRIPT = REPO_ROOT / "scripts" / "ci" / "release_streams.py"
 COMPAT_MATRIX_SCRIPT = REPO_ROOT / "scripts" / "ci" / "compat_matrix.py"
 COMPAT_LANE_SCRIPT = REPO_ROOT / "scripts" / "ci" / "compat_lane.py"
+V1_FREEZE_SCRIPT = REPO_ROOT / "scripts" / "check_connectors_v1_freeze.py"
+#: The per-PR job that runs the V1 contract release's contract_v1 tests against the
+#: connectors built at HEAD.
+CONTRACT_JOB = "connectors-v1-contract"
 NIGHTLY_YML = REPO_ROOT / ".github" / "workflows" / "compat-nightly.yml"
 SCAN_SCRIPT = (
     "packages/osprey-connectors/tests/osprey_connectors_tests/compat/scan_framework_imports.py"
 )
 COMPAT_LISTED = "matrix.framework != ''"
 COMPAT_UNLISTED = "matrix.framework == ''"
-NIGHTLY_LANE_JOBS = ("connectors-compat", "facility-compat", "release-tests")
+NIGHTLY_LANE_JOBS = ("connectors-compat", "facility-compat")
 NIGHTLY_REPORT_JOB = "report-failure"
 #: The tree each floor-consumer import name is scanned at.
 CONSUMER_TREES = {
@@ -15340,7 +15345,6 @@ FLOOR_NEEDS = {
 NIGHTLY_PLAN_OF = {
     "connectors-compat": "connectors-plan",
     "facility-compat": "facility-plan",
-    "release-tests": "connectors-plan",
 }
 
 
@@ -15951,13 +15955,11 @@ def test_the_nightly_dispatch_names_a_release_and_the_connectors(
 
 
 def test_the_nightly_runs_lane_a_for_every_compat_stream(nightly: dict[str, Any]) -> None:
-    """One plan and one Lane A per stream; the release's own tests stay connectors-only."""
+    """One plan and one Lane A per stream, and nothing else."""
     jobs = set(_jobs(nightly))
     for key in COMPAT_STREAMS:
         assert {_nightly_plan_job(key), _compat_job(key)} <= jobs, key
     assert jobs - {NIGHTLY_REPORT_JOB} == set(NIGHTLY_LANE_JOBS) | set(NIGHTLY_PLAN_OF.values())
-    assert "--package connectors" in _runs(nightly, "release-tests")
-    assert "--package facility" not in _runs(nightly, "release-tests")
 
 
 @pytest.mark.parametrize("job", NIGHTLY_LANE_JOBS)
@@ -15975,20 +15977,91 @@ def test_the_nightly_lanes_stand_down_only_on_the_empty_cell(
 
 def test_the_nightly_lanes_stand_down__mutation_ungates_a_step() -> None:
     mutated = _load_nightly()
-    _jobs(mutated)["release-tests"]["steps"][-1].pop("if")
-    assert len(_stand_down_problems(mutated, "release-tests", COMPAT_LISTED, COMPAT_UNLISTED)) == 1
+    _jobs(mutated)["connectors-compat"]["steps"][-1].pop("if")
+    assert (
+        len(_stand_down_problems(mutated, "connectors-compat", COMPAT_LISTED, COMPAT_UNLISTED)) == 1
+    )
 
 
-def test_the_release_tests_run_guarded_against_the_installed_packages(
-    nightly: dict[str, Any],
-) -> None:
-    runs = _runs(nightly, "release-tests")
+def _v1_contract_tag() -> str:
+    """``V1_CONTRACT_TAG`` as the freeze guard states it, read without importing griffe."""
+    tree = ast.parse(V1_FREEZE_SCRIPT.read_text(encoding="utf-8"))
+    (value,) = [
+        node.value.value
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and isinstance(node.value, ast.Constant)
+        and any(isinstance(t, ast.Name) and t.id == "V1_CONTRACT_TAG" for t in node.targets)
+    ]
+    return value
+
+
+def _contract_lane_problems(wf: dict[str, Any]) -> list[str]:
+    """Why the contract lane is not the V1 tag's contract_v1, unchanged, on the
+    connectors built at HEAD with no framework beside them, on every run."""
+    job = _jobs(wf)[CONTRACT_JOB]
     lane = _compat_lane("connectors")
-    assert f'{lane} install --venv "$RELEASE_DIR/.venv"' in runs
-    assert "--extra dev" in runs
-    assert f"{lane} replace-tree" in runs
-    assert "--installed osprey --installed osprey_connectors --" in runs
-    assert "rm -rf" not in runs, "the release's sources stay: its tests read them"
+    runs = _runs(wf, CONTRACT_JOB)
+    tag_checkouts = [
+        step["with"]
+        for step in job["steps"]
+        if str(step.get("uses", "")).startswith("actions/checkout@") and "ref" in step["with"]
+    ]
+    expected = {
+        "the lane is always on": "if" not in job
+        and all("if" not in step for step in job["steps"][:-1]),
+        "the merge gate reads it": CONTRACT_JOB in _jobs(wf)[GATE_JOB]["needs"],
+        "CONTRACT_TAG is the freeze's V1_CONTRACT_TAG": job["env"]["CONTRACT_TAG"]
+        == _v1_contract_tag(),
+        "the tag is checked out into CONTRACT_DIR": tag_checkouts
+        == [
+            {
+                "ref": "${{ env.CONTRACT_TAG }}",
+                "path": job["env"]["CONTRACT_DIR"],
+                "persist-credentials": False,
+            }
+        ],
+        "HEAD's connectors go into the tag's environment": f"{lane} install-contract "
+        '--contract-dir "$CONTRACT_DIR" --under-test head' in runs,
+        "only the connectors are held to site-packages": f'{lane} pytest --python "$CONTRACT_DIR/'
+        '.venv/bin/python" --cwd "$CONTRACT_DIR" --installed osprey_connectors -- ' in runs,
+        "the suite is the tag's contract_v1": "-c packages/osprey-connectors/pyproject.toml "
+        "packages/osprey-connectors/tests/osprey_connectors_tests/contract_v1 " in runs,
+        "no framework is installed": "--framework" not in runs,
+    }
+    return [what for what, holds in expected.items() if not holds]
+
+
+def test_the_contract_lane_runs_the_v1_tags_contract_on_the_head_connectors(
+    workflow: dict[str, Any],
+) -> None:
+    assert _contract_lane_problems(workflow) == []
+
+
+@pytest.mark.parametrize(
+    ("mutate", "problem"),
+    [
+        pytest.param(
+            lambda job, _wf: job["env"].update(CONTRACT_TAG="osprey-connectors-v2026.11.1"),
+            "CONTRACT_TAG is the freeze's V1_CONTRACT_TAG",
+            id="another-tag",
+        ),
+        pytest.param(
+            lambda job, _wf: job.update({"if": "github.event_name == 'push'"}),
+            "the lane is always on",
+            id="gated",
+        ),
+        pytest.param(
+            lambda _job, wf: _jobs(wf)[GATE_JOB]["needs"].remove(CONTRACT_JOB),
+            "the merge gate reads it",
+            id="ungated",
+        ),
+    ],
+)
+def test_the_contract_lane__mutation(mutate: Any, problem: str) -> None:
+    mutated = _load_workflow()
+    mutate(_jobs(mutated)[CONTRACT_JOB], mutated)
+    assert _contract_lane_problems(mutated) == [problem]
 
 
 def test_only_the_report_job_may_write_issues(nightly: dict[str, Any]) -> None:
@@ -16017,8 +16090,8 @@ def test_every_nightly_checkout_drops_its_credentials(nightly: dict[str, Any]) -
         for step in job["steps"]
         if str(step.get("uses", "")).startswith("actions/checkout@")
     ]
-    # Each plan and Lane A one; release-tests two (HEAD and the release's tag).
-    assert len(checkouts) == 2 * len(COMPAT_STREAMS) + 2
+    # Each plan and Lane A one.
+    assert len(checkouts) == 2 * len(COMPAT_STREAMS)
     for name, step in checkouts:
         assert step["with"]["persist-credentials"] is False, (name, step.get("name"))
 

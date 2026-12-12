@@ -1296,7 +1296,7 @@ class TestProtocolAwareSafetyRules:
         manager = TemplateManager()
         from osprey.cli.templates import claude_code
 
-        for protocol in ["epics", "doocs", "tango", "virtual_accelerator", "live_standin"]:
+        for protocol in ["epics", "doocs", "tango", "opcua", "virtual_accelerator", "live_standin"]:
             project_dir = create_project_with_manifest(
                 manager,
                 project_name=f"safety-{protocol}",

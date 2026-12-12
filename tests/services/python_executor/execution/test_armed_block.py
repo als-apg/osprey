@@ -46,6 +46,9 @@ P4P_RPC_TEXT = "rpc is not mediated and cannot be approved — use the supervise
 TANGO_COMMAND_TEXT = (
     "Tango command refused in a limits-checked run: a command carries no value to bound"
 )
+OPCUA_METHOD_TEXT = (
+    "OPC UA method call refused in a limits-checked run: a method call carries no value to bound"
+)
 
 
 def _validator() -> LimitsValidator:
@@ -184,7 +187,12 @@ def test_every_rpc_row_resolves_to_its_refusal_text():
     texts = kwargs["rpc_refusals"]
     assert texts == ARMED_RPC_REFUSALS
     for dotted, attr in _ARMED_RPC:
-        expected = P4P_RPC_TEXT if dotted.startswith(("p4p.", "pvaccess.")) else TANGO_COMMAND_TEXT
+        if dotted.startswith(("p4p.", "pvaccess.")):
+            expected = P4P_RPC_TEXT
+        elif dotted.startswith(("asyncua.", "opcua.")):
+            expected = OPCUA_METHOD_TEXT
+        else:
+            expected = TANGO_COMMAND_TEXT
         assert _refusal_text(texts, dotted, attr) == expected, (dotted, attr)
 
 
@@ -275,11 +283,31 @@ _FAKE_CLIENTS = textwrap.dedent(
         tango.__dict__,
     )
     sys.modules["tango"] = tango
+
+    asyncua = types.ModuleType("asyncua")
+    asyncua.__file__ = "<fake asyncua>"
+    exec(
+        "class _NodeId:\\n"
+        "    def __init__(self, text):\\n"
+        "        self.text = text\\n"
+        "    def to_string(self):\\n"
+        "        return self.text\\n"
+        "class Node:\\n"
+        "    def __init__(self, session, nodeid):\\n"
+        "        self.nodeid = _NodeId(nodeid)\\n"
+        "    async def write_value(self, value):\\n"
+        "        return 'wrote'\\n"
+        "    async def call_method(self, methodid, *args):\\n"
+        "        return 'ran'\\n",
+        asyncua.__dict__,
+    )
+    sys.modules["asyncua"] = asyncua
     """
 )
 
 _PROBE = textwrap.dedent(
     """
+    import asyncio
     import json
     import sys
 
@@ -296,13 +324,17 @@ _PROBE = textwrap.dedent(
             }
 
     proxy = tango.DeviceProxy("sys/dev/1")
+    node = asyncua.Node(None, "ns=2;s=Magnet.Q1.Current")
     out = {
         "caput": attempt(lambda: epics.caput("SR:PV", 1.0)),
         "tango_write": attempt(lambda: proxy.write_attribute("current", 1.0)),
         "tango_command": attempt(lambda: proxy.command_inout("On")),
+        "opcua_write": attempt(lambda: asyncio.run(node.write_value(1.0))),
+        "opcua_method": attempt(lambda: asyncio.run(node.call_method("ns=2;s=Reset"))),
     }
     with open_door():
         out["caput_in_door"] = attempt(lambda: epics.caput("SR:PV", 1.0))
+        out["opcua_write_in_door"] = attempt(lambda: asyncio.run(node.write_value(1.0)))
     print("RESULT " + json.dumps(out))
     """
 )
@@ -325,13 +357,16 @@ def _run_block(block: str) -> dict:
 def test_emitted_block_refuses_raw_puts_and_passes_door_puts():
     out = _run_block(ExecutionWrapper(execution_mode="readwrite")._get_armed_block())
 
-    for name in ("caput", "tango_write"):
+    for name in ("caput", "tango_write", "opcua_write"):
         assert out[name]["type"] == "ChannelWriteBlockedError", out[name]
         assert out[name]["reason"] == "RAW_CLIENT_WRITE"
         assert RAW_CLIENT_WRITE_MARKER in out[name]["text"]
+    assert "ns=2;s=Magnet.Q1.Current" in out["opcua_write"]["text"]
     assert out["caput_in_door"] == {"ok": "wrote"}
+    assert out["opcua_write_in_door"] == {"ok": "wrote"}
     # Without a limits validator the rpc rows are left alone.
     assert out["tango_command"] == {"ok": "ran"}
+    assert out["opcua_method"] == {"ok": "ran"}
 
 
 def test_emitted_block_refuses_rpc_when_limits_checked():
@@ -344,6 +379,11 @@ def test_emitted_block_refuses_rpc_when_limits_checked():
         "type": "RuntimeError",
         "reason": None,
         "text": TANGO_COMMAND_TEXT,
+    }
+    assert out["opcua_method"] == {
+        "type": "RuntimeError",
+        "reason": None,
+        "text": OPCUA_METHOD_TEXT,
     }
     assert out["caput"]["reason"] == "RAW_CLIENT_WRITE"
 

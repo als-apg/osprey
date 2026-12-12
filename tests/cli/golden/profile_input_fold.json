@@ -35,7 +35,7 @@
       {
         "key": "web/canopy/library/",
         "label": "web:canopy-library",
-        "digest": "39d3748d9bc4ef06e875f83aab3888eacc7216df56aedac246866913b1e93388"
+        "digest": "f2c7cbb5d5c91bef6052f375d320a05922b00d52ede964aa7541eb8f5cffb8c0"
       },
       {
         "key": "web/canopy/collections/",
@@ -55,7 +55,7 @@
       {
         "key": "agent/rules/",
         "label": "convention:rules",
-        "digest": "56ca52aab2689d0978de40f0cbe5c3c822c2fcf16293e1c8fc86bfd7ff44e59b"
+        "digest": "30602e5372d14f9cf9cb74f066c9ce3bbc7cd63316a6379e2da583ab2e3e9f25"
       },
       {
         "key": "agent/context/",
@@ -100,10 +100,10 @@
       {
         "key": "apps/panel-builder/",
         "label": "app:panel-builder",
-        "digest": "b6966ff2b0cca306dec7775850f163993e17413724bc3b87b2181a9c5ef62074"
+        "digest": "3ca80e378b954aad6acc7bbe5b2c880f9427d2e3f1257b7e72cf3f934ae581d1"
       }
     ],
-    "profile_hash": "sha256:1bc9b8a184069016e1ee701e283b1752d8c418876d03bc405d4a64d3aad27466",
+    "profile_hash": "sha256:1d87125805ccf297904e0a03aff1c6ffce941b9bc71a7e6f7317f71cdf8dd421",
     "preset_hash": "sha256:1c1640025ef57c7e38ff282828ee7fd75ff8e2db3008e9b82322deadac58775e"
   }
 }

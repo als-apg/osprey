@@ -3,11 +3,6 @@ summary: Error taxonomy and response protocols
 description: Error taxonomy and response protocols for MCP tool failures
 ---
 
-<!-- PROMPT-PROVIDER: section=error_handling_rules
-     Future: source from FrameworkPromptProvider.get_error_handling_rules()
-     Facility-customizable: error classifications, response protocols,
-     escalation contacts, facility-specific error patterns -->
-
 # Error-Handling Protocol
 
 Errors from MCP tools are **operational issues**, not software engineering problems.

@@ -224,8 +224,9 @@ Working with a Bundle
       the workspace at that concept.
 
       **The facility-knowledge subagent.** When it is enabled in a project's
-      config, the main OSPREY agent delegates facility knowledge questions to this
-      dedicated specialist rather than handling them inline. The subagent has
+      config, the main OSPREY agent looks up a single concept itself and hands
+      a question that needs several documents read and combined to this
+      dedicated specialist. The subagent has
       access only to the four read-only tools (``list_concepts``,
       ``read_concept``, ``search``, ``view_asset``) and follows a fixed
       retrieval strategy: list first to orient, search to narrow, read to

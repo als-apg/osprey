@@ -23,22 +23,12 @@ Two ways in, chosen by where the thing you are saving lives.
 
 ### A live Python object — `save_artifact()` inside `execute`
 
-Plots, DataFrames, dicts of computed numbers: anything that exists only in
+DataFrames, dicts of computed numbers: anything that exists only in
 the running process. `save_artifact(obj, title, description)` is a function
 in the exec namespace; it serializes the object, detecting the type from the
 object itself:
 
 ```python
-# Plotly interactive plot
-import plotly.express as px
-fig = px.scatter(df, x='time', y='current')
-save_artifact(fig, title="Beam Current Trend")
-
-# Matplotlib figure
-import matplotlib.pyplot as plt
-plt.plot(x, y)
-save_artifact(plt.gcf(), title="Orbit Distortion")
-
 # DataFrame table
 save_artifact(df.describe(), title="BPM Statistics")
 
@@ -123,7 +113,7 @@ render as monospaced plain text without typesetting.
 
 - Use descriptive titles — they're the primary identifier in the gallery
 - Add descriptions for context (what analysis produced this, what it shows)
-- Use `save_artifact()` in Python for computed outputs (plots, tables)
+- Use `save_artifact()` in Python for computed outputs (tables, numbers)
 - Use `artifact_register` for screenshots, written summaries, and files already on disk
 - In the main session, use `artifact_focus` to direct the user's attention to a specific artifact
 - Use `NotebookEdit` to refine notebook cells before sharing

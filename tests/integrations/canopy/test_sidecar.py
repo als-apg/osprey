@@ -1483,7 +1483,7 @@ class TestKeyFiles:
         write_key = (key_dir / "front.write").read_text().strip()
         access = (key_dir / "front.access").read_text().strip()
         assert (key_dir / "data.keys").read_text() == (
-            f"{read_key}:read@hare+formula-engine+mole+converter\n{write_key}:read+write@hare\n"
+            f"{read_key}:read@hare+formula-engine+mole+vole+converter\n{write_key}:read+write@hare\n"
         )
         assert len({access, read_key, write_key}) == 3
         assert sidecar.auth_headers == {"X-Canopy-Access": access}
@@ -1494,8 +1494,13 @@ class TestKeyFiles:
         assert (
             set(sidecar_module.FRONT_MODULES) == set(sidecar_module.FRONT_CALLED_MODULES) & mounted
         )
-        assert sidecar_module.FRONT_MODULES == ("hare", "formula-engine", "mole", "converter")
-        assert "vole" not in sidecar_module.FRONT_MODULES
+        assert sidecar_module.FRONT_MODULES == (
+            "hare",
+            "formula-engine",
+            "mole",
+            "vole",
+            "converter",
+        )
 
     def test_no_secret_is_in_a_childs_environment_or_argv(self, deployment):
         sidecar = deployment.sidecar()

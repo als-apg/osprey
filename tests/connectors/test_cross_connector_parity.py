@@ -1,9 +1,9 @@
 """Every connector answers the same way — one write contract, one read contract.
 
 The write contract's claim is not that each connector *has* a confirm flow —
-it is that the four of them report the **same word** for the same situation.
+it is that all of them report the **same word** for the same situation.
 A caller that reads ``result.outcome`` must not have to know whether the
-channel behind it is EPICS, DOOCS, TANGO, or the simulator.
+channel behind it is EPICS, DOOCS, TANGO, OPC UA, or the simulator.
 
 That claim only holds if it is written down once. So the five scenarios below
 each name their expected outcome exactly once, in ``_SCENARIOS``, and every
@@ -22,6 +22,9 @@ deliberately the ones the connector authors left:
   the confirming read.
 - **TANGO** — a fake ``tango`` module whose ``DeviceProxy`` carries the put
   (``write_attribute``) and the confirming read (``read_attribute``).
+- **OPC UA** — asyncua's own server over loopback, so the statuses are the
+  protocol's. The confirming read is ``read_channel``, and the put is the
+  session's ``write_attributes``.
 
 Writes are enabled through each file's existing config-patch idiom, and no
 limits validator is installed anywhere: limits are a different contract, and
@@ -39,11 +42,11 @@ only plain data — scalars, arrays, datetimes, lists, dicts and the contract's
 own result types. So each connector's real reading is encoded into one IPC
 frame and decoded back once, and must come out equal to what went in.
 
-No call outlives its bound. On every connector whose transport call runs in a
-worker thread — DOOCS and TANGO — a read whose transport stalls raises
-``TimeoutError`` naming the channel, and a send whose transport stalls is
-``unconfirmed``, because the thread cannot be stopped and the value may still
-arrive. EPICS (and the Virtual Accelerator, an EPICS subclass) has no row
+No call outlives its bound. On every connector that bounds its transport call
+itself — DOOCS and TANGO in a worker thread, OPC UA on the event loop — a read
+whose transport stalls raises ``TimeoutError`` naming the channel, and a send
+whose transport stalls is ``unconfirmed``, because the request is away and the
+value may still arrive. EPICS (and the Virtual Accelerator, an EPICS subclass) has no row
 here: each phase of its write runs under one aioca deadline that covers connect
 and call, which ``test_epics_write_deadlines.py`` pins against a fake aioca on
 a virtual clock, and a channel that never connects is the
@@ -51,6 +54,7 @@ a virtual clock, and a channel that never connects is the
 no transport to stall.
 """
 
+import asyncio
 from dataclasses import dataclass
 from unittest.mock import MagicMock, patch
 
@@ -65,7 +69,11 @@ from osprey_connectors_tests._epics_fakes import FakeAioca, FakeChannel, ca_conn
 from osprey_connectors_tests._stall import Stall
 from osprey_connectors_tests._write_fakes import arm_switch, writes_enabled_config
 from tests.connectors._driver_fakes import device_attribute, driven_through, eq_data
+from tests.connectors._opcua_floor import HAS_OPCUA, driver_params
 from tests.facility.served_tree import in_process_config, served_tree
+
+if HAS_OPCUA:
+    from osprey_connectors_tests import _opcua_plant as opcua
 
 # The one value every scenario writes, and the value a channel that did not
 # keep it holds instead.
@@ -337,11 +345,62 @@ async def _run_tango(scenario: Scenario, _monkeypatch, _tmp_path) -> WriteRun:
     return WriteRun(result=result, confirming_reads=proxy.read_attribute.call_count)
 
 
+# ---------------------------------------------------------------------------
+# OPC UA — seam: asyncua's own server over loopback
+# ---------------------------------------------------------------------------
+
+
+def _counting_reads(connector, monkeypatch, *, raising: bool = False) -> list[str]:
+    """Count the connector's reads of a channel, the confirming read among them."""
+    reads: list[str] = []
+    real_read = connector.read_channel
+
+    async def counted_read(channel_address, timeout=None):
+        reads.append(channel_address)
+        if raising:
+            raise RuntimeError(READ_ERROR)
+        return await real_read(channel_address, timeout=timeout)
+
+    monkeypatch.setattr(connector, "read_channel", counted_read)
+    return reads
+
+
+async def _run_opcua(scenario: Scenario, monkeypatch, _tmp_path) -> WriteRun:
+    """Drive OPCUAConnector through ``scenario`` against a real server.
+
+    "Value differs" is a server that holds another number once the write has
+    landed, as a clamping device does. "Put fails" is a write to a node the
+    server serves read-only, which it answers with a bad status.
+    """
+    monkeypatch.setattr("osprey_connectors.config.get_config_value", writes_enabled_config)
+    async with opcua.served() as (plant, connector):
+        reads = _counting_reads(connector, monkeypatch, raising=scenario is READ_RAISES)
+
+        if scenario is VALUE_DIFFERS:
+            session = connector._session.uaclient
+            real_write = session.write_attributes
+
+            async def clamping_write(node_ids, values):
+                statuses = await real_write(node_ids, values)
+                await plant.hold(opcua.SETPOINT, VALUE_HELD_INSTEAD)
+                return statuses
+
+            monkeypatch.setattr(session, "write_attributes", clamping_write)
+
+        address = opcua.TEMPERATURE if scenario is PUT_FAILS else opcua.SETPOINT
+        result = await connector.write_channel(
+            address, VALUE_SENT, confirm=_confirm_argument(scenario)
+        )
+
+    return WriteRun(result=result, confirming_reads=len(reads))
+
+
 _DRIVERS = {
     "in_process": _run_mock,
     "epics": _run_epics,
     "doocs": _run_doocs,
     "tango": _run_tango,
+    "opcua": _run_opcua,
 }
 
 
@@ -350,10 +409,10 @@ _DRIVERS = {
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("connector_name", list(_DRIVERS), ids=list(_DRIVERS))
+@pytest.mark.parametrize("connector_name", driver_params(_DRIVERS))
 @pytest.mark.parametrize("scenario", _SCENARIOS, ids=[s.name for s in _SCENARIOS])
 class TestWriteOutcomeParity:
-    """The same situation gets the same outcome word from all four connectors."""
+    """The same situation gets the same outcome word from every connector."""
 
     async def test_the_outcome_word_is_the_same_for_every_connector(
         self, connector_name, scenario, monkeypatch, tmp_path
@@ -477,19 +536,28 @@ async def _unreachable_tango(_monkeypatch) -> ReadFailure:
     return failure
 
 
+async def _unreachable_opcua(_monkeypatch) -> ReadFailure:
+    """A node the server does not have: it answers the read with a bad status.
+
+    Like Channel Access, the transport reports this as a state and raises
+    nothing, so there is no underlying error to keep.
+    """
+    async with opcua.served() as (_plant, connector):
+        return await _capture_read_failure(connector, opcua.MISSING, None)
+
+
 _UNREACHABLE_DRIVERS = {
     "epics": _unreachable_epics,
     "doocs": _unreachable_doocs,
     "tango": _unreachable_tango,
+    "opcua": _unreachable_opcua,
 }
 
 #: The two connectors whose transport reports the failure by raising.
 _TRANSLATING = ["doocs", "tango"]
 
 
-@pytest.mark.parametrize(
-    "connector_name", list(_UNREACHABLE_DRIVERS), ids=list(_UNREACHABLE_DRIVERS)
-)
+@pytest.mark.parametrize("connector_name", driver_params(_UNREACHABLE_DRIVERS))
 class TestUnreachableChannelParity:
     """A channel that cannot be reached is an unreachable channel on every connector."""
 
@@ -584,15 +652,22 @@ async def _reading_tango(_monkeypatch, _tmp_path) -> ChannelValue:
     return reading
 
 
+async def _reading_opcua(_monkeypatch, _tmp_path) -> ChannelValue:
+    """An analog item: a value with its unit, its range and the server's status."""
+    async with opcua.served() as (_plant, connector):
+        return await connector.read_channel(opcua.CURRENT)
+
+
 _READERS = {
     "in_process": _reading_mock,
     "epics": _reading_epics,
     "doocs": _reading_doocs,
     "tango": _reading_tango,
+    "opcua": _reading_opcua,
 }
 
 
-@pytest.mark.parametrize("connector_name", list(_READERS), ids=list(_READERS))
+@pytest.mark.parametrize("connector_name", driver_params(_READERS))
 class TestReadingCrossesTheConnectorHost:
     """A reading served through the connector host arrives as it was read."""
 
@@ -678,13 +753,48 @@ async def _stalled_call(conn, channel: str, action: str) -> object:
     return await conn.write_channel(channel, VALUE_SENT, confirm=True)
 
 
+async def _stall_opcua(action: str) -> StalledRun:
+    """Drive OPC UA with the session's Read or Write service never answering.
+
+    The session is opened under an ordinary bound and held to 0.2 s afterwards,
+    so a loaded host cannot time the connect out.
+    """
+    monkeypatch = pytest.MonkeyPatch()
+    never = asyncio.Event()
+    returned: list[bool] = []
+
+    async def stalled(*_args, **_kwargs):
+        await never.wait()
+        returned.append(True)
+
+    try:
+        monkeypatch.setattr("osprey_connectors.config.get_config_value", writes_enabled_config)
+        async with opcua.served() as (_plant, connector):
+            # Describe the node while the server still answers; the stall is the
+            # value request alone.
+            await connector.read_channel(opcua.SETPOINT)
+            connector._timeout_s = 0.2
+            # A stalled read is the call under test; only a send can be followed
+            # by a confirming read.
+            reads = [] if action == "read" else _counting_reads(connector, monkeypatch)
+            service = "read_attributes" if action == "read" else "write_attributes"
+            monkeypatch.setattr(connector._session.uaclient, service, stalled)
+            outcome = await _stalled_call(connector, opcua.SETPOINT, action)
+            answered_first = not returned
+    finally:
+        monkeypatch.undo()
+
+    return StalledRun(outcome, answered_first, confirming_reads=len(reads))
+
+
 _STALL_DRIVERS = {
     "doocs": (_stall_doocs, "FAC/DEV/LOC/PROP"),
     "tango": (_stall_tango, "sr/power_supply/ps01/Current"),
+    "opcua": (_stall_opcua, opcua.SETPOINT if HAS_OPCUA else None),
 }
 
 
-@pytest.mark.parametrize("connector_name", list(_STALL_DRIVERS), ids=list(_STALL_DRIVERS))
+@pytest.mark.parametrize("connector_name", driver_params(_STALL_DRIVERS))
 class TestStalledTransportParity:
     """A transport that never returns cannot hold a call past its bound."""
 
