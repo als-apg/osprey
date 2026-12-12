@@ -50,7 +50,8 @@ not promised.
 The ``OSPREY_*`` variables are ``OSPREY_APP_BIND``, ``OSPREY_APP_CONFIG``,
 ``OSPREY_APP_CORPORA``, ``OSPREY_APP_NAME``, ``OSPREY_APP_PORT``,
 ``OSPREY_APP_STATE_DIRS``, ``OSPREY_AUDIT_IDENTITY``, ``OSPREY_CONFIG``,
-``OSPREY_CONTROL_CONTEXT_TREE``, ``OSPREY_GUARDED_RUN_DIR``, ``OSPREY_QMD_<NAME>_URL``,
+``OSPREY_CONTROL_CONTEXT_TREE``, ``OSPREY_EXECUTION_MODE`` (``readonly`` in a
+``reads_target`` container), ``OSPREY_GUARDED_RUN_DIR``, ``OSPREY_QMD_<NAME>_URL``,
 one per corpus a container declares, ``OSPREY_SESSION_ID`` (inherited by the tool
 server from the agent's session), ``OSPREY_SPOOL_DIR``, ``OSPREY_TERMINAL_ACCEPT_ROSTER_SECRETS``,
 ``OSPREY_TERMINAL_ROSTER_OWNERS`` and ``OSPREY_TERMINAL_SECRET_<user>``, one per roster
@@ -63,6 +64,33 @@ Not promised:
 - mount paths and the shape of mounted files;
 - the template context of a container's compose fragment;
 - underscore-led modules.
+
+Container roles
+===============
+
+A container states what it does to the control system with one of two keys of
+``app.yml``. Each is false by default, needs ``runtime: osprey``, and a container sets
+at most one of them.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Key
+     - What the container is given
+   * - ``containers.<key>.drives_target``
+     - The connection to the control system and what an owned write is judged by:
+       the deployment's config with the login→tier map, the control-context tree and
+       the guarded-run directory. Its writes are judged per login.
+   * - ``containers.<key>.reads_target``
+     - The connection to the control system and nothing a write needs: the
+       deployment's config, without the login→tier map, in a read-only run. Every
+       write it makes through a connector is refused as ``readonly_run``, whatever
+       the tier or switch say. On the compose bridge it reaches a co-deployed
+       simulator or stand-in by its service name, and Channel Access through the
+       target's name server; when none can be derived it starts without one.
+
+A container that sets neither is not connected to the control system.
 
 The bump rule
 =============

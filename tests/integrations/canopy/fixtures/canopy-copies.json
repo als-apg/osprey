@@ -1,10 +1,10 @@
 {
-  "canopy": "763945bc52136dde1eb84fddcfc953079f34b006",
+  "canopy": "fcc0e83c08d016c551061ad2459607773447af9a",
   "copies": [
     {
       "canopy_path": "tests/canopy_mcp/fixtures/ir-map.json",
       "osprey_path": "tests/integrations/canopy/fixtures/ir-map.json",
-      "blob": "c4622daded7a18e287a00fee9e2a69c63a11e9e5"
+      "blob": "a657596d90f8bae814408141b2abb4caca24347a"
     },
     {
       "canopy_path": "tests/canopy_mcp/fixtures/grammar-vectors.json",
@@ -14,7 +14,7 @@
     {
       "canopy_path": "tests/canopy_mcp/fixtures/listing-vectors.json",
       "osprey_path": "tests/integrations/canopy/fixtures/listing-vectors.json",
-      "blob": "b1b7898980478427bc13f582a5ab15610c8ee18c"
+      "blob": "63d53ee2c0b4077ba7fe78a1e5d7db8f4f013e69"
     },
     {
       "canopy_path": "tests/canopy_mcp/fixtures/collections/match-vectors.json",

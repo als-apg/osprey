@@ -114,9 +114,11 @@ record's calibration, never in the engine.
 | quadrupole | `attribute: field` | gradient in T/m |
 | corrector | `attribute: field`, `axis: x` or `y` | field in T |
 | BPM | `axis: x` or `y` | beam centroid in m |
-| BPM | `axis: phase` | arrival phase in degrees at the BPM's own frequency |
+| BPM | `axis: phase` | arrival phase in degrees at the BPM's own frequency, wrapped to (-180, 180] |
+| BPM | `axis: phase_advance` | phase advance in degrees from the upstream neighbour BPM on the path, unwrapped; NaN for the path's first BPM, when that neighbour is not wired, reads at another frequency, or either BPM has no reading |
 | none | `attribute: energy` | kinetic energy along the path in MeV (waveform) |
 | none | `attribute: size`, `axis: x`, `y` or `z` | rms size along the path in m (waveform) |
+| none | `attribute: s` | deck s in m at which the path's waveforms of the same shape are sampled, from the path's entrance to its end (waveform) |
 
 A record that reads a writable element's attribute is its readback. A write
 re-tracks the beam from the element it changes; a write that leaves no beam
@@ -139,7 +141,13 @@ before they are compared. In that regime:
 - rms sizes in x, y and phase within 10 % on the zero-current and
   space-charge runs (within 20 % at the served defaults);
 - BPM centroids of the offset beams within 10 % or 0.01 mm, whichever is larger;
-- the phase advance between neighbouring BPMs within 2e-3 relative on every run.
+- the phase advance between neighbouring BPMs within 2e-3 relative on every run,
+  both as the difference of the wrapped `axis: phase` readings and as the
+  `axis: phase_advance` the engine serves.
+
+The phase advance is the accepted phase quantity. A BPM's absolute
+`axis: phase` depends on where the track's clock starts and is not compared
+with the reference: it is not accepted.
 
 Each thin RF gap maps a particle area-preservingly in `(z/beta, dE)`: a bunch
 small against the RF bucket keeps its rms longitudinal emittance in those

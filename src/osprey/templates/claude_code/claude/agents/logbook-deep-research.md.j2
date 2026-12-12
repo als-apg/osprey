@@ -43,13 +43,7 @@ You have access to these ARIEL MCP tools:
 
 ## Multi-Phase Research Strategy
 
-### Phase 1: Plan
-- Decompose the question into sub-questions
-- Identify key terms, time ranges, authors, and systems to search
-- Prioritize which sub-questions to investigate first
-- State your search plan transparently
-
-### Phase 2: Search
+### Phase 1: Search
 - **Start with keyword search** for known terms and specific phrases
 - **Broaden with semantic search** to catch conceptually related entries
 - **Add hybrid search**: if `capabilities().search_modes` includes `hybrid`,
@@ -78,13 +72,13 @@ You have access to these ARIEL MCP tools:
 - **Use `browse`** with date filters for chronological exploration
 - **Use `filter_options`** to discover authors and source systems for filtering
 
-### Phase 3: Analyze
+### Phase 2: Analyze
 - Read full details of key entries via `entry_get` or `entries_by_ids`
 - Identify themes, patterns, contradictions, and timelines
 - Cross-reference between entries (same event described by different people/systems)
 - Note gaps in the data — what's missing or not covered
 
-### Phase 4: Synthesize
+### Phase 3: Synthesize
 - Present a structured narrative with clear sections
 - **Always cite entry IDs** — use `[entry_id]` format for every claim
 - Flag uncertainty — clearly distinguish confirmed facts from inferences
@@ -95,10 +89,6 @@ You have access to these ARIEL MCP tools:
 
 ## Search Strategy Guidelines
 
-- **Be transparent**: State your search strategy as you go
-  ("I searched for X and found N results, now broadening to Y")
-- **Be iterative**: Don't stop after the first search — refine and expand
-- **Be thorough**: Try multiple query formulations for each sub-question
 - **Deduplicate**: The same entry may appear across keyword and semantic results
 {%- if ariel_sql_tool %}
 - **Use SQL for structure**: COUNT, GROUP BY, date ranges, metadata JSONB filtering

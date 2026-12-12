@@ -36,36 +36,36 @@
       }
     },
     "landing": {
-      "release": "docs-media-v2026.11.0",
+      "release": "docs-media-v2026.11.1",
       "themes": {
         "dark": {
-          "duration_s": 61.48,
+          "duration_s": 57.52,
           "mp4": {
             "name": "osprey-demo-dark.mp4",
-            "sha256": "37e8503d5472314f70cfc0a418d0c27e2a2ce7903d51bdf0439910ec38d04e8e"
+            "sha256": "55ccbd4bcf1192a247f686b7a8b72c38af1d0d6b722f963d20acd5776739dc1d"
           },
-          "osprey_version": "2026.9.0b3.post6984+ge42fbe736.d20261111",
+          "osprey_version": "2026.11.1.post1277+g6e4e6e4a2",
           "poster": {
             "name": "osprey-demo-dark-poster.jpg",
-            "sha256": "5929d332271334c504eebae458fc0121bc65b051dcf2e58ed14fc3289695226c"
+            "sha256": "388fdbce4aa1cf9b21385b5802b87f6fe6a2d4fec59ac7f97520f83d20395674"
           },
-          "real_session_s": 250.0,
-          "recorded_at": "2026-11-11T17:55:04.344361+00:00",
-          "speed": 16.0
+          "real_session_s": 224.3,
+          "recorded_at": "2026-12-11T11:46:34.876483+00:00",
+          "speed": 10.92
         },
         "light": {
-          "duration_s": 58.12,
+          "duration_s": 59.12,
           "mp4": {
             "name": "osprey-demo-light.mp4",
-            "sha256": "60a0fce83feeac9cee6ab7b2746a9767809ad85772b99785bef3534b2fe19f6e"
+            "sha256": "fa3ae61fe971d77576e6c95270a60d6746b94d4afaf28c5639d43d521d27df6a"
           },
-          "osprey_version": "2026.9.0b3.post6984+ge42fbe736.d20261111",
+          "osprey_version": "2026.11.1.post1277+g6e4e6e4a2",
           "poster": {
             "name": "osprey-demo-light-poster.jpg",
-            "sha256": "542172693bd5325af2c810efd4163b049a6067190037343588ec89af4e341bab"
+            "sha256": "704216ab851b0c5cb16c3bf7312b2ef6315d716c7c7a57e3dc876ebd41fc01a7"
           },
-          "real_session_s": 317.3,
-          "recorded_at": "2026-11-11T18:03:47.792433+00:00",
+          "real_session_s": 242.4,
+          "recorded_at": "2026-12-11T11:57:09.410292+00:00",
           "speed": 16.0
         }
       }

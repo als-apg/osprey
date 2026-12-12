@@ -1992,30 +1992,35 @@
       {
         "engine": "pyat",
         "name": "BR",
+        "periodic": true,
         "served": true,
         "solve": "periodic"
       },
       {
         "engine": "pyat",
         "name": "BTS",
+        "periodic": false,
         "served": true,
         "solve": "single_pass"
       },
       {
         "engine": "pyat",
         "name": "LTB",
+        "periodic": false,
         "served": true,
         "solve": "single_pass"
       },
       {
         "engine": "pyat",
         "name": "SR",
+        "periodic": true,
         "served": true,
         "solve": "periodic"
       },
       {
         "engine": "texture",
         "name": "texture",
+        "periodic": null,
         "served": true,
         "solve": null
       }
@@ -2450,7 +2455,181 @@
         "names": []
       }
     ],
-    "schema": "osprey.facility.facility_facts/3",
+    "schema": "osprey.facility.facility_facts/4",
+    "served_quantities": {
+      "BTS": [
+        {
+          "accepted": true,
+          "address": "BTS:DIAG:BPM:01:POSITION:X",
+          "quantity": "bpm_x",
+          "s": 3.348013,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "BTS:DIAG:BPM:01:POSITION:Y",
+          "quantity": "bpm_y",
+          "s": 3.348013,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "BTS:DIAG:BPM:02:POSITION:X",
+          "quantity": "bpm_x",
+          "s": 13.346031000000002,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "BTS:DIAG:BPM:02:POSITION:Y",
+          "quantity": "bpm_y",
+          "s": 13.346031000000002,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "BTS:DIAG:BPM:03:POSITION:X",
+          "quantity": "bpm_x",
+          "s": 21.530388000000006,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "BTS:DIAG:BPM:03:POSITION:Y",
+          "quantity": "bpm_y",
+          "s": 21.530388000000006,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "BTS:DIAG:BPM:04:POSITION:X",
+          "quantity": "bpm_x",
+          "s": 26.906943000000002,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "BTS:DIAG:BPM:04:POSITION:Y",
+          "quantity": "bpm_y",
+          "s": 26.906943000000002,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "BTS:DIAG:BPM:05:POSITION:X",
+          "quantity": "bpm_x",
+          "s": 32.78916800000001,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "BTS:DIAG:BPM:05:POSITION:Y",
+          "quantity": "bpm_y",
+          "s": 32.78916800000001,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "BTS:DIAG:BPM:06:POSITION:X",
+          "quantity": "bpm_x",
+          "s": 35.281196000000016,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "BTS:DIAG:BPM:06:POSITION:Y",
+          "quantity": "bpm_y",
+          "s": 35.281196000000016,
+          "s_source": null
+        }
+      ],
+      "LTB": [
+        {
+          "accepted": true,
+          "address": "LTB:DIAG:BPM:01:POSITION:X",
+          "quantity": "bpm_x",
+          "s": 4.032,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "LTB:DIAG:BPM:01:POSITION:Y",
+          "quantity": "bpm_y",
+          "s": 4.032,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "LTB:DIAG:BPM:02:POSITION:X",
+          "quantity": "bpm_x",
+          "s": 4.975,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "LTB:DIAG:BPM:02:POSITION:Y",
+          "quantity": "bpm_y",
+          "s": 4.975,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "LTB:DIAG:BPM:03:POSITION:X",
+          "quantity": "bpm_x",
+          "s": 7.489999999999999,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "LTB:DIAG:BPM:03:POSITION:Y",
+          "quantity": "bpm_y",
+          "s": 7.489999999999999,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "LTB:DIAG:BPM:04:POSITION:X",
+          "quantity": "bpm_x",
+          "s": 11.552000000000001,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "LTB:DIAG:BPM:04:POSITION:Y",
+          "quantity": "bpm_y",
+          "s": 11.552000000000001,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "LTB:DIAG:BPM:05:POSITION:X",
+          "quantity": "bpm_x",
+          "s": 15.112400000000001,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "LTB:DIAG:BPM:05:POSITION:Y",
+          "quantity": "bpm_y",
+          "s": 15.112400000000001,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "LTB:DIAG:BPM:06:POSITION:X",
+          "quantity": "bpm_x",
+          "s": 16.4144,
+          "s_source": null
+        },
+        {
+          "accepted": true,
+          "address": "LTB:DIAG:BPM:06:POSITION:Y",
+          "quantity": "bpm_y",
+          "s": 16.4144,
+          "s_source": null
+        }
+      ]
+    },
     "snapshot": null,
     "unplaced_devices": {
       "Circuit": 1,

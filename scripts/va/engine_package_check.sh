@@ -61,7 +61,15 @@
 #      case asserts:
 #      a. the build compiles PyORBIT3 at the tag's version and records the
 #         pyorbit engine (the version comes from the nested repository, so a
-#         describe that answered from the machine's own tag fails);
+#         describe that answered from the machine's own tag fails), and the
+#         built image already holds root's matplotlib font list: a throwaway
+#         container looks for the file before anything imports the font
+#         manager, which would build it and make the check vacuous;
+#      first write: the first CA write after `up`, to GATE_A's most upstream
+#         writable element, is timed to the republish of its last BPM and
+#         reported against the 5 s criterion, never failed. It is the write
+#         that pays any one-off cost a fresh container defers to its first
+#         request, which the warm timings of d no longer see;
 #      b. a corrector write moves a downstream BPM reading in the served VA,
 #         and a cavity-phase write moves a downstream BPM phase, readings taken
 #         before each write;
@@ -74,6 +82,23 @@
 #         reported with the element, the host architecture and the 5 s
 #         criterion it is held to. A number over the criterion is reported
 #         for a ruling; it never fails the lane (the bands win over time).
+#      e. the same machine with a stored archive: the profile deploys the
+#         archiver store and recorder, and `osprey up` seeds the store's base
+#         history. The seed holds every physics readback at what its model
+#         solves, and the pyorbit engine is installed in the engine image
+#         alone, so a seed that solved in the host's Python stops the start.
+#         The store is read back from the host: its seed manifest is there, a
+#         BPM position has samples older than this run, and every one of them
+#         is a number, which a model that never solved cannot have written.
+#      f. `osprey sim apply` of a scenario that steps that BPM position an
+#         hour before the apply rewrites the event window of the stored
+#         archive. The rewrite reads the same model, so it too runs in the
+#         engine image: the seeded samples inside the window hold the stepped
+#         value, and the ones before it are as the seed left them.
+#      g. with the deployment down, the plot that scenario's session history
+#         declares is rendered from the built project alone. It needs the
+#         engine image and the render and nothing running: the plotted
+#         samples are numbers the model solved, the stepped value among them.
 #
 # The lane fails, never skips: a case that cannot run is a FATAL.
 #
@@ -136,6 +161,14 @@ wants() {
     [[ " ${CASES} " == *" $1 "* ]]
 }
 
+# The project's own volumes, by its compose label: the stored archive's data.
+# A store keeps the password its volume was initialized with, and every
+# scaffold writes a new one, so a volume an earlier run left refuses the start.
+drop_volumes() {
+    "${RUNTIME}" volume ls -q --filter "label=com.docker.compose.project=${PROJECT}" 2>/dev/null |
+        xargs "${RUNTIME}" volume rm -f >/dev/null 2>&1 || true
+}
+
 cleanup() {
     local rc=$?
     if [[ -n "${INDEX_PID}" ]]; then
@@ -145,6 +178,7 @@ cleanup() {
         (cd "${DEPLOY}" && "${OSPREY_BIN}" down >/dev/null 2>&1) || true
     fi
     "${RUNTIME}" image rm -f "${BUNDLED_IMAGE}" >/dev/null 2>&1 || true
+    drop_volumes
     # Every image the dev and release builds tagged for the project. Their
     # untagged predecessors stay (no prune here: other stacks share the host);
     # `docker image prune` reclaims them.
@@ -521,6 +555,67 @@ print(f"OK: site package index {url or '(none)'}")
 PY
 }
 
+# Deploy the stored archive: the archiver store and its recorder, read through
+# the MongoDB archiver, in place of the archive the lane otherwise never stands up.
+stored_archive() {
+    host_py "${DEPLOY}/profile.yml" <<'PY'
+import sys
+import yaml
+path = sys.argv[1]
+profile = yaml.safe_load(open(path, encoding="utf-8"))
+profile["va_archiver"] = {"host": "localhost"}
+config = profile.setdefault("config", {})
+config.pop("archiver.settings.url", None)
+config["archiver.type"] = "mongodb_archiver"
+open(path, "w", encoding="utf-8").write(yaml.safe_dump(profile, sort_keys=False))
+print("OK: the deployment stands up the stored archive")
+PY
+}
+
+# A scenario of the machine that steps one channel's archived value: $1 is the
+# scenario, $2 the channel, $3 the value it holds from an hour before the apply.
+# Its session history holds one past session, which plotted that channel.
+archive_step_scenario() {
+    mkdir -p "${MACHINE}/facility/simulation/scenarios"
+    cat >"${MACHINE}/facility/simulation/scenarios/$1.yaml" <<YAML
+description: The archived $2 holds $3 from one hour before the set is applied.
+archiver:
+- channel: $2
+  events:
+  - shape: step
+    at_offset: -3600
+    to: $3
+sessions:
+- slug: step-review
+  title: The step in $2
+  when:
+    days_ago: 1
+    time: '12:00:00'
+  parts:
+  - title: The step in $2
+    turns:
+    - prompt: Plot $2 around the step.
+      at_offset_s: 0
+      channels:
+      - $2
+      steps:
+      - tool:
+          server: osprey_workspace
+          name: create_interactive_plot
+        input:
+          title: $2 around the step
+          code: save_artifact(fig, "$2 around the step")
+        result: Saved the interactive plot.
+      - answer: The plot is in the gallery.
+      artifacts:
+      - slug: step-plot
+        form: plot
+        title: $2 around the step
+        source: $1/plots/step-plot.json
+YAML
+    commit_machine "the $1 scenario"
+}
+
 # Rewrite the machine's declaration with one extra requirement pin, commit it.
 declare_pin() {
     cp "${WORKTREE_ROOT}/tests/fixtures/engine_machine/simulation/engines.yaml" \
@@ -747,17 +842,19 @@ PY
 
 # The time from one write to GATE_<gate>'s setpoint ($1 is A or B) to the
 # first changed reading of its last BPM, read from the host, held to the
-# proposal's 5 s criterion. Reported, never a failure on the number.
+# proposal's 5 s criterion. Reported, never a failure on the number. $2, when
+# given, prefixes the reported label (`first-write` for the first CA write
+# after `up`).
 gate_timing() {
     EPICS_CA_NAME_SERVERS="localhost:${VA_CA_PORT}" EPICS_CA_AUTO_ADDR_LIST=NO \
         EPICS_CA_ADDR_LIST="" host_py "${BOOT_TIMEOUT_SECS}" \
-        "${WORK}/gate_$(printf '%s' "$1" | tr 'AB' 'ab').json" "$(uname -m)" <<'PY'
+        "${WORK}/gate_$(printf '%s' "$1" | tr 'AB' 'ab').json" "$(uname -m)" "${2:-}" <<'PY'
 import asyncio, json, sys, time
 import aioca
 
 timeout, spec, arch = float(sys.argv[1]), json.load(open(sys.argv[2])), sys.argv[3]
 sp, monitors, step, gate = spec["sp"], spec["monitors"], spec["step"], spec["gate"]
-label = f"gate-{gate}"
+label = " ".join(part for part in (sys.argv[4], f"gate-{gate}") if part)
 CRITERION_S = 5.0
 WAIT_S = 600.0
 
@@ -1134,10 +1231,28 @@ if "pyorbit" not in record["engines"]:
 print(f"OK: the engine record names {sorted(record['engines'])} in {record['image']}")
 PY
     PYORBIT_REF="$(record_field image)"
-    echo "== 10a pyorbit: built ${PYORBIT_REF}"
+    # The font list is looked for before the font manager is imported: that
+    # import builds a missing list, so it only names the file looked for.
+    FONT_CACHE="$("${RUNTIME}" run --rm "${PYORBIT_REF}" python -c '
+import glob, os, matplotlib
+cachedir = matplotlib.get_cachedir()
+present = sorted(glob.glob(os.path.join(cachedir, "fontlist-v*.json")))
+from matplotlib.font_manager import FontManager
+expected = os.path.join(cachedir, f"fontlist-v{FontManager.__version__}.json")
+if expected not in present or os.path.getsize(expected) == 0:
+    raise SystemExit(f"FATAL: the image holds no font list {expected}; found {present}")
+print(f"OK: {expected}")
+')" || fatal "the image ${PYORBIT_REF} builds its matplotlib font list at run time"
+    [[ "${FONT_CACHE}" == "OK: /root/"* ]] ||
+        fatal "the image's font list is not root's: ${FONT_CACHE}"
+    echo "== 10a pyorbit: built ${PYORBIT_REF}, holding ${FONT_CACHE#OK: }"
 
     osprey_in_deploy "${WORK}/up-pyorbit.log" up -d --dev ||
         { tail -80 "${WORK}/up-pyorbit.log" >&2; fatal "osprey up -d --dev of the pyorbit machine failed"; }
+    # Before any other write: the first CA write after `up`, on a deck model.
+    gate_timing A first-write | tee "${WORK}/first-write-timing.log"
+    grep -q '^TIMING: first-write gate-A ' "${WORK}/first-write-timing.log" ||
+        fatal "the first-write timing reported nothing"
     ca_write_moves LN:HC1:FIELD:SP 1e-3 value \
         LN:BPM1:POSITION:X LN:BPM2:POSITION:X LN:BPM3:POSITION:X
     ca_write_moves LN:CAV1:PHASE:SP 20 phase LN:BPM2:PHASE LN:BPM3:PHASE
@@ -1158,7 +1273,7 @@ facility = out / "tree" / repo_layout.entry("facility").path
 shutil.copytree(fixture, facility, ignore=shutil.ignore_patterns("engines.yaml"))
 models = yaml.safe_load((facility / "simulation/models.yaml").read_text(encoding="utf-8"))
 for record in models[0]["wiring"]:
-    if record["element"] == "BPM3":
+    if record.get("element") == "BPM3":
         record["element"] = "NOSUCH"
 (facility / "simulation/models.yaml").write_text(yaml.safe_dump(models, sort_keys=False))
 print(f"OK: unknown-element tree written under {facility}")
@@ -1247,6 +1362,146 @@ PY
             fatal "the gate-${gate} timing reported nothing"
     done
     osprey_in_deploy "${WORK}/down-pyorbit.log" down || true
+
+    # The stored archive of a machine whose engine the host does not have.
+    stored_archive
+    archive_step_scenario bpm-offset LN:BPM1:POSITION:X 0.004
+    drop_volumes
+    build_dev "${WORK}/build-pyorbit-archive.log" ||
+        { tail -80 "${WORK}/build-pyorbit-archive.log" >&2; fatal "osprey build --dev of the pyorbit machine with a stored archive failed"; }
+    SEED_STARTED="$(date +%s)"
+    osprey_in_deploy "${WORK}/up-pyorbit-archive.log" up -d --dev ||
+        { tail -80 "${WORK}/up-pyorbit-archive.log" >&2; fatal "osprey up -d --dev did not seed the stored archive of the pyorbit machine"; }
+    host_py "${DEPLOY}" "${SEED_STARTED}" LN:BPM1:POSITION:X <<'PY'
+import math, sys
+from datetime import UTC, datetime
+from pathlib import Path
+import yaml
+from osprey.simulation.apply import archiver_collection, archiver_store_config
+from osprey_connectors.archiver import field_name
+from osprey_connectors.simulation.archive import DATE_FIELD, MANIFEST_ID
+
+project, started, channel = Path(sys.argv[1]), float(sys.argv[2]), sys.argv[3]
+config = yaml.safe_load((project / "build" / "config.yml").read_text(encoding="utf-8"))
+store = archiver_store_config(config, project)
+if store is None:
+    raise SystemExit("FATAL: the render names no stored archive")
+before = datetime.fromtimestamp(started, UTC)
+with archiver_collection(store) as collection:
+    if collection.find_one({"_id": MANIFEST_ID}) is None:
+        raise SystemExit("FATAL: the store holds no seed manifest")
+    field = field_name(channel)
+    seeded = list(
+        collection.find({DATE_FIELD: {"$lt": before}, field: {"$exists": True}}).limit(2000)
+    )
+if not seeded:
+    raise SystemExit(f"FATAL: {channel} has no sample older than this run's `osprey up`")
+values = [sample[field] for sample in seeded]
+bad = [v for v in values if not isinstance(v, (int, float)) or not math.isfinite(v)]
+if bad:
+    raise SystemExit(f"FATAL: {len(bad)} of {len(values)} seeded {channel} samples are not numbers: {bad[:3]}")
+print(f"OK: {len(values)} seeded samples of {channel}, all finite")
+PY
+    echo "== 10e pyorbit: osprey up seeded the stored archive from the engine image"
+
+    osprey_in_deploy "${WORK}/sim-apply-pyorbit.log" sim apply bpm-offset --yes --no-seed-logbook ||
+        { tail -80 "${WORK}/sim-apply-pyorbit.log" >&2; fatal "osprey sim apply did not rewrite the stored archive of the pyorbit machine"; }
+    grep -Eq 'Archive rewritten: rewrote [1-9]' "${WORK}/sim-apply-pyorbit.log" ||
+        { cat "${WORK}/sim-apply-pyorbit.log" >&2; fatal "osprey sim apply reported no rewritten sample"; }
+    host_py "${DEPLOY}" "${SEED_STARTED}" LN:BPM1:POSITION:X 0.004 <<'PY'
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+import yaml
+from osprey.simulation.apply import archiver_collection, archiver_store_config
+from osprey_connectors.archiver import field_name
+from osprey_connectors.simulation.archive import DATE_FIELD
+
+project, started, channel = Path(sys.argv[1]), float(sys.argv[2]), sys.argv[3]
+stepped = float(sys.argv[4])
+config = yaml.safe_load((project / "build" / "config.yml").read_text(encoding="utf-8"))
+store = archiver_store_config(config, project)
+if store is None:
+    raise SystemExit("FATAL: the render names no stored archive")
+field = field_name(channel)
+
+
+def mean_between(collection, low, high):
+    # The seeded samples from `low` to `high` seconds before this run's `osprey up`.
+    window = {
+        "$gte": datetime.fromtimestamp(started - low, UTC),
+        "$lte": datetime.fromtimestamp(started - high, UTC),
+    }
+    values = [s[field] for s in collection.find({DATE_FIELD: window, field: {"$exists": True}})]
+    if len(values) < 50:
+        raise SystemExit(
+            f"FATAL: only {len(values)} seeded {channel} samples {low}..{high} s before the start"
+        )
+    return sum(values) / len(values), len(values)
+
+
+with archiver_collection(store) as collection:
+    # The step sits an hour before the apply, which ran after the start: the half
+    # hour before the start is inside its window, the hour before that is not.
+    inside, inside_count = mean_between(collection, 1800, 60)
+    before, before_count = mean_between(collection, 7200, 3700)
+if abs(inside - stepped) > 0.0005:
+    raise SystemExit(
+        f"FATAL: {channel} averages {inside} inside the event window, not the stepped {stepped}"
+    )
+if abs(before - stepped) < 0.001:
+    raise SystemExit(
+        f"FATAL: {channel} averages {before} before the event window, where the seed has no step"
+    )
+print(
+    f"OK: {inside_count} samples of {channel} hold the step ({inside:.6f}); "
+    f"{before_count} before it do not ({before:.6f})"
+)
+PY
+    echo "== 10f pyorbit: osprey sim apply rewrote the event window from the engine image"
+    osprey_in_deploy "${WORK}/down-pyorbit-archive.log" down || true
+
+    [[ -z "$("${RUNTIME}" ps -q --filter "label=com.docker.compose.project=${PROJECT}")" ]] ||
+        fatal "containers of ${PROJECT} are still running after osprey down"
+    host_py "${DEPLOY}" bpm-offset LN:BPM1:POSITION:X 0.004 <<'PY'
+import json, math, sys
+from datetime import UTC, datetime
+from pathlib import Path
+import yaml
+from osprey.deployment.container_lifecycle import project_archive_job
+from osprey.simulation.apply import persisted_scenario_anchor
+from osprey.simulation.session_artifacts import (
+    PLOT_DIV_ID,
+    payloads_from_report,
+    session_plots_request,
+)
+
+project, scenario, channel, stepped = Path(sys.argv[1]), sys.argv[2], sys.argv[3], float(sys.argv[4])
+config = yaml.safe_load((project / "build" / "config.yml").read_text(encoding="utf-8"))
+anchor = persisted_scenario_anchor(config, project)
+if anchor is None:
+    raise SystemExit("FATAL: the scenario state records no anchor")
+job = project_archive_job(project, config)
+report = job(session_plots_request(["nominal", scenario], [scenario], anchor.astimezone(UTC)))
+plots = payloads_from_report(report).get(scenario, {})
+if list(plots) != [("step-review", "step-plot")]:
+    raise SystemExit(f"FATAL: the job rendered {sorted(plots)}, not the declared plot")
+payload = plots[("step-review", "step-plot")]
+if payload.artifact_type != "plot_html":
+    raise SystemExit(f"FATAL: the plot is a {payload.artifact_type}")
+html = payload.content.decode("utf-8")
+marker = f'Plotly.newPlot(                        "{PLOT_DIV_ID}",'
+traces, _end = json.JSONDecoder().raw_decode(html[html.index(marker) + len(marker):].lstrip())
+values = [v for trace in traces if trace.get("name") == channel for v in trace["y"]]
+if len(values) < 100 or not all(isinstance(v, (int, float)) and math.isfinite(v) for v in values):
+    raise SystemExit(f"FATAL: the plot of {channel} holds {len(values)} samples, not all numbers")
+held = sum(1 for v in values if abs(v - stepped) < 0.0005)
+if not 0 < held < len(values):
+    raise SystemExit(f"FATAL: {held} of {len(values)} plotted samples hold the step; the plot shows no step")
+print(f"OK: the plot of {channel} holds {len(values)} samples, {held} at the stepped {stepped}")
+PY
+    echo "== 10g pyorbit: the session plot rendered from the engine image with the deployment down"
+    echo "== 10 pyorbit first write: $(grep '^TIMING: ' "${WORK}/first-write-timing.log")"
     for gate in A B; do
         echo "== 10d pyorbit: $(grep '^TIMING: ' "${WORK}/gate-${gate}-timing.log")"
     done

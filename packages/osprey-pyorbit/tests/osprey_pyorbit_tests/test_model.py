@@ -8,7 +8,10 @@ Every deck is a small synthetic one written into a temporary directory:
   and BPM ``M1`` at s=2.8 m; sequence ``AFTER`` from s=3 m holds BPM ``M9``,
   off the path ``LINE``;
 * ``gap`` -- sequence ``RFL`` holding cavity ``CAV`` with one thin gap ``G1``
-  at s=0.5 m, and BPM ``M2`` at s=0.9 m.
+  at s=0.5 m, and BPM ``M2`` at s=0.9 m;
+
+and one kept in ``decks/``: ``two_frequencies.xdxf``, a drift line whose BPMs
+read at 350 MHz and then at 700 MHz, for the BPM phase advance.
 
 The wiring calibrates ``C2``'s field 1 mT per hardware unit and ``M1``'s
 vertical position in mm. Every test that tracks needs PyORBIT3 and skips
@@ -191,6 +194,36 @@ def test_every_record_is_one_variable_named_by_its_address(tmp_path) -> None:
 
 
 @pytest.mark.usefixtures("orbit")
+def test_the_s_output_is_the_deck_s_grid_the_other_waveforms_sample(tmp_path) -> None:
+    deck = _magnets(tmp_path)
+    wiring = [*_magnet_wiring(), _waveform("S", "s", 5), _waveform("S:4", "s", 4)]
+    model = _build(deck, wiring=wiring)
+    prepared = engine.prepare(deck, _settings("LINE"))
+    assert model.supported_variables["S"].read_only
+    s = model.get("S")
+    assert s.shape == (5,) and s.dtype == np.float64
+    grid = np.linspace(prepared.s_start, prepared.length_m, 5)
+    assert np.max(np.abs(s - grid)) <= 1e-9
+    assert s[0] == pytest.approx(1.0, abs=1e-9) and s[-1] == pytest.approx(3.0, abs=1e-9)
+    assert np.max(np.abs(model.get("S:4") - np.linspace(1.0, 3.0, 4))) <= 1e-9
+    seeded = engine.start_values(
+        deck,
+        wiring,
+        _settings("LINE"),
+        value_types={
+            "S": "waveform",
+            "S:4": "waveform",
+            "ENERGY": "waveform",
+            "SIZE:X": "waveform",
+        },
+        shapes={"S": [5], "S:4": [4], "ENERGY": [5], "SIZE:X": [4]},
+    )
+    assert np.max(np.abs(np.asarray(seeded["S"]) - s)) <= 1e-9
+    model.set({"Q1:SET": 1.0})
+    assert np.max(np.abs(model.get("S") - grid)) <= 1e-9
+
+
+@pytest.mark.usefixtures("orbit")
 def test_setpoints_and_readbacks_start_at_the_design_in_hardware_units(tmp_path) -> None:
     model = _build(_magnets(tmp_path, gradient=2.0))
     assert model.get("Q1:SET") == pytest.approx(2.0)
@@ -277,6 +310,92 @@ def test_a_cavity_amplitude_write_changes_the_energy_waveform(tmp_path) -> None:
     assert model.get("CAV:AMP:RB") == 0.0
     start, end = model.get("ENERGY")
     assert end == pytest.approx(start)
+
+
+# --- the BPM phase advance ---------------------------------------------------------
+
+#: A drift line whose BPMs A1, A2 read at 350 MHz and B1, B2 at 700 MHz.
+TWO_FREQUENCIES = Path(__file__).parent / "decks" / "two_frequencies.xdxf"
+LOW_HZ, HIGH_HZ = 3.5e8, 7.0e8
+
+
+def _advance_wiring(*bpms: str):
+    return [
+        _record("Q1:SET", "Q1", write=True, attribute="field"),
+        *(_record(f"{bpm}:ADV", bpm, axis="phase_advance") for bpm in bpms),
+    ]
+
+
+def _beta_at(energy_mev: float) -> float:
+    gamma = 1.0 + energy_mev * 1e-3 / MASS_GEV
+    return math.sqrt(1.0 - 1.0 / gamma**2)
+
+
+@pytest.mark.usefixtures("orbit")
+def test_the_phase_advance_is_the_unwrapped_difference_to_the_upstream_bpm() -> None:
+    model = _build(TWO_FREQUENCIES, wiring=_advance_wiring("A1", "A2", "B1", "B2"))
+    assert model.supported_variables["A2:ADV"].read_only
+    readings = model.tracker.bpms
+    flight = 0.4 / (_beta_at(ENERGY_MEV) * C)
+    a2, b2 = model.get("A2:ADV"), model.get("B2:ADV")
+    # 0.4 m of drift is many periods: the advance is not wrapped to one period
+    assert a2 > 360.0 and b2 > 360.0
+    assert a2 == pytest.approx(360.0 * LOW_HZ * flight, abs=0.05)
+    assert b2 == pytest.approx(360.0 * HIGH_HZ * flight, abs=0.05)
+    assert a2 == readings["A2"].phase_unwrapped_deg - readings["A1"].phase_unwrapped_deg
+    assert b2 == readings["B2"].phase_unwrapped_deg - readings["B1"].phase_unwrapped_deg
+
+
+@pytest.mark.usefixtures("orbit")
+def test_the_first_bpm_on_the_path_has_no_phase_advance() -> None:
+    model = _build(TWO_FREQUENCIES, wiring=_advance_wiring("A1", "A2"))
+    assert math.isnan(model.get("A1:ADV"))
+    assert not math.isnan(model.get("A2:ADV"))
+
+
+@pytest.mark.usefixtures("orbit")
+def test_a_pair_that_straddles_a_frequency_change_reads_nan() -> None:
+    model = _build(TWO_FREQUENCIES, wiring=_advance_wiring("A1", "A2", "B1", "B2"))
+    assert math.isnan(model.get("B1:ADV"))
+    assert not math.isnan(model.get("B2:ADV"))
+
+
+@pytest.mark.usefixtures("orbit")
+def test_the_upstream_neighbour_is_the_path_bpm_and_must_be_wired() -> None:
+    # A1 is not wired, so A2 has no advance; B1 is wired by its position alone
+    wiring = [*_advance_wiring("A2", "B2"), _record("B1:X", "B1", axis="x")]
+    model = _build(TWO_FREQUENCIES, wiring=wiring)
+    assert math.isnan(model.get("A2:ADV"))
+    readings = model.tracker.bpms
+    expected = readings["B2"].phase_unwrapped_deg - readings["B1"].phase_unwrapped_deg
+    assert model.get("B2:ADV") == expected
+
+
+@pytest.mark.usefixtures("orbit")
+def test_the_phase_advance_passes_through_the_calibration() -> None:
+    wiring = [
+        *_advance_wiring("A1"),
+        _record("A2:ADV", "A2", calibration=MILLI, axis="phase_advance"),
+    ]
+    model = _build(TWO_FREQUENCIES, wiring=wiring)
+    readings = model.tracker.bpms
+    physics = readings["A2"].phase_unwrapped_deg - readings["A1"].phase_unwrapped_deg
+    assert model.get("A2:ADV") == pytest.approx(physics / 1e-3)
+
+
+@pytest.mark.usefixtures("orbit")
+def test_a_write_re_tracks_the_phase_advance_and_keeps_the_upstream_values() -> None:
+    model = _build(TWO_FREQUENCIES, wiring=_advance_wiring("A1", "A2", "B1", "B2"))
+    upstream = model.get("A2:ADV")
+    readings_before = model.tracker.bpms
+    model.set({"Q1:SET": 5.0})
+    readings = model.tracker.bpms
+    assert readings["A1"] is readings_before["A1"] and readings["A2"] is readings_before["A2"]
+    assert readings["B2"] is not readings_before["B2"]
+    assert model.get("A2:ADV") == upstream
+    expected = readings["B2"].phase_unwrapped_deg - readings["B1"].phase_unwrapped_deg
+    assert model.get("B2:ADV") == expected
+    assert math.isnan(model.get("B1:ADV"))
 
 
 # --- the start state ----------------------------------------------------------------

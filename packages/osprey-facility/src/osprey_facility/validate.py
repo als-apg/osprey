@@ -3654,9 +3654,11 @@ def check_measurement(validated: Validated) -> list[FacilityBuildError]:
     (:func:`osprey_facility.kinds.member_sorts`); each
     member the kind declares is judged by its requirement: ``wired`` must be
     named by the file and wired by the model, ``exists`` named and present in
-    the facility, ``optional`` either absent or present. A ``single_pass``
-    model allows only the kinds that run single pass, every step or settle key
-    the kind's tool takes must be stated. A listed kind's own sub-block
+    the facility, ``optional`` either absent or present. A model whose
+    deck its engine prepares as a path that does not close (``periodic``
+    false, whatever the engine) allows only the kinds that run single pass;
+    a deckless model states no solve and is not held to it. Every step or
+    settle key the kind's tool takes must be stated. A listed kind's own sub-block
     ``kind_blocks.<kind>`` (absent: empty) is validated by the kind's
     ``measurement_schema``, and only a block it admits is handed, with the
     document, to the kind's ``build_stops`` hook.
@@ -3805,7 +3807,7 @@ def _measurement_stops(
                     f"install the kind's package, or remove {kind} from `kinds`",
                 )
                 continue
-            if not declaration.single_pass and _single_pass(model):
+            if not declaration.single_pass and model.get("periodic") is False:
                 yield _measurement_missing(
                     name,
                     f"kind {kind} needs a periodic solve; model {name} solves single_pass",

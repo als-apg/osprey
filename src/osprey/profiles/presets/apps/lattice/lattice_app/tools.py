@@ -1,10 +1,11 @@
 """The application's tool server: runs beside the agent, reaches the backend by the panel door.
 
-The tools give the agent what the panel gives the operator, from the same cached results:
+The tools give the agent what the panel gives the operator, from the same results:
 ``lattice_state`` reads the models, the analyses and every ready scalar;
 ``lattice_result`` reads one analysis's tables, computing it if nobody has yet;
-``lattice_export`` reads a table as the CSV or SDDS file the panel downloads. None of
-them writes anything.
+``lattice_export`` reads a table as the CSV or SDDS file the panel downloads. A deck
+model's results are computed once and cached; a single-pass model's are read from what the
+simulator serves, fresh on every call. None of the tools writes anything.
 """
 
 from __future__ import annotations
@@ -28,7 +29,9 @@ DEFAULT_MAX_ROWS = 200
 #: The characters of a file an export read shows unless asked for more.
 DEFAULT_MAX_CHARS = 60_000
 
-Analysis = Literal["optics", "chromaticity", "da", "footprint", "lma"]
+Analysis = Literal[
+    "optics", "chromaticity", "da", "footprint", "lma", "beam_profile", "bpm_readings"
+]
 
 
 async def _panel_get(route: str, params: dict[str, Any], *, wait_s: float = 0.0) -> httpx.Response:
@@ -79,9 +82,14 @@ def register(server: FastMCP) -> None:
         analysis carries its scalars (tunes, chromaticities, aperture area), so this one
         call answers most questions. Nothing is computed by this call.
 
+        A single-pass model (``served``) is read from what the simulator serves: it has no
+        deck and no energy, offers only ``beam_profile`` and ``bpm_readings``, and each
+        analysis's status is ``ready`` or ``unavailable`` with a ``reason``.
+
         Args:
             model: The model to read; the first one when omitted.
-            energy_gev: One of the model's energies; its first when omitted.
+            energy_gev: One of the model's energies; its first when omitted. Omit it for
+                a single-pass model.
         """
         response = await _panel_get(STATE_ROUTE, {"model": model, "energy_gev": energy_gev})
         answer: dict = response.json()
@@ -103,11 +111,20 @@ def register(server: FastMCP) -> None:
         ``running`` or ``queued`` means it is still computing: call again. ``failed``
         carries the reason and stays failed until called with ``retry``.
 
+        A single-pass model's result is not computed: its values are the state the
+        simulator serves at ``read_at``, read now on every call, or ``unavailable`` with a
+        ``reason``. Such a model offers only ``beam_profile`` and ``bpm_readings``, and
+        no energy.
+
         Args:
             analysis: ``optics``, ``chromaticity``, ``da`` (dynamic aperture),
-                ``footprint`` (tune footprint) or ``lma`` (local momentum aperture).
+                ``footprint`` (tune footprint) or ``lma`` (local momentum aperture) for
+                a deck model; ``beam_profile`` (beam energy and sizes along the line) or
+                ``bpm_readings`` (orbit and phase advance at each BPM) for a
+                single-pass model.
             model: The model; the first one when omitted.
-            energy_gev: One of the model's energies; its first when omitted.
+            energy_gev: One of the model's energies; its first when omitted. Omit it for
+                a single-pass model.
             wait_s: Seconds to wait for a running computation, at most 45.
             retry: Start a failed analysis again.
             max_rows: Rows shown per table, evenly thinned beyond that; ``rows_total``
@@ -140,14 +157,17 @@ def register(server: FastMCP) -> None:
         """Read a ready result's table as the CSV or SDDS file the panel downloads.
 
         The file holds every row, with the result's scalars and provenance in its header
-        (CSV comment lines, SDDS parameters). The analysis must be ready: read it with
-        ``lattice_result`` first.
+        (CSV comment lines, SDDS parameters). A deck model's analysis must be ready: read
+        it with ``lattice_result`` first. A single-pass model's export is a fresh read with
+        its own ``read_at``, which may differ from the values of an earlier
+        ``lattice_result``; it is refused while the analysis is unavailable.
 
         Args:
             analysis: The analysis whose table to export.
             format: ``csv`` or ``sdds`` (ASCII SDDS, for the elegant toolchain).
             model: The model; the first one when omitted.
-            energy_gev: One of the model's energies; its first when omitted.
+            energy_gev: One of the model's energies; its first when omitted. Omit it for
+                a single-pass model.
             table: The table; the analysis's main one when omitted.
             max_chars: Characters of the file shown; ``truncated`` says if it was cut.
         """

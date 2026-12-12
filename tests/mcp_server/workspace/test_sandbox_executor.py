@@ -55,11 +55,16 @@ class TestValidateSandboxCode:
                 "tango",
                 id="tango",
             ),
-            # OPC-UA module is blocked.
+            # OPC UA modules are blocked: asyncua and the legacy python-opcua.
             pytest.param(
                 "import opcua\nclient = opcua.Client('opc.tcp://localhost:4840')",
                 "opcua",
                 id="opcua",
+            ),
+            pytest.param(
+                "import asyncua\nclient = asyncua.Client('opc.tcp://localhost:4840')",
+                "asyncua",
+                id="asyncua",
             ),
             # osprey.runtime write_channel API is blocked in sandbox.
             pytest.param(

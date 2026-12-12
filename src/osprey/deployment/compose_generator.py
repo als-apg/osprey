@@ -132,6 +132,12 @@ HISTORY_TEMPLATE_DIR = HISTORY_SERVICE
 #: The agent-record service's template directory under ``services/``. Its
 #: compose service key is ``agent-record``.
 AGENT_RECORD_TEMPLATE_DIR = "agent_record"
+
+#: Template directory of the archive job, the one-shot work that takes the
+#: deployment's model (:mod:`osprey.simulation.archive_job`). Its compose file is
+#: rendered wherever there is work for the job (:func:`archive_job_rendered`) and
+#: is never one of the files a start hands to compose.
+ARCHIVE_JOB_TEMPLATE_DIR = "archive_job"
 COMPOSE_FILE_NAME = "docker-compose.yml"
 
 #: The deployment's one secret store, at the repo root. Compose is pointed at it
@@ -2855,13 +2861,15 @@ def _ca_name_servers(config):
     return f"{gateway.host}:{gateway.port}" if gateway.port else str(gateway.host)
 
 
-def _drives_target_ca_env(config, key, block):
+def _target_ca_env(config, key, block, *, required):
     """The Channel Access addressing of the bridge container *key*, or ``None``.
 
     Name-server TCP transport with broadcast discovery off, as the Bluesky lanes
     reach their machine: UDP discovery does not cross the container boundary. A
     container on the host network, or a target that does not speak Channel
-    Access, needs none.
+    Access, needs none. A container that drives the target cannot run without
+    it; one that only reads the target runs without it, and its reads find no
+    machine.
 
     :param config: The render's config.
     :type config: dict
@@ -2869,9 +2877,13 @@ def _drives_target_ca_env(config, key, block):
     :type key: str
     :param block: ``services.<key>``.
     :type block: dict
+    :param required: Whether a missing name server stops the render (a
+        container that drives the target) or leaves the container without
+        Channel Access addressing (one that only reads it).
+    :type required: bool
     :rtype: dict[str, str] or None
-    :raises DeploymentPreconditionError: The container is on the bridge against
-        a Channel Access target and no name server can be derived
+    :raises DeploymentPreconditionError: *required*, the container is on the
+        bridge against a Channel Access target and no name server can be derived
     """
     from osprey_connectors.ipc import ROLE_READ_ONLY, ROLE_WRITE_ACCESS
     from osprey_connectors.types import speaks_channel_access, tier_allows
@@ -2880,6 +2892,8 @@ def _drives_target_ca_env(config, key, block):
         return None
     name_servers = _ca_name_servers(config)
     if name_servers is None:
+        if not required:
+            return None
         section = config.get("control_system")
         role = ROLE_WRITE_ACCESS if tier_allows(section) else ROLE_READ_ONLY
         app = block.get("app")
@@ -3391,23 +3405,25 @@ def _inject_project_metadata(config):
                 services[key] = {**services[key], "writes_enabled": armed}
             config_with_labels["services"] = services
 
-    # What the app_runtime template's drives_target section reads beside that
-    # posture, for a deployed service declaring the role on its own block (a
-    # bundled template addresses its own machine and sets its own grace period).
+    # What the app_runtime template's drives_target and reads_target sections
+    # read beside that posture, for a deployed service declaring the role on its
+    # own block (a bundled template addresses its own machine and sets its own
+    # grace period).
     if isinstance(services, dict):
         deployed = [str(name) for name in config_with_labels.get("deployed_services") or []]
         services = dict(services)
         for key, block in services.items():
             if key not in deployed or not isinstance(block, Mapping):
                 continue
-            if block.get(SERVICE_ROLE_DRIVES_TARGET) is not True:
+            drives = block.get(SERVICE_ROLE_DRIVES_TARGET) is True
+            if not drives and block.get(SERVICE_ROLE_READS_TARGET) is not True:
                 continue
-            facts = {
-                "stop_grace_period": _drives_target_stop_grace_period(
+            facts: dict[str, object] = {}
+            if drives:
+                facts["stop_grace_period"] = _drives_target_stop_grace_period(
                     config_with_labels.get("control_system")
-                ),
-            }
-            ca_env = _drives_target_ca_env(config_with_labels, key, block)
+                )
+            ca_env = _target_ca_env(config_with_labels, key, block, required=drives)
             if ca_env is not None:
                 facts["ca_env"] = ca_env
             services[key] = {**block, **facts}
@@ -3540,8 +3556,8 @@ APP_RUNTIME_CONTEXT: Mapping[str, str] = {
     "service_key": "the `services/<k>` directory basename and config-block key `<k>`",
     "service": (
         "the `services.<k>` block: `app`, `command`, `image`, `config_file`, "
-        "`audit_identity`, `drives_target`, `port`, `health`, `launch_token_env`, "
-        "`network`, `env`, `mounts`"
+        "`audit_identity`, `drives_target`, `reads_target`, `port`, `health`, "
+        "`launch_token_env`, `network`, `env`, `mounts`"
     ),
     **_PANEL_GRANT_NAMES,
     "osprey_images.worker": "the project image",
@@ -6570,6 +6586,10 @@ _CHANNEL_SNAPSHOT_SERVICE = "bluesky_web"
 #: Basename of the archiver recorder's service directory.
 ARCHIVER_RECORDER_SERVICE = "archiver_recorder"
 
+#: The ``deployed_services`` entry of the archiver store, whose history the
+#: archive job writes.
+ARCHIVER_STORE_SERVICE = "mongodb"
+
 #: Filename the services' /channels routes read from their mounted snapshot.
 CHANNEL_SNAPSHOT_FILENAME = "channels.json"
 
@@ -6712,8 +6732,9 @@ def _connection_ca_bundles(config, source_dir):
     template, so a block's ``tls.ca_bundle`` names one file on the host and in
     the container. A dispatch worker opens the SELECTED archiver block and the
     ``channel_directory`` blocks, as a web terminal does; the archive recorder always opens
-    ``archiver.mongodb_archiver``, whatever ``archiver.type`` selects. Every
-    other service reads no connection block and mounts nothing.
+    ``archiver.mongodb_archiver``, whatever ``archiver.type`` selects, and so does
+    the archive job. Every other service reads no connection block and mounts
+    nothing.
 
     :param config: Full project configuration dictionary
     :type config: dict
@@ -6733,7 +6754,7 @@ def _connection_ca_bundles(config, source_dir):
     if service == "dispatch_worker":
         paths = (*config_archiver_ca_bundles(config), *config_channel_directory_ca_bundles(config))
         return list(dict.fromkeys(paths))
-    if service == ARCHIVER_RECORDER_SERVICE:
+    if service in (ARCHIVER_RECORDER_SERVICE, ARCHIVE_JOB_TEMPLATE_DIR):
         store = as_dict(config.get("archiver")).get("mongodb_archiver")
         return list(ca_bundle_mounts(store, where="archiver.mongodb_archiver"))
     return []
@@ -7554,6 +7575,86 @@ def derived_compose_dirs(config):
     return dirs
 
 
+def declares_session_plots(view_dir):
+    """Whether a scenario of the simulator view at *view_dir* declares a session plot.
+
+    A scenario's ``sessions`` block states the artifacts its past agent
+    sessions left behind; a ``plot`` among them is drawn from the machine's
+    model. Read from the view the build wrote from the facility definition, so
+    the answer is the facility's own and no config key restates it.
+
+    :param view_dir: The render's simulator view directory.
+    :type view_dir: str or pathlib.Path
+    :return: ``True`` when any scenario's session history holds a plot;
+        ``False`` also when the directory holds no simulator view.
+    :rtype: bool
+    """
+    from osprey_connectors.simulation.view import NoSimulatorView, SimulatorView
+
+    try:
+        scenarios = SimulatorView.open(view_dir).scenarios()
+    except NoSimulatorView:
+        return False
+    from osprey.simulation.apply import _plain
+    from osprey.simulation.session_artifacts import PLOT_FORM
+    from osprey_facility.sessions import parse_sessions
+
+    for scenario in scenarios:
+        raw = _plain(scenario.get("sessions"))
+        if not raw:
+            continue
+        for session in parse_sessions(raw, prefix=f"{scenario['name']}.sessions"):
+            for part in session.parts:
+                for turn in part.turns:
+                    if any(artifact.form == PLOT_FORM for artifact in turn.artifacts):
+                        return True
+    return False
+
+
+def archive_job_rendered(config, view_dir):
+    """Whether the build renders the archive job's compose file for *config*.
+
+    The job is rendered wherever there is work for it: a store this deployment
+    runs, whose history it seeds and rewrites, or a session history that
+    declares a plot (:func:`declares_session_plots`). It depends on the virtual
+    accelerator's image alone, so neither condition asks whether the deployment
+    runs a virtual accelerator container.
+
+    :param config: Configuration dictionary
+    :type config: dict
+    :param view_dir: The render's simulator view directory.
+    :type view_dir: str or pathlib.Path
+    :rtype: bool
+    """
+    deployed = [str(name) for name in (config.get("deployed_services") or [])]
+    return ARCHIVER_STORE_SERVICE in deployed or declares_session_plots(view_dir)
+
+
+def _render_archive_job(config):
+    """Render the archive job's compose file when *config* has work for it.
+
+    The file lands beside the other service renders and is returned to nobody:
+    a start is handed the files :func:`find_existing_compose_files` lists, and
+    this is not one of them, which is what keeps ``up`` from starting a job.
+
+    :param config: Configuration dictionary, its ``build_dir`` the output base
+    :type config: dict
+    :return: The rendered file, or ``None`` when nothing was rendered
+    :rtype: str or None
+    """
+    from osprey_connectors.simulation.view import VIEW_RELPATH
+
+    source_dir = os.path.join(SERVICES_DIR, ARCHIVE_JOB_TEMPLATE_DIR)
+    template = os.path.join(source_dir, TEMPLATE_FILENAME)
+    build_dir = config.get("build_dir", "./build")
+    if not os.path.isfile(template) or not archive_job_rendered(
+        config, os.path.join(build_dir, str(VIEW_RELPATH))
+    ):
+        return None
+    context = {**config, "connection_ca_bundles": _connection_ca_bundles(config, source_dir)}
+    return render_template(template, context, os.path.join(build_dir, source_dir))
+
+
 def _derived_service_renders_config_files(config, service_dir):
     """Whether a derived service's container mounts rendered config files.
 
@@ -8021,7 +8122,12 @@ def prepare_compose_files(
         compose_files.append(render_template(derived_template, config, out_dir))
         if _derived_service_renders_config_files(config, service_dir):
             render_service_templates(os.path.dirname(derived_template), config, out_dir)
+    # Rendered, and left out of the list a start is handed. Its containers
+    # carry OSPREY's labels like every other, so a job a killed start left
+    # running is found by the verbs that look for this deployment's containers.
+    job_file = _render_archive_job(config)
 
     deduped = _dedupe_compose_files(compose_files)
-    write_labels_override(config.get("build_dir", "./build"), deduped, config)
+    labelled = [*deduped, job_file] if job_file else deduped
+    write_labels_override(config.get("build_dir", "./build"), labelled, config)
     return config, deduped

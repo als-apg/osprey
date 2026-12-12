@@ -5,7 +5,7 @@
     "decks/BTS.json": "175b2e97e7ac7b613659d24b2db59237c0e41f3d73fb58cb9fc75825d3abbb5a",
     "decks/LTB.json": "23e94ce9ae4726f5653b430669f60d91543c5eb1f7475af1a376906d8b766646",
     "decks/SR.json": "8f48bf5673c78e2a8c00fcd53a5b2b2180d6fdb7870ae78139e4fd6e751f0288",
-    "scenarios.json": "2a3002e8b3c9c55a532ab153b12805e1e12bd52f2a7360a3f6bf72cf9ff06e2e",
+    "scenarios.json": "236ec155845b04f961b2749b383e0986a39fba59b559f63387e701f39c170fa9",
     "scenarios/bpm-polarity/plots/corrector_bump_test.png": "754db6d9f351f306b7f5490d112164ea80dfe9c898a33976e25663b9f01f1372",
     "scenarios/nominal/plots/orbit_rms.json": "d6c2361c2b8a786e2e2943d74a3bc38c8921d81ff649f95bb9f69e2dc8586b8f",
     "scenarios/rf-thermal/plots/cavity_temperatures.json": "e1a5bc017add874c1513e2f5f7a4350af21af624bf121541f1c2a78df73b96c5",

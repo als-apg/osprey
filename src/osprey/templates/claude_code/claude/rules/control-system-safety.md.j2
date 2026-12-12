@@ -4,6 +4,7 @@
     'ca': ('EPICS', 'EPICS Channel Access'),
     'doocs': ('DOOCS', 'DOOCS'),
     'tango': ('Tango', 'Tango Controls'),
+    'opcua': ('OPC UA', 'OPC UA'),
 } %}
 {% if transport is none or transport == 'in_process' %}
 {% set protocol_name, protocol_long = 'Control System', 'Control System' %}
@@ -119,6 +120,28 @@ dev.write_attribute("Setpoint", 150)  # Refused at runtime: RAW_CLIENT_WRITE
 ```
 
 {{ raw_put_refusal }}
+{% elif transport == 'opcua' %}
+```python
+# DO NOT use these — read and write through osprey.runtime instead
+from asyncua import Client
+client = Client("opc.tcp://plc.example.org:4840")
+node = client.get_node("ns=2;s=Magnet.Q1.Current")
+await node.read_value()                  # Bypasses audit logging
+await node.write_value(150.0)            # Refused at runtime: RAW_CLIENT_WRITE
+await client.write_values([node], [150.0])  # Refused at runtime: RAW_CLIENT_WRITE
+await node.call_method("ns=2;s=Magnet.Q1.Reset")  # Not approvable — refused at runtime
+```
+
+The same holds for `asyncua.sync` and for `opcua` (python-opcua), the older
+library.
+
+{{ raw_put_refusal }}
+
+`call_method(...)` runs an OPC UA method on the server. Its arguments are not
+a channel value, so limits checking cannot apply to it. It is refused at
+runtime in every readonly run and wherever limits checking is enabled, and
+`osprey.runtime` has no method call. Ask the operator for the setpoint writes
+the method stands for.
 {% else %}
 ```python
 # DO NOT use any direct hardware library calls — they bypass safety controls

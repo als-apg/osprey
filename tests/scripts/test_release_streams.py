@@ -294,6 +294,7 @@ EXPECTED_LANES = {
         "package=Package Build",
         "connectors-standalone=Connectors Standalone Tests",
         "connectors-compat=Connectors Compat",
+        "connectors-v1-contract=Connectors V1 Contract Tests",
         "framework-at-connectors-floor=Framework at Connectors Floor Tests",
     ],
     "facility": [

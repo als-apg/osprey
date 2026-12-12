@@ -67,22 +67,60 @@ def _cause(exc: Exception, engine: Any) -> str | None:
     return None
 
 
-def _takes_kind(function: Any) -> bool:
-    """Whether *function* accepts a ``kind`` keyword argument."""
+#: How a ``response_matrix`` takes ``kind``: a parameter its signature names.
+_NAMED = "named"
+#: How a ``response_matrix`` takes ``kind``: through ``**kwargs``, forwarded to a
+#: function this process cannot inspect (a routed engine's call crosses to its
+#: host), so whether ``kind`` is taken is learned from the call.
+_FORWARDED = "forwarded"
+
+
+def _kind_taking(function: Any) -> str | None:
+    """How *function* takes a ``kind`` keyword: :data:`_NAMED`, :data:`_FORWARDED` or ``None``."""
     import inspect
 
     try:
-        parameters = inspect.signature(function).parameters.values()
+        parameters = list(inspect.signature(function).parameters.values())
     except (TypeError, ValueError):
-        return False
-    return any(
-        parameter.kind is inspect.Parameter.VAR_KEYWORD
-        or (
-            parameter.name == "kind"
-            and parameter.kind
-            in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
-        )
+        return None
+    if any(
+        parameter.name == "kind"
+        and parameter.kind
+        in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
         for parameter in parameters
+    ):
+        return _NAMED
+    if any(parameter.kind is inspect.Parameter.VAR_KEYWORD for parameter in parameters):
+        return _FORWARDED
+    return None
+
+
+def _print_refused(text: str, cause: str) -> None:
+    """Print the result line refusing the request with *cause*."""
+    print(RESULT_TAG, json.dumps({"refused": text, "cause": cause}), flush=True)  # noqa: T201 -- stdout carries the result line the parent reads
+
+
+#: The text of the call error of a ``response_matrix`` taking no ``kind``.
+_NO_KIND_TEXT = "response_matrix() got an unexpected keyword argument 'kind'"
+
+
+def _rejects_kind(exc: Exception) -> bool:
+    """Whether *exc* is a ``response_matrix`` refusing the ``kind`` keyword at its call.
+
+    A routed engine's call error comes back rebuilt, its class named by
+    ``remote_class``; a local one is the :class:`TypeError` itself.
+    """
+    name = getattr(exc, "remote_class", None)
+    is_type_error = name == "TypeError" if name is not None else isinstance(exc, TypeError)
+    return is_type_error and _NO_KIND_TEXT in str(exc)
+
+
+def _kind_refusal(engine_module: str, kind: str) -> str:
+    """The ``request`` refusal of a kind other than the default by an engine taking none."""
+    return (
+        f"the engine plug-in {engine_module} answers only the {DEFAULT_KIND} "
+        f"response: its response_matrix takes no kind, so the {kind} response cannot "
+        "be asked of it"
     )
 
 
@@ -104,6 +142,26 @@ def _positions(result: Any, name: str, count: int, engine_module: str) -> list[i
     return positions
 
 
+def _forwarded(engine: Any, arguments: tuple[Any, ...], kind: str, engine_module: str) -> Any:
+    """The answer of a ``response_matrix`` that forwards ``kind`` to a function unseen here.
+
+    The call carries ``kind``; one refused at the call because the function
+    behind it takes none is answered as an engine taking none is: called
+    again without it for the :data:`DEFAULT_KIND`, any other kind refused as a
+    ``request`` naming the engine, its result line printed and ``None``
+    returned.
+    """
+    try:
+        return engine.response_matrix(*arguments, kind=kind)
+    except Exception as exc:
+        if not _rejects_kind(exc):
+            raise
+    if kind == DEFAULT_KIND:
+        return engine.response_matrix(*arguments)
+    _print_refused(_kind_refusal(engine_module, kind), "request")
+    return None
+
+
 def solve_and_print(payload: Mapping[str, Any]) -> None:
     """Solve one request and print its :data:`RESULT_TAG` line.
 
@@ -121,10 +179,14 @@ def solve_and_print(payload: Mapping[str, Any]) -> None:
     raises, and no result line is printed; an engine whose positions do not
     line up with its rows or columns raises so.
 
-    The engine's ``response_matrix`` is called with ``kind`` when it takes
-    one. One that takes none is called as it always was for the
-    :data:`DEFAULT_KIND`, and any other kind is refused as a ``request``
-    naming the engine.
+    The engine decides which kinds its model serves: its ``response_matrix``
+    is called with ``kind`` when it takes one, and a kind it does not serve is
+    its own ``request`` refusal. One that takes none is called as it always
+    was for the :data:`DEFAULT_KIND`, and any other kind is refused as a
+    ``request`` naming the engine. A routed engine's ``response_matrix`` takes
+    any keyword here and forwards it to its host, so whether it takes ``kind``
+    is learned from the call: one refusing the keyword is answered as one
+    taking none.
 
     Args:
         payload: ``render_root``, ``model``, ``engine_module``, ``correctors``,
@@ -140,14 +202,9 @@ def solve_and_print(payload: Mapping[str, Any]) -> None:
     model = view.model(payload["model"])
     engine = importlib.import_module(payload["engine_module"])
     kind = str(payload.get("kind", DEFAULT_KIND))
-    takes_kind = _takes_kind(engine.response_matrix)
-    if not takes_kind and kind != DEFAULT_KIND:
-        text = (
-            f"the engine plug-in {payload['engine_module']} answers only the {DEFAULT_KIND} "
-            f"response: its response_matrix takes no kind, so the {kind} response cannot "
-            "be asked of it"
-        )
-        print(RESULT_TAG, json.dumps({"refused": text, "cause": "request"}), flush=True)  # noqa: T201 -- stdout carries the result line the parent reads
+    taking = _kind_taking(engine.response_matrix)
+    if taking is None and kind != DEFAULT_KIND:
+        _print_refused(_kind_refusal(str(payload["engine_module"]), kind), "request")
         return
     arguments = (
         model.deck,
@@ -157,15 +214,19 @@ def solve_and_print(payload: Mapping[str, Any]) -> None:
         dict(payload["steps"]),
     )
     try:
-        if takes_kind:
+        if taking is None:
+            result = engine.response_matrix(*arguments)
+        elif taking == _NAMED:
             result = engine.response_matrix(*arguments, kind=kind)
         else:
-            result = engine.response_matrix(*arguments)
+            result = _forwarded(engine, arguments, kind, str(payload["engine_module"]))
+            if result is None:
+                return
     except Exception as exc:
         cause = _cause(exc, engine)
         if cause is None:
             raise
-        print(RESULT_TAG, json.dumps({"refused": str(exc), "cause": cause}), flush=True)  # noqa: T201 -- stdout carries the result line the parent reads
+        _print_refused(str(exc), cause)
         return
     rows = [str(row) for row in result.rows]
     columns = [str(column) for column in result.columns]

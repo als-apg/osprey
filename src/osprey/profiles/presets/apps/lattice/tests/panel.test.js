@@ -32,7 +32,7 @@ function model(name, energies = []) {
   };
 }
 
-/** @param {'ready' | 'queued' | 'running' | 'failed' | 'absent'} status @param {object} [over] */
+/** @param {'ready' | 'queued' | 'running' | 'failed' | 'absent' | 'unavailable'} status @param {object} [over] */
 function entry(status, over = {}) {
   return { status, key: 'k1', settings: { nturns: 128 }, deadline_s: 300, ...over };
 }
@@ -53,6 +53,92 @@ function state(over = {}) {
       da: entry('absent', { key: 'k2' }),
     },
     ...over,
+  };
+}
+
+/**
+ * An entry of a served model: no key, no deadline.
+ * @param {'ready' | 'unavailable'} status @param {object} [over]
+ */
+function servedEntry(status, over = {}) {
+  return { status, settings: {}, ...over };
+}
+
+/** A single-pass model the simulator serves: no deck, no energies. */
+function servedModel() {
+  return {
+    name: 'bts',
+    label: 'bts',
+    engine: 'pyorbit',
+    engine_settings: {},
+    deck: null,
+    served: true,
+    energies_gev: [],
+    analyses: ['beam_profile', 'bpm_readings'],
+  };
+}
+
+/** The state of a served model; its entries carry no key and no read_at. */
+function servedState(over = {}) {
+  return {
+    error: null,
+    models: [servedModel(), model('sr')],
+    analyses: [
+      { name: 'optics', label: 'Optics' },
+      { name: 'beam_profile', label: 'Beam profile' },
+      { name: 'bpm_readings', label: 'BPM readings' },
+    ],
+    selected: { model: 'bts', energy_gev: null },
+    results: {
+      beam_profile: servedEntry('ready'),
+      bpm_readings: servedEntry('ready'),
+    },
+    ...over,
+  };
+}
+
+const READ_AT = '2026-12-08T10:00:00Z';
+
+const PROFILE = {
+  ...servedEntry('ready'),
+  scalars: {},
+  units: {},
+  read_at: READ_AT,
+  model: 'bts',
+  analysis: 'beam_profile',
+  tables: {
+    profile: {
+      columns: {
+        s: [0, 1, 2, 3],
+        energy_mev: [100, 100.5, 101, 101.5],
+        size_x_m: [1e-3, 1.2e-3, 1.1e-3, 1e-3],
+        size_y_m: [2e-3, 1.8e-3, 1.9e-3, 2e-3],
+        size_z_m: [3e-3, 3e-3, 3.1e-3, 3.2e-3],
+      },
+    },
+  },
+};
+
+/** @param {(number | null)[]} phase */
+function bpms(phase) {
+  return {
+    ...servedEntry('ready'),
+    scalars: {},
+    units: {},
+    read_at: READ_AT,
+    model: 'bts',
+    analysis: 'bpm_readings',
+    tables: {
+      bpms: {
+        columns: {
+          s: [1, 2, 3, 4, 5],
+          bpm: ['BPM1', 'BPM2', 'BPM3', 'BPM4', 'BPM5'],
+          x_m: [1e-4, -2e-4, 0, 3e-4, 1e-4],
+          y_m: [0, 1e-4, 2e-4, -1e-4, 0],
+          phase_advance_deg: phase,
+        },
+      },
+    },
   };
 }
 
@@ -186,6 +272,132 @@ describe('charts', () => {
     expect(charts('lma', { ...entry('ready'), model: 'sr', analysis: 'lma', tables: {} })).toEqual(
       []
     );
+  });
+});
+
+describe('single-pass charts', () => {
+  it('draws a beam profile as energy and envelope against s', () => {
+    const drawn = charts('beam_profile', PROFILE);
+    expect(drawn).toHaveLength(2);
+    expect(drawn[0]).toContain('aria-label="E [MeV] against s [m]"');
+    expect(drawn[1]).toContain('against s [m]');
+    for (const label of ['σx', 'σy', 'σz']) expect(drawn[1]).toContain(`>${label}</text>`);
+    expect(drawn[1].match(/<path class="lt-line"/g)).toHaveLength(3);
+  });
+
+  it('draws BPM readings as orbit and phase advance against s', () => {
+    const drawn = charts('bpm_readings', bpms([null, 40, 42, 41, 39]));
+    expect(drawn).toHaveLength(2);
+    expect(drawn[0]).toContain('against s [m]');
+    expect(drawn[0]).toContain('>x</text>');
+    expect(drawn[0]).toContain('>y</text>');
+    expect(drawn[1]).toContain('aria-label="Δφ [deg] against s [m]"');
+  });
+
+  it('breaks the phase advance at a missing value instead of drawing it as zero', () => {
+    for (const missing of [null, NaN]) {
+      const drawn = charts('bpm_readings', bpms([30, 40, missing, 41, 39]))[1];
+      // The line splits in two around the gap, and only the four served values are points.
+      expect(drawn.match(/<path class="lt-line"/g)).toHaveLength(2);
+      expect(drawn.match(/<circle class="lt-pt"/g)).toHaveLength(4);
+    }
+  });
+
+  it('draws an empty phase-advance chart when no BPM serves a phase advance', () => {
+    const drawn = charts('bpm_readings', bpms([null, null, null, null, null]));
+    expect(drawn).toHaveLength(2);
+    expect(drawn[1]).not.toContain('class="lt-line"');
+    expect(drawn[1]).not.toContain('class="lt-pt"');
+    expect(drawn[0].match(/<path class="lt-line"/g)).toHaveLength(2);
+  });
+
+  it('draws nothing for a single-pass result without its table', () => {
+    expect(charts('beam_profile', { ...PROFILE, tables: {} })).toEqual([]);
+    expect(charts('bpm_readings', { ...bpms([]), tables: {} })).toEqual([]);
+  });
+
+  it('leaves the optics charts of a ring as they are', () => {
+    const drawn = charts('optics', OPTICS);
+    expect(drawn).toHaveLength(3);
+    expect(drawn[0]).toContain('aria-label="β [m] against s [m]"');
+    expect(drawn[1]).toContain('aria-label="ηx [m] against s [m]"');
+    expect(drawn[2]).toContain('class="lt-res"');
+  });
+});
+
+describe('a served model', () => {
+  it('hides the energy picker and says the values are served, single pass', () => {
+    showState(panel, servedState());
+    expect(panel.energy.hidden).toBe(true);
+    expect(panel.choice).toMatchObject({ model: 'bts', energy: null, analysis: 'beam_profile' });
+    expect(panel.meta.textContent).toBe('single pass · served values');
+    expect(panel.meta.textContent).not.toContain('deck');
+  });
+
+  it('names the read time of the result it shows', () => {
+    showState(panel, servedState());
+    showResult(panel, PROFILE);
+    expect(panel.meta.textContent).toBe(`single pass · served values at ${READ_AT}`);
+    expect(panel.body.querySelectorAll('svg')).toHaveLength(2);
+    // A poll keeps the read time of the result still on screen.
+    showState(panel, servedState());
+    expect(panel.meta.textContent).toBe(`single pass · served values at ${READ_AT}`);
+  });
+
+  it('gives an unavailable analysis its own chip', () => {
+    const reason = 'the simulator does not serve bts on this target';
+    showState(
+      panel,
+      servedState({
+        results: {
+          beam_profile: servedEntry('unavailable', { reason }),
+          bpm_readings: servedEntry('ready'),
+        },
+      })
+    );
+    expect(panel.status.textContent).toBe('unavailable');
+    expect(panel.status.className).toContain('osprey-chip--warn');
+    expect(panel.analyses.querySelector('button')?.dataset.status).toBe('unavailable');
+  });
+
+  it('shows why an analysis is unavailable, never that it is computing', () => {
+    const reason = 'the simulator does not serve bts on this target';
+    showResult(panel, {
+      ...servedEntry('unavailable', { reason }),
+      model: 'bts',
+      analysis: 'beam_profile',
+    });
+    expect(panel.body.textContent).toContain('beam_profile unavailable');
+    expect(panel.body.querySelector('.lt-reason')?.textContent).toBe(reason);
+    expect(panel.body.textContent).not.toContain('computing');
+    expect(panel.body.textContent).not.toContain('deadline');
+    expect(panel.body.querySelector('[data-action="retry"]')).toBeNull();
+  });
+
+  it('draws an unavailable analysis from the state without asking for its result', async () => {
+    const reason = 'no answer from the simulator within 4 s';
+    const fetchMock = vi.fn(async () =>
+      answer(
+        servedState({
+          results: { beam_profile: servedEntry('unavailable', { reason }) },
+        })
+      )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    await refresh(panel);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(panel.body.textContent).toContain(reason);
+  });
+
+  it('reads a ready served result through the result route without an energy', async () => {
+    const fetchMock = vi.fn(async (/** @type {string} */ url) =>
+      answer(url.startsWith('api/state') ? servedState() : PROFILE)
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    await refresh(panel);
+    expect(fetchMock.mock.calls[1][0]).toBe('api/result?model=bts&analysis=beam_profile');
+    expect(panel.body.querySelectorAll('svg')).toHaveLength(2);
+    expect(panel.meta.textContent).toBe(`single pass · served values at ${READ_AT}`);
   });
 });
 

@@ -1,4 +1,4 @@
-"""A batch means the same on the simulator and on TANGO as on Channel Access.
+"""A batch means the same on the simulator, TANGO and OPC UA as on Channel Access.
 
 Every write is checked before any is sent; one refusal sends nothing and
 answers every channel. The EPICS connector and the base class are held to it
@@ -18,7 +18,11 @@ from osprey_connectors.control_system._limits_validator import (
 )
 from osprey_connectors.control_system._va_in_process_connector import VAInProcessConnector
 from osprey_connectors_tests._write_fakes import arm_switch, writes_enabled_config
+from tests.connectors._opcua_floor import HAS_OPCUA, NEEDS_OPCUA
 from tests.facility.served_tree import in_process_config, served_tree
+
+if HAS_OPCUA:
+    from osprey_connectors_tests import _opcua_plant as opcua
 
 A, B, STEPPED = "SIM:A:SP", "SIM:B:SP", "SIM:STEPPED:SP"
 
@@ -142,3 +146,31 @@ class TestTangoBatch:
             (WriteOutcome.REFUSED, "VALIDATION_ERROR"),
         ]
         proxy.write_attribute.assert_not_called()
+
+
+@NEEDS_OPCUA
+class TestOpcuaBatch:
+    async def test_an_address_that_is_no_node_id_refuses_the_batch(self, monkeypatch):
+        monkeypatch.setattr("osprey_connectors.config.get_config_value", writes_enabled_config)
+        async with opcua.served() as (plant, connector):
+            results = await connector.write_multiple_channels(
+                [(opcua.SETPOINT, 2.0), ("not-a-node-id", 3.0)]
+            )
+            held = await plant.held(opcua.SETPOINT)
+
+        assert _verdicts(results) == [
+            (WriteOutcome.REFUSED, "BATCH_REFUSED"),
+            (WriteOutcome.REFUSED, "VALIDATION_ERROR"),
+        ]
+        assert held == 1.0
+
+    async def test_a_batch_that_passes_is_put_and_confirmed(self, monkeypatch):
+        monkeypatch.setattr("osprey_connectors.config.get_config_value", writes_enabled_config)
+        async with opcua.served() as (plant, connector):
+            results = await connector.write_multiple_channels(
+                [(opcua.SETPOINT, 2.0), (opcua.MODE, 3)]
+            )
+            held = [await plant.held(opcua.SETPOINT), await plant.held(opcua.MODE)]
+
+        assert [r.outcome for r in results] == [WriteOutcome.CONFIRMED] * 2
+        assert held == [2.0, 3]

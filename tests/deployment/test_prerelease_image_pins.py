@@ -7,8 +7,9 @@ so inside an image a beta pin passes over the connectors pre-releases the beta
 was tested with unless the build says the whole resolve may admit pre-releases;
 then it can take the newest one. The ``osprey build`` venv already does this for
 ``uv`` (tests/cli/test_build_prerelease_pin.py); these tests pin the same
-decision on the image side: the version helpers that make it, and the two
-build commands that hand it to a Dockerfile as ``OSPREY_PIP_PRE=1``.
+decision on the image side: the version helpers that make it, and the build
+command that hands it to a Dockerfile as ``OSPREY_PIP_PRE=1`` — the project
+image's, which every login's image is built FROM.
 """
 
 from __future__ import annotations
@@ -16,7 +17,6 @@ from __future__ import annotations
 import pytest
 
 from osprey.deployment import container_lifecycle
-from osprey.deployment.web_terminals import render_images
 from osprey.version import is_prerelease, pins_prerelease
 
 
@@ -68,26 +68,5 @@ class TestProjectImageBuildCmd:
     def test_a_stable_pin_stays_strict(self, monkeypatch):
         monkeypatch.setenv("OSPREY_PIP_SPEC", "osprey-framework==2026.9.0")
         cmd = container_lifecycle._project_image_build_cmd({"project_name": "p"}, "docker", "/proj")
-
-        assert "OSPREY_PIP_PRE" not in _build_args(cmd)
-
-
-class TestRenderImageBuildCmd:
-    def test_a_prerelease_pin_admits_prereleases(self, monkeypatch, tmp_path):
-        monkeypatch.setenv("OSPREY_PIP_SPEC", "osprey-framework==2026.9.0b2")
-        cmd = render_images._render_image_build_cmd(
-            "docker", str(tmp_path), "p-alice:local", "p", {"project_name": "p"}
-        )
-
-        args = _build_args(cmd)
-        assert args["OSPREY_PIP_SPEC"] == "osprey-framework==2026.9.0b2"
-        assert args["OSPREY_PIP_PRE"] == "1"
-        assert cmd[-1] == str(tmp_path)
-
-    def test_a_stable_pin_stays_strict(self, monkeypatch, tmp_path):
-        monkeypatch.setenv("OSPREY_PIP_SPEC", "osprey-framework==2026.9.0")
-        cmd = render_images._render_image_build_cmd(
-            "docker", str(tmp_path), "p-alice:local", "p", {"project_name": "p"}
-        )
 
         assert "OSPREY_PIP_PRE" not in _build_args(cmd)

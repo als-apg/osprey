@@ -104,7 +104,7 @@
           "type": "object",
           "properties": {
             "hoverLabel": {
-              "description": "Text shown at hoverLabelPlacement while the pointer is on the widget. Only a widget with a non-empty props.actions list shows it.",
+              "description": "Text shown at hoverLabelPlacement while the pointer is on the widget. A widget shows it when its actions run on a click (a non-empty props.actions list, actionsOn click) or when hoverLabelAlways is true.",
               "type": "string"
             },
             "hoverLabelAlways": {
@@ -125,6 +125,34 @@
             "outlineWidth": {
               "description": "Width of the resting outline in authored px (default 2; 0 draws none), or a macro string that expands to one.",
               "anyOf": [{ "type": "number", "minimum": 0 }, { "$ref": "#/$defs/MacroString" }]
+            },
+            "actionsOn": {
+              "description": "Where the widget offers its props.actions list. click (the default): a click runs the list. menu: each action is a row at the top of the widget's right-click menu, and a click runs nothing.",
+              "enum": ["click", "menu"]
+            },
+            "actionsAsMenu": {
+              "description": "true: with actionsOn click and two or more actions, a click opens a menu of the actions and only the one picked runs. Default false: a click runs every action in order.",
+              "type": "boolean"
+            },
+            "alarmBorder": {
+              "description": "true: the widget draws a border in the alarm severity of its channel, and the disconnected cue while the channel is missing. A viewer picks the default for a widget that doesn't set it.",
+              "type": "boolean"
+            },
+            "confirmWrites": {
+              "description": "true: the widget asks for confirmation before each write it makes, its own widget's and its actions', or a macro string that expands to a boolean. Default false.",
+              "anyOf": [{ "type": "boolean" }, { "$ref": "#/$defs/MacroString" }]
+            },
+            "confirmText": {
+              "description": "The sentence the write confirmation shows. It opens no confirmation by itself.",
+              "type": "string"
+            },
+            "enabled": {
+              "description": "false disables the widget: it writes nothing, its actions don't run, and it is drawn faded. A macro string is expanded first. Default true.",
+              "anyOf": [{ "type": "boolean" }, { "$ref": "#/$defs/MacroString" }]
+            },
+            "writePasswordHash": {
+              "description": "A password the viewer asks for before each write and each action of the widget, given as a salted hash; the password itself never appears in a screen. A speed bump, as in Phoebus, not access control.",
+              "$ref": "#/$defs/WritePasswordHash"
             }
           },
           "additionalProperties": { "$ref": "#/$defs/PropertyValue" }
@@ -134,6 +162,17 @@
         "rules": { "type": "array", "items": { "$ref": "#/$defs/Rule" } },
         "meta": { "$ref": "#/$defs/WidgetMeta" },
         "warnings": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "WritePasswordHash": {
+      "description": "A password as a salted hash. algorithm names how digest is computed; sha-256 is the lowercase hex SHA-256 of the UTF-8 bytes of salt followed by the password. A viewer that does not know the algorithm writes nothing from the widget.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["algorithm", "salt", "digest"],
+      "properties": {
+        "algorithm": { "type": "string", "minLength": 1 },
+        "salt": { "type": "string", "minLength": 1 },
+        "digest": { "type": "string", "pattern": "^[0-9a-f]+$" }
       }
     },
     "RulePvBinding": {

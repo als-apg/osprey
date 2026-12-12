@@ -290,6 +290,7 @@ def test_the_runtime_list_names_what_the_bundled_template_owns() -> None:
         *GRANT_NAMES,
     } == set(APP_RUNTIME_CONTEXT)
     assert "`drives_target`" in APP_RUNTIME_CONTEXT["service"]
+    assert "`reads_target`" in APP_RUNTIME_CONTEXT["service"]
 
 
 def _fragment_with(*, volumes: list[Any] | None = None, ports: list[Any] | None = None) -> str:

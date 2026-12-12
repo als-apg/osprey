@@ -89,6 +89,7 @@ from osprey.deployment.web_terminals.ports import FAMILY_BASE_FIELDS
 from osprey.deployment.web_terminals.roster import normalize_users
 from osprey.services.qmd.client import QMDClient
 from osprey.utils import config_writer
+from osprey.utils.workspace import container_image_context
 from osprey_facility import source_tree
 from tests._container_support import RuntimeContainer, wait_until_ready
 from tests._renders import tier_render
@@ -1052,6 +1053,7 @@ HETERO_DEFAULT_PROJECT = "e2ehet-assistant"
 HETERO_ALT_PROJECT = "e2ehet-alt"
 HETERO_DEFAULT_TAG = f"{HETERO_DEFAULT_PROJECT}:local"
 HETERO_ALT_TAG = f"{HETERO_ALT_PROJECT}:local"
+HETERO_DEPLOYMENT_TAG = f"{HETERO_PROJECT}:local"
 
 # The .env fixture content: one var the generated .env.users MUST carry
 # (the LLM key, copied unconditionally), and three it must NEVER carry
@@ -1199,13 +1201,20 @@ def _make_hetero_repo(tmp_path: Path) -> Path:
         tmp_path / "render-alt", HETERO_ALT_PROJECT, f"/app/{HETERO_ALT_PROJECT}"
     )
 
-    return _seed_repo(
+    repo = _seed_repo(
         tmp_path / "project",
         yaml.safe_dump(_hetero_config_dict(default_tier_path, alt_render_path), sort_keys=False),
         name=HETERO_PROJECT_NAME,
         env_text=_HETERO_ENV_CONTENT,
         write_users_env=False,
     )
+    # `up` builds the deployment's image first, from the context a real build
+    # writes, because every render's image is built FROM it (#3322). The stub
+    # renders above don't use it, so a stand-in will do.
+    deployment = container_image_context(repo, HETERO_PROJECT) / BUILD_DIRNAME
+    deployment.mkdir(parents=True)
+    (deployment / "Dockerfile").write_text("FROM alpine:3.20\n", encoding="utf-8")
+    return repo
 
 
 def _container_image(name: str) -> str | None:
@@ -1407,7 +1416,7 @@ def test_deploy_lifecycle_heterogeneous_local_mode_up(tmp_path: Path) -> None:
         for user in HETERO_USERS:
             for volume in resolve_user_volume_names({"project_name": HETERO_PROJECT_NAME}, user):
                 runtime_cli("volume", "rm", volume)
-        for tag in (HETERO_DEFAULT_TAG, HETERO_ALT_TAG):
+        for tag in (HETERO_DEFAULT_TAG, HETERO_ALT_TAG, HETERO_DEPLOYMENT_TAG):
             runtime_cli("rmi", "-f", tag)
 
 

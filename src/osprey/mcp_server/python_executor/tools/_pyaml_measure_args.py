@@ -16,7 +16,8 @@ view writer: what a kind is and how it behaves is what the build wrote.
 
 The checks:
 
-* ``kind`` is one of :func:`kinds`, the table's kinds;
+* ``kind`` is one of :func:`kinds`, the table's kinds; the tool advertises
+  only :func:`offered_kinds`, and each model's own (:func:`model_kinds`);
 * ``model`` names a model with a pyAML view; it may be omitted only when
   exactly one model has one;
 * the model's measurement file allows the kind; a kind whose instrument or
@@ -61,6 +62,8 @@ __all__ = [
     "by_kinds",
     "corrector_kinds",
     "kinds",
+    "model_kinds",
+    "offered_kinds",
     "resolve_measure_args",
 ]
 
@@ -169,6 +172,21 @@ def _facts(render_root: Path) -> Mapping[str, Any]:
 def kinds(facts: Mapping[str, Any]) -> tuple[str, ...]:
     """Every kind the render's ``measurement_kinds`` table names, in its order."""
     return tuple(str(kind) for kind in facts.get("measurement_kinds") or {})
+
+
+def model_kinds(facts: Mapping[str, Any]) -> dict[str, tuple[str, ...]]:
+    """Each measured model's kinds, those its measurement file lists, in the table's order."""
+    table = kinds(facts)
+    return {
+        model: tuple(kind for kind in table if kind in (record.get("kinds") or {}))
+        for model, record in _view_records(facts).items()
+    }
+
+
+def offered_kinds(facts: Mapping[str, Any]) -> tuple[str, ...]:
+    """The kinds some measured model lists, in the table's order; the kinds a call can run."""
+    listed = {kind for own in model_kinds(facts).values() for kind in own}
+    return tuple(kind for kind in kinds(facts) if kind in listed)
 
 
 def by_kinds(facts: Mapping[str, Any]) -> tuple[str, ...]:

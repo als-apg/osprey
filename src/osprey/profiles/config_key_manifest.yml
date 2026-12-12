@@ -1239,6 +1239,7 @@ keys:
   services.<app-container>.network: {covered-by: services.<app-container>, default: n/a}
   services.<app-container>.path: {covered-by: services.<app-container>, default: n/a, path: {exempt: 'derived-not-statable (its source, apps/, is protected)'}}
   services.<app-container>.port: {covered-by: services.<app-container>, default: n/a}
+  services.<app-container>.reads_target: {covered-by: services.<app-container>, default: n/a}
   services.<app-container>.roster_grant: {covered-by: services.<app-container>, default: n/a}
   services.<app-container>.roster_grant.panel_id: {covered-by: services.<app-container>.roster_grant, default: n/a}
   services.<app-container>.state: {covered-by: services.<app-container>, default: n/a}
@@ -1468,7 +1469,7 @@ keys:
     default: required
     default_note: >-
       The types a project can be built on are `epics`, `virtual_accelerator`,
-      `doocs` and `tango`. `live_standin` is settable on a deployment that has
+      `doocs`, `tango` and `opcua`. `live_standin` is settable on a deployment that has
       a stand-in, and `osprey init` never offers it, so a fresh project cannot
       start there. A section that states no type is the simulator served in
       process, which dials nothing.
@@ -1685,6 +1686,65 @@ keys:
     default_note: >-
       unset leaves PyTango reading the TANGO_HOST already in the container's environment
   control_system.connector.tango.timeout_s: {rendered: false, covered-by: control_system.connector.tango, default: 5.0}
+  # The OPC UA connector block. No preset renders it — `demo` documents it as a
+  # commented example — so the parent and every leaf are `rendered: false`. The
+  # connector takes its block whole and reads the leaves out of it, so each
+  # leaf is covered by the block.
+  control_system.connector.opcua: {rendered: false, covered-by: control_system.connector, default: n/a}
+  control_system.connector.opcua.url:
+    rendered: false
+    covered-by: control_system.connector.opcua
+    note: >-
+      The one OPC UA server this deployment speaks to, written
+      `opc.tcp://host:port`. It is the coordinate the OPC UA connector takes;
+      unlike `tango_host` it has no environment fallback.
+    default: no-fallback
+    default_note: the connector refuses to connect without it, naming this key
+  control_system.connector.opcua.timeout_s: {rendered: false, covered-by: control_system.connector.opcua, default: 5.0}
+  control_system.connector.opcua.security:
+    rendered: false
+    covered-by: control_system.connector.opcua
+    note: >-
+      The security policy of the session, stated by the deployment and never
+      defaulted, `none` included.
+    default: no-fallback
+    default_note: the connector refuses to connect without it, naming this key
+  control_system.connector.opcua.security.policy:
+    rendered: false
+    covered-by: control_system.connector.opcua
+    default: no-fallback
+    default_note: "one of none, basic256sha256, aes128_sha256_rsaoaep, aes256_sha256_rsapss; the connector refuses any other"
+  control_system.connector.opcua.security.mode:
+    rendered: false
+    covered-by: control_system.connector.opcua
+    default: no-fallback
+    default_note: "sign or sign_and_encrypt; required unless the policy is none"
+  control_system.connector.opcua.security.certificate:
+    rendered: false
+    covered-by: control_system.connector.opcua
+    default: no-fallback
+    default_note: the client certificate; required unless the policy is none
+    path: protect
+  control_system.connector.opcua.security.private_key:
+    rendered: false
+    covered-by: control_system.connector.opcua
+    default: no-fallback
+    default_note: the client certificate's private key; required unless the policy is none
+    path: protect
+  control_system.connector.opcua.security.server_certificate:
+    rendered: false
+    covered-by: control_system.connector.opcua
+    default: no-fallback
+    default_note: the server certificate the session is held to; required unless the policy is none
+    path: protect
+  control_system.connector.opcua.security.private_key_password_env: {rendered: false, covered-by: control_system.connector.opcua, default: null}
+  control_system.connector.opcua.auth:
+    rendered: false
+    covered-by: control_system.connector.opcua
+    note: Unset, the session is anonymous.
+    default: null
+  control_system.connector.opcua.auth.username: {rendered: false, covered-by: control_system.connector.opcua, default: no-fallback, default_note: "required when `auth` is stated"}
+  control_system.connector.opcua.auth.password_env: {rendered: false, covered-by: control_system.connector.opcua, default: no-fallback, default_note: "required when `auth` is stated; the secret lives in the environment variable it names"}
   control_system.connector.virtual_accelerator: {covered-by: control_system.connector, default: n/a}
   control_system.connector.virtual_accelerator.serving:
     evidence: 'SERVING_LEAF = "serving"'
@@ -1795,6 +1855,14 @@ keys:
       rather than a channel. Commented in `demo` for the same
       reason: which attribute answers is a facility fact.
     default: ''
+  control_system.connector.opcua.probe_channel:
+    rendered: false
+    evidence: '"probe_channel": str\(block\.get\(PROBE_CHANNEL_KEY\)'
+    note: >-
+      The same key read through the opcua block, naming a node by its NodeId.
+      Commented in `demo` for the same reason: which node answers is a
+      facility fact.
+    default: ''
   control_system.connector.virtual_accelerator.writes_enabled:
     rendered: false
     evidence: 'path\[3\] == RETIRED_WRITES_LEAF'
@@ -1833,6 +1901,14 @@ keys:
     evidence: 'path\[3\] == RETIRED_WRITES_LEAF'
     note: >-
       The same retired leaf reached through the tango block, refused at the
+      same parse point. No shipped preset states it.
+    default: derived
+    default_note: retired; the parse point refuses a stated leaf
+  control_system.connector.opcua.writes_enabled:
+    rendered: false
+    evidence: 'path\[3\] == RETIRED_WRITES_LEAF'
+    note: >-
+      The same retired leaf reached through the opcua block, refused at the
       same parse point. No shipped preset states it.
     default: derived
     default_note: retired; the parse point refuses a stated leaf
@@ -1960,6 +2036,31 @@ keys:
     note: >-
       The same leaf, same absent/unreadable reading and the same shared reader,
       for the tango block.
+    default: no-fallback
+    default_note: an unstated mode is not optional — the write paths fail closed and refuse a channel with no limits record
+  control_system.connector.opcua.limits_checking:
+    rendered: false
+    evidence: 'limits = block\[LIMITS_CHECKING_LEAF\]'
+    note: >-
+      The same block reached through the opcua block, with the same
+      whole-block override semantics. No shipped preset writes it, for the
+      same reason as the doocs one.
+    default: derived
+    default_note: falls through to control_system.limits_checking
+  control_system.connector.opcua.limits_checking.enabled:
+    rendered: false
+    evidence: '_limits_leaf\(block\.get\(enabled_leaf\)\)'
+    note: >-
+      The same leaf, same absent/unreadable reading and the same shared reader,
+      for the opcua block.
+    default: no-fallback
+    default_note: an unstated leaf is not False — the write paths fail closed
+  control_system.connector.opcua.limits_checking.mode:
+    rendered: false
+    evidence: '_limits_mode\(block\.get\(mode_leaf\)\)'
+    note: >-
+      The same leaf, same absent/unreadable reading and the same shared reader,
+      for the opcua block.
     default: no-fallback
     default_note: an unstated mode is not optional — the write paths fail closed and refuse a channel with no limits record
   control_system.connector.live_standin.limits_checking:
@@ -5264,7 +5365,7 @@ render_contexts:
       claude_code.servers: <server>
       apps: <app>
       apps.<app>.approval: <tool>
-  expected_union_size: 447
+  expected_union_size: 448
   note_union_size: >-
     An assertion: the guard derives the union on every run and fails when this
     figure disagrees with it, or when it is missing. It moves whenever the

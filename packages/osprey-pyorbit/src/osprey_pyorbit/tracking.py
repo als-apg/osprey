@@ -32,7 +32,9 @@ the lattice holds at its top level, and every drift between them -- an
 the number of particles left. At the exit of every BPM, wherever it lies, a
 :class:`BpmReading` holds the beam centroid in m and the arrival phase in
 degrees, ``360 f t_sync`` plus the centroid's offset ``-360 f z / (c beta)``,
-wrapped to (-180, 180], with ``f`` the BPM's frequency.
+with ``f`` the BPM's frequency, both wrapped to (-180, 180] and as it is before
+the wrap, so two BPMs at one frequency give the whole phase advance between
+them.
 
 Re-tracking. Indexes are top-level lattice node indexes, the ones
 ``trackBunch`` takes. The tracker keeps a copy of the bunch at the entrance
@@ -123,6 +125,9 @@ class BpmReading:
         x: The horizontal centroid in m.
         y: The vertical centroid in m.
         phase_deg: The arrival phase in degrees, in (-180, 180].
+        phase_unwrapped_deg: The same arrival phase before the wrap: ``360 f``
+            times the time of flight from the track's start, plus the
+            centroid's offset.
     """
 
     index: int
@@ -130,6 +135,7 @@ class BpmReading:
     x: float
     y: float
     phase_deg: float
+    phase_unwrapped_deg: float
 
 
 @dataclass(frozen=True)
@@ -319,6 +325,7 @@ class Tracker:
                     analysis.getAverage(0),
                     analysis.getAverage(2),
                     _wrap(phase),
+                    phase,
                 )
             if not top:
                 return

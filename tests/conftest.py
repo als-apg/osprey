@@ -64,6 +64,7 @@ from tests._session_database import (  # noqa: F401 - the session's shared Postg
 from tests.e2e import refusals
 
 if TYPE_CHECKING:
+    from tests._archive_job import RecordedArchiveJob
     from tests._graphdb_container import WatchedStore
 
 # ===================================================================
@@ -1465,6 +1466,24 @@ class GraphIndexCache:
 
     entries: dict[str, Path] = field(default_factory=dict)
     """Digest of the corpus TEXT -> the index built from it, inside :attr:`directory`."""
+
+
+@pytest.fixture
+def archive_jobs_in_process() -> Iterator[list["RecordedArchiveJob"]]:
+    """Run every built project's archive job in the test process.
+
+    A deployment starts the job in the virtual accelerator's image through its
+    compose project. A test that reaches the job through ``apply_scenarios`` or
+    ``osprey sim apply`` and names no runner of its own gets the job's real
+    operations in process instead (:mod:`tests._archive_job`). Yields the jobs
+    handed out, each holding the requests it was given.
+    """
+    from tests._archive_job import project_archive_jobs_in_process
+
+    # A patch of its own: a test that undoes its ``monkeypatch`` part way
+    # through still reaches the job in process afterwards.
+    with pytest.MonkeyPatch.context() as patch:
+        yield project_archive_jobs_in_process(patch)
 
 
 @pytest.fixture(scope="session")

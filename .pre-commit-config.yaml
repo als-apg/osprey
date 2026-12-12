@@ -58,7 +58,8 @@ repos:
             tests/deployment/web_terminals/golden/.*|
             tests/deployment/fixtures/.*\.log|
             tests/templates/render_defaults/.*|
-            tests/templates/render_axis_shapes/.*
+            tests/templates/render_axis_shapes/.*|
+            tests/fixtures/ring_baseline/.*
           )$
       # Ensure files end with a newline
       - id: end-of-file-fixer
@@ -70,7 +71,8 @@ repos:
             tests/deployment/web_terminals/golden/.*|
             tests/deployment/fixtures/.*\.log|
             tests/templates/render_defaults/.*|
-            tests/templates/render_axis_shapes/.*
+            tests/templates/render_axis_shapes/.*|
+            tests/fixtures/ring_baseline/.*
           )$
       # Check for merge conflict markers. reStructuredText is exempt: the hook
       # treats a line of exactly seven '=' as a conflict marker, which is also

@@ -242,7 +242,7 @@ a database file.
 
 One shorthand stands in for a longer key path: ``connector=`` writes
 ``config.control_system.type``. It takes the built-in types ``epics``,
-``virtual_accelerator``, ``doocs``, ``tango`` and ``live_standin``; whether the
+``virtual_accelerator``, ``doocs``, ``tango``, ``opcua`` and ``live_standin``; whether the
 simulator runs in process is set by
 ``config.control_system.connector.virtual_accelerator.serving``. (Control
 systems beyond the bundled ones are reachable through custom connector
@@ -1549,6 +1549,9 @@ the current directory is used.
    dates are reproducible; a naive value takes the facility timezone, and the
    ``OSPREY_SIM_NOW`` environment variable is read when the option is absent.
    It never adds or removes the scenario sessions a first deploy laid down.
+   The archive rewrite runs as a one-shot job in the virtual accelerator's
+   image and writes to the running store, so the deployment has to be up
+   (``osprey up``).
    ``--target`` names the simulator instance whose set is replaced, with the
    default ``osprey sim list`` has; the other instance keeps its set. The
    stored data follows the ``va`` set: on ``standin`` the command changes

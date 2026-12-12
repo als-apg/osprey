@@ -181,12 +181,19 @@ ENGINE_ZONES: dict[str, str] = {
     "src/osprey/templates/**/data/**": "a shipped facility definition states its engine blocks",
     "src/osprey/templates/facilities/**": "a shipped facility definition states its engine blocks",
     "src/osprey/apps/sdk/testing/**": "the SDK's synthetic facility trees state their engine blocks",
+    "src/osprey/facility/views/facts.py": (
+        "its one served-quantity table names each single-pass quantity by the binding's "
+        "attribute and axis words, which a binding's role and plane cannot tell apart"
+    ),
     "src/osprey/interfaces/lattice_dashboard/state.py": "walks the pyAT elements of a deck",
     "src/osprey/interfaces/lattice_dashboard/workers/**": "walk the pyAT elements of a deck",
     "src/osprey/mcp_server/phoebus/tools/databrowser_tools.py": "Phoebus's own plot axis key",
     "scripts/facility_demo/**": "the demo generator authors the example facility's decks in the engine's format",
     "packages/osprey-facility/tests/osprey_facility_tests/test_fixture_mappings.py": (
         "pins the engine blocks each fixture mapping authors"
+    ),
+    "packages/osprey-facility/tests/osprey_facility_tests/test_measurement_single_pass.py": (
+        "its stand-in engine plug-in reads, and its line model wires, the engine blocks"
     ),
 }
 

@@ -214,7 +214,7 @@ def _get_default_artifacts() -> list[BuildArtifact]:
             canonical_name="rules/workflows",
             template_path="claude/rules/workflows.md",
             output_path=".claude/rules/workflows.md",
-            description="Task planning, agent delegation, and parallel execution",
+            description="Task list and parallel execution",
         ),
         BuildArtifact(
             canonical_name="rules/python-execution",
@@ -533,6 +533,14 @@ def _get_default_artifacts() -> list[BuildArtifact]:
             template_path="archiver_recorder",
             output_path="services/archiver_recorder",
             description="Archiver recorder compose template (runs on the VA image)",
+            template_root="services",
+            is_directory=True,
+        ),
+        BuildArtifact(
+            canonical_name="services/archive_job",
+            template_path="archive_job",
+            output_path="services/archive_job",
+            description="Archive job compose template (one-shot jobs on the VA image)",
             template_root="services",
             is_directory=True,
         ),

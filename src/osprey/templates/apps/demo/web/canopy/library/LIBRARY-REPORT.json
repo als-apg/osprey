@@ -1,7 +1,7 @@
 {
   "generator": {
     "schema": "canopy-library-report/1",
-    "canopy_version": "0.0.2.dev547+g763945bc5"
+    "canopy_version": "0.0.2.dev598+gfcc0e83c0"
   },
   "files": {
     "digest": "sha256:7f76b00186df002f9ec431cff4d42f32c84d6a7d3543bf88c6cc5e1bd1fe3cd1",
