@@ -1,11 +1,11 @@
 // @ts-check
 /**
- * Unit tests for the settings drawer's gated entry points (settings.js):
+ * Unit tests for the settings drawer's entry points (settings.js):
  *   npx vitest run tests/interfaces/web_terminal/settings.test.mjs
  *
- * `openSettings` is the SINGLE gated entry the menu, the palette and a search
- * answer build on: it must clear the warning gate before the drawer opens, and
- * report whether it did.
+ * `openSettings` is the SINGLE entry the menu, the palette and a search answer
+ * build on: it opens the drawer straight away, with no confirmation dialog in
+ * front of it, and reports whether the drawer is open.
  */
 
 import { test, expect, describe, beforeEach, afterEach, vi } from 'vitest';
@@ -16,33 +16,9 @@ import {
   toggleSettings,
 } from '../../../src/osprey/interfaces/web_terminal/static/js/settings.js';
 
-const ACK_KEY = 'osprey-settings-warning-ack';
-
-/** Stub `/health` (reached via fetchJSON) to hand back a server session id.
- * @param {string} sessionId */
-function stubHealth(sessionId) {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn((url) =>
-      String(url).endsWith('/health')
-        ? Promise.resolve({
-            ok: true,
-            status: 200,
-            statusText: 'OK',
-            json: () => Promise.resolve({ session_id: sessionId }),
-          })
-        : Promise.resolve({
-            ok: false,
-            status: 500,
-            statusText: 'Internal Server Error',
-            json: () => Promise.resolve({ detail: 'boom' }),
-          })
-    )
-  );
-}
-
-describe('openSettings: the gated entry', () => {
+describe('openSettings: the single entry', () => {
   /** @type {any} */ let drawer;
+  /** @type {any} */ let fetchSpy;
 
   beforeEach(() => {
     localStorage.clear();
@@ -54,6 +30,8 @@ describe('openSettings: the gated entry', () => {
     // The real osprey-drawer supplies open()/close(); the fixture stubs them.
     drawer.open = vi.fn(() => drawer.setAttribute('open', ''));
     drawer.close = vi.fn(() => drawer.removeAttribute('open'));
+    fetchSpy = vi.fn(() => Promise.reject(new Error('no network in this test')));
+    vi.stubGlobal('fetch', fetchSpy);
     initSettings();
   });
 
@@ -62,41 +40,44 @@ describe('openSettings: the gated entry', () => {
     vi.unstubAllGlobals();
   });
 
-  test('opens the drawer and reports true once the gate is acknowledged', async () => {
-    localStorage.setItem(ACK_KEY, 'srv-1');
-    stubHealth('srv-1');
-
+  test('opens the drawer at once and reports true, with no warning dialog', async () => {
     const result = await openSettings();
 
-    expect(drawer.open).toHaveBeenCalledTimes(1);
     expect(result).toBe(true);
+    expect(drawer.open).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('.settings-warning-overlay')).toBeNull();
+    expect(document.querySelector('.settings-warning-dialog')).toBeNull();
+    // Opening asks the server nothing: no /health acknowledgement round-trip.
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  test('a declined gate reports false and leaves the drawer closed', async () => {
-    stubHealth('srv-1');
+  test('a fresh browser with nothing stored opens the drawer on every call', async () => {
+    expect(await openSettings()).toBe(true);
+    drawer.close();
+    localStorage.clear();
+    expect(await openSettings()).toBe(true);
 
-    const pending = openSettings();
-    // No acknowledgement is stored, so the warning dialog asks; cancel it.
-    await vi.waitFor(() => {
-      const cancel = document.querySelector('.settings-warning-cancel');
-      if (!cancel) throw new Error('warning not shown yet');
-      /** @type {HTMLElement} */ (cancel).click();
-    });
-
-    expect(await pending).toBe(false);
-    expect(drawer.open).not.toHaveBeenCalled();
+    expect(drawer.open).toHaveBeenCalledTimes(2);
+    expect(localStorage.length).toBe(0);
   });
 
-  test('toggleSettings closes an open drawer without asking again', async () => {
-    localStorage.setItem(ACK_KEY, 'srv-1');
-    stubHealth('srv-1');
+  test('the More menu trigger opens the drawer directly', async () => {
+    /** @type {HTMLElement} */ (
+      document.querySelector('[data-drawer-trigger="settings-drawer"]')
+    ).click();
+
+    await vi.waitFor(() => expect(drawer.open).toHaveBeenCalledTimes(1));
+    expect(document.querySelector('.settings-warning-dialog')).toBeNull();
+  });
+
+  test('toggleSettings closes an open drawer, then opens it again', async () => {
     await openSettings();
 
-    const result = await toggleSettings();
-
-    expect(result).toBe(false);
+    expect(await toggleSettings()).toBe(false);
     expect(drawer.close).toHaveBeenCalledTimes(1);
-    expect(drawer.open).toHaveBeenCalledTimes(1);
+
+    expect(await toggleSettings()).toBe(true);
+    expect(drawer.open).toHaveBeenCalledTimes(2);
   });
 
   test('with no drawer on the page it reports false', async () => {

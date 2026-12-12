@@ -6,9 +6,8 @@
  * styles the DOM contract. Everything themes through design-system tokens,
  * so light/dark and the accent families come for free.
  *
- * The overlay/dialog structure mirrors the settings-warning modal precedent
- * in drawer.css: hidden by default, revealed by an added `.visible` class
- * that drives an opacity/visibility (+ scale) transition. */
+ * The overlay and dialog are hidden by default and revealed by an added
+ * `.visible` class that drives an opacity/visibility (+ scale) transition. */
 
 /* ---- Header trigger (reads like a search bar) ---- */
 
@@ -86,9 +85,9 @@
 }
 
 /* ---- Overlay ----
- * Full-viewport scrim. Sits above the drawer (drawer.css z-index: 101) and the
- * settings-warning modal (--z-sticky) by using --z-modal. Child is anchored to
- * the top third (VS Code placement), not dead-centre. */
+ * Full-viewport scrim. Sits above the drawer (drawer.css z-index: 101) and any
+ * --z-sticky layer by using --z-modal. Child is anchored to the top third
+ * (VS Code placement), not dead-centre. */
 .command-palette-overlay {
   position: fixed;
   top: 0;
