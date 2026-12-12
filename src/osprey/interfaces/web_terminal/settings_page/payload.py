@@ -41,12 +41,12 @@ import functools
 import json
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from importlib import resources
 from types import MappingProxyType
 from typing import Any
 
-import yaml
-
 from osprey.deployment.web_terminals.roster import CHANGE_PROPOSALS_PANEL_ID
+from osprey.interfaces.web_terminal.safety_switches import MemoryStore, SafetySwitches
 from osprey.interfaces.web_terminal.settings_page.render_reader import (
     SETTINGS_FILE,
     LimitEntry,
@@ -63,7 +63,6 @@ from osprey.settings_changes.handles import (
     handle_of,
 )
 from osprey.settings_changes.judge import (
-    COPY_BLOCK,
     LIMITS_MODE,
     PERSON_CHOICES,
     ChangeFacts,
@@ -91,12 +90,12 @@ from osprey.settings_changes.store import (
     tray_available,
 )
 from osprey.settings_registry import (
+    AdminShows,
     ChangeFields,
     Direction,
     PageSection,
     SettingsRegistry,
     TakesEffect,
-    packaged_manifest_path,
     registry,
 )
 
@@ -153,12 +152,6 @@ _FIRST_SCREEN = "first-screen"
 #: The copy entry holding a section's first-screen row words.
 _ROW_WORDS = "first_screen"
 
-#: The manifest flag naming which requests row the admin's first screen shows.
-_ADMIN_SHOWS = "admin_shows"
-
-#: ``admin_shows`` when the admin's first screen shows both requests rows.
-_ADMIN_SHOWS_BOTH = "both"
-
 #: The first-screen rows of the settings-changes flow: a login's own requests,
 #: and the requests waiting for the admin.
 _REQUESTS = "requests"
@@ -213,21 +206,9 @@ def _plain(copy: Any) -> Any:
     return [_plain(child) for child in copy]
 
 
-@functools.lru_cache(maxsize=1)
-def _manifest_flow() -> tuple[Mapping[str, Any], str]:
-    """The packaged manifest's ``change_copy`` block and ``admin_shows`` flag."""
-    document = yaml.safe_load(packaged_manifest_path().read_text(encoding="utf-8")) or {}
-    words = {
-        name: part
-        for name, part in (document.get(COPY_BLOCK) or {}).items()
-        if name != "provisional"
-    }
-    return _plain(words), str(document.get(_ADMIN_SHOWS) or _INCOMING)
-
-
-def change_words() -> dict[str, Any]:
-    """Every word of the settings-changes flow (the manifest's ``change_copy``), as JSON."""
-    words: dict[str, Any] = json.loads(json.dumps(_manifest_flow()[0]))
+def change_words(reg: SettingsRegistry | None = None) -> dict[str, Any]:
+    """Every word of the settings-changes flow (the registry's ``change_copy``), as JSON."""
+    words: dict[str, Any] = _plain((reg or registry()).change_copy)
     return words
 
 
@@ -333,7 +314,7 @@ def _viewer(
         login=login,
         facts=change_facts(facts, login, environ),
         tray=tray_available(environ, login),
-        words=_manifest_flow()[0],
+        words=change_words(reg),
     )
 
 
@@ -837,10 +818,37 @@ def _watchdog_on(facts: RenderFacts, reg: SettingsRegistry) -> bool:
     )
 
 
+#: The package directory holding each shipped watchdog preset's ``instructions.md``.
+_WATCHDOG_PRESETS = ("osprey.profiles.presets.agent", "watchdogs")
+
+
+@functools.cache
+def _watchdog_label(name: str) -> str:
+    """The plain name of a watchdog, never its id.
+
+    A shipped preset reads the first ``# `` heading of its ``instructions.md``;
+    any other watchdog (or a preset without a heading) is humanized from its name.
+    """
+    package, folder = _WATCHDOG_PRESETS
+    text = ""
+    if name and "/" not in name and "\\" not in name and name not in (".", ".."):
+        try:
+            preset = resources.files(package) / folder / name / "instructions.md"
+            text = preset.read_text(encoding="utf-8")
+        except (ModuleNotFoundError, OSError):
+            text = ""
+    for line in text.splitlines():
+        if line.startswith("# ") and line[2:].strip():
+            return line[2:].strip()
+    return humanize(name)
+
+
 def _watchdog_rows(facts: RenderFacts, reg: SettingsRegistry, viewer: _Viewer) -> list[dict]:
     """One row per watchdog: the running ones, then the ones shipped switched off.
 
-    A running watchdog's ``change`` turns it off; a switched-off one's turns it on.
+    Each row's ``label`` is :func:`_watchdog_label`; ``name`` is the id, kept for
+    the row's identity only. A running watchdog's ``change`` turns it off; a
+    switched-off one's turns it on.
     """
     watchdogs = _value(facts, reg, ("watchdogs",))
     running = [
@@ -850,7 +858,12 @@ def _watchdog_rows(facts: RenderFacts, reg: SettingsRegistry, viewer: _Viewer) -
     ]
     off = [name for name in facts.watchdogs_off if name not in running]
     return [
-        {"name": name, "on": on, "change": _switch_change(viewer, WATCHDOG.target(name), on)}
+        {
+            "name": name,
+            "label": _watchdog_label(name),
+            "on": on,
+            "change": _switch_change(viewer, WATCHDOG.target(name), on),
+        }
         for names, on in ((running, True), (off, False))
         for name in names
     ]
@@ -874,7 +887,7 @@ def checks(
         ``level`` and ``time_limit`` each with its ``label``, ``value`` and
         ``change``, and ``rules`` with its ``label`` and ``body``);
         ``watchdog`` (``label``, ``on``, ``value``, ``meaning``, and ``rows``:
-        each watchdog's ``name``, ``on`` and ``change``, the running ones
+        each watchdog's ``name``, ``label``, ``on`` and ``change``, the running ones
         first, then the ones the deployment ships switched off).
     """
     reg = reg or registry()
@@ -1046,20 +1059,73 @@ def _assistant(facts: RenderFacts, reg: SettingsRegistry, viewer: _Viewer | None
 # ── notes ───────────────────────────────────────────────────────────────────
 
 
-def notes(notes_count: int | None, reg: SettingsRegistry | None = None) -> dict[str, Any]:
-    """The Notes value: the count, and the empty-state sentence when there are none.
+#: The writer word the notes store records for a note the assistant saved.
+_ASSISTANT_WRITER = "assistant"
+
+#: The fields of a served note: its handle, what it says, when and by whom it
+#: was written, and how the assistant reads it. Never a file name or a path.
+_NOTE_FIELDS = (
+    "handle",
+    "kind",
+    "title",
+    "summary",
+    "text",
+    "at",
+    "writer",
+    "approved_by",
+    "read_when_relevant",
+    "past_load_limit",
+)
+
+
+def _note(item: Mapping[str, Any], assistant_word: str) -> dict[str, Any]:
+    """One served note; the assistant's writer word becomes the registry's word for it."""
+    note = {field: item.get(field) for field in _NOTE_FIELDS}
+    if note["writer"] == _ASSISTANT_WRITER:
+        note["writer"] = assistant_word
+    return note
+
+
+def _notes_value(count: int | None, reg: SettingsRegistry) -> dict[str, Any]:
+    """The Notes row's value: the count, and the empty-state sentence at zero."""
+    empty = _section(reg, "notes").copy["empty"]
+    return {"count": count, "value": empty if count == 0 else None}
+
+
+def notes(listing: Mapping[str, Any] | None, reg: SettingsRegistry | None = None) -> dict[str, Any]:
+    """The Notes detail: every note, the load-limit warning, and the section's words.
+
+    Each note is served as its text, its date, its writer word and its flags;
+    the page joins them with the section's words ("written by", "approved by",
+    "read when relevant", "not read at session start"). A note the assistant
+    saved carries the registry's word for the assistant as its writer; a note
+    nobody recorded carries no writer.
 
     Args:
-        notes_count: How many notes the login has; the notes store is outside
-            the render, so the caller reads it. ``None`` when unknown.
+        listing: The notes store's listing (``list_notes()``): ``items`` and
+            ``past_load_limit``. The notes store is outside the render, so the
+            caller reads it. ``None`` when unknown.
         reg: The registry; the packaged one when ``None``.
 
     Returns:
-        ``count`` and ``value`` (the empty-state sentence at zero, else ``None``).
+        ``count`` and ``value`` (the empty-state sentence at zero, else
+        ``None``), ``items`` (each with ``handle``, ``kind``, ``title``,
+        ``summary``, ``text``, ``at``, ``writer``, ``approved_by``,
+        ``read_when_relevant`` and ``past_load_limit``), ``warning`` (the
+        load-limit sentence when the notebook reaches past the point the
+        assistant reads at session start, else ``None``) and ``copy`` (the
+        section's words).
     """
     reg = reg or registry()
-    empty = _section(reg, "notes").copy["empty"]
-    return {"count": notes_count, "value": empty if notes_count == 0 else None}
+    words = _section(reg, "notes").copy
+    items = list((listing or {}).get("items") or [])
+    count = None if listing is None else len(items)
+    past = bool(listing and listing.get("past_load_limit"))
+    return _notes_value(count, reg) | {
+        "items": [_note(item, words["assistant"]) for item in items],
+        "warning": words["load_limit"] if past else None,
+        "copy": _plain(words),
+    }
 
 
 # ── first screen and search ─────────────────────────────────────────────────
@@ -1085,7 +1151,10 @@ def _store(environ: Mapping[str, str], login: str, *, admin: bool) -> RequestSto
 def _requests_row(reg: SettingsRegistry, environ: Mapping[str, str], login: str) -> dict[str, Any]:
     """The login's own requests row: a line count per request state.
 
-    A store that cannot be read counts nothing: ``count`` is ``None``.
+    A store that cannot be read counts nothing: ``count`` is ``None``. The row
+    carries no empty sentence: a login with no requests has no row (see
+    :func:`_request_rows`), and the detail's own empty sentence is the changes
+    copy's ``requests_empty``.
     """
     words = _section(reg, _REQUESTS).copy
     counts = dict.fromkeys(words[_ROW_WORDS], 0)
@@ -1098,7 +1167,7 @@ def _requests_row(reg: SettingsRegistry, environ: Mapping[str, str], login: str)
     except (StoreError, StoreRefused, OSError):
         return {"count": None, "counts": None, "value": None}
     total = sum(counts.values())
-    return {"count": total, "counts": counts, "value": None if total else words["empty"]}
+    return {"count": total, "counts": counts, "value": None}
 
 
 def _incoming_row(reg: SettingsRegistry, environ: Mapping[str, str], login: str) -> dict[str, Any]:
@@ -1136,17 +1205,117 @@ def _request_rows(
 
     Every login but the admin shows its own requests; the admin shows the
     requests waiting for it, and its own as well when ``admin_shows`` is
-    ``both``.
+    ``both``. A login's own row is left out when it has no requests (``count``
+    0); a store that cannot be read keeps it, with ``count`` ``None``.
     """
     environ = environ if environ is not None else {}
     if not tray_available(environ, login):
         return {}
     rows = {}
-    if not admin or _manifest_flow()[1] == _ADMIN_SHOWS_BOTH:
-        rows[_REQUESTS] = _requests_row(reg, environ, login)
+    if not admin or reg.admin_shows is AdminShows.BOTH:
+        mine = _requests_row(reg, environ, login)
+        if mine["count"] != 0:
+            rows[_REQUESTS] = mine
     if admin:
         rows[_INCOMING] = _incoming_row(reg, environ, login)
     return rows
+
+
+# ── live switches ───────────────────────────────────────────────────────────
+
+#: The first-screen row of the admin's own live switches; not a page section.
+_LIVE_SWITCHES = "live-switches"
+
+
+def live_switch_words(reg: SettingsRegistry | None = None) -> Mapping[str, Any]:
+    """The manifest's live-switch words (the ``checks`` section's ``live_switches``)."""
+    words: Mapping[str, Any] = _section(reg or registry(), "checks").copy["live_switches"]
+    return words
+
+
+def _live_rows(switches: SafetySwitches, words: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """One row per registered switch, in registration order, marked live.
+
+    State comes from the registry's rows, so an end time that has passed and an
+    unreadable store already read on with no ``off_*``, ``reason`` or ``until``.
+    A live row never carries a ``change``: a switch acts at once and is never a
+    proposed change.
+    """
+    return [
+        {
+            "name": row["name"],
+            "label": words["switches"].get(row["name"]) or humanize(row["name"]),
+            "meanwhile": words["meanwhile"].get(row["name"]),
+            "live": words["live"],
+            "takes_effect": TakesEffect.LIVE.value,
+            "on": row["on"],
+            "off_by": row["off_by"],
+            "off_at": row["off_at"],
+            "reason": row["reason"],
+            "until": row["until"],
+            "unreadable": row["unreadable"],
+        }
+        for row in switches.snapshot()
+    ]
+
+
+def _banner(
+    switches: SafetySwitches, rows: Sequence[Mapping[str, Any]], words: Mapping[str, Any]
+) -> dict[str, Any] | None:
+    """The admin's own banner, served as parts; ``None`` with nothing to say.
+
+    One ``off`` entry per switch held off: its ``label``, the ``off`` phrase,
+    ``set_by`` with ``by`` and ``at`` (an epoch), ``until_word`` with ``until``
+    only when the switch-off has an end time, and ``reason`` only when one was
+    given. ``unreadable`` is the could-not-be-read sentence when the store
+    could not be read (then nothing is off); ``bare_launch`` is the sentence
+    that a switch-off ends at restart, when the switches live in this process.
+    """
+    banner = words["banner"]
+    entries = []
+    for row in rows:
+        if row["on"]:
+            continue
+        entry: dict[str, Any] = {
+            "label": row["label"],
+            "off": banner["off"],
+            "set_by": banner["set_by"],
+            "by": row["off_by"],
+            "at": row["off_at"],
+        }
+        if row["until"] is not None:
+            entry |= {"until_word": banner["until"], "until": row["until"]}
+        reason = row["reason"]
+        if isinstance(reason, str) and reason.strip():
+            entry["reason"] = reason.strip()
+        entries.append(entry)
+    unreadable = switches.unreadable
+    if not entries and not unreadable:
+        return None
+    return {
+        "off": entries,
+        "unreadable": banner["unreadable"] if unreadable else None,
+        "bare_launch": (
+            banner["bare_launch"] if entries and isinstance(switches.store, MemoryStore) else None
+        ),
+    }
+
+
+def _live_switches(
+    switches: SafetySwitches, reg: SettingsRegistry
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """The Live switches row and the banner, for the admin's own process."""
+    words = live_switch_words(reg)
+    rows = _live_rows(switches, words)
+    row = {
+        "id": _LIVE_SWITCHES,
+        "label": words["label"],
+        "takes_effect": TakesEffect.LIVE.value,
+        "switches": rows,
+        "copy": _plain(words),
+        "help": words["help"],
+    }
+    return row, _banner(switches, rows, words)
 
 
 def overview(
@@ -1157,6 +1326,7 @@ def overview(
     login: str = "",
     environ: Mapping[str, str] | None = None,
     admin: bool = False,
+    switches: SafetySwitches | None = None,
 ) -> dict[str, Any]:
     """The first screen: its rows, each with its label, one value and its words.
 
@@ -1167,9 +1337,11 @@ def overview(
     section the first screen has no value for is not one of its rows.
 
     Where the login has a tray, the requests rows join: every login but the
-    admin has ``requests`` (``count`` of its lines and ``counts`` per state),
-    the admin has ``incoming`` (``count`` of the lines waiting and how many
-    ``loosens``) in its place, or beside it when the manifest's
+    admin has ``requests`` (``count`` of its lines and ``counts`` per state)
+    while it has any,
+    the admin has ``incoming`` (``count`` of the lines waiting, how many
+    ``loosens`` and how many are ``accepted`` but not yet in a pull request)
+    in its place, or beside it when the manifest's
     ``admin_shows`` is ``both``.
 
     Args:
@@ -1181,10 +1353,19 @@ def overview(
         environ: The terminal's environment (the tray's store root); none
             when ``None``.
         admin: Whether the viewing login is the admin.
+        switches: This terminal process's live switches. The admin's own
+            process passes them; they are read only when ``admin`` is true.
 
     Returns:
         ``rows``, in page order, each with ``id``, ``label``, ``copy`` and
-        ``help`` (the one sentence the detail's "?" shows).
+        ``help`` (the one sentence the detail's "?" shows). For the admin
+        with live switches registered, a ``live-switches`` row follows
+        ``checks`` (its ``switches`` each with ``name``, ``label``,
+        ``meanwhile``, ``live``, ``takes_effect`` ``live``, ``on``, ``off_by``,
+        ``off_at``, ``reason``, ``until`` and ``unreadable``; never a
+        ``change``), and ``banner`` holds the own-login banner's parts, or
+        ``None`` when nothing is off and the store was read. History is not
+        served here; ``GET /api/live-switches/history`` serves it.
     """
     reg = reg or registry()
     limits = channel_limits(facts, reg)
@@ -1200,7 +1381,7 @@ def overview(
             "code_review": checked["code_review"]["on"],
             "watchdog": checked["watchdog"]["on"],
         },
-        "notes": notes(notes_count, reg),
+        "notes": _notes_value(notes_count, reg),
         "assistant": {
             "instructions": len(helped["instructions"]["items"]),
             "helpers": len(helped["helpers"]),
@@ -1208,15 +1389,19 @@ def overview(
         },
     }
     values |= _request_rows(reg, environ, login, admin)
-    return {
-        "rows": [
-            {"id": section.id, "label": section.label}
-            | values[section.id]
-            | {"copy": _plain(section.copy.get(_ROW_WORDS, {})), "help": section.copy.get("help")}
-            for section in reg.sections
-            if section.id in values
-        ]
-    }
+    rows = [
+        {"id": section.id, "label": section.label}
+        | values[section.id]
+        | {"copy": _plain(section.copy.get(_ROW_WORDS, {})), "help": section.copy.get("help")}
+        for section in reg.sections
+        if section.id in values
+    ]
+    found: dict[str, Any] = {"rows": rows}
+    if admin and switches is not None and switches.snapshot():
+        live_row, found["banner"] = _live_switches(switches, reg)
+        after = next(i for i, row in enumerate(rows) if row["id"] == "checks") + 1
+        rows.insert(after, live_row)
+    return found
 
 
 def search_index(facts: RenderFacts, reg: SettingsRegistry | None = None) -> dict[str, Any]:
@@ -1303,7 +1488,8 @@ def changes(
         settings-changes flow.
     """
     environ = environ if environ is not None else {}
-    words = _manifest_flow()[0]
+    reg = registry()
+    words = change_words(reg)
     admins = sorted(admins_from(environ))
     tray = tray_available(environ, login)
     forge = admin and CHANGE_PROPOSALS_PANEL_ID in set(panels)
@@ -1317,5 +1503,5 @@ def changes(
         "no_admin": None if admins else words["no_admin"],
         "forge_configured": forge,
         "no_forge": words["no_forge"] if admin and not forge else None,
-        "copy": change_words(),
+        "copy": words,
     }
