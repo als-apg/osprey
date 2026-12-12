@@ -549,7 +549,7 @@ class TestPreview:
         (line,) = response.json()["lines"]
         assert line == {
             "request_id": request_id,
-            "handle": CHECK,
+            "label": "Code review",
             "sender": SENDER,
             "state": "sent",
             "file": "profile.yml",
@@ -560,6 +560,17 @@ class TestPreview:
             "refusal": None,
         }
         assert _state(store_root, request_id, CHECK) == (RequesterState.SENT, None)
+
+    def test_each_line_is_shown_under_its_row_label(self, render, store_root):
+        """Another login's per-login row too, which the admin's own rows do not hold."""
+        lines = preview_payload(render, store_root)["lines"]
+        assert [line["label"] for line in lines] == ["Code review", "Read channel values"]
+        assert all("handle" not in line for line in lines)
+
+    def test_a_handle_with_no_registry_row_is_shown_by_its_name(self):
+        assert routes._label_of("limits:SR:BEAM") == "SR:BEAM"
+        assert routes._label_of("watchdogs.beam_sweep.enabled") == "Beam sweep"
+        assert routes._label_of(None) == ""
 
     def test_an_unreachable_service_is_one_sentence(self, render, store_root):
         request_id = _seed(store_root, CHECK, False, True)
@@ -646,6 +657,62 @@ class TestPrepare:
         state, decision = _state(store_root, request_id, CHECK)
         assert state is DecisionState.ACCEPTED
         assert decision.branch is None and decision.preparing_since is None
+
+    def test_a_line_the_base_refuses_relays_its_fault(self, render, store_root, monkeypatch):
+        request_id = _accepted(store_root, CHECK, False, True)
+        forge = FakeForge(deployment())
+        client, _ = wired(render, store_root, forge)
+        from osprey.interfaces.change_proposals import prepare as service_prepare
+        from osprey.settings_changes.judge import Fault, Refusal
+
+        monkeypatch.setattr(
+            service_prepare, "_base_refusal", lambda *_: Refusal(Fault.NOT_PROPOSABLE, {})
+        )
+        response = _prepare(client, (request_id, CHECK))
+        assert response.status_code == 409
+        assert response.json()["detail"] == change_words()["faults"]["not_proposable"]
+        state, decision = _state(store_root, request_id, CHECK)
+        assert state is DecisionState.ACCEPTED
+        assert decision.branch is None
+        assert forge.requests_created == []
+
+    def test_a_build_refusal_relays_its_sentence(self, render, store_root, monkeypatch):
+        request_id = _accepted(store_root, CHECK, False, True)
+        forge = FakeForge(deployment())
+        client, _ = wired(render, store_root, forge)
+        from osprey.interfaces.change_proposals import prepare as service_prepare
+
+        monkeypatch.setattr(
+            service_prepare, "_bounded_checks", lambda *_: ["profile.yml: osprey build failed"]
+        )
+        response = _prepare(client, (request_id, CHECK))
+        assert response.status_code == 409
+        assert response.json()["detail"] == routes._PREPARE_REFUSED["build_refused"]
+        assert _state(store_root, request_id, CHECK)[0] is DecisionState.ACCEPTED
+        assert forge.requests_created == []
+
+    @pytest.mark.parametrize(
+        ("detail", "sentence"),
+        [
+            ({"code": "machine_limits"}, routes._PREPARE_REFUSED["machine_limits"]),
+            ({"code": "build_refused"}, routes._PREPARE_REFUSED["build_refused"]),
+            ({"code": "timed_out"}, routes._PREPARE_REFUSED["timed_out"]),
+            # A line that cannot be written carries no verdict.
+            (
+                {"code": "refused", "lines": [{"request_id": "r", "line": CHECK}]},
+                routes._PREPARE_REFUSED["refused"],
+            ),
+            (
+                {"code": "refused", "lines": [{"refusal": verdict_of(None)}, "junk"]},
+                routes._PREPARE_REFUSED["refused"],
+            ),
+            ({"code": "state"}, routes._NOT_PREPARED),
+            ({"code": 7}, routes._NOT_PREPARED),
+            ({}, routes._NOT_PREPARED),
+        ],
+    )
+    def test_each_refusal_kind_has_a_page_sentence(self, detail, sentence):
+        assert routes._refusal_sentence(detail) == sentence
 
     def test_an_unreachable_service_records_nothing(self, render, store_root):
         request_id = _accepted(store_root, CHECK, False, True)
@@ -839,21 +906,26 @@ class TestForgeVariables:
         handed = {name: _env_files(c) & {".env", "./.env"} for name, c in terminals.items()}
         assert {name: files for name, files in handed.items() if files} == {}
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason=(
-            "the dispatch worker is handed the deployment's whole .env, which holds "
-            "both forges' tokens; its agent children drop CHANGE_PROPOSALS_* only"
-        ),
-    )
     def test_no_dispatch_worker_is_handed_the_deployment_env_file(self, forge_deployment):
+        """Each worker reads its generated allow-list, its login and its bus keys; no chain file."""
+        from osprey_connectors.dotenv import ENV_CHAIN_FILENAMES
+
         workers = {
             name: c
             for name, c in _agent_containers(_containers(forge_deployment)).items()
             if name.startswith("dispatch-worker")
         }
-        handed = {name: _env_files(c) & {".env", "./.env"} for name, c in workers.items()}
-        assert {name: files for name, files in handed.items() if files} == {}
+        assert workers
+        for name, container in workers.items():
+            index = name.rsplit("-", 1)[1]
+            expected = {".env.dispatch-worker", f".env.agent-record.login.dispatch-worker-{index}"}
+            if "DISPATCH_BUS_CONNECT" in (container.get("environment") or {}):
+                expected.add(f".env.dispatch-bus.dispatch-worker-{index}")
+            files = _env_files(container)
+            assert files == expected, name
+            assert not {Path(f).name for f in files} & set(ENV_CHAIN_FILENAMES), name
+        generated = (forge_deployment / ".env.dispatch-worker").read_text(encoding="utf-8")
+        assert not _FORGE_VARIABLE.findall(generated)
 
 
 def _env_files(container: dict[str, Any]) -> set[str]:
