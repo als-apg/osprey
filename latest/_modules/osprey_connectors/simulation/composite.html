@@ -847,6 +847,11 @@
 <span class="sd">            :func:`log_dir` when ``model_log`` is set.</span>
 <span class="sd">        evolve: Drive the children&#39;s time contract with ``clock``; ``False``</span>
 <span class="sd">            never calls it, so every channel holds its start state until written.</span>
+<span class="sd">        read_clock: Returns the instant the keyed motion of a read (drift,</span>
+<span class="sd">            couplings, noise, the tooth of a top-off and a pulse&#39;s trace) is</span>
+<span class="sd">            taken at, in epoch seconds; ``None`` takes it at ``clock``&#39;s.</span>
+<span class="sd">            Writes, the time contract of the children, deadlines and the</span>
+<span class="sd">            server health stay on ``clock``.</span>
 
 <span class="sd">    Raises:</span>
 <span class="sd">        ValueError: ``instance`` is not one of :data:`_INSTANCES`.</span>
@@ -866,6 +871,7 @@
         <span class="n">model_log</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
         <span class="n">log_dir</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">evolve</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+        <span class="n">read_clock</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[],</span> <span class="nb">float</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
         <span class="k">if</span> <span class="n">instance</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">_INSTANCES</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;instance is </span><span class="si">{</span><span class="n">instance</span><span class="si">!r}</span><span class="s2">; use one of </span><span class="si">{</span><span class="nb">list</span><span class="p">(</span><span class="n">_INSTANCES</span><span class="p">)</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
@@ -873,6 +879,7 @@
             <span class="n">view</span> <span class="o">=</span> <span class="n">SimulatorView</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="n">view</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_instance</span> <span class="o">=</span> <span class="n">instance</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_clock</span> <span class="o">=</span> <span class="n">clock</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_read_clock</span> <span class="o">=</span> <span class="n">read_clock</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_started_s</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">clock</span><span class="p">())</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_evolve</span> <span class="o">=</span> <span class="n">evolve</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_state_path</span> <span class="o">=</span> <span class="p">(</span>
@@ -901,6 +908,8 @@
         <span class="n">physics</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">models</span><span class="p">)</span>
 
         <span class="bp">self</span><span class="o">.</span><span class="n">_texture</span> <span class="o">=</span> <span class="n">TextureModel</span><span class="p">(</span><span class="n">variables</span><span class="p">,</span> <span class="n">view</span><span class="o">.</span><span class="n">document</span><span class="p">(</span><span class="n">SEEDS_FILE</span><span class="p">),</span> <span class="n">clock</span><span class="o">=</span><span class="n">clock</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">read_clock</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_texture</span><span class="o">.</span><span class="n">_read_motion_at</span><span class="p">(</span><span class="n">read_clock</span><span class="p">)</span>
         <span class="c1">#: Each further address a served record states, mapped to the record&#39;s</span>
         <span class="c1">#: address, and each such record&#39;s further addresses.</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_record_of</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
@@ -1199,6 +1208,10 @@
             <span class="k">return</span>
         <span class="n">child</span><span class="o">.</span><span class="n">baseline</span> <span class="o">=</span> <span class="kc">False</span>
 
+    <span class="k">def</span><span class="w"> </span><span class="nf">_read_instant</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">t_s</span><span class="p">:</span> <span class="nb">float</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;The instant a read&#39;s motion is taken at: the read clock&#39;s, else ``t_s``.&quot;&quot;&quot;</span>
+        <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">t_s</span><span class="p">)</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_read_clock</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="nb">float</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_read_clock</span><span class="p">())</span>
+
     <span class="k">def</span><span class="w"> </span><span class="nf">_advance</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">t_s</span><span class="p">:</span> <span class="nb">float</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
         <span class="k">for</span> <span class="n">child</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_children</span><span class="o">.</span><span class="n">values</span><span class="p">():</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_advance_child</span><span class="p">(</span><span class="n">child</span><span class="p">,</span> <span class="n">t_s</span><span class="p">)</span>
@@ -1455,7 +1468,7 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">_faulted</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">faulted</span><span class="o">.</span><span class="n">items</span><span class="p">()))</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_fault_severity</span> <span class="o">=</span> <span class="n">severity</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_moving</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_moving</span> <span class="o">-</span> <span class="nb">frozenset</span><span class="p">(</span><span class="n">faulted</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_snapshot</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_served</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_faulted</span><span class="p">),</span> <span class="nb">float</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_clock</span><span class="p">()))</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_snapshot</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_served</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_faulted</span><span class="p">),</span> <span class="bp">self</span><span class="o">.</span><span class="n">_read_instant</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_clock</span><span class="p">()))</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_texture_demands</span> <span class="o">=</span> <span class="p">{}</span>
 
     <span class="c1"># -- the LUME contract ---------------------------------------------------</span>
@@ -1594,7 +1607,7 @@
         <span class="n">t_s</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_clock</span><span class="p">())</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_advance</span><span class="p">(</span><span class="n">t_s</span><span class="p">)</span>
         <span class="n">own</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_own</span><span class="p">(</span><span class="n">names</span><span class="p">)</span>
-        <span class="n">outputs</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_served</span><span class="p">(</span><span class="n">own</span><span class="p">,</span> <span class="n">t_s</span><span class="p">)</span>
+        <span class="n">outputs</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_served</span><span class="p">(</span><span class="n">own</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_read_instant</span><span class="p">(</span><span class="n">t_s</span><span class="p">))</span>
         <span class="n">outputs</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_held_demands</span><span class="p">(</span><span class="n">own</span><span class="p">))</span>
         <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">own</span><span class="p">:</span>
             <span class="n">fault</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_faulted</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
