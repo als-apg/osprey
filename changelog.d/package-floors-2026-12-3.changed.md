@@ -1,0 +1,1 @@
+The framework requires `osprey-facility` 2026.12.3 and `osprey-connectors` 2026.12.3 or newer: the configuration export reports the rows of no value, and the virtual accelerator hands the composite its read clock.
