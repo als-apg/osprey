@@ -41,7 +41,14 @@ import { fadeOutOverlay, mountOverlay } from '../modal-overlay.js';
 import { registerSettingsFooter, registerSettingsView, textEl } from './page.js';
 import { el } from '/design-system/js/dom.js';
 
-/** @typedef {import('./draft.js').DraftLine} DraftLine */
+/**
+ * A staged line with its values in the words its row shows (`null` where the
+ * row has no word for one).
+ * @typedef {import('./draft.js').DraftLine & {
+ *   old_word?: string | null,
+ *   new_word?: string | null,
+ * }} DraftLine
+ */
 /** @typedef {import('./draft.js').ChangesOverview} ChangesOverview */
 /** @typedef {import('./page.js').SettingsOverview} SettingsOverview */
 
@@ -232,8 +239,8 @@ export function renderTray(body, { title, overview, back }) {
     const top = el('div', 'top');
     top.appendChild(textEl(labels.get(line.handle) ?? line.handle, 'lbl', 'span'));
     const vals = el('span', 'vals mono');
-    const next = line.new === null ? CONTROL_WORDS.removed : valueWord(line.new);
-    vals.textContent = `${valueWord(line.old)} → ${next}`;
+    const next = line.new === null ? CONTROL_WORDS.removed : (line.new_word ?? valueWord(line.new));
+    vals.textContent = `${line.old_word ?? valueWord(line.old)} → ${next}`;
     top.appendChild(vals);
     row.appendChild(top);
 

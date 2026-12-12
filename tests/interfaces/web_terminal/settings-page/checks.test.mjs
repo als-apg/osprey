@@ -16,6 +16,7 @@ import {
   refreshSafetySwitches,
 } from '../../../../src/osprey/interfaces/web_terminal/static/js/safety-switches.js';
 import { setChatNoticeSink } from '../../../../src/osprey/interfaces/web_terminal/static/js/chat-events.js';
+import { draftLines } from '../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/draft.js';
 
 /** @typedef {import('../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/checks.js').ChecksPayload} ChecksPayload */
 /** @typedef {import('../../../../src/osprey/interfaces/web_terminal/static/js/safety-switches.js').SafetySwitch} SafetySwitch */
@@ -167,6 +168,7 @@ describe('drawChecks', () => {
         canChange: true,
       },
       admin: true,
+      liveCopy: LIVE_COPY,
     });
     const toggle = /** @type {HTMLInputElement} */ (
       check('watchdog').querySelector('[data-switch="watchdog"] input')
@@ -208,11 +210,13 @@ function withChanges(on = {}) {
   data.watchdog.rows = [
     {
       name: 'readback-mismatch',
+      label: 'Readback mismatch',
       on: true,
       change: proposable('watchdogs.readback-mismatch.enabled', true),
     },
     {
       name: 'guard-circumvention',
+      label: 'Guard circumvention',
       on: false,
       change: proposable('watchdogs.guard-circumvention.enabled', false),
     },
@@ -307,6 +311,19 @@ describe('controls', () => {
     ]);
   });
 
+  test('each watchdog row draws its served label, never its id', () => {
+    drawChecks(body, withChanges(), { staging: staging() });
+    const rows = /** @type {HTMLElement[]} */ ([...body.querySelectorAll('.watchdog-row')]);
+    expect(rows.map((r) => r.querySelector('.lbl')?.textContent)).toEqual([
+      'Readback mismatch',
+      'Guard circumvention',
+    ]);
+    for (const row of rows) {
+      expect(row.textContent).not.toContain(row.dataset.name);
+      expect(row.querySelector('input')?.getAttribute('aria-label')).not.toBe(row.dataset.name);
+    }
+  });
+
   test('a staged watchdog shows the staged state, proposed and the served mark', () => {
     const lines = [
       {
@@ -386,6 +403,10 @@ describe('in the page', () => {
           admin,
           rows: [
             { id: 'checks', label: 'Checks', limits: true, code_review: true, watchdog: true },
+            // The server serves the Live switches row to the admin's own login only.
+            ...(admin
+              ? [{ id: 'live-switches', label: 'Live switches', switches: [], copy: LIVE_COPY }]
+              : []),
           ],
           search: {
             channels: [],
@@ -422,6 +443,14 @@ describe('in the page', () => {
     );
   });
 
+  test("without the live row's words the admin gets no control to move", () => {
+    drawChecks(body, payload({ review: true, watchdog: true }), {
+      live: { switches: [sw('code_review', 'Code review', true)], canChange: true },
+      admin: true,
+    });
+    expect(body.querySelector('.live-control')).toBeNull();
+  });
+
   test('admin sees the switches; a regular login does not', async () => {
     const admin = await open(true);
     expect(admin.mount.querySelectorAll('[data-switch]')).toHaveLength(2);
@@ -436,5 +465,103 @@ describe('in the page', () => {
     switches.switches[0] = sw('watchdog', 'Safety watchdog', false);
     await refreshSafetySwitches();
     expect(mount.childElementCount).toBe(0);
+  });
+});
+
+/** The live row's words the Checks detail reads for the admin's live switches. */
+const LIVE_COPY = {
+  live: 'live',
+  switches: { code_review: 'Code review', watchdog: 'Safety watchdog' },
+  meanwhile: {
+    code_review: 'Meanwhile the code runs unreviewed.',
+    watchdog: 'Open holds stay open.',
+  },
+  dialog: {
+    title: 'Turn off for your login',
+    reason: 'Why',
+    optional: '(optional)',
+    hours: 'Hours',
+    no_hours: 'Leave empty to keep it off until you turn it back on.',
+    turn_off: 'Turn off',
+    cancel: 'Cancel',
+  },
+};
+
+describe('live controls', () => {
+  /** @type {Array<{ url: string, body: any }>} */
+  let posts;
+
+  beforeEach(() => {
+    posts = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (/** @type {string} */ url, /** @type {any} */ init) => {
+        if (init?.method === 'POST') {
+          posts.push({ url, body: JSON.parse(init.body ?? 'null') });
+          return { ok: true, status: 200, statusText: 'OK', json: async () => ({ changed: true }) };
+        }
+        const json = url.endsWith('/api/safety-switches') ? { switches: [], can_change: true } : {};
+        return { ok: true, status: 200, statusText: 'OK', json: async () => json };
+      })
+    );
+  });
+
+  afterEach(() => {
+    for (const overlay of document.querySelectorAll('.settings-review-overlay')) overlay.remove();
+  });
+
+  /** @param {boolean} on */
+  function drawAdmin(on, stage = staging()) {
+    drawChecks(body, withChanges({ review: true }), {
+      staging: stage,
+      admin: true,
+      live: { switches: [sw('code_review', 'Code review', on)], canChange: true },
+      liveCopy: LIVE_COPY,
+    });
+    return stage;
+  }
+
+  test('a live switch is marked live and set apart from the proposable switch', () => {
+    drawAdmin(true);
+    const review = check('code-review');
+    const live = /** @type {HTMLElement} */ (
+      review.querySelector('.live-control[data-switch="code_review"]')
+    );
+    expect(live.querySelector('.live-tag')?.textContent).toBe('live');
+    expect(live.querySelector('.is-proposed, .proposed')).toBeNull();
+    const proposable = /** @type {HTMLElement} */ (review.querySelector('.val.ctl .toggle-switch'));
+    expect(proposable).not.toBeNull();
+    expect(live.contains(proposable)).toBe(false);
+    expect(proposable.closest('.live-control')).toBeNull();
+  });
+
+  test("a live switch move leaves the tray's line count unchanged", async () => {
+    const before = draftLines().length;
+    const stage = drawAdmin(false);
+    const input = () =>
+      /** @type {HTMLInputElement} */ (
+        body.querySelector('.live-control[data-switch="code_review"] input')
+      );
+    input().checked = true;
+    input().dispatchEvent(new Event('change'));
+    await vi.waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]).toEqual({
+      url: expect.stringContaining('/api/safety-switches/code_review'),
+      body: { state: 'on' },
+    });
+
+    drawAdmin(true, stage);
+    input().checked = false;
+    input().dispatchEvent(new Event('change'));
+    const ok = /** @type {HTMLButtonElement} */ (
+      document.querySelector('.live-switch-dialog .osprey-btn.primary')
+    );
+    ok.click();
+    await vi.waitFor(() => expect(posts).toHaveLength(2));
+    expect(posts[1].body).toEqual({ state: 'off' });
+
+    expect(stage.staged).toEqual([]);
+    expect(draftLines()).toHaveLength(before);
+    expect(posts.every((p) => !p.url.includes('settings-changes'))).toBe(true);
   });
 });

@@ -69,16 +69,19 @@ __all__ = [
     "STATE_ZONE_DIRS",
     "TIERS_DIRNAME",
     "USERS_DIRNAME",
+    "CLAUDE_PROJECTS_DIRNAME",
     "AnchoredEntry",
     "ProtectedPathsReading",
     "ProtectedPathsState",
     "anchor_protected_entry",
+    "claude_projects_root",
     "container_image_context",
     "deployment_env_chain",
     "layer_dir_kind",
     "load_protected_paths",
     "permitted_write_roots",
     "protected_roots_from_entries",
+    "protected_write_paths",
     "protected_write_roots",
     "read_protected_paths",
     "repo_root_for_agent_data",
@@ -458,6 +461,42 @@ def source_zone_entries() -> tuple[str, ...]:
     return (*top_level_names(rows), *retired_paths(rows), *moved_from_top_level_names(rows))
 
 
+#: The directory under Claude Code's state root that holds every project's
+#: state: the transcripts, each project's ``memory/`` notebook, and beside it the
+#: notes attribution sidecar and the pending agent-write keys.
+CLAUDE_PROJECTS_DIRNAME: Final = "projects"
+
+
+def claude_projects_root() -> Path:
+    """Every project's Claude Code state, ``<config-dir>/projects``, resolved.
+
+    ``<config-dir>`` is this process's ``$CLAUDE_CONFIG_DIR``, else ``~/.claude``
+    (:func:`osprey.agent_runner.project_paths.claude_config_dir`). Resolved in
+    the process that asks, so it needs no session working directory: the
+    session runs in the render directory, not the repo root the executor
+    anchors on, and the tree covers every encoded project either way.
+    """
+    from osprey.agent_runner.project_paths import claude_config_dir
+
+    return (claude_config_dir() / CLAUDE_PROJECTS_DIRNAME).resolve()
+
+
+def protected_write_paths() -> tuple[Path, ...]:
+    """Locations executed code may not write even inside a permitted root.
+
+    A protected root loses to an enclosing permitted root; these do not. The
+    Claude projects tree is one: the assistant's notebook is saved only once the
+    person approves it, and in the dispatch worker ``CLAUDE_CONFIG_DIR`` sits
+    under the permitted agent-data root. Keyed by resolved location, because a
+    bare name like ``memory`` is too common to refuse by name. Refusing them is
+    defence in depth, not a boundary: code built to evade the guard still can.
+
+    Returns:
+        Absolute, resolved paths.
+    """
+    return (claude_projects_root(),)
+
+
 def protected_write_roots(
     project_root: Path | str,
     *,
@@ -472,7 +511,8 @@ def protected_write_roots(
     (:func:`osprey.mcp_server.python_executor.executor.resolve_protected_roots`,
     which documents each group), and the ``edit-guard`` hook refuses the
     ``Edit`` tool the same paths. Both call this, so the two cannot name
-    different sets.
+    different sets. Every root here is anchored on the repo; the locations
+    refused regardless of root are :func:`protected_write_paths`.
 
     Args:
         project_root: The deployment repo root.

@@ -28,6 +28,11 @@ The manifest carries three things this module reads:
 * ``change_rules:`` — ``{accept_all_skips}``: the marks whose lines "accept
   all" leaves for the admin to decide one by one. Absent, every mark is
   skipped. A line's reason is always optional; no rule asks for one.
+* ``change_copy:`` — every word of the settings-changes flow that is not a
+  page section's own, as page copy (text, or lists and maps of text), plus an
+  optional ``provisional`` flag.
+* ``admin_shows:`` — which requests row the admin login's first screen shows
+  (:class:`AdminShows`). Absent, ``incoming``.
 
 Direction grammar. ``direction`` takes one of four forms: ``strict-first`` (an
 enum whose ``values`` run from strictest to loosest), ``{safe: <value>}`` (the
@@ -83,6 +88,11 @@ _KEYS_SECTION = "keys"
 _SECTIONS_SECTION = "page_sections"
 _FAMILIES_SECTION = "setting_families"
 _CHANGE_RULES_SECTION = "change_rules"
+_CHANGE_COPY_SECTION = "change_copy"
+_ADMIN_SHOWS_SECTION = "admin_shows"
+
+#: The ``change_copy`` entry that flags its words as not yet settled.
+_PROVISIONAL = "provisional"
 
 #: The marks a change line can carry: a computed loosening or tightening, and an
 #: action that reaches beyond OSPREY.
@@ -117,13 +127,26 @@ class ChangeBy(StrEnum):
     PROFILE = "profile"
     #: The build, from other inputs; the profile does not set it directly.
     BUILD = "build"
+    #: The settings page itself, for the login that uses it; no file names it.
+    PAGE = "page"
 
 
 class TakesEffect(StrEnum):
-    """When a change to the profile reaches the running deployment."""
+    """When a change reaches the running deployment."""
 
     #: Build, then recreate the containers.
     REBUILD = "rebuild"
+    #: At once, in the running terminal; nothing is built or restarted.
+    LIVE = "live"
+
+
+class AdminShows(StrEnum):
+    """Which requests row the admin login's first screen shows."""
+
+    #: The requests waiting for the admin, in place of the admin's own.
+    INCOMING = "incoming"
+    #: Both the admin's own requests and the requests waiting for it.
+    BOTH = "both"
 
 
 class ValueType(StrEnum):
@@ -351,7 +374,7 @@ class Family:
         change_by: Who changes it.
         agent_may_change: Whether the agent may write the family's own keys.
         safety: Whether the family bears on operational safety.
-        takes_effect: When a profile change reaches the deployment.
+        takes_effect: When a change reaches the deployment.
         page: The page section showing the family, or ``None``.
         keys: Globs in manifest key syntax claiming the family's keys.
         protects_unlisted: Protection-only globs for paths no key declares.
@@ -518,6 +541,10 @@ class SettingsRegistry:
         families: The setting families, in manifest order.
         sections: The page sections, in page order.
         change_rules: Which marked change lines "accept all" skips.
+        change_copy: Read-only view of the settings-changes flow's words (the
+            manifest's ``change_copy`` block without its ``provisional`` flag).
+        change_copy_provisional: Whether the owner has yet to settle those words.
+        admin_shows: Which requests row the admin's first screen shows.
     """
 
     keys: Mapping[str, KeyRow]
@@ -526,6 +553,9 @@ class SettingsRegistry:
     #: Each key's family id, resolved once at load.
     _family_ids: Mapping[str, str] = field(repr=False, compare=False)
     change_rules: ChangeRules = ChangeRules()
+    change_copy: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
+    change_copy_provisional: bool = False
+    admin_shows: AdminShows = AdminShows.INCOMING
     #: The protection table, filled on first use by :meth:`_protection`.
     _protection_memo: dict[str, tuple[tuple[str, ...], frozenset[tuple[str, ...]]]] = field(
         default_factory=dict, init=False, repr=False, compare=False
@@ -944,6 +974,27 @@ def _freeze_copy(where: str, value: Any, problems: _Problems) -> Any:
     return value
 
 
+def _parse_change_copy(raw: Any, problems: _Problems) -> tuple[Mapping[str, Any], bool]:
+    """The ``change_copy`` block as read-only page copy, and its provisional flag."""
+    if raw is None:
+        return MappingProxyType({}), False
+    if not isinstance(raw, Mapping):
+        problems.add(f"{_CHANGE_COPY_SECTION} must be a map")
+        return MappingProxyType({}), False
+    provisional = raw.get(_PROVISIONAL, False)
+    if not isinstance(provisional, bool):
+        problems.add(f"{_CHANGE_COPY_SECTION}.{_PROVISIONAL} must be true or false")
+    words = {name: part for name, part in raw.items() if name != _PROVISIONAL}
+    return _freeze_copy(_CHANGE_COPY_SECTION, words, problems), provisional is True
+
+
+def _parse_admin_shows(raw: Any, problems: _Problems) -> AdminShows:
+    if raw is None:
+        return AdminShows.INCOMING
+    shows = _vocabulary(_ADMIN_SHOWS_SECTION, "value", raw, AdminShows, problems)
+    return shows if shows is not None else AdminShows.INCOMING
+
+
 def _parse_unlisted(where: str, raw: Any, problems: _Problems) -> tuple[UnlistedPath, ...]:
     if raw is None:
         return ()
@@ -1158,6 +1209,10 @@ def load_registry(path: Path) -> SettingsRegistry:
     parsed = (_parse_family(str(fid), raw, problems) for fid, raw in raw_families.items())
     families = tuple(family for family in parsed if family is not None)
     change_rules = _parse_change_rules(document.get(_CHANGE_RULES_SECTION), problems)
+    change_copy, change_copy_provisional = _parse_change_copy(
+        document.get(_CHANGE_COPY_SECTION), problems
+    )
+    admin_shows = _parse_admin_shows(document.get(_ADMIN_SHOWS_SECTION), problems)
     problems.raise_if_any(path)
 
     resolved = _resolve_families(keys, families, problems)
@@ -1171,6 +1226,9 @@ def load_registry(path: Path) -> SettingsRegistry:
         sections=sections,
         _family_ids=MappingProxyType(resolved),
         change_rules=change_rules,
+        change_copy=change_copy,
+        change_copy_provisional=change_copy_provisional,
+        admin_shows=admin_shows,
     )
 
 

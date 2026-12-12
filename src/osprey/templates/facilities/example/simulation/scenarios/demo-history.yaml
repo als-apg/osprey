@@ -29,16 +29,12 @@ logbook:
     days_ago: 1
     time: '14:32:08'
   author: J. Park
-  title: Partial beam loss — sector 7 vacuum burst
-  text: At 14:32:08 the sector 7 gauge (SR07) jumped from its 3.7e-10 Torr baseline to about 1.5e-07
-    Torr, and the stored current dropped in one step by about 18 mA from the 500 mA top-off level at the
-    same moment. No RF, magnet or vacuum interlock tripped. The pressure fell back to near baseline
-    within about two minutes; the next top-off cycle refilled the current in about 25 s. Cause not yet
-    known; leaving SR07 on the watch list for the rest of the shift.
+  title: Partial beam loss, cause unknown
+  text: At 14:32:08 the stored current dropped in one step by about 18 mA from the 500 mA top-off
+    level. No RF, magnet or vacuum interlock tripped, and the next top-off cycle refilled the current
+    in about 25 s. Cause not yet known; nothing else stood out on the operator screens at the time.
   tags:
   - beam-loss
-  - vacuum
-  - sector-7
   categories:
   - Operations
 - entry_id: DEMO-037
@@ -142,14 +138,13 @@ sessions:
           server: ariel
           name: keyword_search
         input:
-          query: sector 7 vacuum beam loss
+          query: beam loss
           max_results: 5
-        result: '1 entry: DEMO-036 (J. Park, 14:32:08 yesterday) "Partial beam loss — sector 7 vacuum
-          burst": SR07 gauge to about 1.5e-07 Torr, stored current down about 18 mA from 500 mA, no
-          interlock, cause not yet known.'
+        result: '1 entry: DEMO-036 (J. Park, 14:32:08 yesterday) "Partial beam loss, cause unknown":
+          stored current down about 18 mA from 500 mA, no interlock, cause not yet known.'
       - answer: 'One entry: DEMO-036, written by J. Park at the moment of the loss. It records the same
-          burst and the same 18 mA drop, says no interlock tripped, and leaves the cause open with SR07
-          on the watch list. Nothing since follows it up.'
+          18 mA drop and says no interlock tripped, but it does not mention the vacuum and leaves the
+          cause open. Nothing since follows it up.'
     - prompt: Draft a follow-up entry for the shift log with what we found. Don't post it, save it as a
         note so I can edit it.
       at_offset_s: 420
@@ -168,17 +163,19 @@ sessions:
           content: |
             **Follow-up to DEMO-036 — sector 7 vacuum burst at 14:32:08**
 
-            The archiver confirms the sequence in DEMO-036. SR:VAC:GAUGE:SR07:PRESSURE:RB
+            DEMO-036 records the 18 mA loss with the cause unknown. The archiver shows a
+            vacuum burst in sector 7 at the same second: SR:VAC:GAUGE:SR07:PRESSURE:RB
             jumped from 3.7e-10 Torr to about 1.5e-07 Torr at 14:32:08 and was near
             baseline within about two minutes. SR:DIAG:DCCT:01:CURRENT:RB dropped in one
-            step by about 18 mA, from 500 mA to about 482 mA, in the same second; the next
-            top-off cycle refilled it in about 25 s. No other sector shows a pressure rise.
+            step by about 18 mA, from 500 mA to about 482 mA; the next top-off cycle
+            refilled it in about 25 s. No other sector shows a pressure rise.
             Plot attached.
 
             Suggested next step: check the SR07 ion pump current and the gauge status
             history around 14:32.
         result: 'Saved note "Draft: follow-up to DEMO-036, sector 7 vacuum burst".'
-      - answer: The draft is saved as a note in the gallery, not posted. It cites DEMO-036, gives the
+      - answer: The draft is saved as a note in the gallery, not posted. It cites DEMO-036, names the
+          sector 7 burst as the likely cause, gives the
           SR07 pressure and DCCT current figures from the archiver, and suggests checking the SR07 ion
           pump next. Edit it there and post it when you are happy with it.
       artifacts:

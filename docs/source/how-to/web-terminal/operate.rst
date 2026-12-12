@@ -121,13 +121,16 @@ and a detail behind it:
 - **Checks** — the channel limits check, code review and the watchdogs, and
   whether each is on. A check that is off right now is shown in amber, and a
   watchdog the deployment ships switched off is listed as off.
-- **Notes** — the notes the assistant reads at the start of every session.
-  Notes are the one part of the page you edit directly, with no request:
-  add, change or delete a note.
+- **Live switches** — on the admin login only: the checks you have turned
+  off for your own login, which act at once (:ref:`web-terminal-live-switches`).
+- **Notes** — the notes the assistant reads at the start of every session,
+  each with its date and who wrote it. Notes and live switches are the two
+  parts of the page that act at once, with no request (:ref:`web-terminal-notes`).
 - **Your change requests** — the changes you have sent and where each one
-  stands. The admin login shows **Incoming change requests** instead: the
-  requests waiting for an answer, how many of them loosen a protection, and
-  how many accepted changes are not in a pull request yet.
+  stands. The row appears once you have sent a request. The admin login shows
+  **Incoming change requests** instead: the requests waiting for an answer,
+  how many of them loosen a protection, and how many accepted changes are not
+  in a pull request yet.
 
 A **?** beside a detail's title, and beside each tab and group title inside
 it, says in one sentence what that part is about and what changing it does.
@@ -138,9 +141,8 @@ Channels, Permissions, Helpers and Skills, and opens the matching detail.
 A value that comes from a :ref:`person file <multi-user-person-file>` rather
 than the login's tier is marked *this login only*.
 
-The admin login (``web.config_panel.enabled``, which the ``hello-world``
-preset and the ``admin`` tier set) also sees the safety switches under
-**Checks**, where it can turn a check off.
+The admin login is the one ``web.config_panel.enabled`` marks, which the
+``hello-world`` preset and the ``admin`` tier set.
 
 .. _web-terminal-propose-change:
 
@@ -180,8 +182,7 @@ deployment's files. A per-login change is offered only where the login can
 keep choices of its own; on a shared login, or one whose access level is
 decided at sign-in, the page says so instead. Some values are shown here and
 never proposed: the instructions and helpers, and the values the build sets
-for the whole deployment, such as the watchdog's threshold or the longest
-time a check may stay off. Turning the channel limits check off, changing many
+for the whole deployment, such as the watchdog's threshold. Turning the channel limits check off, changing many
 limits at once and letting the assistant change OSPREY's settings without
 asking are not offered at all.
 
@@ -295,6 +296,106 @@ A drafted line changes nothing and is not sent. You review it like any other,
 and sending it stays your step. The assistant's own permission to change a
 setting directly applies to the host-only setup tool, not to drafts: a setting
 the assistant may not write can still be drafted for you to send.
+
+.. _web-terminal-live-switches:
+
+Turn a check off for your login
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+On the admin login, **Live switches** lists the checks you may turn off for
+your own login, each marked *live*: code review and the safety watchdog. Only
+a check the deployment runs is listed, so a switch can take a check out but
+never turn on one the deployment left off. The channel limits check has no
+switch.
+
+A live switch is not a proposed change. It acts at once, it adds no line to
+**proposed changes**, and it reaches your login only: every other login keeps
+its checks, and nobody else sees your switches.
+
+**Turn off** opens a dialog that says what goes unwatched meanwhile (with code
+review off, the assistant's Python and notebook code runs unreviewed; with the
+watchdog off, open holds stay open), and asks two things, both optional:
+
+- **Why**, marked *(optional)*. No switch move needs a reason. One you give is
+  shown in the banner and in History.
+- **Hours**. Leave it empty and the check stays off until you turn it back on.
+  Give a number and the check comes back on by itself once that many hours
+  have passed.
+
+While a check is off, a banner above the search box says so, for example
+*Code review is off for your login until 16:00. Set by carol 14:02.* The end
+time is there only when you gave hours, and a reason follows only when you
+gave one. **Turn back on**, in the banner or in the detail, turns the check on
+again. **History** lists every move, newest first: when, who, what (turned
+off, turned back on, or came back on by itself) and the reason when there is
+one. Every move is also recorded in the audit trail.
+
+A move takes effect without a restart: each check reads its switch at the
+moment it would act. The safe state is the default:
+
+- A check whose end time has passed reads on, with nothing for you to do.
+- When the switches cannot be read, every check reads on, and the banner says
+  the live switches could not be read instead of showing an old value.
+- When a move cannot reach the switches, nothing changes and the page says so.
+
+**Where the switches are kept.** In a multi-user deployment with an admin
+access level, the ``live-switches`` service keeps them, in a container of its
+own (:ref:`profile-live-switches`). Your terminal reads your login's switches
+and cannot write them; no terminal can, so neither can the assistant in one.
+A move is a request from your browser, which your terminal relays to the
+service. The service records it only for the admin login it was admitted for,
+and refuses a move made with the assistant's own credentials. A switch-off
+with no end time stays off through a restart and a rebuild.
+
+A single-user deployment, and a terminal started with ``osprey web`` straight
+on a host, run no such service. There the switches are kept in the terminal
+process, so a switch-off ends when the terminal restarts, and the banner says
+so.
+
+.. admonition:: What the service does not cover
+   :class: warning
+
+   - Your terminal holds the per-login secret it relays moves with, as it
+     does for change requests. Whatever can act as that terminal process can
+     move your switches.
+   - Under open mode (``auth.method: none``), moving a switch rests on what
+     open mode rests on: nothing inside the deployment can reach the web
+     server back (:ref:`open mode <multi-user-open-mode>`).
+
+.. _web-terminal-notes:
+
+Notes
+~~~~~
+
+**Notes** is your login's notebook: what the assistant reads at the start of
+every session, such as how you like a report laid out. Notes change no check
+and no limit.
+
+Each note shows its text, its date and who wrote it: *written by carol*, or
+*written by the assistant, approved by carol*. A note whose writer was not
+recorded shows only its date. A note marked *read when relevant* is kept on a
+page of its own, which the assistant opens only when it bears on the work.
+The assistant reads only the start of the notebook at session start; when
+your notes reach past that point, the detail says so and marks each note past
+it *not read at session start*.
+
+- **Add a note** adds one.
+- **Edit** changes a note in place, and **Save** keeps the change.
+- **Delete** removes a note once you confirm.
+
+These act at once, with no request. When a note changed after you opened it,
+in another window or by the assistant, the page reads the notebook again and
+says so, and nothing is overwritten. A login has one notebook: on a shared
+login, everyone signed in to it reads and edits the same notes.
+
+**The assistant asks before it saves a note.** When it wants to remember
+something, the approval prompt shows only the notes it would add, change or
+remove, and says so when it would change or remove a note someone added on
+this page. Approve, and the note is saved as written by the assistant and
+approved by the person signed in, when the terminal knows who that is.
+Decline, and nothing is saved. Where nobody can answer, in a dispatched run or
+a session that runs without asking, the note is refused with *No one is here
+to approve a note.* No setting lets a login skip the question.
 
 .. _web-terminal-tiles:
 

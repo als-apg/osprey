@@ -1,0 +1,39 @@
+# The archive job does the work that takes the deployment's model: the plots
+# of a scenario's session history, the base seed of the archiver store that
+# `osprey up` stages, and the event windows `osprey sim apply` rewrites (see
+# the osprey.simulation.archive_job module). Every value it writes is read
+# from the model the virtual accelerator serves, and a model's engine is
+# installed in the virtual accelerator's image alone, so the job runs there
+# and never in the process that runs the CLI.
+#
+# It depends on that image and on the render, and on nothing else of the
+# deployment: this file is rendered wherever there is work for the job — a
+# store to seed, or a session history that declares a plot — whether or not
+# the deployment runs a virtual accelerator container.
+#
+# This file is NOT one of the compose files a start is given, and that is how
+# its services stay jobs: `osprey up` never names it, so no `up` on any
+# compose provider starts them. A verb that needs one runs it once:
+#
+#   <compose> run --rm --no-deps -T <service> '<request>'
+
+services:
+  # The plots of a scenario's session history. Read from the model and written
+  # to the answer: no store, no network, nothing of the deployment running.
+  archive-plots:
+    image: ${OSPREY_VA_IMAGE:-golden-project-va:local}
+    # No container_name: every run is a container of its own, removed when it
+    # ends, and two runs must not contend for one name.
+    #
+    # An entrypoint rather than a command, so the one argument a run states --
+    # the request -- is handed to the job instead of replacing it. `-u` keeps
+    # the answer's lines arriving as they are written.
+    entrypoint: ["python", "-u", "-m", "osprey.simulation.archive_job"]
+    restart: "no"
+    network_mode: "none"
+    environment:
+      CONFIG_FILE: /app/project/build/config.yml
+      TZ: UTC
+    volumes:
+      - ./build:/app/project/build:ro
+

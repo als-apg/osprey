@@ -128,8 +128,9 @@
 }
 
 .settings-page .row .lbl.wide {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   width: auto;
+  min-width: 0;
 }
 
 .settings-page .row .val {
@@ -251,9 +252,16 @@
   justify-content: flex-end;
 }
 
+/* A dropdown shows its whole value: its box keeps the longest option's
+ * width, and a long label wraps beside it instead. */
+.settings-page .row .val:has(> select) {
+  flex: 1 0 auto;
+  max-width: 100%;
+}
+
 .settings-page .row select.osprey-field-input {
   width: auto;
-  max-width: 220px;
+  max-width: 100%;
   font-size: var(--text-md);
 }
 
@@ -283,10 +291,16 @@
   color: var(--settings-warning);
 }
 
-.settings-page .who-can-change {
-  flex: 0 1 auto;
+/* Why a row offers no control reads on its own line under the label and
+ * value, so a long sentence never squeezes the value beside it. */
+.settings-page .row:has(> .who-can-change) {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.settings-page .row > .who-can-change {
+  flex: 1 0 100%;
   min-width: 0;
-  text-align: right;
 }
 
 .settings-page .stage-error {
@@ -463,71 +477,112 @@
   color: var(--text-muted);
 }
 
-/* ---- Review tab (code-review-tab.js; the bar is the safety-switch row) ---- */
+/* ---- The admin's own live switches (settings-page/live-switches.js) ---- */
 
-.code-review-rows {
-  padding: var(--space-2) 16px;
-}
-
-.code-review-row {
+/* One banner per check held off for the admin's login, above the search box. */
+.settings-page .settings-banner {
   display: flex;
-  justify-content: space-between;
+  flex-wrap: wrap;
   align-items: center;
-  font-size: var(--text-base);
-}
-
-.code-review-key {
-  color: var(--text-secondary);
-}
-
-.code-review-value,
-.code-review-path {
-  font-family: var(--font-display);
-  font-size: var(--text-sm);
-}
-
-.code-review-section-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: var(--space-3) 16px var(--space-1);
-  font-family: var(--font-display);
-  font-size: var(--text-sm);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-muted);
-}
-
-.code-review-path {
-  padding: 0 16px;
-  color: var(--text-muted);
-}
-
-.code-review-rules {
-  margin: var(--space-1) 16px var(--space-3);
-  padding: var(--space-3);
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-lg);
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  line-height: var(--leading-relaxed);
-  color: var(--text-secondary);
-  white-space: pre-wrap;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border-default);
+  background: var(--accent-secondary-tint-08);
+  color: var(--text-primary);
   overflow-wrap: anywhere;
 }
 
-.code-review-rules.missing {
-  color: var(--text-muted);
+.settings-page .settings-banner .grow {
+  flex: 1 1 100%;
 }
 
-.code-review-rules-heading {
-  color: var(--color-accent-light);
+.settings-page .settings-banner .live-switch-error {
+  flex-basis: 100%;
+  padding: 0;
 }
 
-.code-review-foot {
-  margin: 0;
-  padding: 0 16px var(--space-3);
+.settings-page .settings-banner-note {
+  padding: var(--space-1) var(--space-3);
+}
+
+/* The "live" mark: an outlined tag in the neutral text colour, so a live
+   control never reads as a proposed one (proposed is amber). */
+.settings-page .live-tag {
+  display: inline-block;
+  margin-left: var(--space-2);
+  padding: 0 var(--space-1);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-display);
+  font-size: var(--text-xs, var(--text-sm));
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-secondary);
+  vertical-align: middle;
+}
+
+/* Under a check, the live control sits on its own inset bar, apart from the
+   check's row and its proposable switch. */
+.settings-page .safety-switch-row.live-control {
+  margin: var(--space-1) 0 var(--space-1) var(--space-3);
+  border-left: 2px solid var(--border-default);
+}
+
+.settings-page .live-switch + .live-switch {
+  border-top: 1px solid var(--border-subtle, transparent);
+}
+
+.settings-page .live-switch .line.warn,
+.settings-page .live-switch .live-switch-error {
+  padding-top: 0;
+}
+
+.settings-page .live-switch-history .sl {
+  padding: var(--space-2) var(--space-3);
+}
+
+.settings-page .live-switch-history .sl .top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-height: 36px;
+}
+
+.settings-page .live-switch-history .sl .sec {
   font-size: var(--text-sm);
-  color: var(--text-muted);
+  color: var(--text-secondary);
+}
+
+/* The switch-off dialog's two optional fields. */
+.live-switch-fields {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.live-switch-field {
+  display: grid;
+  grid-template-columns: 6rem 1fr;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.live-switch-field > span:first-child {
+  grid-column: 1;
+}
+
+.live-switch-field .sec {
+  grid-column: 1;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.live-switch-field input {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+.live-switch-hours {
+  max-width: 6rem;
 }

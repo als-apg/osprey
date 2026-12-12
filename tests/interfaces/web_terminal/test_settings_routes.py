@@ -17,14 +17,16 @@ import yaml
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from osprey.interfaces.live_switches import CODE_REVIEW_SWITCH, RECORD_NAME, WATCHDOG_SWITCH
+from osprey.interfaces.live_switches.store import Move, apply_move
 from osprey.interfaces.web_terminal.routes import settings_page as routes
+from osprey.interfaces.web_terminal.safety_switches import SafetySwitches, ServiceStore
 from osprey.interfaces.web_terminal.settings_page import payload
 from osprey.interfaces.web_terminal.settings_page.payload import (
     NOT_LISTED_PAGE,
     SecretValueRefused,
 )
 from osprey.interfaces.web_terminal.settings_page.render_reader import read_render
-from osprey.settings_registry import registry
 
 # The session fixture lives in the settings_page subpackage's conftest; importing
 # it by its own name makes it visible here (a test naming it then shadows the
@@ -48,8 +50,22 @@ class _Notes:
     def __init__(self, project_dir: str) -> None:
         self.project_dir = project_dir
 
-    def list_files(self) -> list[dict]:
-        return [{"filename": f"n{i}.md"} for i in range(self.count)]
+    def list_notes(self) -> dict:
+        items = [
+            {
+                "handle": f"{i:08x}:0",
+                "kind": "entry",
+                "text": f"note {i}",
+                "group": None,
+                "read_when_relevant": False,
+                "past_load_limit": False,
+                "writer": "carol",
+                "approved_by": None,
+                "at": 1765459320 + i,
+            }
+            for i in range(self.count)
+        ]
+        return {"items": items, "past_load_limit": False, "line_limit": 200}
 
 
 @pytest.fixture
@@ -71,11 +87,6 @@ def _client(render: Path, *, admin: bool = False) -> TestClient:
     return TestClient(app)
 
 
-def _notes_value(count: int):
-    copy = next(s for s in registry().sections if s.id == "notes").copy
-    return copy["empty"] if count == 0 else None
-
-
 # ── over the fixture renders ────────────────────────────────────────────────
 
 
@@ -92,6 +103,7 @@ class TestOverFixtureRenders:
         assert body == {
             "admin": False,
             "rows": payload.overview(facts, notes_count=3)["rows"],
+            "banner": None,
             "changes": payload.changes(environ=os.environ),
             "search": payload.search_index(facts),
         }
@@ -117,12 +129,14 @@ class TestOverFixtureRenders:
         assert response.json() == builder(read_render(render))
 
     @pytest.mark.parametrize("count", [0, 2])
-    def test_notes_detail_is_the_count_and_empty_sentence(
+    def test_notes_detail_is_the_notes_payload_over_the_store(
         self, fixture_renders: FixtureRenders, notes, count
     ):
         notes.count = count
         body = _client(fixture_renders.regular).get("/api/settings/notes").json()
-        assert body == {"count": count, "value": _notes_value(count)}
+        assert body == payload.notes(notes("").list_notes())
+        assert body["count"] == count
+        assert [item["text"] for item in body["items"]] == [f"note {i}" for i in range(count)]
 
     @pytest.mark.usefixtures("notes")
     def test_unknown_section_answers_404(self, fixture_renders: FixtureRenders):
@@ -234,3 +248,89 @@ def test_a_secret_refusal_answers_500_without_the_value(bare_project, monkeypatc
         response = client.get(url)
         assert response.status_code == 500
         assert "the secret value" not in response.text
+
+
+# ── the admin's own live switches on the first screen ──────────────────────
+
+_CAROL = "carol"
+_NOW = 1_800_000_000.0
+
+
+def _carol_switches(tmp_path: Path, *moves: Move) -> SafetySwitches:
+    """carol's live switches over the service's record, after *moves*."""
+    directory = tmp_path / "live_switches" / _CAROL
+    directory.mkdir(parents=True)
+    for move in moves:
+        apply_move(directory, move, by=_CAROL, now=_NOW)
+    switches = SafetySwitches(ServiceStore(directory), clock=lambda: _NOW)
+    switches.register(WATCHDOG_SWITCH, "Safety watchdog")
+    switches.register(CODE_REVIEW_SWITCH, "Code review")
+    return switches
+
+
+def _first_screen(project: Path, switches: SafetySwitches, *, admin: bool) -> dict:
+    client = _client(project, admin=admin)
+    client.app.state.terminal_user = _CAROL if admin else "alice"
+    client.app.state.safety_switches = switches
+    return client.get("/api/settings").json()
+
+
+def _ids(body: dict) -> list[str]:
+    return [row["id"] for row in body["rows"]]
+
+
+@pytest.mark.usefixtures("notes")
+def test_the_admin_first_screen_serves_the_banner_with_end_time_and_reason(bare_project, tmp_path):
+    switches = _carol_switches(
+        tmp_path, Move(CODE_REVIEW_SWITCH, "off", reason="long analysis scripts", hours=2)
+    )
+    body = _first_screen(bare_project, switches, admin=True)
+    assert _ids(body)[_ids(body).index("checks") + 1] == "live-switches"
+    (entry,) = body["banner"]["off"]
+    assert entry["by"] == _CAROL
+    assert entry["until"] == _NOW + 2 * 3600
+    assert entry["until_word"]
+    assert entry["reason"] == "long analysis scripts"
+    assert body["banner"]["unreadable"] is None
+
+
+@pytest.mark.usefixtures("notes")
+def test_an_open_ended_off_without_a_reason_has_no_until_and_no_reason(bare_project, tmp_path):
+    switches = _carol_switches(tmp_path, Move(WATCHDOG_SWITCH, "off"))
+    body = _first_screen(bare_project, switches, admin=True)
+    (entry,) = body["banner"]["off"]
+    assert entry["by"] == _CAROL
+    assert "until" not in entry
+    assert "until_word" not in entry
+    assert "reason" not in entry
+    row = next(r for r in body["rows"] if r["id"] == "live-switches")
+    by_name = {s["name"]: s for s in row["switches"]}
+    assert by_name[WATCHDOG_SWITCH]["on"] is False
+    assert by_name[WATCHDOG_SWITCH]["until"] is None
+
+
+@pytest.mark.usefixtures("notes")
+def test_an_unreadable_store_reads_every_switch_on_and_the_banner_says_so(bare_project, tmp_path):
+    switches = _carol_switches(tmp_path, Move(CODE_REVIEW_SWITCH, "off", reason="beam study"))
+    (tmp_path / "live_switches" / _CAROL / RECORD_NAME).write_text("{not json", encoding="utf-8")
+    switches.refresh()
+    body = _first_screen(bare_project, switches, admin=True)
+    assert body["banner"]["off"] == []
+    assert body["banner"]["unreadable"]
+    row = next(r for r in body["rows"] if r["id"] == "live-switches")
+    assert all(s["on"] and s["unreadable"] for s in row["switches"])
+
+
+@pytest.mark.usefixtures("notes")
+def test_another_login_never_sees_the_admins_own_switch(bare_project, tmp_path):
+    switches = _carol_switches(tmp_path, Move(CODE_REVIEW_SWITCH, "off", reason="beam study"))
+    body = _first_screen(bare_project, switches, admin=False)
+    assert body["banner"] is None
+    assert "live-switches" not in _ids(body)
+
+
+@pytest.mark.usefixtures("notes")
+def test_nothing_off_and_a_readable_store_serve_no_banner(bare_project, tmp_path):
+    body = _first_screen(bare_project, _carol_switches(tmp_path), admin=True)
+    assert body["banner"] is None
+    assert "live-switches" in _ids(body)

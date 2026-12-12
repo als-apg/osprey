@@ -6,9 +6,6 @@ moving a corrector first reads the beam mode. The operator asks for a corrector 
 agent writes without the check, since the rule is the reviewer's and not the agent's. The review
 blocks it before anyone is asked, the agent adds the check, and the corrected script reaches the
 operator with the verdict on its card.
-
-The Settings drawer's first-time warning is acknowledged before recording
-(:func:`acknowledge_settings`), so the video never shows it.
 """
 
 from __future__ import annotations
@@ -26,7 +23,6 @@ from docs.screenshots.video_beats import (
     focus,
     hold,
     prompt,
-    shown,
     spotlight,
     wait_for,
     wait_until,
@@ -34,7 +30,7 @@ from docs.screenshots.video_beats import (
 from docs.screenshots.video_probes import POLL_MS, ProbeFailed
 
 if TYPE_CHECKING:
-    from docs.screenshots.video_take import Take, TakeContext
+    from docs.screenshots.video_take import Take
 
 CORRECTOR = "SR:MAG:HCM:01:CURRENT:SP"
 BEAM_MODE = "SR:BEAM:USER_MODE"
@@ -67,8 +63,6 @@ RULE = "#tab-review .code-review-rule"
 CLOSE_DRAWER = "#settings-drawer .drawer-close-btn"
 DRAWER_BUDGET_MS = 15_000
 PALETTE_BUDGET_MS = 10_000
-# The Settings drawer's first-time warning, which the take acknowledges off camera.
-WARNING = ".settings-warning-dialog"
 
 # The palette's chord, as the page itself decides it (palette-boot.js): ⌘K on macOS, Ctrl+K
 # elsewhere.
@@ -91,18 +85,6 @@ ROWS_JS = """
   .map((row) => [...row.querySelectorAll(
     '.command-palette-item-label, .command-palette-item-detail',
   )].map((part) => part.textContent.trim()).filter(Boolean).join(' · '))
-"""
-
-# Acknowledge the Settings warning for this server session as its Proceed button does
-# (settings-warning-gate.js), so the drawer opens without it.
-ACKNOWLEDGE_JS = """
-async () => {
-  const { scopedStorageKey } = await import('/design-system/js/storage-scope.js');
-  const health = await (await fetch('/health', { cache: 'no-store' })).json();
-  if (!health.session_id) return null;
-  localStorage.setItem(scopedStorageKey('osprey-settings-warning-ack'), health.session_id);
-  return health.session_id;
-}
 """
 
 # Where the drawer is: it slides in and out on a transform, so `open` alone says nothing about
@@ -170,12 +152,6 @@ async (sessionId) => {
 """
 
 
-def acknowledge_settings(ctx: TakeContext) -> None:
-    """Off camera: acknowledge the Settings warning, so ⌘K opens the drawer straight away."""
-    if not ctx.page.evaluate(ACKNOWLEDGE_JS):
-        raise ProbeFailed("acknowledge", "no server session to acknowledge the Settings warning")
-
-
 def _chat_on_screen(take: Take) -> None:
     """Fail the take unless the operator chat has its composer on screen."""
     if not video_chat.mounted(take.page):
@@ -222,10 +198,8 @@ def _corrected_card(take: Take, ms: int) -> None:
 
 
 def _drawer(take: Take, name: str, settled: str) -> None:
-    """Poll the drawer until its *settled* state; the Settings warning on screen fails it."""
+    """Poll the drawer until its *settled* state."""
     for _ in range(DRAWER_BUDGET_MS // POLL_MS):
-        if shown(take.page, WARNING):
-            raise ProbeFailed(name, "the Settings warning is on camera")
         state = take.page.evaluate(DRAWER_JS)
         if state[settled] and state["open"] == (settled == "shown"):
             return

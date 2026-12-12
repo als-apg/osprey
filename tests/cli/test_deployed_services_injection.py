@@ -72,6 +72,12 @@ PRESET_APP_CONTAINERS = ("panel-builder",)
 #: The first service an injector adds, after the profile's own and the applications'.
 FIRST_INJECTED_SERVICE = "event_dispatcher"
 
+#: The injected service the live-switches service is injected just before.
+VIRTUAL_ACCELERATOR_SERVICE = "virtual_accelerator"
+
+#: The live-switches service, injected for a roster deployment with an admin.
+LIVE_SWITCHES_SERVICE = "live_switches"
+
 #: The external graph store the attached-profile cell names. Unroutable on
 #: purpose: nothing in a build dials it.
 EXTERNAL_GRAPH_URI = "bolt://graph.example.invalid:7687"
@@ -109,17 +115,23 @@ def _expected_deployed_services() -> list[str]:
     ``channel_directory.fleet`` block postdates the baseline, and its injector
     runs last. The baseline is frozen with no application, so the container of
     the one the preset lists joins it where the build projects applications:
-    after the profile's own services, before the first injected one.
+    after the profile's own services, before the first injected one. The
+    live-switches service postdates the baseline too: the demo is a roster
+    deployment with an admin access level, and its injector runs just before
+    the virtual accelerator's.
 
     Returns:
         The ordered list the deploying render must carry.
     """
     baseline = list(_baseline_root().get("deployed_services") or [])
     declared = baseline.index(FIRST_INJECTED_SERVICE)
+    accelerator = baseline.index(VIRTUAL_ACCELERATOR_SERVICE)
     return [
         *baseline[:declared],
         *PRESET_APP_CONTAINERS,
-        *baseline[declared:],
+        *baseline[declared:accelerator],
+        LIVE_SWITCHES_SERVICE,
+        *baseline[accelerator:],
         SERVER_FLEET_SERVICE,
     ]
 

@@ -21,6 +21,7 @@ from osprey.deployment.web_terminals.auth_credentials import terminal_secret_var
 from osprey.deployment.web_terminals.roster import (
     BLUESKY_PANEL_ID,
     CHANGE_PROPOSALS_PANEL_ID,
+    LIVE_SWITCHES_PANEL_ID,
     OPTIMIZER_PANEL_ID,
     PanelRosterGrant,
     panel_roster_grant_table,
@@ -47,6 +48,7 @@ def test_the_bluesky_optimizer_and_change_proposals_rows_are_built_in() -> None:
         CHANGE_PROPOSALS_PANEL_ID: PanelRosterGrant(
             service="change_proposals", names_single_user_operator=True, loopback_only=True
         ),
+        LIVE_SWITCHES_PANEL_ID: PanelRosterGrant(service="live_switches", loopback_only=True),
     }
 
 
@@ -60,6 +62,7 @@ def test_a_projected_row_is_read_off_the_rendered_service_block() -> None:
         BLUESKY_PANEL_ID,
         OPTIMIZER_PANEL_ID,
         CHANGE_PROPOSALS_PANEL_ID,
+        LIVE_SWITCHES_PANEL_ID,
         "knob-demo",
     }
 

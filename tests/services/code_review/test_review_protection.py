@@ -296,17 +296,34 @@ def test_planning_does_not_open_a_review_file_to_write(relpath, deployment, run_
     assert decision["permissionDecision"] == "deny"
 
 
+#: Where each tool's refusal names the area it may write, and what a write
+#: there gets: a note goes to the person for approval, a notebook goes through.
+_GUARDED_AREA = {
+    "Write": (r"Memory directory:\s*(\S+)/", "note.md", "ask"),
+    "NotebookEdit": (r"Allowed director(?:y|ies):\s*(\S+)/", "note.ipynb", "allow"),
+}
+
+
 @_GUARDED_TOOL
 def test_agent_tool_may_still_write_where_the_guard_says(tool_name, deployment, run_guard):
-    """The hook's own refusal names an area; a write there goes through."""
-    refusal = run_guard(tool_name, _GUARDED_TOOL_INPUT[tool_name](str(deployment / DEFAULT_PROMPT)))
-    allowed = re.search(r"Allowed director(?:y|ies):\s*(\S+)/", refusal["permissionDecisionReason"])
+    """The hook's own refusal names an area; a write there is not refused."""
+    pattern, name, expected = _GUARDED_AREA[tool_name]
+    refusal = run_guard(
+        tool_name,
+        _GUARDED_TOOL_INPUT[tool_name](str(deployment / DEFAULT_PROMPT)),
+        permission_mode="default",
+    )
+    assert refusal["permissionDecision"] == "deny"
+    allowed = re.search(pattern, refusal["permissionDecisionReason"])
     assert allowed, refusal["permissionDecisionReason"]
-    name = "note.md" if tool_name == "Write" else "note.ipynb"
 
-    decision = run_guard(tool_name, _GUARDED_TOOL_INPUT[tool_name](f"{allowed[1]}/{name}"))
+    decision = run_guard(
+        tool_name,
+        _GUARDED_TOOL_INPUT[tool_name](f"{allowed[1]}/{name}"),
+        permission_mode="default",
+    )
 
-    assert decision["permissionDecision"] == "allow"
+    assert decision["permissionDecision"] == expected
 
 
 # ---------------------------------------------------------------------------

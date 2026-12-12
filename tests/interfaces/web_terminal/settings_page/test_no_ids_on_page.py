@@ -8,15 +8,26 @@ Render data quoted as written is excluded by field: names (channels, helpers,
 skills, watchdogs, instruction pieces), descriptions, bodies and units; so is a
 change object's ``handle``, the target the page sends back and never displays.
 The admin's pull request preview is walked the same way, its ``file`` field
-(the file each line lands in, which the admin is shown) excluded for that
-route alone. So is every other settings-changes route's answer over one
+(the file each line lands in, which the admin is shown) the one field excluded
+for that route: each line is served under its row label, and no line serves its
+handle. So is every other settings-changes route's answer over one
 session that stages, sends, withdraws, decides and clears lines: a line's id,
 the target the page sends back, and the fact its old value was read from are
 excluded there, each exemption shown to be needed. So are the prepare route's
-answers: the pull request it opens, a moved base, and the refusal when no
-change-proposals service is declared or the declared one is not set up, with
-the lines prepared or moved excluded. Every value an id exemption hides is
+answers: the pull request it opens, a moved base, a preparation the service
+refuses with a message naming a file, and the refusal when no change-proposals
+service is declared or the declared one is not set up, with the lines prepared
+or moved excluded. Every value an id exemption hides is
 checked to be a registry handle or a request id, never displayed text.
+
+The notes answers and note routes are walked over one session that reads,
+adds, edits and deletes notes, refusals included, with a rule of their own: the
+text a person wrote (a note's text, a topic note's title and hook, its heading)
+is quoted, each exemption shown to be needed, but no memory-directory file name
+(the notebook's, the sidecar's, or any topic file's) appears in any field, the
+quoted fields and the note's ``handle`` included; every handle is a note
+handle. The live switch history is walked the same way over both stores: each
+switch is served by its word, and no switch id appears in any key or value.
 """
 
 from __future__ import annotations
@@ -69,8 +80,8 @@ _CLAUDE_CODE = re.compile(r"\b(?:" + "|".join(re.escape(n) for n in CLAUDE_CODE_
 _TOKEN = re.compile(r"[\w.<>*-]+")
 
 
-#: The admin's preview also quotes the file each line lands in.
-PREVIEW_QUOTED_FIELDS = QUOTED_FIELDS | {"file"}
+#: The admin's preview quotes only the file each line lands in; it serves no handle.
+PREVIEW_QUOTED_FIELDS = frozenset({"file"})
 
 
 def _strings(
@@ -181,8 +192,13 @@ def test_no_ids_in_the_admins_preview(
     served = preview_payload(fixture_renders.admin, store)
     assert _leaks_in("preview", served, PREVIEW_QUOTED_FIELDS) == []
     # The exemption is the file field alone, and it is load-bearing.
-    assert all(".file:" in leak for leak in _leaks_in("preview", served))
-    assert _leaks_in("preview", served)
+    unexempt = _leaks_in("preview", served, frozenset())
+    assert unexempt
+    assert all(".file:" in leak for leak in unexempt)
+    # Each line is shown under its row label, never its handle.
+    lines = served["lines"]
+    assert all("handle" not in line for line in lines)
+    assert all(line["label"] and line["label"] not in registry().keys for line in lines)
 
 
 def test_the_leak_check_catches_each_kind() -> None:
@@ -378,7 +394,7 @@ def test_no_ids_in_the_change_routes(
 
 
 def _prepare_payloads(render: Path, store: Path) -> dict[str, Any]:
-    """What the prepare route answers: a pull request, a moved base, and no forge."""
+    """What the prepare route answers: a pull request, a moved base, a refusal, no forge."""
     from tests.interfaces.change_proposals.fakes import FakeForge
     from tests.interfaces.web_terminal import test_settings_changes_prepare as prepare
 
@@ -398,6 +414,15 @@ def _prepare_payloads(render: Path, store: Path) -> dict[str, Any]:
     forge = FakeForge(prepare.deployment(**{"users/alice.yml": prepare.person_file("ask")}))
     client, _ = prepare.wired(render, store, forge)
     answer("prepare-moved", client, 409, (moved, prepare.PER_LOGIN))
+
+    from osprey.interfaces.change_proposals import prepare as service_prepare
+
+    refused = prepare._accepted(store, prepare.CHECK, False, True)
+    client, _ = prepare.wired(render, store, FakeForge(prepare.deployment()))
+    with pytest.MonkeyPatch.context() as patch:
+        # The service's own message names a file; the page's sentence must not.
+        patch.setattr(service_prepare, "_bounded_checks", lambda *_: ["profile.yml: invalid"])
+        answer("prepare-refused", client, 409, (refused, prepare.CHECK))
 
     unset = prepare._accepted(store, prepare.CHECK, False, True)
     client, _ = prepare.wired(render, store, None)
@@ -433,3 +458,298 @@ def test_no_ids_in_the_prepare_answers(
         ]
         assert unexempt, f"the {field!r} exemption is never needed"
     assert _not_ids(served, PREPARE_ID_FIELDS) == []
+
+
+# ── notes ───────────────────────────────────────────────────────────────────
+
+#: The login the note routes record as the writer.
+NOTE_WRITER = "carol"
+
+#: Fields of a served note a person wrote and the page quotes as written: the
+#: note's text, a topic note's title and hook, and the heading it sits under.
+NOTE_TEXT_FIELDS = frozenset({"text", "title", "summary", "group"})
+NOTES_QUOTED_FIELDS = QUOTED_FIELDS | NOTE_TEXT_FIELDS
+
+#: The notebook file and the attribution sidecar beside the memory directory.
+NOTEBOOK_FILE = "MEMORY.md"
+NOTES_META_FILE = "notes_meta.json"
+
+#: Topic files seeded in the memory directory: one an index line links, one
+#: no index line links. Their stems differ from every title the page shows.
+LINKED_TOPIC_FILE = "rf-cavity-log.md"
+UNLINKED_TOPIC_FILE = "orbit-feedback-log.md"
+
+#: A handle in the right form that names no note.
+STALE_NOTE_HANDLE = "0" * 64 + ":0"
+
+#: A note's handle, as the notes store mints it: an entry's or a topic note's.
+_NOTE_HANDLE = re.compile(r"^(?:[0-9a-f]{16,}:\d+|topic:[0-9a-f]{16,})$")
+
+#: Every person-written field quotes something the generic rules would flag,
+#: so each notes exemption is shown to be needed.
+_NOTEBOOK = f"""# Notes
+
+## Injection, per the shift.txt runbook
+- Beam current drifts after injection; compare against drift.yml before ramping.
+- [RF cavity]({LINKED_TOPIC_FILE}) — tuned per the tuning.yaml steps
+- Orbit feedback needs a [restart]({UNLINKED_TOPIC_FILE}) after a trip.
+"""
+_LINKED_TOPIC = "# RF cavity\n\nDetune by 2 kHz, as cavity.json records.\n"
+_UNLINKED_TOPIC = "# Orbit feedback (feedback.cfg)\n\nRestart it after every trip.\n"
+
+
+def _note_file_names() -> tuple[str, ...]:
+    """The memory directory's file names, and each topic file's stem."""
+    topics = (LINKED_TOPIC_FILE, UNLINKED_TOPIC_FILE)
+    return (NOTEBOOK_FILE, NOTES_META_FILE, *topics, *(Path(t).stem for t in topics))
+
+
+def _all_strings(value: Any, field: str = "") -> Iterator[tuple[str, str]]:
+    """Every key and string of *value*, at any depth, no field exempt."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            yield key, str(key)
+            yield from _all_strings(item, key)
+    elif isinstance(value, list | tuple):
+        for item in value:
+            yield from _all_strings(item, field)
+    elif isinstance(value, str):
+        yield field, value
+
+
+def _file_names_in(part: str, served: Any) -> list[str]:
+    """Every memory-directory file name served anywhere, quoted fields and handles included."""
+    names = [name.lower() for name in _note_file_names()]
+    return [
+        f"{part}.{field}: {text!r}"
+        for field, text in _all_strings(served)
+        if any(name in text.lower() for name in names)
+    ]
+
+
+def _not_note_handles(served: dict[str, Any]) -> list[str]:
+    """What the ``handle`` exemption hides that is not a note handle."""
+    return [
+        f"{part}.{field}: {value!r}"
+        for part, answer in served.items()
+        for field, value in _under(answer, frozenset({"handle"}))
+        if not (isinstance(value, str) and _NOTE_HANDLE.match(value))
+    ]
+
+
+def _note_payloads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """Every note route's answer over one session that reads, adds, edits and deletes."""
+    from fastapi.testclient import TestClient
+
+    from osprey.agent_runner.project_paths import claude_project_dir
+    from osprey.interfaces.web_terminal.routes import memory, settings_page
+    from tests.interfaces.web_terminal.conftest import bare_route_app
+
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setattr(Path, "home", staticmethod(lambda: home))
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    monkeypatch.setattr("osprey.audit.writer.record", lambda **_fields: "entry")
+    project = tmp_path / "project"
+    project.mkdir()
+    memory_dir = claude_project_dir(project) / "memory"
+    memory_dir.mkdir(parents=True)
+    (memory_dir / NOTEBOOK_FILE).write_text(_NOTEBOOK, encoding="utf-8")
+    (memory_dir / LINKED_TOPIC_FILE).write_text(_LINKED_TOPIC, encoding="utf-8")
+    (memory_dir / UNLINKED_TOPIC_FILE).write_text(_UNLINKED_TOPIC, encoding="utf-8")
+
+    client = TestClient(
+        bare_route_app(
+            memory.router,
+            settings_page.router,
+            project_cwd=str(project),
+            terminal_user=NOTE_WRITER,
+        )
+    )
+    served: dict[str, Any] = {}
+
+    def answer(name: str, method: str, path: str, status: int = 200, **kw: Any) -> Any:
+        response = client.request(method, path, **kw)
+        assert response.status_code == status, (name, response.text)
+        served[name] = response.json()
+        return served[name]
+
+    answer("settings-notes", "GET", "/api/settings/notes")
+    items = answer("list", "GET", "/api/claude-memory")["items"]
+    kinds = {item["kind"] for item in items}
+    assert kinds == {"entry", "topic"}, items
+    topic = next(item for item in items if item["kind"] == "topic")
+    added = answer(
+        "add", "POST", "/api/claude-memory", json={"text": "Check the interlock per ilk.toml."}
+    )
+    edited = answer(
+        "edit-entry",
+        "PUT",
+        f"/api/claude-memory/{added['handle']}",
+        json={"text": "Check the interlock per ilk.toml, then the vacuum."},
+    )
+    edited_topic = answer(
+        "edit-topic",
+        "PUT",
+        f"/api/claude-memory/{topic['handle']}",
+        json={"text": "Detune by 3 kHz now, as cavity.json records."},
+    )
+    answer(
+        "edit-stale",
+        "PUT",
+        f"/api/claude-memory/{STALE_NOTE_HANDLE}",
+        409,
+        json={"text": "Gone."},
+    )
+    answer("edit-not-a-handle", "PUT", "/api/claude-memory/not-a-handle", 422, json={"text": "x"})
+    answer("add-empty", "POST", "/api/claude-memory", 422, json={"text": "  "})
+    answer("delete-entry", "DELETE", f"/api/claude-memory/{edited['handle']}")
+    answer("delete-topic", "DELETE", f"/api/claude-memory/{edited_topic['handle']}")
+    answer("delete-stale", "DELETE", f"/api/claude-memory/{STALE_NOTE_HANDLE}", 409)
+    listing = answer("list-after", "GET", "/api/claude-memory")
+    answer("settings-notes-after", "GET", "/api/settings/notes")
+
+    # The assistant's own notes, approved by a person, past the load limit.
+    by_assistant = [
+        {**item, "writer": "assistant", "approved_by": NOTE_WRITER, "past_load_limit": True}
+        for item in listing["items"]
+    ]
+    served["notes-assistant"] = payload.notes({"items": by_assistant, "past_load_limit": True})
+    assert served["notes-assistant"]["warning"]
+    return served
+
+
+def test_no_ids_in_the_notes_answers_and_routes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The notebook as the page reads and writes it: person text quoted, no file name anywhere."""
+    served = _note_payloads(tmp_path, monkeypatch)
+    leaks = [
+        leak
+        for part, answer in served.items()
+        for leak in _leaks_in(part, answer, NOTES_QUOTED_FIELDS)
+    ]
+    assert leaks == []
+    # Each person-written field is reached by the walk and its exemption is needed.
+    for field in sorted(NOTE_TEXT_FIELDS):
+        unexempt = [
+            leak
+            for part, answer in served.items()
+            for leak in _leaks_in(part, answer, NOTES_QUOTED_FIELDS - {field})
+        ]
+        assert unexempt, f"the {field!r} exemption is never needed"
+    # No memory-directory file name, in any field: quoted text, handles and names too.
+    assert [leak for part, answer in served.items() for leak in _file_names_in(part, answer)] == []
+    # What the handle exemption hides is a note handle, never displayed text.
+    assert _not_note_handles(served) == []
+
+
+def test_the_file_name_rule_walks_the_quoted_fields() -> None:
+    """The notes rule is not vacuous: a file name under ``handle`` or ``name`` is caught."""
+    for field in ("handle", "name", "text"):
+        served = {"items": [{field: f"topic:{LINKED_TOPIC_FILE}"}]}
+        assert _leaks_in("notes", served, NOTES_QUOTED_FIELDS) == []
+        assert _file_names_in("notes", served)
+    assert _file_names_in("notes", {"items": [{"title": "see memory.md"}]})
+    assert _file_names_in("notes", {"items": [{"handle": "topic:orbit-feedback-log"}]})
+    assert _not_note_handles({"part": {"items": [{"handle": "x.md"}]}})
+
+
+# ── live switch history ─────────────────────────────────────────────────────
+
+
+def _switch_ids_in(part: str, served: Any) -> list[str]:
+    """Every switch id served in *served*, as a key or a value, no field exempt.
+
+    An id that is a plain word (``watchdog``) is also part of a switch's word
+    ("Safety watchdog"), so it counts only when served alone; an id that is no
+    word (``code_review``) counts wherever it appears.
+    """
+    from osprey.interfaces.live_switches import SWITCHABLE
+
+    found = []
+    for field, text in _all_strings(served):
+        for switch in SWITCHABLE:
+            if text == switch or (not switch.isalpha() and switch in text):
+                found.append(f"{part}.{field}: {text!r} ({switch})")
+    return found
+
+
+def _history_payloads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """The history route's answers over both stores: moves, a timed switch-off, an expiry."""
+    import time
+
+    from fastapi.testclient import TestClient
+
+    from osprey.interfaces.live_switches import (
+        CODE_REVIEW_SWITCH,
+        WATCHDOG_SWITCH,
+    )
+    from osprey.interfaces.live_switches import STORE_ROOT_ENV as SWITCH_STORE_ENV
+    from osprey.interfaces.live_switches.store import Move, apply_move, expire_due
+    from osprey.interfaces.web_terminal.routes.live_switches import router
+    from osprey.interfaces.web_terminal.safety_switches import (
+        MemoryStore,
+        SafetySwitches,
+        ServiceStore,
+    )
+    from tests.interfaces.web_terminal.conftest import bare_route_app
+
+    monkeypatch.delenv(SWITCH_STORE_ENV, raising=False)
+
+    def registry_on(store: Any) -> SafetySwitches:
+        switches = SafetySwitches(store)
+        switches.register(WATCHDOG_SWITCH, "Safety watchdog")
+        switches.register(CODE_REVIEW_SWITCH, "Code review")
+        return switches
+
+    def history(switches: SafetySwitches) -> Any:
+        app = bare_route_app(router, safety_switches=switches, config_panel_enabled=True)
+        response = TestClient(app).get("/api/live-switches/history")
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    now = time.time()
+    in_memory = registry_on(MemoryStore())
+    in_memory.set(CODE_REVIEW_SWITCH, on=False, by=NOTE_WRITER, reason="long notebook run")
+    in_memory.set(CODE_REVIEW_SWITCH, on=True, by=NOTE_WRITER)
+    in_memory.set(WATCHDOG_SWITCH, on=False, by=NOTE_WRITER, until=now + 3600)
+
+    directory = tmp_path / "live_switches" / NOTE_WRITER
+    directory.mkdir(parents=True)
+    apply_move(directory, Move(name=WATCHDOG_SWITCH, state="off", hours=1), by=NOTE_WRITER, now=now)
+    apply_move(
+        directory,
+        Move(name=CODE_REVIEW_SWITCH, state="off", reason="benchmarks"),
+        by=NOTE_WRITER,
+        now=now + 1,
+    )
+    expire_due(directory, now=now + 7200)
+    return {
+        "history-memory": history(in_memory),
+        "history-service": history(registry_on(ServiceStore(directory))),
+    }
+
+
+def test_no_switch_ids_in_the_live_switch_history(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Switches are served by their words: no switch id in the history, in any field."""
+    from osprey.interfaces.live_switches import SWITCHABLE
+
+    served = _history_payloads(tmp_path, monkeypatch)
+    entries = [entry for answer in served.values() for entry in answer["entries"]]
+    kinds = {entry["kind"] for entry in entries}
+    assert kinds == {"move", "expiry"}, entries
+    words = next(s for s in registry().sections if s.id == "checks").copy["live_switches"]
+    assert {entry["label"] for entry in entries} == {words["switches"][s] for s in SWITCHABLE}
+    assert [leak for part, answer in served.items() for leak in _switch_ids_in(part, answer)] == []
+    assert [leak for part, answer in served.items() for leak in _leaks_in(part, answer)] == []
+
+
+def test_the_switch_id_rule_catches_an_id() -> None:
+    """The switch id rule is not vacuous, and a switch's word is not an id."""
+    assert _switch_ids_in("history", {"entries": [{"name": "watchdog"}]})
+    assert _switch_ids_in("history", {"entries": [{"label": "turned code_review off"}]})
+    assert _switch_ids_in("history", {"code_review": {}})
+    assert _switch_ids_in("history", {"entries": [{"label": "Safety watchdog"}]}) == []

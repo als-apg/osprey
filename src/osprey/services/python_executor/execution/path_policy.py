@@ -169,6 +169,7 @@ def path_policy_issues(
     protected_roots: Iterable[str | os.PathLike[str]],
     working_directory: str | os.PathLike[str],
     permitted_roots: Iterable[str | os.PathLike[str]] = (),
+    protected_paths: Iterable[str | os.PathLike[str]] | None = None,
 ) -> list[str]:
     """Return an issue per literal write aimed at a protected root.
 
@@ -183,6 +184,12 @@ def path_policy_issues(
             (the agent's own data zone, the execution folder). A path inside
             one of these is clean even when it also sits inside a protected
             root.
+        protected_paths: Resolved locations refused *before* the
+            permitted-root carve-out, with the same containment semantics as
+            a protected root: a path inside one, or a delete or move of a path
+            holding one, is an issue even inside a permitted root. ``None``
+            takes :func:`osprey.utils.workspace.protected_write_paths`,
+            resolved in this (the parent) process.
 
     Returns:
         Human-readable issue strings; empty means nothing statically
@@ -191,6 +198,11 @@ def path_policy_issues(
     """
     protected = tuple(_resolve_root(root) for root in protected_roots)
     permitted = tuple(_resolve_root(root) for root in permitted_roots)
+    if protected_paths is None:
+        from osprey.utils.workspace import protected_write_paths
+
+        protected_paths = protected_write_paths()
+    guarded = tuple(_resolve_root(path) for path in protected_paths)
     cwd = _resolve_root(working_directory)
 
     try:
@@ -201,7 +213,7 @@ def path_policy_issues(
     # Guard tampering is independent of the root sets — there is no path to
     # compare, and a deployment that protects nothing still owns its guard.
     issues: list[str] = _guard_tamper_issues(tree) + _reload_tamper_issues(tree)
-    if not protected:
+    if not protected and not guarded:
         return issues
 
     receivers = _path_module_names(tree)
@@ -210,22 +222,59 @@ def path_policy_issues(
             continue
         for raw, spelling, contains in _write_targets(node, receivers):
             path = _anchor(raw, cwd)
+            # Ahead of the carve-out: a permitted root never reopens these.
+            issue = _protected_path_issue(raw, spelling, path, guarded, contains)
+            if issue is not None:
+                issues.append(issue)
+                continue
             if any(path.is_relative_to(root) for root in permitted):
                 continue
-            hit = _protected_hit(path, protected)
-            if hit is not None:
-                issues.append(
-                    f"Write to '{raw}' via {spelling} is not allowed: "
-                    f"the path is inside the protected location '{hit}'"
-                )
-                continue
-            held = _contained_root(path, protected) if contains else None
-            if held is not None:
-                issues.append(
-                    f"Write to '{raw}' via {spelling} is not allowed: "
-                    f"the path contains the protected location '{held}'"
-                )
+            issue = _protection_issue(raw, spelling, path, protected, contains)
+            if issue is not None:
+                issues.append(issue)
     return issues
+
+
+def _protection_issue(
+    raw: str, spelling: str, path: Path, protected: Sequence[Path], contains: bool
+) -> str | None:
+    """The issue for a write to *path* that lands in, or holds, one of *protected*."""
+    hit = _protected_hit(path, protected)
+    if hit is not None:
+        return (
+            f"Write to '{raw}' via {spelling} is not allowed: "
+            f"the path is inside the protected location '{hit}'"
+        )
+    held = _contained_root(path, protected) if contains else None
+    if held is not None:
+        return (
+            f"Write to '{raw}' via {spelling} is not allowed: "
+            f"the path contains the protected location '{held}'"
+        )
+    return None
+
+
+def _protected_path_issue(
+    raw: str, spelling: str, path: Path, guarded: Sequence[Path], contains: bool
+) -> str | None:
+    """:func:`_protection_issue` for the protected paths, compared casefolded.
+
+    On a case-insensitive filesystem (macOS's default) ``~/.Claude/Projects``
+    opens the protected tree, and ``resolve()`` keeps the spelling it was
+    given, so a comparison keyed on case lets it through. On a case-sensitive
+    filesystem the fold only widens the refusal to paths spelled like one.
+    """
+    folded = {_casefold(root): root for root in guarded}
+    issue = _protection_issue(raw, spelling, _casefold(path), tuple(folded), contains)
+    if issue is None:
+        return None
+    for folded_root, root in folded.items():
+        issue = issue.replace(f"'{folded_root}'", f"'{root}'")
+    return issue
+
+
+def _casefold(path: Path) -> Path:
+    return Path(str(path).casefold())
 
 
 def _path_module_names(tree: ast.AST) -> dict[str, str | None]:

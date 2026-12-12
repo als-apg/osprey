@@ -158,10 +158,68 @@ describe('the lines', () => {
     answer = () => ({ status: 400, body: { detail: 'That value is not one this setting takes.' } });
     await expect(stageLine('a.b', 9)).rejects.toThrow('That value is not one this setting takes.');
     expect(stageError('a.b')).toBe('Not added: That value is not one this setting takes.');
-    expect(seen).toHaveBeenCalledTimes(1);
+    expect(seen).toHaveBeenCalledTimes(2); // once staged at once, once put back
     answer = () => ({ status: 200, body: { line: line('a.b', 3), removed: false } });
     await stageLine('a.b', 3);
     expect(stageError('a.b')).toBeNull();
+  });
+
+  test('a staged value shows before the server answers, then the served line replaces it', async () => {
+    /** @type {(value: { status: number, body: any }) => void} */
+    let release = () => {};
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        () =>
+          new Promise((resolve) => {
+            release = ({ status, body }) =>
+              resolve({ ok: status < 400, status, statusText: 'OK', json: async () => body });
+          })
+      )
+    );
+    const seen = vi.fn();
+    subscribeDraft(seen);
+    const pending = stageLine('code_review.enabled', false);
+    expect(draftLine('code_review.enabled')?.new).toBe(false);
+    expect(shownValue(liveStaging(changes()), change())).toBe(false);
+    expect(seen).toHaveBeenCalledTimes(1);
+    release({
+      status: 200,
+      body: { line: line('code_review.enabled', false, ['loosens']), removed: false },
+    });
+    expect((await pending)?.marks).toEqual(['loosens']);
+    expect(draftLine('code_review.enabled')?.marks).toEqual(['loosens']);
+  });
+
+  test('a refused first staging leaves the row with no line', async () => {
+    answer = () => ({ status: 400, body: { detail: 'No.' } });
+    await expect(stageLine('a.b', 9)).rejects.toThrow('No.');
+    expect(draftLine('a.b')).toBeNull();
+    expect(draftLines()).toEqual([]);
+  });
+
+  test('a refused restaging puts the earlier line back as it was', async () => {
+    const earlier = { ...line('a.b', 2, ['tightens']), old: 1 };
+    answer = () => ({ status: 200, body: { line: earlier, removed: false } });
+    await stageLine('a.b', 2);
+    /** @type {any[]} */
+    const shown = [];
+    subscribeDraft(() => shown.push(draftLine('a.b')?.new ?? null));
+    answer = () => ({ status: 400, body: { detail: 'No.' } });
+    await expect(stageLine('a.b', 9)).rejects.toThrow('No.');
+    expect(shown).toEqual([9, 2]);
+    expect(draftLine('a.b')).toEqual(earlier);
+  });
+
+  test('a value back at the line base drops the line at once', async () => {
+    answer = () => ({ status: 200, body: { line: { ...line('a.b', 2), old: 1 }, removed: false } });
+    await stageLine('a.b', 2);
+    /** @type {Array<DraftLine | null>} */
+    const shown = [];
+    subscribeDraft(() => shown.push(draftLine('a.b')));
+    answer = () => ({ status: 200, body: { line: null, removed: true } });
+    await stageLine('a.b', 1);
+    expect(shown).toEqual([null, null]);
   });
 
   test('removeLine deletes by line id, URL-encoded, and drops it', async () => {

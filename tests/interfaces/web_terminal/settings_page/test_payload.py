@@ -18,6 +18,17 @@ from types import MappingProxyType
 import pytest
 import yaml
 
+from osprey.interfaces.live_switches import (
+    CODE_REVIEW_SWITCH,
+    RECORD_NAME,
+    WATCHDOG_SWITCH,
+)
+from osprey.interfaces.live_switches.store import Move, apply_move
+from osprey.interfaces.web_terminal.safety_switches import (
+    MemoryStore,
+    SafetySwitches,
+    ServiceStore,
+)
 from osprey.interfaces.web_terminal.settings_page import payload
 from osprey.interfaces.web_terminal.settings_page.payload import (
     NOT_LISTED_PAGE,
@@ -515,6 +526,155 @@ def test_the_first_screen_words_are_plain_json(facts, reg) -> None:
     assert json.loads(json.dumps(index["copy"])) == index["copy"]
 
 
+def _note_listing(*items: dict, past: bool = False) -> dict:
+    """A notes listing shaped like the notes store's ``list_notes()``."""
+    return {"items": list(items), "past_load_limit": past, "line_limit": 200}
+
+
+def _entry_note(text: str, **fields) -> dict:
+    return {
+        "handle": f"{len(text):08x}:0",
+        "kind": "entry",
+        "text": text,
+        "group": None,
+        "read_when_relevant": False,
+        "past_load_limit": False,
+        "writer": None,
+        "approved_by": None,
+        "at": None,
+    } | fields
+
+
+def _topic_note(title: str, text: str, **fields) -> dict:
+    return {
+        "handle": "deadbeef",
+        "kind": "topic",
+        "title": title,
+        "summary": "the hook",
+        "text": text,
+        "group": None,
+        "read_when_relevant": True,
+        "past_load_limit": False,
+        "writer": None,
+        "approved_by": None,
+        "at": None,
+    } | fields
+
+
+def test_notes_with_no_notes_is_the_empty_sentence_and_no_items(reg) -> None:
+    found = payload.notes(_note_listing(), reg)
+    assert found["count"] == 0
+    assert found["value"] == _copy(reg, "notes")["empty"]
+    assert found["items"] == []
+    assert found["warning"] is None
+
+
+def test_notes_unknown_listing_has_no_count_and_no_sentence(reg) -> None:
+    found = payload.notes(None, reg)
+    assert found["count"] is None
+    assert found["value"] is None
+    assert found["items"] == []
+    assert found["warning"] is None
+
+
+def test_notes_serve_text_date_writer_and_flags(reg) -> None:
+    listing = _note_listing(
+        _entry_note("beam is at 1.9 GeV", writer="carol", at=1765459320),
+        _entry_note("check the BPMs", writer="unrecorded-later", at=None),
+    )
+    found = payload.notes(listing, reg)
+    assert found["count"] == 2
+    assert found["value"] is None
+    first, second = found["items"]
+    assert first["text"] == "beam is at 1.9 GeV"
+    assert first["at"] == 1765459320
+    assert first["writer"] == "carol"
+    assert first["approved_by"] is None
+    assert first["read_when_relevant"] is False
+    assert first["past_load_limit"] is False
+    assert first["kind"] == "entry"
+    assert second["text"] == "check the BPMs"
+
+
+def test_notes_by_the_assistant_show_the_assistants_word_and_the_approver(reg) -> None:
+    listing = _note_listing(
+        _entry_note("saved by the agent", writer="assistant", approved_by="carol", at=1)
+    )
+    (item,) = payload.notes(listing, reg)["items"]
+    assert item["writer"] == _copy(reg, "notes")["assistant"]
+    assert item["approved_by"] == "carol"
+
+
+def test_notes_with_no_record_show_no_writer(reg) -> None:
+    (item,) = payload.notes(_note_listing(_entry_note("by hand")), reg)["items"]
+    assert item["writer"] is None
+    assert item["approved_by"] is None
+    assert item["at"] is None
+
+
+def test_notes_topic_note_is_read_when_relevant_with_its_title(reg) -> None:
+    (item,) = payload.notes(_note_listing(_topic_note("Beam", "beam body")), reg)["items"]
+    assert item["kind"] == "topic"
+    assert item["title"] == "Beam"
+    assert item["summary"] == "the hook"
+    assert item["text"] == "beam body"
+    assert item["read_when_relevant"] is True
+
+
+def test_notes_past_the_load_limit_carry_the_plain_words_warning(reg) -> None:
+    listing = _note_listing(
+        _entry_note("early"), _entry_note("late", past_load_limit=True), past=True
+    )
+    found = payload.notes(listing, reg)
+    assert found["warning"] == _copy(reg, "notes")["load_limit"]
+    assert [i["past_load_limit"] for i in found["items"]] == [False, True]
+
+
+def test_notes_within_the_load_limit_have_no_warning(reg) -> None:
+    assert payload.notes(_note_listing(_entry_note("a")), reg)["warning"] is None
+
+
+def test_notes_serve_no_file_name_or_path(reg) -> None:
+    listing = _note_listing(
+        _entry_note("a", writer="carol"),
+        _topic_note("Beam", "body") | {"filename": "beam.md", "path": "/x/memory/beam.md"},
+        past=True,
+    )
+    found = payload.notes(listing, reg)
+    text = json.dumps(found)
+    assert "beam.md" not in text
+    assert "MEMORY.md" not in text
+    assert "line_limit" not in text
+    for item in found["items"]:
+        assert not {"filename", "path", "file", "group"} & set(item)
+        assert set(item) == {
+            "handle",
+            "kind",
+            "title",
+            "summary",
+            "text",
+            "at",
+            "writer",
+            "approved_by",
+            "read_when_relevant",
+            "past_load_limit",
+        }
+
+
+def test_notes_carry_the_sections_words_as_plain_json(reg) -> None:
+    found = payload.notes(_note_listing(_entry_note("a")), reg)
+    assert found["copy"] == _plain(_copy(reg, "notes"))
+    assert json.loads(json.dumps(found)) == found
+
+
+def test_notes_first_screen_row_counts_the_notes(facts, reg) -> None:
+    rows = payload.overview(facts["regular"], notes_count=3, reg=reg)["rows"]
+    row = next(r for r in rows if r["id"] == "notes")
+    assert row["count"] == 3
+    assert row["value"] is None
+    assert "items" not in row
+
+
 def test_the_search_index_carries_the_first_screens_words(facts, reg) -> None:
     words = payload.search_index(facts["regular"], reg)["copy"]
     assert words == {
@@ -771,6 +931,39 @@ def test_a_running_watchdog_is_listed_on_with_a_turn_off_change(facts, reg) -> N
     assert [row["on"] for row in rows] == sorted((row["on"] for row in rows), reverse=True)
 
 
+def _watchdog_row(fact, reg, name: str) -> dict:
+    rows = payload.checks(fact, reg, login=_ADMIN)["watchdog"]["rows"]
+    return next(row for row in rows if row["name"] == name)
+
+
+def test_a_switched_off_shipped_watchdog_reads_its_preset_heading(facts, reg) -> None:
+    fact = facts["regular"]
+    assert "guard-circumvention" in fact.watchdogs_off
+    row = _watchdog_row(fact, reg, "guard-circumvention")
+    assert row["on"] is False
+    assert row["label"] == "Guard circumvention"
+    assert row["label"] != row["name"]
+
+
+def test_a_running_shipped_watchdog_reads_its_preset_heading(facts, reg) -> None:
+    config = dict(facts["regular"].config)
+    config["watchdogs"] = MappingProxyType(
+        {"guard-circumvention": MappingProxyType({"enabled": True})}
+    )
+    fact = dataclasses.replace(facts["regular"], config=MappingProxyType(config))
+    row = _watchdog_row(fact, reg, "guard-circumvention")
+    assert row["on"] is True
+    assert row["label"] == "Guard circumvention"
+    assert row["label"] != row["name"]
+
+
+def test_a_profile_defined_watchdog_reads_its_humanized_name(facts, reg) -> None:
+    config = dict(facts["regular"].config)
+    config["watchdogs"] = MappingProxyType({"beam-loss_check": MappingProxyType({"enabled": True})})
+    fact = dataclasses.replace(facts["regular"], config=MappingProxyType(config))
+    assert _watchdog_row(fact, reg, "beam-loss_check")["label"] == "Beam loss check"
+
+
 def test_every_limits_row_carries_its_entry_as_a_change(facts, reg) -> None:
     limits = payload.channel_limits(facts["three_limits"], reg, login=_ADMIN)
     assert limits["rows"]
@@ -876,14 +1069,20 @@ def _overview_ids(fact, reg, **kw) -> list[str]:
     return [row["id"] for row in payload.overview(fact, notes_count=0, reg=reg, **kw)["rows"]]
 
 
-def test_a_login_with_a_tray_has_its_requests_row(facts, reg, tmp_path) -> None:
-    rows = payload.overview(
-        facts["person"], notes_count=0, reg=reg, login=_ALICE, environ=_environ(tmp_path)
-    )["rows"]
+def test_a_login_with_no_requests_has_no_requests_row(facts, reg, tmp_path) -> None:
+    ids = _overview_ids(facts["person"], reg, login=_ALICE, environ=_environ(tmp_path))
+    assert "requests" not in ids
+    assert "incoming" not in ids
+
+
+def test_a_login_with_requests_has_its_requests_row(facts, reg, tmp_path) -> None:
+    environ = _environ(tmp_path)
+    _seed_sent(environ)
+    rows = payload.overview(facts["person"], notes_count=0, reg=reg, login=_ALICE, environ=environ)[
+        "rows"
+    ]
     row = next(row for row in rows if row["id"] == "requests")
-    assert row["count"] == 0
-    assert row["counts"] == {"sent": 0, "accepted": 0, "declined": 0, "in_pull_request": 0}
-    assert row["value"] == _copy(reg, "requests")["empty"]
+    assert row["counts"] == {"sent": 2, "accepted": 0, "declined": 0, "in_pull_request": 0}
     assert row["copy"] == _plain(_copy(reg, "requests")["first_screen"])
     assert "incoming" not in [row["id"] for row in rows]
 
@@ -918,7 +1117,56 @@ def test_the_requests_row_counts_the_logins_sent_lines(facts, reg, tmp_path) -> 
     assert row["value"] is None
 
 
-def test_the_incoming_row_counts_the_lines_waiting_and_those_that_loosen(
+def _accept_all(environ: dict[str, str]) -> None:
+    admin_store = RequestStore(environ[STORE_ROOT_ENV], _ADMIN, admin=True)
+    for filed in admin_store.incoming():
+        for line in filed.request.lines:
+            admin_store.transition(
+                Side.DECISION,
+                filed.request.id,
+                line.id,
+                RequesterState.SENT,
+                DecisionState.ACCEPTED,
+                _ADMIN,
+            )
+
+
+def test_the_requests_row_counts_the_logins_accepted_lines(facts, reg, tmp_path) -> None:
+    environ = _environ(tmp_path)
+    _seed_sent(environ)
+    _accept_all(environ)
+    rows = payload.overview(facts["person"], reg=reg, login=_ALICE, environ=environ)["rows"]
+    row = next(row for row in rows if row["id"] == "requests")
+    assert row["count"] == 2
+    assert row["counts"] == {"sent": 0, "accepted": 2, "declined": 0, "in_pull_request": 0}
+    assert row["value"] is None
+    assert row["copy"] == _plain(_copy(reg, "requests")["first_screen"])
+
+
+def test_an_unreadable_store_leaves_the_request_rows_unknown(
+    facts, reg, tmp_path, monkeypatch
+) -> None:
+    def unreadable(*_args, **_kwargs):
+        raise OSError("store unreadable")
+
+    monkeypatch.setattr(payload, "_store", unreadable)
+    environ = _environ(tmp_path)
+    mine = payload.overview(facts["person"], reg=reg, login=_ALICE, environ=environ)["rows"]
+    requests = next(row for row in mine if row["id"] == "requests")
+    assert (requests["count"], requests["counts"], requests["value"]) == (None, None, None)
+    theirs = payload.overview(facts["admin"], reg=reg, login=_ADMIN, environ=environ, admin=True)[
+        "rows"
+    ]
+    incoming = next(row for row in theirs if row["id"] == "incoming")
+    assert (incoming["count"], incoming["loosens"], incoming["accepted"], incoming["value"]) == (
+        None,
+        None,
+        None,
+        None,
+    )
+
+
+def test_the_incoming_requests_row_counts_the_lines_waiting_and_those_that_loosen(
     facts, reg, tmp_path
 ) -> None:
     environ = _environ(tmp_path)
@@ -933,22 +1181,12 @@ def test_the_incoming_row_counts_the_lines_waiting_and_those_that_loosen(
     assert row["copy"] == _plain(_copy(reg, "incoming")["first_screen"])
 
 
-def test_the_incoming_row_counts_the_accepted_lines_not_yet_in_a_pull_request(
+def test_the_incoming_requests_row_counts_the_accepted_lines_not_yet_in_a_pull_request(
     facts, reg, tmp_path
 ) -> None:
     environ = _environ(tmp_path)
     _seed_sent(environ)
-    admin_store = RequestStore(environ[STORE_ROOT_ENV], _ADMIN, admin=True)
-    for filed in admin_store.incoming():
-        for line in filed.request.lines:
-            admin_store.transition(
-                Side.DECISION,
-                filed.request.id,
-                line.id,
-                RequesterState.SENT,
-                DecisionState.ACCEPTED,
-                _ADMIN,
-            )
+    _accept_all(environ)
     rows = payload.overview(facts["admin"], reg=reg, login=_ADMIN, environ=environ, admin=True)[
         "rows"
     ]
@@ -958,7 +1196,7 @@ def test_the_incoming_row_counts_the_accepted_lines_not_yet_in_a_pull_request(
     assert row["value"] is None
 
 
-def test_the_incoming_row_reads_empty_with_nothing_waiting_and_nothing_accepted(
+def test_the_incoming_requests_row_reads_empty_with_nothing_waiting_and_nothing_accepted(
     facts, reg, tmp_path
 ) -> None:
     rows = payload.overview(
@@ -967,3 +1205,186 @@ def test_the_incoming_row_reads_empty_with_nothing_waiting_and_nothing_accepted(
     row = next(row for row in rows if row["id"] == "incoming")
     assert (row["count"], row["accepted"]) == (0, 0)
     assert row["value"] == _copy(reg, "incoming")["empty"]
+
+
+# ── live switches: the admin's own banner and Live switches row ────────────
+
+_CAROL = "carol"
+#: 14:02 on a fixed day, so every epoch below is exact.
+_NOW = 1_800_000_000.0
+
+
+def _live_words(reg: SettingsRegistry) -> Mapping:
+    return _copy(reg, "checks")["live_switches"]
+
+
+def _live_registry(store, *, clock=lambda: _NOW) -> SafetySwitches:
+    switches = SafetySwitches(store, clock=clock)
+    switches.register(WATCHDOG_SWITCH, "Safety watchdog")
+    switches.register(CODE_REVIEW_SWITCH, "Code review")
+    return switches
+
+
+def _carol_dir(tmp_path: Path) -> Path:
+    directory = tmp_path / "live_switches" / _CAROL
+    directory.mkdir(parents=True)
+    return directory
+
+
+def _service_off(tmp_path: Path, name: str, *, reason=None, hours=None) -> SafetySwitches:
+    directory = _carol_dir(tmp_path)
+    apply_move(directory, Move(name, "off", reason=reason, hours=hours), by=_CAROL, now=_NOW)
+    return _live_registry(ServiceStore(directory))
+
+
+def _admin_overview(fact, reg, switches, **kw) -> dict:
+    return payload.overview(
+        fact, notes_count=0, reg=reg, login=_CAROL, admin=True, switches=switches, **kw
+    )
+
+
+def _live_row(view: dict) -> dict:
+    return next(row for row in view["rows"] if row["id"] == "live-switches")
+
+
+def test_a_regular_login_has_no_banner_and_no_live_switches_row(facts, reg) -> None:
+    switches = _live_registry(MemoryStore())
+    switches.set(CODE_REVIEW_SWITCH, on=False, by=_CAROL)
+    view = payload.overview(
+        facts["regular"], notes_count=0, reg=reg, login=_ALICE, admin=False, switches=switches
+    )
+    assert "banner" not in view
+    assert "live-switches" not in [row["id"] for row in view["rows"]]
+
+
+def test_no_registry_means_no_banner_and_no_live_switches_row(facts, reg) -> None:
+    view = payload.overview(facts["admin"], notes_count=0, reg=reg, login=_CAROL, admin=True)
+    assert "banner" not in view
+    assert "live-switches" not in [row["id"] for row in view["rows"]]
+
+
+def test_the_admin_has_the_live_switches_row_after_checks(facts, reg) -> None:
+    view = _admin_overview(facts["admin"], reg, _live_registry(MemoryStore()))
+    ids = [row["id"] for row in view["rows"]]
+    assert ids[ids.index("checks") + 1] == "live-switches"
+    row = _live_row(view)
+    words = _live_words(reg)
+    assert row["label"] == words["label"]
+    assert row["help"] == words["help"]
+    assert row["copy"] == _plain(words)
+    assert [s["label"] for s in row["switches"]] == [
+        words["switches"][WATCHDOG_SWITCH],
+        words["switches"][CODE_REVIEW_SWITCH],
+    ]
+
+
+def test_live_rows_are_marked_live_and_carry_no_change_object(facts, reg) -> None:
+    switches = _live_registry(MemoryStore())
+    switches.set(CODE_REVIEW_SWITCH, on=False, by=_CAROL)
+    row = _live_row(_admin_overview(facts["admin"], reg, switches, environ={}))
+    assert row["takes_effect"] == "live"
+    assert "change" not in row
+    for switch in row["switches"]:
+        assert switch["takes_effect"] == "live"
+        assert switch["live"] == _live_words(reg)["live"]
+        assert "change" not in switch
+    by_name = {s["name"]: s for s in row["switches"]}
+    assert by_name[CODE_REVIEW_SWITCH]["on"] is False
+    assert (
+        by_name[CODE_REVIEW_SWITCH]["meanwhile"]
+        == _live_words(reg)["meanwhile"][CODE_REVIEW_SWITCH]
+    )
+    assert by_name[WATCHDOG_SWITCH]["on"] is True
+
+
+def test_nothing_off_serves_no_banner(facts, reg, tmp_path) -> None:
+    view = _admin_overview(facts["admin"], reg, _live_registry(ServiceStore(_carol_dir(tmp_path))))
+    assert view["banner"] is None
+
+
+def test_an_open_ended_off_with_no_reason_reads_set_by_and_nothing_more(
+    facts, reg, tmp_path
+) -> None:
+    banner = _admin_overview(facts["admin"], reg, _service_off(tmp_path, CODE_REVIEW_SWITCH))[
+        "banner"
+    ]
+    words = _live_words(reg)["banner"]
+    assert banner["unreadable"] is None
+    assert banner["bare_launch"] is None
+    assert banner["off"] == [
+        {
+            "label": _live_words(reg)["switches"][CODE_REVIEW_SWITCH],
+            "off": words["off"],
+            "set_by": words["set_by"],
+            "by": _CAROL,
+            "at": _NOW,
+        }
+    ]
+    # An open-ended off has no "until" clause, and no reason clause without a reason.
+    assert "until" not in banner["off"][0]
+    assert "reason" not in banner["off"][0]
+
+
+def test_an_off_with_an_end_time_and_a_reason_names_both(facts, reg, tmp_path) -> None:
+    switches = _service_off(tmp_path, WATCHDOG_SWITCH, reason="beam study", hours=2)
+    (entry,) = _admin_overview(facts["admin"], reg, switches)["banner"]["off"]
+    assert entry["until_word"] == _live_words(reg)["banner"]["until"]
+    assert entry["until"] == _NOW + 2 * 3600
+    assert entry["reason"] == "beam study"
+
+
+def test_a_blank_reason_is_no_reason(facts, reg) -> None:
+    switches = _live_registry(MemoryStore())
+    switches.set(CODE_REVIEW_SWITCH, on=False, by=_CAROL, reason="   ")
+    (entry,) = _admin_overview(facts["admin"], reg, switches)["banner"]["off"]
+    assert "reason" not in entry
+
+
+def test_a_passed_end_time_reads_on_and_serves_no_banner(facts, reg, tmp_path) -> None:
+    directory = _carol_dir(tmp_path)
+    apply_move(directory, Move(CODE_REVIEW_SWITCH, "off", hours=1), by=_CAROL, now=_NOW)
+    switches = _live_registry(ServiceStore(directory), clock=lambda: _NOW + 7200)
+    view = _admin_overview(facts["admin"], reg, switches)
+    assert view["banner"] is None
+    assert all(s["on"] for s in _live_row(view)["switches"])
+
+
+def test_an_unreadable_store_says_so_and_serves_no_stale_state(facts, reg, tmp_path) -> None:
+    switches = _service_off(tmp_path, CODE_REVIEW_SWITCH, reason="beam study")
+    (tmp_path / "live_switches" / _CAROL / RECORD_NAME).write_text("{not json", encoding="utf-8")
+    switches.refresh()
+    view = _admin_overview(facts["admin"], reg, switches)
+    banner = view["banner"]
+    assert banner["unreadable"] == _live_words(reg)["banner"]["unreadable"]
+    assert banner["off"] == []
+    for switch in _live_row(view)["switches"]:
+        assert switch["on"] is True
+        assert switch["unreadable"] is True
+        assert (switch["off_by"], switch["off_at"], switch["reason"], switch["until"]) == (
+            None,
+            None,
+            None,
+            None,
+        )
+    assert "beam study" not in json.dumps(view)
+
+
+def test_the_bare_launch_sentence_comes_only_with_the_memory_backend(facts, reg, tmp_path) -> None:
+    memory = _live_registry(MemoryStore())
+    memory.set(CODE_REVIEW_SWITCH, on=False, by=_CAROL)
+    bare = _admin_overview(facts["admin"], reg, memory)["banner"]
+    assert bare["bare_launch"] == _live_words(reg)["banner"]["bare_launch"]
+    service = _admin_overview(facts["admin"], reg, _service_off(tmp_path, CODE_REVIEW_SWITCH))
+    assert service["banner"]["bare_launch"] is None
+
+
+def test_the_payload_serves_no_history_and_no_write_stop(facts, reg) -> None:
+    switches = _live_registry(MemoryStore())
+    switches.set(CODE_REVIEW_SWITCH, on=False, by=_CAROL)
+    view = _admin_overview(facts["admin"], reg, switches)
+    row = _live_row(view)
+    assert "entries" not in row
+    assert "history" not in row or row["history"] == _plain(_live_words(reg)["history"])
+    text = json.dumps(view).lower()
+    assert "all writes off" not in text
+    assert "write_stop" not in text

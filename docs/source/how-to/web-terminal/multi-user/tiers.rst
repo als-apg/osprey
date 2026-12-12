@@ -107,7 +107,7 @@ permissions, because permissions are a property of a project's ``config.yml``
      - Yes, and only here: the ``setup-mode`` skill, the ``setup_patch``
        tool and the raw terminal
      - Operator chat, with the EVENTS and BLUESKY panels, plus the raw
-       terminal, and the safety switches and the incoming change requests on
+       terminal, and the live switches and the incoming change requests on
        the settings page
 
 .. _multi-user-tiers-posture:
@@ -183,7 +183,16 @@ read-only tier.
         - not offered
         - enabled
         - not offered
-      * - Moving a safety switch, ``/api/audit/recent`` (``web.config_panel.enabled``)
+      * - Moving a live switch, ``POST /api/safety-switches/<name>``
+          (``web.config_panel.enabled``): code review or the watchdog, off for
+          the admin's own login
+        - 403
+        - 403
+        - enabled from the admin's browser; refused on the agent's panel
+          credential. Kept by the ``live-switches`` service, which no terminal
+          can write
+        - 403
+      * - ``/api/audit/recent`` (``web.config_panel.enabled``)
         - 403
         - 403
         - enabled
@@ -238,7 +247,10 @@ carries a deployment fact such as services, data or ports. A ``config:`` key the
 deployment decides for every login, such as the roster or ``images.tag``, is
 refused in a tier file, naming ``profile.yml`` as its home. ``osprey build``
 lays each tier over the base and renders it into its own project, and
-``osprey up`` builds one container image from each. Every arrow in the drawing
+``osprey up`` builds one container image from each, on top of the deployment's
+own image. That image installs the framework and Claude Code once for every
+tier, so ``claude_code.cli_version`` belongs in ``profile.yml``: a tier that pins
+another version is refused by ``osprey build``. Every arrow in the drawing
 is a build step, never a runtime lookup: the web server never asks *who is
 this user and what tier are they?* Identity lives in the roster and the login
 wall; capability lives in the render.
@@ -448,9 +460,21 @@ next build renders it away.
 *that container's own* subdirectory — never another user's, which no container can reach. A view across the whole
 deployment is the deploy host's shell, not a tier.
 
+**It is the tier that can move a safety switch.** On the settings page the
+admin can turn code review or the safety watchdog off for their own login,
+open-ended or for some hours, with an optional reason
+(:ref:`web-terminal-live-switches`). A switch reaches that admin's login only;
+no login can turn a check off for another, and nothing turns the channel
+limits check off. A deployment whose roster has an admin access level runs the
+``live-switches`` service, which keeps the switches where no terminal, and so
+no agent, can write them (:ref:`profile-live-switches`). The move is admitted
+only from the admin's own browser: a request made on the agent's panel
+credential is refused.
+
 So the admin tier's real distinction is not a wider set of live knobs. It is
 having the deployment-editing surfaces at all — ``setup-mode``, ``setup_patch``
-on a host and the raw terminal — holding the safety switches, deciding the
+on a host and the raw terminal — turning a check off for its own login with
+a live switch, deciding the
 change requests other logins send, and being the login that drives the
 rebuild and restart that make an edit real.
 

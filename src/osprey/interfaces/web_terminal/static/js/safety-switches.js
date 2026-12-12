@@ -9,7 +9,6 @@ import { formatFacilityTime } from '/design-system/js/facility-time.js';
 
 import { apiRequest, fetchJSON } from './api.js';
 import { postChatNotice } from './chat-events.js';
-import { dismissConfirm, isConfirmUp, showConfirm } from './posture-confirm.js';
 import { showUndoNotice } from './undo-notice.js';
 
 /**
@@ -17,10 +16,12 @@ import { showUndoNotice } from './undo-notice.js';
  * @typedef {object} SafetySwitch
  * @property {string} name
  * @property {string} label
- * @property {string} [note]  what an off leaves running or stopped, for the dialog
  * @property {boolean} on
  * @property {string | null} off_by
  * @property {number | null} off_at  epoch seconds
+ * @property {string | null} [reason]  why it was turned off, when one was given
+ * @property {number | null} [until]  epoch seconds it comes back on by itself; none for open-ended
+ * @property {boolean} [unreadable]  the switch store could not be read, so it reads on
  */
 
 /** The change notice the server broadcasts when a switch moves. */
@@ -34,9 +35,6 @@ const NOTICE_MS = 8000;
 
 /** @type {Map<string, boolean>} last on-state seen per switch, to notice changes */
 const lastSeen = new Map();
-
-/** @type {HTMLElement | null} */
-let section = null;
 
 /**
  * The switches as one read returned them.
@@ -68,19 +66,6 @@ export function isSafetySwitchFrame(data) {
 }
 
 /**
- * Mount the switch rows in the Safety tab. Every operator sees which safety
- * features run; only a tier the server says may change them gets a live
- * toggle. The server is the gate: the toggle is a convenience, a refusal
- * reverts it.
- */
-export function initSafetySwitches() {
-  section = document.getElementById('safety-switch-section');
-  const panel = document.getElementById('tab-safety');
-  if (!section || !panel) return;
-  panel.addEventListener('drawer:tab-activate', () => void refreshSafetySwitches());
-}
-
-/**
  * Re-read the switches, re-render the rows, and tell the operator about any
  * feature that is off and was not known to be off. Called on a change frame
  * and whenever the event stream (re)opens, since SSE has no replay.
@@ -105,7 +90,6 @@ export async function refreshSafetySwitches() {
     lastSeen.set(sw.name, sw.on);
   }
   const canChange = data?.can_change === true;
-  if (section) render(section, switches, canChange);
   for (const watcher of [...watchers]) watcher({ switches, canChange });
 }
 
@@ -124,33 +108,68 @@ function announce(message) {
  */
 export function offSentence(sw) {
   const by = sw.off_by ? ` by ${sw.off_by}` : '';
-  const time = sw.off_at
-    ? formatFacilityTime(sw.off_at * 1000, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-    : '';
+  const time = sw.off_at ? clockOf(sw.off_at) : '';
   const at = time ? ` at ${time}` : '';
-  return `${sw.label} is off in this terminal${by}${at}. It returns at the next restart.`;
+  return `${sw.label} is off in this terminal${by}${at}.${untilClause(sw)}`;
 }
 
 /**
- * @param {HTMLElement} container
- * @param {SafetySwitch[]} switches
- * @param {boolean} canChange
+ * The facility clock time of *epochSeconds*, as hours and minutes.
+ * @param {number} epochSeconds
+ * @returns {string}
  */
-function render(container, switches, canChange) {
-  container.replaceChildren();
-  container.hidden = switches.length === 0;
-  for (const sw of switches) container.appendChild(switchRow(sw, canChange));
+function clockOf(epochSeconds) {
+  return formatFacilityTime(epochSeconds * 1000, {
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  });
+}
+
+/**
+ * When a switch-off with an end time comes back on, as a sentence with a
+ * leading space; nothing for an open-ended one, which lasts until turned on.
+ * @param {SafetySwitch} sw
+ * @returns {string}
+ */
+function untilClause(sw) {
+  return typeof sw.until === 'number' ? ` It comes back on at ${clockOf(sw.until)}.` : '';
+}
+
+/**
+ * The rules file as it is written, cut into spans: a heading line, a list item
+ * with the indented lines that continue it, or any other line.
+ * @param {string} rules
+ * @returns {Array<[string, string]>}  [class, text] pairs
+ */
+export function rulesSpans(rules) {
+  /** @type {Array<[string, string]>} */
+  const spans = [];
+  for (const line of rules.replace(/\n$/, '').split('\n')) {
+    const last = spans[spans.length - 1];
+    if (last && last[0] === 'code-review-rule' && /^\s+\S/.test(line)) {
+      last[1] += `\n${line}`;
+    } else if (line.startsWith('#')) {
+      spans.push(['code-review-rules-heading', line]);
+    } else {
+      spans.push([/^[-*] /.test(line) ? 'code-review-rule' : '', line]);
+    }
+  }
+  return spans;
 }
 
 /**
  * One switch: its label, its state, and a toggle that is live only for a tier
- * the server says may move it.
+ * the server says may move it. Turning it off opens `offDialog`, the one
+ * switch-off dialog, which posts the move itself; until the off is posted the
+ * toggle shows on.
  * @param {SafetySwitch} sw
  * @param {boolean} canChange
  * @param {() => Promise<void>} [refresh]  re-reads the view the row sits in after a move
+ * @param {{ offDialog: (sw: SafetySwitch) => void } | null} [options]  needed when *canChange*
  * @returns {HTMLElement}
  */
-export function switchRow(sw, canChange, refresh = refreshSafetySwitches) {
+export function switchRow(sw, canChange, refresh = refreshSafetySwitches, options = null) {
   const bar = document.createElement('div');
   bar.className = 'hook-debug-bar safety-switch-row';
   bar.dataset.switch = sw.name;
@@ -172,12 +191,15 @@ export function switchRow(sw, canChange, refresh = refreshSafetySwitches) {
   const input = document.createElement('input');
   input.type = 'checkbox';
   input.checked = sw.on;
-  input.disabled = !canChange;
+  input.disabled = !canChange || !options;
   input.setAttribute('aria-label', sw.label);
   const slider = document.createElement('span');
   slider.className = 'toggle-slider';
   toggleLabel.append(input, slider);
-  input.addEventListener('change', () => void move(sw, input, refresh));
+  if (options) {
+    const { offDialog } = options;
+    input.addEventListener('change', () => void move(sw, input, refresh, offDialog));
+  }
 
   const right = document.createElement('span');
   right.className = 'safety-switch-lock';
@@ -192,24 +214,12 @@ export function switchRow(sw, canChange, refresh = refreshSafetySwitches) {
 }
 
 /**
- * The off dialog's body: how long the off lasts, and the switch's own note.
- * @param {SafetySwitch} sw
- * @returns {string}
- */
-export function offDialogText(sw) {
-  const note = sw.note ? ` ${sw.note}` : '';
-  return (
-    `It stays off for this terminal until it restarts.${note} ` +
-    'The move is recorded in the audit trail with your name.'
-  );
-}
-
-/**
  * @param {SafetySwitch} sw
  * @param {HTMLInputElement} input
  * @param {() => Promise<void>} refresh
+ * @param {(sw: SafetySwitch) => void} offDialog
  */
-async function move(sw, input, refresh) {
+async function move(sw, input, refresh, offDialog) {
   const on = input.checked;
   if (on) {
     try {
@@ -222,48 +232,9 @@ async function move(sw, input, refresh) {
     await refresh();
     return;
   }
-  // Off waits for the dialog; until it is confirmed the toggle shows on.
+  // Off waits for the dialog, which posts the move itself; until then the toggle shows on.
   input.checked = true;
-  /** @param {KeyboardEvent} event */
-  const onKey = (event) => {
-    if (event.key === 'Escape' && isConfirmUp()) {
-      event.preventDefault();
-      dismissConfirm();
-    }
-  };
-  showConfirm({
-    title: `Turn ${sw.label} off?`,
-    body: [[offDialogText(sw)]],
-    live: null,
-    confirmLabel: 'Turn off',
-    focus: 'cancel',
-    onConfirm: (ui) => void confirmOff(sw, ui, refresh),
-    onDismiss: () => document.removeEventListener('keydown', onKey, true),
-  });
-  document.addEventListener('keydown', onKey, true);
-}
-
-/**
- * Post a confirmed off. A refusal stays in the dialog, so the operator reads it
- * where they asked.
- * @param {SafetySwitch} sw
- * @param {import('./posture-confirm.js').ConfirmUi} ui
- * @param {() => Promise<void>} refresh
- */
-async function confirmOff(sw, ui, refresh) {
-  ui.confirm.disabled = ui.cancel.disabled = true;
-  ui.error.hidden = true;
-  try {
-    await post(sw, false);
-  } catch (err) {
-    ui.error.textContent = /** @type {Error} */ (err).message;
-    ui.error.hidden = false;
-    ui.confirm.disabled = ui.cancel.disabled = false;
-    return;
-  }
-  ui.done();
-  // The frame re-renders every tab; this one re-reads at once.
-  await refresh();
+  offDialog(sw);
 }
 
 /**
@@ -282,5 +253,4 @@ async function post(sw, on) {
 export function _resetSafetySwitchesForTest() {
   lastSeen.clear();
   watchers.clear();
-  section = null;
 }

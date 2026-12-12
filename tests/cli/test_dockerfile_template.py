@@ -1642,16 +1642,18 @@ class TestBrowserLayerAndImageChecks:
         """The real renders: every project image carries the browser, and the
         checks follow the CANOPY tab.
 
-        The demo shows the tab on its own project and on its
-        tiers; its apps never inherit it, and hello-world never had it.
-        Whether a render shows it is read from the config rendered beside its
-        Dockerfile.
+        The browser is installed once, in the deployment's image; a login's
+        image is built FROM that one and so inherits it. The demo shows the
+        tab on its own project and on its tiers; its apps never inherit it,
+        and hello-world never had it. Whether a render shows it is read from
+        the config rendered beside its Dockerfile.
         """
         import yaml
 
         dockerfiles = [hello_project / "Dockerfile", *sorted(tiered_render.rglob("Dockerfile"))]
         assert len(dockerfiles) >= 7, dockerfiles
-        with_checks = set()
+        deployments = {hello_project.parent.name, tiered_render.parent.name}
+        with_checks, logins = set(), set()
         for dockerfile in dockerfiles:
             # A service's image is not a project's: whatever config sits beside
             # its Dockerfile, it serves no tab.
@@ -1661,8 +1663,15 @@ class TestBrowserLayerAndImageChecks:
             panel = ((config.get("web") or {}).get("panels") or {}).get("canopy")
             shown = not is_service and panel is not None and panel.get("enabled", True) is True
             text = dockerfile.read_text()
-            if not is_service:
+            if not is_service and config["project_name"] in deployments:
                 assert text.count(self._BROWSER_INSTALL) == 1, dockerfile
+            elif not is_service:
+                assert _instructions(text)[:2] == [
+                    ("ARG", "OSPREY_DEPLOYMENT_IMAGE"),
+                    ("FROM", "${OSPREY_DEPLOYMENT_IMAGE}"),
+                ], dockerfile
+                assert self._BROWSER_INSTALL not in text, dockerfile
+                logins.add(config["project_name"])
             assert ("RUN cd /app/" in text) is shown, dockerfile
             assert text.count("osprey.integrations.canopy.image_check library") == (
                 1 if shown else 0
@@ -1671,14 +1680,17 @@ class TestBrowserLayerAndImageChecks:
                 with_checks.add(config["project_name"])
         name = tiered_render.parent.name
         assert with_checks == {name, f"{name}-readonly", f"{name}-readwrite", f"{name}-admin"}
+        assert with_checks - {name} <= logins
 
     def test_line_order(self, panel):
-        """deps → browser → wheel drop → deployment COPY → checks → chown.
+        """deps → browser → wheel drop → user → deployment COPY → checks → chown.
 
         The browser layer needs the Playwright the deps layer resolved and
-        must not be rebuilt by a wheel drop; a check needs the deployment tree
-        and whatever the wheel layer installed, and runs before the image
-        hands anything to the runtime user.
+        must not be rebuilt by a wheel drop; the user is created above the
+        COPY, in the part a login's image inherits from the deployment's; a
+        check needs the deployment tree and whatever the wheel layer
+        installed, and runs before the image hands anything to the runtime
+        user.
         """
         text = _render_template(**self._context(panel))
         self._assert_browser_once_before_the_wheel(text)
@@ -1686,13 +1698,14 @@ class TestBrowserLayerAndImageChecks:
         index = self._index
 
         wheel = index(instructions, "RUN", "--force-reinstall")
+        user = index(instructions, "RUN", "groupadd --gid 1000 osprey")
         deployment = index(instructions, "COPY", ". /app/synthetic/")
         state = index(instructions, "RUN", "/app/synthetic/var/spool")
         first = index(instructions, "RUN", f"cd /app/synthetic && {self._CHECKS[0]}")
         second = index(instructions, "RUN", f"cd /app/synthetic && {self._CHECKS[1]}")
-        split = index(instructions, "RUN", "groupadd --gid 1000 osprey")
+        split = index(instructions, "RUN", "chown -R osprey:osprey /app/synthetic/var")
 
-        assert wheel < deployment < state
+        assert wheel < user < deployment < state
         assert [state, first, second, split] == list(range(state, state + 4))
 
     def test_checks_render_verbatim(self, panel):

@@ -312,13 +312,14 @@ SCENARIOS: tuple[Scenario, ...] = (
         templates=("gchat_bridge", "nextcloud_bridge", "teams_bridge", "slack_bridge"),
     ),
     # A repo carrying committed defaults alongside its local secrets. Axes
-    # unset: this shape is about the env chain, and the worker is the one
-    # template that renders it.
+    # unset: this shape is about the env chain, rendered by the archive service,
+    # which lists it whole. The dispatch worker never lists it: it reads its
+    # generated allow-list instead.
     Scenario(
         name="env-shared-chain",
-        services=_pair_blocks(on_host=False),
-        deployed=("event_dispatcher", "dispatch_worker"),
-        templates=("dispatch_worker",),
+        services={},
+        deployed=(),
+        templates=("archive",),
         chain=(".env.shared", ".env"),
         expected_chain=("./.env.shared", "./.env"),
     ),
@@ -395,6 +396,7 @@ SCENARIOS: tuple[Scenario, ...] = (
             "bluesky_web",
             "change_proposals",
             "gchat_bridge",
+            "live_switches",
             "nextcloud_bridge",
             "optimizer",
             "optimizer_web",
@@ -412,6 +414,7 @@ SCENARIOS: tuple[Scenario, ...] = (
             "bluesky_web",
             "change_proposals",
             "gchat_bridge",
+            "live_switches",
             "nextcloud_bridge",
             "optimizer",
             "optimizer_web",
@@ -481,6 +484,7 @@ SCENARIOS: tuple[Scenario, ...] = (
             "bluesky_web",
             "change_proposals",
             "event_dispatcher",
+            "live_switches",
             "gchat_bridge",
             "nextcloud_bridge",
             "optimizer",
@@ -845,37 +849,41 @@ def test_shared_chain_is_listed_in_ascending_precedence() -> None:
     ``.env.shared`` would silently run on the shared values.
     """
     scenario = _scenario("env-shared-chain")
-    document = yaml.safe_load(_golden_text(scenario, "dispatch_worker"))
+    document = yaml.safe_load(_golden_text(scenario, "archive"))
 
-    assert document["services"]["dispatch-worker-1"]["env_file"] == [
-        *scenario.expected_chain,
-        ".env.agent-record.login.dispatch-worker-1",
-    ]
+    assert document["services"]["archive"]["env_file"] == list(scenario.expected_chain)
 
 
 @pytest.mark.parametrize("case", CASES, ids=_case_id)
 def test_every_shape_lists_the_chain_its_repo_carried(case: tuple[Scenario, str]) -> None:
-    """No shape drops or invents a chain member.
+    """No shape drops or invents a chain member, and no worker lists the chain.
 
     ``env_file:`` naming a path that is not there fails ``compose up`` outright,
     so membership is fixed at render time from the files the repo actually had.
-    The bridges do not render a chain; only the worker does. Every worker lists
-    its agent-record login after the chain, whatever the shape: the record is
-    always deployed. On the dispatch bus its own bus key file follows, and no
-    other worker's.
+    The bridges do not render a chain, and neither does the worker: it reads its
+    generated ``.env.dispatch-worker`` instead, then its agent-record login,
+    whatever the shape: the record is always deployed. On the dispatch bus its
+    own bus key file follows, and no other worker's.
     """
     scenario, key = case
+    if key == "archive":
+        document = yaml.safe_load(_golden_text(scenario, key))
+        for name, service in document["services"].items():
+            assert service["env_file"] == list(scenario.expected_chain), (
+                f"{scenario.name}/{name} lists a chain its repo did not carry"
+            )
+        return
     if key != "dispatch_worker":
         return
     document = yaml.safe_load(_golden_text(scenario, key))
     on_bus = scenario.services.get("dispatch_worker", {}).get("transport") == "bus"
     for name, service in document["services"].items():
-        expected = list(scenario.expected_chain)
+        expected = [".env.dispatch-worker"]
         expected.append(f".env.agent-record.login.{name}")
         if on_bus:
             expected.append(f".env.dispatch-bus.{name}")
         assert service["env_file"] == expected, (
-            f"{scenario.name}/{name} lists a chain its repo did not carry"
+            f"{scenario.name}/{name} lists other env files than its allow-list"
         )
 
 

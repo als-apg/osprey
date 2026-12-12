@@ -130,6 +130,9 @@ _GRAPHDB_CONFIG_PREFIX = f"services.{GRAPHDB_SERVICE_NAME}"
 _QMD_CONFIG_PREFIX = f"services.{QMD_SERVICE_NAME}"
 """Dotted-key spelling of the qmd sidecar's block on a profile's ``config:`` surface."""
 
+LIVE_SWITCHES_SERVICE = "live_switches"
+"""The live-switches service's key in ``services:`` and its layout slot's name."""
+
 _CHANNEL_FINDER_SERVER_ENABLED_KEY = "claude_code.servers.channel-finder.enabled"
 """The switch a render flips to take the channel finder out of its render."""
 
@@ -1605,7 +1608,29 @@ class BuildProfile:
             return self._renders_graphdb_block()
         if service == QMD_SERVICE_NAME:
             return self._renders_qmd_block()
+        if service == LIVE_SWITCHES_SERVICE:
+            return self._renders_live_switches_block()
         return self._renders_service_block(service)
+
+    def _renders_live_switches_block(self) -> bool:
+        """Whether the build may inject the live-switches service.
+
+        No profile key names it: the build injects it for a roster deployment
+        with an admin access level. The access levels live in their own files,
+        which this model does not read, so every roster deployment claims the
+        slot: a port that could be published is never left uncounted.
+        """
+        from osprey.deployment.web_terminals.roster import has_web_terminal_roster
+
+        from .build_profile_emit import effective_web_terminals
+
+        web_terminals = effective_web_terminals(self.config)
+        try:
+            return has_web_terminal_roster({"modules": {"web_terminals": web_terminals}})
+        except ValueError:
+            # A roster that does not read is validate's finding to raise; it
+            # renders no terminal, so no service and no port.
+            return False
 
     def _layout_seed(self, claimed: dict[str, int], base: int) -> dict[str, int]:
         """Return the layout ports this profile spends but never spells.

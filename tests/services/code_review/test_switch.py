@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from collections.abc import Iterator
 
 import pytest
@@ -292,6 +293,72 @@ def test_an_ancestor_of_this_account_is_believed(terminal, monkeypatch):
     _as_if_served_by(monkeypatch, os.getppid(), os.getuid())
 
     assert switched_off() == ReviewSwitchedOff(off_by="alice", off_at=1700000000.5)
+
+
+def test_an_off_answer_carries_its_end_time_and_reason(terminal, monkeypatch):
+    until = time.time() + 3600
+    terminal.answer({**OFF, "until": until, "reason": "beam study"})
+    _as_if_served_by(monkeypatch, os.getppid(), os.getuid())
+
+    assert switched_off() == ReviewSwitchedOff(
+        off_by="alice", off_at=1700000000.5, until=until, reason="beam study"
+    )
+
+
+def test_an_open_ended_off_answer_skips_with_no_end_time(terminal, monkeypatch):
+    terminal.answer({**OFF, "until": None, "reason": "  "})
+    _as_if_served_by(monkeypatch, os.getppid(), os.getuid())
+
+    assert switched_off() == ReviewSwitchedOff(off_by="alice", off_at=1700000000.5)
+
+
+@pytest.mark.parametrize(
+    "until",
+    [-1.0, "noon", True, [1]],
+    ids=["passed", "string", "bool", "list"],
+)
+def test_an_off_answer_whose_end_has_passed_or_cannot_be_read_reviews(terminal, monkeypatch, until):
+    terminal.answer({**OFF, "until": time.time() + until if until == -1.0 else until})
+    _as_if_served_by(monkeypatch, os.getppid(), os.getuid())
+
+    assert switched_off() is None
+
+
+def test_an_off_answer_whose_end_is_not_finite_reviews(terminal, monkeypatch):
+    terminal.answer(b'{"on": false, "off_by": "alice", "until": NaN}')
+    _as_if_served_by(monkeypatch, os.getppid(), os.getuid())
+
+    assert switched_off() is None
+
+
+# ---- The words every surface uses ----
+
+
+def test_the_phrase_names_no_end_time_and_no_reason_when_there_are_none():
+    off = ReviewSwitchedOff(off_by="alice", off_at=1700000000.0)
+    at = time.strftime("%Y-%m-%d %H:%M", time.localtime(1700000000.0))
+
+    assert off.phrase() == f"switched off in this terminal by alice at {at}"
+    assert ReviewSwitchedOff().phrase() == "switched off in this terminal"
+
+
+def test_the_phrase_names_a_same_day_end_by_its_time_only():
+    now = time.mktime((2026, 12, 11, 9, 0, 0, 0, 0, -1))
+    until = time.mktime((2026, 12, 11, 17, 30, 0, 0, 0, -1))
+
+    assert ReviewSwitchedOff(off_by="alice", until=until).phrase(now=now) == (
+        "switched off in this terminal by alice until 17:30"
+    )
+
+
+def test_the_phrase_names_a_later_end_with_its_date_and_the_reason_on_one_line():
+    now = time.mktime((2026, 12, 11, 9, 0, 0, 0, 0, -1))
+    until = time.mktime((2026, 12, 12, 8, 0, 0, 0, 0, -1))
+    off = ReviewSwitchedOff(until=until, reason="beam\n study ")
+
+    assert off.phrase(now=now) == (
+        "switched off in this terminal until 2026-12-12 08:00 (reason: beam study)"
+    )
 
 
 def test_an_ancestor_running_as_another_account_is_no_answer(terminal, monkeypatch):

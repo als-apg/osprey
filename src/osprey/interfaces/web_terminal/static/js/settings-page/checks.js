@@ -22,14 +22,23 @@
  * check its switch has turned off reads in amber with who turned it off and
  * when, and a change frame re-draws the detail. Only the admin, and only when
  * the server says the switches may move, gets each switch's row under its
- * check; any other login sees no switch control at all.
+ * check; any other login sees no switch control at all. That row is a live
+ * control, set apart from the proposable switch on the check's own row: it
+ * carries the served "live" mark, acts at once through the live-switches
+ * dialog, and never stages a line in the tray.
  */
 
 import { fetchJSON } from '../api.js';
-import { rulesSpans } from '../code-review-tab.js';
-import { offSentence, switchRow, watchSafetySwitches } from '../safety-switches.js';
+import {
+  offSentence,
+  refreshSafetySwitches,
+  rulesSpans,
+  switchRow,
+  watchSafetySwitches,
+} from '../safety-switches.js';
 import { el } from '/design-system/js/dom.js';
 import { renderState } from '/design-system/js/panel-state.js';
+import { liveRowOf, openOffDialog } from './live-switches.js';
 import { registerSettingsDetail, textEl } from './page.js';
 import {
   NO_STAGING,
@@ -71,7 +80,7 @@ import {
  *     on: boolean,
  *     value: string | null,
  *     meaning: string,
- *     rows?: Array<{ name: string, on: boolean, change: RowChange }>,
+ *     rows?: Array<{ name: string, label: string, on: boolean, change: RowChange }>,
  *   },
  * }} ChecksPayload
  */
@@ -172,6 +181,23 @@ function watchdogValue(watchdog) {
 }
 
 /**
+ * The admin's live switch under its check: the shared switch row, marked live
+ * with the served word, whose off goes through the live-switches dialog, the
+ * one switch-off dialog. It posts to the switch itself and never to the tray.
+ * @param {SafetySwitch} sw
+ * @param {import('./live-switches.js').LiveCopy} copy  the live row's words
+ */
+function liveControl(sw, copy) {
+  const row = switchRow(sw, true, refreshSafetySwitches, {
+    offDialog: (s) => openOffDialog(s, copy),
+  });
+  row.classList.add('live-control');
+  if (copy.live)
+    row.querySelector('.safety-switch-text')?.appendChild(textEl(copy.live, 'live-tag', 'span'));
+  return row;
+}
+
+/**
  * Code review's rows while it is on: when it objects, the time limit and the
  * reviewer's rules quoted.
  * @param {ChecksPayload['code_review']} review
@@ -213,18 +239,19 @@ function reviewDetails(review, rules, staging) {
 }
 
 /**
- * One row per watchdog, the running ones first, each with its switch.
+ * One row per watchdog, the running ones first, each with its switch. The
+ * row reads the served label; the id only marks the row (`data-name`).
  * @param {NonNullable<ChecksPayload['watchdog']['rows']>} rows
  * @param {Staging} staging
  * @returns {HTMLElement[]}
  */
 function watchdogRows(rows, staging) {
   return rows.flatMap((watchdog) => {
-    const row = valueRow(watchdog.name, watchdog.on ? 'on' : 'off', !watchdog.on);
+    const row = valueRow(watchdog.label, watchdog.on ? 'on' : 'off', !watchdog.on);
     row.classList.add('watchdog-row');
     row.dataset.name = watchdog.name;
     return withControl(row, staging, watchdog.change, (c) =>
-      switchControl(staging, c, watchdog.name)
+      switchControl(staging, c, watchdog.label)
     );
   });
 }
@@ -233,9 +260,16 @@ function watchdogRows(rows, staging) {
  * Draw the detail.
  * @param {HTMLElement} body
  * @param {ChecksPayload} data
- * @param {{ rules?: string | null, live?: SafetySwitchState | null, admin?: boolean, staging?: Staging }} [extra]
+ * @param {{
+ *   rules?: string | null,
+ *   live?: SafetySwitchState | null,
+ *   admin?: boolean,
+ *   staging?: Staging,
+ *   liveCopy?: import('./live-switches.js').LiveCopy | null,
+ * }} [extra]
  *   the reviewer's rules text, the switches' live state, whether the viewer is
- *   the admin, and what the controls read and call (values only without it)
+ *   the admin, what the controls read and call (values only without it), and
+ *   the live row's words for the admin's live switches
  */
 export function drawChecks(body, data, extra = {}) {
   const staging = extra.staging ?? NO_STAGING;
@@ -262,7 +296,8 @@ export function drawChecks(body, data, extra = {}) {
     const liveOff = sw !== null && !sw.on;
     node.append(...control(valueRow(label, value, off || liveOff)));
     if (sw && liveOff) node.appendChild(textEl(offSentence(sw), 'line warn live-off'));
-    if (sw && showSwitches) node.appendChild(switchRow(sw, true));
+    // The control needs the live row's words: without them there is no dialog to turn it off in.
+    if (sw && showSwitches && extra.liveCopy) node.appendChild(liveControl(sw, extra.liveCopy));
     node.append(...details);
     return node;
   };
@@ -350,8 +385,9 @@ async function loadChecks(body, context) {
   const admin = context.overview.admin === true;
   const changes = changesOf(context.overview);
   const staging = changes ? liveStaging(changes) : NO_STAGING;
+  const liveCopy = liveRowOf(context.overview)?.copy ?? null;
   let current = live;
-  const redraw = () => drawChecks(body, data, { rules, live: current, admin, staging });
+  const redraw = () => drawChecks(body, data, { rules, live: current, admin, staging, liveCopy });
   redraw();
   const stop = watchSafetySwitches((state) => {
     if (!body.isConnected) {

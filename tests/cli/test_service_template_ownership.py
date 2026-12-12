@@ -92,8 +92,9 @@ class TestBuildRefreshHonorsClaims:
 
         count = _copy_service_templates(project_path)
 
-        # postgresql, and agent_record, which every deployment renders.
-        assert count == 2
+        # postgresql, and the two templates every project carries: agent_record
+        # and archive_job.
+        assert count == 3
         assert "locally edited" not in stale.read_text(encoding="utf-8")
 
     def test_claimed_service_is_left_untouched(self, tmp_path: Path) -> None:
@@ -106,8 +107,8 @@ class TestBuildRefreshHonorsClaims:
 
         count = _copy_service_templates(project_path)
 
-        # Only agent_record, which every deployment renders.
-        assert count == 1
+        # Only the two templates every project carries: agent_record and archive_job.
+        assert count == 2
         assert claimed.read_text(encoding="utf-8") == "# locally edited\n"
 
     def test_claim_of_one_service_does_not_shield_another(self, tmp_path: Path) -> None:
@@ -120,8 +121,9 @@ class TestBuildRefreshHonorsClaims:
 
         count = _copy_service_templates(project_path)
 
-        # postgresql, and agent_record, which every deployment renders.
-        assert count == 2
+        # postgresql, and the two templates every project carries: agent_record
+        # and archive_job.
+        assert count == 3
         assert "locally edited" not in edited.read_text(encoding="utf-8")
 
 

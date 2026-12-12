@@ -37,7 +37,7 @@ first and refused to a write the gate admitted on the panel token:
 - ``POST /admin/decline`` declines one sent line, with an optional reason.
 - ``POST /admin/accept-all`` accepts every sent line accept would accept
   without a typed name or a confirmation, leaving the lines whose marks are in
-  ``change_rules.accept_all_skips``.
+  ``change_rules.accept_all_skips``; it names each line it left, with its marks.
 - ``POST /admin/send-and-accept`` takes one line of the admin's own tray
   straight to accepted, with the same typed name, conflict key
   and base check, judged with the full
@@ -83,7 +83,7 @@ import dataclasses
 import hashlib
 import logging
 import os
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Final
@@ -101,14 +101,13 @@ from osprey.interfaces.change_proposals import (
     SERVICE_NAME,
 )
 from osprey.interfaces.common_middleware import PANEL_ADMISSION_STATE_KEY
-from osprey.interfaces.web_terminal.routes.admin_gate import _require_config_panel
-from osprey.interfaces.web_terminal.routes.proxy import (
-    _backend_earns_credentials,
-    _owner_header,
-    _panel_auth_header,
-    _resolve_panel_url,
-    _terminal_secret_header,
+from osprey.interfaces.web_terminal.door_service import (
+    Answer,
+    NoService,
+    Unreachable,
+    call_door_service,
 )
+from osprey.interfaces.web_terminal.routes.admin_gate import _require_config_panel
 from osprey.interfaces.web_terminal.settings_page import payload
 from osprey.interfaces.web_terminal.settings_page.payload import SecretValueRefused
 from osprey.interfaces.web_terminal.settings_page.render_reader import (
@@ -117,7 +116,14 @@ from osprey.interfaces.web_terminal.settings_page.render_reader import (
     lookup,
     read_render,
 )
-from osprey.settings_changes.handles import LIMITS, BaseSource, FileKind, base_source_of, handle_of
+from osprey.settings_changes.handles import (
+    LIMITS,
+    WATCHDOG,
+    BaseSource,
+    FileKind,
+    base_source_of,
+    handle_of,
+)
 from osprey.settings_changes.judge import (
     ChangeFacts,
     Refusal,
@@ -203,6 +209,16 @@ _UNCHECKABLE: Final = "The pull request service could not check these changes; n
 _NOTHING_NAMED: Final = "Choose at least one accepted change."
 _NOT_ACCEPTED: Final = "Only accepted changes can be prepared; reload and choose again."
 _NOT_PREPARED: Final = "The pull request could not be prepared; the changes are accepted again."
+#: The sentence for each kind of preparation the service refuses with no line verdict.
+_PREPARE_REFUSED: Final[Mapping[str, str]] = {
+    "machine_limits": (
+        "Channel limits are kept in the machine repository, so a limits change is made "
+        "there; the changes are accepted again."
+    ),
+    "build_refused": "The build refuses these changes; the changes are accepted again.",
+    "refused": "A change could not be written; the changes are accepted again.",
+    "timed_out": "Preparing the pull request took too long; the changes are accepted again.",
+}
 _STILL_PREPARING: Final = (
     "The pull request is still being prepared; reload in a few minutes to see it."
 )
@@ -297,13 +313,14 @@ def _broadcast(request: Request) -> None:
 # -- draftable rows -------------------------------------------------------------
 
 
-def _changes_in(node: Any, label: str | None = None) -> Iterator[tuple[str | None, dict]]:
-    """Every ``change`` object in a payload, with the label of the row carrying it."""
+def _changes_in(
+    node: Any, label: str | None = None
+) -> Iterator[tuple[str | None, Mapping[str, Any]]]:
+    """Every row of a payload that carries a ``change`` object, with the row's label."""
     if isinstance(node, Mapping):
         own = node.get("label") or node.get("name") or label
-        change = node.get("change")
-        if isinstance(change, Mapping):
-            yield own, dict(change)
+        if isinstance(node.get("change"), Mapping):
+            yield own, node
         for key, child in node.items():
             if key != "change":
                 yield from _changes_in(child, own if isinstance(own, str) else label)
@@ -312,20 +329,61 @@ def _changes_in(node: Any, label: str | None = None) -> Iterator[tuple[str | Non
             yield from _changes_in(child, label)
 
 
+#: The section builders carrying draftable rows, permissions first.
+_SECTIONS: Final = ("permissions", "checks", "channel_limits", "assistant")
+
+#: The builder of each page section a config key's family is shown in.
+_BUILDER_OF_PAGE: Final = {
+    "permissions": "permissions",
+    "checks": "checks",
+    "channel-limits": "channel_limits",
+    "assistant": "assistant",
+}
+
+
+def _sections_of(handle: str) -> tuple[str, ...]:
+    """The section builders whose payload can carry ``handle``'s row.
+
+    A handle names its section by its kind; a config key reads its family's
+    page, through the map key above it when it has no row of its own. A key
+    no section claims is looked for in every section.
+    """
+    found = handle_of(handle)
+    if found is not None:
+        if found[0] is LIMITS:
+            return ("channel_limits",)
+        if found[0] is WATCHDOG:
+            return ("checks",)
+        return ("assistant",)
+    segments = handle.split(".")
+    for depth in (len(segments), len(segments) - 1):
+        try:
+            page = registry().family_of(".".join(segments[:depth])).page
+        except KeyError:
+            continue
+        builder = _BUILDER_OF_PAGE.get(page) if page is not None else None
+        return (builder,) if builder is not None else _SECTIONS
+    return _SECTIONS
+
+
+def _sections(
+    facts: RenderFacts, login: str, names: Sequence[str] = _SECTIONS
+) -> dict[str, dict[str, Any]]:
+    """Builder name -> its section payload, for the builders named, in order."""
+    return {name: getattr(payload, name)(facts, login=login, environ=os.environ) for name in names}
+
+
 def _draftable(facts: RenderFacts, login: str) -> dict[str, dict[str, Any]]:
     """Handle -> the row this login may propose, as the page builds it."""
-    sections = [
-        builder(facts, login=login, environ=os.environ)
-        for builder in (
-            payload.permissions,
-            payload.checks,
-            payload.channel_limits,
-            payload.assistant,
-        )
-    ]
+    return _draftable_in(_sections(facts, login))
+
+
+def _draftable_in(sections: Mapping[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Handle -> the row this login may propose, in the sections given."""
     rows: dict[str, dict[str, Any]] = {}
-    for section in sections:
-        for label, change in _changes_in(section):
+    for section in sections.values():
+        for label, row in _changes_in(section):
+            change = row["change"]
             handle = change.get("handle")
             if change.get("may_propose") is True and isinstance(handle, str):
                 rows.setdefault(
@@ -341,16 +399,77 @@ def _draftable(facts: RenderFacts, login: str) -> dict[str, dict[str, Any]]:
     return rows
 
 
-def _row(facts: RenderFacts, login: str, handle: str) -> dict[str, Any] | None:
-    """The draftable row of ``handle``; a channel the limits table lacks is paged for."""
-    found = _draftable(facts, login).get(handle)
+#: The approval policy that runs an action without asking; every other policy asks.
+_SKIP_POLICY: Final = "skip"
+
+
+def _value_words_in(
+    sections: Mapping[str, dict[str, Any]],
+) -> dict[str, Callable[[Any], str | None]]:
+    """Handle -> the words its row shows for a value, in the sections given.
+
+    A permission row reads its policy in the words every permission row is
+    served with (asks or runs, by whether the policy skips asking); any other
+    row has only the word it shows for its current value. A value no row has
+    a word for reads ``None``.
+    """
+    permissions = sections.get("permissions") or {}
+    asks: dict[bool, str] = {}
+    for group in permissions.get("groups") or ():
+        for row in group.get("rows") or ():
+            if isinstance(row.get("value"), str):
+                asks.setdefault(row.get("asks") is True, row["value"])
+
+    def policy(value: Any) -> str | None:
+        return asks.get(value != _SKIP_POLICY) if isinstance(value, str) else None
+
+    words: dict[str, Callable[[Any], str | None]] = {}
+    for _label, found in _changes_in(permissions):
+        handle = (found.get("change") or {}).get("handle")
+        if isinstance(handle, str):
+            words.setdefault(handle, policy)
+    for name, section in sections.items():
+        if name == "permissions":
+            continue
+        for _label, found in _changes_in(section):
+            change = found.get("change") or {}
+            handle, shown = change.get("handle"), found.get("value")
+            if isinstance(handle, str) and isinstance(shown, str):
+                words.setdefault(handle, _shown_at(change.get("current"), shown))
+    return words
+
+
+def _shown_at(current: Any, shown: str) -> Callable[[Any], str | None]:
+    """The words ``shown`` for the value ``current`` and none for any other."""
+
+    def word(value: Any) -> str | None:
+        return shown if value == current else None
+
+    return word
+
+
+def _words_for(request: Request, login: str) -> dict[str, Callable[[Any], str | None]]:
+    """This terminal's value words; none when the render cannot be read."""
+    try:
+        return _value_words_in(_sections(_facts(request), login))
+    except Exception:  # the words decorate the lines; raw values still print
+        logger.warning("settings-changes value words unavailable", exc_info=True)
+        return {}
+
+
+def _row(
+    facts: RenderFacts, login: str, handle: str, sections: Mapping[str, dict[str, Any]]
+) -> dict[str, Any] | None:
+    """The draftable row of ``handle`` in ``sections``; a channel the limits table lacks is paged for."""
+    found = _draftable_in(sections).get(handle)
     if found is not None:
         return found
     target = handle_of(handle)
     if target is None or target[0] is not LIMITS:
         return None
     page = payload.not_listed(facts, query=target[1], offset=0, login=login, environ=os.environ)
-    for label, change in _changes_in(page):
+    for label, row in _changes_in(page):
+        change = row["change"]
         if change.get("handle") == handle and change.get("may_propose") is True:
             return {"handle": handle, "label": label, "current": change.get("current")}
     return None
@@ -383,10 +502,23 @@ def _source_fact(judged: ChangeFacts, handle: str, current: Any) -> dict[str, An
     return {"on": current is True}
 
 
-def _lines_view(request: Request_, states: Mapping[str, str] | None = None) -> list[dict[str, Any]]:
-    """The request's lines as JSON, each with its state when ``states`` is given."""
+def _lines_view(
+    request: Request_,
+    words: Mapping[str, Callable[[Any], str | None]],
+    states: Mapping[str, str] | None = None,
+) -> list[dict[str, Any]]:
+    """The request's lines as JSON, each with its state when ``states`` is given.
+
+    Each line carries ``old_word`` and ``new_word``: its values in the words
+    the page's row shows, ``None`` where the row has no word for one.
+    """
     views = []
     for view, line in zip(dump_request(request)["lines"], request.lines, strict=True):
+        word = words.get(line.handle)
+        view["old_word"] = word(view["old"]) if word is not None else None
+        view["new_word"] = (
+            word(view["new"]) if word is not None and view["new"] is not None else None
+        )
         if states is not None:
             view["state"] = states[line.id]
         views.append(view)
@@ -429,7 +561,8 @@ async def post_draft_line(body: DraftLineBody, request: Request) -> dict[str, An
     by = _by(request)
     facts = _facts(request)
     try:
-        row = _row(facts, login, body.handle)
+        sections = _sections(facts, login, _sections_of(body.handle))
+        row = _row(facts, login, body.handle, sections)
     except SecretValueRefused:
         raise _refuse(500, _HIDDEN_VALUE) from None
     if row is None:
@@ -460,7 +593,8 @@ async def post_draft_line(body: DraftLineBody, request: Request) -> dict[str, An
         return {"line": None, "removed": True}
     tray = store.draft(login)
     assert tray is not None
-    view = next(v for v in _lines_view(tray) if v["id"] == written.id)
+    words = _value_words_in(sections)
+    view = next(v for v in _lines_view(tray, words) if v["id"] == written.id)
     return {"line": view, "removed": False}
 
 
@@ -470,7 +604,7 @@ async def get_draft(request: Request) -> dict[str, Any]:
     store, login = _store(request)
     with _store_errors():
         staged = store.draft(login)
-    return {"lines": _lines_view(staged) if staged is not None else []}
+    return {"lines": _lines_view(staged, _words_for(request, login)) if staged is not None else []}
 
 
 @router.delete(f"{PREFIX}/draft/{{line_id:path}}")
@@ -524,21 +658,41 @@ async def post_withdraw(body: WithdrawBody, request: Request) -> dict[str, Any]:
     return {"withdrawn": body.line_id}
 
 
+def _filed_lines(
+    entry: Filed,
+    words: Mapping[str, Callable[[Any], str | None]],
+    decorate: Callable[[Filed, Line, dict[str, Any]], dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Each line of a filed request as served, with its state, then *decorate*'s fields."""
+    lines = entry.request.lines
+    views = _lines_view(
+        entry.request, words, {line.id: entry.state(line.id).value for line in lines}
+    )
+    return [decorate(entry, line, view) for line, view in zip(lines, views, strict=True)]
+
+
+def _mine_line(entry: Filed, line: Line, view: dict[str, Any]) -> dict[str, Any]:
+    """One of the login's lines with its decision: who decided, why, and the pull request."""
+    decision = entry.decision(line.id)
+    view["decided_by"] = decision.by if decision is not None else None
+    view["decision_reason"] = (decision.reason or None) if decision is not None else None
+    view["url"] = decision.url if decision is not None else None
+    return view
+
+
 @router.get(f"{PREFIX}/mine")
 async def get_mine(request: Request) -> dict[str, Any]:
-    """This login's sent requests, oldest first, each line with its state."""
+    """This login's sent requests, oldest first, each line with its state and decision."""
     store, login = _store(request)
     with _store_errors():
         filed = store.mine(login)
+    words = _words_for(request, login)
     return {
         "requests": [
             {
                 "id": entry.request.id,
                 "created": entry.request.created,
-                "lines": _lines_view(
-                    entry.request,
-                    {line.id: entry.state(line.id).value for line in entry.request.lines},
-                ),
+                "lines": _filed_lines(entry, words, _mine_line),
             }
             for entry in filed
         ]
@@ -663,7 +817,7 @@ def _base(facts: RenderFacts, login: str, line: Line, base_of_line: Any) -> _Bas
     if line.scope is Scope.TIER and _tier_set(judged, line.handle):
         return unchecked
     try:
-        row = _row(facts, login, line.handle)
+        row = _row(facts, login, line.handle, _sections(facts, login, _sections_of(line.handle)))
     except SecretValueRefused:
         raise _refuse(500, _HIDDEN_VALUE) from None
     if row is None:
@@ -741,69 +895,23 @@ def _decide(
 # -- the pull request service ------------------------------------------------------
 
 
-class _NoService(Exception):
-    """No pull request service: none is declared, or it is not set up."""
-
-
-class _Unreachable(Exception):
-    """The service did not answer; ``reached`` when the call may have arrived."""
-
-    def __init__(self, reached: bool) -> None:
-        super().__init__("the pull request service did not answer")
-        self.reached = reached
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class _Answer:
-    status: int
-    body: Any
-
-    @property
-    def detail(self) -> Any:
-        return self.body.get("detail") if isinstance(self.body, Mapping) else None
-
-
 async def _service(
     request: Request,
     method: str,
     path: str,
     payload: Any = None,
     timeout: httpx.Timeout | None = None,
-) -> _Answer:
+) -> Answer:
     """One call to the pull request service, with the credentials the proxy injects.
 
     Raises:
-        _NoService: No service is declared here, or it answers that it is not
+        NoService: No service is declared here, or it answers that it is not
             set up (a not-set-up answer carries a sentence, a refusal a code).
-        _Unreachable: The service is declared but did not answer.
+        Unreachable: The service is declared but did not answer.
     """
-    url = _resolve_panel_url(request, SERVICE_NAME)
-    if not url:
-        raise _NoService
-    client = getattr(request.app.state, "proxy_client", None)
-    if client is None or not _backend_earns_credentials(request, SERVICE_NAME, url):
-        raise _Unreachable(reached=False)
-    headers = {
-        **_terminal_secret_header(request, SERVICE_NAME, url),
-        **_panel_auth_header(request, SERVICE_NAME, url),
-        **_owner_header(request, SERVICE_NAME, url),
-    }
-    extra: dict[str, Any] = {} if timeout is None else {"timeout": timeout}
-    try:
-        response = await client.request(
-            method, url.rstrip("/") + path, json=payload, headers=headers, **extra
-        )
-    except (httpx.ConnectError, httpx.ConnectTimeout):
-        raise _Unreachable(reached=False) from None
-    except httpx.HTTPError:
-        raise _Unreachable(reached=True) from None
-    try:
-        body = response.json()
-    except ValueError:
-        body = None
-    answer = _Answer(response.status_code, body)
+    answer = await call_door_service(request, SERVICE_NAME, method, path, payload, timeout)
     if answer.status == NOT_SET_UP_STATUS and not isinstance(answer.detail, Mapping):
-        raise _NoService
+        raise NoService
     return answer
 
 
@@ -811,9 +919,9 @@ async def _require_service(request: Request) -> None:
     """Refused with the "not set up" sentence unless a set-up service answers."""
     try:
         answer = await _service(request, "GET", "/health")
-    except _NoService:
+    except NoService:
         raise _refuse(409, _words()["no_forge"]) from None
-    except _Unreachable:
+    except Unreachable:
         raise _refuse(502, _UNREACHABLE) from None
     if answer.status != 200 or not isinstance(answer.body, Mapping):
         raise _refuse(502, _UNREACHABLE)
@@ -836,9 +944,9 @@ async def _preview(
     """
     try:
         answer = await _service(request, "POST", PREVIEW_ROUTE, _named(refs))
-    except _NoService:
+    except NoService:
         return None
-    except _Unreachable:
+    except Unreachable:
         raise _refuse(502, _UNREACHABLE) from None
     if answer.status == 502:
         raise _refuse(502, _UNREACHABLE)
@@ -889,14 +997,29 @@ async def _accept_base(
     return _seen_base(previewed)
 
 
+def _label_of(handle: Any) -> str:
+    """The row label a line on ``handle`` is shown under, never the handle itself."""
+    if not isinstance(handle, str):
+        return ""
+    row = registry().keys.get(handle)
+    if row is not None and row.label:
+        return row.label
+    found = handle_of(handle)
+    if found is not None:
+        kind, name = found
+        return payload._watchdog_label(name) if kind.kind == "watchdogs" else name
+    return payload.humanize(handle.rsplit(".", 1)[-1])
+
+
 def _preview_view(seen: Mapping[str, Any]) -> dict[str, Any]:
-    """One previewed line as the admin's page reads it."""
+    """One previewed line as the admin's page reads it, under its row label."""
     refusal = refusal_of_verdict(seen.get("refusal"))
     found_marks = seen.get("marks")
     marks = found_marks if isinstance(found_marks, list) else []
     return {
         "request_id": seen.get("request_id"),
-        "handle": seen.get("line"),
+        # A line's id is its handle.
+        "label": _label_of(seen.get("line")),
         "sender": seen.get("sender"),
         "state": seen.get("state"),
         "file": seen.get("file"),
@@ -993,6 +1116,23 @@ class _Outcome:
     kind: str
     url: str | None = None
     moved: tuple[dict[str, Any], ...] = ()
+    sentence: str = _NOT_PREPARED
+
+
+def _refusal_sentence(detail: Mapping[str, Any]) -> str:
+    """The page's sentence for a preparation the service refused with ``detail``.
+
+    A refused line is named by its verdict's fault sentence; any other refusal
+    by the sentence of its kind. The service's own message is never relayed: it
+    can name files and tools.
+    """
+    for item in detail.get("lines") or ():
+        refusal = refusal_of_verdict(item.get("refusal")) if isinstance(item, Mapping) else None
+        if refusal is not None:
+            sentence: str = _words()["faults"][refusal.fault_id.value]
+            return sentence
+    code = detail.get("code")
+    return _PREPARE_REFUSED.get(code, _NOT_PREPARED) if isinstance(code, str) else _NOT_PREPARED
 
 
 async def _propose(request: Request, store: RequestStore, login: str, group: _Group) -> _Outcome:
@@ -1000,17 +1140,18 @@ async def _propose(request: Request, store: RequestStore, login: str, group: _Gr
 
     Opened: every line ``in_pull_request`` with the URL. Base moved: the moved
     lines back to ``sent`` (their decisions void), the rest to ``accepted``.
-    Not set up, not reached, or refused: back to ``accepted``. A call that may
+    Not set up, not reached, or refused: back to ``accepted``, a refusal
+    carrying the page's sentence for it. A call that may
     have arrived and did not answer leaves the group ``preparing`` for the
     next prepare to resolve once it is stale.
     """
     refs = [(entry.request.id, line.id) for entry, line in group]
     try:
         answer = await _service(request, "POST", PROPOSALS_ROUTE, _named(refs), _CALL_TIMEOUT)
-    except _NoService:
+    except NoService:
         _back(store, login, group)
         return _Outcome("no_service")
-    except _Unreachable as exc:
+    except Unreachable as exc:
         if exc.reached:
             return _Outcome("in_flight")
         _back(store, login, group)
@@ -1031,7 +1172,7 @@ async def _propose(request: Request, store: RequestStore, login: str, group: _Gr
     detail = answer.detail if isinstance(answer.detail, Mapping) else {}
     if detail.get("code") != "moved":
         _back(store, login, group)
-        return _Outcome("refused")
+        return _Outcome("refused", sentence=_refusal_sentence(detail))
     seen = {
         (item.get("request_id"), item.get("line")): item
         for item in detail.get("lines") or ()
@@ -1070,24 +1211,15 @@ def _incoming_line(entry: Filed, line: Line, view: dict[str, Any]) -> dict[str, 
 @router.get(f"{PREFIX}/admin/incoming")
 async def get_incoming(request: Request) -> dict[str, Any]:
     """Every login's sent requests, oldest first, each line as the admin decides it."""
-    store, _ = _admin(request)
+    store, login = _admin(request)
+    words = _words_for(request, login)
     return {
         "requests": [
             {
                 "id": entry.request.id,
                 "sender": entry.request.sender,
                 "created": entry.request.created,
-                "lines": [
-                    _incoming_line(entry, line, view)
-                    for line, view in zip(
-                        entry.request.lines,
-                        _lines_view(
-                            entry.request,
-                            {line.id: entry.state(line.id).value for line in entry.request.lines},
-                        ),
-                        strict=True,
-                    )
-                ],
+                "lines": _filed_lines(entry, words, _incoming_line),
             }
             for entry in _incoming(store)
         ]
@@ -1130,21 +1262,36 @@ async def post_decline(body: DeclineBody, request: Request) -> dict[str, Any]:
 
 @router.post(f"{PREFIX}/admin/accept-all")
 async def post_accept_all(request: Request) -> dict[str, Any]:
-    """Accept every sent line that needs no typed name or confirmation; the rest stay."""
+    """Accept every sent line that needs no typed name or confirmation; the rest stay.
+
+    The answer names each line it accepted and each sent line it left, the
+    left ones with the marks they carry, so the admin sees which loosening
+    lines are still theirs to decide.
+    """
     store, login = _admin(request)
     filed = _incoming(store)
     held = _holding(filed)
     skips = registry().change_rules.accept_all_skips
     facts = _facts(request)
     accepted: list[dict[str, str]] = []
-    skipped = 0
+    skipped: list[dict[str, Any]] = []
+
+    def skip(entry: Filed, line: Line, marks: frozenset[str]) -> None:
+        skipped.append(
+            {
+                "request_id": entry.request.id,
+                "line_id": line.id,
+                "marks": [mark for mark in CHANGE_MARKS if mark in marks],
+            }
+        )
+
     candidates = []
     for entry in filed:
         for line in entry.request.lines:
             if entry.state(line.id) is not RequesterState.SENT:
                 continue
             if line.marks & skips or judge_at_accept(registry(), line):
-                skipped += 1
+                skip(entry, line, line.marks)
                 continue
             candidates.append((entry, line))
     seen = (
@@ -1157,7 +1304,7 @@ async def post_accept_all(request: Request) -> dict[str, Any]:
         if previewed is None:
             base = _base(facts, login, line, line.source_fact)
         elif _seen_refusal(previewed) is not None:
-            skipped += 1
+            skip(entry, line, line.marks)
             continue
         else:
             base = _seen_base(previewed)
@@ -1166,7 +1313,7 @@ async def post_accept_all(request: Request) -> dict[str, Any]:
             or base.marks & skips
             or _accept_refusal(line, entry.request.sender, base, held, "")
         ):
-            skipped += 1
+            skip(entry, line, base.marks)
             continue
         try:
             _decide(
@@ -1179,7 +1326,7 @@ async def post_accept_all(request: Request) -> dict[str, Any]:
                 marks=base.marks,
             )
         except HTTPException:
-            skipped += 1
+            skip(entry, line, base.marks)
             continue
         held.add(conflict_key(line, entry.request.sender))
         accepted.append({"request_id": entry.request.id, "line_id": line.id})
@@ -1305,4 +1452,4 @@ async def post_prepare(body: LinesBody, request: Request) -> Any:
         raise _refuse(504, _STILL_PREPARING)
     if outcome.kind == "unreachable":
         raise _refuse(502, _UNREACHABLE)
-    raise _refuse(409, _NOT_PREPARED)
+    raise _refuse(409, outcome.sentence)

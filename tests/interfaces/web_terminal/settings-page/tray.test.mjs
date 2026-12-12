@@ -31,7 +31,12 @@ import {
   sectionOf,
 } from '../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/tray.js';
 
-/** @typedef {import('../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/draft.js').DraftLine} DraftLine */
+/**
+ * @typedef {import('../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/draft.js').DraftLine & {
+ *   old_word?: string | null,
+ *   new_word?: string | null,
+ * }} DraftLine
+ */
 
 const COPY = {
   no_tray: 'Proposed changes are not available on this login.',
@@ -223,7 +228,10 @@ function allowedAtoms() {
   walk(ROWS.map((r) => r.label));
   walk(Object.values(LABELS));
   atoms.push('alice', 'carol', 'Settings', MOVED, TYPE_NAME, ...Object.values(CONTROL_WORDS));
-  for (const l of lines) atoms.push(String(l.old), String(l.new), l.reason, l.handle);
+  for (const l of lines) {
+    atoms.push(String(l.old), String(l.new), l.reason, l.handle);
+    atoms.push(l.old_word ?? '', l.new_word ?? '');
+  }
   return atoms.filter(Boolean).sort((a, b) => b.length - a.length);
 }
 
@@ -336,6 +344,30 @@ describe('tray view', () => {
       'Permissions, applies to every login',
       'Checks, applies to every login',
     ]);
+  });
+
+  test('prints a line in the words its row shows, raw values only where a word is null', async () => {
+    lines = [
+      line('approval.tools.channel_write', 'always', 'skip', {
+        old_word: 'Asks me first',
+        new_word: 'Runs without asking',
+      }),
+      line('watchdogs.beam.enabled', false, true, { old_word: 'Off', new_word: null }),
+    ];
+    const body = await openTray();
+    const vals = (/** @type {string} */ handle) =>
+      body.querySelector(`[data-handle="${handle}"] .vals`)?.textContent;
+    expect(vals('approval.tools.channel_write')).toBe('Asks me first → Runs without asking');
+    expect(vals('watchdogs.beam.enabled')).toBe('Off → true');
+    expectOnlyServedWords(body);
+  });
+
+  test('a removed line still reads removed beside its old word', async () => {
+    lines = [line('approval.tools.channel_write', 'always', null, { old_word: 'Asks me first' })];
+    const body = await openTray();
+    expect(body.querySelector('.vals')?.textContent).toBe(
+      `Asks me first → ${CONTROL_WORDS.removed}`
+    );
   });
 
   test('draws label, values, served marks, the assistant tag and the optional reason', async () => {

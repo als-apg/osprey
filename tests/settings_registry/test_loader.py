@@ -1,8 +1,9 @@
 """The settings registry loader: typed records, family grammar, derivations, refusals.
 
-Every case writes a small manifest into ``tmp_path``; the packaged manifest is
-not read here. Each refusal has one negative case that breaks a valid manifest
-in exactly one place.
+Every case writes a small manifest into ``tmp_path``. Each refusal has one
+negative case that breaks a valid manifest in exactly one place. The packaged
+manifest is read only at the end, for the live facts the page's live switches
+and notes are built on.
 """
 
 from __future__ import annotations
@@ -163,6 +164,22 @@ def test_records_are_read_only(tmp_path: Path) -> None:
         reg.keys["hooks"].raw["default"] = 1  # type: ignore[index]
     with pytest.raises(AttributeError):
         reg.families[0].label = "other"  # type: ignore[misc]
+
+
+def test_a_live_family_without_keys_loads(tmp_path: Path) -> None:
+    """A family changed on the page and live at once may claim no config key."""
+    document = copy.deepcopy(BASE)
+    document["setting_families"]["notes"] = _family(
+        [], may_change=False, scope="login", change_by="page", takes_effect="live"
+    )
+    reg = _load(tmp_path, document)
+    notes = next(family for family in reg.families if family.id == "notes")
+    assert notes.takes_effect is TakesEffect.LIVE
+    assert notes.change_by is ChangeBy.PAGE
+    assert notes.scope is Scope.LOGIN
+    assert notes.keys == ()
+    assert notes.page is None
+    assert all(reg.family_of(dotted).id != "notes" for dotted in reg.keys)
 
 
 def test_page_fields_are_typed(tmp_path: Path) -> None:
@@ -359,12 +376,12 @@ REFUSALS = [
     ),
     pytest.param(
         _set(["setting_families", "approval", "change_by"], "operator"),
-        ["family 'approval'", "unknown change_by 'operator'"],
+        ["family 'approval'", "unknown change_by 'operator'", "(one of profile, build, page)"],
         id="unknown-change-by",
     ),
     pytest.param(
         _set(["setting_families", "approval", "takes_effect"], "restart"),
-        ["family 'approval'", "unknown takes_effect 'restart'"],
+        ["family 'approval'", "unknown takes_effect 'restart'", "(one of rebuild, live)"],
         id="unknown-takes-effect",
     ),
     pytest.param(
@@ -587,3 +604,64 @@ def test_unreadable_manifest(tmp_path: Path) -> None:
 
 def test_error_is_a_value_error() -> None:
     assert issubclass(SettingsRegistryError, ValueError)
+
+
+# --- the packaged live facts -------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def packaged():
+    settings_registry.registry.cache_clear()
+    try:
+        yield settings_registry.registry()
+    finally:
+        settings_registry.registry.cache_clear()
+
+
+def _section_copy(reg, section_id: str):
+    return next(section for section in reg.sections if section.id == section_id).copy
+
+
+def test_notes_have_a_live_family(packaged) -> None:
+    notes = next(family for family in packaged.families if family.id == "notes")
+    assert notes.takes_effect is TakesEffect.LIVE
+    assert notes.change_by is ChangeBy.PAGE
+    assert notes.scope is Scope.LOGIN
+    assert notes.keys == ()
+    assert notes.agent_may_change is False
+
+
+def test_the_live_switch_words(packaged) -> None:
+    live = _section_copy(packaged, "checks")["live_switches"]
+    assert live["label"] == "Live switches"
+    assert set(live["switches"]) == {"code_review", "watchdog"}
+    assert set(live["meanwhile"]) == set(live["switches"])
+    dialog = live["dialog"]
+    assert dialog["optional"] == "(optional)"
+    assert {"reason", "hours", "turn_off", "cancel"} <= set(dialog)
+    banner = live["banner"]
+    assert {"off", "until", "set_by", "unreadable", "bare_launch"} <= set(banner)
+    assert banner["bare_launch"] == "On this machine a switch-off ends when the terminal restarts."
+    assert live["refused"] == {
+        "unreachable": "The live switches could not be reached, so nothing was changed.",
+        "unreadable": "The live switches could not be read, so nothing was changed.",
+    }
+    assert live["history"]["came_back"] == "came back on by itself"
+
+
+def test_the_notes_words(packaged) -> None:
+    notes = _section_copy(packaged, "notes")
+    assert notes["assistant"] == "the assistant"
+    assert notes["read_when_relevant"] == "read when relevant"
+    assert notes["no_approver"] == "No one is here to approve a note."
+    assert {"written_by", "approved_by", "load_limit", "past_load_limit"} <= set(notes)
+
+
+def test_the_changes_copy_has_the_requests_words() -> None:
+    loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+    manifest = yaml.load(
+        settings_registry.packaged_manifest_path().read_text(encoding="utf-8"), Loader=loader
+    )
+    words = manifest["change_copy"]
+    assert words["clear_finished"] == "Clear finished"
+    assert words["requests_empty"].endswith(".")

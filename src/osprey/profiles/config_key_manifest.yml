@@ -146,13 +146,17 @@
 #                     values. A path no key names takes the scope of the
 #                     nearest key above it, unless a family glob deeper than
 #                     that key claims it;
-#   change_by         profile (an edit to the deployment profile) or build
-#                     (the build works it out from other inputs);
+#   change_by         profile (an edit to the deployment profile), build
+#                     (the build works it out from other inputs) or page
+#                     (the settings page itself, for the login using it; no
+#                     file names it);
 #   agent_may_change  false protects every key of the family from an
 #                     agent-side writer — see PROTECTION below;
 #   safety            whether the family is part of what keeps the agent
 #                     within bounds;
-#   takes_effect      rebuild: build, then recreate the containers;
+#   takes_effect      rebuild: build, then recreate the containers; live: at
+#                     once, in the running terminal, with nothing built or
+#                     restarted;
 #   page              optional; the section id that shows the family. A
 #                     shown family's keys each need a `type` and a `label`;
 #   keys              globs claiming the family's keys — see GRAMMAR below;
@@ -992,6 +996,14 @@ keys:
       `services.event_dispatcher.image`.
     default: derived
     default_note: osprey_images.change_proposals
+  services.live_switches.image:
+    rendered: false
+    evidence: 'OSPREY_LIVE_SWITCHES_IMAGE:-\{\{ services\.live_switches\.image'
+    note: >-
+      OSPREY-built image, same layering and build rule as
+      `services.event_dispatcher.image`.
+    default: derived
+    default_note: osprey_images.live_switches
   services.optimizer.redis_image:
     rendered: false
     evidence: 'OSPREY_OPTIMIZER_REDIS_IMAGE:-\{\{ svc\.redis_image'
@@ -1170,6 +1182,9 @@ keys:
   services.change_proposals: {rendered: false, evidence: 'hostenv\.passthrough\(services\.change_proposals\)', default: null}
   services.change_proposals.path: {rendered: false, evidence: 'service_config\["path"\]', default: no-fallback, default_note: "the compose generator indexes service_config['path'] and raises when absent; the change-proposals injector writes ./services/change_proposals", path: protect}
   services.change_proposals.port: {rendered: false, evidence: '"change-proposals": "services\.change_proposals\.port"', default: derived, default_note: the layout's change_proposals slot at this deployment's port base}
+  services.live_switches: {rendered: false, evidence: 'hostenv\.passthrough\(services\.live_switches\)', default: null}
+  services.live_switches.path: {rendered: false, evidence: 'service_config\["path"\]', default: no-fallback, default_note: "the compose generator indexes service_config['path'] and raises when absent; the live-switches injector writes ./services/live_switches", path: protect}
+  services.live_switches.port: {rendered: false, evidence: '"live-switches": "services\.live_switches\.port"', default: derived, default_note: the layout's live_switches slot at this deployment's port base}
   # The server fleet service: live in the demo preset's deploying render, whose
   # `channel_directory.fleet` block makes the server fleet injector write it.
   services.server_fleet: {evidence: 'set svc = \(services \| default\(\{\}, true\)\)\.server_fleet', default: null, note: "Written by the build exactly when channel_directory.fleet is set; the server fleet service"}
@@ -1311,6 +1326,10 @@ keys:
   web.panels.change-proposals.door_only: {rendered: false, evidence: '"door_only": True', default: derived, default_note: "always true: the entry is proxied for the admin terminal and listed on no rail, settings row or panel list"}
   web.panels.change-proposals.read_timeout_s: {rendered: false, covered-by: web.panels.<app-panel>.read_timeout_s, default: derived, default_note: "one preparation's 90 s budget plus a 10 s margin (CHANGE_PROPOSALS_PANEL_READ_TIMEOUT_S), written by the change-proposals injector; the host's setting, projected into admin renders"}
   web.panels.change-proposals.enabled: {rendered: false, covered-by: web.panels, default: derived, default_note: "true in an admin access level's render, false in every other render that carries the entry"}
+  web.panels.live-switches: {rendered: false, covered-by: web.panels, default: n/a}
+  web.panels.live-switches.url: {rendered: false, covered-by: web.panels.events.url, default: derived, default_note: "the live-switches service's loopback URL, written by the live-switches injector"}
+  web.panels.live-switches.door_only: {rendered: false, evidence: '"door_only": True', default: derived, default_note: "always true: the entry is relayed for the admin terminal and listed on no rail, settings row or panel list"}
+  web.panels.live-switches.enabled: {rendered: false, covered-by: web.panels, default: derived, default_note: "true in an admin access level's render, false in every other render that carries the entry"}
 
   # ── Projected from a deployment's applications (notes.application_families) ──
   services.<app-container>:
@@ -5861,6 +5880,8 @@ change_copy:
     decline: Decline
     decline_reason: Reason for declining
     accept_all: Accept all
+    # Heads the lines "Accept all" left undecided, each named with its marks.
+    accept_all_left: Accept all skipped these lines. Decide each one yourself.
     remind_to_revert: remind to revert
     changed_since: changed since the request
     conflicts_with: conflicts with
@@ -5882,6 +5903,10 @@ change_copy:
     in_pull_request: in a pull request
     live: live
   withdraw: Withdraw
+  # Removes the finished lines (declined, withdrawn, live) from my requests.
+  clear_finished: Clear finished
+  # The requests detail when the login has no request left in it.
+  requests_empty: You have no change requests.
   # The pull request: "Settings: <count> changes from <logins>", then one
   # section per file, added or replaced, one entry per line; a line's reason,
   # when it has one, is quoted under it.
@@ -6051,6 +6076,57 @@ page_sections:
       code_review_off: "off"
       watchdog: watches for attempts to get past a check
       watchdog_off: "off"
+      # The admin's own live switches: a check turned off for the admin's
+      # login only. A switch acts at once and is never a proposed change.
+      live_switches:
+        label: Live switches
+        help: Checks you turn off for your own login; a switch acts at once and is never a proposed change.
+        # Beside each switch, so no one reads it as a proposed change.
+        live: live
+        # A switch's name, by switch.
+        switches:
+          code_review: Code review
+          watchdog: Safety watchdog
+        # What turning a switch off means, by switch.
+        meanwhile:
+          code_review: Meanwhile the assistant's Python and notebook code runs unreviewed.
+          watchdog: Open holds stay open.
+        "on": "on"
+        "off": "off"
+        turn_off: Turn off
+        turn_on: Turn back on
+        # The switch-off dialog. No end time keeps the check off until it is
+        # turned back on; a number of hours brings it back on by itself.
+        dialog:
+          title: Turn off for your login
+          reason: Why
+          optional: (optional)
+          hours: Hours
+          no_hours: Leave empty to keep it off until you turn it back on.
+          turn_off: Turn off
+          cancel: Cancel
+        # The banner on the admin's first screen: "Code review is off for your
+        # login until 16:00. Set by carol 14:02." The reason follows the time
+        # after a colon only when one was given; "until" only when there is an
+        # end time.
+        banner:
+          "off": is off for your login
+          until: until
+          set_by: Set by
+          unreadable: The live switches could not be read, so every check is on.
+          bare_launch: On this machine a switch-off ends when the terminal restarts.
+        # A move the switches refused; the switch stays as it was.
+        refused:
+          unreachable: The live switches could not be reached, so nothing was changed.
+          unreadable: The live switches could not be read, so nothing was changed.
+        # The admin's own list of switch moves: when, who, what and the reason.
+        history:
+          label: History
+          turned_off: turned off
+          turned_on: turned back on
+          came_back: came back on by itself
+          reason: reason
+          empty: no switch moves yet
       # The row's value names the limits check and code review, each on or off.
       first_screen:
         limits: limits
@@ -6065,6 +6141,19 @@ page_sections:
       intro: yours, read at session start
       empty: no notes yet
       footer: Notes do not change a check or a limit.
+      # Under each note: "written by carol", or "written by the assistant,
+      # approved by carol" when the person who approved it is known.
+      written_by: written by
+      assistant: the assistant
+      approved_by: approved by
+      # A note kept in a page of its own, which the assistant opens only when
+      # it bears on the work.
+      read_when_relevant: read when relevant
+      # The assistant reads only the start of the notebook at session start.
+      load_limit: The assistant reads only the start of your notes at session start; the notes marked below are past that point.
+      past_load_limit: not read at session start
+      # Why the assistant could not save a note: nobody is in the session.
+      no_approver: No one is here to approve a note.
       first_screen:
         one: note
         many: notes
@@ -6099,6 +6188,19 @@ page_sections:
 # header for the fields, the glob grammar and how protection is derived.
 # ---------------------------------------------------------------------------
 setting_families:
+  # A login's notebook: kept by the page, not by any config file, so it
+  # claims no key and backs no page row of keys.
+  notes:
+    label: Notes
+    meaning: >-
+      The notes a login keeps for the assistant, read at the start of each
+      session; the assistant saves one only after the person approves it.
+    scope: login
+    change_by: page
+    agent_may_change: false
+    safety: false
+    takes_effect: live
+    keys: []
   write-access:
     label: Write access
     meaning: >-

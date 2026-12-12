@@ -2,7 +2,10 @@
 
 ``GET /api/settings`` answers the first screen: its rows with their values,
 ``admin`` (whether this is the admin login, the one ``web.config_panel.enabled``
-marks), ``changes`` (whether this login can stage and send proposed changes,
+marks), ``banner`` (the admin's own-login banner, from this process's live
+switches; ``None`` for every other login and whenever nothing is off and the
+switch store was read; the admin's rows then carry the Live switches row too),
+``changes`` (whether this login can stage and send proposed changes,
 and the words of that flow) and ``search``, the index the page's search box and
 the command palette answer from. ``GET /api/settings/{section}`` answers one
 section's detail, and ``GET /api/settings/channel-limits/not-listed`` pages
@@ -29,6 +32,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from osprey.interfaces.web_terminal.claude_memory_service import ClaudeMemoryService
+from osprey.interfaces.web_terminal.safety_switches import switches_of
 from osprey.interfaces.web_terminal.settings_page import payload
 from osprey.interfaces.web_terminal.settings_page.payload import (
     NOT_LISTED_PAGE,
@@ -41,8 +45,8 @@ __all__ = ["NOT_LISTED_PAGE", "router"]
 router = APIRouter()
 
 #: The section details served from the render, by section id. Notes live in the
-#: notes store, outside the render: their detail is the count and the empty-state
-#: sentence, and the page edits them through ``/api/claude-memory``.
+#: notes store, outside the render: their detail is read from the store, and the
+#: page edits them through ``/api/claude-memory``.
 _DETAILS: dict[str, Callable[..., dict[str, Any]]] = {
     "channel-limits": payload.channel_limits,
     "permissions": payload.permissions,
@@ -78,8 +82,13 @@ def _declared_panels(request: Request) -> list[str]:
     ]
 
 
+def _notes(request: Request) -> dict[str, Any]:
+    """The login's notes, as the notes store lists them."""
+    return ClaudeMemoryService(request.app.state.project_cwd).list_notes()
+
+
 def _notes_count(request: Request) -> int:
-    return len(ClaudeMemoryService(request.app.state.project_cwd).list_files())
+    return len(_notes(request)["items"])
 
 
 def _refused() -> HTTPException:
@@ -90,7 +99,7 @@ def _refused() -> HTTPException:
 
 @router.get("/api/settings")
 async def get_settings(request: Request) -> dict[str, Any]:
-    """The first screen: its rows, the admin flag, the change facts and the search index."""
+    """The first screen: rows, admin flag, own-login banner, change facts and search index."""
     facts = _facts(request)
     login, admin = _login(request), _admin(request)
     try:
@@ -100,6 +109,7 @@ async def get_settings(request: Request) -> dict[str, Any]:
             login=login,
             environ=os.environ,
             admin=admin,
+            switches=switches_of(request.app),
         )
         search = payload.search_index(facts)
     except SecretValueRefused:
@@ -107,6 +117,7 @@ async def get_settings(request: Request) -> dict[str, Any]:
     return {
         "admin": admin,
         "rows": first["rows"],
+        "banner": first.get("banner"),
         "changes": payload.changes(
             login=login, environ=os.environ, admin=admin, panels=_declared_panels(request)
         ),
@@ -133,7 +144,7 @@ async def get_not_listed(
 async def get_section(section: str, request: Request) -> dict[str, Any]:
     """One section's detail; an id that names no section answers 404."""
     if section == _NOTES:
-        return payload.notes(_notes_count(request))
+        return payload.notes(_notes(request))
     detail = _DETAILS.get(section)
     if detail is None:
         raise HTTPException(status_code=404, detail=f"No settings section is named {section!r}.")

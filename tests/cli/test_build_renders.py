@@ -19,12 +19,14 @@ from pathlib import Path
 import pytest
 import yaml
 
+from osprey.cli import build_cmd
 from osprey.deployment.web_terminals.render_images import (
     render_build_profile_shape_problem,
     verify_renders,
 )
 from osprey.deployment.web_terminals.roster import resolve_cards
 from osprey.utils.workspace import IMAGE_DIR_NAME
+from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.workspace import BUILD_DIR_NAME
 from tests.cli._lifecycle_build import invoke_build
 from tests.fixtures.lifecycle_repo import build_exemplar_repo, preserved_environ
@@ -127,6 +129,22 @@ def test_every_tier_and_app_has_an_image_context(built):
         # The container copy is rendered against the path the image sees
         # itself at, so its servers read its own config.
         assert f"/app/{project}/" in (render / ".mcp.json").read_text(encoding="utf-8"), name
+
+
+def _context(root: Path, pin: str) -> Path:
+    (root / BUILD_DIR_NAME).mkdir(parents=True)
+    config = yaml.safe_dump({"claude_code": {"cli_version": pin}})
+    (root / BUILD_DIR_NAME / "config.yml").write_text(config, encoding="utf-8")
+    return root
+
+
+def test_a_login_with_its_own_cli_pin_is_refused(tmp_path):
+    deployment = _context(tmp_path / "demo", "2.1.146")
+    login = _context(tmp_path / "demo-ops", "2.1.147")
+
+    with pytest.raises(BuildProfileError, match="claude_code.cli_version"):
+        build_cmd._refuse_own_cli_pin(deployment, login)
+    build_cmd._refuse_own_cli_pin(deployment, deployment)
 
 
 def test_the_build_reports_tier_and_app_render_counts(built):

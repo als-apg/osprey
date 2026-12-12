@@ -1,5 +1,6 @@
 """Claude Code artifact rendering, regeneration, and user-ownership."""
 
+import copy
 import json
 import logging
 import re
@@ -1864,7 +1865,11 @@ def _build_framework_hook_rules(
     Returns:
         ``(pre_rules, post_rules)`` — same dict shape as server hook rules.
     """
-    from osprey.cli.templates.artifact_library import parse_hook_frontmatter, resolve_artifact
+    from osprey.cli.templates.artifact_library import (
+        hook_events,
+        parse_hook_frontmatter,
+        resolve_artifact,
+    )
 
     pre_rules: list[tuple[int, dict]] = []  # (safety_layer, rule)
     post_rules: list[tuple[int, dict]] = []
@@ -1903,10 +1908,13 @@ def _build_framework_hook_rules(
             ],
         }
 
-        if meta["event"] == "PreToolUse":
+        # ``event:`` names one event or a comma-separated list; a hook that
+        # handles both tool events gets one rule under each.
+        events = hook_events(hook_path)
+        if "PreToolUse" in events:
             pre_rules.append((meta["safety_layer"], rule))
-        elif meta["event"] == "PostToolUse":
-            post_rules.append((meta["safety_layer"], rule))
+        if "PostToolUse" in events:
+            post_rules.append((meta["safety_layer"], copy.deepcopy(rule)))
 
     # Sort by safety_layer ascending (lower = outermost gate)
     pre_rules.sort(key=lambda x: x[0])
@@ -2084,6 +2092,56 @@ def edit_guard_hook_selection(hooks: Iterable[str], edit_lifted: bool) -> list[s
     """
     selection = [name for name in hooks if name != EDIT_GUARD_HOOK]
     return [*selection, EDIT_GUARD_HOOK] if edit_lifted else selection
+
+
+#: The hook that asks the person before the agent saves a note, and that holds
+#: ``Write`` and ``NotebookEdit`` to their few targets. It follows the rendered
+#: deny list, not the profile's ``hooks:`` list (see
+#: :func:`memory_guard_hook_selection`).
+MEMORY_GUARD_HOOK = "memory-guard"
+
+#: The tool whose deny the memory guard follows, as the deny list spells it.
+_WRITE_TOOL = "Write"
+
+
+def memory_guard_hook_selection(hooks: Iterable[str], write_denied: bool) -> list[str]:
+    """A hook selection with the memory guard in it whenever ``Write`` is not denied.
+
+    The deny list decides, never the profile's ``hooks:`` list: a profile that
+    leaves ``Write`` reachable cannot drop the guard that makes every note wait
+    for the person's approval. A selected guard stays when ``Write`` is denied,
+    because it also gates ``NotebookEdit``.
+
+    Args:
+        hooks: The selection, in short-name form.
+        write_denied: Whether the rendered deny list holds ``Write``.
+
+    Returns:
+        The selection in its order, the guard last when it was added.
+    """
+    selection = list(hooks)
+    if write_denied or MEMORY_GUARD_HOOK in selection:
+        return selection
+    return [*selection, MEMORY_GUARD_HOOK]
+
+
+def _with_hook_outputs(allowed_outputs: set[str] | None, hooks: Iterable[str]) -> set[str] | None:
+    """*allowed_outputs* widened by the files *hooks* ship, closure included.
+
+    For the hooks the render adds to the selection on its own (the memory
+    guard): they are absent from the manifest the outputs were resolved from, so
+    their files and the rows they require would otherwise be filtered out.
+    """
+    hooks = list(hooks)
+    if allowed_outputs is None or not hooks:
+        return allowed_outputs
+    catalog = BuildArtifactCatalog.default()
+    shipped = {
+        artifact.output_path
+        for name in catalog.closure(f"hooks/{hook}" for hook in hooks)
+        if (artifact := catalog.get(name)) is not None and not artifact.is_directory
+    }
+    return set(allowed_outputs) | shipped
 
 
 def _build_framework_event_rules(selected_hooks: Iterable[str]) -> dict[str, list[dict]]:
@@ -3148,6 +3206,16 @@ def create_claude_code_integration(
     # Both render paths funnel through here, so this is where the agent-data
     # root is guaranteed present regardless of which one called.
     apply_agent_data_root(ctx, project_dir)
+
+    # The memory guard follows the rendered deny list, so no profile can leave
+    # Write reachable without it; both render paths funnel through here.
+    recorded_hooks = list(ctx.get("selected_hooks") or [])
+    ctx["selected_hooks"] = memory_guard_hook_selection(
+        recorded_hooks, _WRITE_TOOL in _rendered_deny_list(ctx)
+    )
+    allowed_outputs = _with_hook_outputs(
+        allowed_outputs, [h for h in ctx["selected_hooks"] if h not in recorded_hooks]
+    )
 
     # Build framework hook rules from the frontmatter of every hook the render
     # installs: the selection and the hooks its closure ships with it.

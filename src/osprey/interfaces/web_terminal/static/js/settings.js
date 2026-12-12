@@ -2,12 +2,10 @@
 /* OSPREY Web Terminal — Settings drawer entry points
  *
  * Every way into the settings page (the More menu's Settings row, Cmd/Ctrl+,,
- * the command palette, a search answer) goes through openSettings(), which
- * clears the warning gate before the drawer opens. Closing the drawer returns
- * the page to its first screen.
+ * the command palette, a search answer) goes through openSettings(). Closing
+ * the drawer returns the page to its first screen.
  */
 
-import { runWarningGate } from './settings-warning-gate.js';
 import { createSettingsPage } from './settings-page/page.js';
 // Each section's detail registers its renderer with the page when it loads.
 import './settings-page/limits.js';
@@ -74,21 +72,20 @@ function targetOf(detail) {
 }
 
 /**
- * Open the settings page, always THROUGH the warning gate: on its first
- * screen, or on the detail a section id (or target) names.
+ * Open the settings page on its first screen, or on the detail a section id
+ * (or target) names.
  * @param {string | SettingsTarget | null} [detail]
- * @returns {Promise<boolean>} true once the drawer is open; false when the
- *   gate was declined or there is no drawer.
+ * @returns {Promise<boolean>} true once the drawer is open; false when there
+ *   is no drawer.
  */
 export async function openSettings(detail) {
   if (!settingsDrawer) return false;
-  if (!(await runWarningGate())) return false;
   showPage(targetOf(detail));
   return true;
 }
 
 /**
- * Show `target` in the drawer, opening it when closed. Callers gate first.
+ * Show `target` in the drawer, opening it when closed.
  * @param {SettingsTarget | null} target
  */
 function showPage(target) {
@@ -102,8 +99,8 @@ function showPage(target) {
 }
 
 /**
- * Close the drawer when it is open (without re-running the gate), else open
- * the first screen through openSettings().
+ * Close the drawer when it is open, else open the first screen through
+ * openSettings().
  * @returns {Promise<boolean>} whether the drawer is open afterwards
  */
 export async function toggleSettings() {

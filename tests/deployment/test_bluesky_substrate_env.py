@@ -770,7 +770,7 @@ class TestDeployWiring:
         # Key material has to exist before compose mounts it: a bind source
         # that does not exist is created root-owned by the runtime.
         assert source.index("_ensure_bluesky_document_plane_certs(config") < source.index(
-            "_build_project_image(config, dev_mode, env"
+            "_build_project_image(\n        config, dev_mode, env"
         )
         assert "_start_stack(" in inspect.getsource(container_lifecycle._start_as_built)
         for verb in (

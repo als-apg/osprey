@@ -7,7 +7,8 @@
  * renderer registered for its section id; a section without one shows its
  * head alone. A view that is not a section (the proposed changes) is drawn
  * the same way by the renderer registered for its id, and a footer pinned
- * under the page is drawn by the footer renderers after every show. Every
+ * under the page is drawn by the footer renderers after every show. Banners
+ * above the first screen's search box are drawn by the banner renderers. Every
  * read goes through GET /api/settings once per opening;
  * reset() drops it so the next opening reads fresh. Every word it writes is
  * served with that read, but the two lines shown while there is none yet: the
@@ -16,6 +17,7 @@
 
 import { fetchJSON } from '../api.js';
 import { el } from '/design-system/js/dom.js';
+import { formatFacilityTime } from '/design-system/js/facility-time.js';
 import { icon } from '/design-system/js/icons.js';
 import { createLatestRequest } from '/design-system/js/latest-request.js';
 import { renderState } from '/design-system/js/panel-state.js';
@@ -38,6 +40,7 @@ import { rowValue, searchAnswers } from './search.js';
  *   admin: boolean,
  *   rows: Array<import('./search.js').OverviewRow>,
  *   changes?: import('./draft.js').ChangesOverview,
+ *   banner?: object | null,
  *   search: import('./search.js').SearchIndex & { copy: FirstScreenCopy },
  * }} SettingsOverview
  */
@@ -83,6 +86,16 @@ import { rowValue, searchAnswers } from './search.js';
  * }) => (() => void) | void} FooterRenderer
  */
 
+/**
+ * Draws banners into its own `holder` above the first screen's search box; returns
+ * how to stop following whatever it follows, called when the first screen is
+ * left and when the page resets.
+ * @typedef {(holder: HTMLElement, context: {
+ *   overview: SettingsOverview,
+ *   open: (target: SettingsTarget) => void,
+ * }) => (() => void) | void} BannerRenderer
+ */
+
 /** @typedef {{ show: (target?: SettingsTarget | null) => Promise<void>, reset: () => void }} SettingsPage */
 
 /** @type {Map<string, DetailRenderer>} */
@@ -91,6 +104,8 @@ const detailRenderers = new Map();
 const viewRenderers = new Map();
 /** @type {FooterRenderer[]} */
 const footerRenderers = [];
+/** @type {BannerRenderer[]} */
+const bannerRenderers = [];
 
 /**
  * Register the renderer that draws a section's detail body.
@@ -119,6 +134,14 @@ export function registerSettingsFooter(render) {
 }
 
 /**
+ * Register a renderer of the banners above the first screen.
+ * @param {BannerRenderer} render
+ */
+export function registerSettingsBanner(render) {
+  if (!bannerRenderers.includes(render)) bannerRenderers.push(render);
+}
+
+/**
  * A text element: `text` as the content of a new `tag` (a div by default).
  * @param {string} text
  * @param {string} [className]
@@ -128,6 +151,20 @@ export function textEl(text, className, tag = 'div') {
   const node = el(tag, className);
   node.textContent = text;
   return node;
+}
+
+/**
+ * A time as the page prints it: hours and minutes, with the date before them
+ * when it is not today.
+ * @param {number} epoch  seconds
+ */
+export function timeWords(epoch) {
+  const ms = epoch * 1000;
+  const time = formatFacilityTime(ms, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const day = (/** @type {number} */ at) =>
+    formatFacilityTime(at, { year: 'numeric', month: '2-digit', day: '2-digit' });
+  if (day(ms) === day(Date.now())) return time;
+  return `${formatFacilityTime(ms, { month: 'short', day: 'numeric' })} ${time}`;
 }
 
 /**
@@ -194,6 +231,13 @@ export function createSettingsPage(mount, options = {}) {
   footer.hidden = true;
   /** @type {Array<() => void>} */
   let footerStops = [];
+  /** @type {Array<() => void>} */
+  let bannerStops = [];
+
+  function stopBanners() {
+    for (const stop of bannerStops) stop();
+    bannerStops = [];
+  }
 
   function stopFooter() {
     for (const stop of footerStops) stop();
@@ -240,6 +284,7 @@ export function createSettingsPage(mount, options = {}) {
       return;
     }
     if (!token.isCurrent()) return;
+    stopBanners();
     const row = target ? data.rows.find((r) => r.id === target.section) : null;
     const view = target && !row ? viewRenderers.get(target.section) : undefined;
     if (target && row) renderDetail(data, row, target);
@@ -253,6 +298,7 @@ export function createSettingsPage(mount, options = {}) {
     overview = null;
     query = '';
     mount.replaceChildren();
+    stopBanners();
     stopFooter();
     footer.replaceChildren();
     footer.hidden = true;
@@ -353,7 +399,14 @@ export function createSettingsPage(mount, options = {}) {
     input.addEventListener('input', update);
     update();
 
-    mount.replaceChildren(search, answers, rows);
+    const banners = el('div', 'settings-banners');
+    mount.replaceChildren(banners, search, answers, rows);
+    for (const render of bannerRenderers) {
+      const holder = el('div');
+      banners.appendChild(holder);
+      const stop = render(holder, { overview: data, open: (target) => void show(target) });
+      if (stop) bannerStops.push(stop);
+    }
   }
 
   /**

@@ -87,6 +87,7 @@ from click.testing import CliRunner
 from osprey.cli.main import cli
 from osprey.deployment.compose_generator import resolve_project_name
 from osprey.deployment.web_terminals.naming import web_container_name
+from osprey.deployment.web_terminals.render_images import DEPLOYMENT_IMAGE_ARG
 from osprey.deployment.web_terminals.seeding import seed_user_containers
 from osprey.deployment.wheel_build import _copy_local_framework_for_override
 from osprey.port_layout import default_port
@@ -295,18 +296,24 @@ def admin_project(rendered_config: dict) -> str:
     return catalog["admin"]["project"]
 
 
-def _build_image(context: Path, tag: str) -> None:
-    """Stage the local dev wheel into *context* and build it.
+def _build_image(context: Path, tag: str, deployment_image: str | None = None) -> None:
+    """Build *context*: a login's image on top of *deployment_image*, or else the
+    deployment's own with the local dev wheel staged into it.
 
-    The wheel is not optional. The Dockerfile's default ``OSPREY_PIP_SPEC`` is
+    A login's image installs nothing; it is the deployment's image plus its own
+    render (#3322). The deployment's wheel is not optional. The Dockerfile's default ``OSPREY_PIP_SPEC`` is
     the PyPI release, and everything under test here — the reserved-path gate,
     the retired config route, the entrypoint itself — is unreleased. Without the staged wheel these tests would build an image
     that does not contain the code they claim to be testing and report green.
     Staged through the production helper (``osprey up --dev``'s own path), so
     the framework AND the connectors workspace member both land.
     """
-    staged = _copy_local_framework_for_override(str(context))
-    assert staged, f"could not stage the local dev wheel into {context}"
+    if deployment_image:
+        build_arg = f"{DEPLOYMENT_IMAGE_ARG}={deployment_image}"
+    else:
+        staged = _copy_local_framework_for_override(str(context))
+        assert staged, f"could not stage the local dev wheel into {context}"
+        build_arg = "OSPREY_DEV=1"
     build = subprocess.run(
         [
             "docker",
@@ -316,7 +323,7 @@ def _build_image(context: Path, tag: str) -> None:
             "-t",
             tag,
             "--build-arg",
-            "OSPREY_DEV=1",
+            build_arg,
             "--label",
             f"com.osprey.project={context.name}",
             ".",
@@ -346,11 +353,11 @@ def ro_image(preset_repo: Path, rendered_config: dict):
 
 
 @pytest.fixture(scope="module")
-def admin_image(preset_repo: Path, admin_project: str):
-    """The admin render's image. Yields ``(tag, project_name)``."""
+def admin_image(preset_repo: Path, admin_project: str, ro_image):
+    """The admin render's image, built on the base one. Yields ``(tag, project_name)``."""
     tag = f"{TAG_PREFIX}-admin:{uuid.uuid4().hex[:8]}"
     try:
-        _build_image(container_image_context(preset_repo, admin_project), tag)
+        _build_image(container_image_context(preset_repo, admin_project), tag, ro_image[0])
         yield tag, admin_project
     finally:
         _docker("rmi", "-f", tag, timeout=120)

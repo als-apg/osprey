@@ -168,6 +168,40 @@ class TestDraftLine:
         _assert_no_leak(response.json()["detail"])
         assert response.json()["detail"] in change_words()["faults"].values()
 
+    @pytest.mark.parametrize(
+        ("handle", "new", "section"),
+        [
+            (TOOL, "always", "permissions"),
+            (CHECK, True, "checks"),
+            ("control_system.limits_checking.mode", "exclusive", "checks"),
+            ("person-skill:diagnose", True, "assistant"),
+        ],
+    )
+    def test_a_staging_post_builds_only_its_own_section(
+        self, client, monkeypatch, handle, new, section
+    ):
+        built: list[str] = []
+        for name in ("permissions", "checks", "channel_limits", "assistant"):
+            original = getattr(routes.payload, name)
+
+            def counting(*args, _name=name, _original=original, **kwargs):
+                built.append(_name)
+                return _original(*args, **kwargs)
+
+            monkeypatch.setattr(routes.payload, name, counting)
+        staged = _stage(client, handle, new)["line"]
+        assert built == [section]
+        assert staged["new"] == new
+        built.clear()
+        assert _stage(client, handle, staged["old"]) == {"line": None, "removed": True}
+        assert built == [section]
+
+    def test_the_staged_line_keeps_its_value_words(self, client):
+        staged = _stage(client, TOOL, "always")["line"]
+        assert staged["old_word"] is not None and staged["new_word"] is not None
+        assert staged["old_word"] != staged["new_word"]
+        assert _tray(client)[TOOL]["new_word"] == staged["new_word"]
+
     def test_the_sender_is_the_terminal_login_never_the_body(self, client, store_root):
         client.post(f"{P}/draft-line", json={"handle": TOOL, "new": "always", "sender": "bob"})
         assert (store_root / "changes" / PERSON).is_dir()
@@ -219,6 +253,34 @@ class TestTray:
         assert rows[TOOL]["label"]
         assert rows[CHECK]["type"] == "bool"
         assert "web.port" not in rows
+
+    def test_an_always_to_skip_line_reads_in_the_rows_words(self, client):
+        rows = client.get(f"{P}/draftable").json()["rows"]
+        asking = next(
+            row["handle"]
+            for row in rows
+            if row["handle"].startswith("approval.tools.") and row["current"] == "always"
+        )
+        copy = next(section for section in registry().sections if section.id == "permissions").copy
+        line = _stage(client, asking, "skip")["line"]
+        assert (line["old_word"], line["new_word"]) == (copy["asks"], copy["runs"])
+        assert (_tray(client)[asking]["old_word"], _tray(client)[asking]["new_word"]) == (
+            copy["asks"],
+            copy["runs"],
+        )
+
+    def test_a_check_line_reads_the_word_its_row_shows(self, client):
+        copy = next(section for section in registry().sections if section.id == "checks").copy
+        line = _stage(client, CHECK, True)["line"]
+        assert (line["old_word"], line["new_word"]) == (copy["code_review_off"], None)
+
+    def test_a_sent_line_keeps_its_words_in_my_requests(self, client):
+        copy = next(section for section in registry().sections if section.id == "permissions").copy
+        _stage(client, TOOL, "always")
+        assert client.post(f"{P}/send", json={}).status_code == 200
+        (entry,) = client.get(f"{P}/mine").json()["requests"]
+        (line,) = entry["lines"]
+        assert (line["old_word"], line["new_word"]) == (copy["runs"], copy["asks"])
 
     def test_draftable_is_open_to_the_panel_token(self, client):
         assert client.get(f"{P}/draftable", headers=PANEL).status_code == 200
@@ -317,6 +379,79 @@ class TestAfterSend:
         _assert_no_leak(response.json()["detail"])
 
 
+class TestMineDecisions:
+    """``GET /mine`` serves each line's decision: who decided, why, and the pull request."""
+
+    PR_URL = "https://forge.example/pulls/7"
+
+    def _sent(self, client) -> str:
+        _stage(client, TOOL, "always", reason="asks first")
+        return client.post(f"{P}/send").json()["request"]["id"]
+
+    def _mine_line(self, client) -> dict:
+        (entry,) = client.get(f"{P}/mine").json()["requests"]
+        (line,) = entry["lines"]
+        return line
+
+    def test_mine_serves_null_decision_fields_on_an_undecided_line(self, client):
+        self._sent(client)
+        line = self._mine_line(client)
+        assert line["state"] == "sent"
+        assert (line["decided_by"], line["decision_reason"], line["url"]) == (None, None, None)
+
+    def test_mine_serves_the_decliner_and_reason(self, client, store_root):
+        request_id = self._sent(client)
+        admin = RequestStore(store_root, ADMIN, admin=True)
+        admin.transition(
+            Side.DECISION, request_id, TOOL, "sent", "declined", ADMIN,
+            sender=PERSON, reason="not on this shift",
+        )  # fmt: skip
+        line = self._mine_line(client)
+        assert line["state"] == "declined"
+        assert line["decided_by"] == ADMIN
+        assert line["decision_reason"] == "not on this shift"
+        assert line["url"] is None
+
+    def test_mine_serves_null_for_an_empty_decision_reason(self, client, store_root):
+        request_id = self._sent(client)
+        admin = RequestStore(store_root, ADMIN, admin=True)
+        admin.transition(Side.DECISION, request_id, TOOL, "sent", "accepted", ADMIN, sender=PERSON)
+        line = self._mine_line(client)
+        assert (line["state"], line["decided_by"]) == ("accepted", ADMIN)
+        assert line["decision_reason"] is None and line["url"] is None
+
+    def test_mine_serves_the_pull_request_url(self, client, store_root):
+        request_id = self._sent(client)
+        admin = RequestStore(store_root, ADMIN, admin=True)
+        move = {"sender": PERSON}
+        admin.transition(Side.DECISION, request_id, TOOL, "sent", "accepted", ADMIN, **move)
+        admin.transition(
+            Side.DECISION, request_id, TOOL, "accepted", "preparing", ADMIN,
+            branch="settings/alice-1", preparing_since="2026-12-11T10:00:00+00:00", **move,
+        )  # fmt: skip
+        admin.transition(
+            Side.DECISION, request_id, TOOL, "preparing", "in_pull_request", ADMIN,
+            url=self.PR_URL, **move,
+        )  # fmt: skip
+        line = self._mine_line(client)
+        assert line["state"] == "in_pull_request"
+        assert (line["decided_by"], line["url"]) == (ADMIN, self.PR_URL)
+
+    def test_mine_serves_null_once_a_decision_is_void(self, client, store_root):
+        request_id = self._sent(client)
+        admin = RequestStore(store_root, ADMIN, admin=True)
+        move = {"sender": PERSON}
+        admin.transition(Side.DECISION, request_id, TOOL, "sent", "accepted", ADMIN, **move)
+        admin.transition(
+            Side.DECISION, request_id, TOOL, "accepted", "preparing", ADMIN,
+            branch="settings/alice-1", preparing_since="2026-12-11T10:00:00+00:00", **move,
+        )  # fmt: skip
+        admin.transition(Side.DECISION, request_id, TOOL, "preparing", "sent", ADMIN, **move)
+        line = self._mine_line(client)
+        assert line["state"] == "sent"
+        assert (line["decided_by"], line["decision_reason"], line["url"]) == (None, None, None)
+
+
 # ---------------------------------------------------------------------------
 # No tray, tiers, leaks
 
@@ -371,6 +506,8 @@ def test_every_sentence_a_route_can_refuse_with_passes_the_leak_checks():
         routes._NOT_YOURS,
         routes._UNREADABLE,
         routes._HIDDEN_VALUE,
+        routes._NOT_PREPARED,
+        *routes._PREPARE_REFUSED.values(),
     ]
     for sentence in sentences:
         _assert_no_leak(sentence)

@@ -212,6 +212,17 @@ class TestIncoming:
         assert by_sender[SENDER]["state"] == "sent"
         assert by_sender[SENDER]["refusal"] is None
 
+    def test_an_approval_line_reads_in_the_rows_words(self, client, store_root, render):
+        tool = next(
+            handle
+            for handle, row in _draftable(client).items()
+            if handle.startswith("approval.tools.") and row["current"] == "always"
+        )
+        copy = next(section for section in registry().sections if section.id == "permissions").copy
+        _seed(store_root, render, tool, "always", "skip")
+        line = client.get(f"{P}/admin/incoming").json()["requests"][0]["lines"][0]
+        assert (line["old_word"], line["new_word"]) == (copy["asks"], copy["runs"])
+
     def test_a_strict_line_names_what_to_type_and_accept_all_skips_it(
         self, client, store_root, render
     ):
@@ -222,9 +233,12 @@ class TestIncoming:
         assert line["accept_all_skips"] is True
 
 
+def _draftable(client: TestClient) -> dict[str, dict[str, Any]]:
+    return {row["handle"]: row for row in client.get(f"{P}/draftable").json()["rows"]}
+
+
 def _current(client: TestClient, handle: str) -> Any:
-    rows = {row["handle"]: row for row in client.get(f"{P}/draftable").json()["rows"]}
-    return rows[handle]["current"]
+    return _draftable(client)[handle]["current"]
 
 
 # ---------------------------------------------------------------------------
@@ -395,7 +409,7 @@ class TestAcceptAll:
         assert response.status_code == 200, response.text
         assert response.json() == {
             "accepted": [{"request_id": tightening, "line_id": CHECK}],
-            "skipped": 1,
+            "skipped": [{"request_id": loosening, "line_id": TIME_LIMIT, "marks": ["loosens"]}],
         }
         assert _state(store_root, tightening, CHECK)[0] is DecisionState.ACCEPTED
         assert _state(store_root, loosening, TIME_LIMIT)[0] is RequesterState.SENT
@@ -408,9 +422,24 @@ class TestAcceptAll:
         moved = _seed(store_root, render, TIME_LIMIT, 30.0, 90.0)
         body = client.post(f"{P}/admin/accept-all").json()
         assert body["accepted"] == [{"request_id": first, "line_id": CHECK}]
-        assert body["skipped"] == 2
+        skipped = {(item["request_id"], item["line_id"]): item for item in body["skipped"]}
+        assert set(skipped) == {(second, CHECK), (moved, TIME_LIMIT)}
+        assert skipped[(second, CHECK)]["marks"] == ["tightens"]
+        assert all(isinstance(item["marks"], list) for item in body["skipped"])
         assert _state(store_root, second, CHECK)[0] is RequesterState.SENT
         assert _state(store_root, moved, TIME_LIMIT)[0] is RequesterState.SENT
+
+    def test_accept_all_names_every_skipped_line_with_the_marks_that_left_it(
+        self, client, store_root, render
+    ):
+        first = _seed(store_root, render, TIME_LIMIT, 60.0, 30.0)
+        second = _seed(store_root, render, TIME_LIMIT, 60.0, 20.0, sender=OTHER)
+        body = client.post(f"{P}/admin/accept-all").json()
+        assert body["accepted"] == []
+        assert body["skipped"] == [
+            {"request_id": first, "line_id": TIME_LIMIT, "marks": ["loosens"]},
+            {"request_id": second, "line_id": TIME_LIMIT, "marks": ["loosens"]},
+        ]
 
 
 # ---------------------------------------------------------------------------

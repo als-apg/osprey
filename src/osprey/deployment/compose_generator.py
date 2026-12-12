@@ -132,6 +132,12 @@ HISTORY_TEMPLATE_DIR = HISTORY_SERVICE
 #: The agent-record service's template directory under ``services/``. Its
 #: compose service key is ``agent-record``.
 AGENT_RECORD_TEMPLATE_DIR = "agent_record"
+
+#: Template directory of the archive job, the one-shot work that takes the
+#: deployment's model (:mod:`osprey.simulation.archive_job`). Its compose file is
+#: rendered wherever there is work for the job (:func:`archive_job_rendered`) and
+#: is never one of the files a start hands to compose.
+ARCHIVE_JOB_TEMPLATE_DIR = "archive_job"
 COMPOSE_FILE_NAME = "docker-compose.yml"
 
 #: The deployment's one secret store, at the repo root. Compose is pointed at it
@@ -1839,6 +1845,7 @@ _OSPREY_IMAGE_SUFFIXES: dict[str, str] = {
     "optimizer": "-optimizer",
     "optimizer_web": "-optimizer-web",
     "change_proposals": "-change-proposals",
+    "live_switches": "-live-switches",
     "gchat_bridge": "-gchat-bridge",
     "nextcloud_bridge": "-nextcloud-bridge",
     "teams_bridge": "-teams-bridge",
@@ -3456,6 +3463,13 @@ def _inject_project_metadata(config):
         settings_changes_relpath()
     )
     config_with_labels["settings_changes_container_dir"] = SETTINGS_CHANGES_CONTAINER_DIR
+
+    # The live-switch store, in the same two spellings. The live-switches
+    # service binds the whole store read-write: it is the store's one writer.
+    config_with_labels["live_switches_mount_source"] = repo_relative_mount_source(
+        live_switches_relpath()
+    )
+    config_with_labels["live_switches_container_dir"] = LIVE_SWITCHES_CONTAINER_DIR
 
     return config_with_labels
 
@@ -5347,6 +5361,7 @@ FIXED_SERVICE_AUDIT_IDENTITIES = {
     "optimizer": "optimizer",
     "optimizer_web": "optimizer-web",
     "change_proposals": "change-proposals",
+    "live_switches": "live-switches",
 }
 
 
@@ -6477,6 +6492,128 @@ def ensure_settings_changes_dirs(repo_root, logins=(), relative_to=None):
     return gid
 
 
+#: The live-switch store's directory under the state zone: one directory per
+#: admin login, holding that admin's own-login switch record and its history.
+#: Outside the render and the source zone, so a switch-off survives a rebuild
+#: or redeploy.
+LIVE_SWITCHES_DIR_NAME = "live_switches"
+
+#: Where the store is seen inside a container, named to it as
+#: :data:`osprey.interfaces.live_switches.STORE_ROOT_ENV`: the whole store in
+#: the live-switches service, the admin's own login directory in that admin's
+#: terminal. Outside the container's ``var/``, so the entrypoint's hand-back
+#: sweep never reaches a read-only bind.
+LIVE_SWITCHES_CONTAINER_DIR = "/opt/osprey/live_switches"
+
+
+def live_switches_relpath():
+    """``var/live_switches``, the live-switch store's root relative to the repo root.
+
+    :return: The repo-relative POSIX path
+    :rtype: str
+    """
+    from osprey.utils.workspace import STATE_DIR_NAME
+
+    return f"{STATE_DIR_NAME}/{LIVE_SWITCHES_DIR_NAME}"
+
+
+def ensure_live_switches_dirs(repo_root, admins=(), relative_to=None):
+    """Provision the live-switch store's root and each admin login's directory.
+
+    ``var/live_switches/`` and, per admin login, ``<login>/`` holding the
+    ``.lock`` file, each setgid and group-writable (see
+    :func:`ensure_shared_corpus_dir`). The service writes a login's directory
+    but never creates one; an admin's terminal binds its own directory
+    read-only, where it can lock the provisioned lock file but never create
+    one. Created here, before compose runs, so the container runtime never
+    creates a root-owned bind source. A login that is not a store name is
+    skipped; its terminal has no live switch.
+
+    :param repo_root: The deployment repo root
+    :type repo_root: str | pathlib.Path
+    :param admins: The admin logins to provision a directory for
+    :type admins: Iterable[str]
+    :param relative_to: Root to spell the directories against in the INFO line
+    :type relative_to: str | pathlib.Path | None
+    :return: The group id of ``var/live_switches/``, or ``None`` when it could
+        not be provisioned or the platform reports none
+    :rtype: int | None
+    """
+    from osprey.interfaces.live_switches.store import LOCK_NAME
+    from osprey.settings_changes.store import valid_name
+
+    provision = {
+        "relative_to": relative_to,
+        "label": "Live-switch store dir",
+        "noun": "live-switch store directory",
+        "consequence": "An admin may be unable to turn a check off or back on for their login.",
+    }
+    root = Path(repo_root) / live_switches_relpath()
+    gid = _ensure_group_shared_dir(root, exact=True, **provision)
+    for login in admins:
+        if not valid_name(login):
+            logger.warning(
+                f"Login {login!r} is not a store name; its terminal gets no live switch."
+            )
+            continue
+        directory = root / login
+        _ensure_group_shared_dir(directory, exact=True, **provision)
+        lock = directory / LOCK_NAME
+        try:
+            lock.touch(exist_ok=True)
+            lock.chmod(0o660)
+        except OSError as exc:
+            logger.warning(f"Could not provision {lock}: {exc}")
+    return gid
+
+
+def live_switch_admins(config, repo_root):
+    """The roster logins whose terminal binds its own live-switch directory.
+
+    Every card whose render is a settings admin's
+    (:func:`osprey.deployment.web_terminals.artifacts.settings_admin_renders`),
+    the same set the web-terminal render binds; empty with no roster.
+
+    :param config: The deployment configuration
+    :type config: dict
+    :param repo_root: The deployment repo root
+    :type repo_root: str | pathlib.Path
+    :return: Admin logins, in roster order
+    :rtype: list[str]
+    """
+    from osprey.deployment.web_terminals.artifacts import settings_admin_renders
+    from osprey.deployment.web_terminals.roster import resolve_cards
+
+    web_terminals = (config.get("modules") or {}).get("web_terminals") or {}
+    cards = resolve_cards(web_terminals, config.get("registry") or {}, strict=False)
+    if not cards:
+        return []
+    admin_renders = settings_admin_renders(config, Path(repo_root))
+    return [card["name"] for card in cards if card.get("render") in admin_renders]
+
+
+def provision_live_switches(config, repo_root):
+    """Provision the live-switch store for this deployment, before compose runs.
+
+    The one helper the build, ``up``'s start path and every roster verb that
+    re-renders terminals call: the store's root when the live-switches service
+    is deployed or an admin's terminal will bind it, and each admin login's
+    directory with its ``.lock``. A deployment with neither gets nothing.
+
+    :param config: The deployment configuration
+    :type config: dict
+    :param repo_root: The deployment repo root
+    :type repo_root: str | pathlib.Path
+    :return: The admin logins provisioned
+    :rtype: list[str]
+    """
+    admins = live_switch_admins(config, repo_root)
+    deployed = {str(name) for name in config.get("deployed_services") or []}
+    if admins or "live_switches" in deployed:
+        ensure_live_switches_dirs(repo_root, admins, relative_to=repo_root)
+    return admins
+
+
 def _ensure_agent_data_structure(config):
     """Ensure the agent-data directory and subdirectories exist before deployment.
 
@@ -6566,6 +6703,9 @@ def _ensure_agent_data_structure(config):
     # The settings-change request store's root and its two sides; each roster
     # login's own directories are added on the web-stack up path.
     ensure_settings_changes_dirs(project_root, relative_to=project_root)
+
+    # The live-switch store's root, and each admin login's directory in it.
+    provision_live_switches(config, project_root)
 
     # The facility-knowledge bundle, for the same root-owned-mount-source reason
     # as the scenario state directory above — the qmd sidecar binds it READ-ONLY
@@ -6667,6 +6807,10 @@ _CHANNEL_SNAPSHOT_SERVICE = "bluesky_web"
 
 #: Basename of the archiver recorder's service directory.
 ARCHIVER_RECORDER_SERVICE = "archiver_recorder"
+
+#: The ``deployed_services`` entry of the archiver store, whose history the
+#: archive job writes.
+ARCHIVER_STORE_SERVICE = "mongodb"
 
 #: Filename the services' /channels routes read from their mounted snapshot.
 CHANNEL_SNAPSHOT_FILENAME = "channels.json"
@@ -6810,8 +6954,9 @@ def _connection_ca_bundles(config, source_dir):
     template, so a block's ``tls.ca_bundle`` names one file on the host and in
     the container. A dispatch worker opens the SELECTED archiver block and the
     ``channel_directory`` blocks, as a web terminal does; the archive recorder always opens
-    ``archiver.mongodb_archiver``, whatever ``archiver.type`` selects. Every
-    other service reads no connection block and mounts nothing.
+    ``archiver.mongodb_archiver``, whatever ``archiver.type`` selects, and so does
+    the archive job. Every other service reads no connection block and mounts
+    nothing.
 
     :param config: Full project configuration dictionary
     :type config: dict
@@ -6831,7 +6976,7 @@ def _connection_ca_bundles(config, source_dir):
     if service == "dispatch_worker":
         paths = (*config_archiver_ca_bundles(config), *config_channel_directory_ca_bundles(config))
         return list(dict.fromkeys(paths))
-    if service == ARCHIVER_RECORDER_SERVICE:
+    if service in (ARCHIVER_RECORDER_SERVICE, ARCHIVE_JOB_TEMPLATE_DIR):
         store = as_dict(config.get("archiver")).get("mongodb_archiver")
         return list(ca_bundle_mounts(store, where="archiver.mongodb_archiver"))
     return []
@@ -7652,6 +7797,86 @@ def derived_compose_dirs(config):
     return dirs
 
 
+def declares_session_plots(view_dir):
+    """Whether a scenario of the simulator view at *view_dir* declares a session plot.
+
+    A scenario's ``sessions`` block states the artifacts its past agent
+    sessions left behind; a ``plot`` among them is drawn from the machine's
+    model. Read from the view the build wrote from the facility definition, so
+    the answer is the facility's own and no config key restates it.
+
+    :param view_dir: The render's simulator view directory.
+    :type view_dir: str or pathlib.Path
+    :return: ``True`` when any scenario's session history holds a plot;
+        ``False`` also when the directory holds no simulator view.
+    :rtype: bool
+    """
+    from osprey_connectors.simulation.view import NoSimulatorView, SimulatorView
+
+    try:
+        scenarios = SimulatorView.open(view_dir).scenarios()
+    except NoSimulatorView:
+        return False
+    from osprey.simulation.apply import _plain
+    from osprey.simulation.session_artifacts import PLOT_FORM
+    from osprey_facility.sessions import parse_sessions
+
+    for scenario in scenarios:
+        raw = _plain(scenario.get("sessions"))
+        if not raw:
+            continue
+        for session in parse_sessions(raw, prefix=f"{scenario['name']}.sessions"):
+            for part in session.parts:
+                for turn in part.turns:
+                    if any(artifact.form == PLOT_FORM for artifact in turn.artifacts):
+                        return True
+    return False
+
+
+def archive_job_rendered(config, view_dir):
+    """Whether the build renders the archive job's compose file for *config*.
+
+    The job is rendered wherever there is work for it: a store this deployment
+    runs, whose history it seeds and rewrites, or a session history that
+    declares a plot (:func:`declares_session_plots`). It depends on the virtual
+    accelerator's image alone, so neither condition asks whether the deployment
+    runs a virtual accelerator container.
+
+    :param config: Configuration dictionary
+    :type config: dict
+    :param view_dir: The render's simulator view directory.
+    :type view_dir: str or pathlib.Path
+    :rtype: bool
+    """
+    deployed = [str(name) for name in (config.get("deployed_services") or [])]
+    return ARCHIVER_STORE_SERVICE in deployed or declares_session_plots(view_dir)
+
+
+def _render_archive_job(config):
+    """Render the archive job's compose file when *config* has work for it.
+
+    The file lands beside the other service renders and is returned to nobody:
+    a start is handed the files :func:`find_existing_compose_files` lists, and
+    this is not one of them, which is what keeps ``up`` from starting a job.
+
+    :param config: Configuration dictionary, its ``build_dir`` the output base
+    :type config: dict
+    :return: The rendered file, or ``None`` when nothing was rendered
+    :rtype: str or None
+    """
+    from osprey_connectors.simulation.view import VIEW_RELPATH
+
+    source_dir = os.path.join(SERVICES_DIR, ARCHIVE_JOB_TEMPLATE_DIR)
+    template = os.path.join(source_dir, TEMPLATE_FILENAME)
+    build_dir = config.get("build_dir", "./build")
+    if not os.path.isfile(template) or not archive_job_rendered(
+        config, os.path.join(build_dir, str(VIEW_RELPATH))
+    ):
+        return None
+    context = {**config, "connection_ca_bundles": _connection_ca_bundles(config, source_dir)}
+    return render_template(template, context, os.path.join(build_dir, source_dir))
+
+
 def _derived_service_renders_config_files(config, service_dir):
     """Whether a derived service's container mounts rendered config files.
 
@@ -8119,7 +8344,12 @@ def prepare_compose_files(
         compose_files.append(render_template(derived_template, config, out_dir))
         if _derived_service_renders_config_files(config, service_dir):
             render_service_templates(os.path.dirname(derived_template), config, out_dir)
+    # Rendered, and left out of the list a start is handed. Its containers
+    # carry OSPREY's labels like every other, so a job a killed start left
+    # running is found by the verbs that look for this deployment's containers.
+    job_file = _render_archive_job(config)
 
     deduped = _dedupe_compose_files(compose_files)
-    write_labels_override(config.get("build_dir", "./build"), deduped, config)
+    labelled = [*deduped, job_file] if job_file else deduped
+    write_labels_override(config.get("build_dir", "./build"), labelled, config)
     return config, deduped

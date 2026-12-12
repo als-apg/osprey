@@ -33,13 +33,34 @@ name routes that still exist.
 
 The request store is a second store, not a second build. What the build writes
 for the pinned deployments is therefore what it wrote before the store existed,
-apart from five declared deltas, each named by path in :data:`_DECLARED_FILES`:
+apart from declared deltas. Six are named by path in :data:`_DECLARED_FILES`:
 the ``watchdogs_off`` section of a render's ``settings-sources.json``; the draft
 tool's allow row in an image's ``.claude/settings.json``; the request store's
 group-join block in every ``entrypoint.sh``; the commented ``change_proposals``
 block in an image's ``profile.yml``; and the forge client's move to
 ``osprey.apps.sdk.forge``, which changes the panel-builder app an image copies,
-its wheels and the preset base naming it.
+its wheels and the preset base naming it; and the notebook's shared note
+definition, ``.claude/hooks/osprey_notes_entries.py``, at the render root, in
+every per-login render dir and in an image's build. A seventh delta is declared
+per deployment, by exact path, in :data:`_LIVE_SWITCHES_FILES`: the
+live-switches service the build adds to a roster deployment with an admin
+access level — its compose output, template copies, ``Dockerfile`` copies and
+service config, the ``config.yml`` copies that name the service and its panel
+entry, the labels override, and the services compose it starts.
+An eighth delta, (h) in :data:`_DECLARED_FILES`, is the dispatch worker's
+generated env file: its compose output ``services/dispatch_worker/docker-compose.yml``
+and the template copies ``services/dispatch_worker/docker-compose.yml.j2`` and
+``.image/<name>/build/services/dispatch_worker/docker-compose.yml.j2``, which name
+``.env.dispatch-worker`` in place of the env chain and carry its digest label.
+A ninth delta, (i) in :data:`_DECLARED_FILES`, is the memory guard asking before a
+note is saved: ``.claude/hooks/osprey_memory_guard.py`` at the render root, in every
+per-login render dir and in an image's build, and the ``.claude/settings.json`` of
+the render root and every per-login render dir, which wires the guard's
+``PostToolUse`` step.
+A tenth delta, (j) in :data:`_DECLARED_FILES`, is the operator-secret line of
+``.env.example`` at the render root, in every per-login render dir and in an
+image's build, which names the live-switches and change-proposals services the
+start mints ``OSPREY_TERMINAL_SECRET`` for.
 :class:`TestTheBuildMovesOnlyByItsDeclaredDeltas` holds the person-layer golden
 to that: every digest outside the declared files is compared with the one
 recorded before the store. What each of the first two deltas adds is checked by
@@ -85,7 +106,6 @@ _ID = "00000000-0000-4000-8000-000000000000"
 
 #: Body fields whose valid form is not an id.
 _FIELD_VALUES: dict[str, str] = {
-    "filename": "sweep-note.md",
     "request_id": "0" * 32,
     "panel": "artifacts",
     "member": "artifacts",
@@ -99,7 +119,7 @@ _FIELD_VALUES: dict[str, str] = {
 
 #: Path parameters whose valid form is not a session id.
 _PATH_VALUES: dict[str, str] = {
-    "filename": "sweep-note.md",
+    "handle": "0" * 64 + ":0",
     "draft_id": "draft-000000000000",
     "request_id": "0" * 32,
     "authorization": "0" * 32,
@@ -108,11 +128,15 @@ _PATH_VALUES: dict[str, str] = {
     "line_id": "approval.tools.channel_read",
 }
 
+#: The note the walk adds to the notebook.
+SWEEP_NOTE = "sweep note"
+
 #: Body fields a route reads from a free-form JSON body its schema does not
 #: declare, and the fields that name the seeded line each admin change route
 #: moves, by ``(METHOD, path)``.
 _UNDECLARED_FIELDS: dict[tuple[str, str], dict[str, Any]] = {
-    ("POST", "/api/claude-memory"): {"filename": "sweep-note.md", "content": "sweep"},
+    ("POST", "/api/claude-memory"): {"text": SWEEP_NOTE},
+    ("PUT", "/api/claude-memory/{handle}"): {"text": SWEEP_NOTE},
     ("POST", "/api/panel-op/open-set"): {"members": ["artifacts"]},
     ("POST", "/api/panel-op/drop"): {"source": {"tab": "artifacts"}, "target": {}},
     ("POST", "/api/settings-changes/draft-line"): {
@@ -668,9 +692,11 @@ class TestNoRouteWritesTheRender:
         """The one durable write the walk makes lands where it belongs."""
         from osprey.agent_runner.project_paths import claude_project_dir
 
-        note = claude_project_dir(admin_render.render) / "memory" / _FIELD_VALUES["filename"]
-        assert note.is_file()
-        assert admin_render.repo not in note.parents
+        project = claude_project_dir(admin_render.render)
+        notebook = project / "memory" / "MEMORY.md"
+        assert SWEEP_NOTE in notebook.read_text(encoding="utf-8")
+        assert (project / "notes_meta.json").is_file()
+        assert admin_render.repo not in notebook.parents
 
     def test_the_request_store_is_written_only_on_the_logins_sides(self, sweep: Sweep):
         """The second durable store: the walk writes it, and only where the login may."""
@@ -790,7 +816,7 @@ class TestWalkIsLoadBearing:
         assert _outside_the_sides(lines) == lines[3:]
 
 
-#: The files of the five declared deltas, each by path. A manifest beside one of
+#: The files of the declared deltas (a)–(f) and (h)–(j), each by path. A manifest beside one of
 #: them is left out with it (:func:`_is_declared`).
 _DECLARED_FILES: tuple[re.Pattern[str], ...] = tuple(
     re.compile(pattern)
@@ -810,33 +836,110 @@ _DECLARED_FILES: tuple[re.Pattern[str], ...] = tuple(
         r"^\.image/[^/]+/apps/panel-builder/panel_builder_app/(?:forge|proposal|server)\.py$",
         r"^\.image/[^/]+/\.osprey/preset-base/apps\.yml$",
         r"^(?:\.image/[^/]+/)?osprey-deployment-packages/panel_builder-0\.1\.0-py3-none-any\.whl$",
+        # (f) the notebook's shared note definition, beside the hooks of every render
+        # root, every per-login render dir and every image's build.
+        r"^(?:[^/]+/)?\.claude/hooks/osprey_notes_entries\.py$",
+        r"^\.image/[^/]+/build/\.claude/hooks/osprey_notes_entries\.py$",
+        # (h) the dispatch worker's generated env file: its compose output and the
+        # template copies of the services tree and an image's build.
+        r"^(?:\.image/[^/]+/build/)?services/dispatch_worker/docker-compose\.yml(?:\.j2)?$",
+        # (i) the memory guard asking before a note is saved: the guard itself at every
+        # render root, per-login render dir and image's build, and the settings file of
+        # every render root and per-login render dir, which wires its PostToolUse step
+        # (an image's build settings file is (b)).
+        r"^(?:[^/]+/)?\.claude/hooks/osprey_memory_guard\.py$",
+        r"^\.image/[^/]+/build/\.claude/hooks/osprey_memory_guard\.py$",
+        r"^(?:[^/]+/)?\.claude/settings\.json$",
+        # (j) the operator-secret line of the env example at every render root,
+        # per-login render dir and image's build.
+        r"^(?:[^/]+/)?\.env\.example$",
+        r"^\.image/[^/]+/build/\.env\.example$",
     )
 )
 
+#: (g) The live-switches service, which the build adds to a roster deployment with
+#: an admin access level, by deployment and each by exact path: its compose
+#: output, template and ``Dockerfile`` copies and service config; the
+#: ``config.yml`` copies that name the service and its door-only panel entry
+#: (the deployment's, its image's, its services', and each render that carries
+#: the entry); the labels override that lists it; and, where it is the first
+#: service, the services compose. hello-world is single-user and moves by none.
+_LIVE_SWITCHES_FILES: dict[str, frozenset[str]] = {
+    "demo": frozenset(
+        {
+            ".image/demo-admin/build/config.yml",
+            ".image/demo/build/config.yml",
+            ".image/demo/build/services/live_switches/.dockerignore",
+            ".image/demo/build/services/live_switches/.osprey-layer-anchor",
+            ".image/demo/build/services/live_switches/Dockerfile",
+            ".image/demo/build/services/live_switches/docker-compose.yml.j2",
+            "config.yml",
+            "demo-admin/config.yml",
+            "osprey-labels.override.yml",
+            "services/archive/config.yml",
+            "services/archiver_recorder/config.yml",
+            "services/bluesky/config.yml",
+            "services/bluesky_web/config.yml",
+            "services/event_dispatcher/config.yml",
+            "services/graphdb/config.yml",
+            "services/live_switches/.dockerignore",
+            "services/live_switches/.osprey-layer-anchor",
+            "services/live_switches/Dockerfile",
+            "services/live_switches/config.yml",
+            "services/live_switches/docker-compose.yml",
+            "services/live_switches/docker-compose.yml.j2",
+            "services/mongodb/config.yml",
+            "services/panel-builder/config.yml",
+            "services/postgresql/config.yml",
+            "services/qmd/config.yml",
+            "services/server_fleet/config.yml",
+            "services/virtual_accelerator/config.yml",
+        }
+    ),
+    "person-layer-fixture": frozenset(
+        {
+            ".image/pl-readonly/build/config.yml",
+            ".image/pl/build/config.yml",
+            ".image/pl/build/services/live_switches/.dockerignore",
+            ".image/pl/build/services/live_switches/.osprey-layer-anchor",
+            ".image/pl/build/services/live_switches/Dockerfile",
+            ".image/pl/build/services/live_switches/docker-compose.yml.j2",
+            "config.yml",
+            "osprey-labels.override.yml",
+            "pl-readonly/config.yml",
+            "services/docker-compose.yml",
+            "services/live_switches/.dockerignore",
+            "services/live_switches/.osprey-layer-anchor",
+            "services/live_switches/Dockerfile",
+            "services/live_switches/config.yml",
+            "services/live_switches/docker-compose.yml",
+            "services/live_switches/docker-compose.yml.j2",
+        }
+    ),
+}
+
 #: Per deployment, the fingerprint of every golden path and digest outside the
 #: declared deltas (:func:`_outside_the_deltas`), as the build recorded them at the
-#: post-sync commit 514bf66cd5, before the request store existed. The golden
-#: committed at that commit is older (its base_sha is the pre-merge one), so these
-#: come from regenerating it there. Changing one declares another delta: name it in
-#: the module docstring and PLAN.md's Guards line. :func:`_record` says how to
-#: recompute both records.
+#: merge of main's FROM-deployment images (39a95b644a). The deltas cover every path
+#: the request store writes, so these equal the build before the store on that
+#: base. Changing one declares another delta: name it in the module docstring and
+#: PLAN.md's Guards line. :func:`_record` says how to recompute both records.
 _OUTSIDE_THE_DELTAS_BEFORE_THE_STORE: dict[str, str] = {
-    "hello-world": "f04b43db474560a782a8d6688d18522531a9ae7feb4faa24199a29c32236ed73",
-    "demo": "89a4873e54d5a650f88e78202084d0ba130acc584eef36a56878e4fe825cee3d",
-    "person-layer-fixture": "ae8924eb02c162c819b5ae5dc9503a5c8e12c2b5fb2675e86f1d213e5eb6531f",
+    "hello-world": "d597fd36537f485af38695be5454296c5971509a927e0aa61043416d7735e645",
+    "demo": "d40aba44630055aa3396d3d0e4523065534a577a2e09062f447ea69dd50780cf",
+    "person-layer-fixture": "c7bc6fb82b6cf990b4a469d36e67c703a6bad8637ea4a6a4afbe6e797f4681a2",
 }
 
 #: The same digests per area (:func:`_area`), so a failure names where the build moved.
 _AREAS_BEFORE_THE_STORE: dict[str, dict[str, str]] = {
     "hello-world": {
-        ".claude": "52d8e2b6f323",
+        ".claude": "f9781eded0c7",
         ".dockerignore": "64338d2bc260",
-        ".env.example": "f971e0ddf1b4",
         ".gitignore": "f11a141b2fcf",
-        ".image/hello-world": "629c274b469f",
+        ".image/hello-world": "ad0318166ee5",
         ".mcp.json": "dc27f7c1a909",
         "CLAUDE.md": "237486aced15",
-        "Dockerfile": "2199cf2e0a4b",
+        "Dockerfile": "b45a3935d6ba",
         "README.md": "d7a04aa78e11",
         "_mcp_servers": "cee98627487e",
         "config.yml": "6394b2099e72",
@@ -845,61 +948,55 @@ _AREAS_BEFORE_THE_STORE: dict[str, dict[str, str]] = {
         "env-chain.json": "76c7ee6445a8",
         "facility.json": "d0a6f80999ff",
         "osprey-labels.override.yml": "d50b9a301a2c",
-        "services": "5eb0e80fef76",
+        "services": "ee62bb553868",
         "web_terminals": "049df41a8919",
     },
     "demo": {
-        ".claude": "7f26340f4de7",
+        ".claude": "41474d55db20",
         ".dockerignore": "64338d2bc260",
-        ".env.example": "daa825643e40",
         ".gitignore": "f11a141b2fcf",
-        ".image/demo": "21be4e34087c",
-        ".image/demo-admin": "5fc1a5bfcf1b",
-        ".image/demo-channel-finder": "a43eeedbf325",
-        ".image/demo-knowledge": "6880ed7b76cc",
-        ".image/demo-logbook": "851342efb0d4",
-        ".image/demo-readonly": "72b6a95d7712",
-        ".image/demo-readwrite": "311a8fa04ae4",
+        ".image/demo": "063f1090cce1",
+        ".image/demo-admin": "00b039038343",
+        ".image/demo-channel-finder": "510244e1280e",
+        ".image/demo-knowledge": "a5bd458d35a5",
+        ".image/demo-logbook": "82775781055d",
+        ".image/demo-readonly": "9cf6bb031577",
+        ".image/demo-readwrite": "301a3f17628a",
         ".mcp.json": "d0681df23390",
         "CLAUDE.md": "fe4b2d3247b6",
-        "Dockerfile": "2f9347911dac",
+        "Dockerfile": "2853dc604521",
         "README.md": "4ba8be3b120f",
-        "config.yml": "9de92f868737",
-        "data": "f5f60d7363b3",
-        "demo-admin": "65193a9bc8b3",
-        "demo-channel-finder": "83e3db2314c4",
-        "demo-knowledge": "01ab73d1731b",
-        "demo-logbook": "1d1684410e72",
-        "demo-readonly": "899a280c4121",
-        "demo-readwrite": "95c69b6d00c8",
+        "data": "f6d05a54587b",
+        "demo-admin": "28ce386239fe",
+        "demo-channel-finder": "ea561e9850f9",
+        "demo-knowledge": "36c406f3d60d",
+        "demo-logbook": "2dd006af5641",
+        "demo-readonly": "3e632246de89",
+        "demo-readwrite": "59acd5c50c82",
         "docker": "434755b737f1",
         "env-chain.json": "e37e0d44d6e4",
-        "facility.json": "e09d82024da2",
+        "facility.json": "a97ace693af1",
         "osprey-deployment-packages": "97a5ea521ec0",
-        "osprey-labels.override.yml": "949ffb448338",
-        "services": "d324709e2602",
+        "services": "cf9fc9807013",
         "triggers.yml": "07d7fb000125",
         "web_terminals": "ebbc81d3604e",
     },
     "person-layer-fixture": {
-        ".claude": "52d8e2b6f323",
+        ".claude": "f9781eded0c7",
         ".dockerignore": "64338d2bc260",
-        ".env.example": "d62ec945a1a5",
         ".gitignore": "f11a141b2fcf",
-        ".image/pl": "9db0756c2eee",
-        ".image/pl-readonly": "1324733366c2",
+        ".image/pl": "1c15b26cd8ba",
+        ".image/pl-readonly": "ffd6421ce83b",
         ".mcp.json": "dc27f7c1a909",
         "CLAUDE.md": "237486aced15",
-        "Dockerfile": "f80152fab385",
+        "Dockerfile": "3498fa434a1b",
         "README.md": "d96e47ae94f8",
-        "config.yml": "dc1a3ba8ca39",
         "data": "6845148f9588",
         "docker": "c64de427dede",
         "env-chain.json": "8070e54eb8aa",
         "facility.json": "d9de259a2a86",
-        "osprey-labels.override.yml": "7ae55acd9ea3",
-        "pl-readonly": "bf289854339b",
-        "services": "e2a1a16d64ec",
+        "pl-readonly": "4ffe4455e159",
+        "services": "32477c19e5c1",
     },
 }
 
@@ -935,19 +1032,24 @@ def _fingerprint(entries: list[tuple[str, str]]) -> str:
     return digest.hexdigest()
 
 
-def _outside(files: dict[str, str]) -> list[tuple[str, str]]:
-    return [(path, value) for path, value in files.items() if not _is_declared(path, files)]
+def _outside(files: dict[str, str], deployment: str | None = None) -> list[tuple[str, str]]:
+    exact = _LIVE_SWITCHES_FILES.get(deployment or "", frozenset())
+    return [
+        (path, value)
+        for path, value in files.items()
+        if path not in exact and not _is_declared(path, files)
+    ]
 
 
-def _outside_the_deltas(files: dict[str, str]) -> str:
+def _outside_the_deltas(files: dict[str, str], deployment: str | None = None) -> str:
     """One fingerprint of every path and digest that no declared delta may move."""
-    return _fingerprint(_outside(files))
+    return _fingerprint(_outside(files, deployment))
 
 
-def _areas(files: dict[str, str]) -> dict[str, str]:
+def _areas(files: dict[str, str], deployment: str | None = None) -> dict[str, str]:
     """A short fingerprint of the paths outside the deltas, per area."""
     grouped: dict[str, list[tuple[str, str]]] = {}
-    for path, value in _outside(files):
+    for path, value in _outside(files, deployment):
         grouped.setdefault(_area(path), []).append((path, value))
     return {area: _fingerprint(entries)[:12] for area, entries in sorted(grouped.items())}
 
@@ -955,22 +1057,23 @@ def _areas(files: dict[str, str]) -> dict[str, str]:
 def _record(golden: dict[str, Any]) -> tuple[dict[str, str], dict[str, dict[str, str]]]:
     """Both records of the build before the store, from a golden.
 
-    Regenerate the golden at the post-sync commit in a detached worktree, read the
-    records from it, then remove the worktree::
+    Regenerate the golden at the recorded commit in a detached worktree under
+    ``.claude/scratch/``, read the records from it, then remove the worktree::
 
-        git worktree add --detach /tmp/golden-514bf66 514bf66cd5
-        cd /tmp/golden-514bf66 && PYTHONPATH=src:.:packages/osprey-connectors/tests \\
+        git worktree add --detach .claude/scratch/golden-39a95b6 39a95b644a
+        cd .claude/scratch/golden-39a95b6 && \\
+            PYTHONPATH=src:.:packages/osprey-connectors/tests \\
             <this tree>/.venv/bin/python tests/cli/test_person_layer_baseline.py
         cd <this tree> && ./.venv/bin/python -c "import json; \\
             from tests.interfaces.test_no_render_writers import _record; \\
             print(_record(json.load(open(\\
-            '/tmp/golden-514bf66/tests/cli/golden/person_layer_baseline.json'))))"
-        git worktree remove --force /tmp/golden-514bf66
+            '.claude/scratch/golden-39a95b6/tests/cli/golden/person_layer_baseline.json'))))"
+        git worktree remove --force .claude/scratch/golden-39a95b6
     """
     deployments = golden["deployments"]
     return (
-        {name: _outside_the_deltas(d["files"]) for name, d in deployments.items()},
-        {name: _areas(d["files"]) for name, d in deployments.items()},
+        {name: _outside_the_deltas(d["files"], name) for name, d in deployments.items()},
+        {name: _areas(d["files"], name) for name, d in deployments.items()},
     )
 
 
@@ -982,11 +1085,14 @@ class TestTheBuildMovesOnlyByItsDeclaredDeltas:
     @pytest.mark.parametrize("deployment", DEPLOYMENTS)
     def test_nothing_outside_the_declared_deltas_moved(self, deployment: str):
         files = load_golden()["deployments"][deployment]["files"]
-        moved = _moved_areas(_AREAS_BEFORE_THE_STORE[deployment], _areas(files))
-        assert _outside_the_deltas(files) == _OUTSIDE_THE_DELTAS_BEFORE_THE_STORE[deployment], (
+        moved = _moved_areas(_AREAS_BEFORE_THE_STORE[deployment], _areas(files, deployment))
+        assert (
+            _outside_the_deltas(files, deployment)
+            == _OUTSIDE_THE_DELTAS_BEFORE_THE_STORE[deployment]
+        ), (
             f"{deployment}: files outside the declared deltas are added, removed or built "
             f"differently than before the request store, under: {', '.join(moved) or '?'}. "
-            "Regenerate the golden at 514bf66cd5 (see _OUTSIDE_THE_DELTAS_BEFORE_THE_STORE) "
+            "Regenerate the golden at 39a95b644a (see _OUTSIDE_THE_DELTAS_BEFORE_THE_STORE) "
             "and diff it with golden/person_layer_baseline.json for the files."
         )
 
@@ -1010,15 +1116,32 @@ class TestTheBuildMovesOnlyByItsDeclaredDeltas:
             ".image/alice/.osprey/preset-base/apps.yml",
             "osprey-deployment-packages/panel_builder-0.1.0-py3-none-any.whl",
             ".image/alice/osprey-deployment-packages/panel_builder-0.1.0-py3-none-any.whl",
+            ".claude/hooks/osprey_notes_entries.py",
+            "alice/.claude/hooks/osprey_notes_entries.py",
+            ".image/alice/build/.claude/hooks/osprey_notes_entries.py",
+            "services/dispatch_worker/docker-compose.yml",
+            "services/dispatch_worker/docker-compose.yml.j2",
+            ".image/alice/build/services/dispatch_worker/docker-compose.yml.j2",
+            ".claude/hooks/osprey_memory_guard.py",
+            "alice/.claude/hooks/osprey_memory_guard.py",
+            ".image/alice/build/.claude/hooks/osprey_memory_guard.py",
+            ".claude/settings.json",
+            "alice/.claude/settings.json",
+            ".env.example",
+            "alice/.env.example",
+            ".image/alice/build/.env.example",
             MANIFEST_NAME,
             f"alice/{MANIFEST_NAME}",
             f".image/alice/build/{MANIFEST_NAME}",
         ]
         compared = [
-            ".claude/settings.json",
-            "alice/.claude/settings.json",
+            ".claude/hooks/osprey_approval.py",
+            "alice/.claude/agents/settings.json",
+            ".image/alice/.claude/hooks/osprey_memory_guard.py",
             ".image/alice/build/Dockerfile",
+            ".image/alice/.env.example",
             ".image/alice/build/.claude/hooks/entrypoint.sh",
+            ".image/alice/.claude/hooks/osprey_notes_entries.py",
             ".image/alice/tiers/profile.yml",
             ".image/alice/apps/panel-builder/panel_builder_app/__init__.py",
             ".image/alice/apps/other/.provenance",
@@ -1026,9 +1149,21 @@ class TestTheBuildMovesOnlyByItsDeclaredDeltas:
             ".osprey/preset-base/apps.yml",
             "osprey-deployment-packages/other-0.1.0-py3-none-any.whl",
             f"services/archive/{MANIFEST_NAME}",
+            "services/dispatch_worker/config.yml",
+            "services/event_dispatcher/docker-compose.yml",
         ]
         files = dict.fromkeys(declared + compared, "0" * 64)
         assert sorted(path for path in files if not _is_declared(path, files)) == sorted(compared)
+
+    def test_the_live_switches_delta_leaves_out_its_paths_in_its_deployment_only(self):
+        files = {"config.yml": "0" * 64, "services/live_switches/Dockerfile": "0" * 64}
+        moved = {"config.yml": "1" * 64, "services/live_switches/Dockerfile": "1" * 64}
+        assert _outside_the_deltas(moved, "demo") == _outside_the_deltas(files, "demo")
+        assert _outside_the_deltas(moved, "hello-world") != _outside_the_deltas(
+            files, "hello-world"
+        )
+        assert _outside_the_deltas(moved) != _outside_the_deltas(files)
+        assert "config.yml" not in _LIVE_SWITCHES_FILES.get("hello-world", frozenset())
 
     def test_a_move_outside_the_deltas_changes_the_fingerprint_and_one_inside_does_not(self):
         files = {"entrypoint.sh": "0" * 64, MANIFEST_NAME: "0" * 64, "config.yml": "0" * 64}
@@ -1052,3 +1187,63 @@ class TestTheBuildMovesOnlyByItsDeclaredDeltas:
         del now["config.yml"]
         now["services/new.j2"] = "0" * 64
         assert _moved_areas(before, _areas(now)) == [".image/bob", "config.yml", "services"]
+
+
+#: The paths each later declared delta writes, by the pattern that declares them: the
+#: notebook's note definition (f), the dispatch worker's compose (h), the memory
+#: guard (i) and the env example (j). Each is held to the golden below, so a delta cannot be declared for
+#: files the build no longer writes, nor leave a file of the build undeclared.
+_DELTA_FILES: dict[str, re.Pattern[str]] = {
+    "notes entries": re.compile(r"(?:^|/)\.claude/hooks/osprey_notes_entries\.py$"),
+    "dispatch worker compose": re.compile(r"(?:^|/)services/dispatch_worker/docker-compose\.yml"),
+    "memory guard": re.compile(r"(?:^|/)\.claude/hooks/osprey_memory_guard\.py$"),
+    "env example": re.compile(r"(?:^|/)\.env\.example$"),
+}
+
+_SETUP_SKILL = re.compile(r"(?:^|/)\.claude/skills/setup-mode/SKILL\.md$")
+
+
+def _golden_files(deployment: str) -> dict[str, str]:
+    return load_golden()["deployments"][deployment]["files"]
+
+
+class TestTheLaterDeltasAreStrippedAndTheSetupSkillIsPinned:
+    @pytest.mark.parametrize("delta", sorted(_DELTA_FILES))
+    @pytest.mark.parametrize("deployment", DEPLOYMENTS)
+    def test_stripping_a_delta_leaves_the_pinned_fingerprint(self, delta: str, deployment: str):
+        files = _golden_files(deployment)
+        pattern = _DELTA_FILES[delta]
+        held = {path for path in files if pattern.search(path)}
+        if delta == "dispatch worker compose" and deployment != "demo":
+            assert not held, "only the demo deploys the dispatch worker"
+            return
+        assert held, f"{deployment} records no {delta} file"
+        assert all(_is_declared(path, files) for path in held), sorted(held)
+        stripped = {path: value for path, value in files.items() if path not in held}
+        assert _outside_the_deltas(stripped, deployment) == _outside_the_deltas(files, deployment)
+        assert (
+            _outside_the_deltas(stripped, deployment)
+            == _OUTSIDE_THE_DELTAS_BEFORE_THE_STORE[deployment]
+        )
+
+    @pytest.mark.parametrize("deployment", DEPLOYMENTS)
+    def test_a_moved_delta_file_never_moves_the_fingerprint(self, deployment: str):
+        files = _golden_files(deployment)
+        before = _outside_the_deltas(files, deployment)
+        for pattern in _DELTA_FILES.values():
+            moved = {
+                path: ("1" * 64 if pattern.search(path) else value) for path, value in files.items()
+            }
+            assert _outside_the_deltas(moved, deployment) == before
+
+    def test_the_setup_mode_skill_is_outside_every_delta_and_pinned(self):
+        files = _golden_files("demo")
+        skills = sorted(path for path in files if _SETUP_SKILL.search(path))
+        assert skills, "the demo's admin renders carry the setup-mode skill"
+        assert not [path for path in skills if _is_declared(path, files)], skills
+        before = _outside_the_deltas(files, "demo")
+        assert before == _OUTSIDE_THE_DELTAS_BEFORE_THE_STORE["demo"]
+        for path in skills:
+            assert _outside_the_deltas({**files, path: "1" * 64}, "demo") != before, path
+            stripped = {p: v for p, v in files.items() if p != path}
+            assert _outside_the_deltas(stripped, "demo") != before, path

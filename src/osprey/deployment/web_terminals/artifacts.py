@@ -1391,6 +1391,13 @@ def write_web_terminal_artifacts(config: Any, repo_root: Path | str | None = Non
 
     ensure_agent_record_credentials(root, config, reader_keys=False)
     artifacts = render_web_terminals(config, **inputs)
+    # Every admin terminal the overlay binds its own live-switch directory
+    # into has that directory, and its lock file, before the overlay exists:
+    # up and every roster verb that re-renders come through here, so a newly
+    # added admin never meets a bind source the runtime creates root-owned.
+    from osprey.deployment.compose_generator import provision_live_switches
+
+    provision_live_switches(config, root)
     dest = web_artifacts_dir(root)
     # Before the first write, never after: a render that raised above must not
     # have removed the snippets the currently-deployed stack is still reading,

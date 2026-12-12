@@ -93,7 +93,7 @@ write-safety chain), three rules, and one output style:
      - approval       # Gate hardware-write tool calls on human approval prompt
      - limits         # Enforce per-channel min/max limits, from facility/limits.yaml
 
-``build/.claude/hooks/`` also holds five helper scripts. The hooks import
+``build/.claude/hooks/`` also holds six helper scripts. The hooks import
 them; they are not hooks themselves.
 
 And all remaining configuration lives in the ``config:`` block, one dotted key

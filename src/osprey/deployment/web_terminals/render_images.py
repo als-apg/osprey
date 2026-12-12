@@ -30,7 +30,8 @@ from osprey.cli.phase_reporter import report_step as _report_step
 from osprey.deployment.build_cache import PROJECT_KEY, build_cache_args, run_image_build
 from osprey.deployment.build_progress import with_plain_build_progress
 from osprey.deployment.compose_generator import (
-    _copy_local_framework_for_override,
+    resolve_image_defaults,
+    resolve_image_platform,
     resolve_project_name,
     resolve_repo_root,
 )
@@ -48,7 +49,6 @@ from osprey.deployment.web_terminals.roster import (
     resolve_cards,
     served_renders,
 )
-from osprey.deployment.wheel_build import _staged_dev_artifact_paths
 from osprey.docs_links import setup_remedy
 from osprey.utils.workspace import (
     IMAGE_DIR_NAME,
@@ -56,9 +56,8 @@ from osprey.utils.workspace import (
     LAYER_DIRNAMES,
     TIERS_DIRNAME,
     USERS_DIRNAME,
+    container_image_context,
 )
-from osprey_connectors.config import ConfigBuilder
-from osprey_connectors.log_filter import quiet_logger
 from osprey_connectors.logger import get_logger
 from osprey_connectors.workspace import BUILD_DIR_NAME
 
@@ -95,40 +94,9 @@ def _render_image_context(project_path: str | Path) -> Path:
     return render.parent / IMAGE_DIR_NAME / render.name
 
 
-def _resolve_render_claude_cli_version(project_path: str) -> str | None:
-    """The render's own ``CLAUDE_CLI_VERSION`` build-arg value, or ``None`` to omit it.
-
-    Read from ``<project_path>/config.yml``'s ``claude_code.cli_version`` —
-    NEVER the facility config passed to :func:`build_render_images`, since
-    each render project is its own independently-rendered project with its
-    own pin. Unlike :func:`_resolve_claude_cli_version` (the dispatch-worker/
-    facility-project path), there is deliberately no framework-default
-    fallback here: when the render's own ``config.yml`` doesn't set a pin,
-    the build-arg is omitted entirely so the Dockerfile's own rendered
-    ``ARG CLAUDE_CLI_VERSION=<default>`` stands, rather than silently
-    overriding it with a value that specific render project never declared.
-
-    A missing/unreadable ``config.yml`` degrades the same way — logged and
-    treated as unset — since a malformed render catalog entry is lint's job
-    to reject, not this builder's.
-
-    :param project_path: The render's rendered project directory.
-    :return: The pinned version string, or ``None`` if unset/unreadable.
-    """
-    config_path = Path(project_path) / "config.yml"
-    if not config_path.is_file():
-        return None
-    try:
-        with quiet_logger(["registry", "CONFIG"]):
-            render_config = ConfigBuilder(str(config_path)).raw_config
-    except Exception as exc:
-        logger.warning("Could not read %s for CLAUDE_CLI_VERSION: %s", config_path, exc)
-        return None
-    from osprey.agent_runner.launcher import pinned_cli_version
-
-    claude_code = render_config.get("claude_code")
-    # A block that is not a mapping states no pin, like an unreadable config.
-    return pinned_cli_version(claude_code if isinstance(claude_code, Mapping) else {})
+#: The build argument naming the image a render's image is built FROM; the
+#: render ``Dockerfile`` (``templates/project/Dockerfile.j2``) declares it.
+DEPLOYMENT_IMAGE_ARG = "OSPREY_DEPLOYMENT_IMAGE"
 
 
 def _render_image_build_cmd(
@@ -136,75 +104,51 @@ def _render_image_build_cmd(
     context: str,
     image_tag: str,
     project_label: str,
-    config: dict,
-    dev_mode: bool = False,
+    deployment_image: str,
+    platform: str | None = None,
 ) -> list[str]:
     """Construct the ``<runtime> build`` argv that produces *image_tag*.
 
-    Mirrors :func:`_project_image_build_cmd`'s argv shape (same
-    ``OSPREY_PIP_SPEC`` build-arg, same runtime/tag/``-f``/context layout)
-    generalized to an arbitrary render image context, plus the
-    ``com.osprey.project`` label ``osprey reset`` verifies before removing this
-    tag. That shape includes where the ``Dockerfile`` is: the
-    context is a deployment repo, so its recipe — and its ``config.yml`` — sit
-    one level down, in the render.
+    A render's image is the deployment's image plus the render: its
+    ``Dockerfile`` starts ``FROM`` *deployment_image*, which already holds the
+    framework, the Claude Code CLI and the site's packages and CA, so none of
+    their build arguments is passed here. The ``com.osprey.project`` label is
+    the one ``osprey reset`` verifies before removing this tag. The context is
+    a deployment repo, so its ``Dockerfile`` sits one level down, in the render.
 
     :param runtime: Base container command (``docker`` or ``podman``).
     :param context: The render's image build context — its container repo,
         :func:`_render_image_context` of the rendered project.
-    :param config: THIS DEPLOYMENT's facility config, for the site build args
-        (:func:`osprey.deployment.container_lifecycle.site_image_build_args`).
-        The facility config and not the render's own, unlike
-        ``CLAUDE_CLI_VERSION`` above: a site CA, a package index and the
-        offline mode are properties of the HOST every image on it is built on,
-        so a render catalog cannot sensibly disagree with the deployment
-        about them.
     :param image_tag: The tag to build, exactly as
         :func:`osprey.deployment.web_terminals.roster.resolve_cards`
         resolved it into the entry's ``image`` — the single derivation site
         for render tag naming, never recomputed here.
-    :param dev_mode: Whether ``--dev`` was passed (adds an ``OSPREY_DEV=1``
-        build-arg, mirroring :func:`_project_image_build_cmd`'s dev path).
     :param project_label: THIS DEPLOYMENT's project name
         (:func:`resolve_project_name` on the facility config being deployed),
-        NOT the render's own ``project`` — the ``com.osprey.project`` label
-        must identify the deployment that built the image, matching every
-        other container label this module sets, so a later ``osprey reset`` can
-        verify it before removing the tag.
+        NOT the render's own ``project`` — the label identifies the deployment
+        that built the image, matching every other container label this
+        module sets.
+    :param deployment_image: The deployment's image, built before any render's.
+    :param platform: ``images.platform``, the platform that image was built for
+        (:func:`resolve_image_platform`); stated, the render's build names it
+        too, or its ``FROM`` would look for the deployment's tag on the host's
+        own platform.
     :return: The full build command as an argv list.
     """
-    # Lazy import to avoid an import cycle: container_lifecycle imports
-    # deploy_up_web_terminals from this module at module top level, so this
-    # module must not import container_lifecycle at import time. _resolve_pip_spec
-    # is a generic helper shared with the dispatch-worker build path, so it
-    # stays in container_lifecycle.
-    from osprey.deployment.container_lifecycle import _resolve_pip_spec, site_image_build_args
-    from osprey.version import pins_prerelease
-
-    render = os.path.join(context, BUILD_DIR_NAME)
     cmd = [
         runtime,
         "build",
         "-t",
         image_tag,
         "-f",
-        os.path.join(render, "Dockerfile"),
+        os.path.join(context, BUILD_DIR_NAME, "Dockerfile"),
         "--label",
         f"com.osprey.project={project_label}",
+        "--build-arg",
+        f"{DEPLOYMENT_IMAGE_ARG}={deployment_image}",
     ]
-    cli_version = _resolve_render_claude_cli_version(render)
-    if cli_version:
-        cmd.extend(["--build-arg", f"CLAUDE_CLI_VERSION={cli_version}"])
-    pip_spec = _resolve_pip_spec(dev_mode=dev_mode)
-    cmd.extend(["--build-arg", f"OSPREY_PIP_SPEC={pip_spec}"])
-    if pins_prerelease(pip_spec):
-        # Same reason as the project image: a beta framework resolves only
-        # beside its beta connectors, which pip admits only under --pre.
-        cmd.extend(["--build-arg", "OSPREY_PIP_PRE=1"])
-    if dev_mode:
-        cmd.extend(["--build-arg", "OSPREY_DEV=1"])
-    cmd.extend(site_image_build_args(config, context))
-    # Built from the project Dockerfile, so it shares the project image's cache.
+    if platform:
+        cmd.extend(["--platform", platform])
     cmd.extend(build_cache_args(runtime, PROJECT_KEY))
     with_plain_build_progress(cmd)
     cmd.append(context)
@@ -901,18 +845,14 @@ def build_render_images(
 ) -> None:
     """Build every REFERENCED render's ``<project>:local`` image (local mode only).
 
-    Generalizes :func:`_build_project_image`'s local-build pattern (build
-    context + ``-f`` Dockerfile + ``OSPREY_PIP_SPEC`` build-arg + dev-wheel
-    staging) from the single dispatch-worker project image to an arbitrary
-    number of render project directories — one build per DISTINCT render
-    :func:`_referenced_renders` finds in ``resolved_users`` and the dispatch
-    tier, even when several users share it, and at most one per tag across
-    every call inside one :func:`render_build_session`. :func:`_build_project_image` itself is untouched:
-    the dispatch worker's ``<project>:local`` image is a different tag,
-    disjoint from every render tag this function produces — a disjointness
-    the ``render_project_shadows_worker_image`` lint rule enforces now that
-    render tags carry no ``-<render>`` suffix of their own — and is built
-    independently.
+    One build per DISTINCT render :func:`_referenced_renders` finds in
+    ``resolved_users`` and the dispatch tier, even when several users share it,
+    and at most one per tag across every call inside one
+    :func:`render_build_session`. Every render's image is built FROM the
+    deployment's image — the project image, ``<project>:local``, built here
+    first unless the session already holds it — and adds only the render
+    (#3322). The render tags stay disjoint from that tag, which the
+    ``render_project_shadows_worker_image`` lint rule enforces.
 
     No-op when ``modules.web_terminals.image_source`` is not ``"local"``
     (the default, ``"registry"``): a registry-mode deploy pulls every
@@ -925,17 +865,9 @@ def build_render_images(
     too, not only on whichever render/resolve call happened to run first.
 
     Each build's context is the render's own container repo — the ``.image``
-    sibling of the ``project_path`` render, see :func:`_render_image_context` —
-    its ``CLAUDE_CLI_VERSION`` build-arg comes from THAT project's own
-    ``config.yml`` (never the facility config — see
-    :func:`_resolve_render_claude_cli_version`), and under ``dev_mode`` a
-    locally-built wheel is staged into that same context and removed
-    afterward, exactly mirroring :func:`_build_project_image`'s per-context
-    dev-wheel convention (so a later non-dev render build's wheel-drop
-    branch, which fires on any ``*.whl`` in ITS OWN context, never sees a
-    stale wheel from this run). The ``OSPREY_DEV=1`` build-arg is passed only
-    when that render's staging actually succeeded — a failed wheel build
-    keeps the pinned install fail-loud.
+    sibling of the ``project_path`` render, see :func:`_render_image_context`.
+    Under ``dev_mode`` the local wheel goes into the deployment's image, which
+    is the only one that installs the framework.
 
     :param config: Raw deploy config (the facility config being deployed —
         read for ``modules.web_terminals`` and for
@@ -943,7 +875,7 @@ def build_render_images(
     :param resolved_users: :func:`osprey.deployment.web_terminals.roster.resolve_cards`'s
         output for this deploy.
     :param dev_mode: Whether ``--dev`` was passed (stage a local wheel into
-        each render's build context).
+        the deployment's image).
     :param env: Environment for the build subprocesses.
     :param serves_roster: Forwarded to :func:`_referenced_renders`.
     :raises ValueError: Local mode with no ``renders`` projection or no
@@ -974,87 +906,75 @@ def build_render_images(
     session_tags = _SESSION_BUILT_TAGS.get()
     built_tags: set[str] = session_tags if session_tags is not None else set()
 
+    deployment_image = _deployment_image(config, dev_mode, env, built_tags)
+    platform = resolve_image_platform(config)
     for unit in referenced:
-        render_name = unit["render"]
-        if unit["image"] in built_tags:
+        image_tag = unit["image"]
+        if image_tag in built_tags:
             logger.debug(
                 "Render %r shares the already-built image %r; skipping its build.",
-                render_name,
-                unit["image"],
+                unit["render"],
+                image_tag,
             )
             continue
         # The container repo the build renders for this render — NOT the flat
         # host render the catalog names. See _render_image_context.
         context = str(_render_image_context(unit["project_path"]))
+        cmd = _render_image_build_cmd(
+            runtime, context, image_tag, project_label, deployment_image, platform
+        )
+        # No "building X:" announcement: the live build region carries the
+        # progress while it runs, and the step line below reports the
+        # finished image.
+        logger.debug("Running command:\n    %s", " ".join(cmd))
+        # Function-level import: container_lifecycle imports this module at
+        # its own top level.
+        from osprey.deployment.container_lifecycle import single_image_build_reporter
 
-        # OSPREY_DEV=1 (the pin-relaxing build arg) is passed only when the
-        # wheel actually landed in THIS render's context: on a failed
-        # build/staging the Dockerfile must keep its fail-loud pinned install
-        # rather than silently falling back to the latest published release
-        # (mirroring _build_project_image's fail-closed dev path).
-        staged_artifacts: list[Path] = []
-        wheel_staged = False
-        if dev_mode:
-            before = _staged_dev_artifact_paths(context)
-            wheel_staged = bool(_copy_local_framework_for_override(context))
-            staged_artifacts = sorted(_staged_dev_artifact_paths(context) - before)
-            if not wheel_staged:
-                logger.warning(
-                    "Dev-wheel staging failed for render %r; building without "
-                    "OSPREY_DEV so the Dockerfile keeps its pinned "
-                    "osprey-framework install.",
-                    render_name,
-                )
-
-        cmd: list[str] = []
-        try:
-            image_tag = unit["image"]
-            cmd = _render_image_build_cmd(
-                runtime,
-                context,
-                image_tag,
-                project_label,
-                config,
-                dev_mode and wheel_staged,
+        # Watched for the duration of the build and no longer; the step line
+        # below is what reports the finished image. The group declaration is
+        # idempotent, so the per-render loop declares it each pass.
+        _report_group("renders")
+        with (report := single_image_build_reporter(image_tag)):
+            run_image_build(
+                cmd,
+                functools.partial(
+                    run_captured,
+                    env=env,
+                    spool_name=f"build-render-{image_tag.split(':', 1)[0]}",
+                    repo_root=repo_root,
+                    on_line=report,
+                ),
             )
-            # No "building X:" announcement: the live build region carries the
-            # progress while it runs, and the step line below reports the
-            # finished image.
-            logger.debug("Running command:\n    %s", " ".join(cmd))
-            # Function-level import for the same cycle reason as
-            # `_resolve_pip_spec` above: container_lifecycle imports this module
-            # at its own top level.
-            from osprey.deployment.container_lifecycle import single_image_build_reporter
+        # One line per image, after its own build.
+        _report_step(f"render image {image_tag}")
+        built_tags.add(image_tag)
 
-            # Watched for the duration of the build and no longer; the step line
-            # below is what reports the finished image. The group declaration is
-            # idempotent, so the per-render loop declares it each pass.
-            _report_group("renders")
-            with (report := single_image_build_reporter(image_tag)):
-                run_image_build(
-                    cmd,
-                    functools.partial(
-                        run_captured,
-                        env=env,
-                        spool_name=f"build-render-{image_tag.split(':', 1)[0]}",
-                        repo_root=repo_root,
-                        on_line=report,
-                    ),
-                )
-            # One line per image, after its own build: the slowest step of a
-            # local-mode deploy, and the only progress an operator gets while
-            # a handful of multi-minute builds run one after another.
-            _report_step(f"render image {image_tag}")
-            built_tags.add(image_tag)
-        finally:
-            # Remove BOTH staged artifacts (wheel + requirements manifest) so
-            # neither can poison a later non-dev build in this context.
-            for artifact in staged_artifacts:
-                try:
-                    artifact.unlink()
-                except OSError:
-                    logger.warning("Could not remove staged dev artifact %s", artifact)
-            # Same treatment for the site CA the build args stage here.
-            from osprey.deployment.container_lifecycle import clear_staged_site_ca
 
-            clear_staged_site_ca(cmd, context)
+def _deployment_image(config: dict, dev_mode: bool, env: dict, built_tags: set[str]) -> str:
+    """The deployment's image, which every render's image is built FROM, built at most once.
+
+    It is the project image (:func:`osprey.deployment.container_lifecycle.build_deployment_image`),
+    from the deployment's own container repo: a start that already built it for
+    the dispatch worker records the tag in the open :func:`render_build_session`,
+    and this finds it there.
+    """
+    from osprey.deployment.container_lifecycle import build_deployment_image
+
+    tag = str(resolve_image_defaults(config)["worker"])
+    if tag not in built_tags:
+        build_deployment_image(
+            config,
+            dev_mode,
+            env,
+            container_image_context(resolve_repo_root(config), resolve_project_name(config)),
+        )
+        built_tags.add(tag)
+    return tag
+
+
+def mark_image_built(tag: str) -> None:
+    """Record *tag* as built in the open :func:`render_build_session`; outside one, nothing."""
+    tags = _SESSION_BUILT_TAGS.get()
+    if tags is not None:
+        tags.add(tag)

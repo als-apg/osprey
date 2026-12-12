@@ -1,24 +1,23 @@
 """Browser Playwright suite for web_terminal's ``<osprey-drawer>`` superset.
 
-Exercises the opt-in features as actually wired into web_terminal: resizable,
-the unsaved-changes guard, and the settings-specific first-time warning gate
-layered on top by ``settings.js``, none of which ariel's base-only drawer
-(``tests/interfaces/design_system/test_osprey_drawer.py``) exercises.
+Exercises the opt-in features as actually wired into web_terminal: resizable
+and the unsaved-changes guard, opened by ``settings.js``, neither of which
+ariel's base-only drawer (``tests/interfaces/design_system/test_osprey_drawer.py``)
+exercises.
 
 Covers:
   - the drawer holds the settings page: opening it reads ``/api/settings`` and
     shows the first screen, a row opens its detail and ``< Settings`` returns,
     and closing resets the page so a reopen starts on the first screen again
-  - the Checks detail reads the safety switches, the Notes detail the memory
-    listing, and a listing that lands after close leaves nothing loaded
+  - the Checks detail reads the safety switches, the Notes detail the
+    notebook listing, and a listing that lands after close leaves nothing loaded
   - resize persists across reload (same ``osprey-drawer-width`` localStorage
     key) and clamps to the 320px/90vw bounds
   - the unsaved-changes guard blocks close via BOTH backdrop click and Escape,
     and releases once the guard allows it
   - the More-menu Settings trigger's ``.active`` class tracks open/close
   - the web_terminal skin (480px width, CRT glow, backdrop keyed off `[open]`)
-  - ``showSettingsWarning`` gates the drawer once per server session, and a
-    rapid second click never spawns a second dialog
+  - the trigger opens the drawer directly, with no warning dialog
 
 The walks over real deployment renders live in ``test_settings_page.py``.
 
@@ -66,7 +65,7 @@ pytestmark = [pytest.mark.browser, pytest.mark.slow]
 # The settings trigger intentionally carries `data-drawer-trigger`, not the
 # component's own `[data-drawer]` marker: this keeps the component's delegated
 # handler from ever matching (and toggling) this button directly, so
-# settings.js's openSettings() and its warning gate are the sole open path
+# settings.js's openSettings() is the sole open path
 # with no propagation tampering.
 #
 # It is the Settings row of the sidebar's ☰ More menu, so every click on it
@@ -78,8 +77,6 @@ DRAWER_SELECTOR = "#settings-drawer"
 BACKDROP_SELECTOR = "#drawer-backdrop"
 CLOSE_BTN_SELECTOR = ".drawer-close-btn"
 RESIZE_HANDLE_SELECTOR = ".drawer-resize-handle"
-WARNING_PROCEED_SELECTOR = ".settings-warning-proceed"
-WARNING_CANCEL_SELECTOR = ".settings-warning-cancel"
 WARNING_OVERLAY_SELECTOR = ".settings-warning-overlay"
 PAGE_ROWS_SELECTOR = "#settings-page .settings-rows button.row[data-section]"
 PAGE_BACK_SELECTOR = "#settings-page .vhead button.back"
@@ -126,9 +123,8 @@ def _click_settings_trigger(page: Page) -> None:
 
 
 def _open_settings_drawer(page: Page) -> None:
-    """Click the real More-menu trigger, proceeding past the first-time warning
-    dialog if it appears (already-acked sessions skip straight to open) --
-    the realistic end-to-end path, not a direct ``.open()`` API bypass.
+    """Click the real More-menu trigger -- the realistic end-to-end path, not a
+    direct ``.open()`` API bypass.
 
     Also waits for the slide-in CSS transition (``transform: translateX``,
     250ms) to settle before returning: raw ``page.mouse`` drag simulations
@@ -137,12 +133,6 @@ def _open_settings_drawer(page: Page) -> None:
     moved by the time the drag's mousemove events fire.
     """
     _click_settings_trigger(page)
-    proceed = page.locator(WARNING_PROCEED_SELECTOR)
-    try:
-        expect(proceed).to_be_visible(timeout=2_000)
-        proceed.click()
-    except AssertionError:
-        pass  # already acked this server session -- drawer opened directly
     drawer = page.locator(DRAWER_SELECTOR)
     expect(drawer).to_have_attribute("open", "", timeout=5_000)
     expect(drawer).to_have_css("transform", "matrix(1, 0, 0, 1, 0, 0)", timeout=5_000)
@@ -385,19 +375,21 @@ def test_reopening_rereads_settings_and_starts_on_the_first_screen(
 
 
 # ---------------------------------------------------------------------------
-# Test 7: the Notes detail reads the memory listing
+# Test 7: the Notes detail reads the notebook listing
 # ---------------------------------------------------------------------------
 
-
-def _is_memory_listing(request) -> bool:
-    return "/api/claude-memory" in request.url
+NOTES_LISTING = "/api/settings/notes"
 
 
-def test_notes_detail_reads_the_memory_listing_and_reopen_rereads_it(
+def _is_notes_listing(request) -> bool:
+    return request.url.endswith(NOTES_LISTING)
+
+
+def test_notes_detail_reads_the_notebook_and_reopen_rereads_it(
     tmp_path, monkeypatch, chromium_browser
 ):
-    """Opening Notes fetches the listing; after a close, opening Notes again
-    fetches it afresh rather than reusing the earlier gallery."""
+    """Opening Notes fetches the notebook listing; after a close, opening Notes
+    again fetches it afresh rather than reusing the earlier notebook."""
     with _launch_web_terminal(tmp_path, monkeypatch) as base_url:
         page = chromium_browser.new_page(viewport=VIEWPORT)
         requests: list[str] = []
@@ -405,53 +397,56 @@ def test_notes_detail_reads_the_memory_listing_and_reopen_rereads_it(
         _goto(page, base_url)
 
         _open_settings_drawer(page)
-        with page.expect_request(_is_memory_listing):
+        with page.expect_request(_is_notes_listing):
             _open_section(page, "notes")
-        first_count = sum("/api/claude-memory" in u for u in requests)
+        first_count = sum(u.endswith(NOTES_LISTING) for u in requests)
 
         page.click(CLOSE_BTN_SELECTOR)
         expect(page.locator(DRAWER_SELECTOR)).not_to_have_attribute("open", "", timeout=5_000)
 
         _open_settings_drawer(page)
-        with page.expect_request(_is_memory_listing):
+        with page.expect_request(_is_notes_listing):
             _open_section(page, "notes")
-        second_count = sum("/api/claude-memory" in u for u in requests)
+        second_count = sum(u.endswith(NOTES_LISTING) for u in requests)
         assert second_count > first_count, (
-            "expected reopening Notes to fetch /api/claude-memory afresh"
+            f"expected reopening Notes to fetch {NOTES_LISTING} afresh"
         )
         page.close()
 
 
-def test_a_listing_that_lands_after_close_leaves_the_gallery_unloaded(
+def test_a_notebook_that_lands_after_close_leaves_the_page_unloaded(
     tmp_path, monkeypatch, chromium_browser
 ):
     """A close while the Notes listing is still in flight resets the page; the
-    listing landing afterwards must not leave a loaded gallery behind, and
+    listing landing afterwards must not render a notebook into the page, and
     opening Notes again fetches the listing again."""
     with _launch_web_terminal(tmp_path, monkeypatch) as base_url:
         page = chromium_browser.new_page(viewport=VIEWPORT)
         held: list = []
         page.route(
-            "**/api/claude-memory",
+            f"**{NOTES_LISTING}",
             lambda route: held.append(route) if not held else route.continue_(),
         )
         _goto(page, base_url)
 
         _open_settings_drawer(page)
-        with page.expect_request(_is_memory_listing):
+        with page.expect_request(_is_notes_listing):
             _open_section(page, "notes")
         page.click(CLOSE_BTN_SELECTOR)
         expect(page.locator(DRAWER_SELECTOR)).not_to_have_attribute("open", "", timeout=5_000)
 
         # The first listing lands only now, after the reset.
         assert held, "the first listing was never intercepted"
-        held[0].continue_()
-        expect(page.locator("#settings-page .memory-loading")).to_have_count(0)
+        with page.expect_response(_is_notes_listing):
+            held[0].continue_()
+        expect(page.locator("#settings-page .settings-detail")).to_have_count(0)
+        expect(page.locator("#settings-page .notes-footer")).to_have_count(0)
 
         _open_settings_drawer(page)
         expect(page.locator(PAGE_ROWS_SELECTOR)).to_have_count(5, timeout=5_000)
-        with page.expect_request(_is_memory_listing):
+        with page.expect_request(_is_notes_listing):
             _open_section(page, "notes")
+        expect(page.locator("#settings-page .notes-footer")).to_have_count(1, timeout=5_000)
         page.close()
 
 
@@ -524,86 +519,19 @@ def test_skin_matches_web_terminal_480px_with_glow(tmp_path, monkeypatch, chromi
 
 
 # ---------------------------------------------------------------------------
-# Test 10: showSettingsWarning gates the drawer, once per server session
+# Test 10: the trigger opens the drawer directly, with no warning dialog
 # ---------------------------------------------------------------------------
 
 
-def test_settings_warning_gates_first_open_and_acks_for_session(
+def test_settings_trigger_opens_the_drawer_with_no_warning_dialog(
     tmp_path, monkeypatch, chromium_browser
 ):
-    """First open shows the warning and the drawer never has `[open]` until
-    Proceed; Cancel leaves it closed; Proceed opens it and acknowledges, so a
-    later open in the same server session skips the dialog entirely.
-    """
+    """The first click opens the drawer; no first-time warning overlay is shown."""
     with _launch_web_terminal(tmp_path, monkeypatch) as base_url:
         page = chromium_browser.new_page(viewport=VIEWPORT)
         _goto(page, base_url)
 
-        # First click: the warning dialog appears, drawer stays closed.
-        _click_settings_trigger(page)
-        overlay = page.locator(WARNING_OVERLAY_SELECTOR)
-        expect(overlay).to_be_visible(timeout=5_000)
-        expect(page.locator(".settings-warning-title")).to_have_text("Advanced Configuration Area")
-        expect(page.locator(DRAWER_SELECTOR)).not_to_have_attribute("open", "", timeout=2_000)
-
-        # Cancel: dialog dismissed, drawer never opened.
-        page.click(WARNING_CANCEL_SELECTOR)
-        expect(overlay).not_to_be_visible(timeout=5_000)
-        expect(page.locator(DRAWER_SELECTOR)).not_to_have_attribute("open", "", timeout=2_000)
-
-        # Click again, this time Proceed: dialog dismissed, drawer opens, ack persisted.
-        _click_settings_trigger(page)
-        expect(overlay).to_be_visible(timeout=5_000)
-        page.click(WARNING_PROCEED_SELECTOR)
-        expect(page.locator(DRAWER_SELECTOR)).to_have_attribute("open", "", timeout=5_000)
-
-        page.click(CLOSE_BTN_SELECTOR)
-        expect(page.locator(DRAWER_SELECTOR)).not_to_have_attribute("open", "", timeout=5_000)
-
-        # Same server session, reopen: no warning dialog this time.
         _click_settings_trigger(page)
         expect(page.locator(DRAWER_SELECTOR)).to_have_attribute("open", "", timeout=5_000)
-        expect(overlay).not_to_be_visible()
-        page.close()
-
-
-# ---------------------------------------------------------------------------
-# Test 12 (M1 regression pin): a rapid second click never spawns a second dialog
-# ---------------------------------------------------------------------------
-
-
-def test_settings_warning_double_click_yields_one_dialog(tmp_path, monkeypatch, chromium_browser):
-    """Two rapid trigger clicks must show exactly one warning dialog -- pins
-    the B.2 review's M1 fix (`warningGatePending`).
-
-    Dispatches both clicks via a single ``page.evaluate()`` (two synchronous
-    ``.click()`` calls in one JS turn) rather than two separate Playwright
-    ``page.click()`` actions: once the first click's dialog is up, it is a
-    full-screen overlay that legitimately covers the trigger, so a second
-    *Playwright* click action would just get stuck retrying against real
-    actionability semantics -- that isn't the race this test is after. Two
-    native ``.click()`` calls back-to-back in one script guarantee both DOM
-    click events fire before either handler's async continuation (or the
-    resulting dialog) can interleave, which is precisely "rapid double
-    click": JS's synchronous, in-dispatch-order event handling -- not network
-    timing -- is what the `warningGatePending` fix relies on.
-    """
-    with _launch_web_terminal(tmp_path, monkeypatch) as base_url:
-        page = chromium_browser.new_page(viewport=VIEWPORT)
-        _goto(page, base_url)
-
-        # Open the More menu first so the row starts from its real visible
-        # state; the two native clicks then fire back-to-back in one JS turn,
-        # before the menu's own close can matter to the gate.
-        page.click(MORE_BTN_SELECTOR)
-        expect(page.locator(MORE_MENU_SELECTOR)).to_be_visible(timeout=2_000)
-        page.evaluate(
-            f"""() => {{
-                const trigger = document.querySelector('{TRIGGER_SELECTOR}');
-                trigger.click();
-                trigger.click();
-            }}"""
-        )
-
-        expect(page.locator(WARNING_OVERLAY_SELECTOR)).to_have_count(1, timeout=5_000)
+        expect(page.locator(WARNING_OVERLAY_SELECTOR)).to_have_count(0)
         page.close()

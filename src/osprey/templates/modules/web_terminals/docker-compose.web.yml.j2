@@ -121,6 +121,14 @@
                                         #   `changes/` read-only (its own nested read-write) and
                                         #   `decisions/` read-write. Built by
                                         #   render._settings_changes_mounts().
+          "live_switches_mounts": [str, ...],
+                                        # an admin's one read-only bind of its own
+                                        #   live-switch directory; [] for every other
+                                        #   login. Built by render._live_switches_mounts().
+          "live_switches_dir": str | None,
+                                        # where an admin's terminal sees that directory;
+                                        #   None for every other login, which then gets
+                                        #   no `live_switches_env` line.
           "screen_set_mounts": [str, ...],
                                         # one read-only bind per screen set the deploy config
                                         #   declares (`web.panels.canopy.screen_sets`), into
@@ -215,6 +223,10 @@
     settings_admins: str, required (may be "")
       The roster logins whose access level sets `web.config_panel.enabled`,
       comma-separated and sorted; "" when the roster has no admin.
+
+    live_switches_env: str, required
+      The variable naming an admin terminal's own live-switch directory
+      (`OSPREY_LIVE_SWITCHES_DIR`), set only where `live_switches_dir` is.
 
     ariel_mirror_gid: str, required (may be "")
       Group id of that host directory, for the same `group_add:` reason as
@@ -1192,6 +1204,12 @@ services:
          whether a request has anyone to go to. #}
       - {{ settings_changes_env }}={{ settings_changes_container_dir }}
       - {{ settings_admins_env }}={{ settings_admins }}
+{%- if svc.live_switches_dir %}
+      {#- WHERE an admin's terminal reads its own live switches: its login's
+         directory of the store, bound read-only below. Only the live-switches
+         service writes it. #}
+      - {{ live_switches_env }}={{ svc.live_switches_dir }}
+{%- endif %}
 {%- if facility_bundle_source and svc.container_bundle_dir %}
       {#- The bundle mount's target, named for the same entrypoint contract: the
          root phase is to iterate exactly the directories these two variables
@@ -1716,6 +1734,11 @@ services:
       # directory setgid + group-writable, outside the render, so a rebuild
       # keeps it.
 {%- for mount in svc.settings_changes_mounts %}
+      - {{ mount }}
+{%- endfor %}
+{%- for mount in svc.live_switches_mounts %}
+      {#- An admin's own live-switch directory, read-only: the record its
+         terminal reads, never writes. #}
       - {{ mount }}
 {%- endfor %}
 {%- for mount in svc.extra_mounts %}

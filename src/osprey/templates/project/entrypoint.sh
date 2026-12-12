@@ -300,9 +300,20 @@ join_mounted_group() {
     # design meant all along, and no host privilege grows because the
     # container never had any. The system range (1-99) stays refused — no
     # mount the render names is owned by `disk` or `shadow` on any host.
+    #
+    # The seen-gid check comes first: in a rootless container every bind the
+    # host user provisioned presents as gid 0, and the rootless fact is said
+    # once, in the join line, rather than once per bind. A refused gid is never
+    # recorded as joined, so a refusal still warns for every variable.
+    for _seen in $JOINED_GIDS; do
+        if [ "$_seen" = "$_gid" ]; then
+            return 0
+        fi
+    done
+
+    _why=''
     if [ "$_gid" -eq 0 ] && container_root_is_host_user; then
-        log "$_var=$_dir is owned by gid 0 in a rootless container, where container"
-        log "         root is the host user that provisioned it; joining that group."
+        _why=": the host user's group in this rootless container"
     elif [ "$_gid" -lt 100 ]; then
         log "WARNING: $_var=$_dir is owned by gid $_gid — the root group or a system"
         log "         group. REFUSING to add osprey to it. A bind mount that looks"
@@ -313,12 +324,6 @@ join_mounted_group() {
         log "         directory's group rather than granting this one."
         return 0
     fi
-
-    for _seen in $JOINED_GIDS; do
-        if [ "$_seen" = "$_gid" ]; then
-            return 0
-        fi
-    done
 
     # An /etc/group entry for the gid, under whatever name it already has:
     # `gosu` carries gids, and the name exists only because /etc/group has a
@@ -363,7 +368,7 @@ join_mounted_group() {
         # return above skips every later directory sharing this gid, so a probe
         # placed in this branch would never run for the second bind of a pair
         # that shares one group — which is every deployment.
-        log "joined osprey to group $_group (gid $_gid) for $_var=$_dir"
+        log "joined osprey to group $_group (gid $_gid$_why) for $_var=$_dir"
     else
         log "WARNING: could not add osprey to group $_group (gid $_gid) for $_var;"
         log "         it will not be able to reach $_dir after the privilege drop."
@@ -559,6 +564,13 @@ join_mounted_groups() {
         join_mounted_group OSPREY_SETTINGS_CHANGES_DIR "$_store_root/decisions/$_store_login"
         probe_mounted_dir OSPREY_SETTINGS_CHANGES_DIR "$_store_root/decisions/$_store_login" read
     fi
+
+    # An admin's own live-switch directory, bound read-only at the variable's
+    # path: the terminal reads its switches there and never writes them. Warn
+    # only: a store it cannot read is reported by the page, and the container
+    # boots either way.
+    join_mounted_group OSPREY_LIVE_SWITCHES_DIR "${OSPREY_LIVE_SWITCHES_DIR:-}"
+    probe_mounted_dir OSPREY_LIVE_SWITCHES_DIR "${OSPREY_LIVE_SWITCHES_DIR:-}" read
 
     # An application container's declared state directories: one LIST,
     # colon-separated, each entry joined and probed under the list's name.

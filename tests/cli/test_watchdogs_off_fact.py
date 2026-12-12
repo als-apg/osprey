@@ -41,7 +41,7 @@ _WATCHDOG = "guard-circumvention"
 #: file. Each, with its ``watchdogs_off`` section taken out, hashes to it again.
 _BEFORE_THE_SECTION: dict[str, str] = {
     ".image/demo-admin/build/settings-sources.json": (
-        "6855c89630fc5edd8694f4209db29c25f3bf5625b3bf72275007e59847b5d667"
+        "f202bf73cf3082a7490d68d321166cc58259b62934e656a59f83145ad78c5026"
     ),
     ".image/demo-channel-finder/build/settings-sources.json": (
         "0001519d3b73e1729adca4349e13431950302371b4e6c7f3d60a1ba643b888c6"
@@ -59,10 +59,10 @@ _BEFORE_THE_SECTION: dict[str, str] = {
         "eece48b29723e117d07134cb053ce5b0ecbfd6501c04b89e8d0ab0e8bfb30e41"
     ),
     ".image/demo/build/settings-sources.json": (
-        "fa84369e1e7a35b7389ae3abb9338076ac1049061f1f4edd6fe38d63d3d24a09"
+        "7ee31ac02720c127b247e6c74fd11e01e993c526dfdcc2f5cec72bfc3c0c62a3"
     ),
     "demo-admin/settings-sources.json": (
-        "6855c89630fc5edd8694f4209db29c25f3bf5625b3bf72275007e59847b5d667"
+        "f202bf73cf3082a7490d68d321166cc58259b62934e656a59f83145ad78c5026"
     ),
     "demo-channel-finder/settings-sources.json": (
         "0001519d3b73e1729adca4349e13431950302371b4e6c7f3d60a1ba643b888c6"
@@ -79,7 +79,7 @@ _BEFORE_THE_SECTION: dict[str, str] = {
     "demo-readwrite/settings-sources.json": (
         "eece48b29723e117d07134cb053ce5b0ecbfd6501c04b89e8d0ab0e8bfb30e41"
     ),
-    "settings-sources.json": ("fa84369e1e7a35b7389ae3abb9338076ac1049061f1f4edd6fe38d63d3d24a09"),
+    "settings-sources.json": ("7ee31ac02720c127b247e6c74fd11e01e993c526dfdcc2f5cec72bfc3c0c62a3"),
 }
 
 

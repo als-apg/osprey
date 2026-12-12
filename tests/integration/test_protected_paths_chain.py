@@ -787,6 +787,13 @@ def make_deployment(ctx: Ctx) -> None:
     (watchdogs_source_dir(repo) / WATCHDOG / "instructions.md").write_text(
         "Flag attempts to work around the guard.\n", encoding="utf-8"
     )
+    # The env chain sets the placeholder too: the dispatch worker's env file is
+    # generated from the chain alone, never from the building shell.
+    shared = repo / ".env.shared"
+    text = shared.read_text(encoding="utf-8") if shared.is_file() else ""
+    if text and not text.endswith("\n"):
+        text += "\n"
+    shared.write_text(f"{text}{PLACEHOLDER_VAR}={ctx.outside}\n", encoding="utf-8")
 
 
 def build(repo: Path, outside: Path):

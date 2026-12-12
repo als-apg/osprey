@@ -786,7 +786,9 @@ def runtime_env(
         A new environment dict with ``COMPOSE_PROJECT_NAME``,
         :data:`ENV_DIGEST_VAR`, :data:`CONFIG_DIGEST_VAR` and every
         ``OSPREY_AGENT_RECORD_DIGEST_*`` variable of
-        :func:`~osprey.agent_record.credentials.digest_env` set (and
+        :func:`~osprey.agent_record.credentials.digest_env` set, and
+        ``OSPREY_DISPATCH_WORKER_ENV_DIGEST`` for a deployment with dispatch
+        workers (and
         ``COMPOSE_IGNORE_ORPHANS`` when requested).
     """
     from osprey.deployment.compose_generator import resolve_project_name, resolve_repo_root
@@ -814,6 +816,12 @@ def runtime_env(
     from osprey.deployment.dispatch_bus_keys import digest_env as bus_digest_env
 
     env.update(bus_digest_env(repo_root, config))
+    # The dispatch workers' generated env file, the same way: its digest is the
+    # workers' `osprey.dispatch-worker.env.digest` label, so a regenerated file
+    # recreates them. Empty without dispatch workers.
+    from osprey.deployment.dispatch_worker_env import digest_env as worker_env_digest_env
+
+    env.update(worker_env_digest_env(repo_root, config))
     if ignore_orphans:
         env["COMPOSE_IGNORE_ORPHANS"] = "1"
     return env

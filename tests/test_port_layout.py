@@ -67,6 +67,7 @@ EXPECTED_PORTS_AT_DEFAULT_BASE = {
     "server_fleet": 10084,
     "model_solver": 10085,
     "change_proposals": 10086,
+    "live_switches": 10087,
     "va_standin": 10090,
     "web": 10100,
     "artifact": 10200,

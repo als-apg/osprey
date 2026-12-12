@@ -5,9 +5,8 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
-from docs.screenshots import video_beats, video_code_review
+from docs.screenshots import video_code_review
 from docs.screenshots.video_code_review import (
-    ACKNOWLEDGE_JS,
     CHORD_JS,
     DRAWER_JS,
     PALETTE_ACTIVE,
@@ -16,7 +15,6 @@ from docs.screenshots.video_code_review import (
     ROW_TEXT,
     ROWS_JS,
     SEARCH,
-    WARNING,
 )
 from docs.screenshots.video_probes import ProbeFailed
 
@@ -46,9 +44,8 @@ class FakeLocator:
 class FakePage:
     """``states`` are the drawer readings in order; the last one repeats."""
 
-    def __init__(self, states=(), warning=False, rows=(), platform="mac", focus_after=0):
+    def __init__(self, states=(), rows=(), platform="mac", focus_after=0):
         self.states = list(states)
-        self.warning = warning
         self.rows = list(rows)
         self.active = 0
         self.platform = platform
@@ -60,8 +57,6 @@ class FakePage:
     def evaluate(self, js, arg=None):
         if js == DRAWER_JS:
             return self.states[0] if len(self.states) == 1 else self.states.pop(0)
-        if js == video_beats._SHOWN_JS:
-            return arg[0] == WARNING and self.warning
         if js == CHORD_JS:
             return "Meta+k" if self.platform == "mac" else "Control+k"
         if js == PALETTE_FOCUSED_JS:
@@ -93,12 +88,6 @@ def test_settings_open_waits_for_the_slide() -> None:
     page = FakePage([CLOSED, SLIDING_IN, OPEN])
     STORYBOARD["settings-open"].run(_take(page))
     assert page.waits == 2
-
-
-def test_the_settings_warning_on_camera_fails_the_take() -> None:
-    with pytest.raises(ProbeFailed) as failed:
-        STORYBOARD["settings-open"].run(_take(FakePage([CLOSED], warning=True)))
-    assert failed.value.step == "settings-open" and "warning" in failed.value.detail
 
 
 def test_settings_closed_waits_until_the_drawer_is_off_screen() -> None:
@@ -145,20 +134,6 @@ def test_the_reveal_without_the_rules_row_fails_and_presses_no_enter() -> None:
     with pytest.raises(ProbeFailed) as failed:
         STORYBOARD["reveal"].run(_take(page))
     assert failed.value.step == "reveal" and "Enter" not in page.keys
-
-
-def test_the_warning_is_acknowledged_off_camera_for_the_server_session() -> None:
-    page = SimpleNamespace(evaluate=lambda js: "server-session" if js == ACKNOWLEDGE_JS else None)
-    video_code_review.acknowledge_settings(SimpleNamespace(page=page))
-    assert "osprey-settings-warning-ack" in ACKNOWLEDGE_JS
-    assert "scopedStorageKey" in ACKNOWLEDGE_JS
-
-
-def test_no_server_session_to_acknowledge_fails_before_recording() -> None:
-    page = SimpleNamespace(evaluate=lambda _js: None)
-    with pytest.raises(ProbeFailed) as failed:
-        video_code_review.acknowledge_settings(SimpleNamespace(page=page))
-    assert failed.value.step == "acknowledge"
 
 
 def test_every_row_of_the_script_has_its_own_subtitle() -> None:

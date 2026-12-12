@@ -225,6 +225,10 @@ LAYOUT: tuple[PortSlot, ...] = (
     # changes as one pull request, reached only through an admin's terminal and
     # published on loopback only.
     PortSlot("change_proposals", 86, "services", "services.change_proposals.port"),
+    # The live-switches service: holds each admin's own-login switch store,
+    # reached only through that admin's terminal and published on loopback
+    # only.
+    PortSlot("live_switches", 87, "services", "services.live_switches.port"),
     # Virtual-accelerator instance n >= 2, at index n - 2. Instance 1 is the
     # Channel Access exception and is not in the block at all.
     PortSlot("va_standin", 90, "services", "services.live_standin.port"),

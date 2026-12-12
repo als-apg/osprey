@@ -8,11 +8,14 @@ own forms, so a seeded artifact is indistinguishable from one the agent saved:
 * ``plot`` -- a self-contained Plotly HTML page (``plot_html``) of the turn's
   channels. Its samples are read from the archive composite
   (:func:`osprey_connectors.simulation.archive.build`) at the same anchor and
-  active set :func:`~osprey.simulation.apply.seed_archiver` writes the stored
-  archive from, so the plot and the archive agree by construction rather than by
-  a second copy of the numbers. The page carries no plotting library: the
-  gallery serves Plotly itself and re-themes the figure, which therefore names
-  no colours or fonts.
+  active set the stored archive is written from, so the plot and the archive
+  agree by construction rather than by a second copy of the numbers. That
+  composite takes the machine's model, so the plots are rendered by the archive
+  job (:mod:`osprey.simulation.archive_job`), in the virtual accelerator's
+  image; :func:`session_plots_request` is what the job is asked and
+  :func:`payloads_from_report` reads what it answers. The page carries no
+  plotting library: the gallery serves Plotly itself and re-themes the figure,
+  which therefore names no colours or fonts.
 * ``note`` -- markdown, the ``content`` the turn's ``artifact_register`` call
   saved.
 * ``data`` -- JSON, the result of the turn's ``execute`` call (or the JSON
@@ -30,7 +33,7 @@ from __future__ import annotations
 import base64
 import json
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -48,14 +51,26 @@ if TYPE_CHECKING:
 
 __all__ = [
     "PLOT_DIV_ID",
+    "PLOT_FORM",
     "PLOT_MARGIN_S",
     "PLOT_STEP_S",
+    "SESSION_PLOTS_OP",
+    "STATED_FORMS",
     "ArtifactPayload",
     "PlotSeries",
+    "payloads_from_report",
     "plot_series",
     "render_artifact",
     "render_session_artifacts",
+    "report_of_payloads",
+    "session_plots_request",
+    "session_plots_anchor",
 ]
+
+#: The artifact form drawn from the archive composite, and so from the machine's model.
+PLOT_FORM = "plot"
+#: The archive job's operation that renders the plots of scenarios' sessions.
+SESSION_PLOTS_OP = "session-plots"
 
 #: Seconds of history shown either side of the turn's archiver events.
 PLOT_MARGIN_S = 600.0
@@ -83,6 +98,9 @@ _GALLERY_FORMS = {
     "note": ("markdown", "text/markdown", ".md"),
     "data": ("json", "application/json", ".json"),
 }
+
+#: The forms whose content the turn itself states, rendered without a model.
+STATED_FORMS = tuple(form for form in _GALLERY_FORMS if form != PLOT_FORM)
 
 
 @dataclass(frozen=True)
@@ -119,6 +137,19 @@ class ArtifactPayload:
             "content_b64": base64.b64encode(self.content).decode("ascii"),
         }
 
+    @classmethod
+    def from_fields(cls, fields: Mapping[str, object]) -> ArtifactPayload:
+        """The payload of its seed-file fields (:meth:`fields`)."""
+        return cls(
+            filename=str(fields["filename"]),
+            title=str(fields["title"]),
+            artifact_type=str(fields["artifact_type"]),
+            mime_type=str(fields["mime_type"]),
+            kind=str(fields["kind"]),
+            tool_source=str(fields["tool_source"]),
+            content=base64.b64decode(str(fields["content_b64"])),
+        )
+
 
 @dataclass(frozen=True)
 class PlotSeries:
@@ -143,22 +174,29 @@ def render_session_artifacts(
     names: Sequence[str],
     sessions: Sequence[ResolvedSession],
     anchor: datetime,
+    *,
+    archive: ArchiveComposite | None = None,
+    forms: Collection[str] | None = None,
 ) -> dict[tuple[str, str], ArtifactPayload]:
-    """Render every artifact of the resolved sessions.
+    """Render the artifacts of the resolved sessions.
 
     Args:
         project_dir: Root of the built project; supplies the simulator view.
-        names: The active scenario names, as ``seed_archiver`` is given them.
+        names: The active scenario names, as the archive rewrite is given them.
         sessions: The sessions, resolved against ``anchor``.
         anchor: The apply-time anchor T0 the scenario state file records: the
             one the archive is written from. Must be timezone-aware.
+        archive: The archive composite of ``names`` at ``anchor``; a ``plot``
+            reads its samples from it.
+        forms: The artifact forms to render; ``None`` renders every one.
 
     Returns:
-        Each artifact's payload, keyed by ``(session slug, artifact slug)``.
+        Each rendered artifact's payload, keyed by ``(session slug, artifact slug)``.
 
     Raises:
-        ValueError: ``anchor`` is naive, or an artifact's turn carries nothing
-            its form can be rendered from.
+        ValueError: ``anchor`` is naive, a ``plot`` is rendered without an
+            archive, or an artifact's turn carries nothing its form can be
+            rendered from.
     """
     if anchor.tzinfo is None:
         raise ValueError(f"anchor must be timezone-aware, got {anchor!r}")
@@ -174,34 +212,83 @@ def render_session_artifacts(
 
     from osprey.simulation.apply import active_archiver_events
     from osprey_connectors.config import get_facility_timezone
-    from osprey_connectors.simulation.archive import build
-    from osprey_connectors.simulation.view import SimulatorView
 
     tz = get_facility_timezone()
     events = active_archiver_events(project_dir, names)
     payloads: dict[tuple[str, str], ArtifactPayload] = {}
-    archive: ArchiveComposite | None = None
-    try:
-        for session, turn in turns:
-            for artifact in turn.artifacts:
-                if artifact.spec.form == "plot" and archive is None:
-                    archive = build(
-                        SimulatorView.of_project(project_dir), names, anchor_s=anchor.timestamp()
-                    )
-                where = f"sessions[{session.session.slug}].artifacts[{artifact.spec.slug}]"
-                payloads[(session.session.slug, artifact.spec.slug)] = render_artifact(
-                    artifact.spec,
-                    turn,
-                    archive=archive,
-                    events=events,
-                    anchor_s=anchor.timestamp(),
-                    tz=tz,
-                    where=where,
-                )
-    finally:
-        if archive is not None:
-            archive.close()
+    for session, turn in turns:
+        for artifact in turn.artifacts:
+            if forms is not None and artifact.spec.form not in forms:
+                continue
+            where = f"sessions[{session.session.slug}].artifacts[{artifact.spec.slug}]"
+            payloads[(session.session.slug, artifact.spec.slug)] = render_artifact(
+                artifact.spec,
+                turn,
+                archive=archive,
+                events=events,
+                anchor_s=anchor.timestamp(),
+                tz=tz,
+                where=where,
+            )
     return payloads
+
+
+def session_plots_request(
+    names: Sequence[str], scenarios: Sequence[str], anchor: datetime
+) -> dict[str, object]:
+    """The archive-job request for the plots of ``scenarios``' sessions.
+
+    The job resolves each scenario's ``sessions`` block from the simulator view
+    it reads, against the anchor stated here, so the request carries no session.
+    The anchor travels with its zone's name: a session's time of day resolves
+    in the anchor's zone, and an offset alone names no zone.
+
+    Args:
+        names: The active scenario names.
+        scenarios: The active scenarios whose sessions hold a plot.
+        anchor: The apply-time anchor T0; must be timezone-aware.
+    """
+    if anchor.tzinfo is None:
+        raise ValueError(f"anchor must be timezone-aware, got {anchor!r}")
+    return {
+        "op": SESSION_PLOTS_OP,
+        "names": list(names),
+        "scenarios": list(scenarios),
+        "anchor": anchor.isoformat(),
+        "zone": getattr(anchor.tzinfo, "key", None),
+    }
+
+
+def session_plots_anchor(request: Mapping[str, object]) -> datetime:
+    """The anchor a :func:`session_plots_request` states, in the zone it names."""
+    anchor = datetime.fromisoformat(str(request["anchor"]))
+    zone = request.get("zone")
+    return anchor.astimezone(ZoneInfo(str(zone))) if zone else anchor
+
+
+def report_of_payloads(
+    plots: Mapping[str, Mapping[tuple[str, str], ArtifactPayload]],
+) -> dict[str, object]:
+    """The archive job's report of the plots it rendered, by scenario."""
+    return {
+        "plots": [
+            {"scenario": scenario, "session": session, "artifact": artifact, **payload.fields()}
+            for scenario, payloads in plots.items()
+            for (session, artifact), payload in payloads.items()
+        ]
+    }
+
+
+def payloads_from_report(
+    report: Mapping[str, object],
+) -> dict[str, dict[tuple[str, str], ArtifactPayload]]:
+    """Each scenario's plot payloads, as :func:`report_of_payloads` reported them."""
+    plots: dict[str, dict[tuple[str, str], ArtifactPayload]] = {}
+    rows = report.get("plots")
+    for row in rows if isinstance(rows, list) else []:
+        key = (str(row["session"]), str(row["artifact"]))
+        plots.setdefault(str(row["scenario"]), {})[key] = ArtifactPayload.from_fields(row)
+    return plots
 
 
 def render_artifact(

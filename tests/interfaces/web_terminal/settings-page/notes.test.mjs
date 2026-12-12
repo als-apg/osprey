@@ -1,11 +1,14 @@
 // @ts-check
 /**
  * Unit tests for the settings page's Notes detail (settings-page/notes.js),
- * which mounts the notes view of memory-gallery.js:
+ * the notebook view of the login's notes:
  *   npx vitest run tests/interfaces/web_terminal/settings-page/notes.test.mjs
  *
- * The detail must keep listing, adding, editing and deleting notes working,
- * through the same /api/claude-memory routes the gallery always used.
+ * The detail reads GET /api/settings/notes and shows each note with its date,
+ * its writer and its marks, the load-limit warning and the footer, all in the
+ * served words. Adding, editing and deleting go through the /api/claude-memory
+ * routes by note handle; a 409 (the note changed underneath) re-reads the
+ * notebook.
  */
 
 import { test, expect, describe, beforeEach, afterEach, vi } from 'vitest';
@@ -15,13 +18,61 @@ let renderNotes;
 /** @type {typeof import('../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/page.js').createSettingsPage} */
 let createSettingsPage;
 
-const FILE = { filename: 'topic-a.md', is_primary: false, line_count: 10, size: 200 };
+const COPY = {
+  help: 'Your own notes, read at the start of each session; they change no check or limit.',
+  intro: 'yours, read at session start',
+  empty: 'no notes yet',
+  footer: 'Notes do not change a check or a limit.',
+  written_by: 'written by',
+  assistant: 'the assistant',
+  approved_by: 'approved by',
+  read_when_relevant: 'read when relevant',
+  load_limit:
+    'The assistant reads only the start of your notes at session start; the notes marked below are past that point.',
+  past_load_limit: 'not read at session start',
+  no_approver: 'No one is here to approve a note.',
+};
 
+const AT = Math.floor(new Date(2026, 0, 5, 9, 30).getTime() / 1000);
+
+/** @returns {any[]} */
+function twoNotes() {
+  return [
+    {
+      handle: 'abc:0',
+      kind: 'entry',
+      title: null,
+      summary: null,
+      text: 'Ring current is read from SR:DCCT.',
+      at: AT,
+      writer: 'carol',
+      approved_by: null,
+      read_when_relevant: false,
+      past_load_limit: false,
+    },
+    {
+      handle: 'topic:def',
+      kind: 'topic',
+      title: 'Injection',
+      summary: 'how the injector is tuned',
+      text: 'Long text of the topic.',
+      at: AT,
+      writer: 'the assistant',
+      approved_by: 'carol',
+      read_when_relevant: true,
+      past_load_limit: true,
+    },
+  ];
+}
+
+/** @type {{ items: any[], warning: string | null }} */
+let notebook;
+/** @type {Record<string, number>} */
+let failWith;
 /** @type {Array<() => boolean>} */
 let guards;
 /** @type {Array<{ url: string, method: string, body: any }>} */
 let calls;
-
 /** @type {HTMLElement} */
 let drawer;
 
@@ -42,19 +93,39 @@ function stubFetch() {
     vi.fn(async (/** @type {string} */ url, /** @type {any} */ init) => {
       const method = init?.method ?? 'GET';
       calls.push({ url, method, body: init?.body ? JSON.parse(init.body) : null });
-      if (method !== 'GET') return { ok: true, json: async () => ({ filename: 'new-note.md' }) };
-      if (url.endsWith('/api/claude-memory')) {
+      const status = failWith[method];
+      if (status) {
+        return { ok: false, status, json: async () => ({ detail: 'The note has changed.' }) };
+      }
+      if (method === 'POST') {
+        return { ok: true, status: 200, json: async () => ({ handle: 'abc:2' }) };
+      }
+      if (method === 'PUT') {
+        return { ok: true, status: 200, json: async () => ({ handle: 'abc:9' }) };
+      }
+      if (method === 'DELETE') {
+        return { ok: true, status: 200, json: async () => ({ handle: 'abc:0', deleted: true }) };
+      }
+      if (url.endsWith('/api/settings/notes')) {
         return {
           ok: true,
-          json: async () => ({ files: [FILE], line_limit: 200, line_warning: 180 }),
+          status: 200,
+          json: async () => ({
+            count: notebook.items.length,
+            value: notebook.items.length ? null : COPY.empty,
+            items: notebook.items,
+            warning: notebook.warning,
+            copy: COPY,
+          }),
         };
       }
       if (url.endsWith('/api/settings')) {
         return {
           ok: true,
+          status: 200,
           json: async () => ({
             admin: false,
-            rows: [{ id: 'notes', label: 'Notes', count: 1, value: null }],
+            rows: [{ id: 'notes', label: 'Notes', count: 2, value: null }],
             search: {
               channels: [],
               permissions: [],
@@ -70,7 +141,7 @@ function stubFetch() {
           }),
         };
       }
-      return { ok: true, json: async () => ({ content: 'hello' }) };
+      return { ok: false, status: 404, json: async () => ({}) };
     })
   );
 }
@@ -87,7 +158,38 @@ function detailBody() {
   return body;
 }
 
+/** @param {HTMLElement} body */
+async function rendered(body) {
+  renderNotes(body);
+  await flush();
+  await flush();
+  return body;
+}
+
+/**
+ * @param {ParentNode} root
+ * @param {RegExp} name
+ * @returns {HTMLButtonElement}
+ */
+function button(root, name) {
+  const found = [...root.querySelectorAll('button')].find((b) => name.test(b.textContent ?? ''));
+  if (!found) throw new Error(`no button ${name}`);
+  return /** @type {HTMLButtonElement} */ (found);
+}
+
+/** @param {HTMLElement} body */
+function notesOf(body) {
+  return /** @type {HTMLElement[]} */ ([...body.querySelectorAll('.note')]);
+}
+
+/** @param {string} url */
+function notebookReads(url = '/api/settings/notes') {
+  return calls.filter((c) => c.method === 'GET' && c.url.endsWith(url)).length;
+}
+
 beforeEach(async () => {
+  notebook = { items: twoNotes(), warning: null };
+  failWith = {};
   mountFixture();
   stubFetch();
   vi.resetModules();
@@ -103,77 +205,228 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('Notes detail', () => {
+describe('Notes detail: the notebook view', () => {
   test('is registered for the notes section and lists the notes', async () => {
     const page = createSettingsPage(
       /** @type {HTMLElement} */ (document.getElementById('settings-page'))
     );
     await page.show({ section: 'notes' });
     await flush();
+    await flush();
     const body = /** @type {HTMLElement} */ (document.querySelector('.settings-detail'));
     expect(body.dataset.section).toBe('notes');
-    expect(body.querySelector('.memory-file-card')?.textContent).toContain('topic-a');
+    expect(notesOf(body).map((n) => n.textContent)).toEqual([
+      expect.stringContaining('Ring current is read from SR:DCCT.'),
+      expect.stringContaining('Injection'),
+    ]);
   });
 
-  test('add: the new-note button creates a note through POST', async () => {
-    renderNotes(detailBody());
+  test('each note shows its date and its writer', async () => {
+    const body = await rendered(detailBody());
+    const [mine, theirs] = notesOf(body);
+    const mineMeta = /** @type {HTMLElement} */ (mine.querySelector('.note-meta')).textContent;
+    expect(mineMeta).toContain('written by carol');
+    expect(mineMeta).toMatch(/Jan|09:30|2026/);
+    const theirMeta = /** @type {HTMLElement} */ (theirs.querySelector('.note-meta')).textContent;
+    expect(theirMeta).toContain('written by the assistant, approved by carol');
+  });
+
+  test('a note nobody recorded shows no writer words', async () => {
+    notebook.items = [{ ...twoNotes()[0], writer: null, at: null }];
+    const body = await rendered(detailBody());
+    expect(body.textContent).not.toContain('written by');
+  });
+
+  test('a read-when-relevant note is marked, and one past the load limit is marked', async () => {
+    const body = await rendered(detailBody());
+    const [mine, theirs] = notesOf(body);
+    expect(mine.textContent).not.toContain('read when relevant');
+    expect(theirs.textContent).toContain('read when relevant');
+    expect(theirs.textContent).toContain('how the injector is tuned');
+    expect(mine.textContent).not.toContain('not read at session start');
+    expect(theirs.querySelector('.warn')?.textContent).toContain('not read at session start');
+  });
+
+  test('the load-limit warning shows when the server sends it', async () => {
+    notebook.warning = COPY.load_limit;
+    const body = await rendered(detailBody());
+    const warning = body.querySelector('.notes-warning');
+    expect(warning?.textContent).toBe(COPY.load_limit);
+    expect(warning?.classList.contains('warn')).toBe(true);
+  });
+
+  test('no warning line without the server warning', async () => {
+    const body = await rendered(detailBody());
+    expect(body.querySelector('.notes-warning')).toBeNull();
+  });
+
+  test('the footer says notes do not change a check or a limit', async () => {
+    const body = await rendered(detailBody());
+    expect(body.querySelector('.notes-footer')?.textContent).toBe(
+      'Notes do not change a check or a limit.'
+    );
+  });
+
+  test('an empty notebook says so, and still offers adding a note', async () => {
+    notebook.items = [];
+    const body = await rendered(detailBody());
+    expect(notesOf(body)).toHaveLength(0);
+    expect(body.textContent).toContain('no notes yet');
+    expect(button(body, /add/i)).toBeTruthy();
+  });
+
+  test('the view shows no file name or path', async () => {
+    const body = await rendered(detailBody());
+    expect(body.textContent).not.toMatch(/MEMORY\.md|\.md\b|notes_meta/);
+  });
+
+  test('a failed read says the section is unavailable', async () => {
+    failWith = { GET: 500 };
+    const body = await rendered(detailBody());
+    expect(body.textContent).toContain('Notes unavailable.');
+  });
+});
+
+describe('Notes detail: add, edit, delete', () => {
+  test('add: the editor POSTs the text and the notebook is read again', async () => {
+    const body = await rendered(detailBody());
+    button(body, /add/i).click();
+    const area = /** @type {HTMLTextAreaElement} */ (body.querySelector('textarea'));
+    area.value = 'Beam dump at 06:00 daily.';
+    area.dispatchEvent(new Event('input'));
+    const reads = notebookReads();
+    button(body, /^save$/i).click();
     await flush();
-    vi.stubGlobal('prompt', () => 'new-note.md');
-    /** @type {HTMLElement} */ (document.querySelector('.memory-new-btn')).click();
     await flush();
     const post = calls.find((c) => c.method === 'POST');
     expect(post?.url).toMatch(/\/api\/claude-memory$/);
+    expect(post?.body).toEqual({ text: 'Beam dump at 06:00 daily.' });
+    expect(notebookReads()).toBe(reads + 1);
+    expect(body.querySelector('textarea')).toBeNull();
   });
 
-  test('edit: a note opens editable, and saving PUTs its content', async () => {
-    renderNotes(detailBody());
+  test('add: an empty text is not sent', async () => {
+    const body = await rendered(detailBody());
+    button(body, /add/i).click();
+    button(body, /^save$/i).click();
     await flush();
-    /** @type {HTMLElement} */ (document.querySelector('.memory-file-card')).click();
-    await flush();
-    const area = /** @type {HTMLTextAreaElement} */ (document.querySelector('textarea'));
+    expect(calls.find((c) => c.method === 'POST')).toBeUndefined();
+  });
+
+  test('edit: the note opens with its text, and saving PUTs by its handle', async () => {
+    const body = await rendered(detailBody());
+    const [mine] = notesOf(body);
+    button(mine, /edit/i).click();
+    const area = /** @type {HTMLTextAreaElement} */ (body.querySelector('textarea'));
+    expect(area.value).toBe('Ring current is read from SR:DCCT.');
     area.value = 'changed';
     area.dispatchEvent(new Event('input'));
-    const save = /** @type {HTMLElement} */ (
-      [...document.querySelectorAll('button')].find((b) => /save/i.test(b.textContent ?? ''))
-    );
-    save.click();
+    button(body, /^save$/i).click();
+    await flush();
     await flush();
     const put = calls.find((c) => c.method === 'PUT');
-    expect(put?.url).toMatch(/\/api\/claude-memory\/topic-a\.md$/);
-    expect(put?.body).toEqual({ content: 'changed' });
+    expect(put?.url).toMatch(/\/api\/claude-memory\/abc%3A0$/);
+    expect(put?.body).toEqual({ text: 'changed' });
   });
 
-  test('delete: deleting a note sends DELETE', async () => {
-    renderNotes(detailBody());
-    await flush();
+  test('edit: cancel closes the editor without sending', async () => {
+    const body = await rendered(detailBody());
+    button(notesOf(body)[0], /edit/i).click();
+    button(body, /cancel/i).click();
+    expect(body.querySelector('textarea')).toBeNull();
+    expect(calls.find((c) => c.method === 'PUT')).toBeUndefined();
+  });
+
+  test('delete: a confirmed delete sends DELETE by handle and re-reads', async () => {
+    const body = await rendered(detailBody());
     vi.stubGlobal('confirm', () => true);
-    /** @type {HTMLElement} */ (document.querySelector('.memory-file-card')).click();
+    const reads = notebookReads();
+    button(notesOf(body)[1], /delete/i).click();
     await flush();
-    const del = /** @type {HTMLElement} */ (
-      [...document.querySelectorAll('button')].find((b) => /delete/i.test(b.textContent ?? ''))
-    );
-    del.click();
     await flush();
     const sent = calls.find((c) => c.method === 'DELETE');
-    expect(sent?.url).toMatch(/\/api\/claude-memory\/topic-a\.md$/);
+    expect(sent?.url).toMatch(/\/api\/claude-memory\/topic%3Adef$/);
+    expect(notebookReads()).toBe(reads + 1);
   });
 
-  test('reopening the detail binds the drawer once: one guard, which follows the latest gallery', async () => {
-    renderNotes(detailBody());
+  test('delete: a declined confirm sends nothing', async () => {
+    const body = await rendered(detailBody());
+    vi.stubGlobal('confirm', () => false);
+    button(notesOf(body)[0], /delete/i).click();
     await flush();
-    renderNotes(detailBody());
+    expect(calls.find((c) => c.method === 'DELETE')).toBeUndefined();
+  });
+
+  test('a 409 on edit re-reads the notebook and says the note changed', async () => {
+    const body = await rendered(detailBody());
+    failWith = { PUT: 409 };
+    button(notesOf(body)[0], /edit/i).click();
+    const area = /** @type {HTMLTextAreaElement} */ (body.querySelector('textarea'));
+    area.value = 'changed';
+    area.dispatchEvent(new Event('input'));
+    const reads = notebookReads();
+    button(body, /^save$/i).click();
     await flush();
+    await flush();
+    await flush();
+    expect(notebookReads()).toBe(reads + 1);
+    expect(body.querySelector('.notes-error')?.textContent).toContain('The note has changed.');
+  });
+
+  test('a 409 on delete re-reads the notebook', async () => {
+    const body = await rendered(detailBody());
+    vi.stubGlobal('confirm', () => true);
+    failWith = { DELETE: 409 };
+    const reads = notebookReads();
+    button(notesOf(body)[0], /delete/i).click();
+    await flush();
+    await flush();
+    await flush();
+    expect(notebookReads()).toBe(reads + 1);
+    expect(body.querySelector('.notes-error')).not.toBeNull();
+  });
+
+  test('a 422 keeps the editor open with the text and the reason', async () => {
+    const body = await rendered(detailBody());
+    failWith = { POST: 422 };
+    button(body, /add/i).click();
+    const area = /** @type {HTMLTextAreaElement} */ (body.querySelector('textarea'));
+    area.value = 'x';
+    area.dispatchEvent(new Event('input'));
+    const reads = notebookReads();
+    button(body, /^save$/i).click();
+    await flush();
+    await flush();
+    expect(notebookReads()).toBe(reads);
+    expect(/** @type {HTMLTextAreaElement} */ (body.querySelector('textarea')).value).toBe('x');
+    expect(body.querySelector('.notes-error')?.textContent).toContain('The note has changed.');
+  });
+});
+
+describe('Notes detail: the drawer', () => {
+  test('reopening the detail binds the drawer once: one guard, which follows the latest view', async () => {
+    await rendered(detailBody());
+    const body = await rendered(detailBody());
     expect(guards.length).toBe(1);
     expect(guards[0]()).toBe(true);
+    button(notesOf(body)[0], /edit/i).click();
+    const area = /** @type {HTMLTextAreaElement} */ (body.querySelector('textarea'));
+    area.value = 'unsaved';
+    area.dispatchEvent(new Event('input'));
+    vi.stubGlobal('confirm', () => false);
+    expect(guards[0]()).toBe(false);
   });
 
-  test('closing the drawer drops the listing: the next opening reads afresh', async () => {
-    renderNotes(detailBody());
-    await flush();
-    const before = calls.filter((c) => c.url.endsWith('/api/claude-memory')).length;
+  test('closing the drawer drops the open edit: the next opening reads afresh', async () => {
+    const body = await rendered(detailBody());
+    button(notesOf(body)[0], /edit/i).click();
+    /** @type {HTMLTextAreaElement} */ (body.querySelector('textarea')).dispatchEvent(
+      new Event('input')
+    );
+    const before = notebookReads();
     drawer.dispatchEvent(new Event('drawer:close'));
-    renderNotes(detailBody());
-    await flush();
-    expect(calls.filter((c) => c.url.endsWith('/api/claude-memory')).length).toBe(before + 1);
+    expect(guards[0]()).toBe(true);
+    await rendered(detailBody());
+    expect(notebookReads()).toBe(before + 1);
   });
 });

@@ -157,10 +157,13 @@ def test_copy_service_templates_copies_root_when_no_services(tmp_path: Path) -> 
 
     result = _copy_service_templates(tmp_path)
 
-    # The agent record is derived and always deployed, so its template is the
-    # one service template a project with no deployed_services still gets.
-    assert result == 1, "only the agent-record template should be copied"
+    # The agent record is derived and always deployed, and the archive job's
+    # template travels with every project (whether it is rendered is decided at
+    # the render): the two service templates a project with no
+    # deployed_services still gets.
+    assert result == 2, "only the agent-record and archive-job templates should be copied"
     assert (tmp_path / "services" / "agent_record" / "docker-compose.yml.j2").is_file()
+    assert (tmp_path / "services" / "archive_job" / "docker-compose.yml.j2").is_file()
     root_template = tmp_path / "services" / "docker-compose.yml.j2"
     assert root_template.is_file(), (
         "root services/docker-compose.yml.j2 must be copied even when "
@@ -293,14 +296,13 @@ def test_copy_service_templates_root_always_present_with_valid_pkg_services(
 #
 # The worker container runs a headless agent that needs the LLM provider key.
 # Its startup hook (``inject_provider_env``) resolves it from the process
-# environment, so the worker compose service declares ``env_file: ./.env``
-# — read by the compose CLI on the HOST (as the file's owner) and injected
-# into the container environment. This works even though the project ``.env``
-# is deliberately 0600 and the worker runs as non-root ``osprey``: the
-# container itself never opens the file, so a uid mismatch can't EACCES it
-# (unlike a bind mount, which the non-root process must open itself). Gated
-# on ``.env`` existence — an ``env_file:`` entry whose path is missing errors
-# ``compose up`` outright.
+# environment, so the worker compose service declares
+# ``env_file: .env.dispatch-worker`` — the allowlisted file ``osprey build``
+# and ``osprey up`` generate from the env chain, never a chain file itself.
+# The compose CLI reads it on the HOST (as the file's owner) and injects it
+# into the container environment, so the 0600 file works although the worker
+# runs as non-root ``osprey`` (unlike a bind mount, which the non-root process
+# must open itself).
 # ---------------------------------------------------------------------------
 
 # The worker container runs the full PROJECT image, whose layout bakes the
@@ -485,31 +487,43 @@ def test_worker_does_not_build_shared_image() -> None:
     )
 
 
-def test_worker_template_declares_env_file_when_present() -> None:
-    rendered = _render_worker_template(env_present=True)
-    assert "env_file:" in rendered and _ENV_FILE_LINE in rendered, (
-        "dispatch worker must declare env_file: ./.env so the agent can "
-        "authenticate to the LLM provider"
-    )
-    assert f"/app/{_WORKER_PROJECT_NAME}/.env" not in rendered, (
-        "the project .env must not be bind-mounted into the container — the "
-        "non-root worker can't open a 0600 file owned by a different uid"
-    )
-
-
+_WORKER_ENV_FILE = ".env.dispatch-worker"
 _RECORD_LOGIN = ".env.agent-record.login.dispatch-worker-1"
 
 
-def test_worker_template_omits_env_file_when_absent() -> None:
-    """No chain file is listed when the project has no .env.
+def _assert_worker_reads_no_chain_file(env_file: list[str]) -> None:
+    from osprey_connectors.dotenv import ENV_CHAIN_FILENAMES
 
-    An ``env_file:`` entry pointing at a missing path errors ``compose up``.
-    The worker's agent-record login is the one entry left: ``osprey build``
-    writes it before the file is rendered.
+    names = {Path(entry).name for entry in env_file}
+    assert not names & set(ENV_CHAIN_FILENAMES), env_file
+
+
+def test_worker_template_declares_env_file_when_present() -> None:
+    """A repo with a ``.env`` still hands the worker only its generated file.
+
+    The chain holds every secret of the deployment; the worker gets the
+    allowlisted ``.env.dispatch-worker`` derived from it, plus its login.
+    """
+    rendered = _render_worker_template(env_present=True)
+    env_file = _worker_service(rendered)["env_file"]
+    assert env_file == [_WORKER_ENV_FILE, _RECORD_LOGIN]
+    _assert_worker_reads_no_chain_file(env_file)
+    assert _ENV_FILE_LINE not in rendered
+    assert f"/app/{_WORKER_PROJECT_NAME}/.env" not in rendered, (
+        "no env file may be bind-mounted into the container — the non-root "
+        "worker can't open a 0600 file owned by a different uid"
+    )
+
+
+def test_worker_template_omits_env_file_when_absent() -> None:
+    """A repo with no ``.env`` renders the same two entries.
+
+    ``osprey build`` writes both files before the compose file is used, so the
+    list does not depend on which chain members exist.
     """
     rendered = _render_worker_template(env_present=False)
     assert _ENV_FILE_LINE not in rendered
-    assert _worker_service(rendered)["env_file"] == [_RECORD_LOGIN]
+    assert _worker_service(rendered)["env_file"] == [_WORKER_ENV_FILE, _RECORD_LOGIN]
 
 
 def test_inject_project_metadata_flags_env_presence(
@@ -1698,31 +1712,23 @@ def test_render_carries_no_deploy_timestamp() -> None:
     assert "deployed_at" not in injected["osprey_labels"]
 
 
-def test_worker_env_file_lists_the_whole_chain_in_precedence_order() -> None:
-    """Both chain files are delivered, lowest precedence first.
+@pytest.mark.parametrize(
+    ("env_present", "env_chain"),
+    [(True, _ENV_CHAIN_BOTH), (False, ["./.env.shared"]), (True, ["./.env"]), (False, [])],
+    ids=["shared-and-local", "shared-only", "local-only", "empty"],
+)
+def test_worker_env_file_is_the_same_whatever_chain_the_repo_carries(
+    env_present: bool, env_chain: list[str]
+) -> None:
+    """No chain member reaches the worker, whichever members exist.
 
-    Compose lets a later ``env_file:`` entry win on any key an earlier one also
-    sets, so the order IS the precedence — reversing it would let a committed
-    default overwrite the local secret it exists to be overridden by.
+    The worker's environment is the generated ``.env.dispatch-worker`` (built
+    from the chain by allowlist) and its agent-record login, nothing more.
     """
-    rendered = _render_worker_template(env_present=True, env_chain=_ENV_CHAIN_BOTH)
-    assert _worker_service(rendered)["env_file"] == [*_ENV_CHAIN_BOTH, _RECORD_LOGIN]
-    assert "env_file:\n      - ./.env.shared\n      - ./.env\n" in rendered
-
-
-def test_worker_env_file_lists_only_the_chain_files_that_exist() -> None:
-    """A shared-only chain lists exactly that file.
-
-    The list can only name files present at render time: an ``env_file:`` entry
-    whose path is missing errors ``compose up`` outright.
-    """
-    rendered = _render_worker_template(env_present=False, env_chain=["./.env.shared"])
-    assert _worker_service(rendered)["env_file"] == ["./.env.shared", _RECORD_LOGIN]
-
-
-def test_worker_env_file_block_is_absent_for_an_empty_chain() -> None:
-    rendered = _render_worker_template(env_present=False, env_chain=[])
-    assert _worker_service(rendered)["env_file"] == [_RECORD_LOGIN]
+    rendered = _render_worker_template(env_present=env_present, env_chain=env_chain)
+    env_file = _worker_service(rendered)["env_file"]
+    assert env_file == [_WORKER_ENV_FILE, _RECORD_LOGIN]
+    _assert_worker_reads_no_chain_file(env_file)
 
 
 def test_dev_wheel_build_uses_sys_executable(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1965,8 +1971,8 @@ def test_bluesky_permissions_file_allows_only_preview_plan_and_describe_devices(
     from osprey.services.bluesky_bridge import qserver_startup
 
     _write_config(tmp_path, deployed_services=["bluesky"])
-    # bluesky, plus the always-bundled agent record.
-    assert _copy_service_templates(tmp_path) == 2
+    # bluesky, plus the always-bundled agent record and archive job.
+    assert _copy_service_templates(tmp_path) == 3
 
     permissions_path = tmp_path / "services" / "bluesky" / "user_group_permissions.yaml"
     assert permissions_path.is_file()
@@ -2960,7 +2966,7 @@ def test_mongodb_block_compression_is_a_knob_on_mongod_argv() -> None:
 def test_mongodb_port_publish_follows_bind_address_and_port_host() -> None:
     """The host publish honors `services.mongodb.port_host` and the deploy-wide
     bind address, defaulting to the store's slot in this deployment's port
-    block — the address the host-side seeder and the agent connector both use.
+    block — the address `osprey up` and the agent connector both use.
 
     The CONTAINER side stays 27017 whatever the base is: ``port_base`` moves
     host ports only, and mongod inside its own namespace is not one.
@@ -6085,8 +6091,8 @@ def test_chat_bridge_template_is_bundled_into_a_declaring_project(
     """
     _write_config(tmp_path, deployed_services=[bridge.config_key])
 
-    # The bridge, plus the always-bundled agent record.
-    assert _copy_service_templates(tmp_path) == 2
+    # The bridge, plus the always-bundled agent record and archive job.
+    assert _copy_service_templates(tmp_path) == 3
 
     service_dir = tmp_path / "services" / bridge.config_key
     assert (service_dir / "docker-compose.yml.j2").is_file()
@@ -9405,6 +9411,22 @@ def test_connection_ca_bundles_is_empty_for_other_services(tmp_path: Path, sourc
     config = {"archiver": {"type": "mongodb_archiver", "mongodb_archiver": block}}
 
     assert _connection_ca_bundles(config, source_dir) == []
+
+
+@pytest.mark.parametrize("archiver_type", ["mongodb_archiver", "mock_archiver", None])
+def test_connection_ca_bundles_mounts_the_stores_ca_for_its_archive_job(
+    tmp_path: Path, archiver_type: str | None
+) -> None:
+    """The archive job opens the store whatever archiver the agent selects, as
+    the recorder does."""
+    from osprey.deployment.compose_generator import _connection_ca_bundles
+
+    ca = _site_ca(tmp_path)
+    archiver: dict = {"mongodb_archiver": {"host": "localhost", "tls": {"ca_bundle": ca}}}
+    if archiver_type is not None:
+        archiver["type"] = archiver_type
+
+    assert _connection_ca_bundles({"archiver": archiver}, "services/archive_job") == [ca]
 
 
 def test_recorder_block_key_is_the_recorders_own() -> None:

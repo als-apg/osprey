@@ -43,6 +43,7 @@ from osprey.deployment.reach import project_attached_overrides
 from osprey.deployment.web_terminals.roster import (
     BUILTIN_PANEL_ROSTER_GRANTS,
     CHANGE_PROPOSALS_PANEL_ID,
+    LIVE_SWITCHES_PANEL_ID,
     config_declares_panel,
     service_panel_grant,
 )
@@ -337,7 +338,7 @@ def test_the_build_selects_the_entry_in_an_admin_render_only() -> None:
         **_REGULAR,
         "web": {**_REGULAR["web"], "panels": {CHANGE_PROPOSALS_PANEL_ID: _ENTRY}},
     }
-    assert admin_render_panels(admin) == (CHANGE_PROPOSALS_PANEL_ID,)
+    assert admin_render_panels(admin) == (CHANGE_PROPOSALS_PANEL_ID, LIVE_SWITCHES_PANEL_ID)
     assert admin_render_panels(regular) == ()
     assert panel_selection_overrides(admin_render_panels(admin), admin) == {
         CHANGE_PROPOSALS_PANEL_ID: True

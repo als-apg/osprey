@@ -1558,6 +1558,9 @@ the current directory is used.
    dates are reproducible; a naive value takes the facility timezone, and the
    ``OSPREY_SIM_NOW`` environment variable is read when the option is absent.
    It never adds or removes the scenario sessions a first deploy laid down.
+   The archive rewrite runs as a one-shot job in the virtual accelerator's
+   image and writes to the running store, so the deployment has to be up
+   (``osprey up``).
    ``--target`` names the simulator instance whose set is replaced, with the
    default ``osprey sim list`` has; the other instance keeps its set. The
    stored data follows the ``va`` set: on ``standin`` the command changes
