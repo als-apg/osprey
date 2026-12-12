@@ -1,0 +1,210 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<display version="2.0.0">
+  <name>$(DEV)</name>
+  <width>300</width>
+  <height>270</height>
+  <background_color>
+    <color red="187" green="187" blue="187"></color>
+  </background_color>
+  <widget type="group" version="3.0.0">
+    <name>$(DEV)</name>
+    <x>5</x>
+    <y>5</y>
+    <width>285</width>
+    <height>255</height>
+    <background_color>
+      <color red="187" green="187" blue="187"></color>
+    </background_color>
+    <widget type="label" version="2.0.0">
+      <name>Voltage setpoint label</name>
+      <text>Voltage setpoint</text>
+      <x>10</x>
+      <y>10</y>
+      <width>130</width>
+      <height>20</height>
+    </widget>
+    <widget type="textentry" version="3.0.0">
+      <name>Voltage setpoint</name>
+      <pv_name>$(P):VOLTAGE:SP</pv_name>
+      <x>145</x>
+      <y>10</y>
+      <width>110</width>
+      <height>20</height>
+      <precision>2</precision>
+      <horizontal_alignment>2</horizontal_alignment>
+    </widget>
+    <widget type="label" version="2.0.0">
+      <name>Voltage readback label</name>
+      <text>Voltage readback</text>
+      <x>10</x>
+      <y>36</y>
+      <width>130</width>
+      <height>20</height>
+    </widget>
+    <widget type="textupdate" version="2.0.0">
+      <name>Voltage readback</name>
+      <pv_name>$(P):VOLTAGE:RB</pv_name>
+      <x>145</x>
+      <y>36</y>
+      <width>110</width>
+      <height>20</height>
+      <precision>2</precision>
+      <show_units>true</show_units>
+      <horizontal_alignment>2</horizontal_alignment>
+    </widget>
+    <widget type="label" version="2.0.0">
+      <name>Tuner setpoint label</name>
+      <text>Tuner setpoint</text>
+      <x>10</x>
+      <y>62</y>
+      <width>130</width>
+      <height>20</height>
+    </widget>
+    <widget type="textentry" version="3.0.0">
+      <name>Tuner setpoint</name>
+      <pv_name>$(P):TUNER:SP</pv_name>
+      <x>145</x>
+      <y>62</y>
+      <width>110</width>
+      <height>20</height>
+      <precision>3</precision>
+      <horizontal_alignment>2</horizontal_alignment>
+    </widget>
+    <widget type="label" version="2.0.0">
+      <name>Tuner readback label</name>
+      <text>Tuner readback</text>
+      <x>10</x>
+      <y>88</y>
+      <width>130</width>
+      <height>20</height>
+    </widget>
+    <widget type="textupdate" version="2.0.0">
+      <name>Tuner readback</name>
+      <pv_name>$(P):TUNER:RB</pv_name>
+      <x>145</x>
+      <y>88</y>
+      <width>110</width>
+      <height>20</height>
+      <precision>3</precision>
+      <show_units>true</show_units>
+      <horizontal_alignment>2</horizontal_alignment>
+    </widget>
+    <widget type="label" version="2.0.0">
+      <name>Forward power label</name>
+      <text>Forward power</text>
+      <x>10</x>
+      <y>114</y>
+      <width>130</width>
+      <height>20</height>
+    </widget>
+    <widget type="textupdate" version="2.0.0">
+      <name>Forward power</name>
+      <pv_name>$(P):POWER:FWD</pv_name>
+      <x>145</x>
+      <y>114</y>
+      <width>110</width>
+      <height>20</height>
+      <precision>1</precision>
+      <show_units>true</show_units>
+      <horizontal_alignment>2</horizontal_alignment>
+    </widget>
+    <widget type="label" version="2.0.0">
+      <name>Reflected power label</name>
+      <text>Reflected power</text>
+      <x>10</x>
+      <y>140</y>
+      <width>130</width>
+      <height>20</height>
+    </widget>
+    <widget type="textupdate" version="2.0.0">
+      <name>Reflected power</name>
+      <pv_name>$(P):POWER:REV</pv_name>
+      <x>145</x>
+      <y>140</y>
+      <width>110</width>
+      <height>20</height>
+      <precision>1</precision>
+      <show_units>true</show_units>
+      <horizontal_alignment>2</horizontal_alignment>
+    </widget>
+    <widget type="label" version="2.0.0">
+      <name>Temperature label</name>
+      <text>Temperature</text>
+      <x>10</x>
+      <y>166</y>
+      <width>130</width>
+      <height>20</height>
+    </widget>
+    <widget type="textupdate" version="2.0.0">
+      <name>Temperature</name>
+      <pv_name>$(P):TEMPERATURE:RB</pv_name>
+      <x>145</x>
+      <y>166</y>
+      <width>110</width>
+      <height>20</height>
+      <precision>1</precision>
+      <show_units>true</show_units>
+      <horizontal_alignment>2</horizontal_alignment>
+    </widget>
+    <widget type="led" version="2.0.0">
+      <name>Ready</name>
+      <pv_name>$(P):STATUS:READY</pv_name>
+      <x>10</x>
+      <y>196</y>
+      <off_color>
+        <color red="60" green="100" blue="60"></color>
+      </off_color>
+      <on_color>
+        <color red="0" green="255" blue="0"></color>
+      </on_color>
+    </widget>
+    <widget type="label" version="2.0.0">
+      <name>Ready label</name>
+      <text>Ready</text>
+      <x>35</x>
+      <y>196</y>
+      <width>58</width>
+      <height>20</height>
+    </widget>
+    <widget type="led" version="2.0.0">
+      <name>Fault</name>
+      <pv_name>$(P):STATUS:FAULT</pv_name>
+      <x>95</x>
+      <y>196</y>
+      <off_color>
+        <color red="100" green="60" blue="60"></color>
+      </off_color>
+      <on_color>
+        <color red="255" green="0" blue="0"></color>
+      </on_color>
+    </widget>
+    <widget type="label" version="2.0.0">
+      <name>Fault label</name>
+      <text>Fault</text>
+      <x>120</x>
+      <y>196</y>
+      <width>58</width>
+      <height>20</height>
+    </widget>
+    <widget type="led" version="2.0.0">
+      <name>Interlock</name>
+      <pv_name>$(P):STATUS:INTERLOCK</pv_name>
+      <x>180</x>
+      <y>196</y>
+      <off_color>
+        <color red="100" green="60" blue="60"></color>
+      </off_color>
+      <on_color>
+        <color red="255" green="0" blue="0"></color>
+      </on_color>
+    </widget>
+    <widget type="label" version="2.0.0">
+      <name>Interlock label</name>
+      <text>Interlock</text>
+      <x>205</x>
+      <y>196</y>
+      <width>58</width>
+      <height>20</height>
+    </widget>
+  </widget>
+</display>

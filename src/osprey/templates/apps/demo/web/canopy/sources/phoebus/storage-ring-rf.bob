@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<display version="2.0.0">
+  <name>Storage ring RF</name>
+  <width>630</width>
+  <height>445</height>
+  <background_color>
+    <color red="187" green="187" blue="187"></color>
+  </background_color>
+  <widget type="label" version="2.0.0">
+    <name>Title</name>
+    <text>Storage ring RF</text>
+    <x>10</x>
+    <y>8</y>
+    <width>400</width>
+    <height>30</height>
+    <font>
+      <font family="Liberation Sans" style="BOLD" size="20.0"></font>
+    </font>
+  </widget>
+  <widget type="group" version="3.0.0">
+    <name>Beam</name>
+    <x>10</x>
+    <y>45</y>
+    <width>610</width>
+    <height>70</height>
+    <background_color>
+      <color red="187" green="187" blue="187"></color>
+    </background_color>
+    <widget type="label" version="2.0.0">
+      <name>Beam current label</name>
+      <text>Beam current</text>
+      <x>10</x>
+      <y>10</y>
+      <width>100</width>
+      <height>20</height>
+    </widget>
+    <widget type="textupdate" version="2.0.0">
+      <name>Beam current</name>
+      <pv_name>SR:DIAG:DCCT:01:CURRENT:RB</pv_name>
+      <x>115</x>
+      <y>10</y>
+      <width>110</width>
+      <height>20</height>
+      <precision>1</precision>
+      <show_units>true</show_units>
+      <horizontal_alignment>2</horizontal_alignment>
+    </widget>
+    <widget type="label" version="2.0.0">
+      <name>Lifetime label</name>
+      <text>Lifetime</text>
+      <x>250</x>
+      <y>10</y>
+      <width>70</width>
+      <height>20</height>
+    </widget>
+    <widget type="textupdate" version="2.0.0">
+      <name>Lifetime</name>
+      <pv_name>SR:DIAG:DCCT:01:LIFETIME:RB</pv_name>
+      <x>325</x>
+      <y>10</y>
+      <width>110</width>
+      <height>20</height>
+      <precision>2</precision>
+      <show_units>true</show_units>
+      <horizontal_alignment>2</horizontal_alignment>
+    </widget>
+    <widget type="led" version="2.0.0">
+      <name>DCCT valid</name>
+      <pv_name>SR:DIAG:DCCT:01:STATUS:VALID</pv_name>
+      <x>465</x>
+      <y>10</y>
+      <off_color>
+        <color red="100" green="60" blue="60"></color>
+      </off_color>
+      <on_color>
+        <color red="0" green="255" blue="0"></color>
+      </on_color>
+    </widget>
+    <widget type="label" version="2.0.0">
+      <name>DCCT valid label</name>
+      <text>DCCT valid</text>
+      <x>490</x>
+      <y>10</y>
+      <width>80</width>
+      <height>20</height>
+    </widget>
+  </widget>
+  <widget type="embedded" version="2.0.0">
+    <name>Cavity 1</name>
+    <macros>
+      <DEV>Cavity 1</DEV>
+      <P>SR:RF:CAVITY:01</P>
+    </macros>
+    <file>_cavity.bob</file>
+    <x>10</x>
+    <y>125</y>
+    <width>300</width>
+    <height>270</height>
+  </widget>
+  <widget type="embedded" version="2.0.0">
+    <name>Cavity 2</name>
+    <macros>
+      <DEV>Cavity 2</DEV>
+      <P>SR:RF:CAVITY:02</P>
+    </macros>
+    <file>_cavity.bob</file>
+    <x>320</x>
+    <y>125</y>
+    <width>300</width>
+    <height>270</height>
+  </widget>
+  <widget type="action_button" version="3.0.0">
+    <name>Open cavity 1</name>
+    <actions>
+      <action type="open_display">
+        <file>_cavity.bob</file>
+        <macros>
+          <DEV>Cavity 1</DEV>
+          <P>SR:RF:CAVITY:01</P>
+        </macros>
+        <target>tab</target>
+        <description>Open cavity 1</description>
+      </action>
+    </actions>
+    <text>Cavity 1 display</text>
+    <x>470</x>
+    <y>405</y>
+    <width>150</width>
+    <height>30</height>
+  </widget>
+</display>

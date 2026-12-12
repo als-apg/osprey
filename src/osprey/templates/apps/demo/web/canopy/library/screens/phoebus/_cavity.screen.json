@@ -1,0 +1,414 @@
+{
+  "schemaVersion": "1.0",
+  "kind": "screen",
+  "id": "_cavity",
+  "metadata": {
+    "title": "_cavity",
+    "source": {
+      "type": "bob-converter"
+    },
+    "size": {
+      "width": 300,
+      "height": 270
+    }
+  },
+  "root": {
+    "id": "w-001",
+    "type": "absolute-canvas",
+    "props": {
+      "width": 300,
+      "height": 270,
+      "backgroundColor": "#bbbbbb"
+    },
+    "geometry": {
+      "x": 0,
+      "y": 0,
+      "width": 300,
+      "height": 270
+    },
+    "children": [
+      {
+        "id": "w-002",
+        "type": "group-box",
+        "props": {
+          "title": "$(DEV)",
+          "name": "$(DEV)"
+        },
+        "geometry": {
+          "x": 5,
+          "y": 5,
+          "width": 285,
+          "height": 255
+        },
+        "children": [
+          {
+            "id": "w-003",
+            "type": "text-label",
+            "props": {
+              "text": "Voltage setpoint",
+              "verticalAlign": "top",
+              "wordWrap": true,
+              "foregroundColor": "#000000",
+              "fontSize": 14
+            },
+            "geometry": {
+              "x": 33,
+              "y": 33,
+              "width": 130,
+              "height": 20
+            }
+          },
+          {
+            "id": "w-004",
+            "type": "pv-text-input",
+            "props": {
+              "pv": "${P}:VOLTAGE:SP",
+              "precision": 2,
+              "precisionFromPV": false,
+              "showUnits": true,
+              "revertOnBlur": true,
+              "foregroundColor": "#000000",
+              "backgroundColor": "#80ffff",
+              "fontSize": 14,
+              "alarmBorder": true
+            },
+            "geometry": {
+              "x": 168,
+              "y": 33,
+              "width": 110,
+              "height": 20
+            }
+          },
+          {
+            "id": "w-005",
+            "type": "text-label",
+            "props": {
+              "text": "Voltage readback",
+              "verticalAlign": "top",
+              "wordWrap": true,
+              "foregroundColor": "#000000",
+              "fontSize": 14
+            },
+            "geometry": {
+              "x": 33,
+              "y": 59,
+              "width": 130,
+              "height": 20
+            }
+          },
+          {
+            "id": "w-006",
+            "type": "pv-label",
+            "props": {
+              "pv": "${P}:VOLTAGE:RB",
+              "precision": 2,
+              "precisionFromPV": false,
+              "showUnits": true,
+              "foregroundColor": "#000000",
+              "backgroundColor": "#f0f0f0",
+              "fontSize": 14,
+              "align": "right",
+              "alarmBorder": true
+            },
+            "geometry": {
+              "x": 168,
+              "y": 59,
+              "width": 110,
+              "height": 20
+            }
+          },
+          {
+            "id": "w-007",
+            "type": "text-label",
+            "props": {
+              "text": "Tuner setpoint",
+              "verticalAlign": "top",
+              "wordWrap": true,
+              "foregroundColor": "#000000",
+              "fontSize": 14
+            },
+            "geometry": {
+              "x": 33,
+              "y": 85,
+              "width": 130,
+              "height": 20
+            }
+          },
+          {
+            "id": "w-008",
+            "type": "pv-text-input",
+            "props": {
+              "pv": "${P}:TUNER:SP",
+              "precision": 3,
+              "precisionFromPV": false,
+              "showUnits": true,
+              "revertOnBlur": true,
+              "foregroundColor": "#000000",
+              "backgroundColor": "#80ffff",
+              "fontSize": 14,
+              "alarmBorder": true
+            },
+            "geometry": {
+              "x": 168,
+              "y": 85,
+              "width": 110,
+              "height": 20
+            }
+          },
+          {
+            "id": "w-009",
+            "type": "text-label",
+            "props": {
+              "text": "Tuner readback",
+              "verticalAlign": "top",
+              "wordWrap": true,
+              "foregroundColor": "#000000",
+              "fontSize": 14
+            },
+            "geometry": {
+              "x": 33,
+              "y": 111,
+              "width": 130,
+              "height": 20
+            }
+          },
+          {
+            "id": "w-010",
+            "type": "pv-label",
+            "props": {
+              "pv": "${P}:TUNER:RB",
+              "precision": 3,
+              "precisionFromPV": false,
+              "showUnits": true,
+              "foregroundColor": "#000000",
+              "backgroundColor": "#f0f0f0",
+              "fontSize": 14,
+              "align": "right",
+              "alarmBorder": true
+            },
+            "geometry": {
+              "x": 168,
+              "y": 111,
+              "width": 110,
+              "height": 20
+            }
+          },
+          {
+            "id": "w-011",
+            "type": "text-label",
+            "props": {
+              "text": "Forward power",
+              "verticalAlign": "top",
+              "wordWrap": true,
+              "foregroundColor": "#000000",
+              "fontSize": 14
+            },
+            "geometry": {
+              "x": 33,
+              "y": 137,
+              "width": 130,
+              "height": 20
+            }
+          },
+          {
+            "id": "w-012",
+            "type": "pv-label",
+            "props": {
+              "pv": "${P}:POWER:FWD",
+              "precision": 1,
+              "precisionFromPV": false,
+              "showUnits": true,
+              "foregroundColor": "#000000",
+              "backgroundColor": "#f0f0f0",
+              "fontSize": 14,
+              "align": "right",
+              "alarmBorder": true
+            },
+            "geometry": {
+              "x": 168,
+              "y": 137,
+              "width": 110,
+              "height": 20
+            }
+          },
+          {
+            "id": "w-013",
+            "type": "text-label",
+            "props": {
+              "text": "Reflected power",
+              "verticalAlign": "top",
+              "wordWrap": true,
+              "foregroundColor": "#000000",
+              "fontSize": 14
+            },
+            "geometry": {
+              "x": 33,
+              "y": 163,
+              "width": 130,
+              "height": 20
+            }
+          },
+          {
+            "id": "w-014",
+            "type": "pv-label",
+            "props": {
+              "pv": "${P}:POWER:REV",
+              "precision": 1,
+              "precisionFromPV": false,
+              "showUnits": true,
+              "foregroundColor": "#000000",
+              "backgroundColor": "#f0f0f0",
+              "fontSize": 14,
+              "align": "right",
+              "alarmBorder": true
+            },
+            "geometry": {
+              "x": 168,
+              "y": 163,
+              "width": 110,
+              "height": 20
+            }
+          },
+          {
+            "id": "w-015",
+            "type": "text-label",
+            "props": {
+              "text": "Temperature",
+              "verticalAlign": "top",
+              "wordWrap": true,
+              "foregroundColor": "#000000",
+              "fontSize": 14
+            },
+            "geometry": {
+              "x": 33,
+              "y": 189,
+              "width": 130,
+              "height": 20
+            }
+          },
+          {
+            "id": "w-016",
+            "type": "pv-label",
+            "props": {
+              "pv": "${P}:TEMPERATURE:RB",
+              "precision": 1,
+              "precisionFromPV": false,
+              "showUnits": true,
+              "foregroundColor": "#000000",
+              "backgroundColor": "#f0f0f0",
+              "fontSize": 14,
+              "align": "right",
+              "alarmBorder": true
+            },
+            "geometry": {
+              "x": 168,
+              "y": 189,
+              "width": 110,
+              "height": 20
+            }
+          },
+          {
+            "id": "w-017",
+            "type": "pv-led",
+            "props": {
+              "pv": "${P}:STATUS:READY",
+              "onColor": "#00ff00",
+              "offColor": "#3c643c",
+              "alarmBorder": true
+            },
+            "geometry": {
+              "x": 33,
+              "y": 219,
+              "width": 20,
+              "height": 20
+            }
+          },
+          {
+            "id": "w-018",
+            "type": "text-label",
+            "props": {
+              "text": "Ready",
+              "verticalAlign": "top",
+              "wordWrap": true,
+              "foregroundColor": "#000000",
+              "fontSize": 14
+            },
+            "geometry": {
+              "x": 58,
+              "y": 219,
+              "width": 58,
+              "height": 20
+            }
+          },
+          {
+            "id": "w-019",
+            "type": "pv-led",
+            "props": {
+              "pv": "${P}:STATUS:FAULT",
+              "onColor": "#ff0000",
+              "offColor": "#643c3c",
+              "alarmBorder": true
+            },
+            "geometry": {
+              "x": 118,
+              "y": 219,
+              "width": 20,
+              "height": 20
+            }
+          },
+          {
+            "id": "w-020",
+            "type": "text-label",
+            "props": {
+              "text": "Fault",
+              "verticalAlign": "top",
+              "wordWrap": true,
+              "foregroundColor": "#000000",
+              "fontSize": 14
+            },
+            "geometry": {
+              "x": 143,
+              "y": 219,
+              "width": 58,
+              "height": 20
+            }
+          },
+          {
+            "id": "w-021",
+            "type": "pv-led",
+            "props": {
+              "pv": "${P}:STATUS:INTERLOCK",
+              "onColor": "#ff0000",
+              "offColor": "#643c3c",
+              "alarmBorder": true
+            },
+            "geometry": {
+              "x": 203,
+              "y": 219,
+              "width": 20,
+              "height": 20
+            }
+          },
+          {
+            "id": "w-022",
+            "type": "text-label",
+            "props": {
+              "text": "Interlock",
+              "verticalAlign": "top",
+              "wordWrap": true,
+              "foregroundColor": "#000000",
+              "fontSize": 14
+            },
+            "geometry": {
+              "x": 228,
+              "y": 219,
+              "width": 58,
+              "height": 20
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "macros": []
+}
