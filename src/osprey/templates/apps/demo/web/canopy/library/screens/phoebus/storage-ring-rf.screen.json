@@ -32,8 +32,11 @@
         "type": "text-label",
         "props": {
           "text": "Storage ring RF",
+          "verticalAlign": "top",
+          "wordWrap": true,
           "foregroundColor": "#000000",
-          "fontSize": 20
+          "fontSize": 20,
+          "fontWeight": "bold"
         },
         "geometry": {
           "x": 10,
@@ -46,7 +49,8 @@
         "id": "w-003",
         "type": "group-box",
         "props": {
-          "title": "Beam"
+          "title": "Beam",
+          "name": "Beam"
         },
         "geometry": {
           "x": 10,
@@ -60,6 +64,8 @@
             "type": "text-label",
             "props": {
               "text": "Beam current",
+              "verticalAlign": "top",
+              "wordWrap": true,
               "foregroundColor": "#000000",
               "fontSize": 14
             },
@@ -96,6 +102,8 @@
             "type": "text-label",
             "props": {
               "text": "Lifetime",
+              "verticalAlign": "top",
+              "wordWrap": true,
               "foregroundColor": "#000000",
               "fontSize": 14
             },
@@ -148,6 +156,8 @@
             "type": "text-label",
             "props": {
               "text": "DCCT valid",
+              "verticalAlign": "top",
+              "wordWrap": true,
               "foregroundColor": "#000000",
               "fontSize": 14
             },

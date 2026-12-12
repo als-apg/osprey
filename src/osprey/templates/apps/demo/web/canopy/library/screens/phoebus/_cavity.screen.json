@@ -31,7 +31,8 @@
         "id": "w-002",
         "type": "group-box",
         "props": {
-          "title": "$(DEV)"
+          "title": "$(DEV)",
+          "name": "$(DEV)"
         },
         "geometry": {
           "x": 5,
@@ -45,6 +46,8 @@
             "type": "text-label",
             "props": {
               "text": "Voltage setpoint",
+              "verticalAlign": "top",
+              "wordWrap": true,
               "foregroundColor": "#000000",
               "fontSize": 14
             },
@@ -81,6 +84,8 @@
             "type": "text-label",
             "props": {
               "text": "Voltage readback",
+              "verticalAlign": "top",
+              "wordWrap": true,
               "foregroundColor": "#000000",
               "fontSize": 14
             },
@@ -117,6 +122,8 @@
             "type": "text-label",
             "props": {
               "text": "Tuner setpoint",
+              "verticalAlign": "top",
+              "wordWrap": true,
               "foregroundColor": "#000000",
               "fontSize": 14
             },
@@ -153,6 +160,8 @@
             "type": "text-label",
             "props": {
               "text": "Tuner readback",
+              "verticalAlign": "top",
+              "wordWrap": true,
               "foregroundColor": "#000000",
               "fontSize": 14
             },
@@ -189,6 +198,8 @@
             "type": "text-label",
             "props": {
               "text": "Forward power",
+              "verticalAlign": "top",
+              "wordWrap": true,
               "foregroundColor": "#000000",
               "fontSize": 14
             },
@@ -225,6 +236,8 @@
             "type": "text-label",
             "props": {
               "text": "Reflected power",
+              "verticalAlign": "top",
+              "wordWrap": true,
               "foregroundColor": "#000000",
               "fontSize": 14
             },
@@ -261,6 +274,8 @@
             "type": "text-label",
             "props": {
               "text": "Temperature",
+              "verticalAlign": "top",
+              "wordWrap": true,
               "foregroundColor": "#000000",
               "fontSize": 14
             },
@@ -313,6 +328,8 @@
             "type": "text-label",
             "props": {
               "text": "Ready",
+              "verticalAlign": "top",
+              "wordWrap": true,
               "foregroundColor": "#000000",
               "fontSize": 14
             },
@@ -344,6 +361,8 @@
             "type": "text-label",
             "props": {
               "text": "Fault",
+              "verticalAlign": "top",
+              "wordWrap": true,
               "foregroundColor": "#000000",
               "fontSize": 14
             },
@@ -375,6 +394,8 @@
             "type": "text-label",
             "props": {
               "text": "Interlock",
+              "verticalAlign": "top",
+              "wordWrap": true,
               "foregroundColor": "#000000",
               "fontSize": 14
             },

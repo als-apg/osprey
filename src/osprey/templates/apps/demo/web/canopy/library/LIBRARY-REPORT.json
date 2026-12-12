@@ -4,7 +4,7 @@
     "canopy_version": "0.0.2.dev598+gfcc0e83c0"
   },
   "files": {
-    "digest": "sha256:2426606e9608da36dc384ea7afeefc3b5bf8020e8541f727229c47e1e501efcb",
+    "digest": "sha256:26292565c1d8d7fa5127b8b6d1aebfda3bf66b12249fdbf978c703d396010e98",
     "list": [
       {
         "path": "screens/br/overview.screen.json",
@@ -60,11 +60,11 @@
       },
       {
         "path": "screens/phoebus/_cavity.screen.json",
-        "sha256": "ad17325a37cafe4b976b222d8eee0155ecf3203c856efea54c9520bfc5b21b4e"
+        "sha256": "cc3f8b6a9bc370199e5672e304a50c807967c11f6b3f00b19ec10a376d1279bd"
       },
       {
         "path": "screens/phoebus/storage-ring-rf.screen.json",
-        "sha256": "a03c8febf9b98f4199bab0da30c70295040f44c583f379b25ee088e321cf60f1"
+        "sha256": "ab47238855f45fdec4d9df9eb2f486ebe7835ba412b5e240cc2a991af2c89db2"
       },
       {
         "path": "screens/sr/_absorbers-02.screen.json",
@@ -388,7 +388,7 @@
       "path": "screens/phoebus/_cavity.screen.json",
       "screen": "phoebus/_cavity",
       "role": "manifest",
-      "sha256": "ad17325a37cafe4b976b222d8eee0155ecf3203c856efea54c9520bfc5b21b4e",
+      "sha256": "cc3f8b6a9bc370199e5672e304a50c807967c11f6b3f00b19ec10a376d1279bd",
       "declaredMacros": [],
       "referencedMacros": [
         "DEV",
@@ -399,7 +399,7 @@
       "path": "screens/phoebus/storage-ring-rf.screen.json",
       "screen": "phoebus/storage-ring-rf",
       "role": "manifest",
-      "sha256": "a03c8febf9b98f4199bab0da30c70295040f44c583f379b25ee088e321cf60f1",
+      "sha256": "ab47238855f45fdec4d9df9eb2f486ebe7835ba412b5e240cc2a991af2c89db2",
       "declaredMacros": [],
       "referencedMacros": []
     },
