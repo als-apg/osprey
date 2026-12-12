@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING
 
 from docs.screenshots import video_forge, video_layout, video_proposal
 from docs.screenshots.video_beats import Beat, click, focus, hold, prompt, wait_for, wait_gone
-from docs.screenshots.video_code_review import CODE_REVIEW, INIT_SETS, acknowledge_settings
+from docs.screenshots.video_code_review import CODE_REVIEW, INIT_SETS
 from docs.screenshots.video_landing import LANDING
 from docs.screenshots.video_layout import Layout
 from docs.screenshots.video_proposal import PROPOSAL
@@ -162,7 +162,6 @@ VIDEOS: tuple[DocVideo, ...] = (
         poster_step="verdict",
         window_s=(50.0, 90.0),
         init_sets=INIT_SETS,
-        before_record=acknowledge_settings,
     ),
     DocVideo(
         name="proposal",
