@@ -565,6 +565,13 @@ join_mounted_groups() {
         probe_mounted_dir OSPREY_SETTINGS_CHANGES_DIR "$_store_root/decisions/$_store_login" read
     fi
 
+    # An admin's own live-switch directory, bound read-only at the variable's
+    # path: the terminal reads its switches there and never writes them. Warn
+    # only: a store it cannot read is reported by the page, and the container
+    # boots either way.
+    join_mounted_group OSPREY_LIVE_SWITCHES_DIR "${OSPREY_LIVE_SWITCHES_DIR:-}"
+    probe_mounted_dir OSPREY_LIVE_SWITCHES_DIR "${OSPREY_LIVE_SWITCHES_DIR:-}" read
+
     # An application container's declared state directories: one LIST,
     # colon-separated, each entry joined and probed under the list's name.
     # Split by parameter expansion rather than IFS, so neither the helpers'

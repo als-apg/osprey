@@ -79,6 +79,9 @@ WRITE_REQUESTS_VAR = "OSPREY_WRITE_REQUESTS_DIR"
 #: The programs' whole write ledger, bound READ-ONLY into every web terminal for
 #: their self-issued grants. Outside ``var/``.
 WRITE_LEDGER_VIEW_VAR = "OSPREY_WRITE_LEDGER_VIEW_DIR"
+#: An admin terminal's own live-switch directory, bound READ-ONLY at the
+#: variable's path. Outside ``var/``.
+LIVE_SWITCHES_VAR = "OSPREY_LIVE_SWITCHES_DIR"
 #: The control-target bind this container WRITES: one owner directory, the
 #: account this service acts for.
 CONTROL_DIR_VAR = "OSPREY_CONTROL_CONTEXT_DIR"
@@ -107,6 +110,7 @@ RENDER_NAMED_VARS = frozenset(
         VALUE_SETS_VAR,
         WRITE_REQUESTS_VAR,
         WRITE_LEDGER_VIEW_VAR,
+        LIVE_SWITCHES_VAR,
         AGENT_RECORD_SPOOL_VAR,
         AGENT_RECORD_DIR_VAR,
         AGENT_RECORD_ARCHIVE_VAR,
@@ -300,7 +304,7 @@ class TestScriptShape:
         in this container writes — which is the false alarm that made the probe
         a separate helper."""
         body = _dispatcher_body(text)
-        read_only = {CONTROL_TREE_VAR, WRITE_REQUESTS_VAR, WRITE_LEDGER_VIEW_VAR}
+        read_only = {CONTROL_TREE_VAR, WRITE_REQUESTS_VAR, WRITE_LEDGER_VIEW_VAR, LIVE_SWITCHES_VAR}
         for var in sorted(read_only):
             assert f'probe_mounted_dir {var} "${{{var}:-}}" read' in body, var
         for var in sorted(RENDER_NAMED_VARS - read_only):

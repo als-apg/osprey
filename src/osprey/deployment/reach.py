@@ -97,6 +97,7 @@ from osprey.deployment.web_terminals.roster import (
     BLUESKY_PANEL_ID,
     CHANGE_PROPOSALS_PANEL_ID,
     EVENTS_PANEL_ID,
+    LIVE_SWITCHES_PANEL_ID,
     OPTIMIZER_PANEL_ID,
     as_dict,
     bluesky_server_enabled,
@@ -609,6 +610,10 @@ def _optimizer_panel_on(config: Mapping[str, Any]) -> bool:
 
 def _change_proposals_panel_on(config: Mapping[str, Any]) -> bool:
     return config_declares_panel(config, CHANGE_PROPOSALS_PANEL_ID)
+
+
+def _live_switches_panel_on(config: Mapping[str, Any]) -> bool:
+    return config_declares_panel(config, LIVE_SWITCHES_PANEL_ID)
 
 
 def _settings_admin(config: Mapping[str, Any]) -> bool:
@@ -1194,6 +1199,31 @@ REACH_CONTRACTS: dict[str, ReachContract] = {
         note=(
             "an admin terminal's panel proxy dials the service at "
             "web.panels.change-proposals.url with the admin's own secret"
+        ),
+    ),
+    # The live-switches service, contracted exactly like change-proposals:
+    # declared by access level, so an attached render is told its door-only
+    # entry exactly when that render is an admin's. No read timeout: a move
+    # answers at once.
+    "live_switches": ReachContract(
+        service="live_switches",
+        consumers=(
+            Consumer(
+                name="live-switches panel entry",
+                switch_key=f"web.panels.{LIVE_SWITCHES_PANEL_ID}",
+                is_on=_live_switches_panel_on,
+                resolves=_panel_url_resolves(LIVE_SWITCHES_PANEL_ID),
+                dial=_panel_dial(LIVE_SWITCHES_PANEL_ID),
+            ),
+        ),
+        projected=tuple(
+            ProjectedKey(f"web.panels.{LIVE_SWITCHES_PANEL_ID}.{leaf}", gate=_settings_admin)
+            for leaf in ("url", "door_only")
+        ),
+        names_external=_panel_url_resolves(LIVE_SWITCHES_PANEL_ID),
+        note=(
+            "an admin terminal's relay dials the service at "
+            "web.panels.live-switches.url with the admin's own secret"
         ),
     ),
     "event_dispatcher": ReachContract(

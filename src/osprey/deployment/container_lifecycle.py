@@ -46,6 +46,7 @@ from osprey.deployment.compose_generator import (
     compose_base_cmd,
     compose_provider_env,
     configured_ariel_mirror_path,
+    provision_live_switches,
     render_shares_scenario_state,
     rendered_checkout,
     repo_identity,
@@ -813,10 +814,9 @@ def _ensure_service_tokens(
     #     source for the compose DOCUMENT, so every `environment: - X=${X}`
     #     entry — how most services here receive their secrets — resolves
     #     through it;
-    #   * the dispatch worker additionally gets the file entire, via
-    #     `env_file: ./.env` in its compose template — resolved against the
-    #     pinned compose project directory, which IS the repo root, so it is
-    #     this same file and not a copy inside the render.
+    #   * services that list the chain read it via `env_file:`, and the
+    #     dispatch worker reads `.env.dispatch-worker`, generated from the
+    #     chain's values, so a `$` here reaches the worker on that route too.
     #
     # Measured on Docker Compose v2.34: `h0rse$battery` substitutes to `h0rse`,
     # and `secret$HOME` to the deploy host's home path with NO warning at all.
@@ -843,8 +843,9 @@ def _ensure_service_tokens(
             raise ComposeInterpolationError(offenders, env_path)
 
     # The rest of the chain rides the SAME two routes: `.env.shared` is one of
-    # the `--env-file` fragments on the docker shape and a member of the
-    # worker's `env_file:` list, so a `$` there is mangled exactly like one in
+    # the `--env-file` fragments on the docker shape, a member of the
+    # `env_file:` list of every service that lists the chain, and a source of
+    # `.env.dispatch-worker`, so a `$` there is mangled exactly like one in
     # `.env`. The podman shape re-scans the chain in
     # _write_env_merged_for_compose, but that runs only on the podman branch —
     # this scan is the one every provider gets. (`.env` is re-scanned as a
@@ -3846,8 +3847,9 @@ def _preflight_env_chain_drift(compose_files: list[str], repo_root: Path | str) 
     """Refuse the deploy when the chain on disk is not the chain that was rendered.
 
     Membership is a **build-time** decision. The rendered documents name the
-    chain files that existed when the project was built — in the worker's
-    ``env_file:`` list, and in what the interpolation delivery was shaped for —
+    chain files that existed when the project was built — in the ``env_file:``
+    list of every service that lists the chain, and in what the interpolation
+    delivery was shaped for —
     so a file added or removed afterwards changes nothing about what the stack
     reads. Adding ``.env.shared`` to a repo built without one does not put its
     values into the containers; removing it from a repo built with one points a
@@ -6562,6 +6564,22 @@ def _ensure_dispatch_bus_keys(config: dict, repo_root: Path | str) -> None:
         _report_fact(f"dispatch bus key files removed: {', '.join(report.removed)}")
 
 
+def _ensure_dispatch_worker_env(config: dict, repo_root: Path | str) -> None:
+    """Regenerate ``.env.dispatch-worker`` from the env chain, and say when it changed.
+
+    A no-op without dispatch workers.
+
+    Raises:
+        DispatchWorkerEnvError: No chain and no file, or (local image-source
+            mode) a referenced variable the chain does not set.
+    """
+    from osprey.deployment.dispatch_worker_env import ensure_dispatch_worker_env
+
+    report = ensure_dispatch_worker_env(config, repo_root, require_file=True)
+    if report.written and report.path is not None:
+        _report_fact(f"dispatch worker env file updated: {report.path.name}")
+
+
 def _collect_unmet_preconditions(
     config: dict,
     repo_root: Path | str,
@@ -7176,6 +7194,17 @@ def _start_stack(
     # credential files and for the same reasons: a provisioning step, files
     # each container's own env_file names, digests that recreate their owner.
     _ensure_dispatch_bus_keys(config, repo_root)
+
+    # The live-switch store the live-switches service binds read-write, and
+    # each admin's directory in it, made again on every start: an up-only host
+    # never meets a bind source the container runtime creates root-owned.
+    provision_live_switches(config, repo_root)
+
+    # The dispatch workers' env file, regenerated from the chain on every start
+    # so a rotated value reaches them, ahead of the web-terminal branch: the
+    # file is keyed to the workers, not to the terminals or their image source.
+    # A host with no chain and no file never ran `osprey build`; that refuses.
+    _ensure_dispatch_worker_env(config, repo_root)
 
     # Refuse a chain that is not the one this project was rendered against:
     # membership is fixed at build time, so a file added or removed since then

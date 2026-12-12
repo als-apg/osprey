@@ -44,6 +44,7 @@ from osprey.config_guards import is_positive_int
 from osprey.deployment.compose_generator import (
     DISPATCH_WORKER_SERVICE_PREFIX,
     FIXED_SERVICE_AUDIT_IDENTITIES,
+    LIVE_SWITCHES_CONTAINER_DIR,
     SETTINGS_CHANGES_CONTAINER_DIR,
     VALUE_SETS_DIR_ENV_VAR,
     WEB_TERMINAL_CHANNEL_SNAPSHOT,
@@ -54,6 +55,7 @@ from osprey.deployment.compose_generator import (
     configured_ariel_mirror_path,
     deployed_app_audit_identities,
     guarded_run_relpath,
+    live_switches_relpath,
     repo_identity,
     repo_relative_mount_source,
     resolve_base_registry,
@@ -107,6 +109,7 @@ from osprey.integrations.canopy import CHANNELS_FILE as CANOPY_CHANNELS_FILE
 # The one definition of the session-lifetime default lives in web_auth, which is
 # stdlib-only, so importing it here cannot cycle.
 from osprey.interfaces.design_system.favicon import favicon_data_uri
+from osprey.interfaces.live_switches import STORE_ROOT_ENV as LIVE_SWITCHES_ENV
 from osprey.interfaces.web_auth import DEFAULT_SESSION_LIFETIME
 from osprey.port_layout import _MAX_PORT, default_port, resolve_port_base
 from osprey.services.auth_sidecar.roster_env import (
@@ -942,6 +945,19 @@ def _settings_changes_mounts(login: str, admin: bool) -> list[str]:
     return [own_changes, bind(f"{DECISIONS_DIR}/{login}", True)]
 
 
+def _live_switches_mounts(login: str, admin: bool) -> list[str]:
+    """One login's bind of the live-switch store, finished.
+
+    An admin binds only its own ``<login>`` directory, read-only, AT the
+    store's container path; every other login binds nothing. The service is
+    the store's one writer, so no terminal is handed a writable path into it.
+    """
+    if not admin:
+        return []
+    source = repo_relative_mount_source(live_switches_relpath())
+    return [f"{source}/{login}:{LIVE_SWITCHES_CONTAINER_DIR}:ro"]
+
+
 def render_web_terminals(
     config: Any,
     auth_env_digest: str | None = None,
@@ -1352,6 +1368,14 @@ def render_web_terminals(
                 # This login's binds of the settings-change request store.
                 "settings_changes_mounts": _settings_changes_mounts(
                     entry["name"], entry["name"] in settings_admins
+                ),
+                # An admin's read-only bind of its own live-switch directory,
+                # and where its terminal reads it; neither for any other login.
+                "live_switches_mounts": _live_switches_mounts(
+                    entry["name"], entry["name"] in settings_admins
+                ),
+                "live_switches_dir": (
+                    LIVE_SWITCHES_CONTAINER_DIR if entry["name"] in settings_admins else None
                 ),
                 # The two ends of this user's control-context bind, derived here
                 # for the same reason the spool and state pairs above are: they are one
@@ -1912,6 +1936,8 @@ def render_web_terminals(
         "settings_changes_container_dir": SETTINGS_CHANGES_CONTAINER_DIR,
         "settings_admins_env": ADMINS_ENV,
         "settings_admins": ",".join(settings_admins),
+        # The variable naming an admin terminal's own live-switch directory.
+        "live_switches_env": LIVE_SWITCHES_ENV,
         **auth_tls_ctx,
         # After the spread: the sidecar's image depends on registry.url and the
         # project name, which the auth stanza alone does not carry.

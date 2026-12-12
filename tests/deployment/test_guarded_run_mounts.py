@@ -170,6 +170,7 @@ _NO_MCP_SERVER = frozenset(
         "bluesky.yml:queueserver",
         "bluesky_web.yml:bluesky-web",
         "change_proposals.yml:change-proposals",
+        "live_switches.yml:live-switches",
         "gchat_bridge.yml:gchat-bridge",
         "nextcloud_bridge.yml:nextcloud-bridge",
         "optimizer.yml:optimizer",
