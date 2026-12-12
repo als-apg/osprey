@@ -18,6 +18,47 @@ and folded into the `[Unreleased]` section below when a release is cut:
 
 ## [Unreleased]
 
+## [2026.12.3] - 2026-12-12
+
+### Added
+
+- The configuration export accepts an ownership row that states the status of
+  its value. A row with no fact path whose value is not measured, or that is a
+  function file, generates nothing and is counted instead of stopping the
+  export; a text `Inf` or `-Inf` among a fact's numbers is read as the number;
+  and the generated accelerator data names a loader that sets the lattice alone.
+- The link recorders of the Middle Layer sessions take a kind `record_read`: the
+  record of such a call (`calls/NNNN.json`, kind `read`) holds `readings`, one
+  element per channel with the value the library returned for it. A channel that
+  a channel rule matches is recorded as the credential marker.
+- A scenario may state `writes_per_step`, a whole number of one or more, beside
+  `clock: passes`: the step is counted from the client's writes. The build
+  refuses it without `clock: passes`.
+- The MATLAB stand-in answers a prompt by its kind (buttons, fields, list,
+  choice, text, wait, pass), with a fixed value, a sequence of answers, the
+  controls of a panel, or a stop after a number of passes.
+- A wiring record may state `sum`: its elements take its own written value plus
+  each listed record's value times its weight. A scenario may state `clock`
+  (`wall` or `passes`). The build checks both.
+
+### Changed
+
+- **Breaking change:** every input of the configuration export is keyed by its
+  ring and mode (`<ring>-<mode>-form.csv`, `<ring>-<mode>-owner-log.csv`,
+  `<ring>-<mode>-control-room.csv`); a file under its unkeyed name is refused and
+  named.
+- `osprey_facility.engine_packages` is a public module: the framework reads a machine's engine declaration through it, and it now lists `package_files` among its public names.
+- The measurement check holds a single-pass model of any engine to the kinds that
+  run single pass: `trm`, `crm`, `dispersion` and `chromaticity_monitor` stop on a
+  model whose deck its engine prepares as a path that does not close, where only a
+  `pyat` model stating `solve: single_pass` stopped before.
+
+### Removed
+
+- **Breaking change:** `osprey_facility.layers.FORMER_HEADER` is removed. A file
+  that still opens with `# Seeded once by the mml import; edit this file by hand.`
+  is now read as hand-written; set its first line to `HEADER` to keep it seeded.
+
 ## [2026.12.2] - 2026-12-06
 
 ### Added
