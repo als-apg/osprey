@@ -7,7 +7,8 @@
  * renderer registered for its section id; a section without one shows its
  * head alone. A view that is not a section (the proposed changes) is drawn
  * the same way by the renderer registered for its id, and a footer pinned
- * under the page is drawn by the footer renderers after every show. Every
+ * under the page is drawn by the footer renderers after every show. Banners
+ * above the first screen's search box are drawn by the banner renderers. Every
  * read goes through GET /api/settings once per opening;
  * reset() drops it so the next opening reads fresh. Every word it writes is
  * served with that read, but the two lines shown while there is none yet: the
@@ -38,6 +39,7 @@ import { rowValue, searchAnswers } from './search.js';
  *   admin: boolean,
  *   rows: Array<import('./search.js').OverviewRow>,
  *   changes?: import('./draft.js').ChangesOverview,
+ *   banner?: object | null,
  *   search: import('./search.js').SearchIndex & { copy: FirstScreenCopy },
  * }} SettingsOverview
  */
@@ -83,6 +85,16 @@ import { rowValue, searchAnswers } from './search.js';
  * }) => (() => void) | void} FooterRenderer
  */
 
+/**
+ * Draws banners into its own `holder` above the first screen's search box; returns
+ * how to stop following whatever it follows, called when the first screen is
+ * left and when the page resets.
+ * @typedef {(holder: HTMLElement, context: {
+ *   overview: SettingsOverview,
+ *   open: (target: SettingsTarget) => void,
+ * }) => (() => void) | void} BannerRenderer
+ */
+
 /** @typedef {{ show: (target?: SettingsTarget | null) => Promise<void>, reset: () => void }} SettingsPage */
 
 /** @type {Map<string, DetailRenderer>} */
@@ -91,6 +103,8 @@ const detailRenderers = new Map();
 const viewRenderers = new Map();
 /** @type {FooterRenderer[]} */
 const footerRenderers = [];
+/** @type {BannerRenderer[]} */
+const bannerRenderers = [];
 
 /**
  * Register the renderer that draws a section's detail body.
@@ -116,6 +130,14 @@ export function registerSettingsView(view, render) {
  */
 export function registerSettingsFooter(render) {
   if (!footerRenderers.includes(render)) footerRenderers.push(render);
+}
+
+/**
+ * Register a renderer of the banners above the first screen.
+ * @param {BannerRenderer} render
+ */
+export function registerSettingsBanner(render) {
+  if (!bannerRenderers.includes(render)) bannerRenderers.push(render);
 }
 
 /**
@@ -194,6 +216,13 @@ export function createSettingsPage(mount, options = {}) {
   footer.hidden = true;
   /** @type {Array<() => void>} */
   let footerStops = [];
+  /** @type {Array<() => void>} */
+  let bannerStops = [];
+
+  function stopBanners() {
+    for (const stop of bannerStops) stop();
+    bannerStops = [];
+  }
 
   function stopFooter() {
     for (const stop of footerStops) stop();
@@ -240,6 +269,7 @@ export function createSettingsPage(mount, options = {}) {
       return;
     }
     if (!token.isCurrent()) return;
+    stopBanners();
     const row = target ? data.rows.find((r) => r.id === target.section) : null;
     const view = target && !row ? viewRenderers.get(target.section) : undefined;
     if (target && row) renderDetail(data, row, target);
@@ -253,6 +283,7 @@ export function createSettingsPage(mount, options = {}) {
     overview = null;
     query = '';
     mount.replaceChildren();
+    stopBanners();
     stopFooter();
     footer.replaceChildren();
     footer.hidden = true;
@@ -353,7 +384,14 @@ export function createSettingsPage(mount, options = {}) {
     input.addEventListener('input', update);
     update();
 
-    mount.replaceChildren(search, answers, rows);
+    const banners = el('div', 'settings-banners');
+    mount.replaceChildren(banners, search, answers, rows);
+    for (const render of bannerRenderers) {
+      const holder = el('div');
+      banners.appendChild(holder);
+      const stop = render(holder, { overview: data, open: (target) => void show(target) });
+      if (stop) bannerStops.push(stop);
+    }
   }
 
   /**

@@ -92,6 +92,9 @@ TITLE = f"{PAGE} .vhead .t-title"
 #: The five rows of the first screen, in order.
 SECTIONS = ("assistant", "channel-limits", "permissions", "checks", "notes")
 
+#: The admin's first screen: the five rows and its own Live switches row after Checks.
+ADMIN_SECTIONS = ("assistant", "channel-limits", "permissions", "checks", "live-switches", "notes")
+
 #: The config key naming the limits-checking mode.
 LIMITS_MODE = "control_system.limits_checking.mode"
 
@@ -179,13 +182,15 @@ def _serve(
 
 
 @contextmanager
-def _settings_page(chromium_browser: Any, base_url: str) -> Iterator[Page]:
-    """A page with the Settings drawer open on its first screen."""
+def _settings_page(
+    chromium_browser: Any, base_url: str, sections: tuple[str, ...] = SECTIONS
+) -> Iterator[Page]:
+    """A page with the Settings drawer open on its first screen of *sections*."""
     page = chromium_browser.new_page(viewport=VIEWPORT)
     try:
         _goto(page, base_url)
         _open_settings_drawer(page)
-        expect(page.locator(ROWS)).to_have_count(len(SECTIONS), timeout=10_000)
+        expect(page.locator(ROWS)).to_have_count(len(sections), timeout=10_000)
         yield page
     finally:
         page.close()
@@ -270,13 +275,19 @@ def _assert_no_leaks(page: Page) -> None:
     assert _leaks(page) == []
 
 
-def _assert_first_screen(page: Page, facts: RenderFacts) -> None:
-    """The five rows, in order, with the labels the overview names."""
+def _assert_first_screen(
+    page: Page, facts: RenderFacts, sections: tuple[str, ...] = SECTIONS
+) -> None:
+    """The rows of *sections*, in order, with the labels the overview names."""
     rows = page.locator(ROWS)
     assert [rows.nth(i).get_attribute("data-section") for i in range(rows.count())] == list(
-        SECTIONS
+        sections
     )
     labels = [row["label"] for row in payload.overview(facts, notes_count=0)["rows"]]
+    if "live-switches" in sections:
+        labels.insert(
+            sections.index("live-switches"), payload.live_switch_words(registry())["label"]
+        )
     expect(rows.locator(".lbl")).to_have_text(labels)
     _assert_no_leaks(page)
 
@@ -406,7 +417,7 @@ def test_first_screen_search_answers_a_channel_the_table_does_not_list(
 
 
 def test_admin_walk(fixture_renders: FixtureRenders, tmp_path, monkeypatch, chromium_browser):
-    """The admin sees the same five rows, turns a switch off and on from
+    """The admin sees the five rows and its Live switches row, turns a switch off and on from
     Checks with its live state following, and has the settings-editing skill.
 
     The demo turns on no switchable check, so the admin's copy turns code
@@ -417,10 +428,10 @@ def test_admin_walk(fixture_renders: FixtureRenders, tmp_path, monkeypatch, chro
             base_url,
             facts,
         ),
-        _settings_page(chromium_browser, base_url) as page,
+        _settings_page(chromium_browser, base_url, ADMIN_SECTIONS) as page,
     ):
         assert page.evaluate("fetch('/api/settings').then(r => r.json())")["admin"] is True
-        _assert_first_screen(page, facts)
+        _assert_first_screen(page, facts, ADMIN_SECTIONS)
 
         checks = _open_row(page, "checks")
         review = checks.locator(".settings-check[data-check='code-review']")
@@ -431,7 +442,8 @@ def test_admin_walk(fixture_renders: FixtureRenders, tmp_path, monkeypatch, chro
         _assert_no_leaks(page)
 
         switch.locator("label.toggle-switch").click()
-        page.click(".posture-modal-confirm")
+        # The one switch-off dialog: no reason and no hours keep it off until turned back on.
+        page.click(".live-switch-dialog .osprey-btn.primary")
         expect(review.locator(".line.warn.live-off")).to_be_visible(timeout=10_000)
         expect(review.locator(".row .val.warn")).to_be_visible()
         expect(switch.locator(".safety-switch-state")).to_have_class(
