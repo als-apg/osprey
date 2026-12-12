@@ -46,7 +46,8 @@ from types import MappingProxyType
 from typing import Any
 
 from osprey.deployment.web_terminals.roster import CHANGE_PROPOSALS_PANEL_ID
-from osprey.interfaces.web_terminal.safety_switches import MemoryStore, SafetySwitches
+from osprey.interfaces.web_terminal.claude_memory_service import ASSISTANT_WRITER
+from osprey.interfaces.web_terminal.safety_switches import SafetySwitches
 from osprey.interfaces.web_terminal.settings_page.render_reader import (
     SETTINGS_FILE,
     LimitEntry,
@@ -1059,9 +1060,6 @@ def _assistant(facts: RenderFacts, reg: SettingsRegistry, viewer: _Viewer | None
 # ── notes ───────────────────────────────────────────────────────────────────
 
 
-#: The writer word the notes store records for a note the assistant saved.
-_ASSISTANT_WRITER = "assistant"
-
 #: The fields of a served note: its handle, what it says, when and by whom it
 #: was written, and how the assistant reads it. Never a file name or a path.
 _NOTE_FIELDS = (
@@ -1081,7 +1079,7 @@ _NOTE_FIELDS = (
 def _note(item: Mapping[str, Any], assistant_word: str) -> dict[str, Any]:
     """One served note; the assistant's writer word becomes the registry's word for it."""
     note = {field: item.get(field) for field in _NOTE_FIELDS}
-    if note["writer"] == _ASSISTANT_WRITER:
+    if note["writer"] == ASSISTANT_WRITER:
         note["writer"] = assistant_word
     return note
 
@@ -1295,9 +1293,7 @@ def _banner(
     return {
         "off": entries,
         "unreadable": banner["unreadable"] if unreadable else None,
-        "bare_launch": (
-            banner["bare_launch"] if entries and isinstance(switches.store, MemoryStore) else None
-        ),
+        "bare_launch": banner["bare_launch"] if entries and switches.in_memory else None,
     }
 
 

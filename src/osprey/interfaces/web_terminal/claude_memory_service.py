@@ -29,6 +29,9 @@ logger = logging.getLogger(__name__)
 #: The line count after which Claude Code stops loading ``MEMORY.md`` into the agent's context.
 MEMORY_TRUNCATION_LIMIT = 200
 
+#: The writer the memory guard records for a note the assistant saved; never a person's.
+ASSISTANT_WRITER = "assistant"
+
 
 class MemoryValidationError(Exception):
     """Raised for invalid filenames or content."""

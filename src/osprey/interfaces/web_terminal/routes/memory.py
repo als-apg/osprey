@@ -26,6 +26,7 @@ from osprey.interfaces.common_middleware import (
     forwarded_identity,
 )
 from osprey.interfaces.web_terminal.claude_memory_service import (
+    ASSISTANT_WRITER,
     ClaudeMemoryService,
     MemoryValidationError,
     NoteConflictError,
@@ -40,9 +41,6 @@ router = APIRouter()
 AUDIT_SUBJECT_NOTE_ADD = "note_add"
 AUDIT_SUBJECT_NOTE_EDIT = "note_edit"
 AUDIT_SUBJECT_NOTE_DELETE = "note_delete"
-
-#: The writer word of notes the assistant saves; never a person's.
-ASSISTANT_WRITER = "assistant"
 
 
 class NoteBody(BaseModel):
