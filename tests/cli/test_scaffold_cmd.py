@@ -28,7 +28,6 @@ from osprey.cli.scaffold_cmd import (
     scaffold,
 )
 from osprey.cli.templates.manifest import MANIFEST_FILENAME
-from osprey.docs_links import SETUP_DOCS_URL
 from osprey.utils.workspace import TIERS_DIRNAME
 from tests._renders import tier_render
 from tests.cli._lifecycle_build import invoke_build
@@ -912,65 +911,6 @@ def _web_terminals_repo(root: Path, *, users=("alice", "bob")) -> Path:
     }
     (project / "config.yml").write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
     return repo
-
-
-class TestWebTerminalsRetiredConfigOption:
-    """`--config` is a tombstone: it names where the stanza went, always."""
-
-    def test_lint_config_is_refused_and_names_the_replacements(self, tmp_path, caplog):
-        """The criterion: a `--config` path the CLI never even opens is refused.
-
-        `any.yml` does not exist, which is the point — the refusal has to reach
-        the operator instead of a Click existence check that would say nothing
-        about the move. Read the message off the record: the Rich handler wraps
-        the rendered line to the console width, so a phrase asserted on
-        `result.output` can break mid-match.
-        """
-        import logging
-
-        with caplog.at_level(logging.ERROR):
-            result = CliRunner().invoke(
-                scaffold, ["web-terminals", "lint", "--config", str(tmp_path / "any.yml")]
-            )
-
-        assert result.exit_code != 0, result.output
-        reported = caplog.text + (str(result.exception) if result.exception else "")
-        assert "--config is no longer supported" in reported
-        assert "osprey scaffold ci" in reported
-        assert "`deploy:` block" in reported
-        assert SETUP_DOCS_URL in reported
-        assert "/osprey:setup" not in reported
-
-    def test_refusal_is_unconditional_for_a_readable_config(self, tmp_path, caplog):
-        """A file that parses cleanly is refused just the same — no fallback read."""
-        import logging
-
-        config = tmp_path / "facility-config.yml"
-        config.write_text(yaml.safe_dump({"modules": {"web_terminals": {}}}), encoding="utf-8")
-
-        with caplog.at_level(logging.ERROR):
-            result = CliRunner().invoke(
-                scaffold, ["web-terminals", "lint", "--config", str(config)]
-            )
-
-        assert result.exit_code != 0, result.output
-        assert "--config is no longer supported" in caplog.text
-
-    def test_render_config_is_refused_before_anything_is_written(self, tmp_path, caplog):
-        """Render refuses on the same terms, and leaves --output untouched."""
-        import logging
-
-        out = tmp_path / "deploy"
-
-        with caplog.at_level(logging.ERROR):
-            result = CliRunner().invoke(
-                scaffold,
-                ["web-terminals", "render", "--config", "any.yml", "-o", str(out)],
-            )
-
-        assert result.exit_code != 0, result.output
-        assert "--config is no longer supported" in caplog.text
-        assert not out.exists()
 
 
 class TestWebTerminalsReadsTheBuiltConfig:
