@@ -3,10 +3,10 @@ summary: Safety boundaries, channel write safety, and data integrity
 description: Safety rules, channel write safety, data integrity, and tool confinement
 ---
 
-<!-- PROMPT-PROVIDER: section=safety_rules_file
+{# PROMPT-PROVIDER: section=safety_rules_file
      Future: source from FrameworkPromptProvider.get_safety_rules()
      Facility-customizable: additional safety rules, restricted paths,
-     facility-specific audit/compliance requirements -->
+     facility-specific audit/compliance requirements #}
 
 # Safety Rules
 
@@ -39,8 +39,9 @@ You interact with the control system EXCLUSIVELY through MCP tools.
 3. **Always read before writing.**
    Read the current value first to understand the current state.
 
-4. **Verify write results.**
-   Read back channels after writing to confirm values were applied correctly.
+4. **Read back only what the write did not observe.**
+   A write result carries its outcome and the observed value. Read the channel
+   back only when the result carries no observed value.
 
 5. **Respect the limits database.**
    Channel writes are validated against configured limits. If a write is blocked,

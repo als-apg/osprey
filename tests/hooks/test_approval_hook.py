@@ -470,6 +470,9 @@ def test_approval_notebook_failure_nonfatal(tmp_path, hook_runner, make_config):
     [
         # Tango write_attribute pattern.
         pytest.param("device.write_attribute('MOTOR:POS', 100)", id="tango-write"),
+        # OPC UA (asyncua) value write and method call.
+        pytest.param("await node.write_value(42.0)", id="opcua-write"),
+        pytest.param("await node.call_method('ns=2;s=Reset')", id="opcua-method"),
         # LabVIEW set_control pattern.
         pytest.param("labview.set_control('temperature', 350)", id="labview-write"),
         # EPICS .set_value() pattern.
@@ -861,6 +864,26 @@ def test_fallback_covers_pvaccess_write_idioms(hook_module):
         r"\bRpcClient\s*\(",
         r"\bpvaccess\b[\s\S]*?\.invoke\s*\(",
         r"\b(?:PvaServer|PvaMirrorServer|RpcServer|CaIoc)\b",
+    ):
+        assert pattern in fallback_patterns
+
+
+def test_fallback_covers_the_opcua_write_idioms(hook_module):
+    """The fallback list must carry the OPC UA write spellings.
+
+    Pinned for the same reason p4p is: parity alone would stay green if both
+    lists lost them together. ``write_attribute`` and ``set_value`` are matched
+    by the Tango and EPICS entries.
+    """
+    fallback_patterns = hook_module("osprey_approval")._FALLBACK_WRITE_PATTERNS
+
+    for pattern in (
+        r"\.write_values?\s*\(",
+        r"\.write_attributes\s*\(",
+        r"\.write_params\s*\(",
+        r"\.call_method\s*\(",
+        r"\.write_attribute\s*\(",
+        r"\.set_value\s*\(",
     ):
         assert pattern in fallback_patterns
 

@@ -99,7 +99,7 @@ def test_rule_asks_for_the_observed_value_and_alarm_state(item_six: str) -> None
 def test_rule_routes_a_value_less_result_to_rule_four(
     rendered_safety_rule: str, item_six: str
 ) -> None:
-    """Item 6 and item 4 agree: no observed value means read back after writing."""
+    """Item 6 and item 4 agree: read back only when the result has no observed value."""
     assert "If it carries no observed value" in item_six
     assert "read the channel back (rule 4)" in item_six
 
@@ -108,7 +108,7 @@ def test_rule_routes_a_value_less_result_to_rule_four(
     end = rendered_safety_rule.find("\n5. **")
     assert end != -1, f"item 5 headline not found in: {rendered_safety_rule}"
     item4 = rendered_safety_rule[start:end]
-    assert "Read back channels after writing" in item4
+    assert "only when the result carries no observed value" in item4
 
 
 def test_rule_leaves_the_confirm_decision_to_the_deployment(item_six: str) -> None:

@@ -78,6 +78,7 @@ __all__ = [
     "MOCK_ARCHIVER",
     "MONGODB_ARCHIVER",
     "MYA_ARCHIVER",
+    "OPCUA",
     "RETIRED_CONTROL_SYSTEM_TYPES",
     "SERVED",
     "SERVING_KEY",
@@ -150,6 +151,7 @@ EPICS = "epics"
 VIRTUAL_ACCELERATOR = "virtual_accelerator"
 DOOCS = "doocs"
 TANGO = "tango"
+OPCUA = "opcua"
 
 #: The live stand-in: a facility-shaped soft IOC a deployment runs for itself.
 #: A connector type of its own — served by the EPICS connector, but keyed apart
@@ -179,6 +181,7 @@ TRANSPORT_IN_PROCESS = "in_process"
 TRANSPORT_CA = "ca"
 _TRANSPORT_DOOCS = "doocs"
 _TRANSPORT_TANGO = "tango"
+_TRANSPORT_OPCUA = "opcua"
 
 #: The wire each built-in type speaks when it is served over a network. There
 #: is no PVAccess row: the EPICS-family connectors carry PVAccess channels beside
@@ -190,6 +193,7 @@ _TRANSPORTS = {
     LIVE_STANDIN: TRANSPORT_CA,
     DOOCS: _TRANSPORT_DOOCS,
     TANGO: _TRANSPORT_TANGO,
+    OPCUA: _TRANSPORT_OPCUA,
 }
 
 # -- Retired type names --
@@ -213,7 +217,7 @@ DOOCS_ARCHIVER = "doocs_archiver"
 MYA_ARCHIVER = "mya_archiver"
 
 # -- CLI choice lists (only types with implementations) --
-CLI_CONTROL_SYSTEM_TYPES = [EPICS, VIRTUAL_ACCELERATOR, DOOCS, TANGO]
+CLI_CONTROL_SYSTEM_TYPES = [EPICS, VIRTUAL_ACCELERATOR, DOOCS, TANGO, OPCUA]
 _CLI_ARCHIVER_TYPES = [
     MOCK_ARCHIVER,
     EPICS_ARCHIVER,

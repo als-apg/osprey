@@ -339,6 +339,21 @@ _CONFIG_CASES: list[tuple[str, Any, list[str]]] = [
         ["/etc/alarm-ca.pem"],
     ),
     ("ariel.ingestion.ca_bundle", "/etc/ariel-ca.pem", ["/etc/ariel-ca.pem"]),
+    (
+        "control_system.connector.opcua.security.certificate",
+        "/etc/opcua/client.der",
+        ["/etc/opcua/client.der"],
+    ),
+    (
+        "control_system.connector.opcua.security.private_key",
+        "/etc/opcua/client.pem",
+        ["/etc/opcua/client.pem"],
+    ),
+    (
+        "control_system.connector.opcua.security.server_certificate",
+        "/etc/opcua/server.der",
+        ["/etc/opcua/server.der"],
+    ),
     ("modules.web_terminals.tls.host_cert_dir", "/etc/osprey/certs", ["/etc/osprey/certs"]),
     ("bluesky.plan_dirs", ["plans/a", "/opt/plans"], ["plans/a", "/opt/plans"]),
     ("bluesky.plan_module", "plans/legacy.py", ["plans/legacy.py"]),

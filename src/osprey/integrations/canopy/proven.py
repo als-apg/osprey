@@ -38,8 +38,8 @@ from dataclasses import dataclass
 #: The canopy-contract check runs against exactly these; a payload and the shipped
 #: library's report must name them.
 PROVEN_COMMITS: dict[str, str] = {
-    "canopy": "395e2c6925d6165c21e1492ab1400a1f22d1d752",  # osprey:not-a-port (a sha)
-    "PyDMConverter": "a21031c0b62a87410bb46f7d53b8fc55436b363e",
+    "canopy": "fcc0e83c08d016c551061ad2459607773447af9a",  # osprey:not-a-port (a sha)
+    "PyDMConverter": "d886296367ff090189faddce2002ecbd34bf5b2b",
 }
 
 #: The Screen-IR version the proven PyDMConverter's schema describes, and the
@@ -55,10 +55,10 @@ _MIRROR = "https://github.com/als-apg/canopy-osprey-mirror-"
 #: it. Recorded so the payload can be rebuilt, never judged: the stage check
 #: reads :data:`PROVEN_COMMITS` alone.
 PAYLOAD_COMMITS: dict[str, str] = {
-    "canopy-screen-runtime": "9b30da2f5afdc40019deda03858e346219ef3936",
-    "react-trace": "dede2c633ffef19a28ff7fc5b8b0bd31e48fd665",
-    "canopy-sdk-js": "c1c3bba72c05f5648ada18f00e780115986e2847",
-    "builder": "ef35ffe39dd756dfaaf571c40e2276941d5576b1",
+    "canopy-screen-runtime": "2ae932de9f7dd3d611180202102eed66b6e5fa98",
+    "react-trace": "512ec44684729cf8ee8ae5983937a662167350f0",
+    "canopy-sdk-js": "d6bde8ae69e9d1abd074e918757866740dcf6e4b",
+    "builder": "fcc0e83c08d016c551061ad2459607773447af9a",
 }
 
 #: Where each repository of :data:`PROVEN_COMMITS` and :data:`PAYLOAD_COMMITS` is public.
@@ -77,11 +77,11 @@ MIRRORS: dict[str, str] = {
 #: give the two wheels (``canopy_version`` and ``pydm_version`` in the payload's
 #: ``STAGED.json``), for a reader to check against.
 PAYLOAD_BUILD: dict[str, str] = {
-    "builder.branch": "als/payload-sdk-release",
-    "SDK_PACKS": _MIRROR + "sdk-js/releases/download/v0.3.1-als.9",
+    "builder.branch": "osprey",
+    "SDK_PACKS": _MIRROR + "sdk-js/releases/download/v0.3.1-als.10",
     "pnpm": "11.1.1",
-    "canopy.version": "0.0.2.dev568+g395e2c692",
-    "PyDMConverter.version": "1.1.2.dev100+ga21031c0b",
+    "canopy.version": "0.0.2.dev598+gfcc0e83c0",
+    "PyDMConverter.version": "1.1.2.dev129+gd88629636",
 }
 
 #: The ``STAGED.json`` key that names each distribution's commit.

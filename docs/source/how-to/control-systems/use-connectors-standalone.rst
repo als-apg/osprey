@@ -39,10 +39,10 @@ reads as its integer index, with the state's name in ``metadata.enum_label``.
 ``read_multiple_channels`` leaves out a channel that failed to read rather than
 raising, so check the keys of what it returns.
 
-Every connector answers the same methods. To read a DOOCS or Tango control
-system, change ``type`` and its ``connector`` block;
-:doc:`use-connectors` has the block for each, and the client library the DOOCS
-and Tango connectors need, which this package does not install.
+Every connector answers the same methods. To read a DOOCS, Tango or OPC UA
+control system, change ``type`` and its ``connector`` block;
+:doc:`use-connectors` has the block for each, and the client library the DOOCS,
+Tango and OPC UA connectors need, which this package does not install.
 
 Read history
 ------------

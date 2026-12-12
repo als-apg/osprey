@@ -190,7 +190,8 @@ fixes it.
 
 A cell reaches the machine through ``osprey.runtime``. Importing a
 control-system client library --- ``epics``, ``aioca``, ``epicscorelibs``,
-``caproto``, ``p4p``, ``pvaccess``, ``tango``, ``PyTango`` or ``doocs4py`` ---
+``caproto``, ``p4p``, ``pvaccess``, ``tango``, ``PyTango``, ``doocs4py``,
+``asyncua`` or ``opcua`` ---
 or loading one through ``ctypes`` or ``cffi`` is refused, for reads as for
 writes, whatever the chip says. It raises ``ClientLibraryRefusedError``,
 nothing is loaded, and the cell prints one line above the traceback:

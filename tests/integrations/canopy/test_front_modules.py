@@ -102,14 +102,14 @@ def test_the_restated_called_modules_are_the_ones_canopy_mcps_code_calls() -> No
     assert set(found) == set(sidecar_module.FRONT_CALLED_MODULES), found
 
 
-def test_the_forward_routes_relay_hare_formula_engine_and_mole() -> None:
-    assert _forwarded_modules() == {"hare", "formula-engine", "mole"}
+def test_the_forward_routes_relay_hare_formula_engine_mole_and_vole() -> None:
+    assert _forwarded_modules() == {"hare", "formula-engine", "mole", "vole"}
     assert _forwarded_modules() <= set(sidecar_module.FRONT_CALLED_MODULES)
 
 
 def test_only_the_elog_relay_calls_the_elog_module() -> None:
     """OSPREY leaves the relay off, so FRONT answers the e-log itself."""
-    assert _forwarded_modules(elog_relay=True) == {"hare", "formula-engine", "mole", "elog"}
+    assert _forwarded_modules(elog_relay=True) == {"hare", "formula-engine", "mole", "vole", "elog"}
 
 
 def test_the_read_key_never_names_the_elog() -> None:
