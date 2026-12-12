@@ -1576,6 +1576,10 @@ default. One row per image:
      - ``OSPREY_CHANGE_PROPOSALS_IMAGE``
      - ``services.change_proposals.image``
      - ``<project>-change-proposals``
+   * - live_switches
+     - ``OSPREY_LIVE_SWITCHES_IMAGE``
+     - ``services.live_switches.image``
+     - ``<project>-live-switches``
    * - virtual_accelerator
      - ``OSPREY_VA_IMAGE``
      - ``services.virtual_accelerator.image``

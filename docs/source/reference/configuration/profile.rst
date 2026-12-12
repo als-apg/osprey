@@ -900,10 +900,49 @@ are overridable per facility from ``config:``, using dotted keys:
    in ``permissions.deny`` nor matched by a ``PreToolUse`` hook matcher. A
    ``remove_deny: ["Bash"]`` with nothing put in its place is therefore a build
    failure, not a silent widening. (The shipped presets gate ``Write`` and
-   ``NotebookEdit`` with the ``memory-guard`` hook rather than denying them, so
-   ordinary memory and notebook writes still work.) ``Edit`` is the exception:
-   lifting it needs no hook of yours, because the build wires its own (see
+   ``NotebookEdit`` with the ``memory-guard`` hook rather than denying them; see
+   :ref:`profile-memory-guard`.) ``Edit`` is the exception: lifting it needs no
+   hook of yours, because the build wires its own (see
    :ref:`profile-edit-guard`).
+
+.. _profile-memory-guard:
+
+The memory guard
+----------------
+
+The ``memory-guard`` hook gates ``Write`` and ``NotebookEdit``, the two
+file-writing tools the deny floor leaves reachable:
+
+- ``Write`` reaches only the agent's notebook: ``MEMORY.md`` and the topic
+  notes directly in Claude Code's memory directory for the project, plus the
+  plan file while the session is planning. Every other target is refused.
+- A write to the notebook is a note, and a note is never saved without the
+  person's approval. The hook asks, showing only the notes the write adds,
+  changes or removes, and says so when it changes or removes a note someone
+  added on the settings page (:ref:`web-terminal-notes`). An approved note is
+  recorded as the assistant's, approved by the terminal's login when the
+  session knows it. Where nobody can answer --- a dispatch run, or a session
+  in ``bypassPermissions``, ``dontAsk`` or any mode outside ``default``,
+  ``acceptEdits`` and ``plan`` --- the write is refused. No setting loosens
+  this, and no login drops it: as a ``PreToolUse`` guard the deployment
+  selects, it reaches every login render (:ref:`profile-custom-hooks`).
+- ``NotebookEdit`` is held to the agent-data ``artifacts/`` and ``notebooks/``
+  trees.
+
+Each ask and each refusal is recorded on the ``hook_memory_guard`` surface of
+:doc:`the agent record </reference/contracts/audit-trail>`.
+
+.. admonition:: What the memory guard does not do
+   :class: warning
+
+   - A shell writes the notebook without asking. A render with ``Bash``
+     reachable --- the development-box waiver
+     :ref:`dangerously_allow_bash <config-dangerously-allow-bash>` among
+     them --- bypasses note approval along with every other path check.
+   - The python executor refuses executed code that writes Claude Code's
+     projects tree, notebook included, even inside the agent-data root. That
+     refusal is defence in depth, not a boundary: code built to evade the
+     executor's guard can still write there.
 
    The build checks that a covering rule *exists*, not that the hook behind it
    refuses anything: a ``PreToolUse`` hook that exits 0 without a
@@ -2156,3 +2195,44 @@ in its machine repository, a limits change is made there, and no pull request
 is prepared for it. The
 image is built locally on the first ``osprey up``; set
 ``OSPREY_CHANGE_PROPOSALS_IMAGE`` to run a published one.
+
+.. _profile-live-switches:
+
+live-switches
+=============
+
+The ``live-switches`` service keeps the admin's own-login safety switches: a
+check an admin turned off for their own login on :ref:`the settings page
+<web-terminal-live-switches>`, with its end time and reason when there are
+ones, and the history of every move and every expiry. It holds one directory
+per admin login under ``var/live_switches/`` at the repository root, outside
+the render, so a rebuild keeps every switch.
+
+No profile key turns it on. ``osprey build`` adds it to a multi-user
+deployment whose roster has an access level with the admin flag
+(``web.config_panel.enabled``), and never to a single-user deployment. A
+single-user terminal keeps its switches in its own process, so a switch-off
+there ends when the terminal restarts.
+
+It is the one container that binds the switch store read-write. An admin's
+terminal binds only its own login's directory, read-only, and moves a switch
+by relaying the move to the service; no other container binds the store at
+all. Only the admin access levels get its panel, so only an admin's terminal
+can reach it, and the service writes only the directory of the admin login the
+request was admitted for. A move made on the agent's panel credential is
+refused before it reaches the service. Every move and every expiry is recorded
+in :doc:`the agent record </reference/contracts/audit-trail>` under the
+service's own name.
+
+Its port is the port layout's ``live_switches`` slot, ``10087`` at the default
+base (:ref:`reference-ports`), published on the host's loopback address only.
+The build writes it to ``services.live_switches.port`` in the rendered
+``config.yml``. The image is built locally on the first ``osprey up``; set
+``services.live_switches.image``, or ``OSPREY_LIVE_SWITCHES_IMAGE`` for one
+shell, to run a published one.
+
+Two things the service does not cover: the admin's terminal holds the
+per-login secret it relays moves with, as it does for ``change-proposals``,
+so whatever can act as that terminal process can move that admin's switches;
+and under ``auth.method: none`` a move rests on open mode's egress gate
+(:ref:`open mode <multi-user-open-mode>`).

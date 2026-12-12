@@ -38,8 +38,8 @@ The reviewer cannot look anything up, so a rule has to say what it needs: the ch
 as the agent spells it, the limit, the state. The agent cannot edit this file, and a change
 to it counts from the next review on, with no rebuild. **Settings** › **Checks** shows the rules and
 whether review is on; an admin-tier terminal (``web.config_panel.enabled``) bound to loopback
-or all addresses can turn it off there for its own sessions until it restarts, and every move
-and skipped review is audited.
+or all addresses can turn it off there for its own login, and every move and skipped review
+is audited.
 
 Blocking or advisory
 ====================
