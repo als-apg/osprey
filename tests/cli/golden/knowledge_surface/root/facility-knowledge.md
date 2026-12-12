@@ -6,7 +6,7 @@ tests/cli/test_knowledge_surface_golden.py
 -->
 ---
 name: facility-knowledge
-description: "Answers questions about facility design, accelerator physics concepts, and operational knowledge from the facility knowledge bundle. Delegate to this agent when the user asks about facility layout, terminology, beam parameters, or any documented facility knowledge."
+description: "Answers questions about facility design, accelerator physics concepts, and operational knowledge from the facility knowledge bundle. Delegate to this agent when the answer needs several facility knowledge documents read and combined; look up a single concept yourself."
 summary: Looks up facility knowledge concepts and documents
 model: claude-sonnet-5
 maxTurns: 20

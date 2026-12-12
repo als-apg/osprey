@@ -43,6 +43,9 @@ The library and its report
   write, the commands it can run, and the displays and web addresses it can
   open. It is what a reviewer reads: the diff of ``LIBRARY-REPORT.md`` shows
   what a change lets people do to the machine.
+- ``screens/<folder>/channel-index.json``, optional: a folder's channel index,
+  which CANOPY serves to the viewer as it is. It sits directly in a first-level
+  folder of ``screens/``, is at most 16 MiB, and is not part of the report.
 - ``navigation.json``, optional: the order and grouping of the screens in the
   viewer's sidebar (see :ref:`canopy-library-navigation`).
 
@@ -386,11 +389,11 @@ when:
 - the report is missing, or no longer matches the files (the line lists every
   file added, changed or missing);
 - the report was written in a format this OSPREY release does not read;
-- the library holds something other than screens, images, the report and
-  ``navigation.json``: a
-  symlink, a dotfile, a leftover ``.*.tmp`` file, two names that differ only
-  in case, or an SVG (SVG is markup a browser runs; convert it to a raster
-  image);
+- the library holds something other than screens, images, a folder's
+  ``channel-index.json``, the report and ``navigation.json``: a
+  ``channel-index.json`` anywhere else or over 16 MiB, a symlink, a dotfile,
+  a leftover ``.*.tmp`` file, two names that differ only in case, or an SVG
+  (SVG is markup a browser runs; convert it to a raster image);
 - ``navigation.json`` is not a navigation the viewer draws as written, or
   names a screen that neither the library nor a screen set on this machine
   holds (see :ref:`canopy-library-navigation`);

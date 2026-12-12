@@ -66,7 +66,7 @@ turns that tree into the facility file and its views under `build/`;
   approval gates.
 - **Control-system safety** — Pattern detection, channel boundary checking, and mandatory
   human approval for every hardware write.
-- **Protocol-agnostic integration** — EPICS, DOOCS, TANGO, and Mock connectors ship in-tree;
+- **Protocol-agnostic integration** — EPICS, DOOCS, TANGO, OPC UA, and Mock connectors ship in-tree;
   LabVIEW and other stacks connect through the
   [connector interface](https://als-apg.github.io/osprey/contributing/extending-osprey.html).
 - **One agent, any model** — Claude Code is the agent harness, the model behind it is a

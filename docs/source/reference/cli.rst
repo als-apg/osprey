@@ -1900,8 +1900,7 @@ All subcommands accept a common flag:
    Validate the deployment's ``modules.web_terminals`` stanza (port-family
    allocation, reserved service names, duplicate users, login references).
    Exits non-zero on error-severity findings; warnings do not fail the check,
-   so it is safe to wire into a CI gate. The retired ``--config`` is refused,
-   as under ``render`` below.
+   so it is safe to wire into a CI gate.
 
 ``osprey scaffold web-terminals render [--repo DIRECTORY] -o DIRECTORY``
    Render the multi-user deployment artifacts (docker-compose overlay, nginx
@@ -1909,9 +1908,6 @@ All subcommands accept a common flag:
    default and aborts on errors; ``--no-lint`` skips the pre-check.
 
    Both verbs read the stanza from the repository's built ``config.yml``.
-   ``--config`` is retired: it is still accepted so that an old command line
-   gets an error naming what replaced it (``--repo`` and the built
-   ``config.yml``), and the verb exits 1 without doing anything.
 
 .. code-block:: bash
 

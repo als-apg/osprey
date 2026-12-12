@@ -55,7 +55,6 @@ from osprey.cli.profile_conventions import (
 from osprey.cli.repo_resolver import find_repo_root, repo_option
 from osprey.cli.styles import console
 from osprey.cli.templates.manager import TemplateManager
-from osprey.docs_links import setup_remedy
 from osprey.repo_layout import display_path
 from osprey.utils.workspace import TIERS_DIRNAME
 from osprey_connectors.config import load_project_config
@@ -1693,56 +1692,6 @@ def web_terminals(ctx):
         click.echo(ctx.get_help())
 
 
-#: The retired ``--config PATH`` surface. Deliberately untyped and without
-#: ``exists=True``: the option no longer names anything the CLI can read, and
-#: the refusal below has to fire for a path that does not exist just as much as
-#: for one that does — a Click existence check would pre-empt it with a message
-#: that says nothing about where the stanza moved to.
-_web_terminals_retired_config_option = click.option(
-    "--config",
-    "config_path",
-    default=None,
-    help="Removed. The stanza comes from the repo's built config.yml; see --repo.",
-)
-
-
-def _reject_retired_config_option(config_path: str | None) -> None:
-    """Refuse ``--config``, naming what replaced it.
-
-    ``--config`` pointed at a standalone facility-config.yml, a second source of
-    truth for facts the profile already owns. That file is gone: the
-    ``modules.web_terminals`` stanza now reaches the build zone through the
-    profile's ``config:`` block, and the deployment artifacts around it through
-    ``osprey scaffold ci`` and the profile's ``deploy:`` block. The option is
-    kept for one release so an operator running the old command line is told
-    where each half went instead of meeting an unknown-option error.
-
-    Args:
-        config_path: Whatever ``--config`` received, or ``None`` if unused.
-
-    Raises:
-        SystemExit: Whenever ``--config`` was supplied at all — valid path,
-            missing path, or empty string. A bare exit rather than an exception
-            carrying the text, because the message has already been reported on
-            the operator's error channel by the line above; raising a
-            :class:`~osprey_connectors.errors.ConfigurationError` here printed the refusal
-            and then a traceback on top of it, which reads as a crash rather
-            than as the deliberate tombstone it is.
-    """
-    if config_path is None:
-        return
-    message = (
-        "--config is no longer supported: there is no facility-config.yml. "
-        "The modules.web_terminals stanza lives in the repo's built "
-        "config.yml, emitted from the profile's `config:` block — run this verb "
-        "with --repo DIR, or from inside the repo. Its deployment artifacts "
-        "come from `osprey scaffold ci`, driven by the profile's `deploy:` "
-        "block. " + setup_remedy("the setup writes the profile both blocks live in")
-    )
-    logger.error("%s", message)
-    raise SystemExit(1)
-
-
 def _print_web_terminals_lint_errors(errors: list[Any]) -> None:
     """Print the ``modules.web_terminals lint`` "Errors:" block.
 
@@ -1775,8 +1724,7 @@ def _print_web_terminals_lint_warnings(warnings: list[Any]) -> None:
 
 @web_terminals.command(name="lint")
 @repo_option
-@_web_terminals_retired_config_option
-def web_terminals_lint(repo, config_path):
+def web_terminals_lint(repo):
     """Validate this repo's modules.web_terminals stanza.
 
     Checks port-family allocation, reserved service names, and duplicate
@@ -1790,11 +1738,8 @@ def web_terminals_lint(repo, config_path):
       osprey scaffold web-terminals lint
       osprey scaffold web-terminals lint --repo ~/deployments/demo
     """
-    from osprey.repo_retired import deployment_root
-
-    _reject_retired_config_option(config_path)
-
     from osprey.deployment.web_terminals.lint import lint_web_terminals
+    from osprey.repo_retired import deployment_root
 
     repo_root = deployment_root(repo)
     config = _load_config(repo_root / BUILD_OUTPUT_DIR)
@@ -1833,7 +1778,6 @@ def web_terminals_lint(repo, config_path):
 
 @web_terminals.command(name="render")
 @repo_option
-@_web_terminals_retired_config_option
 @click.option(
     "--output",
     "-o",
@@ -1848,7 +1792,7 @@ def web_terminals_lint(repo, config_path):
     default=False,
     help="Skip the lint pre-check (by default, lint errors abort the render).",
 )
-def web_terminals_render(repo, config_path, output_dir, no_lint):
+def web_terminals_render(repo, output_dir, no_lint):
     """Render this repo's modules.web_terminals deployment artifacts.
 
     Writes the docker-compose overlay, nginx routing fragment, and static landing
@@ -1862,12 +1806,9 @@ def web_terminals_render(repo, config_path, output_dir, no_lint):
       osprey scaffold web-terminals render -o deploy/
       osprey scaffold web-terminals render --repo ~/deployments/demo -o deploy/
     """
-    from osprey.repo_retired import deployment_root
-
-    _reject_retired_config_option(config_path)
-
     from osprey.deployment.web_terminals.render import render_web_terminals
     from osprey.deployment.web_terminals.roster import login_titles_in, render_stop_grace
+    from osprey.repo_retired import deployment_root
 
     repo_root = deployment_root(repo)
     config = _load_config(repo_root / BUILD_OUTPUT_DIR)
