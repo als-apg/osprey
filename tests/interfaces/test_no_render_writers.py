@@ -57,6 +57,10 @@ note is saved: ``.claude/hooks/osprey_memory_guard.py`` at the render root, in e
 per-login render dir and in an image's build, and the ``.claude/settings.json`` of
 the render root and every per-login render dir, which wires the guard's
 ``PostToolUse`` step.
+A tenth delta, (j) in :data:`_DECLARED_FILES`, is the operator-secret line of
+``.env.example`` at the render root, in every per-login render dir and in an
+image's build, which names the live-switches and change-proposals services the
+start mints ``OSPREY_TERMINAL_SECRET`` for.
 :class:`TestTheBuildMovesOnlyByItsDeclaredDeltas` holds the person-layer golden
 to that: every digest outside the declared files is compared with the one
 recorded before the store. What each of the first two deltas adds is checked by
@@ -812,7 +816,7 @@ class TestWalkIsLoadBearing:
         assert _outside_the_sides(lines) == lines[3:]
 
 
-#: The files of the declared deltas (a)–(f), (h) and (i), each by path. A manifest beside one of
+#: The files of the declared deltas (a)–(f) and (h)–(j), each by path. A manifest beside one of
 #: them is left out with it (:func:`_is_declared`).
 _DECLARED_FILES: tuple[re.Pattern[str], ...] = tuple(
     re.compile(pattern)
@@ -846,6 +850,10 @@ _DECLARED_FILES: tuple[re.Pattern[str], ...] = tuple(
         r"^(?:[^/]+/)?\.claude/hooks/osprey_memory_guard\.py$",
         r"^\.image/[^/]+/build/\.claude/hooks/osprey_memory_guard\.py$",
         r"^(?:[^/]+/)?\.claude/settings\.json$",
+        # (j) the operator-secret line of the env example at every render root,
+        # per-login render dir and image's build.
+        r"^(?:[^/]+/)?\.env\.example$",
+        r"^\.image/[^/]+/build/\.env\.example$",
     )
 )
 
@@ -917,9 +925,9 @@ _LIVE_SWITCHES_FILES: dict[str, frozenset[str]] = {
 #: base. Changing one declares another delta: name it in the module docstring and
 #: PLAN.md's Guards line. :func:`_record` says how to recompute both records.
 _OUTSIDE_THE_DELTAS_BEFORE_THE_STORE: dict[str, str] = {
-    "hello-world": "cec7f76a3f97cc8d847dce199eec491cb81368009835ab2cd2641143129b4cbc",
-    "demo": "bb1b72764557321b0bfc3c9dc1fd730d1796e2fd7e17caf6e207db6d082902a8",
-    "person-layer-fixture": "8c63dcb738415d329d7915378cfc17a80ac390fb07dfca086ca5db8e9abefbc6",
+    "hello-world": "d597fd36537f485af38695be5454296c5971509a927e0aa61043416d7735e645",
+    "demo": "d40aba44630055aa3396d3d0e4523065534a577a2e09062f447ea69dd50780cf",
+    "person-layer-fixture": "c7bc6fb82b6cf990b4a469d36e67c703a6bad8637ea4a6a4afbe6e797f4681a2",
 }
 
 #: The same digests per area (:func:`_area`), so a failure names where the build moved.
@@ -927,9 +935,8 @@ _AREAS_BEFORE_THE_STORE: dict[str, dict[str, str]] = {
     "hello-world": {
         ".claude": "f9781eded0c7",
         ".dockerignore": "64338d2bc260",
-        ".env.example": "f971e0ddf1b4",
         ".gitignore": "f11a141b2fcf",
-        ".image/hello-world": "9a7576ffabb1",
+        ".image/hello-world": "ad0318166ee5",
         ".mcp.json": "dc27f7c1a909",
         "CLAUDE.md": "237486aced15",
         "Dockerfile": "b45a3935d6ba",
@@ -947,26 +954,25 @@ _AREAS_BEFORE_THE_STORE: dict[str, dict[str, str]] = {
     "demo": {
         ".claude": "41474d55db20",
         ".dockerignore": "64338d2bc260",
-        ".env.example": "daa825643e40",
         ".gitignore": "f11a141b2fcf",
-        ".image/demo": "4946f26dcca4",
-        ".image/demo-admin": "b4620c1b83df",
-        ".image/demo-channel-finder": "82120df13702",
-        ".image/demo-knowledge": "2bd2ddf51fdc",
-        ".image/demo-logbook": "869b779f0467",
-        ".image/demo-readonly": "433c724e4805",
-        ".image/demo-readwrite": "59dcf43bfcc5",
+        ".image/demo": "063f1090cce1",
+        ".image/demo-admin": "00b039038343",
+        ".image/demo-channel-finder": "510244e1280e",
+        ".image/demo-knowledge": "a5bd458d35a5",
+        ".image/demo-logbook": "82775781055d",
+        ".image/demo-readonly": "9cf6bb031577",
+        ".image/demo-readwrite": "301a3f17628a",
         ".mcp.json": "d0681df23390",
         "CLAUDE.md": "fe4b2d3247b6",
         "Dockerfile": "2853dc604521",
         "README.md": "4ba8be3b120f",
         "data": "f6d05a54587b",
-        "demo-admin": "7120ec6cf069",
-        "demo-channel-finder": "a2434c5891c3",
-        "demo-knowledge": "7d714da7aa23",
-        "demo-logbook": "583b096f9505",
-        "demo-readonly": "21b61f0cd8f4",
-        "demo-readwrite": "d6021bbf0fb6",
+        "demo-admin": "28ce386239fe",
+        "demo-channel-finder": "ea561e9850f9",
+        "demo-knowledge": "36c406f3d60d",
+        "demo-logbook": "2dd006af5641",
+        "demo-readonly": "3e632246de89",
+        "demo-readwrite": "59acd5c50c82",
         "docker": "434755b737f1",
         "env-chain.json": "e37e0d44d6e4",
         "facility.json": "a97ace693af1",
@@ -978,10 +984,9 @@ _AREAS_BEFORE_THE_STORE: dict[str, dict[str, str]] = {
     "person-layer-fixture": {
         ".claude": "f9781eded0c7",
         ".dockerignore": "64338d2bc260",
-        ".env.example": "d62ec945a1a5",
         ".gitignore": "f11a141b2fcf",
-        ".image/pl": "71762ce675b2",
-        ".image/pl-readonly": "cba776bfafd4",
+        ".image/pl": "1c15b26cd8ba",
+        ".image/pl-readonly": "ffd6421ce83b",
         ".mcp.json": "dc27f7c1a909",
         "CLAUDE.md": "237486aced15",
         "Dockerfile": "3498fa434a1b",
@@ -990,7 +995,7 @@ _AREAS_BEFORE_THE_STORE: dict[str, dict[str, str]] = {
         "docker": "c64de427dede",
         "env-chain.json": "8070e54eb8aa",
         "facility.json": "d9de259a2a86",
-        "pl-readonly": "68bda9ce7dba",
+        "pl-readonly": "4ffe4455e159",
         "services": "32477c19e5c1",
     },
 }
@@ -1122,6 +1127,9 @@ class TestTheBuildMovesOnlyByItsDeclaredDeltas:
             ".image/alice/build/.claude/hooks/osprey_memory_guard.py",
             ".claude/settings.json",
             "alice/.claude/settings.json",
+            ".env.example",
+            "alice/.env.example",
+            ".image/alice/build/.env.example",
             MANIFEST_NAME,
             f"alice/{MANIFEST_NAME}",
             f".image/alice/build/{MANIFEST_NAME}",
@@ -1131,6 +1139,7 @@ class TestTheBuildMovesOnlyByItsDeclaredDeltas:
             "alice/.claude/agents/settings.json",
             ".image/alice/.claude/hooks/osprey_memory_guard.py",
             ".image/alice/build/Dockerfile",
+            ".image/alice/.env.example",
             ".image/alice/build/.claude/hooks/entrypoint.sh",
             ".image/alice/.claude/hooks/osprey_notes_entries.py",
             ".image/alice/tiers/profile.yml",
@@ -1181,13 +1190,14 @@ class TestTheBuildMovesOnlyByItsDeclaredDeltas:
 
 
 #: The paths each later declared delta writes, by the pattern that declares them: the
-#: notebook's note definition (f), the dispatch worker's compose (h) and the memory
-#: guard (i). Each is held to the golden below, so a delta cannot be declared for
+#: notebook's note definition (f), the dispatch worker's compose (h), the memory
+#: guard (i) and the env example (j). Each is held to the golden below, so a delta cannot be declared for
 #: files the build no longer writes, nor leave a file of the build undeclared.
 _DELTA_FILES: dict[str, re.Pattern[str]] = {
     "notes entries": re.compile(r"(?:^|/)\.claude/hooks/osprey_notes_entries\.py$"),
     "dispatch worker compose": re.compile(r"(?:^|/)services/dispatch_worker/docker-compose\.yml"),
     "memory guard": re.compile(r"(?:^|/)\.claude/hooks/osprey_memory_guard\.py$"),
+    "env example": re.compile(r"(?:^|/)\.env\.example$"),
 }
 
 _SETUP_SKILL = re.compile(r"(?:^|/)\.claude/skills/setup-mode/SKILL\.md$")
