@@ -607,6 +607,59 @@ class TestCanonicalBytes:
             loads(json.dumps({"record": "other/1", "value": {"$credential": "x"}}))
 
 
+class TestCallReadings:
+    """The record of a recorded get holds what it read: a struct array, one
+    element per channel, whose value is a number, a waveform, a text or the
+    credential marker. The reader takes it as any other field."""
+
+    @staticmethod
+    def _call(readings: Struct) -> Struct:
+        return scalar_struct(
+            {
+                "n": numeric([[5.0]]),
+                "link": char("get"),
+                "kind": char("read"),
+                "channels": Cell((2, 1), (char("X:ONE"), char("X:TWO"))),
+                "outcome": char("returned"),
+                "readings": readings,
+            }
+        )
+
+    @pytest.mark.parametrize(
+        "values",
+        [
+            (numeric([[1.5]]), numeric([[-2.0]])),
+            (numeric([[1.0, 2.0, 3.0]]), numeric([[2.0, 4.0, 6.0]])),
+            (char("text 1"), char("text 2")),
+            (numeric([[1.5]]), Credential("site-01")),
+        ],
+        ids=["numbers", "waveforms", "texts", "masked"],
+    )
+    def test_a_call_record_with_readings_is_written_and_read_back(self, tmp_path, values):
+        names = (char("X:ONE"), char("X:TWO"))
+        readings = Struct((1, 2), ("channel", "value"), tuple(zip(names, values, strict=True)))
+        target = write(self._call(readings), tmp_path / "0005.json")
+        assert record._is_canonical(target.read_bytes())
+        back = read(target)
+        assert back == self._call(readings)
+        assert [e[1] for e in back["readings"].elements] == list(values)
+
+    def test_a_call_record_with_no_reading_is_read_back(self):
+        none = Struct((1, 0), ("channel", "value"), ())
+        back = loads(dumps(self._call(none)))
+        assert back["readings"] == none
+        assert back["readings"].fields == ("channel", "value")
+
+    def test_a_reading_that_differs_is_one_difference_at_its_channel_row(self):
+        def held(value: float) -> Struct:
+            rows = ((char("X:ONE"), numeric([[1.5]])), (char("X:TWO"), numeric([[value]])))
+            return self._call(Struct((1, 2), ("channel", "value"), rows))
+
+        found = compare(held(-2.0), held(-2.5))
+        assert len(found) == 1
+        assert "readings" in found[0].path and "value" in found[0].path
+
+
 class TestUnlistedClass:
     """A class outside the list stops with its name and the value path."""
 

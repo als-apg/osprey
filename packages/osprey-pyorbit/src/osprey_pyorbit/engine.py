@@ -574,6 +574,10 @@ def describe(wiring_record: Any) -> Mapping[str, Any]:
 
     Every record refreshes ``pass``, with each write's re-track.
 
+    A record that states ``sum`` is refused: this engine sets an element from
+    one record's value and sums no inputs, so the record would be served
+    without its sum.
+
     Args:
         wiring_record: One wiring record, read by key or by attribute.
 
@@ -582,8 +586,13 @@ def describe(wiring_record: Any) -> Mapping[str, Any]:
 
     Raises:
         ValueError: naming the record's address, for a record none of the
-            rules describes.
+            rules describes or one that states ``sum``.
     """
+    if field(wiring_record, "sum"):
+        raise ValueError(
+            f"{field(wiring_record, 'address')} states `sum`; the pyorbit engine sums no"
+            " inputs: remove `sum`, or serve the model on an engine that does"
+        )
     block = field(wiring_record, "engine")
     attribute = field(block, "attribute")
     axis = field(block, "axis")
