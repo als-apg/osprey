@@ -246,8 +246,8 @@ cannot call any of these tools even if it tries. The list is the union of:
   ``artifact_delete_all``, which permanently remove stored artifacts.
 - **Facility-custom write tools** — any tool a custom MCP server in
   ``claude_code.servers`` lists under ``writes:`` or marks under
-  ``permissions.ask`` is blocked too. Declare custom write tools under ``writes:``
-  so the read-only path recognises them.
+  ``permissions.ask`` is blocked too. Declare custom write tools under
+  ``writes:`` so the read-only path recognises them.
 
 Audited *read* tools (e.g. ``mcp__controls__channel_read``) remain available.
 The agent may still **create** workspace artifacts (plots, documents) and write

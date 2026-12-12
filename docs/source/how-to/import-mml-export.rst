@@ -349,9 +349,9 @@ Before it reads an export, the import looks at ``facility/``:
   first line is neither its bundled-origin line nor the seed header the import
   writes atop the files it creates,
   ``# Seeded once by the facility import; edit this file by hand.``
-  A file that still opens with the former header,
-  ``# Seeded once by the mml import; edit this file by hand.``, is read as
-  hand-written; set its first line to the header above to keep it seeded.
+  A file that still opens with the former header, which names the mml import,
+  counts as hand-written and refuses the import; set its first line to the
+  header above.
   Corrections belong in ``provenance/fixes.yaml``.
 * Once the facility holds an imported layer, records written by hand beside it
   stay and stop no import. They are the facility's own additions, such as a
