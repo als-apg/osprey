@@ -371,10 +371,11 @@ def deployed_stack(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
             f"render build/{WORKER_TIER_PROJECT}/; the worker image would lack it"
         )
 
-    # The repo root's .env is the deployment's whole secret store — the file the
-    # worker's env_file (compose template) delivers to the container so
-    # inject_provider_env can resolve the provider key, and the file `osprey up`
-    # refuses to start without. The compose templates have no token default (they
+    # The repo root's .env is the deployment's whole secret store — the chain
+    # `osprey up` derives the worker's generated env file (.env.dispatch-worker)
+    # from, which delivers the provider key to the container so
+    # inject_provider_env can resolve it, and the file `osprey up` refuses to
+    # start without. The compose templates have no token default (they
     # fail closed), and `up` would otherwise auto-generate a random token; we
     # write fixed tokens here so the bearer below is predictable, and pass the
     # provider secret through. The endpoint override rides the same .env: without

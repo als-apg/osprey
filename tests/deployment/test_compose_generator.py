@@ -296,14 +296,13 @@ def test_copy_service_templates_root_always_present_with_valid_pkg_services(
 #
 # The worker container runs a headless agent that needs the LLM provider key.
 # Its startup hook (``inject_provider_env``) resolves it from the process
-# environment, so the worker compose service declares ``env_file: ./.env``
-# — read by the compose CLI on the HOST (as the file's owner) and injected
-# into the container environment. This works even though the project ``.env``
-# is deliberately 0600 and the worker runs as non-root ``osprey``: the
-# container itself never opens the file, so a uid mismatch can't EACCES it
-# (unlike a bind mount, which the non-root process must open itself). Gated
-# on ``.env`` existence — an ``env_file:`` entry whose path is missing errors
-# ``compose up`` outright.
+# environment, so the worker compose service declares
+# ``env_file: .env.dispatch-worker`` — the allowlisted file ``osprey build``
+# and ``osprey up`` generate from the env chain, never a chain file itself.
+# The compose CLI reads it on the HOST (as the file's owner) and injects it
+# into the container environment, so the 0600 file works although the worker
+# runs as non-root ``osprey`` (unlike a bind mount, which the non-root process
+# must open itself).
 # ---------------------------------------------------------------------------
 
 # The worker container runs the full PROJECT image, whose layout bakes the
@@ -488,31 +487,43 @@ def test_worker_does_not_build_shared_image() -> None:
     )
 
 
-def test_worker_template_declares_env_file_when_present() -> None:
-    rendered = _render_worker_template(env_present=True)
-    assert "env_file:" in rendered and _ENV_FILE_LINE in rendered, (
-        "dispatch worker must declare env_file: ./.env so the agent can "
-        "authenticate to the LLM provider"
-    )
-    assert f"/app/{_WORKER_PROJECT_NAME}/.env" not in rendered, (
-        "the project .env must not be bind-mounted into the container — the "
-        "non-root worker can't open a 0600 file owned by a different uid"
-    )
-
-
+_WORKER_ENV_FILE = ".env.dispatch-worker"
 _RECORD_LOGIN = ".env.agent-record.login.dispatch-worker-1"
 
 
-def test_worker_template_omits_env_file_when_absent() -> None:
-    """No chain file is listed when the project has no .env.
+def _assert_worker_reads_no_chain_file(env_file: list[str]) -> None:
+    from osprey_connectors.dotenv import ENV_CHAIN_FILENAMES
 
-    An ``env_file:`` entry pointing at a missing path errors ``compose up``.
-    The worker's agent-record login is the one entry left: ``osprey build``
-    writes it before the file is rendered.
+    names = {Path(entry).name for entry in env_file}
+    assert not names & set(ENV_CHAIN_FILENAMES), env_file
+
+
+def test_worker_template_declares_env_file_when_present() -> None:
+    """A repo with a ``.env`` still hands the worker only its generated file.
+
+    The chain holds every secret of the deployment; the worker gets the
+    allowlisted ``.env.dispatch-worker`` derived from it, plus its login.
+    """
+    rendered = _render_worker_template(env_present=True)
+    env_file = _worker_service(rendered)["env_file"]
+    assert env_file == [_WORKER_ENV_FILE, _RECORD_LOGIN]
+    _assert_worker_reads_no_chain_file(env_file)
+    assert _ENV_FILE_LINE not in rendered
+    assert f"/app/{_WORKER_PROJECT_NAME}/.env" not in rendered, (
+        "no env file may be bind-mounted into the container — the non-root "
+        "worker can't open a 0600 file owned by a different uid"
+    )
+
+
+def test_worker_template_omits_env_file_when_absent() -> None:
+    """A repo with no ``.env`` renders the same two entries.
+
+    ``osprey build`` writes both files before the compose file is used, so the
+    list does not depend on which chain members exist.
     """
     rendered = _render_worker_template(env_present=False)
     assert _ENV_FILE_LINE not in rendered
-    assert _worker_service(rendered)["env_file"] == [_RECORD_LOGIN]
+    assert _worker_service(rendered)["env_file"] == [_WORKER_ENV_FILE, _RECORD_LOGIN]
 
 
 def test_inject_project_metadata_flags_env_presence(
@@ -1701,31 +1712,23 @@ def test_render_carries_no_deploy_timestamp() -> None:
     assert "deployed_at" not in injected["osprey_labels"]
 
 
-def test_worker_env_file_lists_the_whole_chain_in_precedence_order() -> None:
-    """Both chain files are delivered, lowest precedence first.
+@pytest.mark.parametrize(
+    ("env_present", "env_chain"),
+    [(True, _ENV_CHAIN_BOTH), (False, ["./.env.shared"]), (True, ["./.env"]), (False, [])],
+    ids=["shared-and-local", "shared-only", "local-only", "empty"],
+)
+def test_worker_env_file_is_the_same_whatever_chain_the_repo_carries(
+    env_present: bool, env_chain: list[str]
+) -> None:
+    """No chain member reaches the worker, whichever members exist.
 
-    Compose lets a later ``env_file:`` entry win on any key an earlier one also
-    sets, so the order IS the precedence — reversing it would let a committed
-    default overwrite the local secret it exists to be overridden by.
+    The worker's environment is the generated ``.env.dispatch-worker`` (built
+    from the chain by allowlist) and its agent-record login, nothing more.
     """
-    rendered = _render_worker_template(env_present=True, env_chain=_ENV_CHAIN_BOTH)
-    assert _worker_service(rendered)["env_file"] == [*_ENV_CHAIN_BOTH, _RECORD_LOGIN]
-    assert "env_file:\n      - ./.env.shared\n      - ./.env\n" in rendered
-
-
-def test_worker_env_file_lists_only_the_chain_files_that_exist() -> None:
-    """A shared-only chain lists exactly that file.
-
-    The list can only name files present at render time: an ``env_file:`` entry
-    whose path is missing errors ``compose up`` outright.
-    """
-    rendered = _render_worker_template(env_present=False, env_chain=["./.env.shared"])
-    assert _worker_service(rendered)["env_file"] == ["./.env.shared", _RECORD_LOGIN]
-
-
-def test_worker_env_file_block_is_absent_for_an_empty_chain() -> None:
-    rendered = _render_worker_template(env_present=False, env_chain=[])
-    assert _worker_service(rendered)["env_file"] == [_RECORD_LOGIN]
+    rendered = _render_worker_template(env_present=env_present, env_chain=env_chain)
+    env_file = _worker_service(rendered)["env_file"]
+    assert env_file == [_WORKER_ENV_FILE, _RECORD_LOGIN]
+    _assert_worker_reads_no_chain_file(env_file)
 
 
 def test_dev_wheel_build_uses_sys_executable(monkeypatch: pytest.MonkeyPatch) -> None:

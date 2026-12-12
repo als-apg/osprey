@@ -1014,23 +1014,22 @@ def test_render_output_is_addressed_under_the_build_zone(template: Path) -> None
         )
 
 
-def test_dispatch_worker_env_file_is_the_repos_own_env_chain() -> None:
-    """The worker's provider auth comes from the deployment's own env chain.
+def test_dispatch_worker_env_file_is_its_generated_file_not_the_env_chain() -> None:
+    """The worker reads the allowlisted ``.env.dispatch-worker``, never the chain.
 
-    Not from a copy inside the render — there is none, and there must not be:
-    the tokens ``osprey up`` mints append to the repo's files, and a build wipes
-    everything under ``build/``. The paths are no longer literals: the render
-    context carries the chain members it found at the repo root, and the
-    template lists exactly those, so what this checks is that nothing reaches
-    past the pinned project directory. Which files the block names, in which
-    order, is pinned on a RENDER in
-    ``test_compose_generator.py::test_worker_env_file_lists_the_whole_chain_in_precedence_order``.
+    The chain holds every secret of the deployment; ``osprey build`` and
+    ``osprey up`` derive the worker's file from it at the repo root. The
+    template names that file and never iterates the chain, so no chain member
+    can reach the worker, and nothing reaches past the pinned project
+    directory. The exact list is pinned on a RENDER in
+    ``test_compose_generator.py::test_worker_env_file_is_the_same_whatever_chain_the_repo_carries``.
     """
     text = (_TEMPLATE_ROOT / "services" / "dispatch_worker" / "docker-compose.yml.j2").read_text(
         encoding="utf-8"
     )
-    assert "for env_chain_file in osprey_env_chain" in text
-    assert "- {{ env_chain_file }}" in text
+    assert "- .env.dispatch-worker\n" in text
+    assert "osprey_env_chain" not in text
+    assert "env_chain_file" not in text
     assert "../../.env" not in text
 
 
