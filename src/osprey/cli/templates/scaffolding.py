@@ -201,7 +201,8 @@ _SERVICE_TOKEN_VAR_NOTES: dict[str, str] = {
         "IOC (only on a deployment with `bluesky.second_lane`)"
     ),
     "OSPREY_TERMINAL_SECRET": (
-        "the operator login secret for the bluesky-web and optimizer-web panels' web gates"
+        "the operator login secret for the web gates of the bluesky-web, change-proposals, "
+        "live-switches and optimizer-web services"
     ),
     "OPTIMIZER_LAUNCH_TOKEN": (
         "arms the optimizer API's routes that start runs, write to the machine or load a model"
