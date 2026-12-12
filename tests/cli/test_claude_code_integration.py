@@ -373,7 +373,7 @@ class TestClaudeCodeFileContents:
         content = (project_dir / "CLAUDE.md").read_text()
         assert "never fabricated" in content
         assert "## Agents" in content
-        assert "Delegate" in content
+        assert "when to delegate" in content
 
     def test_claude_md_has_no_configuration_section(self, project_dir):
         """CLAUDE.md does not expose internal configuration details."""
