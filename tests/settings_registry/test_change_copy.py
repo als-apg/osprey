@@ -37,6 +37,8 @@ CHANGE_COPY_PARTS = frozenset(
         "marks",
         "states",
         "withdraw",
+        "clear_finished",
+        "requests_empty",
         "pull_request",
     }
 )
@@ -168,3 +170,10 @@ def test_the_request_rows_are_provisional_sections_with_row_words(
     assert section.provisional is True
     assert set(section.copy["first_screen"]) == words
     assert section.copy["empty"]
+
+
+def test_accept_all_says_which_lines_it_skipped(manifest) -> None:
+    """The lines "Accept all" leaves are headed by a sentence saying they were skipped."""
+    sentence = manifest["change_copy"]["incoming"]["accept_all_left"]
+    assert "skipped" in sentence
+    assert sentence.endswith(".")

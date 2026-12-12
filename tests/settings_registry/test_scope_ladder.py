@@ -102,8 +102,8 @@ ADDED_AFTER_PIN = (
 )
 
 #: Keys the record gained after that pin, each with its answer: the
-#: change-proposals service's block (``deployment``) and its panel entry
-#: (``tier``). Their lines are dropped before hashing.
+#: change-proposals and live-switches services' blocks (``deployment``) and
+#: their panel entries (``tier``). Their lines are dropped before hashing.
 SCOPED_ADDED_AFTER_PIN = (
     ("services.change_proposals.image", "deployment"),
     ("services.change_proposals", "deployment"),
@@ -114,6 +114,14 @@ SCOPED_ADDED_AFTER_PIN = (
     ("web.panels.change-proposals.door_only", "tier"),
     ("web.panels.change-proposals.read_timeout_s", "tier"),
     ("web.panels.change-proposals.enabled", "tier"),
+    ("services.live_switches.image", "deployment"),
+    ("services.live_switches", "deployment"),
+    ("services.live_switches.path", "deployment"),
+    ("services.live_switches.port", "deployment"),
+    ("web.panels.live-switches", "tier"),
+    ("web.panels.live-switches.url", "tier"),
+    ("web.panels.live-switches.door_only", "tier"),
+    ("web.panels.live-switches.enabled", "tier"),
 )
 
 #: Keys the record lost after that pin, each with the line it followed: the
