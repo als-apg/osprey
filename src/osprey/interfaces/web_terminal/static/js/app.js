@@ -25,9 +25,6 @@ import { getPointer, setPointer } from './session-pointer.js';
 import { subscribe as subscribeToSessions, switchTo } from './session-model.js';
 import '/design-system/js/components/osprey-drawer.js';
 import { initSettings, toggleSettings } from './settings.js';
-import { initMemoryGallery } from './memory-gallery.js';
-import { initSafetySwitches } from './safety-switches.js';
-import { initCodeReviewTab } from './code-review-tab.js';
 import { attachSessionSwitcher } from './session-switcher.js';
 import { initCommandPalette, showCommandPalette } from './palette-boot.js';
 import { initMoreMenu } from './more-menu.js';
@@ -193,9 +190,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   initFeedbackDialog();
   initDrawerTriggerHighlight();
   initSettings();
-  initMemoryGallery();
-  initSafetySwitches();
-  initCodeReviewTab();
   // Listen for paste requests from embedded iframes (gallery, ARIEL)
   initIframePasteBridge();
 });

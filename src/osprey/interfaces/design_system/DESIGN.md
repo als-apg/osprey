@@ -407,7 +407,6 @@ removes both the allowlist entry and the pattern new components inherit.
 | `sessions.css` | Session picker |
 | `settings.css` | Settings panel |
 | `session.css` | Standalone session activity log page (`session.html`) |
-| `scaffold/20-memory-gallery.css` | Memory gallery ("Lab Notebook") |
 
 ## 8. Preview
 
