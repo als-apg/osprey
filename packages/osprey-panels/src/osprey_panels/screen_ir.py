@@ -11,7 +11,7 @@ at the PyDMConverter commit OSPREY's Canopy contract pins
 (``osprey.integrations.canopy.proven.PROVEN_COMMITS["PyDMConverter"]``). It was taken,
 in a clone of ``proven.MIRRORS["PyDMConverter"]``, with::
 
-    git show d886296367ff090189faddce2002ecbd34bf5b2b:pydmconverter/ir/data/screen-ir.schema.json \\
+    git show 6d1b418def158f9a0a7548dd272d266064c00ff2:pydmconverter/ir/data/screen-ir.schema.json \\
         > packages/osprey-panels/src/osprey_panels/screen-ir.schema.json
 
 When the pin moves, take the file again the same way.
