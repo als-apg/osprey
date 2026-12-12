@@ -29,12 +29,13 @@ complete at every instant rather than at exit:
 
 A third record is written only when a test fails:
 
-``containers/at-failure/<worker>--<module>/``
+``containers/at-failure/<worker>--<module>[--<phase>]/``
     The container engine's ``ps -a``, one ``state.txt`` line per container, a
     ``<name>.log`` per container and ``<name>.health.json`` where the container
     has a health check, for the containers this run's tests started, by label.
-    Written at the first failing report of each test module in each process,
-    from ``pytest_runtest_makereport`` — before that module's fixtures tear its
+    Written at the first failing report of each test module and phase
+    (``--setup`` or ``--teardown`` names a phase other than the call) in each
+    process, from ``pytest_runtest_makereport`` — before that module's fixtures tear its
     stack down — with the test's pytest-timeout timer paused and within one
     total deadline, so the snapshot is charged to no test's budget. The
     workflow's capture step cannot take it: that teardown happens inside the
@@ -351,7 +352,7 @@ def _safe(name: str) -> str:
 
 
 class ContainerSnapshots:
-    """Snapshots this run's containers at the first failing report of each module.
+    """Snapshots this run's containers at the first failing report of each module and phase.
 
     The containers are the ones this run's tests started, by label
     (:func:`snapshot_label_filters`). The whole snapshot stays within
@@ -365,8 +366,10 @@ class ContainerSnapshots:
 
     Under ``pytest-rerunfailures`` the first failed attempt's report still
     reads ``failed`` when this hook sees it (the rerun relabel comes later), so
-    the snapshot is taken on that first attempt and the module key stops a
-    second one.
+    the snapshot is taken on that first attempt and the (module, phase) key
+    stops a second one. A failure in another phase of the same module is a new
+    snapshot: a rerun's setup failing minutes after the call it reruns sees a
+    stack the call's snapshot never saw.
     """
 
     def __init__(self, directory: Path | str, worker: str, engine: str) -> None:
@@ -375,7 +378,7 @@ class ContainerSnapshots:
         self.root = Path(directory).absolute() / CONTAINER_SNAPSHOT_SUBDIR
         self.worker = worker
         self.engine = engine
-        self._modules: set[str] = set()
+        self._taken: set[tuple[str, str]] = set()
         #: Why the capture in progress stopped short; ``None`` while it has not.
         self._incomplete: str | None = None
 
@@ -410,7 +413,7 @@ class ContainerSnapshots:
         return done, done.stdout + done.stderr
 
     def capture(self, nodeid: str, when: str) -> Path | None:
-        """Write one module's snapshot; ``None`` when there is nothing to record.
+        """Write one module and phase's snapshot; ``None`` when there is nothing to record.
 
         ``state.txt`` is written whatever happens once a container is listed or
         the capture stopped short, and ends with a ``capture incomplete:
@@ -418,15 +421,16 @@ class ContainerSnapshots:
         capture raised.
         """
         module = nodeid.split("::", 1)[0]
-        if module in self._modules:
+        if (module, when) in self._taken:
             return None
-        self._modules.add(module)
+        self._taken.add((module, when))
         self._incomplete = None
 
         if shutil.which(self.engine) is None:
             return None
         deadline = time.monotonic() + SNAPSHOT_DEADLINE
-        target = self.root / f"{self.worker}--{_safe(module)}"
+        phase = "" if when == "call" else f"--{_safe(when)}"
+        target = self.root / f"{self.worker}--{_safe(module)}{phase}"
         state: list[str] = []
         ids: list[str] = []
         try:

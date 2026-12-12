@@ -1835,6 +1835,16 @@ jobs:
       uses: ./.github/actions/capture-ci-diagnostics
       with:
         name: ${{ matrix.lane }}
+    - name: Upload agent transcripts
+      # A passing run's transcripts are the baseline a failing one is read
+      # against; on failure the capture step above already carries them.
+      if: success()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+      with:
+        name: agent-transcripts-${{ matrix.lane }}
+        path: ci-diag/agent/
+        retention-days: 14
+        if-no-files-found: ignore
     - name: Clean up any stranded stack resources
       if: always()
       env:

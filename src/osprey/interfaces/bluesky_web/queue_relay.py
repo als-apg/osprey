@@ -201,23 +201,23 @@ def _resolve_token_or_none(lane: str | None = None) -> str | None:
 # ``abort_poll_interval=0.5``) and the queueserver zmq client's per-call recv
 # timeout (``bluesky_queueserver_api`` default, 2.0s):
 #
-#     sleep budget      20 polls x 0.5s                              = 10s
+#     sleep budget      20 + 20 polls x 0.5s                         = 20s
 #     manager calls     1 initial status + 1 initial re_pause
 #                       + 20 poll statuses + 19 re_pause re-issues
-#                       + 1 re_abort + 1 final status  = 43 round trips
-#                       43 x 2.0s                                    = 86s
+#                       + 1 re_abort + 20 settle statuses = 62 round trips
+#                       62 x 2.0s                                    = 124s
 #     ------------------------------------------------------------------
-#     true bound                                                     ~96s
+#     true bound                                                     ~144s
 #
 # That is the pathological "manager answers, but only just inside its own
 # timeout, every time" case; a manager that actually stops answering raises on
-# the first call and the abort fails fast. 120s sits ~25% above the bound, so a
+# the first call and the abort fails fast. 180s sits ~25% above the bound, so a
 # slow-but-answering manager can never make this relay report the bridge as
 # unreachable (502) while the bridge is mid-abort -- a false "bridge is down"
 # on the emergency path, which invites exactly the retry race an abort must not
 # have. Keep this in step with ``queue_backend.QueueBackend.abort``'s docstring
 # and with the same override in the MCP ``stop_run`` tool.
-_ABORT_TIMEOUT = httpx.Timeout(120.0, connect=5.0)
+_ABORT_TIMEOUT = httpx.Timeout(180.0, connect=5.0)
 
 
 async def _forward_write(

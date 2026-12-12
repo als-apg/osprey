@@ -87,8 +87,8 @@ async def test_stop_run_aborts_the_running_plan():
 async def test_stop_run_budgets_above_the_bridges_composed_abort():
     """The shared 15s HTTP timeout is shorter than the abort the bridge composes.
 
-    The bridge's abort is ~10s of poll sleeps PLUS ~43 manager round trips, each
-    bounded by the queueserver client's 2.0s recv timeout — ~96s worst case (the
+    The bridge's abort is ~20s of poll sleeps PLUS ~62 manager round trips, each
+    bounded by the queueserver client's 2.0s recv timeout — ~144s worst case (the
     derivation is in ``stop._ABORT_TIMEOUT``). At 15s a slow-but-answering
     manager makes this tool report ``bluesky_bridge_unreachable`` while the
     bridge is mid-abort: the agent is told the bridge is down when the halt is
@@ -99,7 +99,7 @@ async def test_stop_run_budgets_above_the_bridges_composed_abort():
             await _fn()()
 
     assert post.call_args.kwargs["timeout"] == stop._ABORT_TIMEOUT
-    assert stop._ABORT_TIMEOUT > 96.0, "must exceed the bridge's composed worst case"
+    assert stop._ABORT_TIMEOUT > 144.0, "must exceed the bridge's composed worst case"
     assert stop._ABORT_TIMEOUT > server_context._TIMEOUT
 
 

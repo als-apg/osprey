@@ -2780,10 +2780,16 @@ describe('abortSuccessMessage', () => {
     expect(message).toContain('RE aborted at point 12');
   });
 
-  test('a pending abort reads as still unwinding, never as a failure', () => {
+  test('a pending abort says the plan may still be running', () => {
     const message = abortSuccessMessage({ aborted: true, abort_pending: true });
-    expect(message).toContain('still unwinding');
-    expect(message.toLowerCase()).not.toContain('failed');
+    expect(message).toContain('may still be running');
+    expect(message).not.toContain('the rest of the running plan was dropped');
+  });
+
+  test('a settled abort says the rest of the plan was dropped', () => {
+    const message = abortSuccessMessage({ aborted: true, abort_pending: false });
+    expect(message).toContain('the rest of the running plan was dropped');
+    expect(message).not.toContain('may still be running');
   });
 
   test('a body with no msg adds no empty trailer', () => {
