@@ -315,9 +315,44 @@ def _server_fleet_deltas(*documents: str) -> tuple[Delta, ...]:
                     document=document,
                     path="deployed_services",
                     fixture=list(_DEMO_DEPLOYED_SERVICES),
-                    live=[*_DEMO_DEPLOYED_SERVICES, "server_fleet"],
+                    live=[*_DEMO_LIVE_DEPLOYED_SERVICES, "server_fleet"],
                 )
             )
+    return tuple(deltas)
+
+
+#: The demo root's live ``deployed_services`` before the server fleet: the live
+#: switches injector places ``live_switches`` after the web terminals' bluesky panel.
+_DEMO_LIVE_DEPLOYED_SERVICES = (
+    *_DEMO_DEPLOYED_SERVICES[: _DEMO_DEPLOYED_SERVICES.index("bluesky_web") + 1],
+    "live_switches",
+    *_DEMO_DEPLOYED_SERVICES[_DEMO_DEPLOYED_SERVICES.index("bluesky_web") + 1 :],
+)
+
+
+def _live_switches_deltas() -> tuple[Delta, ...]:
+    """The live switches service the demo preset deploys, and its admin-only panel.
+
+    The root deploys the service and names its panel switched off; the admin
+    render alone switches the panel on. The root's ``deployed_services`` gain is
+    declared once, with the server fleet's, in :func:`_server_fleet_deltas`.
+
+    Returns:
+        The deltas of the root and admin documents.
+    """
+    url = "${LIVE_SWITCHES_URL:-http://localhost:10087}"
+    deltas = [
+        Delta(document="root", path="services.live_switches.path", live="./services/live_switches"),
+        Delta(document="root", path="services.live_switches.port", live=10087),
+    ]
+    for document, enabled in (("root", False), ("admin", True)):
+        deltas.append(
+            Delta(document=document, path="web.panels.live-switches.door_only", live=True)
+        )
+        deltas.append(
+            Delta(document=document, path="web.panels.live-switches.enabled", live=enabled)
+        )
+        deltas.append(Delta(document=document, path="web.panels.live-switches.url", live=url))
     return tuple(deltas)
 
 
@@ -410,6 +445,7 @@ CELL_DELTAS: dict[str, tuple[Delta, ...]] = {
             *_catalog_addition_deltas(*_DEMO_RENDERS),
             *_canopy_theme_deltas(*_DEMO_RENDERS),
             *_server_fleet_deltas(*_DEMO_RENDERS),
+            *_live_switches_deltas(),
             *_protected_paths_deltas("demo", *_DEMO_RENDERS),
             *_privilege_gate_deltas("demo", *_DEMO_RENDERS),
         )
@@ -425,9 +461,10 @@ STAGED_LOGIN_DELTAS: dict[str, dict[str, tuple[Any, Any]]] = {}
 
 #: Build-relative ``config.yml`` documents a cell's build gains over the count
 #: its freeze recorded, keyed by cell directory — the completeness twin of
-#: :data:`CELL_DELTAS`. Every demo cell stages the server fleet service's copy.
+#: :data:`CELL_DELTAS`. Every demo cell stages the server fleet's and the live
+#: switches service's copies.
 BUILD_CONFIG_GAINS: dict[str, tuple[str, ...]] = {
-    f"demo/{mode}": ("services/server_fleet/config.yml",)
+    f"demo/{mode}": ("services/server_fleet/config.yml", "services/live_switches/config.yml")
     for mode in ("in_context", "hierarchical", "middle_layer", "graph")
 }
 

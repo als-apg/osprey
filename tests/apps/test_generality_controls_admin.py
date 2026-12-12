@@ -47,6 +47,8 @@ OWN_LOGINS = ("controls", "knowledge", "logbook")
 ROOT_SKILLS = {"diagnose", "session-report"}
 ROOT_AGENTS = {"data-visualizer"}
 ROOT_PANELS = {"system-health"}
+#: The live switches entry every settings-admin render carries (all but the own logins).
+LIVE_SWITCHES = "live-switches"
 
 
 @pytest.fixture(scope="module")
@@ -164,7 +166,7 @@ def test_the_hand_tool_server_is_declared_once_on_the_root(repo: Path) -> None:
 def test_the_root_render_is_the_deployment_s_own_selection(repo: Path) -> None:
     assert _skills(repo, None) == ROOT_SKILLS
     assert _agents(repo, None) == ROOT_AGENTS
-    assert _panels(repo, None) == {*ROOT_PANELS, PANEL}
+    assert _panels(repo, None) == {*ROOT_PANELS, PANEL, LIVE_SWITCHES}
     assert HAND_SERVER in _servers(repo, None)
     assert _writes(repo, None) == "allowed"
 
@@ -188,9 +190,9 @@ def test_an_add_login_switches_the_hand_server_off_and_keeps_the_root_lists(
 @pytest.mark.parametrize(
     ("login", "panels", "writes"),
     [
-        ("readonly", {*ROOT_PANELS, PANEL}, "never"),
-        ("readwrite", {*ROOT_PANELS, "jupyter", PANEL}, "allowed"),
-        ("admin", {*ROOT_PANELS, "jupyter", PANEL}, "allowed"),
+        ("readonly", {*ROOT_PANELS, PANEL, LIVE_SWITCHES}, "never"),
+        ("readwrite", {*ROOT_PANELS, "jupyter", PANEL, LIVE_SWITCHES}, "allowed"),
+        ("admin", {*ROOT_PANELS, "jupyter", PANEL, LIVE_SWITCHES}, "allowed"),
     ],
 )
 def test_an_add_login_adds_its_panels_and_states_its_tier(

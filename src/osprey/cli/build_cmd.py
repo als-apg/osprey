@@ -111,6 +111,7 @@ from .build_injectors import (
     _inject_dispatch,
     _inject_gchat_bridge,
     _inject_limits_database,
+    _inject_live_switches,
     _inject_model_solver,
     _inject_nextcloud_bridge,
     _inject_optimizer,
@@ -197,6 +198,7 @@ __all__ = [
     "_inject_bluesky",
     "_inject_bluesky_web",
     "_inject_change_proposals",
+    "_inject_live_switches",
     "_inject_dispatch",
     "_inject_gchat_bridge",
     "_inject_limits_database",
@@ -1869,6 +1871,23 @@ def _ensure_agent_record_credentials(repo_root: Path, rendered: dict[str, Any]) 
         logger.debug("agent record credential file removed: %s", name)
 
 
+def _ensure_dispatch_worker_env(repo_root: Path, config: dict[str, Any], stage: Path) -> None:
+    """Write ``.env.dispatch-worker`` when the worker is deployed and a chain is present.
+
+    A build with no env chain (a CI artifact build) writes nothing; its deploy
+    host builds again with its own chain.
+
+    Raises:
+        DispatchWorkerEnvError: In local image-source mode, a variable the
+            worker's render references that the chain does not set.
+    """
+    from osprey.deployment.dispatch_worker_env import ensure_dispatch_worker_env
+
+    report = ensure_dispatch_worker_env(config, repo_root, build_dir=stage)
+    if report.written and report.path is not None:
+        logger.debug("dispatch worker env file written: %s", report.path.name)
+
+
 def _rendered_config(render_dir: Path) -> dict[str, Any]:
     """The ``config.yml`` a render wrote, as a plain mapping.
 
@@ -2301,6 +2320,7 @@ def _template_host_config(
             profile_dir,
             scratch_dir,
             app_manifests=shared.applications.manifests,
+            live_switches=_deploys_live_switches(shared, build_profile),
         )
         return _rendered_config(scratch_dir)
 
@@ -3081,6 +3101,7 @@ def _render_project(
             facility_name=context["facility_name"],
             app_manifests=shared.applications.manifests,
             recorder=recorder,
+            live_switches=_deploys_live_switches(shared, build_profile),
         )
         if injected_out is not None:
             injected_out.extend(injected)
@@ -5388,6 +5409,14 @@ def _build_repo(
                 if config is not None:
                     _stage_tiered_dispatch_config(zones, config)
 
+            # The dispatch workers' env file, from the staged render the workers
+            # will run (their staged config exists only now) and the chain at
+            # the real repo root, beside the agent record's files and for the
+            # same reasons. Before the swap, so a reference the chain cannot
+            # fill refuses the build in local mode with build/ untouched.
+            if not runtime_root and config is not None:
+                _ensure_dispatch_worker_env(zones.repo_root, config, zones.stage)
+
         # Both remaining phases run against the staged tree, before the swap:
         # a profile whose own validation fails must not be able to replace a
         # build that worked.
@@ -6052,6 +6081,22 @@ def _attached_service_overrides(config_overrides: Mapping[str, Any]) -> dict[str
     return kept
 
 
+def _deploys_live_switches(shared: _SharedRenderInputs, build_profile: Any) -> bool:
+    """Whether this build injects the live-switches service.
+
+    Decided from the deployment's roster and the build's access levels, which
+    are resolved before any render (:attr:`_SharedRenderInputs.logins`), so the
+    host reading and every render of the build agree; a render that belongs to
+    no build has no access levels and so no service.
+    """
+    from .build_profile_panels import deploys_live_switches
+
+    return deploys_live_switches(
+        build_profile.config,
+        (resolved.profile.config for _file, _project, resolved in shared.logins or ()),
+    )
+
+
 def _inject_services(
     build_profile: Any,
     profile_dir: Path,
@@ -6060,6 +6105,7 @@ def _inject_services(
     facility_name: str = "",
     app_manifests: Sequence[AppManifest] = (),
     recorder: SourcesRecorder | None = None,
+    live_switches: bool = False,
 ) -> list[str]:
     """Scaffold the service tree and inject every service the profile declares.
 
@@ -6091,6 +6137,10 @@ def _inject_services(
 
     ``recorder``, when given, records each injector as the writer of the keys
     it sets, for the render's sources file.
+
+    ``live_switches`` says whether the deployment runs the live-switches
+    service, which no profile key names: the caller decides it once from the
+    roster and the access levels (:func:`_deploys_live_switches`).
 
     Returns:
         The name of each component injected, in injection order — what the
@@ -6187,6 +6237,15 @@ def _inject_services(
         with step("change_proposals", "change_proposals"):
             _inject_change_proposals(build_profile.change_proposals, project_path)
         injected.append("change proposals")
+    if live_switches:
+        from osprey.port_layout import default_port
+
+        with step("live_switches", "live_switches"):
+            _inject_live_switches(
+                project_path,
+                port=default_port("live_switches", base=_profile_port_base(build_profile)),
+            )
+        injected.append("live switches")
     if build_profile.virtual_accelerator is not None:
         with step("virtual_accelerator", "virtual_accelerator"):
             _inject_va(build_profile.virtual_accelerator, project_path)

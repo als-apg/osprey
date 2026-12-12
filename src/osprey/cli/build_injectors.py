@@ -54,7 +54,10 @@ from osprey.deployment.host_binding import (
     LISTENS_KEY,
     osprey_owns_binding,
 )
-from osprey.deployment.web_terminals.roster import CHANGE_PROPOSALS_PANEL_ID
+from osprey.deployment.web_terminals.roster import (
+    CHANGE_PROPOSALS_PANEL_ID,
+    LIVE_SWITCHES_PANEL_ID,
+)
 from osprey.interfaces.change_proposals import PREPARE_BUDGET_S
 from osprey.optimizer_connection import OPTIMIZER_PANEL_READ_TIMEOUT_S
 from osprey.repo_layout import entry as root_entry
@@ -2070,6 +2073,75 @@ CHANGE_PROPOSALS_PROXY_MARGIN_S = 10.0
 CHANGE_PROPOSALS_PANEL_READ_TIMEOUT_S = PREPARE_BUDGET_S + CHANGE_PROPOSALS_PROXY_MARGIN_S
 
 
+def _inject_door_only_service(
+    project_path: Path,
+    service: str,
+    panel_id: str,
+    port: int,
+    url_env: str,
+    panel_extra: Mapping[str, Any] | None = None,
+) -> bool:
+    """Copy *service*'s bundled template and register it with its door-only panel entry.
+
+    Writes ``services.<service>`` and adds it to ``deployed_services``, then the
+    ``web.panels.<panel_id>`` entry at the service root: ``url`` (``url_env``
+    with the local port as its default), ``door_only`` and every *panel_extra*
+    key. An explicit value from a config override wins; only an absent key is
+    filled, since ``null`` is an explicit choice too (an empty ``url`` excepted).
+
+    Returns:
+        Whether the config was registered; ``False`` with no bundled template or
+        no ``config.yml``.
+    """
+    src_dir = bundled_services_dir() / service
+    if not src_dir.is_dir():
+        logger.warning("No package template for the %s service at %s", service, src_dir)
+        return False
+
+    dest_services_root = project_path / SERVICES_DIR
+    dest_services_root.mkdir(exist_ok=True)
+    _copy_shared_service_partials(dest_services_root)
+    _refresh_service_dir(
+        src_dir, dest_services_root / service, service, _user_owned_services(project_path)
+    )
+
+    config_path = project_path / "config.yml"
+    if not config_path.exists():
+        logger.warning("config.yml not found. Skipping the %s config registration.", service)
+        return False
+
+    config = load_config_document(config_path)
+
+    config.setdefault("services", {})
+    anchored_put(
+        config["services"],
+        service,
+        _carry_authored_keys(
+            config["services"], service, {"path": f"./services/{service}", "port": port}
+        ),
+    )
+    deployed = config.get("deployed_services", []) or []
+    if service not in [str(s) for s in deployed]:
+        anchored_append(deployed, service)
+    config["deployed_services"] = deployed
+
+    default_url = f"${{{url_env}:-http://localhost:{port}}}"
+    defaults = {"door_only": True, **(panel_extra or {})}
+    panels = config.setdefault("web", {}).setdefault("panels", {})
+    panel_cfg = panels.get(panel_id)
+    if panel_cfg is None:
+        anchored_put(panels, panel_id, {"url": default_url, **defaults})
+    else:
+        if not panel_cfg.get("url"):
+            anchored_put(panel_cfg, "url", default_url)
+        for key, value in defaults.items():
+            if key not in panel_cfg:
+                anchored_put(panel_cfg, key, value)
+
+    save_config_document(config_path, config)
+    return True
+
+
 def _inject_change_proposals(change_proposals: ChangeProposalsConfig, project_path: Path) -> None:
     """Wire the change-proposals service and its door-only panel entry into a built project.
 
@@ -2088,66 +2160,15 @@ def _inject_change_proposals(change_proposals: ChangeProposalsConfig, project_pa
         change_proposals: Validated change-proposals configuration from the build profile.
         project_path: Root of the built project.
     """
-    src_dir = bundled_services_dir() / "change_proposals"
-    if not src_dir.is_dir():
-        logger.warning("No package template for the change_proposals service at %s", src_dir)
-        return
-
-    dest_services_root = project_path / SERVICES_DIR
-    dest_services_root.mkdir(exist_ok=True)
-    _copy_shared_service_partials(dest_services_root)
-    _refresh_service_dir(
-        src_dir,
-        dest_services_root / "change_proposals",
+    if not _inject_door_only_service(
+        project_path,
         "change_proposals",
-        _user_owned_services(project_path),
-    )
-
-    config_path = project_path / "config.yml"
-    if not config_path.exists():
-        logger.warning("config.yml not found. Skipping the change_proposals config registration.")
+        CHANGE_PROPOSALS_PANEL_ID,
+        change_proposals.port,
+        "CHANGE_PROPOSALS_URL",
+        {"read_timeout_s": CHANGE_PROPOSALS_PANEL_READ_TIMEOUT_S},
+    ):
         return
-
-    config = load_config_document(config_path)
-
-    config.setdefault("services", {})
-    anchored_put(
-        config["services"],
-        "change_proposals",
-        _carry_authored_keys(
-            config["services"],
-            "change_proposals",
-            {"path": "./services/change_proposals", "port": change_proposals.port},
-        ),
-    )
-    deployed = config.get("deployed_services", []) or []
-    if "change_proposals" not in [str(s) for s in deployed]:
-        anchored_append(deployed, "change_proposals")
-    config["deployed_services"] = deployed
-
-    default_url = f"${{CHANGE_PROPOSALS_URL:-http://localhost:{change_proposals.port}}}"
-    panels = config.setdefault("web", {}).setdefault("panels", {})
-    panel_cfg = panels.get(CHANGE_PROPOSALS_PANEL_ID)
-    if panel_cfg is None:
-        anchored_put(
-            panels,
-            CHANGE_PROPOSALS_PANEL_ID,
-            {
-                "url": default_url,
-                "door_only": True,
-                "read_timeout_s": CHANGE_PROPOSALS_PANEL_READ_TIMEOUT_S,
-            },
-        )
-    else:
-        if not panel_cfg.get("url"):
-            anchored_put(panel_cfg, "url", default_url)
-        if "door_only" not in panel_cfg:
-            anchored_put(panel_cfg, "door_only", True)
-        # ``null`` is an explicit choice (unbounded), so only an absent key is filled.
-        if "read_timeout_s" not in panel_cfg:
-            anchored_put(panel_cfg, "read_timeout_s", CHANGE_PROPOSALS_PANEL_READ_TIMEOUT_S)
-
-    save_config_document(config_path, config)
 
     logger.debug("  ✓ Injected the change-proposals service (port %d)", change_proposals.port)
     logger.debug(
@@ -2157,6 +2178,35 @@ def _inject_change_proposals(change_proposals: ChangeProposalsConfig, project_pa
     logger.debug(
         "    Images:     `osprey up` builds the change-proposals image locally. Use `--dev` "
         "to bake in your local osprey checkout; set OSPREY_CHANGE_PROPOSALS_IMAGE to use a "
+        "published image."
+    )
+
+
+def _inject_live_switches(project_path: Path, *, port: int) -> None:
+    """Wire the live-switches service and its door-only panel entry into a built project.
+
+    The same steps as :func:`_inject_change_proposals`: copy the bundled
+    ``templates/services/live_switches/`` compose template, write
+    ``services.live_switches`` and register it in ``deployed_services``, and
+    register the ``web.panels.live-switches`` entry at the service root:
+    ``door_only`` (proxied, listed nowhere) and no label (an explicit ``url`` or
+    ``door_only`` from a config override wins). No profile key turns it on: the
+    build injects it for a roster deployment with an admin access level, and
+    switches the entry on in an admin's render only.
+
+    Args:
+        project_path: Root of the built project.
+        port: The service's port, the layout's ``live_switches`` slot.
+    """
+    if not _inject_door_only_service(
+        project_path, "live_switches", LIVE_SWITCHES_PANEL_ID, port, "LIVE_SWITCHES_URL"
+    ):
+        return
+
+    logger.debug("  ✓ Injected the live-switches service (port %d)", port)
+    logger.debug(
+        "    Images:     `osprey up` builds the live-switches image locally. Use `--dev` "
+        "to bake in your local osprey checkout; set OSPREY_LIVE_SWITCHES_IMAGE to use a "
         "published image."
     )
 

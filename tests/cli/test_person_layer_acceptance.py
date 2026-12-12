@@ -67,10 +67,13 @@ ONLY = (
 )
 
 #: What a person file adds to ``build/`` beside the person's own render and image.
+#: The live switches service's staged config carries the login roster, which
+#: gains the person's login.
 DEPLOYMENT_RENDER_DELTAS = frozenset(
     {
         "config.yml",
         "settings-sources.json",
+        "services/live_switches/config.yml",
         MANIFEST_NAME,
         f".image/{PROJECT}/build/config.yml",
         f".image/{PROJECT}/build/settings-sources.json",

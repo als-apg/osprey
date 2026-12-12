@@ -32,6 +32,7 @@ _BUILT_IMAGE_KEYS = {
     "bluesky": "bluesky_bridge",
     "bluesky_web": "bluesky_web",
     "change_proposals": "change_proposals",
+    "live_switches": "live_switches",
     "event_dispatcher": "dispatch",
     "gchat_bridge": "gchat_bridge",
     "nextcloud_bridge": "nextcloud_bridge",

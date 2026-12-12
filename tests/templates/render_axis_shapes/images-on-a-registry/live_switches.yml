@@ -1,0 +1,90 @@
+# The live-switches service (the osprey.interfaces.live_switches package)
+# holds each admin's own-login switches: a check an admin turns off for their
+# own login, and the history of those moves. It is the one container that
+# binds the switch store read-write: an admin's terminal binds only its own
+# login's directory, read-only, and no other container binds it at all.
+# Only the admin access levels declare its panel entry, so only an admin's
+# terminal is granted a credential its gate admits.
+# Its image is built from the Dockerfile beside this file unless
+# services.live_switches.image names a different image, which this file
+# then runs as named with no build. OSPREY_LIVE_SWITCHES_IMAGE names one for
+# a single shell, and a start that reads it builds nothing for this service.
+# Use `osprey build --dev` to bake in your local osprey checkout (incl.
+# unreleased code) via a wheel; otherwise the image installs osprey from PyPI.
+
+services:
+  live-switches:
+    image: ${OSPREY_LIVE_SWITCHES_IMAGE:-registry.example.org/physics/osprey/golden-project-live-switches:v1.2.3}
+    build:
+      # Relative paths resolve against the compose project directory, the
+      # deployment repo root, never this file's own subdir.
+      context: ./build/services/live_switches
+      dockerfile: Dockerfile
+      args:
+        OSPREY_VERSION: "0.0.0"
+        OSPREY_PROJECT_NAME: "golden-project"
+
+    # container_name is a HOST-GLOBAL docker identifier: namespaced per project.
+    container_name: golden-project-live-switches
+    # The service's entry: uvicorn builds the app from its factory.
+    command:
+      [
+        "uvicorn",
+        "--factory",
+        "osprey.interfaces.live_switches.app:create_app",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "10087",
+      ]
+    restart: unless-stopped
+    ports:
+      # Loopback only, whatever deployment.bind_address says: the one door is
+      # an admin terminal's panel proxy on this host.
+      - "127.0.0.1:10087:10087"
+    environment:
+      CONFIG_FILE: /app/project/config.yml
+      OSPREY_CONFIG: /app/project/config.yml
+      TZ: UTC
+      # The switch store, bound read-write below: one directory per admin
+      # login, of which the service writes only the admitted owner's.
+      OSPREY_LIVE_SWITCHES_DIR: /opt/osprey/live_switches
+      # The logins its gate admits: the admins, the only cards whose render
+      # declares this service's panel.
+      OSPREY_SETTINGS_ADMINS: ""
+      # The operator credential for this service's own web gate
+      # (WebAuthMiddleware). No :-default: an unset secret must stay EMPTY
+      # rather than arm the gate with a guessable one; `osprey up` mints it.
+      OSPREY_TERMINAL_SECRET: ${OSPREY_TERMINAL_SECRET}
+      # Marks the container shape for web_auth: an empty secret then refuses
+      # startup naming the variable.
+      OSPREY_TERMINAL_BIND_HOST: "0.0.0.0"
+      # WHO this service's audit records are written as: its compose service
+      # key (compose_generator.FIXED_SERVICE_AUDIT_IDENTITIES).
+      OSPREY_AUDIT_IDENTITY: live-switches
+      # Where this service appends its agent-record events and keeps its own
+      # state: its directories in the two zones, bound below.
+      OSPREY_SPOOL_DIR: /app/project/var/spool/live-switches
+      OSPREY_STATE_DIR: /app/project/var/state/live-switches
+    volumes:
+      - ./build/services/live_switches/config.yml:/app/project/config.yml:ro
+      # The whole switch store, read-write: this service is its one writer.
+      # The deploy provisions the root and each admin's directory setgid +
+      # group-writable, outside the render, so a rebuild keeps every switch.
+      - ./var/live_switches:/opt/osprey/live_switches
+      # Its spool and state directories, and only its own, provisioned
+      # host-side before the mount is created.
+      - ./var/spool/live-switches:/app/project/var/spool/live-switches
+      - ./var/state/live-switches:/app/project/var/state/live-switches
+    networks:
+      - osprey-network
+    healthcheck:
+      # curl isn't in the python:3.11-slim image — probe in-image with python.
+      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:10087/health').status==200 else 1)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+networks:
+  osprey-network:

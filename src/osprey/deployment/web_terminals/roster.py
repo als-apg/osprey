@@ -320,6 +320,12 @@ OPTIMIZER_PANEL_ID = "optimizer"
 #: names exactly the cards whose terminal acts as the admin.
 CHANGE_PROPOSALS_PANEL_ID = "change-proposals"
 
+#: The live-switches service's panel entry, declared like
+#: :data:`CHANGE_PROPOSALS_PANEL_ID`: door-only, in admin renders only. Equal to
+#: :data:`osprey.interfaces.live_switches.SERVICE_NAME`, the name the terminal's
+#: relay dials the service by.
+LIVE_SWITCHES_PANEL_ID = "live-switches"
+
 
 def config_declares_panel(config: Any, panel_id: str) -> bool:
     """True if ``config`` declares ``web.panels.<panel_id>`` and hasn't disabled it.
@@ -1194,6 +1200,9 @@ BUILTIN_PANEL_ROSTER_GRANTS: Mapping[str, PanelRosterGrant] = {
     CHANGE_PROPOSALS_PANEL_ID: PanelRosterGrant(
         service="change_proposals", names_single_user_operator=True, loopback_only=True
     ),
+    # Only a roster deployment with an admin runs it, so no single-user
+    # operator is ever named.
+    LIVE_SWITCHES_PANEL_ID: PanelRosterGrant(service="live_switches", loopback_only=True),
 }
 
 
