@@ -346,6 +346,7 @@ def test_helpers_are_the_rows_something_requires():
     assert BuildArtifactCatalog.default().helpers() == {
         "hooks/hook-config",
         "hooks/hook-log",
+        "hooks/notes-entries",
         "hooks/plan-mode",
         "hooks/prompt-render",
         "hooks/safety-file",

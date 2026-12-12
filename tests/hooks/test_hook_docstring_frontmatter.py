@@ -231,9 +231,11 @@ class TestMemoryGuardHook:
         fields, _ = _parse_front_matter(_load_docstring("osprey_memory_guard.py"))
         assert fields.get("safety_layer") == 0
 
-    def test_event_is_pre_tool_use(self):
+    def test_events_are_pre_and_post_tool_use(self):
+        """It gates the write before it runs and attributes an approved note after."""
         fields, _ = _parse_front_matter(_load_docstring("osprey_memory_guard.py"))
-        assert fields["event"] == "PreToolUse"
+        events = [event.strip() for event in fields["event"].split(",")]
+        assert events == ["PreToolUse", "PostToolUse"]
 
     def test_tools_include_write(self):
         fields, _ = _parse_front_matter(_load_docstring("osprey_memory_guard.py"))

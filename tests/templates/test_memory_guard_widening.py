@@ -145,15 +145,21 @@ def run_guard(project, hook_home):
     hook reads.
     """
 
-    def _run(tool_name, tool_input):
+    def _run(tool_name, tool_input, env_extra=None, **payload_extra):
         env = {
             "PATH": os.environ.get("PATH", ""),
             "HOME": str(hook_home),
             "USERPROFILE": str(hook_home),
             "CLAUDE_PROJECT_DIR": str(project),
+            **(env_extra or {}),
         }
         payload = json.dumps(
-            {"tool_name": tool_name, "tool_input": tool_input, "cwd": str(project)}
+            {
+                "tool_name": tool_name,
+                "tool_input": tool_input,
+                "cwd": str(project),
+                **payload_extra,
+            }
         )
         completed = subprocess.run(
             [sys.executable, str(MEMORY_GUARD)],
@@ -211,10 +217,14 @@ def test_frontmatter_uses_alternation_not_commas():
 
 
 def test_guard_stays_the_outermost_pretooluse_gate():
-    """Widening must not disturb the hook's ordering or wiring."""
+    """Widening must not disturb the hook's ordering or wiring.
+
+    The guard is a PreToolUse gate first; its PostToolUse step attributes the
+    note an approved ask saved, so it is wired under both tool events.
+    """
     meta = _frontmatter()
 
-    assert meta["event"] == "PreToolUse"
+    assert [part.strip() for part in meta["event"].split(",")] == ["PreToolUse", "PostToolUse"]
     assert meta["wiring"] == "standalone"
     assert meta["safety_layer"] == 0
 
@@ -365,13 +375,15 @@ def test_notebookedit_deny_message_names_both_allowed_directories(run_guard, pro
 # -- The original Write contract is unchanged --
 
 
-def test_write_to_memory_file_still_allowed(run_guard, project, hook_home):
-    """Widening the guard did not disturb the branch it already had."""
+def test_write_to_memory_file_asks_the_person(run_guard, project, hook_home):
+    """A note is saved only once the person approves it."""
     target = str(memory_dir_for(hook_home, project) / "MEMORY.md")
 
-    result = run_guard("Write", {"file_path": target, "content": "# Memories\n"})
+    result = run_guard(
+        "Write", {"file_path": target, "content": "# Memories\n"}, permission_mode="default"
+    )
 
-    assert _decision(result) == "allow"
+    assert _decision(result) == "ask"
 
 
 def test_write_outside_memory_dir_still_denied(run_guard, project):
@@ -386,3 +398,97 @@ def test_read_tool_passes_through(run_guard):
     result = run_guard("Read", {"file_path": "/etc/passwd"})
 
     assert result is None
+
+
+# -- Wiring: both tool events, and no profile can drop the guard --
+
+
+def test_a_multi_event_hook_gets_one_rule_per_event():
+    """``event: PreToolUse, PostToolUse`` wires the guard under both tool events."""
+    from osprey.cli.templates.claude_code import _build_framework_hook_rules
+
+    pre, post = _build_framework_hook_rules(["memory-guard"])
+
+    for rules in (pre, post):
+        assert len(rules) == 1
+        assert rules[0]["matcher"] == "Write|NotebookEdit"
+        assert "osprey_memory_guard.py" in rules[0]["hooks"][0]["command"]
+    assert pre[0] is not post[0]
+
+
+def test_a_single_event_hook_stays_under_its_one_event():
+    from osprey.cli.templates.claude_code import _build_framework_hook_rules
+
+    pre, post = _build_framework_hook_rules(["plan-mode", "notebook-update"])
+
+    assert ["osprey_plan_mode.py" in r["hooks"][0]["command"] for r in pre] == [True]
+    assert ["osprey_notebook_update.py" in r["hooks"][0]["command"] for r in post] == [True]
+
+
+@pytest.mark.parametrize(
+    ("hooks", "write_denied", "expected"),
+    [
+        pytest.param(["approval"], False, ["approval", "memory-guard"], id="added"),
+        pytest.param(["memory-guard", "approval"], False, ["memory-guard", "approval"], id="kept"),
+        pytest.param(["approval"], True, ["approval"], id="write-denied"),
+        pytest.param(["memory-guard"], True, ["memory-guard"], id="still-gates-notebookedit"),
+    ],
+)
+def test_the_memory_guard_follows_the_write_deny(hooks, write_denied, expected):
+    from osprey.cli.templates.claude_code import memory_guard_hook_selection
+
+    assert memory_guard_hook_selection(hooks, write_denied) == expected
+
+
+@pytest.fixture(scope="module")
+def render_without_the_guard(tmp_path_factory):
+    """A project rendered, its recorded selection stripped of the guard, re-rendered."""
+    from tests._preset_data import create_project_as_built
+
+    from osprey.cli.templates import manifest as manifest_mod
+    from osprey.cli.templates.manager import TemplateManager
+
+    manager = TemplateManager()
+    project_dir = create_project_as_built(
+        manager,
+        project_name="no-guard",
+        output_dir=tmp_path_factory.mktemp("render"),
+        data_bundle="demo",
+        context={"channel_finder_mode": "hierarchical"},
+    )
+    manifest_path = project_dir / ".osprey-manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    artifacts = dict(
+        manifest.get("artifacts") or manifest_mod.load_template_manifest("demo")["artifacts"]
+    )
+    assert "memory-guard" in artifacts["hooks"]
+    artifacts["hooks"] = [h for h in artifacts["hooks"] if h != "memory-guard"]
+    manifest["artifacts"] = artifacts
+    manifest_path.write_text(json.dumps(manifest))
+    for name in ("osprey_memory_guard.py", "osprey_notes_entries.py"):
+        (project_dir / ".claude" / "hooks" / name).unlink(missing_ok=True)
+    manager.regenerate_claude_code(project_dir)
+    return project_dir
+
+
+def test_a_profile_without_the_memory_guard_still_gets_it(render_without_the_guard):
+    hooks_dir = render_without_the_guard / ".claude" / "hooks"
+    settings = json.loads((render_without_the_guard / ".claude" / "settings.json").read_text())
+
+    assert (hooks_dir / "osprey_memory_guard.py").is_file()
+    for event in ("PreToolUse", "PostToolUse"):
+        commands = [
+            hook["command"]
+            for rule in settings["hooks"][event]
+            for hook in rule["hooks"]
+            if rule.get("matcher") == "Write|NotebookEdit"
+        ]
+        assert any("osprey_memory_guard.py" in c for c in commands), (event, commands)
+
+
+def test_the_rendered_note_definition_is_byte_identical_to_the_template(
+    render_without_the_guard,
+):
+    rendered = render_without_the_guard / ".claude" / "hooks" / "osprey_notes_entries.py"
+
+    assert rendered.read_bytes() == (HOOKS_DIR / "osprey_notes_entries.py").read_bytes()

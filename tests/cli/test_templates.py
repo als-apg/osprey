@@ -449,6 +449,7 @@ class TestTemplateManifest:
             "osprey_limits.py",
             "osprey_memory_guard.py",
             "osprey_notebook_update.py",
+            "osprey_notes_entries.py",
             "osprey_panels_context.py",
             "osprey_plan_mode.py",
             "osprey_prompt_render.py",

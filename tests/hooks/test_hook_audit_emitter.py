@@ -968,32 +968,32 @@ class TestOtherHookDenies:
         assert record["reason"] == "no_path"
         assert record["subject"] == "Write"
 
-    def test_an_allowed_memory_write_records_nothing(
-        self, repo, project_env, hook_home, monkeypatch
-    ):
+    def test_an_allowed_plan_write_records_nothing(self, repo, project_env, hook_home, monkeypatch):
         """The negative control the emitter needs: an ALLOW writes no record.
 
-        The target is derived through the guard's own :func:`resolve_memory_dir`
-        rather than spelled out here. A hand-written path is how this test used
-        to be vacuous — ``~/.claude/notes.md`` is not the allowed directory
-        (that is ``<config>/projects/<slug>/memory/``), so the hook denied, the
-        assertion sat inside an ``if`` that never ran, and an audit record on
-        the allow branch would have gone unnoticed.
+        The guard's one ``Write`` allow is the plan file while planning (a note
+        is asked, never allowed), so the target is derived through the guard's
+        own :func:`resolve_plans_dir` rather than spelled out here: a
+        hand-written path the guard does not recognise is denied, and an audit
+        record on the allow branch would go unnoticed.
 
         ``CLAUDE_CONFIG_DIR`` is set to a fully resolved path — the container's
-        own shape — because the guard compares the RESOLVED target against an
-        unresolved memory directory, and a ``$HOME`` reached through a symlink
-        would make the two disagree for reasons that have nothing to do with
-        the rule under test.
+        own shape — so a ``$HOME`` reached through a symlink cannot make the
+        resolved target and the plans directory disagree for reasons that have
+        nothing to do with the rule under test.
         """
         config_dir = hook_home.resolve() / ".claude"
         monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config_dir))
-        memory = import_hook("osprey_memory_guard").resolve_memory_dir(str(repo))
-        memory.mkdir(parents=True, exist_ok=True)
+        plans = import_hook("osprey_memory_guard").resolve_plans_dir()
+        plans.mkdir(parents=True, exist_ok=True)
 
         result = run_hook(
             "osprey_memory_guard.py",
-            {"tool_name": "Write", "tool_input": {"file_path": str(memory / "notes.md")}},
+            {
+                "tool_name": "Write",
+                "permission_mode": "plan",
+                "tool_input": {"file_path": str(plans / "plan.md")},
+            },
             env={
                 **project_env,
                 "HOME": str(hook_home),
@@ -1004,6 +1004,34 @@ class TestOtherHookDenies:
         assert result.returncode == 0
         assert decision_of(result) == "allow"
         assert not (repo / "var" / "spool").exists()
+
+    def test_the_memory_guard_note_ask_records(self, repo, project_env, hook_home, monkeypatch):
+        """A note write is asked, and the ask lands in the ledger as an ask."""
+        config_dir = hook_home.resolve() / ".claude"
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config_dir))
+        memory = import_hook("osprey_memory_guard").resolve_memory_dir(str(repo))
+        memory.mkdir(parents=True, exist_ok=True)
+
+        result = run_hook(
+            "osprey_memory_guard.py",
+            {
+                "tool_name": "Write",
+                "permission_mode": "default",
+                "tool_input": {"file_path": str(memory / "notes.md"), "content": "A note.\n"},
+            },
+            env={
+                **project_env,
+                "HOME": str(hook_home),
+                "USERPROFILE": str(hook_home),
+                "CLAUDE_CONFIG_DIR": str(config_dir),
+            },
+        )
+        assert result.returncode == 0
+        assert decision_of(result) == "ask", result.stderr
+        record = records(ledger(repo, "alice", "hook_memory_guard"))[0]
+        assert record["decision"] == "ask"
+        assert record["subject"] == "notes.md"
+        assert record["reason"] == "note_approval"
 
     def test_the_limits_deny_records(self, repo, project_env):
         """Run from *repo*: this hook loads ``osprey_connectors``, which applies the

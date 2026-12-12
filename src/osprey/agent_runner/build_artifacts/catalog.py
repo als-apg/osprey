@@ -329,6 +329,12 @@ def _get_default_artifacts() -> list[BuildArtifact]:
             description="Restricted approval-prompt renderer and input digest",
         ),
         BuildArtifact(
+            canonical_name="hooks/notes-entries",
+            template_path="claude/hooks/osprey_notes_entries.py",
+            output_path=".claude/hooks/osprey_notes_entries.py",
+            description="Notebook entry parser, note handles and the notes attribution sidecar",
+        ),
+        BuildArtifact(
             canonical_name="hooks/hook-config",
             template_path="claude/hooks/hook_config.json.j2",
             output_path=".claude/hooks/hook_config.json",
@@ -340,10 +346,11 @@ def _get_default_artifacts() -> list[BuildArtifact]:
             output_path=".claude/hooks/osprey_memory_guard.py",
             description=(
                 "PreToolUse gate for the file-writing tools the deny floor leaves "
-                "reachable: Write is held to Claude memory files, NotebookEdit to the "
-                "agent-data artifacts and notebooks trees"
+                "reachable: Write into the Claude memory directory asks the person "
+                "first, NotebookEdit is held to the agent-data artifacts and notebooks "
+                "trees; its PostToolUse step attributes an approved note"
             ),
-            requires=("hooks/hook-log",),
+            requires=("hooks/hook-log", "hooks/notes-entries", "hooks/safety-file"),
         ),
         BuildArtifact(
             canonical_name="hooks/edit-guard",
@@ -685,6 +692,14 @@ def _get_default_artifacts() -> list[BuildArtifact]:
             template_path="change_proposals",
             output_path="services/change_proposals",
             description="Change-proposals service compose template + image context",
+            template_root="services",
+            is_directory=True,
+        ),
+        BuildArtifact(
+            canonical_name="services/live_switches",
+            template_path="live_switches",
+            output_path="services/live_switches",
+            description="Live-switches service compose template + image context",
             template_root="services",
             is_directory=True,
         ),

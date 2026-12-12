@@ -109,6 +109,7 @@ _COMMON_HOOK_FILES = frozenset(
         "osprey_focus_validate.py",
         "osprey_hook_log.py",
         "osprey_memory_guard.py",
+        "osprey_notes_entries.py",
         "osprey_panels_context.py",
         "osprey_plan_mode.py",
         "osprey_prompt_render.py",
