@@ -238,6 +238,12 @@ _SERVICE_TOKEN_VARS: dict[str, tuple[str, ...]] = {
     # refuses startup instead of minting a value nothing outside the container
     # can learn — the mint here is what makes the deployed panel reachable.
     "bluesky_web": ("OSPREY_TERMINAL_SECRET",),
+    # The same operator credential for the two settings services' web gates.
+    # Both declare OSPREY_TERMINAL_BIND_HOST, and on a roster deployment no
+    # single-user operator supplies the variable, so without the mint the
+    # container refuses startup and restarts forever.
+    "change_proposals": ("OSPREY_TERMINAL_SECRET",),
+    "live_switches": ("OSPREY_TERMINAL_SECRET",),
     # The gate on the optimizer's routes that move hardware. The service
     # refuses those routes while it is empty, so the mint is what arms them.
     "optimizer": ("OPTIMIZER_LAUNCH_TOKEN",),
