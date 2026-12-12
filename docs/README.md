@@ -119,7 +119,7 @@ makes it a committed doc image.
 
 Pages can embed videos recorded in the real Web Terminal on the
 `demo` tutorial stack. The landing page plays the demo: it opens on the
-facility overview in the Screens tile, then makes three
+facility overview in the Screens tab, then makes three
 requests to the agent (a 3D plot, a correlation plot, a logbook post), cut to a
 50–80 second window. The agent's working time is sped up; a clock burned into every frame
 shows the real elapsed time, and a badge shows the speed-up while it applies.
