@@ -1,2 +1,2 @@
-A facility collection may name screens of a declared screen set: the image
-build leaves them unjudged and `osprey build` holds them to the set's directory.
+A facility collection can open screens from a declared screen set, and
+`osprey build` checks them on the host, where the set's directory is.
