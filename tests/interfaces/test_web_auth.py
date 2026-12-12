@@ -1759,6 +1759,10 @@ _EXPECTED_PANEL_HOP_ROUTES = {
     ("DELETE", "/panel/canopy/mcp"),
 }
 
+#: A note handle and a topic-note handle in the form the note routes take.
+_NOTE_HANDLE = "0" * 64 + ":0"
+_TOPIC_NOTE_HANDLE = "topic:" + "0" * 64
+
 #: Routes that must stay operator-only. Each is a real route in the tree (see
 #: ``web_terminal/routes/`` and ``artifacts/app.py``) picked because a panel
 #: token reaching it would be an escalation: config writes, scaffold creation,
@@ -1775,8 +1779,9 @@ _EXPECTED_OPERATOR_ROUTES = [
     ("POST", "/api/scaffold/untracked/register"),
     ("GET", "/api/claude-memory"),
     ("POST", "/api/claude-memory"),
-    ("PUT", "/api/claude-memory/CLAUDE.md"),
-    ("DELETE", "/api/claude-memory/CLAUDE.md"),
+    ("PUT", f"/api/claude-memory/{_NOTE_HANDLE}"),
+    ("DELETE", f"/api/claude-memory/{_NOTE_HANDLE}"),
+    ("DELETE", f"/api/claude-memory/{_TOPIC_NOTE_HANDLE}"),
     ("POST", "/api/chat"),
     ("POST", "/api/terminal/posture"),
     ("GET", "/api/terminal/posture"),
