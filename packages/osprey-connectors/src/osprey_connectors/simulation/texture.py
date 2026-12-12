@@ -283,6 +283,7 @@ class TextureModel(LUMEModel):
         clock: Callable[[], float] = time.time,
     ) -> None:
         self._clock = clock
+        self._motion_clock = clock
         self._seeds: dict[str, SeedRecord] = {
             str(address): seed for address, seed in (seeds.get("seeds") or {}).items()
         }
@@ -742,9 +743,18 @@ class TextureModel(LUMEModel):
             return value
         return series.clamp(value, band[0], band[1])
 
+    def _read_motion_at(self, clock: Callable[[], float]) -> None:
+        """Take the motion and pulse traces of a read at ``clock``'s instant from now on.
+
+        The composite that owns this model hands it the clock its reads
+        follow. Writes, responses and momentary releases stay on the model's
+        own clock.
+        """
+        self._motion_clock = clock
+
     @override
     def _get(self, names: list[str]) -> dict[str, object]:
-        t_s = float(self._clock())
+        t_s = float(self._motion_clock())
         outputs: dict[str, object] = {}
         for name in names:
             held = self._held_value(name)

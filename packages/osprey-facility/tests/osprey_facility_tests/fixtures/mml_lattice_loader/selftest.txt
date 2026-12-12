@@ -1,0 +1,10 @@
+# The lattice-only loader self-test. Written by mml_lattice_loader_selftest.m; do not edit.
+matlab: 26.1.0.3276743 (R2026a) Update 3
+pass the reload sets THERING from the configuration
+pass the reload leaves every family's mode as it was
+pass the reload leaves the AD as it was
+pass the loader leaves the folder off the path
+pass a folder with no lattice loader is refused
+pass no named folder is refused
+checks: 6
+failed: 0
