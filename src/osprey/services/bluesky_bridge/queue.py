@@ -1941,8 +1941,9 @@ async def abort_running_plan(
     and did not happen:
 
     - 200 ``{aborted: true, abort_pending, paused_first, manager_state, msg}``.
-      ``abort_pending`` true means the manager accepted the abort and is still
-      unwinding, not that it failed.
+      ``abort_pending`` true means the manager accepted the abort but was still
+      active when the bridge stopped waiting for the run to end: the plan may
+      still be running.
     - 409 ``nothing_running`` — no plan was under way (or it ended while the
       abort was being prepared). Nothing was stopped because there was nothing
       to stop.

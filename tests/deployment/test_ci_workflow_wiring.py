@@ -6468,6 +6468,30 @@ def test_unit_lane_uploads_its_diagnostics__mutation_narrows_to_failure() -> Non
         test_unit_lane_uploads_its_diagnostics(mutated)
 
 
+#: The step that uploads a passing lane's agent transcripts.
+TRANSCRIPT_UPLOAD_STEP = "Upload agent transcripts"
+
+
+def test_agentic_lanes_upload_their_transcripts_on_pass(workflow: dict[str, Any]) -> None:
+    """A passing agentic run is the baseline a failing one is read against, so
+    its transcripts are uploaded too. The capture step runs on failure only and
+    already carries them then; this one runs on success, under a per-cell name,
+    and uploads nothing in a cell that wrote none."""
+    upload = _find_named_step(workflow, DISPATCH_STACK_JOB, TRANSCRIPT_UPLOAD_STEP)
+    assert upload["if"] == "success()"
+    assert str(upload["uses"]).startswith("actions/upload-artifact@")
+    assert upload["with"]["path"].rstrip("/") == "ci-diag/agent"
+    assert "${{ matrix.lane }}" in upload["with"]["name"]
+    assert upload["with"]["if-no-files-found"] == "ignore"
+
+
+def test_agentic_lanes_upload_their_transcripts_on_pass__mutation_narrows_to_failure() -> None:
+    mutated = copy.deepcopy(_load_workflow())
+    _find_named_step(mutated, DISPATCH_STACK_JOB, TRANSCRIPT_UPLOAD_STEP)["if"] = "failure()"
+    with pytest.raises(AssertionError):
+        test_agentic_lanes_upload_their_transcripts_on_pass(mutated)
+
+
 def test_unit_lane_does_not_set_faulthandler_timeout(workflow: dict[str, Any]) -> None:
     """The subtle one: the ini option arms a watchdog that kills workers.
 

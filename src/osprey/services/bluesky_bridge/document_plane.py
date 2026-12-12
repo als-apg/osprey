@@ -125,6 +125,9 @@ _MAX_EXPECTED_POINTS = 200
 
 _expected_lock = Lock()
 _expected_points: OrderedDict[str, int] = OrderedDict()
+# When each run's first row arrived, in the worker's own clock (the event
+# document's ``time``). Retained on the same terms as the point counts.
+_first_rows: OrderedDict[str, float] = OrderedDict()
 
 
 # --------------------------------------------------------------------- progress
@@ -151,6 +154,34 @@ def get_expected_points(run_id: str) -> int | None:
     """The point count *run_id* declared, if it declared one."""
     with _expected_lock:
         return _expected_points.get(run_id)
+
+
+def record_first_row(run_id: str, moment: float | None) -> None:
+    """Remember when *run_id*'s first row arrived; ``None`` forgets it.
+
+    Only the first call with a time counts, so later rows never move it.
+    """
+    with _expected_lock:
+        if moment is None:
+            _first_rows.pop(run_id, None)
+            return
+        if run_id in _first_rows:
+            return
+        _first_rows[run_id] = moment
+        while len(_first_rows) > _MAX_EXPECTED_POINTS:
+            _first_rows.popitem(last=False)
+
+
+def first_row_at(run_id: str) -> float | None:
+    """When *run_id*'s first row arrived, in epoch seconds of the worker's clock.
+
+    ``None`` until the run has produced a row, and for a run this bridge did not
+    see start. Set-up a plan does before its first point (a write grant, a
+    survey of its channels) happens before this moment, so a rate measured
+    from it counts only the time the points themselves take.
+    """
+    with _expected_lock:
+        return _first_rows.get(run_id)
 
 
 def progress(run_id: str) -> dict[str, Any] | None:
@@ -187,6 +218,7 @@ def _clear() -> None:
     """Drop every recorded point count (test isolation only)."""
     with _expected_lock:
         _expected_points.clear()
+        _first_rows.clear()
 
 
 # ----------------------------------------------------------------- doc routing
@@ -212,6 +244,8 @@ class RunDocumentRouter:
         self._lock = Lock()
         # run uid -> recorder for that run
         self._recorders: OrderedDict[str, LiveRowRecorder] = OrderedDict()
+        # run uid -> the key its rows are recorded under (the OSPREY run id)
+        self._keys: dict[str, str] = {}
         # descriptor uid -> owning run uid
         self._descriptors: dict[str, str] = {}
 
@@ -222,7 +256,9 @@ class RunDocumentRouter:
             elif name == "descriptor":
                 self._on_descriptor(doc)
             elif name == "event":
-                self._forward(self._run_of_event(doc), name, doc)
+                run_uid = self._run_of_event(doc)
+                self._forward(run_uid, name, doc)
+                self._note_first_row(run_uid, doc)
             elif name == "stop":
                 self._on_stop(doc)
         except Exception:
@@ -251,6 +287,8 @@ class RunDocumentRouter:
             # is a non-positive one.
             declared = None
         record_expected_points(key, declared)
+        # Likewise the first-row time: a reused id starts its rate clock afresh.
+        record_first_row(key, None)
 
         # Which plan produced the run travels with its rows: a reader holding
         # only a run id cannot otherwise tell what the columns mean. Read here,
@@ -261,8 +299,10 @@ class RunDocumentRouter:
         with self._lock:
             self._recorders[run_uid] = recorder
             self._recorders.move_to_end(run_uid)
+            self._keys[run_uid] = key
             while len(self._recorders) > _MAX_TRACKED_RUNS:
                 evicted, _ = self._recorders.popitem(last=False)
+                self._keys.pop(evicted, None)
                 self._forget_descriptors(evicted)
         recorder("start", doc)
         # The rows under `key` are now this run's, so any settled figure cached
@@ -297,6 +337,7 @@ class RunDocumentRouter:
         # The rows themselves stay in `live_rows`, which owns their retention.
         with self._lock:
             self._recorders.pop(run_uid, None)
+            self._keys.pop(run_uid, None)
             self._forget_descriptors(run_uid)
 
     def _run_of_event(self, doc: dict[str, Any]) -> str | None:
@@ -305,6 +346,16 @@ class RunDocumentRouter:
             return None
         with self._lock:
             return self._descriptors.get(descriptor_uid)
+
+    def _note_first_row(self, run_uid: str | None, doc: dict[str, Any]) -> None:
+        """Record the event's time as its run's first row, if it is the first."""
+        moment = doc.get("time")
+        if not run_uid or isinstance(moment, bool) or not isinstance(moment, int | float):
+            return
+        with self._lock:
+            key = self._keys.get(run_uid)
+        if key is not None:
+            record_first_row(key, float(moment))
 
     def _forward(self, run_uid: str | None, name: str, doc: dict[str, Any]) -> None:
         if not run_uid:

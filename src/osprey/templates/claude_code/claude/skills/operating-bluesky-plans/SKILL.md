@@ -421,9 +421,12 @@ it:
   pending or running (it does not exist until the worker starts the plan —
   read that as "not yet", never "unknown"), and `progress` is absent until the
   run starts. `"stopped"` means a human stopped it, by any route.
-  - From the first progress reading, work out how long the run needs
+  - Once the run has a rate, work out how long it needs
     (`progress.remaining_s`, or the points left divided by `points_per_s`) and
-    say so to the operator.
+    say so to the operator. The rate is measured from the run's first point,
+    so the plan's set-up before it does not count. Both keys are absent until
+    the run has three points: then the time it needs is not known yet. Say
+    that, and read `get_run` again rather than estimating from `elapsed_s`.
   - When the run will outlast what this session can wait, say that plainly:
     where it stands (points so far of the total), how long it still needs, its
     run id, and that `get_run_data` reads it back once it ends. Never present
@@ -561,8 +564,10 @@ Its refusals each say precisely what did and did not happen:
 - **`manager_unreachable`** — the manager did not answer. The plan was **not**
   stopped.
 
-A successful abort returns `abort_pending: true` while the manager is still
-unwinding the run. That is the abort landing, not failing.
+A successful abort returns `abort_pending: false` once the run has ended.
+`abort_pending: true` means the bridge waited and the run had not ended: the
+plan may still be running. Say so, and check `queue_status` before reporting
+it stopped.
 
 An abort is not the end of the story for the queue. The aborted item goes back
 to the front of it, and the next `queue_start` is refused with

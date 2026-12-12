@@ -62,17 +62,17 @@ from osprey.mcp_server.http import notify_agent_activity_async
 # ``abort_poll_interval=0.5``) and the queueserver zmq client's per-call recv
 # timeout (``bluesky_queueserver_api`` default, 2.0s):
 #
-#     sleep budget      20 polls x 0.5s                              = 10s
+#     sleep budget      20 + 20 polls x 0.5s                         = 20s
 #     manager calls     1 initial status + 1 initial re_pause
 #                       + 20 poll statuses + 19 re_pause re-issues
-#                       + 1 re_abort + 1 final status  = 43 round trips
-#                       43 x 2.0s                                    = 86s
+#                       + 1 re_abort + 20 settle statuses = 62 round trips
+#                       62 x 2.0s                                    = 124s
 #     ------------------------------------------------------------------
-#     true bound                                                     ~96s
+#     true bound                                                     ~144s
 #
 # That is the pathological "manager answers, but only just inside its own
 # timeout, every time" case; a manager that stops answering outright raises on
-# the first call and the abort fails fast. 120s sits ~25% above the bound, so a
+# the first call and the abort fails fast. 180s sits ~25% above the bound, so a
 # slow-but-answering manager can never make this tool report
 # ``bluesky_bridge_unreachable`` while the bridge is mid-abort -- telling the
 # agent the bridge is down when the halt is actually in progress, and inviting a
@@ -80,7 +80,7 @@ from osprey.mcp_server.http import notify_agent_activity_async
 # tool must keep failing fast on a dead bridge. Keep in step with
 # ``queue_backend.QueueBackend.abort``'s docstring and the bluesky-web sidecar's
 # ``queue_relay._ABORT_TIMEOUT``.
-_ABORT_TIMEOUT = 120.0  # seconds
+_ABORT_TIMEOUT = 180.0  # seconds
 
 
 @mcp.tool()
@@ -108,8 +108,9 @@ async def stop_run() -> str:
     Returns:
         JSON ``{"aborted": true, "abort_pending", "paused_first",
         "manager_state", "msg"}``. ``abort_pending: true`` means the manager
-        accepted the abort and is still unwinding — the abort landed; it is not
-        a failure. ``paused_first`` records whether the Run Engine had to be
+        accepted the abort but the run had not ended when the bridge stopped
+        waiting for it: the plan may still be running. Say so, and check
+        ``queue_status`` before reporting it stopped. ``paused_first`` records whether the Run Engine had to be
         paused first (the bridge does that for you). Report ``msg`` verbatim
         when it is non-empty.
 

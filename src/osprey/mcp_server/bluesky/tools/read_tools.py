@@ -132,12 +132,14 @@ async def get_run(run_id: str, wait_s: float = 0) -> str:
         UTC, ABSENT while the run is still pending), ``"finished_at"`` (ISO-8601
         UTC, present only on a final status), and ``"elapsed_s"`` (seconds the
         run has run so far, or ran in all once final; ABSENT when the start is
-        not known). Inside ``"progress"``: ``"points_per_s"`` (points so far
-        over ``"elapsed_s"``, ABSENT before the first point or without a start)
-        and ``"remaining_s"`` (the points left over that rate, ABSENT when no
-        point count was declared, the run is complete, or there is no rate).
-        ``"remaining_s"`` is an estimate from the rate so far, which counts
-        the plan's set-up before its first point.
+        not known). Inside ``"progress"``: ``"points_per_s"`` (the points
+        since the first one over the time since it arrived, ABSENT until the
+        run has three points: too few to estimate a time from, so the time
+        the run needs is not known yet) and ``"remaining_s"`` (the points left
+        over that rate, ABSENT when no point count was declared, the run is
+        complete, or there is no rate). The rate starts at the first point, so
+        the plan's set-up before it is not counted; ``"elapsed_s"`` does count
+        it and is no basis for an estimate.
 
         "stopped" means a human stopped it, by any route. An item that left the
         queue without a cleanly recorded finish reads as "error" by design, so

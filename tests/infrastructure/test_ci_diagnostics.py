@@ -590,22 +590,33 @@ def test_snapshot_records_every_container(fake_engine, tmp_path):
     assert not (written / "fake-c2.health.json").exists()
 
 
-def test_snapshot_is_taken_once_per_module(fake_engine, tmp_path):
-    """A failing engine is asked once per module, not once per failing test."""
+def test_snapshot_is_taken_once_per_module_and_phase(fake_engine, tmp_path):
+    """A failing engine is asked once per module and phase, not once per failing test.
+
+    A call failure and a later setup failure in the same module are two
+    snapshots: the second is taken minutes later against the same stack (a
+    rerun's setup waiting out a plan that would not stop, say), and it is the
+    only record of what the stack did in between.
+    """
     snapshots = ContainerSnapshots(tmp_path / "diag", "gw0", fake_engine.name)
 
     first = snapshots.capture("tests/test_a.py::test_one", "call")
     second = snapshots.capture("tests/test_a.py::test_two", "call")
+    setup = snapshots.capture("tests/test_a.py::test_two", "setup")
+    setup_again = snapshots.capture("tests/test_a.py::test_three", "setup")
     other = snapshots.capture("tests/test_b.py::test_one", "setup")
 
     assert first is not None and second is None
+    assert setup is not None and setup_again is None
     assert other is not None and other != first
     assert sorted(p.name for p in snapshots.root.iterdir()) == [
         "gw0--tests_test_a.py",
-        "gw0--tests_test_b.py",
+        "gw0--tests_test_a.py--setup",
+        "gw0--tests_test_b.py--setup",
     ]
+    assert (setup / "failure.txt").read_text().splitlines()[1] == "phase=setup"
     id_listings = [call for call in _engine_calls(tmp_path) if call.startswith("ps -aq ")]
-    assert len(id_listings) == 2 * len(snapshot_label_filters())
+    assert len(id_listings) == 3 * len(snapshot_label_filters())
 
 
 def test_snapshot_lists_only_labelled_containers(fake_engine, tmp_path):

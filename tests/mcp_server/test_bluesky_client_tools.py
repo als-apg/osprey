@@ -118,6 +118,7 @@ def test_get_run_docstring_names_every_key_the_run_record_can_emit(monkeypatch):
             "complete": False,
         },
     )
+    monkeypatch.setattr(document_plane, "first_row_at", lambda run_id: 1_005.0)
 
     pending = {
         "item_uid": "u1",
@@ -159,7 +160,7 @@ def test_get_run_docstring_names_every_key_the_run_record_can_emit(monkeypatch):
     assert {"item_uid", "run_uid", "error", "progress"} <= all_keys
     assert {"started_at", "finished_at", "elapsed_s"} <= all_keys
 
-    # `progress` gains its rate keys from the record, once the run has a start.
+    # `progress` gains its rate keys from the record, once its first row has arrived.
     progress_keys = set(
         runs.record_from_item(running, runs.STATUS_RUNNING, now=1_020.0)["progress"]
     )
