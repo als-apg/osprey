@@ -41,6 +41,7 @@ from pathlib import Path
 import pytest
 
 import osprey
+import osprey_connectors
 from osprey.cli.build_cmd import _profile_image_checks_context
 from osprey.cli.templates.manager import TemplateManager
 from osprey.integrations.canopy import LIBRARY_SUBPATH, image_check
@@ -63,6 +64,7 @@ NO_COLLECTIONS = "no facility collections, none checked"
 #: The directory that holds the ``osprey`` package: an interpreter made here sees
 #: OSPREY through it, and nothing else this environment has installed.
 OSPREY_ROOT = Path(osprey.__file__).resolve().parent.parent
+CONNECTORS_ROOT = Path(osprey_connectors.__file__).resolve().parent.parent
 
 #: The stand-in for a ``canopy_mcp`` module: it prints its name and arguments
 #: and exits with the code it is told to.
@@ -123,15 +125,17 @@ def collections_check(rendered_checks) -> str:
 
 
 def _make_venv(root: Path) -> Path:
-    """A virtual environment whose only package is OSPREY's; returns its ``bin``.
+    """A virtual environment whose only packages are OSPREY's; returns its ``bin``.
 
     The check module imports nothing outside the standard library and its own
-    package, so the sources alone are enough to run it.
+    package, so the sources alone are enough to run it. The collections check
+    names the workspace layout once CANOPY is there, so the connectors'
+    sources are seen too.
     """
     venv.EnvBuilder(with_pip=False, system_site_packages=False, symlinks=True).create(root)
     bin_dir = root / "bin"
     (_site_packages(bin_dir) / "osprey-sources.pth").write_text(
-        f"{OSPREY_ROOT}\n", encoding="utf-8"
+        f"{OSPREY_ROOT}\n{CONNECTORS_ROOT}\n", encoding="utf-8"
     )
     return bin_dir
 
@@ -424,9 +428,7 @@ class TestTheCollectionsCheckWithCanopy:
         _with_collections(tmp_path)
         result = _run(collections_check, stand_in_bin, tmp_path, STAND_IN_EXIT="0")
         assert result.returncode == 0, result.stderr
-        assert result.stdout == (
-            "collections web/canopy/collections --library web/canopy/library\n"
-        )
+        assert result.stdout == "collections web/canopy/collections\n"
 
     @pytest.mark.parametrize("code", [1, 2, 3])
     def test_a_failing_check_fails_the_build(self, collections_check, stand_in_bin, tmp_path, code):
@@ -492,7 +494,52 @@ class TestTheRealCollectionsCheck:
 
         refused = _run(collections_check, test_interpreter_bin, deployment)
         assert refused.returncode == 3, refused.stdout + refused.stderr
-        assert refused.stdout == "collections: 2 checked, 1 refused\n"
-        assert "canopy_mcp.collections: refused: " in refused.stderr
-        assert "elsewhere.json" in refused.stderr
+        assert refused.stdout == "collections: 2 checked, 0 refused\n"
+        assert refused.stderr == (
+            "osprey.canopy.collections: refused: collection: elsewhere.json: members[0].screen: "
+            "the library holds no screen 'library/sr/not-in-the-library'\n"
+        )
         assert COLLECTIONS_NOT_INSTALLED not in refused.stdout
+
+    @pytest.mark.canopy
+    def test_a_member_of_a_declared_screen_set_is_left_unjudged(
+        self, collections_check, test_interpreter_bin, tmp_path
+    ):
+        """The set is the host's: the image does not hold it, so its members are not judged."""
+        deployment = tmp_path / "deployment"
+        shipped = Path(TemplateManager().template_root) / "apps" / "demo"
+        shutil.copytree(shipped / LIBRARY_SUBPATH, deployment / LIBRARY_SUBPATH)
+        (deployment / "build").mkdir()
+        (deployment / "build" / "config.yml").write_text(
+            "web:\n  panels:\n    canopy:\n      screen_sets:\n"
+            "        control-room: var/canopy/control-room\n",
+            encoding="utf-8",
+        )
+        directory = _with_collections(deployment)
+        members = [
+            {"screen": "library/control-room/common/OpsLauncher"},
+            {"screen": "library/facility/overview"},
+        ]
+        (directory / "phoebus.json").write_text(
+            json.dumps({"name": "Phoebus", "members": members}), encoding="utf-8"
+        )
+
+        passing = _run(collections_check, test_interpreter_bin, deployment)
+        assert passing.returncode == 0, passing.stdout + passing.stderr
+        assert passing.stdout == (
+            "collections: 1 checked, 0 refused\n"
+            "collection: phoebus.json: 1 member is not judged here: the screen set "
+            "'control-room' is at 'var/canopy/control-room', which is not a directory "
+            "on this machine\n"
+        )
+        assert passing.stderr == ""
+
+        members.append({"screen": "library/elsewhere/ALSMain"})
+        (directory / "phoebus.json").write_text(
+            json.dumps({"name": "Phoebus", "members": members}), encoding="utf-8"
+        )
+        refused = _run(collections_check, test_interpreter_bin, deployment)
+        assert refused.returncode == 3, refused.stdout + refused.stderr
+        assert "members[2].screen: the library holds no screen 'library/elsewhere/ALSMain'" in (
+            refused.stderr
+        )

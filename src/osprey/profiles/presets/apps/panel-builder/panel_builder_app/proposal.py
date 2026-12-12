@@ -64,6 +64,8 @@ IMAGE_PROPS: dict[str, tuple[str, ...]] = {
 _EXTERNAL_IMAGE = re.compile(r"^(https?|data|blob):", re.IGNORECASE)
 
 # ── which nodes write (CANOPY's rule) ────────────────────────────────────────
+# Restated from ``canopy_mcp.channels``, as this app runs without CANOPY;
+# tests/integrations/canopy/test_panel_builder_write_rule.py holds them equal.
 
 WRITE_CAPABLE_TYPES = frozenset(
     {
@@ -75,8 +77,13 @@ WRITE_CAPABLE_TYPES = frozenset(
         "pv-enum-combobox",
         "pv-spinbox",
         "pv-radio-group",
+        "pv-scrollbar",
     }
 )
+#: Channel keys a write-capable widget only reads, at any depth (CANOPY's
+#: ``written_channels``): a button's ``readbackPV`` is its state source.
+READ_ONLY_CHANNEL_KEYS = frozenset({"readbackPV"})
+
 CHANNEL_KEY = re.compile(
     r"pv|pvName|channel|[A-Za-z0-9]+_channels?|[a-z][A-Za-z0-9]*(?:Channel|PV)"
 )
@@ -273,25 +280,26 @@ def iter_nodes(node: Any) -> Iterator[dict[str, Any]]:
             yield from iter_nodes(child)
 
 
-def _channels(value: Any, key: str) -> Iterator[str]:
+def _written(value: Any, key: str = "") -> Iterator[str]:
+    """Every channel a write-capable widget's ``value`` (its props) names, but its readbacks."""
     if isinstance(value, str):
         if CHANNEL_KEY.fullmatch(key):
             yield value
     elif isinstance(value, list):
         for item in value:
-            yield from _channels(item, key)
+            yield from _written(item, key)
     elif isinstance(value, dict):
         for k, v in value.items():
-            if k not in SKIPPED_PROPS:
-                yield from _channels(v, str(k))
+            if k not in SKIPPED_PROPS and k not in READ_ONLY_CHANNEL_KEYS:
+                yield from _written(v, str(k))
 
 
 def find_writes(doc: Mapping[str, Any], file: str = "") -> tuple[list[Write], list[str], int]:
     """What this one file can write: ``(writes, screens referred to, rules that can retarget)``.
 
-    A write is a channel of a write-capable widget or the ``pvName`` of a
-    ``write_pv`` action (an action whose type still holds a macro counts, as it
-    may become one). Names are as written: macros are not substituted. The
+    A write is a channel of a write-capable widget (not a ``readbackPV``, which
+    it only reads) or the ``pvName`` of a ``write_pv`` action (an action whose
+    type still holds a macro counts, as it may become one). Names are as written: macros are not substituted. The
     screens this one embeds or opens are named and not opened here, and a rule
     that targets a node's actions or a channel key is counted and not evaluated.
     """
@@ -321,10 +329,8 @@ def find_writes(doc: Mapping[str, Any], file: str = "") -> tuple[list[Write], li
             refer(props.get("file"))
             continue
         if ntype in WRITE_CAPABLE_TYPES:
-            for key, value in props.items():
-                if key not in SKIPPED_PROPS:
-                    for channel in _channels(value, str(key)):
-                        add(node_id, str(ntype), channel)
+            for channel in _written(props):
+                add(node_id, str(ntype), channel)
         for action in props.get("actions") or []:
             if not isinstance(action, dict):
                 continue

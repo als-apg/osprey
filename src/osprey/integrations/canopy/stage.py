@@ -93,6 +93,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from osprey.integrations.canopy import (
+    FACILITY_COLLECTIONS_SUBPATH,
     LIBRARY_SUBPATH,
     PAYLOAD_DIRNAME,
     PROVEN_COMMITS,
@@ -410,10 +411,17 @@ def _declared_sets(repo_root: Path) -> tuple[ScreenSet, ...]:
 def check_library(repo_root: Path) -> tuple[str, ...]:
     """Refuse a screen library whose report no longer covers its files.
 
+    The facility collections beside it are held to it as well: every screen
+    member has to name a screen the library or a declared screen set holds.
+
     :return: What was left unjudged on this machine, one line each.
     :raises StaleLibrary: with every line of the refusal.
     """
-    verdict = library_is_fresh(repo_root / LIBRARY_SUBPATH, _declared_sets(repo_root))
+    verdict = library_is_fresh(
+        repo_root / LIBRARY_SUBPATH,
+        _declared_sets(repo_root),
+        repo_root / FACILITY_COLLECTIONS_SUBPATH,
+    )
     if not verdict:
         raise StaleLibrary(verdict.lines)
     return verdict.notes

@@ -195,7 +195,6 @@ class TestWhatTheTemplateShips:
             for top in (f"sr/sector-{n:02d}", f"sr/_vacuum-{n:02d}"):
                 expected += [(top, pv) for pv in _sector_writes(n)]
         expected += [
-            ("sr/sector-01", "BTS:DIAG:TV:07:PADDLE:RB"),
             ("sr/sector-01", "BTS:DIAG:TV:07:PADDLE:SP"),
             ("sr/sector-01", "loc://srtv1"),
         ]
@@ -205,16 +204,16 @@ class TestWhatTheTemplateShips:
         report = json.loads((library / REPORT_JSON).read_bytes())
         tops = [row["top"] for row in report["writeBindings"]]
         vacuum = {n: len(_sector_writes(n)) for n in range(1, 13)}
-        # The four at the end: _tv and _KnobDevice on their own, their macro-only
-        # names left unresolved.
-        assert len(tops) == 195 + 2 * sum(vacuum.values()) + 3 + 4
+        # The three at the end: _tv and _KnobDevice on their own, their macro-only
+        # names left unresolved. A button's readback is not a write.
+        assert len(tops) == 161 + 2 * sum(vacuum.values()) + 2 + 3
         assert {top: tops.count(top) for top in set(tops)} == {
-            "gtl/GTL": 141,
-            "bts/BTS": 53,
+            "gtl/GTL": 113,
+            "bts/BTS": 47,
             "sr/orbit-feedback": 1,
-            "common/embedded/_tv": 3,
+            "common/embedded/_tv": 2,
             "common/embedded/_KnobDevice": 1,
-            **{f"sr/sector-{n:02d}": w + (3 if n == 1 else 0) for n, w in vacuum.items()},
+            **{f"sr/sector-{n:02d}": w + (2 if n == 1 else 0) for n, w in vacuum.items()},
             **{f"sr/_vacuum-{n:02d}": w for n, w in vacuum.items()},
         }
         # Every vacuum write is one push button; BTS and GTL have one each.

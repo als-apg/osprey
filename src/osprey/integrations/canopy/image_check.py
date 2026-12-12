@@ -11,9 +11,14 @@ has just copied in::
 
 ``library`` holds the screen library the image serves to its write-binding
 report (``canopy_mcp.report --check``). ``collections`` holds every facility
-collection the image serves to CANOPY's own rules, its library screens judged
-against that same library (``canopy_mcp.collections_cli``); a deployment
-without a collections directory has none to check and says so.
+collection the image serves to CANOPY's own rules (``canopy_mcp.collections_cli``),
+then every screen member to the screens the viewer can open
+(:func:`~osprey.integrations.canopy.library.collection_refusals`): a member
+is held to that same library, unless it lies below the folder of a screen set
+the rendered config declares. Those sets are the host's and the image holds
+none of them, so such a member is left unjudged and the check says so; the
+host-side build judges it against the set. A deployment without a collections
+directory has none to check and says so.
 
 Both run with the CANOPY the image carries. An image without CANOPY serves
 neither and has nothing to check: each check says so and passes. Any other
@@ -24,7 +29,10 @@ a build log tells them apart.
 ``python -I`` keeps the copied deployment tree, which is the working directory,
 from shadowing this module or CANOPY; each check runs CANOPY the same way. This
 module imports nothing outside the standard library and its package's
-stdlib-only names, so it runs in an image whatever else that image lacks.
+stdlib-only names, so it runs in an image whatever else that image lacks. The
+collections check alone reads the rendered config, with the YAML reader and
+the workspace layout every OSPREY install carries, and only once it knows
+CANOPY is there.
 """
 
 from __future__ import annotations
@@ -37,7 +45,16 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from osprey.integrations.canopy import FACILITY_COLLECTIONS_SUBPATH, LIBRARY_SUBPATH
-from osprey.integrations.canopy.library import DEPLOYMENT_IGNORED_NAMES, IGNORED_NAMES_ENV
+from osprey.integrations.canopy.library import (
+    DEPLOYMENT_IGNORED_NAMES,
+    IGNORED_NAMES_ENV,
+    ScreenSet,
+    collection_refusals,
+    configured_screen_sets,
+    judge,
+    scan,
+    screen_ids,
+)
 
 #: What each check says when the image carries no CANOPY.
 LIBRARY_NOT_INSTALLED = "canopy not installed, library not served"
@@ -47,6 +64,10 @@ NO_COLLECTIONS = "no facility collections, none checked"
 
 #: The CANOPY package both checks run.
 CANOPY_PACKAGE = "canopy_mcp"
+#: The exit status of a refused collection, CANOPY's own for one.
+COLLECTIONS_REFUSED = 3
+#: What starts each line of a screen member the collections check refuses.
+REFUSED_PREFIX = "osprey.canopy.collections: refused: "
 
 
 def canopy_installed() -> bool:
@@ -71,13 +92,25 @@ def library_command() -> list[str]:
 
 
 def collections_command() -> list[str]:
-    """What the collections check runs, from the deployment directory."""
-    return _command(
-        f"{CANOPY_PACKAGE}.collections_cli",
-        FACILITY_COLLECTIONS_SUBPATH.as_posix(),
-        "--library",
-        LIBRARY_SUBPATH.as_posix(),
-    )
+    """What the collections check runs of CANOPY, from the deployment directory.
+
+    No ``--library``: the screen members are judged here, where the declared
+    screen sets are known (:func:`check_collections`).
+    """
+    return _command(f"{CANOPY_PACKAGE}.collections_cli", FACILITY_COLLECTIONS_SUBPATH.as_posix())
+
+
+def declared_sets() -> tuple[ScreenSet, ...]:
+    """The screen sets the rendered config in the working directory declares; none without one."""
+    from osprey_connectors.workspace import RENDERED_CONFIG_RELPATH
+
+    path = Path(RENDERED_CONFIG_RELPATH)
+    if not path.is_file():
+        return ()
+    import yaml
+
+    config = yaml.safe_load(path.read_text(encoding="utf-8"))
+    return configured_screen_sets(config, Path(), LIBRARY_SUBPATH)
 
 
 def _run(command: Sequence[str]) -> int:
@@ -95,14 +128,30 @@ def check_library() -> int:
 
 
 def check_collections() -> int:
-    """Every facility collection against CANOPY's rules and the library."""
+    """Every facility collection against CANOPY's rules, then its screen members.
+
+    A member below a declared set's folder is noted on stdout, a member that
+    names nothing is refused on stderr. The status is CANOPY's when its check
+    fails, else :data:`COLLECTIONS_REFUSED` for a refused member.
+    """
     if not canopy_installed():
         print(COLLECTIONS_NOT_INSTALLED)
         return 0
     if not Path(FACILITY_COLLECTIONS_SUBPATH).is_dir():
         print(NO_COLLECTIONS)
         return 0
-    return _run(collections_command())
+    status = _run(collections_command())
+    library = Path(LIBRARY_SUBPATH)
+    listed = judge(scan(library)).files if library.is_dir() else ()
+    screens = screen_ids(path for path, _sha in listed)
+    faults, notes = collection_refusals(FACILITY_COLLECTIONS_SUBPATH, screens, declared_sets())
+    for note in notes:
+        print(note)
+    for fault in faults:
+        sys.stderr.write(f"{REFUSED_PREFIX}{fault}\n")
+    if status:
+        return status
+    return COLLECTIONS_REFUSED if faults else 0
 
 
 CHECKS = {"library": check_library, "collections": check_collections}

@@ -12,13 +12,10 @@ fail the tool call — whatever the input, the state of the filesystem, or
 whether a web terminal is listening.
 """
 
-import json
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
 import pytest
 
 from osprey_connectors.workspace import DEFAULT_AGENT_DATA_BASE_DIR
+from tests._stub_http import serving
 
 HOOK_NAME = "osprey_notebook_update.py"
 
@@ -241,41 +238,27 @@ def test_malformed_stdin_fails_open(tmp_path, hook_runner_raw, stdin):
 
 @pytest.fixture
 def activity_server():
-    """Stub web terminal recording POST /api/agent-activity bodies.
+    """Stub web terminal answering POST /api/agent-activity with an empty 200.
 
-    Yields ``(port, received)``; ``received`` grows a decoded body per POST,
-    appended before the response is written, so a hook subprocess that has
-    exited has necessarily already been recorded.
+    Yields a :class:`~tests._stub_http.StubServer`; read what it was sent with
+    :func:`_received`. A request is recorded before it is answered, so a hook
+    subprocess that has exited has necessarily already been recorded.
     """
-    received = []
+    with serving({"*": None}) as server:
+        yield server
 
-    class Handler(BaseHTTPRequestHandler):
-        def do_POST(self):  # http.server API
-            length = int(self.headers.get("Content-Length", 0))
-            received.append(
-                {
-                    "path": self.path,
-                    "body": json.loads(self.rfile.read(length) or b"{}"),
-                    "content_type": self.headers.get("Content-Type"),
-                }
-            )
-            self.send_response(200)
-            self.send_header("Content-Length", "0")
-            self.end_headers()
 
-        def log_message(self, *args):  # silence test output
-            pass
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(
-        target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
-    )
-    thread.start()
-    try:
-        yield server.server_address[1], received
-    finally:
-        server.shutdown()
-        server.server_close()
+def _received(server):
+    """Each POST the stub got, as its path, decoded body and content type."""
+    return [
+        {
+            "path": request.path,
+            "body": request.json() if request.raw else {},
+            "content_type": request.headers.get("Content-Type"),
+        }
+        for request in server.requests()
+        if request.method == "POST"
+    ]
 
 
 def make_notebook(tmp_path, relpath, subdir=NOTEBOOKS_SUBDIR):
@@ -300,12 +283,12 @@ def test_notebooks_edit_posts_one_activity_frame(
     *relative to* the notebooks root — an absolute path would name a container
     directory the operator never sees.
     """
-    port, received = activity_server
-    monkeypatch.setenv("OSPREY_WEB_PORT", str(port))
+    monkeypatch.setenv("OSPREY_WEB_PORT", str(activity_server.port))
     nb_path = make_notebook(tmp_path, relpath)
 
     run_notebook_update_hook({"notebook_path": str(nb_path)}, cwd=tmp_path)
 
+    received = _received(activity_server)
     assert len(received) == 1
     assert received[0]["path"] == "/api/agent-activity"
     assert received[0]["content_type"] == "application/json"
@@ -324,12 +307,12 @@ def test_artifacts_edit_posts_nothing(
     glowing the JUPYTER entry for one would point the operator at a panel
     that does not hold the file.
     """
-    port, received = activity_server
-    monkeypatch.setenv("OSPREY_WEB_PORT", str(port))
+    monkeypatch.setenv("OSPREY_WEB_PORT", str(activity_server.port))
     nb_path = make_notebook(tmp_path, "plot.ipynb", subdir="artifacts")
 
     run_notebook_update_hook({"notebook_path": str(nb_path)}, cwd=tmp_path)
 
+    received = _received(activity_server)
     assert received == []
 
 
@@ -337,13 +320,13 @@ def test_notebook_outside_agent_data_posts_nothing(
     tmp_path, monkeypatch, run_notebook_update_hook, activity_server
 ):
     """A notebook edited anywhere else in the project badges nothing either."""
-    port, received = activity_server
-    monkeypatch.setenv("OSPREY_WEB_PORT", str(port))
+    monkeypatch.setenv("OSPREY_WEB_PORT", str(activity_server.port))
     nb_path = tmp_path / "loose.ipynb"
     nb_path.write_text("{}")
 
     run_notebook_update_hook({"notebook_path": str(nb_path)}, cwd=tmp_path)
 
+    received = _received(activity_server)
     assert received == []
 
 
@@ -402,8 +385,7 @@ def test_notebooks_edit_under_a_relocated_root_posts_one_activity_frame(
     tmp_path, monkeypatch, run_notebook_update_hook, activity_server
 ):
     """The badge follows a relocated ``agent_data.base_dir``."""
-    port, received = activity_server
-    monkeypatch.setenv("OSPREY_WEB_PORT", str(port))
+    monkeypatch.setenv("OSPREY_WEB_PORT", str(activity_server.port))
     (tmp_path / "config.yml").write_text("agent_data:\n  base_dir: relocated/agent_data\n")
     nb_path = tmp_path / "relocated/agent_data" / NOTEBOOKS_SUBDIR / "scan.ipynb"
     nb_path.parent.mkdir(parents=True)
@@ -411,6 +393,7 @@ def test_notebooks_edit_under_a_relocated_root_posts_one_activity_frame(
 
     run_notebook_update_hook({"notebook_path": str(nb_path)}, cwd=tmp_path)
 
+    received = _received(activity_server)
     assert len(received) == 1
     assert received[0]["body"]["target"]["detail"] == "scan.ipynb"
 
