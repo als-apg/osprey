@@ -11,8 +11,18 @@ runs in this process on loopback, holding the test fake forge, and the admin's
 terminal is pointed at it. ``--no-forge`` builds the deployment without the
 service and starts none.
 
-Each login's URL is printed, with the one-time ``?token=`` that signs its
-browser in, and written to ``serve.json`` under the root once every terminal
+The live-switches service always runs in this process too, over the switch
+store under the root. Only the admin's terminal is handed its own login
+directory of that store and the service's address, so the admin's switches are
+moved through the service as a deployment moves them; the other logins have no
+store. Every login gets its own state and memory directories under the root,
+and the shared login is opened by two people, each on a port of their own.
+
+Each terminal answers under its login's mount (``/u/<login>``) as well as on
+bare paths, standing in for nginx, so the printed URL, the ``?token=`` exchange
+that signs the browser in and the assets the page names all work without it.
+Each login's URL is printed with its one-time token, one per person for the
+shared login, and written to ``serve.json`` under the root once every terminal
 answers. The walk runs until interrupted, then stops every process it started.
 """
 
@@ -33,8 +43,14 @@ from typing import Final
 
 import httpx
 
-from tests.fixtures.settings_walk import ADMIN, LOGINS, Walk, build_walk, walk_rows
-from tests.fixtures.settings_walk.harness import declares_service, operator_secret, panel_token
+from tests.fixtures.settings_walk import ADMIN, LOGINS, SHARED, Walk, build_walk, walk_rows
+from tests.fixtures.settings_walk.harness import (
+    SHARED_PEOPLE,
+    declares_service,
+    login_environment,
+    operator_secret,
+    panel_token,
+)
 
 __all__ = ["SERVE_FILE", "main"]
 
@@ -42,6 +58,8 @@ __all__ = ["SERVE_FILE", "main"]
 SERVE_FILE: Final = "serve.json"
 #: The variable the admin render's change-proposals entry reads its address from.
 _SERVICE_URL_ENV: Final = "CHANGE_PROPOSALS_URL"
+#: The variable the admin render's live-switches entry reads its address from.
+_SWITCH_URL_ENV: Final = "LIVE_SWITCHES_URL"
 #: How long a terminal may take to answer its first request, in seconds.
 _START_TIMEOUT_S: Final = 180.0
 #: The repository root, which the terminal processes import the fixture from.
@@ -76,13 +94,44 @@ def _service(walk: Walk, store_root: Path) -> Iterator[str | None]:
         yield url
 
 
-def _environment(walk: Walk, login: str, store_root: Path, service_url: str | None) -> dict:
+@contextmanager
+def _switch_service(switch_root: Path) -> Iterator[str]:
+    """The live-switches service over ``switch_root``, on loopback; its URL."""
+    from osprey.interfaces._serving import run_app_server
+    from tests.fixtures.settings_walk.harness import switch_service_app
+
+    with run_app_server(switch_service_app(switch_root)) as url:
+        yield url
+
+
+def _mount(login: str) -> str:
+    from osprey.interfaces.common_middleware import url_mount_prefix
+
+    return url_mount_prefix(login)
+
+
+def _environment(
+    walk: Walk,
+    login: str,
+    store_root: Path,
+    port: int,
+    services: dict[str, str | None],
+) -> dict:
+    from osprey.interfaces.common_middleware import WEB_PORT_ENV
+    from osprey.interfaces.live_switches import STORE_ROOT_ENV as SWITCH_STORE_ENV
     from osprey.interfaces.web_auth import OPERATOR_SECRET_ENV, PANEL_TOKEN_ENV
     from osprey.settings_changes.store import ADMINS_ENV, STORE_ROOT_ENV
 
     render = walk.render(login)
+    # A variable the launching shell holds must not hand a login a store or a
+    # directory that is not its own.
+    inherited = {
+        name: value
+        for name, value in os.environ.items()
+        if name not in (SWITCH_STORE_ENV, _SWITCH_URL_ENV, _SERVICE_URL_ENV)
+    }
     env = {
-        **os.environ,
+        **inherited,
         "PYTHONPATH": os.pathsep.join(filter(None, [str(_REPO), os.environ.get("PYTHONPATH")])),
         "OSPREY_TERMINAL_USER": login,
         OPERATOR_SECRET_ENV: operator_secret(login),
@@ -91,9 +140,18 @@ def _environment(walk: Walk, login: str, store_root: Path, service_url: str | No
         ADMINS_ENV: ADMIN,
         "CONFIG_FILE": str(render / "config.yml"),
         "OSPREY_CONFIG": str(render / "config.yml"),
+        # Names the session cookie by port: cookies ignore ports, so terminals
+        # on one host would otherwise sign each other's browsers out.
+        WEB_PORT_ENV: str(port),
+        **login_environment(walk, login, walk.root),
     }
-    if service_url is not None:
-        env[_SERVICE_URL_ENV] = service_url
+    if login == ADMIN:
+        for name, url in (
+            (_SERVICE_URL_ENV, services["proposals"]),
+            (_SWITCH_URL_ENV, services["switches"]),
+        ):
+            if url is not None:
+                env[name] = url
     return env
 
 
@@ -109,48 +167,78 @@ def _answers(url: str, login: str) -> bool:
     return response.status_code == 200
 
 
-def _start(walk: Walk, store_root: Path, service_url: str | None, stack: ExitStack) -> dict:
-    """Start every login's terminal; each login's URL, port and log once all answer."""
+def _start(walk: Walk, store_root: Path, services: dict[str, str | None], stack: ExitStack) -> dict:
+    """Start every login's terminal; each login's URLs, directories and log once all answer."""
+    from osprey.agent_runner.project_paths import CLAUDE_CONFIG_DIR_ENV
+    from osprey.interfaces.live_switches import STORE_ROOT_ENV as SWITCH_STORE_ENV
+    from osprey.services.auth_sidecar.revocation import STATE_DIR_ENV
+
     logs = walk.root / "logs"
     logs.mkdir(exist_ok=True)
     started: dict[str, dict] = {}
     for login in LOGINS:
         port = _reserve_port(stack)
+        people = (
+            {person: _reserve_port(stack) for person in SHARED_PEOPLE} if login == SHARED else {}
+        )
         log = (logs / f"{login}.log").open("w", encoding="utf-8")
         stack.callback(log.close)
+        command = [
+            sys.executable,
+            "-m",
+            "tests.fixtures.settings_walk.terminal",
+            str(walk.render(login)),
+            str(port),
+        ]
+        if login == ADMIN:
+            command.append("--switches")
+        command += [f"--person={person}={held}" for person, held in people.items()]
+        env = _environment(walk, login, store_root, port, services)
         process = subprocess.Popen(
-            [
-                sys.executable,
-                "-m",
-                "tests.fixtures.settings_walk.terminal",
-                str(walk.render(login)),
-                str(port),
-            ],
+            command,
             cwd=walk.root,
-            env=_environment(walk, login, store_root, service_url),
+            env=env,
             stdout=log,
             stderr=subprocess.STDOUT,
         )
         stack.callback(_stop, process)
-        started[login] = {"process": process, "port": port, "log": str(logs / f"{login}.log")}
+        started[login] = {
+            "process": process,
+            "port": port,
+            "people": people,
+            "log": str(logs / f"{login}.log"),
+            "live_switches_dir": env.get(SWITCH_STORE_ENV),
+            "state_dir": env[STATE_DIR_ENV],
+            "claude_config_dir": env[CLAUDE_CONFIG_DIR_ENV],
+        }
     deadline = time.monotonic() + _START_TIMEOUT_S
     for login, entry in started.items():
-        url = f"http://127.0.0.1:{entry['port']}"
+        url = f"http://127.0.0.1:{entry['port']}{_mount(login)}"
         while not _answers(url, login):
             if entry["process"].poll() is not None:
                 raise RuntimeError(f"{login}'s terminal exited; see {entry['log']}")
             if time.monotonic() > deadline:
                 raise RuntimeError(f"{login}'s terminal did not answer; see {entry['log']}")
             time.sleep(0.5)
+    return {login: _served(login, entry) for login, entry in started.items()}
+
+
+def _served(login: str, entry: dict) -> dict:
+    """What ``serve.json`` names for one login's terminal."""
+
+    def door(port: int) -> dict[str, str]:
+        url = f"http://127.0.0.1:{port}{_mount(login)}"
+        return {"url": url, "login_url": f"{url}/?token={operator_secret(login)}"}
+
     return {
-        login: {
-            "url": f"http://127.0.0.1:{entry['port']}",
-            "login_url": f"http://127.0.0.1:{entry['port']}/?token={operator_secret(login)}",
-            "operator_secret": operator_secret(login),
-            "panel_token": panel_token(login),
-            "log": entry["log"],
-        }
-        for login, entry in started.items()
+        **door(entry["port"]),
+        "operator_secret": operator_secret(login),
+        "panel_token": panel_token(login),
+        "log": entry["log"],
+        "live_switches_dir": entry["live_switches_dir"],
+        "state_dir": entry["state_dir"],
+        "claude_config_dir": entry["claude_config_dir"],
+        "people": {person: door(port) for person, port in entry["people"].items()},
     }
 
 
@@ -186,12 +274,24 @@ def main(argv: list[str] | None = None) -> int:
     with ExitStack() as stack:
         try:
             service_url = stack.enter_context(_service(walk, store_root))
-            logins = _start(walk, store_root, service_url, stack)
-            served = {"store_root": str(store_root), "service_url": service_url, "logins": logins}
+            switch_root = walk.root / "live_switches"
+            switch_url = stack.enter_context(_switch_service(switch_root))
+            services = {"proposals": service_url, "switches": switch_url}
+            logins = _start(walk, store_root, services, stack)
+            served = {
+                "store_root": str(store_root),
+                "service_url": service_url,
+                "switch_root": str(switch_root),
+                "switch_service_url": switch_url,
+                "logins": logins,
+            }
             (walk.root / SERVE_FILE).write_text(json.dumps(served, indent=2), encoding="utf-8")
             print(f"service: {service_url or 'not enabled (--no-forge)'}", flush=True)
+            print(f"live switches: {switch_url}", flush=True)
             for login, entry in logins.items():
                 print(f"{login}: {entry['login_url']}", flush=True)
+                for person, door in entry["people"].items():
+                    print(f"{login} as {person}: {door['login_url']}", flush=True)
             print("serving; Ctrl-C stops every terminal", flush=True)
             while True:
                 time.sleep(3600)
