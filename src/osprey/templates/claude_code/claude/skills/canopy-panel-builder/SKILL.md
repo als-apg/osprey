@@ -325,10 +325,6 @@ committed.
 
 ## Push to the shared library
 
-Where the `propose_panel` tool is offered (the panel-builder app), a screen
-goes to the library through it: follow the propose-panel skill. The rest of
-this section applies only where it is not offered.
-
 Use `request_push` when the server offers push and the user asks for a screen
 to be shared. The call files a request. It publishes nothing. An administrator
 reviews the request and accepts or rejects it outside this session.
