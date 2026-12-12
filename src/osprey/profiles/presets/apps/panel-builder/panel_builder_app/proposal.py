@@ -64,6 +64,8 @@ IMAGE_PROPS: dict[str, tuple[str, ...]] = {
 _EXTERNAL_IMAGE = re.compile(r"^(https?|data|blob):", re.IGNORECASE)
 
 # ── which nodes write (CANOPY's rule) ────────────────────────────────────────
+# Restated from ``canopy_mcp.channels``, as this app runs without CANOPY;
+# tests/integrations/canopy/test_panel_builder_write_rule.py holds them equal.
 
 WRITE_CAPABLE_TYPES = frozenset(
     {
@@ -75,6 +77,7 @@ WRITE_CAPABLE_TYPES = frozenset(
         "pv-enum-combobox",
         "pv-spinbox",
         "pv-radio-group",
+        "pv-scrollbar",
     }
 )
 #: Channel keys a write-capable widget only reads, at any depth (CANOPY's

@@ -432,6 +432,12 @@ def test_a_buttons_readback_channel_is_not_a_write() -> None:
     assert [(w.node, w.kind, w.channel) for w in writes] == [("b", "pv-button", "SR:CMD")]
 
 
+def test_a_scrollbar_writes() -> None:
+    doc = screen([{"id": "s", "type": "pv-scrollbar", "props": {"pv": "SR:POS"}}])
+    writes, _, _ = pp.find_writes(doc)
+    assert [(w.node, w.kind, w.channel) for w in writes] == [("s", "pv-scrollbar", "SR:POS")]
+
+
 def test_the_description_lists_the_writes_and_says_what_was_not_read() -> None:
     doc = screen(
         [
