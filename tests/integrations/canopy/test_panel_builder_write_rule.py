@@ -24,3 +24,7 @@ def test_the_channel_key_is_canopys() -> None:
 
 def test_the_props_never_read_for_channels_are_canopys() -> None:
     assert proposal.SKIPPED_PROPS == channels.SKIPPED_PROPS
+
+
+def test_the_keys_only_read_are_canopys() -> None:
+    assert proposal.READ_ONLY_CHANNEL_KEYS == channels.READ_ONLY_CHANNEL_KEYS

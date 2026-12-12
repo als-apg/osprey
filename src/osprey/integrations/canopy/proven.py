@@ -38,7 +38,7 @@ from dataclasses import dataclass
 #: The canopy-contract check runs against exactly these; a payload and the shipped
 #: library's report must name them.
 PROVEN_COMMITS: dict[str, str] = {
-    "canopy": "fcc0e83c08d016c551061ad2459607773447af9a",  # osprey:not-a-port (a sha)
+    "canopy": "d23339408d0143e9eeaf3a85f104489527c703b5",  # osprey:not-a-port (a sha)
     "PyDMConverter": "d886296367ff090189faddce2002ecbd34bf5b2b",
 }
 
@@ -58,7 +58,7 @@ PAYLOAD_COMMITS: dict[str, str] = {
     "canopy-screen-runtime": "2ae932de9f7dd3d611180202102eed66b6e5fa98",
     "react-trace": "512ec44684729cf8ee8ae5983937a662167350f0",
     "canopy-sdk-js": "d6bde8ae69e9d1abd074e918757866740dcf6e4b",
-    "builder": "fcc0e83c08d016c551061ad2459607773447af9a",
+    "builder": "d23339408d0143e9eeaf3a85f104489527c703b5",
 }
 
 #: Where each repository of :data:`PROVEN_COMMITS` and :data:`PAYLOAD_COMMITS` is public.
@@ -80,7 +80,7 @@ PAYLOAD_BUILD: dict[str, str] = {
     "builder.branch": "osprey",
     "SDK_PACKS": _MIRROR + "sdk-js/releases/download/v0.3.1-als.10",
     "pnpm": "11.1.1",
-    "canopy.version": "0.0.2.dev598+gfcc0e83c0",
+    "canopy.version": "0.0.2.dev603+gd23339408",
     "PyDMConverter.version": "1.1.2.dev129+gd88629636",
 }
 

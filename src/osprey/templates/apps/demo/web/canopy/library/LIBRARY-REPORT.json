@@ -1,7 +1,7 @@
 {
   "generator": {
     "schema": "canopy-library-report/1",
-    "canopy_version": "0.0.2.dev598+gfcc0e83c0"
+    "canopy_version": "0.0.2.dev603+gd23339408"
   },
   "files": {
     "digest": "sha256:7f76b00186df002f9ec431cff4d42f32c84d6a7d3543bf88c6cc5e1bd1fe3cd1",
@@ -2451,17 +2451,6 @@
     {
       "top": "bts/BTS",
       "screen": "common/embedded/_tv",
-      "instance": "/0:w-147",
-      "nodeId": "w-005",
-      "kind": "pv-button",
-      "pvAsWritten": "${paddle_rb}",
-      "pvResolved": "BTS:DIAG:TV:06:PADDLE:RB",
-      "local": false,
-      "unresolvedMacro": false
-    },
-    {
-      "top": "bts/BTS",
-      "screen": "common/embedded/_tv",
       "instance": "/1:w-148",
       "nodeId": "w-004",
       "kind": "pv-button",
@@ -2478,17 +2467,6 @@
       "kind": "pv-button",
       "pvAsWritten": "${paddle}",
       "pvResolved": "BTS:DIAG:TV:05:PADDLE:SP",
-      "local": false,
-      "unresolvedMacro": false
-    },
-    {
-      "top": "bts/BTS",
-      "screen": "common/embedded/_tv",
-      "instance": "/1:w-148",
-      "nodeId": "w-005",
-      "kind": "pv-button",
-      "pvAsWritten": "${paddle_rb}",
-      "pvResolved": "BTS:DIAG:TV:05:PADDLE:RB",
       "local": false,
       "unresolvedMacro": false
     },
@@ -2517,17 +2495,6 @@
     {
       "top": "bts/BTS",
       "screen": "common/embedded/_tv",
-      "instance": "/2:w-149",
-      "nodeId": "w-005",
-      "kind": "pv-button",
-      "pvAsWritten": "${paddle_rb}",
-      "pvResolved": "BTS:DIAG:TV:04:PADDLE:RB",
-      "local": false,
-      "unresolvedMacro": false
-    },
-    {
-      "top": "bts/BTS",
-      "screen": "common/embedded/_tv",
       "instance": "/3:w-150",
       "nodeId": "w-004",
       "kind": "pv-button",
@@ -2544,17 +2511,6 @@
       "kind": "pv-button",
       "pvAsWritten": "${paddle}",
       "pvResolved": "BTS:DIAG:TV:03:PADDLE:SP",
-      "local": false,
-      "unresolvedMacro": false
-    },
-    {
-      "top": "bts/BTS",
-      "screen": "common/embedded/_tv",
-      "instance": "/3:w-150",
-      "nodeId": "w-005",
-      "kind": "pv-button",
-      "pvAsWritten": "${paddle_rb}",
-      "pvResolved": "BTS:DIAG:TV:03:PADDLE:RB",
       "local": false,
       "unresolvedMacro": false
     },
@@ -2583,17 +2539,6 @@
     {
       "top": "bts/BTS",
       "screen": "common/embedded/_tv",
-      "instance": "/4:w-151",
-      "nodeId": "w-005",
-      "kind": "pv-button",
-      "pvAsWritten": "${paddle_rb}",
-      "pvResolved": "BTS:DIAG:TV:02:PADDLE:RB",
-      "local": false,
-      "unresolvedMacro": false
-    },
-    {
-      "top": "bts/BTS",
-      "screen": "common/embedded/_tv",
       "instance": "/5:w-152",
       "nodeId": "w-004",
       "kind": "pv-button",
@@ -2610,17 +2555,6 @@
       "kind": "pv-button",
       "pvAsWritten": "${paddle}",
       "pvResolved": "BTS:DIAG:TV:01:PADDLE:SP",
-      "local": false,
-      "unresolvedMacro": false
-    },
-    {
-      "top": "bts/BTS",
-      "screen": "common/embedded/_tv",
-      "instance": "/5:w-152",
-      "nodeId": "w-005",
-      "kind": "pv-button",
-      "pvAsWritten": "${paddle_rb}",
-      "pvResolved": "BTS:DIAG:TV:01:PADDLE:RB",
       "local": false,
       "unresolvedMacro": false
     },
@@ -3043,17 +2977,6 @@
       "unresolvedMacro": true
     },
     {
-      "top": "common/embedded/_tv",
-      "screen": "common/embedded/_tv",
-      "instance": "",
-      "nodeId": "w-005",
-      "kind": "pv-button",
-      "pvAsWritten": "${paddle_rb}",
-      "pvResolved": "",
-      "local": false,
-      "unresolvedMacro": true
-    },
-    {
       "top": "gtl/GTL",
       "screen": "gtl/GTL",
       "instance": "",
@@ -3090,32 +3013,10 @@
       "top": "gtl/GTL",
       "screen": "gtl/GTL",
       "instance": "",
-      "nodeId": "w-039",
-      "kind": "pv-button",
-      "pvAsWritten": "GTL:GUN:EGUN:01:AUX_ON:RB",
-      "pvResolved": "GTL:GUN:EGUN:01:AUX_ON:RB",
-      "local": false,
-      "unresolvedMacro": false
-    },
-    {
-      "top": "gtl/GTL",
-      "screen": "gtl/GTL",
-      "instance": "",
       "nodeId": "w-043",
       "kind": "pv-button",
       "pvAsWritten": "GTL:GUN:EGUN:01:HV_ON:SP",
       "pvResolved": "GTL:GUN:EGUN:01:HV_ON:SP",
-      "local": false,
-      "unresolvedMacro": false
-    },
-    {
-      "top": "gtl/GTL",
-      "screen": "gtl/GTL",
-      "instance": "",
-      "nodeId": "w-043",
-      "kind": "pv-button",
-      "pvAsWritten": "GTL:GUN:EGUN:01:HV_ON:RB",
-      "pvResolved": "GTL:GUN:EGUN:01:HV_ON:RB",
       "local": false,
       "unresolvedMacro": false
     },
@@ -3134,32 +3035,10 @@
       "top": "gtl/GTL",
       "screen": "gtl/GTL",
       "instance": "",
-      "nodeId": "w-044",
-      "kind": "pv-button",
-      "pvAsWritten": "GTL:GUN:EGUN:01:HEATER_ON:RB",
-      "pvResolved": "GTL:GUN:EGUN:01:HEATER_ON:RB",
-      "local": false,
-      "unresolvedMacro": false
-    },
-    {
-      "top": "gtl/GTL",
-      "screen": "gtl/GTL",
-      "instance": "",
       "nodeId": "w-121",
       "kind": "pv-button",
       "pvAsWritten": "BR:DIAG:TV:01:PADDLE:SP",
       "pvResolved": "BR:DIAG:TV:01:PADDLE:SP",
-      "local": false,
-      "unresolvedMacro": false
-    },
-    {
-      "top": "gtl/GTL",
-      "screen": "gtl/GTL",
-      "instance": "",
-      "nodeId": "w-121",
-      "kind": "pv-button",
-      "pvAsWritten": "BR:DIAG:TV:01:PADDLE:RB",
-      "pvResolved": "BR:DIAG:TV:01:PADDLE:RB",
       "local": false,
       "unresolvedMacro": false
     },
@@ -3189,32 +3068,10 @@
       "top": "gtl/GTL",
       "screen": "gtl/GTL",
       "instance": "",
-      "nodeId": "w-125",
-      "kind": "pv-button",
-      "pvAsWritten": "GTL:RF:SHB:01:PHASE_ON:RB",
-      "pvResolved": "GTL:RF:SHB:01:PHASE_ON:RB",
-      "local": false,
-      "unresolvedMacro": false
-    },
-    {
-      "top": "gtl/GTL",
-      "screen": "gtl/GTL",
-      "instance": "",
       "nodeId": "w-126",
       "kind": "pv-button",
       "pvAsWritten": "GTL:RF:SHB:01:HV_ON:SP",
       "pvResolved": "GTL:RF:SHB:01:HV_ON:SP",
-      "local": false,
-      "unresolvedMacro": false
-    },
-    {
-      "top": "gtl/GTL",
-      "screen": "gtl/GTL",
-      "instance": "",
-      "nodeId": "w-126",
-      "kind": "pv-button",
-      "pvAsWritten": "GTL:RF:SHB:01:HV_ON:RB",
-      "pvResolved": "GTL:RF:SHB:01:HV_ON:RB",
       "local": false,
       "unresolvedMacro": false
     },
@@ -3233,32 +3090,10 @@
       "top": "gtl/GTL",
       "screen": "gtl/GTL",
       "instance": "",
-      "nodeId": "w-127",
-      "kind": "pv-button",
-      "pvAsWritten": "GTL:RF:SHB:02:PHASE_ON:RB",
-      "pvResolved": "GTL:RF:SHB:02:PHASE_ON:RB",
-      "local": false,
-      "unresolvedMacro": false
-    },
-    {
-      "top": "gtl/GTL",
-      "screen": "gtl/GTL",
-      "instance": "",
       "nodeId": "w-128",
       "kind": "pv-button",
       "pvAsWritten": "GTL:RF:SHB:02:HV_ON:SP",
       "pvResolved": "GTL:RF:SHB:02:HV_ON:SP",
-      "local": false,
-      "unresolvedMacro": false
-    },
-    {
-      "top": "gtl/GTL",
-      "screen": "gtl/GTL",
-      "instance": "",
-      "nodeId": "w-128",
-      "kind": "pv-button",
-      "pvAsWritten": "GTL:RF:SHB:02:HV_ON:RB",
-      "pvResolved": "GTL:RF:SHB:02:HV_ON:RB",
       "local": false,
       "unresolvedMacro": false
     },
@@ -3287,17 +3122,6 @@
     {
       "top": "gtl/GTL",
       "screen": "common/embedded/_tv",
-      "instance": "/0:w-324",
-      "nodeId": "w-005",
-      "kind": "pv-button",
-      "pvAsWritten": "${paddle_rb}",
-      "pvResolved": "LTB:DIAG:TV:05:PADDLE:RB",
-      "local": false,
-      "unresolvedMacro": false
-    },
-    {
-      "top": "gtl/GTL",
-      "screen": "common/embedded/_tv",
       "instance": "/2:w-326",
       "nodeId": "w-004",
       "kind": "pv-button",
@@ -3314,17 +3138,6 @@
       "kind": "pv-button",
       "pvAsWritten": "${paddle}",
       "pvResolved": "LTB:DIAG:TV:04:PADDLE:SP",
-      "local": false,
-      "unresolvedMacro": false
-    },
-    {
-      "top": "gtl/GTL",
-      "screen": "common/embedded/_tv",
-      "instance": "/2:w-326",
-      "nodeId": "w-005",
-      "kind": "pv-button",
-      "pvAsWritten": "${paddle_rb}",
-      "pvResolved": "LTB:DIAG:TV:04:PADDLE:RB",
       "local": false,
       "unresolvedMacro": false
     },
@@ -3353,17 +3166,6 @@
     {
       "top": "gtl/GTL",
       "screen": "common/embedded/_tv",
-      "instance": "/3:w-327",
-      "nodeId": "w-005",
-      "kind": "pv-button",
-      "pvAsWritten": "${paddle_rb}",
-      "pvResolved": "LTB:DIAG:TV:03:PADDLE:RB",
-      "local": false,
-      "unresolvedMacro": false
-    },
-    {
-      "top": "gtl/GTL",
-      "screen": "common/embedded/_tv",
       "instance": "/4:w-328",
       "nodeId": "w-004",
       "kind": "pv-button",
@@ -3380,17 +3182,6 @@
       "kind": "pv-button",
       "pvAsWritten": "${paddle}",
       "pvResolved": "LTB:DIAG:TV:02:PADDLE:SP",
-      "local": false,
-      "unresolvedMacro": false
-    },
-    {
-      "top": "gtl/GTL",
-      "screen": "common/embedded/_tv",
-      "instance": "/4:w-328",
-      "nodeId": "w-005",
-      "kind": "pv-button",
-      "pvAsWritten": "${paddle_rb}",
-      "pvResolved": "LTB:DIAG:TV:02:PADDLE:RB",
       "local": false,
       "unresolvedMacro": false
     },
@@ -3419,17 +3210,6 @@
     {
       "top": "gtl/GTL",
       "screen": "common/embedded/_tv",
-      "instance": "/5:w-329",
-      "nodeId": "w-005",
-      "kind": "pv-button",
-      "pvAsWritten": "${paddle_rb}",
-      "pvResolved": "LTB:DIAG:TV:01:PADDLE:RB",
-      "local": false,
-      "unresolvedMacro": false
-    },
-    {
-      "top": "gtl/GTL",
-      "screen": "common/embedded/_tv",
       "instance": "/6:w-330",
       "nodeId": "w-004",
       "kind": "pv-button",
@@ -3446,17 +3226,6 @@
       "kind": "pv-button",
       "pvAsWritten": "${paddle}",
       "pvResolved": "LN:DIAG:TV:02:PADDLE:SP",
-      "local": false,
-      "unresolvedMacro": false
-    },
-    {
-      "top": "gtl/GTL",
-      "screen": "common/embedded/_tv",
-      "instance": "/6:w-330",
-      "nodeId": "w-005",
-      "kind": "pv-button",
-      "pvAsWritten": "${paddle_rb}",
-      "pvResolved": "LN:DIAG:TV:02:PADDLE:RB",
       "local": false,
       "unresolvedMacro": false
     },
@@ -3485,17 +3254,6 @@
     {
       "top": "gtl/GTL",
       "screen": "common/embedded/_tv",
-      "instance": "/7:w-331",
-      "nodeId": "w-005",
-      "kind": "pv-button",
-      "pvAsWritten": "${paddle_rb}",
-      "pvResolved": "LN:DIAG:TV:01:PADDLE:RB",
-      "local": false,
-      "unresolvedMacro": false
-    },
-    {
-      "top": "gtl/GTL",
-      "screen": "common/embedded/_tv",
       "instance": "/8:w-332",
       "nodeId": "w-004",
       "kind": "pv-button",
@@ -3512,17 +3270,6 @@
       "kind": "pv-button",
       "pvAsWritten": "${paddle}",
       "pvResolved": "GTL:DIAG:TV:02:PADDLE:SP",
-      "local": false,
-      "unresolvedMacro": false
-    },
-    {
-      "top": "gtl/GTL",
-      "screen": "common/embedded/_tv",
-      "instance": "/8:w-332",
-      "nodeId": "w-005",
-      "kind": "pv-button",
-      "pvAsWritten": "${paddle_rb}",
-      "pvResolved": "GTL:DIAG:TV:02:PADDLE:RB",
       "local": false,
       "unresolvedMacro": false
     },
@@ -3551,17 +3298,6 @@
     {
       "top": "gtl/GTL",
       "screen": "common/embedded/_tv",
-      "instance": "/9:w-333",
-      "nodeId": "w-005",
-      "kind": "pv-button",
-      "pvAsWritten": "${paddle_rb}",
-      "pvResolved": "GTL:DIAG:TV:01:PADDLE:RB",
-      "local": false,
-      "unresolvedMacro": false
-    },
-    {
-      "top": "gtl/GTL",
-      "screen": "common/embedded/_tv",
       "instance": "/10:w-334",
       "nodeId": "w-004",
       "kind": "pv-button",
@@ -3578,17 +3314,6 @@
       "kind": "pv-button",
       "pvAsWritten": "${paddle}",
       "pvResolved": "BTS:DIAG:TV:07:PADDLE:SP",
-      "local": false,
-      "unresolvedMacro": false
-    },
-    {
-      "top": "gtl/GTL",
-      "screen": "common/embedded/_tv",
-      "instance": "/10:w-334",
-      "nodeId": "w-005",
-      "kind": "pv-button",
-      "pvAsWritten": "${paddle_rb}",
-      "pvResolved": "BTS:DIAG:TV:07:PADDLE:RB",
       "local": false,
       "unresolvedMacro": false
     },
@@ -3617,17 +3342,6 @@
     {
       "top": "gtl/GTL",
       "screen": "common/embedded/_tv",
-      "instance": "/11:w-335",
-      "nodeId": "w-005",
-      "kind": "pv-button",
-      "pvAsWritten": "${paddle_rb}",
-      "pvResolved": "BTS:DIAG:TV:06:PADDLE:RB",
-      "local": false,
-      "unresolvedMacro": false
-    },
-    {
-      "top": "gtl/GTL",
-      "screen": "common/embedded/_tv",
       "instance": "/12:w-336",
       "nodeId": "w-004",
       "kind": "pv-button",
@@ -3644,17 +3358,6 @@
       "kind": "pv-button",
       "pvAsWritten": "${paddle}",
       "pvResolved": "BTS:DIAG:TV:05:PADDLE:SP",
-      "local": false,
-      "unresolvedMacro": false
-    },
-    {
-      "top": "gtl/GTL",
-      "screen": "common/embedded/_tv",
-      "instance": "/12:w-336",
-      "nodeId": "w-005",
-      "kind": "pv-button",
-      "pvAsWritten": "${paddle_rb}",
-      "pvResolved": "BTS:DIAG:TV:05:PADDLE:RB",
       "local": false,
       "unresolvedMacro": false
     },
@@ -3683,17 +3386,6 @@
     {
       "top": "gtl/GTL",
       "screen": "common/embedded/_tv",
-      "instance": "/13:w-337",
-      "nodeId": "w-005",
-      "kind": "pv-button",
-      "pvAsWritten": "${paddle_rb}",
-      "pvResolved": "BTS:DIAG:TV:04:PADDLE:RB",
-      "local": false,
-      "unresolvedMacro": false
-    },
-    {
-      "top": "gtl/GTL",
-      "screen": "common/embedded/_tv",
       "instance": "/14:w-338",
       "nodeId": "w-004",
       "kind": "pv-button",
@@ -3710,17 +3402,6 @@
       "kind": "pv-button",
       "pvAsWritten": "${paddle}",
       "pvResolved": "BTS:DIAG:TV:03:PADDLE:SP",
-      "local": false,
-      "unresolvedMacro": false
-    },
-    {
-      "top": "gtl/GTL",
-      "screen": "common/embedded/_tv",
-      "instance": "/14:w-338",
-      "nodeId": "w-005",
-      "kind": "pv-button",
-      "pvAsWritten": "${paddle_rb}",
-      "pvResolved": "BTS:DIAG:TV:03:PADDLE:RB",
       "local": false,
       "unresolvedMacro": false
     },
@@ -3749,17 +3430,6 @@
     {
       "top": "gtl/GTL",
       "screen": "common/embedded/_tv",
-      "instance": "/15:w-339",
-      "nodeId": "w-005",
-      "kind": "pv-button",
-      "pvAsWritten": "${paddle_rb}",
-      "pvResolved": "BTS:DIAG:TV:02:PADDLE:RB",
-      "local": false,
-      "unresolvedMacro": false
-    },
-    {
-      "top": "gtl/GTL",
-      "screen": "common/embedded/_tv",
       "instance": "/16:w-340",
       "nodeId": "w-004",
       "kind": "pv-button",
@@ -3776,17 +3446,6 @@
       "kind": "pv-button",
       "pvAsWritten": "${paddle}",
       "pvResolved": "BTS:DIAG:TV:01:PADDLE:SP",
-      "local": false,
-      "unresolvedMacro": false
-    },
-    {
-      "top": "gtl/GTL",
-      "screen": "common/embedded/_tv",
-      "instance": "/16:w-340",
-      "nodeId": "w-005",
-      "kind": "pv-button",
-      "pvAsWritten": "${paddle_rb}",
-      "pvResolved": "BTS:DIAG:TV:01:PADDLE:RB",
       "local": false,
       "unresolvedMacro": false
     },
@@ -3815,17 +3474,6 @@
     {
       "top": "gtl/GTL",
       "screen": "common/embedded/_tv",
-      "instance": "/17:w-341",
-      "nodeId": "w-005",
-      "kind": "pv-button",
-      "pvAsWritten": "${paddle_rb}",
-      "pvResolved": "BR:DIAG:TV:05:PADDLE:RB",
-      "local": false,
-      "unresolvedMacro": false
-    },
-    {
-      "top": "gtl/GTL",
-      "screen": "common/embedded/_tv",
       "instance": "/18:w-342",
       "nodeId": "w-004",
       "kind": "pv-button",
@@ -3842,17 +3490,6 @@
       "kind": "pv-button",
       "pvAsWritten": "${paddle}",
       "pvResolved": "BR:DIAG:TV:04:PADDLE:SP",
-      "local": false,
-      "unresolvedMacro": false
-    },
-    {
-      "top": "gtl/GTL",
-      "screen": "common/embedded/_tv",
-      "instance": "/18:w-342",
-      "nodeId": "w-005",
-      "kind": "pv-button",
-      "pvAsWritten": "${paddle_rb}",
-      "pvResolved": "BR:DIAG:TV:04:PADDLE:RB",
       "local": false,
       "unresolvedMacro": false
     },
@@ -3881,17 +3518,6 @@
     {
       "top": "gtl/GTL",
       "screen": "common/embedded/_tv",
-      "instance": "/19:w-343",
-      "nodeId": "w-005",
-      "kind": "pv-button",
-      "pvAsWritten": "${paddle_rb}",
-      "pvResolved": "BR:DIAG:TV:03:PADDLE:RB",
-      "local": false,
-      "unresolvedMacro": false
-    },
-    {
-      "top": "gtl/GTL",
-      "screen": "common/embedded/_tv",
       "instance": "/20:w-344",
       "nodeId": "w-004",
       "kind": "pv-button",
@@ -3908,17 +3534,6 @@
       "kind": "pv-button",
       "pvAsWritten": "${paddle}",
       "pvResolved": "BR:DIAG:TV:02:PADDLE:SP",
-      "local": false,
-      "unresolvedMacro": false
-    },
-    {
-      "top": "gtl/GTL",
-      "screen": "common/embedded/_tv",
-      "instance": "/20:w-344",
-      "nodeId": "w-005",
-      "kind": "pv-button",
-      "pvAsWritten": "${paddle_rb}",
-      "pvResolved": "BR:DIAG:TV:02:PADDLE:RB",
       "local": false,
       "unresolvedMacro": false
     },
@@ -5558,17 +5173,6 @@
       "kind": "pv-button",
       "pvAsWritten": "${paddle}",
       "pvResolved": "BTS:DIAG:TV:07:PADDLE:SP",
-      "local": false,
-      "unresolvedMacro": false
-    },
-    {
-      "top": "sr/sector-01",
-      "screen": "common/embedded/_tv",
-      "instance": "/0:w-017",
-      "nodeId": "w-005",
-      "kind": "pv-button",
-      "pvAsWritten": "${paddle_rb}",
-      "pvResolved": "BTS:DIAG:TV:07:PADDLE:RB",
       "local": false,
       "unresolvedMacro": false
     },
