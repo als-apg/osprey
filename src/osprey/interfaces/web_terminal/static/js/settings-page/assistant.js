@@ -3,7 +3,8 @@
  *
  * What the assistant of this login's render is given: its instruction
  * pieces, its helpers and its skills, read from GET /api/settings/assistant,
- * one tab each (the shared segmented control), each tab's title with its "?".
+ * one tab each (a tablist drawn as the shared segmented control), each tab's
+ * title with its "?". The arrow keys, Home and End move between the tabs.
  * The tab shown survives a redraw, and an entry brought into view opens its
  * tab first. Instructions and helpers are text. An instruction piece or a helper
  * opens in place to quote what it carries. Words come from the payload
@@ -25,7 +26,6 @@ import { fetchJSON } from '../api.js';
 import { el } from '/design-system/js/dom.js';
 import { icon } from '/design-system/js/icons.js';
 import { renderState } from '/design-system/js/panel-state.js';
-import { setSegmented, wireSegmented } from '/design-system/js/components/segmented.js';
 import { helpTitle, registerSettingsDetail, textEl } from './page.js';
 import {
   CONTROL_WORDS,
@@ -219,6 +219,21 @@ function candidateRow(candidate, staging) {
 /** The tabs, in order; a tab is drawn when it has something to show. */
 const TABS = /** @type {const} */ (['instructions', 'helpers', 'skills']);
 
+/** The keys that move between tabs, each mapped to the next index. */
+const TAB_KEYS = /** @type {Record<string, (at: number, count: number) => number>} */ ({
+  ArrowRight: (at, count) => (at + 1) % count,
+  ArrowLeft: (at, count) => (at - 1 + count) % count,
+  Home: () => 0,
+  End: (_at, count) => count - 1,
+});
+
+/** The selected look of the segmented control, carried by a tab's `aria-selected`. */
+const SELECTED_LOOK = /** @type {const} */ ({
+  background: 'var(--surface-selected)',
+  color: 'var(--text-primary)',
+  'box-shadow': 'inset 0 0 0 1px var(--border-default)',
+});
+
 /** The tab a search answer of each kind lands in. */
 const TAB_OF_KIND = /** @type {Record<string, string>} */ ({ helper: 'helpers', skill: 'skills' });
 
@@ -272,13 +287,40 @@ function tabContents(data, staging) {
  */
 function selectTab(body, value) {
   body.dataset.tab = value;
-  const seg = body.querySelector(':scope > .assistant-tabs');
-  if (seg) setSegmented(seg, value);
+  for (const tab of /** @type {NodeListOf<HTMLButtonElement>} */ (
+    body.querySelectorAll(':scope > .assistant-tabs > [role="tab"]')
+  )) {
+    const selected = tab.dataset.value === value;
+    tab.setAttribute('aria-selected', String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    for (const [prop, look] of Object.entries(SELECTED_LOOK)) {
+      tab.style.setProperty(prop, selected ? look : '');
+    }
+  }
   for (const panel of /** @type {NodeListOf<HTMLElement>} */ (
     body.querySelectorAll(':scope > .assistant-tab')
   )) {
     panel.hidden = panel.dataset.tab !== value;
   }
+}
+
+/**
+ * Move to the tab an arrow key, Home or End names, focusing and showing it.
+ * @param {HTMLElement} body
+ * @param {HTMLElement} seg
+ * @param {KeyboardEvent} event
+ */
+function moveTab(body, seg, event) {
+  const next = TAB_KEYS[event.key];
+  if (!next) return;
+  const tabs = [
+    .../** @type {NodeListOf<HTMLButtonElement>} */ (seg.querySelectorAll('[role="tab"]')),
+  ];
+  const at = tabs.findIndex((tab) => tab.getAttribute('aria-selected') === 'true');
+  const target = tabs[next(Math.max(at, 0), tabs.length)];
+  event.preventDefault();
+  selectTab(body, target.dataset.value ?? '');
+  target.focus();
 }
 
 /**
@@ -296,19 +338,26 @@ export function drawAssistant(body, data, staging = NO_STAGING) {
   const shown = TABS.filter((tab) => contents[tab].length);
   if (shown.length) {
     const seg = el('div', 'osprey-seg assistant-tabs');
-    seg.setAttribute('role', 'group');
+    seg.setAttribute('role', 'tablist');
     seg.setAttribute('aria-label', data.label);
     for (const tab of shown) {
       const button = /** @type {HTMLButtonElement} */ (el('button'));
       button.type = 'button';
+      button.id = `assistant-tab-${tab}`;
+      button.setAttribute('role', 'tab');
+      button.setAttribute('aria-controls', `assistant-panel-${tab}`);
       button.dataset.value = tab;
       button.textContent = data.tabs[tab].label;
+      button.addEventListener('click', () => selectTab(body, tab));
       seg.appendChild(button);
     }
-    wireSegmented(seg, (value) => selectTab(body, value));
+    seg.addEventListener('keydown', (event) => moveTab(body, seg, event));
     nodes.push(seg);
     for (const tab of shown) {
       const panel = el('div', 'assistant-tab');
+      panel.id = `assistant-panel-${tab}`;
+      panel.setAttribute('role', 'tabpanel');
+      panel.setAttribute('aria-labelledby', `assistant-tab-${tab}`);
       panel.dataset.tab = tab;
       panel.append(...contents[tab]);
       nodes.push(panel);

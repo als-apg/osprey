@@ -258,16 +258,40 @@ export function ensureDraft() {
 }
 
 /**
- * Stage `value` for the row `handle`. The server judges it, works out its
- * marks and keeps one line per row; a value equal to the row's base drops
- * the line. A refusal is kept as the row's error (the server's sentence)
- * and thrown.
+ * The line staging `value` shows until the server answers: the row's line
+ * with its new value, dropped when the value is back at the line's base.
+ * @param {string} handle
+ * @param {any} value
+ * @param {string} reason
+ * @param {DraftLine | undefined} before
+ * @returns {DraftLine | null}
+ */
+function provisionalLine(handle, value, reason, before) {
+  if (!before) {
+    return { id: handle, handle, old: null, new: value, marks: [], reason, drafted_by: 'person' };
+  }
+  if (Object.is(before.old, value)) return null;
+  return { ...before, new: value, reason: reason || before.reason };
+}
+
+/**
+ * Stage `value` for the row `handle`. The page shows the value at once; the
+ * server then judges it, works out its marks and keeps one line per row, and
+ * its line replaces the provisional one. A value equal to the row's base
+ * drops the line. A refusal puts the row back as it was, is kept as the
+ * row's error (the server's sentence) and thrown.
  * @param {string} handle
  * @param {any} value
  * @param {string} [reason]
  * @returns {Promise<DraftLine | null>}  the staged line, null when none is left
  */
 export async function stageLine(handle, value, reason = '') {
+  const before = lines.get(handle);
+  const provisional = provisionalLine(handle, value, reason, before);
+  if (provisional) lines.set(handle, provisional);
+  else lines.delete(handle);
+  errors.delete(handle);
+  notify();
   /** @type {{ line: DraftLine | null, removed: boolean }} */
   let answer;
   try {
@@ -276,11 +300,12 @@ export async function stageLine(handle, value, reason = '') {
       errorPrefix: 'Not added',
     });
   } catch (err) {
+    if (before) lines.set(handle, before);
+    else lines.delete(handle);
     errors.set(handle, err instanceof Error ? err.message : String(err));
     notify();
     throw err;
   }
-  errors.delete(handle);
   if (answer?.line) lines.set(handle, answer.line);
   else lines.delete(handle);
   notify();

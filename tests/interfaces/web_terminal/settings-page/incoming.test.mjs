@@ -156,15 +156,19 @@ function stubFetch() {
       }
       if (url.endsWith('/admin/accept-all')) {
         const taken = [];
+        const left = [];
         for (const r of requests) {
           for (const l of r.lines) {
-            if (l.state === 'sent' && !l.accept_all_skips && !l.typed_name && !l.refusal) {
+            if (l.state !== 'sent') continue;
+            if (!l.accept_all_skips && !l.typed_name && !l.refusal) {
               l.state = 'accepted';
               taken.push({ request_id: r.id, line_id: l.id });
+            } else {
+              left.push({ request_id: r.id, line_id: l.id, marks: l.marks });
             }
           }
         }
-        return reply(200, { accepted: taken, skipped: 2 });
+        return reply(200, { accepted: taken, skipped: left });
       }
       if (url.endsWith('/admin/preview')) {
         if (previewAnswer) return reply(previewAnswer.status, previewAnswer.body);
@@ -278,7 +282,10 @@ function allowedAtoms() {
   atoms.push('alice', 'bob', 'carol', 'Settings', EMPTY, MOVED, TYPE_NAME, FAILED, REFUSED);
   atoms.push(...Object.values(CONTROL_WORDS), 'limits.yml', 'profile.yml');
   for (const r of requests) {
-    for (const l of r.lines) atoms.push(String(l.old), String(l.new), l.reason, l.handle);
+    for (const l of r.lines) {
+      atoms.push(String(l.old), String(l.new), l.reason, l.handle);
+      atoms.push(l.old_word ?? '', l.new_word ?? '');
+    }
   }
   return atoms.filter(Boolean).sort((a, b) => b.length - a.length);
 }
@@ -352,6 +359,22 @@ describe('registration', () => {
 });
 
 describe('the waiting lines', () => {
+  test('a line prints the words its row shows, raw values only where a word is null', async () => {
+    const worded = findLine('l1');
+    Object.assign(worded, {
+      old: 'always',
+      old_word: 'Asks me first',
+      new_word: 'Runs without asking',
+    });
+    Object.assign(findLine('l2'), { old_word: null, new_word: null });
+    await openIncoming();
+    expect(row('l1').querySelector('.vals')?.textContent).toBe(
+      'Asks me first → Runs without asking'
+    );
+    expect(row('l2').querySelector('.vals')?.textContent).toBe('false → true');
+    expectOnlyServedWords(view());
+  });
+
   test('show values, sender, served marks and only served words', async () => {
     await openIncoming();
     const first = row('l1');
@@ -438,6 +461,7 @@ describe('accept and decline', () => {
     button('Decline', row('l1')).click();
     const input = /** @type {HTMLInputElement} */ (row('l1').querySelector('.decline-reason'));
     expect(input.placeholder).toBe('Reason for declining (optional)');
+    expect(input.getAttribute('aria-label')).toBe('Reason for declining (optional)');
     button('Decline', row('l1')).click();
     await settle();
     expect(posted('/admin/decline')[0].body).toEqual({
@@ -518,6 +542,62 @@ describe('accept all', () => {
     expectOnlyServedWords(view());
   });
 
+  test('names each line it left by its label and marks, and marks those rows', async () => {
+    await openIncoming();
+    button('Accept all', view()).click();
+    await settle();
+    const list = /** @type {HTMLElement} */ (view().querySelector('.incoming-skipped'));
+    expect(list).not.toBeNull();
+    const entries = [...list.querySelectorAll('.skipped-line')].map((n) => n.textContent);
+    expect(entries).toEqual([
+      'Write a channelLOOSENSacts outside OSPREY',
+      'SR:BPM1LOOSENS',
+      'Code review',
+    ]);
+    expect(row('l1').classList.contains('skipped')).toBe(true);
+    expect(row('l3').classList.contains('skipped')).toBe(true);
+    expect(row('l4').classList.contains('skipped')).toBe(true);
+    expectOnlyServedWords(view());
+  });
+
+  test('heads the left lines with the served word when there is one', async () => {
+    await openIncoming({
+      copy: { ...COPY, incoming: { ...COPY.incoming, accept_all_left: 'Left for you to decide' } },
+    });
+    button('Accept all', view()).click();
+    await settle();
+    const list = /** @type {HTMLElement} */ (view().querySelector('.incoming-skipped'));
+    expect(list.firstElementChild?.textContent).toBe('Left for you to decide');
+  });
+
+  test("sets each left line's label apart from its marks", async () => {
+    await openIncoming();
+    button('Accept all', view()).click();
+    await settle();
+    const entry = /** @type {HTMLElement} */ (
+      view().querySelector('.incoming-skipped .skipped-line')
+    );
+    expect(entry.querySelector('.lbl')?.textContent).toBe('Write a channel');
+    expect([...entry.querySelectorAll('.mark')].map((n) => n.textContent)).toEqual([
+      'LOOSENS',
+      'acts outside OSPREY',
+    ]);
+  });
+
+  test('drops a left line from the list once it is decided', async () => {
+    await openIncoming();
+    button('Accept all', view()).click();
+    await settle();
+    button('Decline', row('l3')).click();
+    await settle();
+    button('Decline', row('l3')).click();
+    await settle();
+    const entries = [...view().querySelectorAll('.incoming-skipped .skipped-line')].map(
+      (n) => /** @type {HTMLElement} */ (n).dataset.line
+    );
+    expect(entries).toEqual(['l1', 'l4']);
+  });
+
   test('is not offered when every waiting line is skipped', async () => {
     requests = [{ id: 'r2', sender: 'bob', lines: [requests[1].lines[0], requests[1].lines[1]] }];
     await openIncoming();
@@ -582,14 +662,24 @@ describe('prepare a pull request', () => {
     expect(view().textContent).toContain('Accepted, not yet in a pull request: 2');
   });
 
-  test('with no forge the dialog names the missing setup and prepares nothing', async () => {
+  test('with no forge the accepted lines say so and nothing offers to prepare them', async () => {
     await openIncoming({ forge_configured: false, no_forge: COPY.no_forge });
-    button('Prepare pull request', view()).click();
-    await settle();
-    expect(dialog().querySelector('.prepare-error')?.textContent).toBe(COPY.no_forge);
+    const way = /** @type {HTMLElement} */ (view().querySelector('.incoming-accepted'));
+    expect(way.querySelector('.accepted-head')?.textContent).toContain(
+      'Accepted, not yet in a pull request: 2'
+    );
+    expect(way.querySelector('.no-forge')?.textContent).toBe(COPY.no_forge);
+    expect(hasButton('Prepare pull request', view())).toBe(false);
+    expect(document.querySelector('.incoming-prepare')).toBeNull();
     expect(posted('/admin/preview')).toHaveLength(0);
     expect(posted('/admin/prepare')).toHaveLength(0);
-    button(CONTROL_WORDS.cancel, dialog()).click();
+    expectOnlyServedWords(view());
+  });
+
+  test('with no forge and no served sentence the copy sentence is shown', async () => {
+    await openIncoming({ forge_configured: false, no_forge: null });
+    expect(view().querySelector('.incoming-accepted .no-forge')?.textContent).toBe(COPY.no_forge);
+    expect(hasButton('Prepare pull request', view())).toBe(false);
   });
 
   test('a preview refused for a missing forge shows the served sentence', async () => {

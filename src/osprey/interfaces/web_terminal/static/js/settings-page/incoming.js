@@ -10,8 +10,10 @@
  * The admin accepts or declines line by line; a strict line asks for its name
  * typed first, and a line whose base moved shows the marks it has now and is
  * accepted only when confirmed. "Accept all" takes the lines the server does
- * not mark as skipped. The accepted lines are prepared into one pull request
- * from a dialog that names each file and whether the line adds or replaces.
+ * not mark as skipped, then names, line by line with its marks, each line it
+ * left waiting and marks those rows. The accepted lines are prepared into one pull request
+ * from a dialog that names each file and whether the line adds or replaces; with
+ * no forge configured, the accepted lines say so and no Prepare is offered.
  */
 
 import { fetchJSON } from '../api.js';
@@ -36,6 +38,8 @@ import { el } from '/design-system/js/dom.js';
  * One line of a request as the admin decides it.
  * @typedef {import('./draft.js').DraftLine & {
  *   state: string,
+ *   old_word?: string | null,
+ *   new_word?: string | null,
  *   typed_name: string | null,
  *   accept_all_skips: boolean,
  *   refusal: string | null,
@@ -44,6 +48,11 @@ import { el } from '/design-system/js/dom.js';
  */
 
 /** @typedef {{ id: string, sender: string, created?: string, lines: IncomingLine[] }} IncomingRequest */
+
+/**
+ * One line "accept all" left waiting, with the marks that kept it back.
+ * @typedef {{ request_id: string, line_id: string, marks: string[] }} SkippedLine
+ */
 
 /**
  * What one line's accept or decline has met so far.
@@ -112,6 +121,8 @@ export function renderIncoming(body, { overview }) {
   let loadError = null;
   /** @type {string | null} */
   let note = null;
+  /** The lines the last "accept all" left, by request and line id. @type {Map<string, SkippedLine>} */
+  let skipped = new Map();
   let busy = false;
   const filters = { loosensOnly: false, byChannel: false };
   /** @type {Map<string, LineState>} */
@@ -170,7 +181,11 @@ export function renderIncoming(body, { overview }) {
     const top = el('div', 'top');
     top.append(
       textEl(labels.get(line.handle) ?? line.handle, 'lbl', 'span'),
-      textEl(`${valueWord(line.old)} → ${valueWord(line.new)}`, 'vals mono', 'span'),
+      textEl(
+        `${line.old_word ?? valueWord(line.old)} → ${line.new_word ?? valueWord(line.new)}`,
+        'vals mono',
+        'span'
+      ),
       textEl(request.sender, 'sender', 'span')
     );
     const sub = el('div', 'sub');
@@ -181,10 +196,56 @@ export function renderIncoming(body, { overview }) {
     return parts;
   }
 
+  /** @param {string} requestId @param {string} lineId */
+  function skipKey(requestId, lineId) {
+    return `${requestId}\u0000${lineId}`;
+  }
+
+  /** @param {any} items @returns {Map<string, SkippedLine>} */
+  function skippedOf(items) {
+    /** @type {Map<string, SkippedLine>} */
+    const out = new Map();
+    for (const item of Array.isArray(items) ? items : []) {
+      if (typeof item?.request_id !== 'string' || typeof item?.line_id !== 'string') continue;
+      out.set(skipKey(item.request_id, item.line_id), {
+        request_id: item.request_id,
+        line_id: item.line_id,
+        marks: Array.isArray(item.marks) ? item.marks.map(String) : [],
+      });
+    }
+    return out;
+  }
+
+  /**
+   * The lines the last "accept all" left that still wait, each by its label
+   * and the marks it carries.
+   * @param {Array<{ request: IncomingRequest, line: IncomingLine }>} waiting
+   */
+  function skippedList(waiting) {
+    const left = waiting.filter(({ request, line }) => skipped.has(skipKey(request.id, line.id)));
+    if (!left.length) return null;
+    const list = el('div', 'incoming-skipped');
+    if (typeof words.accept_all_left === 'string' && words.accept_all_left) {
+      list.appendChild(textEl(words.accept_all_left, 'lbl'));
+    }
+    for (const { request, line } of left) {
+      const item = /** @type {SkippedLine} */ (skipped.get(skipKey(request.id, line.id)));
+      const entry = el('div', 'line skipped-line');
+      entry.dataset.line = line.id;
+      entry.append(
+        textEl(labels.get(line.handle) ?? line.handle, 'lbl', 'span'),
+        ...markSpans(item.marks)
+      );
+      list.appendChild(entry);
+    }
+    return list;
+  }
+
   /** @param {IncomingRequest} request @param {IncomingLine} line */
   function waitingRow(request, line) {
     const state = stateOf(line.id);
     const node = el('div', 'sl');
+    if (skipped.has(skipKey(request.id, line.id))) node.classList.add('skipped');
     node.dataset.handle = line.handle;
     node.dataset.line = line.id;
     node.append(...lineHead(request, line));
@@ -228,6 +289,7 @@ export function renderIncoming(body, { overview }) {
         el('input', 'osprey-field-input decline-reason')
       );
       reason.placeholder = `${words.decline_reason} ${copy.tray?.optional ?? ''}`.trim();
+      reason.setAttribute('aria-label', reason.placeholder);
       reason.value = state.reason ?? '';
       reason.addEventListener('input', () => {
         state.reason = reason.value;
@@ -304,12 +366,14 @@ export function renderIncoming(body, { overview }) {
   async function acceptAll() {
     busy = true;
     note = null;
+    skipped = new Map();
     redraw();
     const answer = await post(`${BASE}/admin/accept-all`);
     busy = false;
     if (answer.ok) {
       const accepted = Array.isArray(answer.body?.accepted) ? answer.body.accepted.length : 0;
       note = `${accepted} ${states.accepted}`;
+      skipped = skippedOf(answer.body?.skipped);
     } else {
       note = sentenceOf(answer.body, String(answer.status));
     }
@@ -317,8 +381,8 @@ export function renderIncoming(body, { overview }) {
   }
 
   /**
-   * The prepare dialog: the missing setup when no forge is configured, else
-   * each accepted line's file and whether it adds or replaces.
+   * The prepare dialog: each accepted line's file and whether it adds or
+   * replaces, or the server's sentence when it refuses the preview.
    * @param {Array<{ request: IncomingRequest, line: IncomingLine }>} accepted
    */
   async function prepare(accepted) {
@@ -358,14 +422,6 @@ export function renderIncoming(body, { overview }) {
       go.disabled = true;
     };
 
-    if (changes?.forge_configured === false) {
-      refuse(
-        typeof changes.no_forge === 'string' && changes.no_forge ? changes.no_forge : copy.no_forge
-      );
-      go.hidden = true;
-      cancel.focus();
-      return;
-    }
     const preview = await post(`${BASE}/admin/preview`, { lines: refs });
     if (!preview.ok) {
       refuse(sentenceOf(preview.body, String(preview.status)));
@@ -379,7 +435,7 @@ export function renderIncoming(body, { overview }) {
       entry.append(
         textEl(String(seen.file ?? ''), 'file mono', 'span'),
         textEl(sections[seen.change] ?? String(seen.change ?? ''), 'change', 'span'),
-        textEl(labels.get(seen.handle) ?? String(seen.handle ?? ''), 'lbl', 'span')
+        textEl(String(seen.label ?? ''), 'lbl', 'span')
       );
       if (seen.moved) entry.appendChild(textEl(words.changed_since, 'warn', 'span'));
       if (seen.refusal) entry.appendChild(textEl(String(seen.refusal), 'warn', 'span'));
@@ -410,6 +466,18 @@ export function renderIncoming(body, { overview }) {
       }
       await reload();
     });
+  }
+
+  /**
+   * The sentence naming the missing setup when no forge is configured, else
+   * null: with no forge there is nothing to prepare, so no Prepare is offered.
+   * @returns {string | null}
+   */
+  function noForge() {
+    if (changes?.forge_configured !== false) return null;
+    return typeof changes.no_forge === 'string' && changes.no_forge
+      ? changes.no_forge
+      : (copy.no_forge ?? '');
   }
 
   function redraw() {
@@ -454,6 +522,8 @@ export function renderIncoming(body, { overview }) {
     }
     body.appendChild(bar);
     if (note) body.appendChild(textEl(note, 'line sec incoming-note'));
+    const left = skippedList(waiting);
+    if (left) body.appendChild(left);
 
     const list = el('div', 'incoming-lines');
     for (const { request, line } of ordered(waiting.filter(({ line }) => shown(line)))) {
@@ -466,11 +536,16 @@ export function renderIncoming(body, { overview }) {
       if (accepted.length) {
         const head = el('div', 'accepted-head');
         head.appendChild(textEl(`${words.accepted_waiting}: ${accepted.length}`, 'lbl', 'span'));
-        const prep = button(words.prepare, 'primary prepare');
-        prep.disabled = busy;
-        prep.addEventListener('click', () => void prepare(accepted));
-        head.appendChild(prep);
         way.appendChild(head);
+        const missing = noForge();
+        if (missing) {
+          way.appendChild(textEl(missing, 'line sec no-forge'));
+        } else {
+          const prep = button(words.prepare, 'primary prepare');
+          prep.disabled = busy;
+          prep.addEventListener('click', () => void prepare(accepted));
+          head.appendChild(prep);
+        }
       }
       for (const { request, line } of ordered(onTheWay.filter(({ line }) => shown(line)))) {
         way.appendChild(decidedRow(request, line));

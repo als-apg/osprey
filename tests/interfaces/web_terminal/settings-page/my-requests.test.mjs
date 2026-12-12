@@ -13,6 +13,9 @@
  */
 
 import { test, expect, describe, beforeEach, afterEach, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import process from 'node:process';
 
 /** @type {Array<{ onMessage: (data: any) => void }>} */
 const streams = vi.hoisted(() => []);
@@ -53,6 +56,7 @@ const COPY = {
   },
   withdraw: 'Withdraw',
   clear_finished: 'Clear finished',
+  requests_empty: 'You have no change requests.',
 };
 
 const ROWS = [
@@ -216,6 +220,7 @@ function allowedAtoms() {
   for (const r of requests) {
     for (const l of r.lines) {
       atoms.push(String(l.old), String(l.new), l.reason, l.decision_reason ?? '');
+      atoms.push(l.old_word ?? '', l.new_word ?? '');
     }
   }
   return atoms.filter(Boolean).sort((a, b) => b.length - a.length);
@@ -345,6 +350,30 @@ describe('the lines', () => {
     expect(rowOf('l5').querySelector('.state')?.textContent).toBe('declined');
   });
 
+  test('a line prints the words its row shows, raw values only where a word is null', async () => {
+    Object.assign(requests[0].lines[0], {
+      old: 'always',
+      old_word: 'Asks me first',
+      new_word: 'Runs without asking',
+    });
+    Object.assign(requests[0].lines[1], { old_word: null, new_word: null });
+    await openRequests();
+    expect(rowOf('l1').querySelector('.vals')?.textContent).toBe(
+      'Asks me first → Runs without asking'
+    );
+    const raw = requests[0].lines[1];
+    expect(rowOf(raw.id).querySelector('.vals')?.textContent).toBe(`${raw.old} → ${raw.new}`);
+    expectOnlyServedWords(detail());
+  });
+
+  test('a removed value reads as removed beside its old word', async () => {
+    Object.assign(requests[0].lines[0], { new: null, old_word: 'Asks me first' });
+    await openRequests();
+    expect(rowOf('l1').querySelector('.vals')?.textContent).toBe(
+      `Asks me first → ${CONTROL_WORDS.removed}`
+    );
+  });
+
   test('a removed value reads as removed', async () => {
     requests[0].lines[0].new = null;
     await openRequests();
@@ -427,6 +456,22 @@ describe('withdraw', () => {
   });
 });
 
+/**
+ * A top-level word of the manifest's `change_copy` block, the block the
+ * server serves as `changes.copy`; undefined when the manifest has none.
+ * @param {string} word
+ * @returns {string | undefined}
+ */
+function servedChangeWord(word) {
+  const manifest = readFileSync(
+    resolve(process.cwd(), 'src/osprey/profiles/config_key_manifest.yml'),
+    'utf8'
+  );
+  const block = manifest.split(/^change_copy:\n/m)[1]?.split(/^\S/m)[0] ?? '';
+  const line = block.match(new RegExp(`^  ${word}:[ \\t]*(.+)$`, 'm'));
+  return line ? line[1].trim().replace(/^(["'])(.*)\1$/, '$2') : undefined;
+}
+
 describe('clear finished', () => {
   test('clears the finished lines and keeps the others', async () => {
     await openRequests();
@@ -452,6 +497,44 @@ describe('clear finished', () => {
     ];
     await openRequests();
     expect(buttonIn(detail(), 'Clear finished')).toBeUndefined();
+  });
+
+  test.each(['withdrawn', 'declined', 'in_pull_request'])(
+    'a lone %s line is finished and offers it',
+    async (state) => {
+      requests = [
+        {
+          id: 'r1',
+          created: '',
+          lines: [mineLine('l1', 'code_review.enabled', true, false, state)],
+        },
+      ];
+      await openRequests();
+      expect(buttonIn(detail(), 'Clear finished')).toBeDefined();
+    }
+  );
+
+  test.each(['sent', 'accepted', 'preparing'])(
+    'a lone %s line is not finished and offers nothing',
+    async (state) => {
+      requests = [
+        {
+          id: 'r1',
+          created: '',
+          lines: [mineLine('l1', 'code_review.enabled', true, false, state)],
+        },
+      ];
+      await openRequests();
+      expect(buttonIn(detail(), 'Clear finished')).toBeUndefined();
+    }
+  );
+
+  test('the deployment serves the word, and the served word is what draws', async () => {
+    const served = servedChangeWord('clear_finished');
+    expect(served).toBeTruthy();
+    await openRequests({ copy: { ...COPY, clear_finished: served } });
+    const clear = buttonIn(detail(), /** @type {string} */ (served));
+    expect(clear?.classList.contains('clear-finished')).toBe(true);
   });
 
   test('not offered when the copy serves no word for it', async () => {
@@ -488,13 +571,12 @@ describe('refresh and states', () => {
     expect(detail().querySelector('.warn')?.textContent).toBe(REFUSED);
   });
 
-  test("nothing left shows the row's served empty value", async () => {
+  test("nothing left shows the changes copy's empty sentence, not the row's", async () => {
     requests = [];
-    const empty = 'no change requests yet';
-    ROWS[3].value = /** @type {any} */ (empty);
+    ROWS[3].value = /** @type {any} */ ('the row words');
     try {
       await openRequests();
-      expect(detail().querySelector('.empty')?.textContent).toBe(empty);
+      expect(detail().querySelector('.empty')?.textContent).toBe(COPY.requests_empty);
     } finally {
       ROWS[3].value = null;
     }

@@ -136,6 +136,24 @@ describe('searchAnswers', () => {
 });
 
 describe('rowValue', () => {
+  test('the Live switches row names each switch on or off, amber while one is off', () => {
+    const row = {
+      id: 'live-switches',
+      label: 'Live switches',
+      copy: { on: 'on', off: 'off' },
+      switches: [
+        { name: 'watchdog', label: 'Safety watchdog', on: true },
+        { name: 'code_review', label: 'Code review', on: false },
+      ],
+    };
+    expect(rowValue(/** @type {any} */ (row))).toEqual({
+      text: 'safety watchdog on, code review off',
+      warn: true,
+    });
+    row.switches[1].on = true;
+    expect(rowValue(/** @type {any} */ (row)).warn).toBe(false);
+  });
+
   test('channel limits: the count, singular and plural', () => {
     expect(
       rowValue({ id: 'channel-limits', label: 'Channel limits', count: 217, value: null })
@@ -194,6 +212,76 @@ describe('rowValue', () => {
       rowValue({ id: 'assistant', label: 'Assistant', instructions: 2, helpers: 7, skills: 12 })
         .text
     ).toBe('instructions, helpers, skills');
+  });
+
+  const REQUEST_WORDS = {
+    sent: 'sent',
+    accepted: 'accepted',
+    declined: 'declined',
+    in_pull_request: 'in a pull request',
+  };
+
+  /** @param {Record<string, number> | null} counts @param {string | null} [value] */
+  const requestsRow = (counts, value = null) => ({
+    id: 'requests',
+    label: 'Your change requests',
+    count: counts ? Object.values(counts).reduce((a, b) => a + b, 0) : null,
+    counts,
+    value,
+    copy: REQUEST_WORDS,
+  });
+
+  test('requests: a count per state in the served order, zero states left out', () => {
+    expect(
+      rowValue(requestsRow({ sent: 2, accepted: 1, declined: 0, in_pull_request: 3 }))
+    ).toEqual({ text: '2 sent, 1 accepted, 3 in a pull request', warn: false });
+    expect(
+      rowValue(requestsRow({ sent: 0, accepted: 4, declined: 1, in_pull_request: 0 })).text
+    ).toBe('4 accepted, 1 declined');
+  });
+
+  test('requests: the served words, not built-in ones', () => {
+    const row = {
+      ...requestsRow({ sent: 1, accepted: 0, declined: 0, in_pull_request: 0 }),
+      copy: { ...REQUEST_WORDS, sent: 'gesendet' },
+    };
+    expect(rowValue(row).text).toBe('1 gesendet');
+  });
+
+  test('requests: the empty sentence with none, nothing when the store is unreadable', () => {
+    const empty = 'no change requests yet';
+    expect(
+      rowValue(requestsRow({ sent: 0, accepted: 0, declined: 0, in_pull_request: 0 }, empty)).text
+    ).toBe(empty);
+    expect(rowValue(requestsRow(null))).toEqual({ text: '', warn: false });
+  });
+
+  /** @param {number | null} count @param {number | null} loosens @param {number | null} accepted @param {string | null} [value] */
+  const incomingRow = (count, loosens, accepted, value = null) => ({
+    id: 'incoming',
+    label: 'Incoming change requests',
+    count,
+    loosens,
+    accepted,
+    value,
+    copy: { loosens: 'loosens', accepted: 'accepted' },
+  });
+
+  test('incoming requests: the waiting count, how many loosen, and "N accepted"', () => {
+    expect(rowValue(incomingRow(3, 1, 2))).toEqual({
+      text: '3 waiting, 1 loosens, 2 accepted',
+      warn: false,
+    });
+    expect(rowValue(incomingRow(2, 0, 0)).text).toBe('2 waiting');
+  });
+
+  test('incoming requests: accepted lines alone still read "N accepted"', () => {
+    expect(rowValue(incomingRow(0, 0, 2)).text).toBe('2 accepted');
+  });
+
+  test('incoming requests: the empty sentence, nothing when the store is unreadable', () => {
+    expect(rowValue(incomingRow(0, 0, 0, 'none waiting')).text).toBe('none waiting');
+    expect(rowValue(incomingRow(null, null, null))).toEqual({ text: '', warn: false });
   });
 
   test('an unknown row reads empty', () => {

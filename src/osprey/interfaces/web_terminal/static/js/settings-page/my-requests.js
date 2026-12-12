@@ -10,6 +10,9 @@
  * only for an http or https address). "Clear finished" removes the lines
  * that are done. The view follows the settings-changes refresh frame.
  *
+ * The empty sentence is the changes copy's `requests_empty`, not the row's
+ * (the row is hidden while the login has no requests).
+ *
  * Every word is the served settings-changes copy (`changes.copy`), the labels
  * of the rows a login may propose and the values of the lines, apart from the
  * page-drawn CONTROL_WORDS.
@@ -38,6 +41,7 @@ import { el } from '/design-system/js/dom.js';
  *   marks: Record<string, string>,
  *   states: Record<string, string>,
  *   withdraw: string,
+ *   requests_empty?: string,
  *   clear_finished?: string,
  * }} RequestsCopy
  */
@@ -48,6 +52,8 @@ import { el } from '/design-system/js/dom.js';
  * decided, the reason given and the pull request's address.
  * @typedef {import('./draft.js').DraftLine & {
  *   state: string,
+ *   old_word?: string | null,
+ *   new_word?: string | null,
  *   decided_by?: string | null,
  *   decision_reason?: string | null,
  *   url?: string | null,
@@ -88,7 +94,6 @@ export function renderMyRequests(body, { overview }) {
     return;
   }
   const copy = /** @type {RequestsCopy} */ (/** @type {unknown} */ (changes.copy));
-  const empty = overview.rows.find((r) => r.id === 'requests')?.value;
   /** @type {Map<string, string>} */
   const labels = new Map();
   /** @type {Map<string, string>} the refusal sentence under a line, by line id */
@@ -109,8 +114,8 @@ export function renderMyRequests(body, { overview }) {
       body.appendChild(group);
     }
     const lines = requests.flatMap((r) => r.lines);
-    if (!lines.length && !error && typeof empty === 'string' && empty) {
-      body.appendChild(textEl(empty, 'line sec empty'));
+    if (!lines.length && !error && copy.requests_empty) {
+      body.appendChild(textEl(copy.requests_empty, 'line sec empty'));
     }
     if (copy.clear_finished && lines.some((l) => FINISHED.has(l.state))) {
       const acts = el('div', 'requests-acts');
@@ -139,8 +144,9 @@ export function renderMyRequests(body, { overview }) {
 
     const top = el('div', 'top');
     top.appendChild(textEl(labels.get(line.handle) ?? line.handle, 'lbl', 'span'));
-    const next = line.new === null ? CONTROL_WORDS.removed : valueWord(line.new);
-    top.appendChild(textEl(`${valueWord(line.old)} → ${next}`, 'vals mono', 'span'));
+    const next = line.new === null ? CONTROL_WORDS.removed : (line.new_word ?? valueWord(line.new));
+    const was = line.old_word ?? valueWord(line.old);
+    top.appendChild(textEl(`${was} → ${next}`, 'vals mono', 'span'));
     row.appendChild(top);
 
     const about = el('div', 'sub');

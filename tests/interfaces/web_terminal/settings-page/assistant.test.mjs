@@ -291,13 +291,63 @@ describe('renderAssistant', () => {
 
   test('one tab each for Instructions, Helpers and Skills, the first shown', async () => {
     await render(payload());
-    const seg = /** @type {HTMLElement} */ (body.querySelector('.osprey-seg[role="group"]'));
+    const seg = /** @type {HTMLElement} */ (body.querySelector('.osprey-seg[role="tablist"]'));
     expect(texts('.osprey-seg button')).toEqual(['Instructions', 'Helpers', 'Skills']);
-    expect(seg.querySelector('[aria-pressed="true"]')?.textContent).toBe('Instructions');
+    expect(seg.querySelector('[aria-selected="true"]')?.textContent).toBe('Instructions');
     expect(shownTabs()).toEqual(['instructions']);
     /** @type {HTMLElement} */ (seg.querySelector('[data-value="skills"]')).click();
     expect(shownTabs()).toEqual(['skills']);
-    expect(seg.querySelector('[aria-pressed="true"]')?.textContent).toBe('Skills');
+    expect(seg.querySelector('[aria-selected="true"]')?.textContent).toBe('Skills');
+  });
+
+  test('the tabs are a tablist: each tab controls its panel and the panel names its tab', async () => {
+    await render(payload());
+    const seg = /** @type {HTMLElement} */ (body.querySelector('.assistant-tabs'));
+    expect(seg.getAttribute('role')).toBe('tablist');
+    expect(seg.getAttribute('aria-label')).toBe('Assistant');
+    const tabs = [.../** @type {NodeListOf<HTMLElement>} */ (seg.querySelectorAll('button'))];
+    for (const tab of tabs) {
+      expect(tab.getAttribute('role')).toBe('tab');
+      expect(tab.hasAttribute('aria-pressed')).toBe(false);
+      const panel = /** @type {HTMLElement} */ (
+        document.getElementById(String(tab.getAttribute('aria-controls')))
+      );
+      expect(panel.getAttribute('role')).toBe('tabpanel');
+      expect(panel.getAttribute('aria-labelledby')).toBe(tab.id);
+      expect(panel.dataset.tab).toBe(tab.dataset.value);
+    }
+    expect(tabs.map((t) => t.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false']);
+    expect(tabs.map((t) => t.tabIndex)).toEqual([0, -1, -1]);
+  });
+
+  test('arrow keys, Home and End move between tabs, focus and select together', async () => {
+    await render(payload());
+    const seg = /** @type {HTMLElement} */ (body.querySelector('.assistant-tabs'));
+    /** @param {string} value */
+    const tab = (value) =>
+      /** @type {HTMLElement} */ (seg.querySelector(`[data-value="${value}"]`));
+    /** @param {string} key */
+    const press = (key) =>
+      /** @type {HTMLElement} */ (document.activeElement).dispatchEvent(
+        new KeyboardEvent('keydown', { key, bubbles: true })
+      );
+    tab('instructions').focus();
+    press('ArrowRight');
+    expect(document.activeElement).toBe(tab('helpers'));
+    expect(shownTabs()).toEqual(['helpers']);
+    expect(tab('helpers').tabIndex).toBe(0);
+    expect(tab('instructions').tabIndex).toBe(-1);
+    press('End');
+    expect(document.activeElement).toBe(tab('skills'));
+    expect(shownTabs()).toEqual(['skills']);
+    press('ArrowRight');
+    expect(document.activeElement).toBe(tab('instructions'));
+    press('ArrowLeft');
+    expect(document.activeElement).toBe(tab('skills'));
+    press('Home');
+    expect(document.activeElement).toBe(tab('instructions'));
+    expect(shownTabs()).toEqual(['instructions']);
+    expect(tab('instructions').getAttribute('aria-selected')).toBe('true');
   });
 
   test('each tab title carries its "?" beside it, never inside a tab button', async () => {

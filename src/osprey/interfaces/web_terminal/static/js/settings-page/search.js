@@ -22,6 +22,11 @@
  *   helpers?: number,
  *   skills?: number,
  *   help?: string | null,
+ *   counts?: Record<string, number> | null,
+ *   loosens?: number | null,
+ *   accepted?: number | null,
+ *   switches?: Array<{ name: string, label?: string, on: boolean }>,
+ *   copy?: Record<string, any>,
  * }} OverviewRow
  */
 
@@ -168,6 +173,20 @@ export function searchAnswers(index, q) {
 }
 
 /**
+ * A requests row's value: each non-zero count with its served word, joined in
+ * the order given; the served empty sentence when every count is zero, and
+ * nothing when the count is unknown (the store could not be read).
+ * @param {OverviewRow} row
+ * @param {Array<[string, number | null | undefined]>} counts
+ */
+function joinCounts(row, counts) {
+  if (row.count == null) return '';
+  const words = row.copy ?? {};
+  const parts = counts.filter(([, n]) => n).map(([state, n]) => `${n} ${words[state] ?? state}`);
+  return parts.length ? parts.join(', ') : (row.value ?? '');
+}
+
+/**
  * The one value a first-screen row shows. `warn` marks a value that reads
  * something off.
  * @param {OverviewRow} row
@@ -196,6 +215,30 @@ export function rowValue(row) {
       return { text: row.value ?? '', warn: false };
     case 'assistant':
       return { text: 'instructions, helpers, skills', warn: false };
+    case 'requests':
+      return { text: joinCounts(row, Object.entries(row.counts ?? {})), warn: false };
+    case 'incoming':
+      return {
+        text: joinCounts(row, [
+          ['waiting', row.count],
+          ['loosens', row.loosens],
+          ['accepted', row.accepted],
+        ]),
+        warn: false,
+      };
+    case 'live-switches': {
+      // Each of the admin's own switches, on or off in the served words; amber while any is off.
+      const switches = Array.isArray(row.switches) ? row.switches : [];
+      const words = row.copy ?? {};
+      return {
+        text: switches
+          .map(
+            (sw) => `${String(sw.label ?? sw.name).toLowerCase()} ${sw.on ? words.on : words.off}`
+          )
+          .join(', '),
+        warn: switches.some((sw) => !sw.on),
+      };
+    }
     default:
       return { text: '', warn: false };
   }
