@@ -137,7 +137,9 @@ fetch the front-end libraries once with `uv run osprey vendor fetch`). The
 provider must serve an Opus model: the tutorial is pinned to it. Pick the
 provider with `OSPREY_DOCSHOTS_PROVIDER=<name>` (the preset's default
 otherwise). A missing prerequisite prints one `skipped video:` line on stderr
-and exits without recording.
+and exits without recording. The landing and proposal videos also need CANOPY
+on the host: install a CANOPY payload's wheels into this environment (so
+`canopy_mcp` imports) and point `OSPREY_CANOPY_PAYLOAD` at that payload.
 
 **Recording a take.** From the repository root:
 
