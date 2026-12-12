@@ -14,9 +14,7 @@ import os
 import shutil
 import subprocess
 import sys
-import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +25,7 @@ from osprey.agent_runner.runner import WATCHDOG_SKIP_ENV_VAR
 from osprey_connectors.posture_store import DISPATCH_RUN_ENV_VAR
 from osprey_connectors_tests._harness._ports import bound_socket
 from tests._scoped_stdlib import scoped
+from tests._stub_http import StubServer
 
 HOOK = Path(trigger.__file__)
 SESSION_KEY = "pool-key-1"
@@ -125,38 +124,31 @@ class Sandbox:
 
 
 class Terminal:
-    """A stub web terminal answering every POST with one fixed status."""
+    """A stub web terminal answering every POST with one fixed status.
 
-    def __init__(self, status: int) -> None:
-        self.requests: list[dict[str, Any]] = []
-        requests = self.requests
+    It runs in a process of its own (see :mod:`tests._stub_http`).
+    """
 
-        class Handler(BaseHTTPRequestHandler):
-            def do_POST(self) -> None:
-                body = self.rfile.read(int(self.headers["Content-Length"]))
-                requests.append(
-                    {
-                        "path": self.path,
-                        "auth": self.headers.get("Authorization"),
-                        "body": json.loads(body),
-                    }
-                )
-                self.send_response(status)
-                self.send_header("Content-Length", "0")
-                self.end_headers()
+    def __init__(self, state_dir: Path, status: int) -> None:
+        self._server = StubServer(state_dir, {})
+        self._server.route("*", None, status=status)
+        self.port = self._server.port
 
-            def log_message(self, *_args: Any) -> None:
-                return None
-
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.port = self.server.server_address[1]
-        threading.Thread(
-            target=self.server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
-        ).start()
+    @property
+    def requests(self) -> list[dict[str, Any]]:
+        """Each POST received: its path, Authorization header and JSON body."""
+        return [
+            {
+                "path": request.path,
+                "auth": request.headers.get("Authorization"),
+                "body": request.json(),
+            }
+            for request in self._server.requests()
+            if request.method == "POST"
+        ]
 
     def close(self) -> None:
-        self.server.shutdown()
-        self.server.server_close()
+        self._server.close()
 
 
 @pytest.fixture
@@ -165,11 +157,11 @@ def sandbox(tmp_path: Path) -> Sandbox:
 
 
 @pytest.fixture
-def terminal_factory():
+def terminal_factory(tmp_path: Path):
     terminals: list[Terminal] = []
 
     def _make(status: int) -> Terminal:
-        terminals.append(Terminal(status))
+        terminals.append(Terminal(tmp_path / f"terminal-{len(terminals)}", status))
         return terminals[-1]
 
     yield _make
