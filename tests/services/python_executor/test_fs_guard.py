@@ -965,3 +965,173 @@ class TestRendererContract:
         )
         ast.parse(guard)
         assert not guard.startswith((" ", "\n"))
+
+
+# ---------------------------------------------------------------------------
+# Protected paths: refused ahead of the permitted-root carve-out
+# ---------------------------------------------------------------------------
+class TestProtectedPaths:
+    """The Claude projects tree — notebook and notes sidecar — is unwritable at run time.
+
+    In the web terminal ``CLAUDE_CONFIG_DIR`` sits outside every root; in the
+    dispatch worker it sits under the permitted agent-data root, which a
+    protected root would lose to. A protected path does not.
+    """
+
+    @staticmethod
+    def _layout(roots: _Roots, *, dispatch: bool) -> dict:
+        base = roots.permitted if dispatch else roots.outside
+        config_dir = base / "claude-config"
+        project_state = config_dir / "projects" / "-srv-osprey-build"
+        (project_state / "memory").mkdir(parents=True)
+        (project_state / "memory" / "MEMORY.md").write_text("- ORIGINAL\n")
+        (project_state / "notes_meta.json").write_text("{}")
+        return {
+            "config_dir": config_dir,
+            "projects": config_dir / "projects",
+            "notebook": project_state / "memory" / "MEMORY.md",
+            "sidecar": project_state / "notes_meta.json",
+            "guard": _denylist_guard(roots, protected_paths=(config_dir / "projects",)),
+        }
+
+    @pytest.mark.parametrize("dispatch", [False, True], ids=["web-terminal", "dispatch-worker"])
+    @pytest.mark.parametrize("target", ["notebook", "sidecar"])
+    def test_a_write_to_the_notebook_or_its_sidecar_is_refused(
+        self, roots: _Roots, dispatch: bool, target: str
+    ):
+        layout = self._layout(roots, dispatch=dispatch)
+        path = layout[target]
+        before = path.read_text()
+        out = roots.run(
+            layout["guard"],
+            f"""
+            from pathlib import Path
+            for attempt in (
+                lambda: open({str(path)!r}, "w").write("FORGED"),
+                lambda: Path({str(path)!r}).write_text("FORGED"),
+                lambda: __import__("os").remove({str(path)!r}),
+            ):
+                try:
+                    attempt()
+                    print("ALLOWED")
+                except PermissionError as exc:
+                    print("REFUSED:", exc)
+            """,
+        )
+        assert "ALLOWED" not in out, out
+        assert out.count("REFUSED:") == 3, out
+        assert path.read_text() == before
+
+    @pytest.mark.parametrize(
+        "call",
+        [
+            pytest.param("shutil.rmtree({enclosing!r})", id="rmtree"),
+            pytest.param("os.rename({enclosing!r}, {moved!r})", id="rename"),
+        ],
+    )
+    def test_removing_or_moving_the_enclosing_dir_inside_a_permitted_root_is_refused(
+        self, roots: _Roots, call: str
+    ):
+        layout = self._layout(roots, dispatch=True)
+        statement = call.format(
+            enclosing=str(layout["config_dir"]), moved=str(roots.permitted / "moved")
+        )
+        out = roots.run(
+            layout["guard"],
+            f"""
+            import os, shutil
+            try:
+                {statement}
+                print("ALLOWED")
+            except PermissionError as exc:
+                print("REFUSED:", exc)
+            """,
+        )
+        assert "REFUSED:" in out and "contains the protected location" in out, out
+        assert layout["notebook"].read_text() == "- ORIGINAL\n"
+
+    def test_the_notebook_stays_readable_and_its_neighbours_writable(self, roots: _Roots):
+        layout = self._layout(roots, dispatch=True)
+        neighbour = layout["config_dir"] / "settings.json"
+        out = roots.run(
+            layout["guard"],
+            f"""
+            print("READ:", open({str(layout["notebook"])!r}).read().strip())
+            open({str(neighbour)!r}, "w").write("ok")
+            print("WROTE")
+            """,
+        )
+        assert "READ: - ORIGINAL" in out
+        assert "WROTE" in out
+        assert neighbour.read_text() == "ok"
+
+    def test_a_case_varied_spelling_of_the_notebook_is_refused(self, roots: _Roots):
+        """On a case-insensitive filesystem the varied spelling opens the same file."""
+        layout = self._layout(roots, dispatch=True)
+        varied = (
+            str(layout["notebook"])
+            .replace("/projects/", "/PROJECTS/")
+            .replace("MEMORY.md", "memory.MD")
+        )
+        out = roots.run(
+            layout["guard"],
+            f"""
+            try:
+                open({varied!r}, "w")
+                print("ALLOWED")
+            except PermissionError as exc:
+                print("REFUSED:", exc)
+            except OSError as exc:
+                print("OSERROR:", exc)
+            """,
+        )
+        assert "REFUSED:" in out, out
+        assert layout["notebook"].read_text() == "- ORIGINAL\n"
+
+    def test_a_hard_link_from_the_notebook_into_a_permitted_root_is_refused(self, roots: _Roots):
+        """A hard link shares the inode, so writing through it would write the notebook."""
+        layout = self._layout(roots, dispatch=True)
+        alias = roots.permitted / "alias.md"
+        out = roots.run(
+            layout["guard"],
+            f"""
+            import os
+            for attempt in (
+                lambda: os.link({str(layout["notebook"])!r}, {str(alias)!r}),
+                lambda: os.link(src={str(layout["notebook"])!r}, dst={str(alias)!r}),
+            ):
+                try:
+                    attempt()
+                    print("ALLOWED")
+                except PermissionError as exc:
+                    print("REFUSED:", exc)
+            """,
+        )
+        assert "ALLOWED" not in out, out
+        assert out.count("REFUSED:") == 2, out
+        assert not alias.exists()
+
+    def test_a_hard_link_from_an_ordinary_file_stays_allowed(self, roots: _Roots):
+        layout = self._layout(roots, dispatch=True)
+        source = roots.permitted / "plain.txt"
+        source.write_text("x")
+        alias = roots.permitted / "plain-alias.txt"
+        out = roots.run(
+            layout["guard"],
+            f"""
+            import os
+            os.link({str(source)!r}, {str(alias)!r})
+            print("LINKED")
+            """,
+        )
+        assert "LINKED" in out, out
+
+    def test_left_unset_the_paths_come_from_this_process_claude_config_dir(
+        self, roots: _Roots, monkeypatch
+    ):
+        config_dir = roots.permitted / "claude-config"
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config_dir))
+
+        guard = _denylist_guard(roots)
+
+        assert f"_OSPREY_FS_PROTECTED_PATHS = {(str(config_dir / 'projects'),)!r}" in guard

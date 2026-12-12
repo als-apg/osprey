@@ -367,3 +367,120 @@ def test_list_and_string_methods_with_an_entry_name_stay_clean(code, roots):
 )
 def test_shared_names_on_a_path_module_or_object_are_flagged(code, roots):
     assert path_policy_issues(code, **roots)
+
+
+# -- Protected paths: refused ahead of the permitted-root carve-out --
+#
+# The Claude projects tree holds every project's notebook (``memory/MEMORY.md``)
+# and beside it the notes attribution sidecar (``notes_meta.json``). A note is
+# saved only once the person approves it, so executed code may not write either.
+# In the web terminal ``CLAUDE_CONFIG_DIR`` sits outside every permitted root; in
+# the dispatch worker it sits under the permitted agent-data root, which is why a
+# protected path is checked before the carve-out.
+
+
+def _layout(tmp_path, *, dispatch):
+    """A repo whose Claude config dir is outside (web terminal) or inside (dispatch) agent data."""
+    repo = tmp_path / "repo"
+    agent_data = repo / "var" / "agent_data"
+    config_dir = agent_data / "claude-config" if dispatch else tmp_path / "data" / "claude-config"
+    projects = config_dir / "projects"
+    project_state = projects / "-srv-osprey-build"
+    return {
+        "repo": repo,
+        "config_dir": config_dir,
+        "projects": projects,
+        "notebook": project_state / "memory" / "MEMORY.md",
+        "sidecar": project_state / "notes_meta.json",
+        "kwargs": {
+            "protected_roots": [repo / "build"],
+            "permitted_roots": [agent_data],
+            "working_directory": repo,
+            "protected_paths": [projects],
+        },
+    }
+
+
+@pytest.mark.parametrize("dispatch", [False, True], ids=["web-terminal", "dispatch-worker"])
+@pytest.mark.parametrize("target", ["notebook", "sidecar"])
+def test_a_write_to_the_notebook_or_its_sidecar_is_flagged(tmp_path, dispatch, target):
+    layout = _layout(tmp_path, dispatch=dispatch)
+    path = layout[target]
+
+    issues = path_policy_issues(f"open({str(path)!r}, 'w')", **layout["kwargs"])
+
+    assert len(issues) == 1
+    assert f"inside the protected location '{layout['projects'].resolve()}'" in issues[0]
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        pytest.param("shutil.rmtree({enclosing!r})", id="rmtree"),
+        pytest.param("os.rename({enclosing!r}, {moved!r})", id="rename"),
+    ],
+)
+def test_removing_or_moving_the_dir_holding_a_protected_path_inside_a_permitted_root_is_flagged(
+    tmp_path, call
+):
+    layout = _layout(tmp_path, dispatch=True)
+    moved = layout["repo"] / "var" / "agent_data" / "elsewhere"
+    code = call.format(enclosing=str(layout["config_dir"]), moved=str(moved))
+
+    issues = path_policy_issues(code, **layout["kwargs"])
+
+    assert len(issues) == 1
+    assert "contains the protected location" in issues[0]
+
+
+def test_other_writes_inside_the_permitted_root_stay_clean_beside_a_protected_path(tmp_path):
+    layout = _layout(tmp_path, dispatch=True)
+    neighbour = layout["config_dir"] / "settings.json"
+
+    assert path_policy_issues(f"open({str(neighbour)!r}, 'w')", **layout["kwargs"]) == []
+
+
+def test_reading_the_notebook_stays_clean(tmp_path):
+    layout = _layout(tmp_path, dispatch=True)
+
+    assert path_policy_issues(f"open({str(layout['notebook'])!r})", **layout["kwargs"]) == []
+
+
+def test_protected_paths_default_to_this_process_claude_projects_tree(tmp_path, monkeypatch):
+    """Left unset, the tree comes from the parent's own ``CLAUDE_CONFIG_DIR``, cwd-free.
+
+    The executor anchors on the repo root while the session runs in ``build/``;
+    the session's notebook sits under the encoded ``build`` path, which the
+    resolved tree covers whatever directory the run starts in.
+    """
+    layout = _layout(tmp_path, dispatch=True)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(layout["config_dir"]))
+    session_dir = layout["repo"] / "build"
+    encoded = str(session_dir.resolve()).replace("/", "-").replace("_", "-")
+    notebook = layout["projects"] / encoded / "memory" / "MEMORY.md"
+    kwargs = {k: v for k, v in layout["kwargs"].items() if k != "protected_paths"}
+
+    issues = path_policy_issues(f"Path({str(notebook)!r}).write_text('x')", **kwargs)
+
+    assert len(issues) == 1
+    assert "protected location" in issues[0]
+
+
+def test_protected_paths_flag_even_with_no_protected_roots(tmp_path):
+    layout = _layout(tmp_path, dispatch=False)
+    kwargs = {**layout["kwargs"], "protected_roots": []}
+
+    issues = path_policy_issues(f"open({str(layout['sidecar'])!r}, 'w')", **kwargs)
+
+    assert len(issues) == 1
+
+
+def test_a_case_varied_spelling_of_the_notebook_is_flagged(tmp_path):
+    """On a case-insensitive filesystem the varied spelling opens the same file."""
+    layout = _layout(tmp_path, dispatch=True)
+    varied = str(layout["notebook"]).replace("/projects/", "/PROJECTS/")
+
+    issues = path_policy_issues(f"open({varied!r}, 'w')", **layout["kwargs"])
+
+    assert len(issues) == 1
+    assert f"inside the protected location '{layout['projects'].resolve()}'" in issues[0]
