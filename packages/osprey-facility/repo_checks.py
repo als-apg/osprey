@@ -103,6 +103,9 @@ EXTENSION_POINTS: Mapping[str, str] = {
     "osprey_facility.layers.mml.generate.install_files": (
         "a facility repository's tests hold its installed copy to the shipped install files"
     ),
+    "osprey_facility.layers.mml.generate.no_value_counts": (
+        "a facility repository's tools report the rows of no value an export left out"
+    ),
     "osprey_facility.layers.mml.record.Credential": (
         "a facility repository's recorders and scan name a masked credential in this type"
     ),
