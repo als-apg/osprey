@@ -19,7 +19,9 @@ grows automatically when a handler is added — and requires that:
   login, and
 * every verb under ``/api/settings`` is walked too — the settings page is a
   viewer every login reads, so its reads are recorded as deliberately open and
-  any route added there is a decision someone has to write down —
+  any route added there is a decision someone has to write down — and so is
+  every verb under ``/api/live-switches``, whose history read answers an empty
+  list off the admin login rather than a refusal —
 
 except the routes named in :data:`DELIBERATELY_UNGATED`, which must be
 *exactly* the ones that do not refuse.
@@ -48,6 +50,7 @@ from fastapi.testclient import TestClient
 
 from osprey.interfaces.web_terminal.routes import router
 from osprey.interfaces.web_terminal.routes.agent_activity import ACTIVITY_BUFFER_MAX
+from osprey.interfaces.web_terminal.routes.live_switches import router as live_switch_router
 from osprey.interfaces.web_terminal.routes.safety_switches import router as safety_switch_router
 from osprey.interfaces.web_terminal.routes.settings_page import router as settings_page_router
 
@@ -62,8 +65,9 @@ MUTATING_ONLY_PREFIXES = ("/api/safety-switches",)
 #: Prefixes where EVERY verb must be gated, reads included. ``/api/audit`` is
 #: reads-only: the ledger names every safety decision the deployment made, its
 #: subjects and its sessions, so only the admin login reads it. ``/api/settings``
-#: is walked so that every route under it is either gated or recorded below.
-ALL_VERB_PREFIXES = ("/api/audit", "/api/settings")
+#: and ``/api/live-switches`` are walked so that every route under them is either
+#: gated or recorded below.
+ALL_VERB_PREFIXES = ("/api/audit", "/api/settings", "/api/live-switches")
 
 #: Routes inside the walked surface that are intentionally NOT gated, each with
 #: the reason it is safe for them to answer a disabled tier. Asserted to be
@@ -81,6 +85,11 @@ DELIBERATELY_UNGATED: dict[tuple[str, str], str] = {
     ("GET", "/api/settings/channel-limits/not-listed"): (
         "pages through channel names, units and descriptions the channel database "
         "already publishes to every login; read-only"
+    ),
+    ("GET", "/api/live-switches/history"): (
+        "the admin's own switch moves, served only by the admin's own terminal "
+        "process; every other process answers an empty list, so a regular login's "
+        "page reads no history rather than a refusal; read-only"
     ),
 }
 
@@ -122,6 +131,7 @@ def _app(project_dir) -> FastAPI:
     app.include_router(router)
     # The app mounts the safety-switch routes beside the shared router, not in it.
     app.include_router(safety_switch_router)
+    app.include_router(live_switch_router)
     app.include_router(settings_page_router)
     app.state.config_path = project_dir / "config.yml"
     app.state.project_cwd = str(project_dir)

@@ -73,6 +73,7 @@ from osprey.interfaces.web_terminal.pty_manager import PtyRegistry
 from osprey.interfaces.web_terminal.routes import router
 from osprey.interfaces.web_terminal.routes.agent_activity import ACTIVITY_BUFFER_MAX
 from osprey.interfaces.web_terminal.routes.chat_attachments import sweep_uploads_at_startup
+from osprey.interfaces.web_terminal.routes.live_switches import router as live_switch_router
 from osprey.interfaces.web_terminal.routes.proxy import (
     application_panels,
     panel_offered,
@@ -90,6 +91,7 @@ from osprey.interfaces.web_terminal.safety_switches import (
     WATCHDOG_SWITCH,
     SafetySwitches,
     feature_is_on,
+    store_from_env,
     switches_of,
 )
 from osprey.interfaces.web_terminal.sidecar_status import (
@@ -268,7 +270,6 @@ SHELL_STYLE_BUNDLES: dict[str, tuple[str, ...]] = {
         "/static/css/tour.css",
         "/static/css/login-nudge.css",
         "/static/css/undo-notice.css",
-        "/static/css/scaffold/20-memory-gallery.css",
     ),
 }
 
@@ -1568,8 +1569,8 @@ def _start_watchdogs(app: FastAPI, view: TerminalConfigView) -> None:
     app.state.session_hold_root = root
     switches = switches_of(app)
     if switches is None:
-        switches = app.state.safety_switches = SafetySwitches()
-    switches.register(WATCHDOG_SWITCH, "Safety watchdog", "Open holds stay open.")
+        switches = app.state.safety_switches = SafetySwitches(store_from_env())
+    switches.register(WATCHDOG_SWITCH, "Safety watchdog")
     app.state.watchdog_runner = WatchdogRunner(
         definitions,
         hold_root=root,
@@ -1617,11 +1618,7 @@ async def _serve_code_review_switch(app: FastAPI, config_file: Path | None) -> N
     except OSError as exc:
         logger.warning("code review cannot be switched off here: its socket failed (%s)", exc)
         return
-    switches.register(
-        CODE_REVIEW_SWITCH,
-        "Code review",
-        "Meanwhile the agent's Python and notebook code runs unreviewed.",
-    )
+    switches.register(CODE_REVIEW_SWITCH, "Code review")
 
 
 def _create_lifespan(
@@ -1814,8 +1811,10 @@ def _create_lifespan(
                 resolved_config_path = config_candidate.resolve()
                 break
         app.state.config_path = resolved_config_path
-        # Built before any feature registers into it; a restart starts it empty.
-        app.state.safety_switches = SafetySwitches()
+        # Built before any feature registers into it, from the store the
+        # environment names: this login's live-switches record, read-only, or
+        # this process's memory for a bare launch.
+        app.state.safety_switches = SafetySwitches(store_from_env())
         # The one reader of this render (config_view). The env chain is loaded
         # first, once, so a ``${VAR}`` reference expands the way the deploy
         # expands it; the view's re-parses never reload it.
@@ -2393,6 +2392,13 @@ def _create_lifespan(
         # such stall with its length.
         loop_watch_task = asyncio.create_task(watch_loop_delay("web terminal"))
 
+        # ── Live-switch watch ──
+        # Open tabs re-read the switches when the record changes or an end time
+        # passes; the watcher only tells them, it never writes the store.
+        switch_watch_task = asyncio.create_task(
+            app.state.safety_switches.watch(app.state.broadcaster.broadcast)
+        )
+
         # ── Control-context ownership ──
         # This login keeps one control context, and it has one writer: the
         # web terminal whenever there is one, a controls server otherwise. The
@@ -2424,7 +2430,7 @@ def _create_lifespan(
         if app.state.code_review_switch_listener is not None:
             await app.state.code_review_switch_listener.close()
 
-        for background in (reaper_task, loop_watch_task):
+        for background in (reaper_task, loop_watch_task, switch_watch_task):
             background.cancel()
             with suppress(asyncio.CancelledError):
                 await background
@@ -2497,6 +2503,7 @@ def create_app(
     app.include_router(router)
     app.include_router(watchdog_router)
     app.include_router(safety_switch_router)
+    app.include_router(live_switch_router)
     app.include_router(settings_page_router)
     app.include_router(settings_changes_router)
 

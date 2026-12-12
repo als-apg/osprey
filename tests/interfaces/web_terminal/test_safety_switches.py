@@ -7,6 +7,10 @@ The hold record is the real one on disk and engines are stubbed at the runner's
 from __future__ import annotations
 
 import asyncio
+import json
+import os
+import time
+from contextlib import suppress
 from pathlib import Path
 
 import pytest
@@ -14,6 +18,12 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from osprey.interfaces.common_middleware import HttpAuditMiddleware
+from osprey.interfaces.live_switches import (
+    CODE_REVIEW_SWITCH,
+    RECORD_NAME,
+    STORE_ROOT_ENV,
+)
+from osprey.interfaces.live_switches.store import Move, apply_move
 from osprey.interfaces.web_auth import Tier, classify
 from osprey.interfaces.web_terminal.app import create_app
 from osprey.interfaces.web_terminal.routes.safety_switches import (
@@ -24,9 +34,15 @@ from osprey.interfaces.web_terminal.routes.safety_switches import router as swit
 from osprey.interfaces.web_terminal.routes.watchdog import make_notifier
 from osprey.interfaces.web_terminal.routes.watchdog import router as watchdog_router
 from osprey.interfaces.web_terminal.safety_switches import (
+    SAFETY_SWITCH_FRAME as WATCHER_FRAME,
+)
+from osprey.interfaces.web_terminal.safety_switches import (
     WATCHDOG_SWITCH,
+    MemoryStore,
     SafetySwitches,
+    ServiceStore,
     feature_is_on,
+    store_from_env,
 )
 from osprey.services.watchdog import runner as runner_mod
 from osprey.services.watchdog.config import ENGINE_DECISION, WatchdogDefinition
@@ -43,6 +59,11 @@ SWITCH_URL = f"/api/safety-switches/{WATCHDOG_SWITCH}"
 @pytest.fixture(autouse=True)
 def _no_env_root(monkeypatch):
     monkeypatch.delenv(HOLD_DIR_ENV_VAR, raising=False)
+    monkeypatch.delenv(STORE_ROOT_ENV, raising=False)
+
+
+def test_the_watcher_frame_is_the_route_frame():
+    assert WATCHER_FRAME == SAFETY_SWITCH_FRAME
 
 
 @pytest.fixture(autouse=True)
@@ -313,3 +334,237 @@ def test_a_build_without_watchdogs_registers_nothing(tmp_path, monkeypatch):
     config = _write_build(tmp_path, enabled=False)
     with TestClient(create_app(config_path=config, shell_command=["echo"])) as c:
         assert c.get("/api/safety-switches").json()["switches"] == []
+
+
+# ---- The store behind the registry ----
+
+
+def _login_dir(tmp_path: Path) -> Path:
+    """A provisioned login directory, as the deploy creates it for an admin."""
+    directory = tmp_path / "live_switches" / "carol"
+    directory.mkdir(parents=True)
+    return directory
+
+
+def _write_record(directory: Path, doc: object | str) -> Path:
+    path = directory / RECORD_NAME
+    path.write_text(doc if isinstance(doc, str) else json.dumps(doc), encoding="utf-8")
+    return path
+
+
+def _registry(store, **kwargs) -> SafetySwitches:
+    switches = SafetySwitches(store, **kwargs)
+    switches.register(WATCHDOG_SWITCH, "Safety watchdog")
+    switches.register(CODE_REVIEW_SWITCH, "Code review")
+    return switches
+
+
+def _move(directory: Path, state: str, *, now: float, hours: float | None = None, reason=None):
+    """An external write, as the service makes it."""
+    move = Move(name=WATCHDOG_SWITCH, state=state, reason=reason, hours=hours)
+    return apply_move(directory, move, by="carol", now=now)
+
+
+def test_an_open_ended_off_in_the_store_survives_a_fresh_registry(tmp_path):
+    directory = _login_dir(tmp_path)
+    _move(directory, "off", now=time.time(), reason="tuning the judge")
+
+    switches = _registry(store_from_env({STORE_ROOT_ENV: str(directory)}))
+
+    assert isinstance(switches.store, ServiceStore)
+    assert not switches.is_on(WATCHDOG_SWITCH)
+    assert switches.is_on(CODE_REVIEW_SWITCH)
+    row = switches.row(WATCHDOG_SWITCH)
+    assert row["on"] is False
+    assert row["off_by"] == "carol"
+    assert row["reason"] == "tuning the judge"
+    assert row["until"] is None
+    assert row["unreadable"] is False
+    assert switches.unreadable is False
+
+
+def test_a_past_until_reads_on_everywhere_and_nothing_is_written(tmp_path):
+    directory = _login_dir(tmp_path)
+    past = time.time() - 60
+    path = _write_record(
+        directory,
+        {WATCHDOG_SWITCH: {"state": "off", "by": "carol", "at": past - 3600, "until": past}},
+    )
+    before = (path.read_bytes(), path.stat().st_mtime_ns, sorted(os.listdir(directory)))
+    os.chmod(directory, 0o555)  # the terminal's bind is read-only
+    try:
+        app = FastAPI()
+        app.state.safety_switches = _registry(ServiceStore(directory))
+
+        assert app.state.safety_switches.row(WATCHDOG_SWITCH)["on"] is True
+        assert app.state.safety_switches.row(WATCHDOG_SWITCH)["until"] is None
+        assert feature_is_on(app, WATCHDOG_SWITCH)
+        assert app.state.safety_switches.snapshot()[0]["on"] is True
+        app.state.safety_switches.poll()
+        app.state.safety_switches.refresh()
+    finally:
+        os.chmod(directory, 0o755)
+    assert (path.read_bytes(), path.stat().st_mtime_ns, sorted(os.listdir(directory))) == before
+
+
+def test_an_until_that_passes_while_running_reads_on_with_no_reread(tmp_path):
+    directory = _login_dir(tmp_path)
+    clock = {"now": 1_000_000.0}
+    _move(directory, "off", now=clock["now"], hours=1)
+    switches = _registry(ServiceStore(directory), clock=lambda: clock["now"])
+    assert not switches.is_on(WATCHDOG_SWITCH)
+    assert switches.row(WATCHDOG_SWITCH)["until"] == clock["now"] + 3600
+
+    clock["now"] += 3600
+
+    assert switches.is_on(WATCHDOG_SWITCH)
+    assert switches.row(WATCHDOG_SWITCH)["on"] is True
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        "{not json",
+        '{"watchdog": {"state": "off", "by": "carol", "at": 1.0, "until": NaN}}',
+        {WATCHDOG_SWITCH: {"state": "off", "by": "carol", "at": 1.0, "until": "x"}},
+    ],
+    ids=["corrupt", "until-nan", "until-text"],
+)
+def test_a_record_that_fails_validation_reads_on_with_the_flag(tmp_path, record):
+    directory = _login_dir(tmp_path)
+    _write_record(directory, record)
+
+    switches = _registry(ServiceStore(directory))
+
+    assert switches.is_on(WATCHDOG_SWITCH)
+    assert switches.unreadable is True
+    assert all(row["on"] and row["unreadable"] for row in switches.snapshot())
+
+
+def test_a_configured_dir_that_is_missing_reads_on_with_the_flag(tmp_path):
+    switches = _registry(store_from_env({STORE_ROOT_ENV: str(tmp_path / "absent")}))
+
+    assert isinstance(switches.store, ServiceStore)
+    assert switches.is_on(WATCHDOG_SWITCH)
+    assert switches.unreadable is True
+    assert switches.row(WATCHDOG_SWITCH)["unreadable"] is True
+
+
+def test_a_provisioned_dir_with_no_record_reads_on_without_the_flag(tmp_path):
+    switches = _registry(ServiceStore(_login_dir(tmp_path)))
+
+    assert switches.is_on(WATCHDOG_SWITCH)
+    assert switches.unreadable is False
+    assert switches.row(WATCHDOG_SWITCH)["unreadable"] is False
+
+
+def _same_tick(path: Path, tick_ns: int) -> None:
+    os.utime(path, ns=(tick_ns, tick_ns))
+
+
+@pytest.mark.parametrize("read_between", [True, False], ids=["read-between", "no-read-between"])
+def test_two_writes_inside_one_mtime_tick_end_reading_on(tmp_path, read_between):
+    directory = _login_dir(tmp_path)
+    path = directory / RECORD_NAME
+    switches = _registry(ServiceStore(directory))
+    tick = time.time_ns()
+
+    _move(directory, "off", now=time.time())
+    _same_tick(path, tick)
+    if read_between:
+        assert switches.poll()
+        assert not switches.is_on(WATCHDOG_SWITCH)
+    _move(directory, "on", now=time.time())
+    _same_tick(path, tick)
+
+    assert switches.poll()
+    assert switches.is_on(WATCHDOG_SWITCH)
+
+
+def test_an_unchanged_record_is_not_reread(tmp_path):
+    directory = _login_dir(tmp_path)
+    _move(directory, "off", now=time.time())
+    switches = _registry(ServiceStore(directory))
+
+    assert switches.poll() is False
+
+
+def test_an_external_write_pushes_a_frame_within_one_watcher_interval(tmp_path):
+    directory = _login_dir(tmp_path)
+    switches = _registry(ServiceStore(directory))
+    frames: list[dict] = []
+    interval = 0.05
+
+    async def run():
+        watcher = asyncio.create_task(switches.watch(frames.append, interval=interval))
+        await asyncio.sleep(0)
+        _move(directory, "off", now=time.time())
+        await asyncio.sleep(interval * 2.5)
+        watcher.cancel()
+        with suppress(asyncio.CancelledError):
+            await watcher
+
+    asyncio.run(run())
+
+    assert {"type": SAFETY_SWITCH_FRAME, "name": WATCHDOG_SWITCH, "on": False} in frames
+
+
+def test_an_end_time_pushes_a_frame_and_writes_nothing():
+    """The local timer at each ``until`` only tells the tabs; the service rewrites."""
+    switches = _registry(MemoryStore())
+    frames: list[dict] = []
+
+    async def run():
+        watcher = asyncio.create_task(switches.watch(frames.append, interval=60))
+        await asyncio.sleep(0)
+        switches.set(WATCHDOG_SWITCH, on=False, by="carol", until=time.time() + 0.05)
+        assert frames == []
+        await asyncio.sleep(0.2)
+        watcher.cancel()
+        with suppress(asyncio.CancelledError):
+            await watcher
+
+    asyncio.run(run())
+
+    assert {"type": SAFETY_SWITCH_FRAME, "name": WATCHDOG_SWITCH, "on": True} in frames
+    assert len(switches.store.history) == 1
+
+
+def test_a_service_backed_registry_never_moves_a_switch_itself(tmp_path):
+    directory = _login_dir(tmp_path)
+    switches = _registry(ServiceStore(directory))
+
+    with pytest.raises(RuntimeError):
+        switches.set(WATCHDOG_SWITCH, on=False, by="carol")
+    assert os.listdir(directory) == []
+
+
+def test_with_no_store_named_the_memory_backend_moves_in_process():
+    switches = _registry(store_from_env({}))
+    assert isinstance(switches.store, MemoryStore)
+
+    assert switches.set(WATCHDOG_SWITCH, on=False, by="carol", reason="noisy")
+    assert not switches.is_on(WATCHDOG_SWITCH)
+    assert switches.row(WATCHDOG_SWITCH)["reason"] == "noisy"
+    [entry] = switches.store.history
+    assert entry["name"] == WATCHDOG_SWITCH
+    assert entry["state"] == "off"
+    assert entry["reason"] == "noisy"
+
+    fresh = _registry(store_from_env({}))
+    assert fresh.is_on(WATCHDOG_SWITCH)
+
+
+def test_a_terminal_given_the_store_reads_its_record_at_startup(tmp_path, monkeypatch):
+    directory = _login_dir(tmp_path)
+    _move(directory, "off", now=time.time())
+    monkeypatch.setenv(STORE_ROOT_ENV, str(directory))
+    monkeypatch.setattr(
+        "osprey.interfaces.web_terminal.app._load_web_config",
+        lambda _path=None: {"watch_dir": str(tmp_path)},
+    )
+    with TestClient(create_app(config_path=_write_build(tmp_path), shell_command=["echo"])) as c:
+        assert isinstance(c.app.state.safety_switches.store, ServiceStore)
+        [switch] = c.get("/api/safety-switches").json()["switches"]
+        assert switch["name"] == WATCHDOG_SWITCH
+        assert switch["on"] is False
