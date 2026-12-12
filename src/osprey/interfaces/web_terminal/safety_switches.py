@@ -270,11 +270,12 @@ class SafetySwitches:
         record and :meth:`refresh` reads it back. ``RuntimeError`` there.
         """
         switch = self._switches[name]
-        if not self.in_memory:
+        store = self.store
+        if not isinstance(store, MemoryStore):
             raise RuntimeError("the live-switches service moves this switch, not the terminal")
         if switch.on == on and (on or (switch.record is not None and switch.record.until == until)):
             return False
-        switch.record = self.store.move(
+        switch.record = store.move(
             name, on=on, by=by, now=self._clock(), reason=reason, until=until
         )
         self._arm()
