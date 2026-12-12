@@ -461,9 +461,9 @@ class Composite(LUMEModel):
         models = {model.name: model for model in view.physics_models()}
         physics = sorted(models)
 
-        self._texture = TextureModel(
-            variables, view.document(SEEDS_FILE), clock=clock, motion_clock=read_clock
-        )
+        self._texture = TextureModel(variables, view.document(SEEDS_FILE), clock=clock)
+        if read_clock is not None:
+            self._texture._read_motion_at(read_clock)
         #: Each further address a served record states, mapped to the record's
         #: address, and each such record's further addresses.
         self._record_of: dict[str, str] = {}
