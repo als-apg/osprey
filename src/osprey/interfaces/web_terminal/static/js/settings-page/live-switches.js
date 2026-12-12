@@ -22,13 +22,12 @@
  * first screen has the row, so a regular login sees neither banner nor row.
  */
 
-import { formatFacilityTime } from '/design-system/js/facility-time.js';
 import { el } from '/design-system/js/dom.js';
 import { fetchJSON } from '../api.js';
 import { fadeOutOverlay, mountOverlay } from '../modal-overlay.js';
 import { refreshSafetySwitches, watchSafetySwitches } from '../safety-switches.js';
 import { postAnswer, sentenceOf, unanswered } from './draft.js';
-import { registerSettingsBanner, registerSettingsDetail, textEl } from './page.js';
+import { registerSettingsBanner, registerSettingsDetail, textEl, timeWords } from './page.js';
 
 /** The first-screen row's id. */
 export const LIVE_SWITCHES = 'live-switches';
@@ -90,20 +89,6 @@ export function liveRowOf(overview) {
   const row = /** @type {any} */ (overview?.rows?.find((r) => r.id === LIVE_SWITCHES));
   if (!row || !row.copy) return null;
   return { switches: Array.isArray(row.switches) ? row.switches : [], copy: row.copy };
-}
-
-/**
- * A time as the page prints it: hours and minutes, with the date before them
- * when it is not today.
- * @param {number} epoch  seconds
- */
-export function timeWords(epoch) {
-  const ms = epoch * 1000;
-  const time = formatFacilityTime(ms, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-  const day = (/** @type {number} */ at) =>
-    formatFacilityTime(at, { year: 'numeric', month: '2-digit', day: '2-digit' });
-  if (day(ms) === day(Date.now())) return time;
-  return `${formatFacilityTime(ms, { month: 'short', day: 'numeric' })} ${time}`;
 }
 
 /**

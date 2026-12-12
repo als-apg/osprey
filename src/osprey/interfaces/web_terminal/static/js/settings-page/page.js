@@ -17,6 +17,7 @@
 
 import { fetchJSON } from '../api.js';
 import { el } from '/design-system/js/dom.js';
+import { formatFacilityTime } from '/design-system/js/facility-time.js';
 import { icon } from '/design-system/js/icons.js';
 import { createLatestRequest } from '/design-system/js/latest-request.js';
 import { renderState } from '/design-system/js/panel-state.js';
@@ -150,6 +151,20 @@ export function textEl(text, className, tag = 'div') {
   const node = el(tag, className);
   node.textContent = text;
   return node;
+}
+
+/**
+ * A time as the page prints it: hours and minutes, with the date before them
+ * when it is not today.
+ * @param {number} epoch  seconds
+ */
+export function timeWords(epoch) {
+  const ms = epoch * 1000;
+  const time = formatFacilityTime(ms, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const day = (/** @type {number} */ at) =>
+    formatFacilityTime(at, { year: 'numeric', month: '2-digit', day: '2-digit' });
+  if (day(ms) === day(Date.now())) return time;
+  return `${formatFacilityTime(ms, { month: 'short', day: 'numeric' })} ${time}`;
 }
 
 /**

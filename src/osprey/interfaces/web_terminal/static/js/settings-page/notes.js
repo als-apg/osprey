@@ -24,8 +24,7 @@ import { fetchJSON, withPrefix } from '../api.js';
 import { el } from '/design-system/js/dom.js';
 import { createLatestRequest } from '/design-system/js/latest-request.js';
 import { renderState } from '/design-system/js/panel-state.js';
-import { timeWords } from './live-switches.js';
-import { registerSettingsDetail, textEl } from './page.js';
+import { registerSettingsDetail, textEl, timeWords } from './page.js';
 
 /**
  * One note as `GET /api/settings/notes` serves it.
