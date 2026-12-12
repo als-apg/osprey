@@ -1120,6 +1120,10 @@ class _References:
                 yield from self._missing(
                     "wiring", wid, stating_files(entry, "also"), "also", "channel", name
                 )
+            for slot, name in _sum_addresses(entry):
+                yield from self._missing(
+                    "wiring", wid, stating_files(entry, "sum"), f"sum.{slot}", "channel", name
+                )
             channel = self.index.channels.get(str(address), {})
             on = channel.get("on")
             own = on.get("device") if isinstance(on, dict) else None
@@ -3088,6 +3092,7 @@ class _Records:
                 )
                 continue
             yield from self._also(wid, entry)
+            yield from self._sum(model, wid, entry)
             channel = self.index.channels.get(str(entry.get("address")), {})
             endpoints = channel.get("endpoint_of") or []
             # A record naming no element drives a property of the whole deck,
@@ -3123,6 +3128,68 @@ class _Records:
                     f"`pair` names {name}, which wiring record {wid} states under `also`",
                     _pair_remedy(setpoint, fields, f"name {address} as the pair"),
                 )
+
+    def _sum(self, model: str, wid: str, entry: Mapping[str, Any]) -> Iterator[FacilityBuildError]:
+        """A sum names written records of its own model, other than itself, that do not sum.
+
+        Its record is a setpoint on an element or slices, and each weight is a
+        finite number or such an address.
+        """
+        terms = entry.get("sum")
+        if terms is None:
+            return
+        files = stating_files(entry, "sum")
+        address = entry.get("address")
+        named = "element" in entry or bool(entry.get("slices"))
+        if self._role(address) != "setpoint" or not named:
+            yield self._error(
+                "pair-invalid",
+                "wiring",
+                wid,
+                files,
+                "states `sum` on a record that is no setpoint on an element or slices",
+                "remove `sum`, or state it on the setpoint whose elements take the sum",
+            )
+            return
+        wired = self._model_wiring.get(model, {})
+        for term in terms if isinstance(terms, list) else ():
+            weight = term.get("weight", 1) if isinstance(term, dict) else 1
+            if not isinstance(weight, str) and not _finite(weight):
+                yield self._error(
+                    "pair-invalid",
+                    "wiring",
+                    wid,
+                    files,
+                    f"`sum` weight {weight!r} of {term.get('address')} is neither a finite "
+                    "number nor an address",
+                    "give the weight as a finite number or the address of a written record",
+                )
+            for slot, name in _sum_addresses({"sum": [term]}):
+                other = wired.get(name)
+                if name == address:
+                    problem = f"`sum` {slot} {name} is the record itself"
+                    remedy = "name the record's further inputs only; its own value is in the sum"
+                elif other is None or self._role(name) != "setpoint":
+                    problem = f"`sum` {slot} {name} is no written record of model {model}"
+                    remedy = f"wire {name} as a setpoint of model {model}, or correct `sum`"
+                elif other.get("sum") is not None:
+                    problem = f"`sum` {slot} {name} sums inputs of its own"
+                    remedy = "name the inputs of both sums in one"
+                else:
+                    continue
+                yield self._error("pair-invalid", "wiring", wid, files, problem, remedy)
+
+    def _role(self, address: Any) -> str:
+        """The role of the channel at ``address``; the default role for none."""
+        return str(self.index.channels.get(str(address), {}).get("role", DEFAULT_ROLE))
+
+    @cached_property
+    def _model_wiring(self) -> dict[str, dict[str, Mapping[str, Any]]]:
+        """Each model's wiring records, by address."""
+        wired: dict[str, dict[str, Mapping[str, Any]]] = {}
+        for model, entry in self.index.wiring:
+            wired.setdefault(model, {})[str(entry.get("address"))] = entry
+        return wired
 
     @cached_property
     def _named_as_pair(self) -> dict[str, list[str]]:
@@ -3207,6 +3274,15 @@ class _Records:
             yield from self._still(name, files, scenario)
             yield from self._channel_faults(name, files, scenario.get("channel_faults"))
             yield from self._stopped_servers(name, files, scenario.get("stopped_servers"))
+            if scenario.get("writes_per_step") is not None and scenario.get("clock") != "passes":
+                yield self._error(
+                    "value-invalid",
+                    "scenario",
+                    name,
+                    files,
+                    "`writes_per_step` is stated without `clock: passes`, so no clock counts by it",
+                    "write `clock: passes` beside it, or remove `writes_per_step`",
+                )
             if problem := start_error(scenario):
                 yield self._error(
                     "value-invalid", "scenario", name, files, problem, f"write {START_SPELLINGS}"
@@ -4309,6 +4385,18 @@ def _finite(value: Any) -> bool:
 def _non_integral(value: Any) -> bool:
     """A finite number with a fractional part."""
     return _finite(value) and not float(value).is_integer()
+
+
+def _sum_addresses(entry: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """``(slot, address)`` for each address a wiring record's ``sum`` names: inputs and weights."""
+    terms = entry.get("sum")
+    return [
+        (slot, term[slot])
+        for term in (terms if isinstance(terms, list) else ())
+        if isinstance(term, dict)
+        for slot in ("address", "weight")
+        if isinstance(term.get(slot), str)
+    ]
 
 
 def _usable_weight(weight: Any) -> bool:

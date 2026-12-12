@@ -26,6 +26,8 @@ from typing import Any
 import numpy as np
 import pytest
 
+from osprey.services.virtual_accelerator.serving.step_clock import StepClock
+
 RUNNER_MODULE = "osprey.services.virtual_accelerator.serving.runner"
 
 FAST = "ZZ:FAST"
@@ -126,6 +128,7 @@ class _Surface:
 def _runner(module: Any, model: _Model, *, fast_due: bool) -> Any:
     """A runner over ``model`` with the state ``__init__`` and the base class would set."""
     runner = object.__new__(module.ModelRunner)
+    runner._step_clock = StepClock()
     runner.model = model
     runner.queue = queue.Queue()
     runner._udf = frozenset()

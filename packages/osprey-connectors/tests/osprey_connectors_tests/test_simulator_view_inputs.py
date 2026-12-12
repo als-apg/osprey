@@ -25,7 +25,7 @@ def _view(tmp_path: Path, schema: str, models: list[dict[str, Any]]) -> Simulato
         json.dumps({"schema": ADDRESSES_SCHEMA}), encoding="utf-8"
     )
     (tmp_path / VARIABLES_FILE).write_text(
-        json.dumps({"schema": schema, "code": "AR", "models": models, "channels": []}),
+        json.dumps({"schema": schema, "code": "RING2", "models": models, "channels": []}),
         encoding="utf-8",
     )
     return SimulatorView.open(tmp_path)
@@ -44,9 +44,9 @@ def test_inputs_round_trip(tmp_path: Path) -> None:
         {"address": "INJ:BEAM:X", "engine": {"take": "x", "unit": "m"}},
         {"address": "INJ:BEAM:Y", "engine": {"take": "y"}},
     ]
-    view = _view(tmp_path, VARIABLES_SCHEMA, [_model("AR", inputs=inputs), _model("INJ")])
+    view = _view(tmp_path, VARIABLES_SCHEMA, [_model("RING2", inputs=inputs), _model("INJ")])
 
-    model = view.model("AR")
+    model = view.model("RING2")
     assert [dict(item) for item in model.inputs] == [
         {"address": "INJ:BEAM:X", "engine": {"take": "x", "unit": "m"}},
         {"address": "INJ:BEAM:Y", "engine": {"take": "y"}},
@@ -58,9 +58,9 @@ def test_inputs_round_trip(tmp_path: Path) -> None:
 
 def test_inputs_are_read_only(tmp_path: Path) -> None:
     inputs = [{"address": "INJ:BEAM:X", "engine": {"take": "x"}}]
-    view = _view(tmp_path, VARIABLES_SCHEMA, [_model("AR", inputs=inputs)])
+    view = _view(tmp_path, VARIABLES_SCHEMA, [_model("RING2", inputs=inputs)])
 
-    record = view.model("AR").inputs[0]
+    record = view.model("RING2").inputs[0]
     with pytest.raises(TypeError):
         record["address"] = "OTHER"  # type: ignore[index]
     with pytest.raises(TypeError):
@@ -68,16 +68,16 @@ def test_inputs_are_read_only(tmp_path: Path) -> None:
 
 
 def test_a_model_without_inputs_has_none(tmp_path: Path) -> None:
-    view = _view(tmp_path, VARIABLES_SCHEMA, [_model("AR")])
+    view = _view(tmp_path, VARIABLES_SCHEMA, [_model("RING2")])
 
-    assert view.model("AR").inputs == ()
+    assert view.model("RING2").inputs == ()
 
 
 def test_a_released_view_loads_with_no_inputs(tmp_path: Path) -> None:
-    view = _view(tmp_path, RELEASED_SCHEMA, [_model("AR"), _model("INJ")])
+    view = _view(tmp_path, RELEASED_SCHEMA, [_model("RING2"), _model("INJ")])
 
-    assert view.code == "AR"
-    assert [model.name for model in view.models()] == ["AR", "INJ"]
+    assert view.code == "RING2"
+    assert [model.name for model in view.models()] == ["RING2", "INJ"]
     assert all(model.inputs == () for model in view.models())
 
 
@@ -87,7 +87,7 @@ def test_a_released_view_loads_with_no_inputs(tmp_path: Path) -> None:
     ids=["older", "newer", "absent"],
 )
 def test_an_unknown_identifier_is_refused(tmp_path: Path, schema: str | None) -> None:
-    view = _view(tmp_path, schema, [_model("AR")])  # type: ignore[arg-type]
+    view = _view(tmp_path, schema, [_model("RING2")])  # type: ignore[arg-type]
 
     with pytest.raises(ViewSchemaError, match="rebuild with osprey build") as raised:
         view.models()

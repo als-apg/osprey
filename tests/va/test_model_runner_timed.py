@@ -21,6 +21,8 @@ from typing import Any
 
 import pytest
 
+from osprey.services.virtual_accelerator.serving.step_clock import StepClock
+
 FAST = "ZZ:FAST"
 EVENT = "ZZ:EVENT"
 PASSED = "ZZ:PASS"
@@ -97,6 +99,7 @@ def _runner(
 ) -> Any:
     """A runner over ``model`` with the state ``__init__`` and the base class would set."""
     runner = object.__new__(module.ModelRunner)
+    runner._step_clock = StepClock()
     runner.model = model
     runner.queue = queue.Queue()
     runner._udf = frozenset()
