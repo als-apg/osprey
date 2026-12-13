@@ -502,6 +502,19 @@ beyond one machine, or manage its configuration values:
 .. grid:: 1 1 3 3
    :gutter: 3
 
+   .. grid-item-card:: Plan the Hardware
+      :link: sizing
+      :link-type: doc
+
+      CPU, memory and disk per user, with measured starting points from a
+      trial to a control room.
+
+   .. grid-item-card:: Air-Gapped Deployment
+      :link: air-gapped
+      :link-type: doc
+
+      What to stage when the host has no route to the internet.
+
    .. grid-item-card:: Compose Templates & Images
       :link: compose-templates
       :link-type: doc
@@ -531,19 +544,6 @@ beyond one machine, or manage its configuration values:
       The agent's own container image: what ``osprey build`` generates, who
       owns the ``Dockerfile``, and how to customize it.
 
-   .. grid-item-card:: Plan the Hardware
-      :link: sizing
-      :link-type: doc
-
-      CPU, memory and disk per user, with measured starting points from a
-      trial to a control room.
-
-   .. grid-item-card:: Air-Gapped Deployment
-      :link: air-gapped
-      :link-type: doc
-
-      What to stage when the host has no route to the internet.
-
    .. grid-item-card:: Search Sidecar
       :link: ../ariel/search-sidecar
       :link-type: doc
@@ -554,12 +554,12 @@ beyond one machine, or manage its configuration values:
 .. toctree::
    :hidden:
 
+   sizing
+   air-gapped
    compose-templates
    networking
    env-chain
    project-image
-   sizing
-   air-gapped
 
 .. _development-mode:
 

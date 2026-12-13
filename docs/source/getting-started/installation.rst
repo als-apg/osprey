@@ -3,6 +3,8 @@ Installation
 
 Get OSPREY running in six steps; the last one, a container runtime, is optional. The
 whole process takes about 10 minutes.
+To size a machine for a shared deployment, see
+:doc:`/how-to/deploy-project/sizing`.
 
 .. dropdown:: **What you'll have when done**
    :color: info
