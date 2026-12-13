@@ -126,8 +126,8 @@ This set was chosen from the open models **available on the CBORG provider** —
 reflects CBORG's catalogue at benchmark time, not an exhaustive survey of open
 models. Capability varies widely across the set.
 
-.. TODO(rubin-run): add the Qwen4-35B-A3B-FP8 result (self-hosted on one GPU)
-   to this list once its full benchmark run completes.
+``Qwen4-35B-A3B-FP8``, self-hosted with vLLM on one GPU, also completes the
+full suite; its pass rates are under :ref:`Benchmark results <open-model-benchmark-results>`.
 
 .. _open-model-hardware:
 
@@ -149,7 +149,20 @@ PCIe 80 GB (December 2026):
   token took 16 s.
 - A 128K-token prompt takes 4.5 s to the first token; 256K takes 9.4 s.
 
-.. TODO(rubin-run): add the same measurements on one NVIDIA H200 (141 GB).
+The same server on one NVIDIA H200 NVL 141 GB, which has more memory and faster
+memory:
+
+- The rest after the weights holds about 6.5 million tokens of context, enough
+  for about 25 conversations at the full 262K window.
+- One user with a 30K-token prompt: first token after 0.7 s, then about 380
+  tokens per second.
+- Four users at once: about 145 tokens per second each.
+- Sixteen users at once: about 55 tokens per second each; the slowest first
+  token took 11 s.
+- A 128K-token prompt takes 3.1 s to the first token; 256K takes 6.6 s.
+
+The larger card mostly buys room for more users. Speed per user is
+similar once several users share a card.
 
 For comparison, Claude models through a hosted gateway gave these output
 speeds (first-token times include a transatlantic round trip):
@@ -234,14 +247,22 @@ dashboard scores each test on its first attempt, without reruns:
    scripts/benchmark/matrix.py --parallel 4
    scripts/benchmark/matrix_dashboard.py --results-dir results --out dashboard.html
 
+.. _open-model-benchmark-results:
+
 .. admonition:: Benchmark results
    :class: important
 
-   Results by model and test (pass rate, time and token use per task) will be
-   published here after the next full benchmark run.
+   ``Qwen4-35B-A3B-FP8`` on one H200 with vLLM, three seeds, first attempt,
+   December 2026. The seeds ran with a 4-bit context cache; one repeat with the
+   ``serve`` command above (8-bit cache) scored the same.
 
-   .. TODO(rubin-run): replace this box with the Qwen4-35B-A3B-FP8 pass rates
-      (Tier 1 and Tier 2, three seeds) and the comparison models.
+   - Tier 1: 78 of 81 passed (96%).
+   - Tier 2: 36 of 45 passed (80%).
+   - Median per question: about 15 s and 4 model turns.
+
+   The misses were the model naming a tool under the wrong server, asking the
+   channel finder for a device class that does not exist, and skipping a
+   required read. Results for further models will be added here.
 
 .. seealso::
 
