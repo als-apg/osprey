@@ -65,6 +65,9 @@ Verify:
 Step 2: Install Claude Code
 -----------------------------
 
+Claude Code is the agent harness. The model behind it can be Claude or an open
+model you host yourself (:doc:`/how-to/llm-providers/run-open-models`).
+
 .. code-block:: bash
 
    npm install -g @anthropic-ai/claude-code@2.1.322

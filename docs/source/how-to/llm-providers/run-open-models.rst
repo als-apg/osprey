@@ -17,6 +17,15 @@ Two independent axes
 - **The model** is a configuration choice. Any endpoint OSPREY can reach — remote
   or self-hosted — is set in configuration, not in code.
 
+Hosted or on site
+-----------------
+
+A hosted model (Claude through a provider) needs no hardware and is the most
+capable option today. An open model on your own GPUs keeps every prompt on the
+site network and works without internet access, at the cost of the GPUs and a
+less capable model. How much model you can run is set by your GPU memory; see
+:ref:`open-model-hardware`.
+
 How open models are routed
 --------------------------
 
@@ -63,10 +72,43 @@ repo's ``.env``. The same CBORG key serves both entries.
 Any model ID from CBORG's catalogue works in the ``models`` list. The provider
 list and the keys behind it are in :doc:`configure-providers`.
 
-For a model you serve yourself with vLLM, the packaged ``vllm`` provider is
-keyless and points at ``http://localhost:8000/v1``; set ``VLLM_BASE_URL`` for a
-server elsewhere and list its ``--served-model-name`` under the entry's
-``models`` in ``providers.yml``.
+Serve a model yourself
+----------------------
+
+The packaged ``vllm`` provider is keyless and points at
+``http://localhost:8000/v1``. Set ``VLLM_BASE_URL`` for a server elsewhere.
+
+For one 80 GB GPU, ``Qwen/Qwen4-35B-A3B-FP8`` is the strongest open model we
+know of that fits (December 2026). It needs a recent vLLM nightly build and
+about 20 GB of host RAM beside the GPU:
+
+.. code-block:: bash
+
+   vllm serve Qwen/Qwen4-35B-A3B-FP8 \
+     --served-model-name qwen4-35b \
+     --max-model-len 262144 \
+     --kv-cache-dtype fp8 \
+     --enable-prefix-caching \
+     --enable-auto-tool-choice \
+     --tool-call-parser qwen4 \
+     --reasoning-parser qwen4 \
+     --speculative-config '{"method": "mtp", "num_speculative_tokens": 3}'
+
+The tool-call parser is what lets the agent call tools; without it the model
+answers in plain text. Point the ``vllm`` entry of the project's
+``providers.yml`` at the served name:
+
+.. code-block:: yaml
+
+   providers:
+     vllm:
+       api_key: EMPTY
+       base_url: ${VLLM_BASE_URL:-http://localhost:8000/v1}
+       default_model: qwen4-35b
+       models:
+         - qwen4-35b
+
+and set ``provider: vllm`` in ``profile.yml``.
 
 Which models are known to work
 ------------------------------
@@ -83,6 +125,58 @@ tool-calling loop across that suite, not just emitting plausible text.
 This set was chosen from the open models **available on the CBORG provider** — it
 reflects CBORG's catalogue at benchmark time, not an exhaustive survey of open
 models. Capability varies widely across the set.
+
+.. TODO(rubin-run): add the Qwen4-35B-A3B-FP8 result (self-hosted on one GPU)
+   to this list once its full benchmark run completes.
+
+.. _open-model-hardware:
+
+Hardware for an open model
+--------------------------
+
+The GPU's memory holds the model weights and the context of every open
+conversation. Its memory bandwidth sets how fast tokens come out. Measured with
+``Qwen4-35B-A3B-FP8`` and the ``vllm serve`` command above, on one NVIDIA H100
+PCIe 80 GB (December 2026):
+
+- The weights take 37 GiB. The rest holds about 2.6 million tokens of context,
+  enough for about ten conversations at the full 262K window.
+- One user with a 30K-token prompt: first token after 1.0 s, then about 255
+  tokens per second.
+- Four users at once: about 150 tokens per second each, first token after
+  about 1.2 s.
+- Sixteen users at once: about 47 tokens per second each; the slowest first
+  token took 16 s.
+- A 128K-token prompt takes 4.5 s to the first token; 256K takes 9.4 s.
+
+.. TODO(rubin-run): add the same measurements on one NVIDIA H200 (141 GB).
+
+For comparison, Claude models through a hosted gateway gave these output
+speeds (first-token times include a transatlantic round trip):
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 25 45
+
+   * - Model
+     - Tokens per second
+     - First token (short / 30K prompt)
+   * - Claude Haiku 5.5
+     - about 185
+     - 0.8–1.6 s / 3.2 s
+   * - Claude Sonnet 5.5
+     - about 118
+     - 0.6–0.8 s / 1.7 s
+   * - Claude Opus 5.5
+     - about 102
+     - 2.5–3.1 s / 4.0 s
+   * - Claude Fable 5.2
+     - about 96
+     - about 2.1 s / 4.1 s
+
+A local model can be faster per token than a hosted one. How long a task takes
+also depends on how many turns the model needs to get it right, which is where
+the larger hosted models gain back time.
 
 Benchmark it yourself
 ---------------------
@@ -145,6 +239,9 @@ dashboard scores each test on its first attempt, without reruns:
 
    Results by model and test (pass rate, time and token use per task) will be
    published here after the next full benchmark run.
+
+   .. TODO(rubin-run): replace this box with the Qwen4-35B-A3B-FP8 pass rates
+      (Tier 1 and Tier 2, three seeds) and the comparison models.
 
 .. seealso::
 
