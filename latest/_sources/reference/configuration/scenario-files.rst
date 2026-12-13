@@ -56,6 +56,21 @@ Every key is optional.
        `Select readings to still`_). While the scenario is active, those
        readings serve without drift, couplings or noise; readout faults
        still apply.
+   * - ``clock``
+     - ``wall`` (the default) or ``passes``. On ``passes`` the motion of the
+       readings and the time stamps of the posts follow a counted step
+       instead of the wall clock, from zero at every change of the active
+       scenarios. The step advances once per periodic pass unless
+       ``writes_per_step`` is stated.
+   * - ``writes_per_step``
+     - A whole number of one or more, stated beside ``clock: passes``: one
+       step is that many client writes that reached the server's run loop
+       since the count last started at zero. A write the model refuses
+       counts; a write the server refuses before it queues it (a read-only
+       or unknown name, a malformed value) does not. Where several active
+       scenarios state it, the smallest number serves. A step change reads
+       every served name, so choose a number that makes it rare against the
+       client's write rate.
    * - ``start``
      - ``true`` puts the scenario in the start set of every simulator
        instance the deployment runs: the set an instance that has never

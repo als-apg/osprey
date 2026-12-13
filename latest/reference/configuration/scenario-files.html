@@ -66,7 +66,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 12, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 13, 2026"/>
   </head>
   
   
@@ -554,6 +554,23 @@ sigma that is a fraction of the reading.</p></td>
 <a class="reference internal" href="#select-readings-to-still">Select readings to still</a>). While the scenario is active, those
 readings serve without drift, couplings or noise; readout faults
 still apply.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">clock</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">wall</span></code> (the default) or <code class="docutils literal notranslate"><span class="pre">passes</span></code>. On <code class="docutils literal notranslate"><span class="pre">passes</span></code> the motion of the
+readings and the time stamps of the posts follow a counted step
+instead of the wall clock, from zero at every change of the active
+scenarios. The step advances once per periodic pass unless
+<code class="docutils literal notranslate"><span class="pre">writes_per_step</span></code> is stated.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">writes_per_step</span></code></p></td>
+<td><p>A whole number of one or more, stated beside <code class="docutils literal notranslate"><span class="pre">clock:</span> <span class="pre">passes</span></code>: one
+step is that many client writes that reached the server’s run loop
+since the count last started at zero. A write the model refuses
+counts; a write the server refuses before it queues it (a read-only
+or unknown name, a malformed value) does not. Where several active
+scenarios state it, the smallest number serves. A step change reads
+every served name, so choose a number that makes it rare against the
+client’s write rate.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">start</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">true</span></code> puts the scenario in the start set of every simulator
