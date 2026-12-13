@@ -95,20 +95,9 @@ about 20 GB of host RAM beside the GPU:
      --speculative-config '{"method": "mtp", "num_speculative_tokens": 3}'
 
 The tool-call parser is what lets the agent call tools; without it the model
-answers in plain text. Point the ``vllm`` entry of the project's
-``providers.yml`` at the served name:
-
-.. code-block:: yaml
-
-   providers:
-     vllm:
-       api_key: EMPTY
-       base_url: ${VLLM_BASE_URL:-http://localhost:8000/v1}
-       default_model: qwen4-35b
-       models:
-         - qwen4-35b
-
-and set ``provider: vllm`` in ``profile.yml``.
+answers in plain text. In the project's ``providers.yml``, list ``qwen4-35b``
+under the ``vllm`` entry's ``models``; in ``profile.yml``, set
+``provider: vllm`` and ``model: qwen4-35b``.
 
 Which models are known to work
 ------------------------------
@@ -136,56 +125,35 @@ Hardware for an open model
 
 The GPU's memory holds the model weights and the context of every open
 conversation. Its memory bandwidth sets how fast tokens come out. Measured with
-``Qwen4-35B-A3B-FP8`` and the ``vllm serve`` command above, on one NVIDIA H100
-PCIe 80 GB (December 2026):
+``Qwen4-35B-A3B-FP8`` and the ``vllm serve`` command above on one GPU, December
+2026. The weights take 37 GiB; the rest holds context.
 
-- The weights take 37 GiB. The rest holds about 2.6 million tokens of context,
-  enough for about ten conversations at the full 262K window.
-- One user with a 30K-token prompt: first token after 1.0 s, then about 255
-  tokens per second.
-- Four users at once: about 150 tokens per second each, first token after
-  about 1.2 s.
-- Sixteen users at once: about 47 tokens per second each; the slowest first
-  token took 16 s.
-- A 128K-token prompt takes 4.5 s to the first token; 256K takes 9.4 s.
-
-The same server on one NVIDIA H200 NVL 141 GB, which has more memory and faster
-memory:
-
-- The rest after the weights holds about 6.5 million tokens of context, enough
-  for about 25 conversations at the full 262K window.
-- One user with a 30K-token prompt: first token after 0.7 s, then about 380
-  tokens per second.
-- Four users at once: about 145 tokens per second each.
-- Sixteen users at once: about 55 tokens per second each; the slowest first
-  token took 11 s.
-- A 128K-token prompt takes 3.1 s to the first token; 256K takes 6.6 s.
+=================================  ======================  ======================
+\                                  H100 PCIe 80 GB         H200 NVL 141 GB
+=================================  ======================  ======================
+Context room after the weights     2.6M tokens, about ten  6.5M tokens, about 25
+                                   conversations at 262K   conversations at 262K
+1 user, 30K prompt                 1.0 s, 255 tokens/s     0.7 s, 380 tokens/s
+4 users at once, per user          150 tokens/s            145 tokens/s
+16 users at once, per user         47 tokens/s             55 tokens/s
+16 users, slowest first token      16 s                    11 s
+First token, 128K / 256K prompt    4.5 s / 9.4 s           3.1 s / 6.6 s
+=================================  ======================  ======================
 
 The larger card mostly buys room for more users. Speed per user is
 similar once several users share a card.
 
-For comparison, Claude models through a hosted gateway gave these output
-speeds (first-token times include a transatlantic round trip):
+For comparison, Claude models through a hosted gateway (first-token times
+include a long-distance network round trip):
 
-.. list-table::
-   :header-rows: 1
-   :widths: 30 25 45
-
-   * - Model
-     - Tokens per second
-     - First token (short / 30K prompt)
-   * - Claude Haiku 5.5
-     - about 185
-     - 0.8–1.6 s / 3.2 s
-   * - Claude Sonnet 5.5
-     - about 118
-     - 0.6–0.8 s / 1.7 s
-   * - Claude Opus 5.5
-     - about 102
-     - 2.5–3.1 s / 4.0 s
-   * - Claude Fable 5.2
-     - about 96
-     - about 2.1 s / 4.1 s
+=================  =================  ===============================
+Model              Tokens per second  First token, short / 30K prompt
+=================  =================  ===============================
+Claude Haiku 5.5   about 185          0.8–1.6 s / 3.2 s
+Claude Sonnet 5.5  about 118          0.6–0.8 s / 1.7 s
+Claude Opus 5.5    about 102          2.5–3.1 s / 4.0 s
+Claude Fable 5.2   about 96           about 2.1 s / 4.1 s
+=================  =================  ===============================
 
 A local model can be faster per token than a hosted one. How long a task takes
 also depends on how many turns the model needs to get it right, which is where

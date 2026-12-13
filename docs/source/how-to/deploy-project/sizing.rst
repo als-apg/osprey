@@ -19,8 +19,7 @@ Two profiles
 ============
 
 - **Minimal** — the control assistant, the CANOPY panels, the channel finder
-  and system health. Five shared containers (web gateway, login, agent record,
-  history, server fleet).
+  and system health. Five shared containers.
 - **Full** — the ``demo`` preset: minimal plus the ARIEL logbook and its
   database, two search sidecars, the graph store, the archiver, the virtual
   accelerator, the Bluesky stack and the event dispatcher. About twenty shared
@@ -38,9 +37,9 @@ elsewhere:
 Add 3–4 GiB for the operating system and the container runtime.
 
 A user who is signed in but has not asked anything costs about 1 GiB. A
-conversation adds 1–1.4 GiB and stays in memory for 15 minutes after its last
-turn. A user can keep up to five conversations open, so one very active user can
-reach about 8 GiB.
+conversation adds 1–1.4 GiB and stays in memory for 30 minutes after its last
+turn (``web.chat_idle_timeout_s``). A user can keep up to five conversations
+open (``web.chat_max_sessions``), so one very active user can reach about 8 GiB.
 
 CPU matters most when many users start a conversation at once: the first turn
 starts the agent and its tool servers, about 25 CPU-seconds. Plan about one
@@ -91,8 +90,8 @@ setting.
 How we measured
 ===============
 
-In December 2026, on the development version after 2026.11.1, on a 24-vCPU,
-128 GB virtual machine with Claude Haiku as the model. Both profiles were
+In December 2026, on the development version after 2026.11.1, on an arm64
+virtual machine with 24 vCPU and 125 GiB, with Claude Haiku as the model. Both profiles were
 ramped to 32–48 users chatting at once, until memory reached 85 %. The formulas
 above came within about 2 % of the measured totals.
 

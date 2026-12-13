@@ -10,8 +10,8 @@ staged on the site network first, and the model has to run on site.
 
 .. note::
 
-   Each piece below is in use behind restrictive proxies. A fully air-gapped
-   install has not yet been run end to end. Please report what you find.
+   A fully air-gapped install has not yet been run end to end. Please report
+   what you find.
 
 What to stage
 =============
@@ -25,13 +25,11 @@ What to stage
    * - Container images
      - Mirror every image into one registry the host can reach
        (:ref:`deployment-mirror-channel`).
-   * - Python packages
-     - A package index mirror, set with ``images.pip_index_url`` (see
-       :doc:`project-image`).
-   * - The Claude Code CLI
-     - The images install the pinned npm package ``@anthropic-ai/claude-code``
-       at build time, so the build needs an npm registry mirror, or build the
-       images where npm is reachable and load them on site.
+   * - Image builds
+     - The build fetches Debian, Python and npm packages (the pinned Claude
+       Code CLI among them) and the headless browser. Build the images where
+       the internet is reachable and load them on site, or point each source
+       at a mirror (:doc:`project-image`).
    * - Web UI assets
      - Set the top-level ``offline: true`` in ``config.yml`` (build argument
        ``OSPREY_OFFLINE=1``) so JavaScript, CSS and fonts are vendored into
@@ -47,12 +45,7 @@ What to stage
 Outbound traffic from the agent
 ===============================
 
-The images set two Claude Code switches, so the agent calls nothing but the
-model endpoint:
-
-- ``DISABLE_AUTOUPDATER=1`` — no self-update; the CLI version is pinned at
-  build time.
-- ``CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`` — no error reports, no
-  feature-flag or settings downloads.
-
+The images set ``DISABLE_AUTOUPDATER=1`` and
+``CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1``, so the agent does not try to
+update itself, send error reports or download feature flags and settings.
 OpenTelemetry to the deployment's own agent record is separate and stays on.
