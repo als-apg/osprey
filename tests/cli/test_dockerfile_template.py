@@ -293,6 +293,28 @@ class TestDockerfileContent:
         assert "npm install -g @anthropic-ai/claude-code@" in text
         assert re.search(r"^ENV DISABLE_AUTOUPDATER=1$", text, flags=re.MULTILINE), text
 
+    def test_cli_nonessential_traffic_is_off(self, hello_project):
+        """The CLI makes no calls beyond the model API: no error reports, no
+        feature-flag or settings downloads. A site without internet access
+        then sees no failed outbound connections from the agent."""
+        text = (hello_project / "Dockerfile").read_text()
+        assert re.search(
+            r"^ENV CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1$", text, flags=re.MULTILINE
+        ), text
+
+    def test_dispatcher_image_cli_nonessential_traffic_is_off(self):
+        """Same switch in the static event-dispatcher image."""
+        from importlib import resources
+
+        text = (
+            resources.files("osprey")
+            .joinpath("templates/services/event_dispatcher/Dockerfile")
+            .read_text()
+        )
+        assert re.search(
+            r"^ENV CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1$", text, flags=re.MULTILINE
+        ), text
+
     @classmethod
     def _ca_run_body(cls, text: str) -> str:
         """The single site-CA RUN body: installs the staged CA gated on
