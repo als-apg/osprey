@@ -101,8 +101,10 @@ BUILD_TIMEOUT_SEC = 600
 DEPLOY_UP_TIMEOUT_SEC = 2400
 DOWN_TIMEOUT_SEC = 300
 
-#: What the trimmed profile must deploy: the virtual accelerator alone.
-DEPLOYED_SERVICES = ["virtual_accelerator"]
+#: What the trimmed profile must deploy: the virtual accelerator, plus the
+#: server fleet (whose record answers liveness) and the panel builder, both of
+#: which the demo preset turns on.
+DEPLOYED_SERVICES = ["panel-builder", "server_fleet", "virtual_accelerator"]
 
 CHANNEL_FINDER_PREFIX = "mcp__channel-finder__"
 CHANNEL_DIRECTORY_PREFIX = "mcp__channel-directory__"
