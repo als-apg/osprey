@@ -149,6 +149,7 @@ __all__ = [
     "Refusal",
     "ScreenSet",
     "chmod_command",
+    "collection_refusals",
     "configured_screen_sets",
     "declared_screen_sets",
     "find_home_screen",
@@ -937,21 +938,58 @@ def navigation_faults(
     screen_sets = tuple(screen_sets)
     faults = []
     for where, screen in named:
-        screen_id = screen[len(_NAVIGATION_SCREEN_PREFIX) :]
         if not screen.startswith(_NAVIGATION_SCREEN_PREFIX):
             faults.append(
                 f"{where}: {screen!r} is not a screen of the library; "
                 f"write it as {_NAVIGATION_SCREEN_PREFIX}<id>"
             )
-        elif (held_by := _set_of(screen_id, screen_sets)) is not None:
-            if held_by.present and _set_file(held_by, screen_id)[1] is not None:
-                faults.append(
-                    f"{where}: the screen set {held_by.name!r} ({held_by.source}) "
-                    f"holds no screen {screen!r}"
-                )
-        elif screen_id not in held:
-            faults.append(f"{where}: the library holds no screen {screen!r}")
+        elif (problem := _library_screen_fault(screen, held, screen_sets)) is not None:
+            faults.append(f"{where}: {problem}")
     return faults
+
+
+def _library_screen_fault(
+    screen: str, held: frozenset[str], screen_sets: tuple[ScreenSet, ...]
+) -> str | None:
+    """Why ``library/<id>`` *screen* names no screen the viewer can open, as a clause.
+
+    ``None`` when the library holds it (*held* are its ids), when a present
+    set holds it, and when it lies below the folder of a set this machine
+    does not hold (:func:`_unjudged_counts` counts those).
+    """
+    screen_id = screen[len(_NAVIGATION_SCREEN_PREFIX) :]
+    held_by = _set_of(screen_id, screen_sets)
+    if held_by is not None:
+        if held_by.present and _set_file(held_by, screen_id)[1] is not None:
+            return f"the screen set {held_by.name!r} ({held_by.source}) holds no screen {screen!r}"
+        return None
+    if screen_id not in held:
+        return f"the library holds no screen {screen!r}"
+    return None
+
+
+def _unjudged_counts(
+    screens: Iterable[str], screen_sets: Iterable[ScreenSet]
+) -> dict[str, tuple[ScreenSet, int]]:
+    """Per set this machine does not hold: the set and how many of *screens* lie below its folder.
+
+    *screens* are ``library/<id>`` names; any other name is counted nowhere.
+    """
+    screen_sets = tuple(screen_sets)
+    counts: dict[str, tuple[ScreenSet, int]] = {}
+    for screen in screens:
+        if not screen.startswith(_NAVIGATION_SCREEN_PREFIX):
+            continue
+        held_by = _set_of(screen[len(_NAVIGATION_SCREEN_PREFIX) :], screen_sets)
+        if held_by is not None and not held_by.present:
+            counts[held_by.name] = (held_by, counts.get(held_by.name, (held_by, 0))[1] + 1)
+    return counts
+
+
+def _unjudged_line(where: str, screen_set: ScreenSet, count: int, nouns: tuple[str, str]) -> str:
+    """``<where>: <count> <noun> is/are not judged here: <why>``; *nouns* is singular, plural."""
+    counted = f"{count} {nouns[0]} is" if count == 1 else f"{count} {nouns[1]} are"
+    return f"{where}: {counted} not judged here: {screen_set.absence}"
 
 
 def navigation_unjudged(document: Any, screen_sets: Iterable[ScreenSet]) -> list[str]:
@@ -964,20 +1002,10 @@ def navigation_unjudged(document: Any, screen_sets: Iterable[ScreenSet]) -> list
         named = _navigation_screens(document)
     except _NavigationFault:
         return []
-    counts: dict[str, int] = {}
-    absent: dict[str, ScreenSet] = {}
-    for _where, screen in named:
-        if not screen.startswith(_NAVIGATION_SCREEN_PREFIX):
-            continue
-        held_by = _set_of(screen[len(_NAVIGATION_SCREEN_PREFIX) :], screen_sets)
-        if held_by is not None and not held_by.present:
-            absent[held_by.name] = held_by
-            counts[held_by.name] = counts.get(held_by.name, 0) + 1
+    counts = _unjudged_counts((screen for _where, screen in named), screen_sets)
     return [
-        f"{NAVIGATION_NAME}: {counts[name]} "
-        f"{'entry is' if counts[name] == 1 else 'entries are'} not judged here: "
-        f"{screen_set.absence}"
-        for name, screen_set in absent.items()
+        _unjudged_line(NAVIGATION_NAME, screen_set, count, ("entry", "entries"))
+        for screen_set, count in counts.values()
     ]
 
 
@@ -1012,6 +1040,72 @@ def _navigation_refusals(
     )
 
 
+# --- collections ----------------------------------------------------------------------
+
+#: The suffix of a facility collection file; its stem is the collection's id.
+_COLLECTION_SUFFIX = ".json"
+
+
+def _collection_screens(document: Any) -> list[tuple[str, str]]:
+    """``(where, screen)`` for every ``library/<id>`` screen member of a collection, in order.
+
+    A document of another shape names none: CANOPY's own check refuses it.
+    """
+    members = document.get("members") if isinstance(document, dict) else None
+    if not isinstance(members, list):
+        return []
+    return [
+        (f"members[{index}].screen", member["screen"])
+        for index, member in enumerate(members)
+        if isinstance(member, dict)
+        and isinstance(member.get("screen"), str)
+        and member["screen"].startswith(_NAVIGATION_SCREEN_PREFIX)
+    ]
+
+
+def collection_refusals(
+    directory: Path | str, screens: Iterable[str], screen_sets: Iterable[ScreenSet] = ()
+) -> tuple[list[str], list[str]]:
+    """One line per screen member of a facility collection that names nothing, then one per set left unjudged.
+
+    Every ``*.json`` directly in *directory* is a facility collection, read in
+    name order. Each ``library/<id>`` screen member is held as a
+    ``navigation.json`` entry is (:func:`navigation_faults`): to the library,
+    whose ids are *screens*, or, below the folder of one of *screen_sets*, to
+    the set's directory where this machine has it. A member of a set this
+    machine lacks is no fault; the second list counts those, per file and set.
+    A file that is not a regular file, not JSON or not a collection is left to
+    CANOPY's own check, which refuses it. Both lists are empty without the
+    directory.
+    """
+    root = Path(directory)
+    if not root.is_dir():
+        return [], []
+    held = frozenset(screens)
+    screen_sets = tuple(screen_sets)
+    faults: list[str] = []
+    notes: list[str] = []
+    for path in sorted(root.glob(f"*{_COLLECTION_SUFFIX}"), key=lambda path: path.name):
+        if not path.is_file() or path.is_symlink():
+            continue
+        try:
+            document = json.loads(path.read_bytes().decode("utf-8"))
+        except (UnicodeDecodeError, ValueError, RecursionError):
+            continue
+        named = _collection_screens(document)
+        where = f"collection: {path.name}"
+        for member, screen in named:
+            fault = _library_screen_fault(screen, held, screen_sets)
+            if fault is not None:
+                faults.append(_printable(f"{where}: {member}: {fault}"))
+        counts = _unjudged_counts((screen for _member, screen in named), screen_sets)
+        notes += [
+            _printable(_unjudged_line(where, screen_set, count, ("member", "members")))
+            for screen_set, count in counts.values()
+        ]
+    return faults, notes
+
+
 # --- freshness ------------------------------------------------------------------------
 
 
@@ -1022,8 +1116,8 @@ class Freshness:
     For a fresh library ``lines`` is one line saying what was found. For a
     refused one it is every refusal, each on its own ASCII line, followed by
     the command that repairs it. ``notes`` holds what was left unjudged on
-    this machine, fresh or not: the navigation entries of a screen set whose
-    directory is not here.
+    this machine, fresh or not: the navigation entries and collection members
+    of a screen set whose directory is not here.
     """
 
     fresh: bool
@@ -1151,7 +1245,11 @@ def _report_refusals(root: Path, entries: Iterable[Entry], judged: Judged) -> li
     ]
 
 
-def library_is_fresh(library: Path | str, screen_sets: Iterable[ScreenSet] = ()) -> Freshness:
+def library_is_fresh(
+    library: Path | str,
+    screen_sets: Iterable[ScreenSet] = (),
+    collections: Path | str | None = None,
+) -> Freshness:
     """Whether the report of the library at ``library`` still covers the files that are there.
 
     A library that does not exist is fresh, and so is one with no files and no
@@ -1169,6 +1267,10 @@ def library_is_fresh(library: Path | str, screen_sets: Iterable[ScreenSet] = ())
       in it, or it is not JSON or is larger than CANOPY reads. A screen it
       names below the folder of one of ``screen_sets`` is held to that set's
       directory, and left unjudged, with a note, where this machine has none;
+    - a facility collection in the directory ``collections`` names a screen
+      member that neither the library nor a declared set holds
+      (:func:`collection_refusals`); a member of a set this machine has no
+      directory for is left unjudged, with a note, as a navigation entry is;
     - it holds the folder one of ``screen_sets`` is served over
       (:func:`screen_set_refusals`);
     - an entry lacks the other-read bit (other-execute for a directory) or
@@ -1202,12 +1304,22 @@ def library_is_fresh(library: Path | str, screen_sets: Iterable[ScreenSet] = ())
         if path.lower().endswith(".svg")
     ]
     navigation, unjudged = _navigation_refusals(root, entries, judged, screen_sets)
-    notes = tuple(unjudged)
     if navigation:
         lines += [
             *navigation,
             f"correct {NAVIGATION_NAME}, or delete it and the sidebar shows the folder tree",
         ]
+    if collections is not None:
+        members, unjudged_members = collection_refusals(
+            collections, screen_ids(path for path, _sha in judged.files), screen_sets
+        )
+        unjudged += unjudged_members
+        if members:
+            lines += [
+                *members,
+                f"correct the collection in {_printable(str(collections))}, or remove the member",
+            ]
+    notes = tuple(unjudged)
     modes = _mode_refusals(stat.S_IMODE(root_status.st_mode), entries, judged)
     if modes:
         lines += [*modes, f"fix the modes with: {chmod_command(root)}"]
