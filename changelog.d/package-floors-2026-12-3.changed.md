@@ -1,1 +1,1 @@
-The framework requires `osprey-facility` 2026.12.3 and `osprey-connectors` 2026.12.3 or newer: the configuration export reports the rows of no value, and the virtual accelerator hands the composite its read clock.
+The framework, `osprey-optimizer`, `osprey-pyorbit` and `pyaml-cs-osprey` require `osprey-connectors` 2026.12.3 or newer, and the framework and `osprey-pyorbit` require `osprey-facility` 2026.12.3 or newer: the configuration export reports the rows of no value, and the virtual accelerator hands the composite its read clock.
