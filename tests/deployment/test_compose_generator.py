@@ -2837,6 +2837,7 @@ def test_postgres_image_follows_env_config_default_chain() -> None:
         system={"timezone": "UTC"},
         osprey_labels={"project_name": "p", "project_root": "/r/p"},
         osprey_ports=_layout_ports_for(),
+        osprey_postgres={"max_connections": 100},
         upstream_images=resolve_upstream_images({}),
         osprey_version="",
     )
