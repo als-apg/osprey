@@ -342,6 +342,26 @@ def test_part_b_alone_writes_its_records_and_no_part_a(repo: Path, tmp_path: Pat
     assert sums[1] == "data/one.mat.json"
 
 
+def test_rows_of_no_value_are_counted_in_the_report(repo: Path, tmp_path: Path) -> None:
+    """A not-measured row and a function file with no site write nothing, and the
+    report counts them by part and kind, so none disappears silently."""
+    facility = _facility(repo)
+    _records(facility)
+    head = _TABLE_HEAD.rstrip("\n") + ",item_status,stand_in\n"
+    ownership = facility / "mml-export" / "ownership"
+    b_rows = [f"{r},design," for r in _B_ROWS]
+    b_rows += ["data/two.mat#,data file,generic,,,,,,not-measured,"]
+    (ownership / "R1-1-B.csv").write_text(head + "".join(f"{r}\n" for r in b_rows))
+    c_rows = [f"{r},design," for r in _C_ROWS] + ["dir/f.m,function file,ml-only,,,,,,design,"]
+    (ownership / "R1-1-C.csv").write_text(head + "".join(f"{r}\n" for r in c_rows))
+    out = tmp_path / "out"
+    result = _export(repo, out, parts=("B", "C"))
+    assert result.exit_code == 0, result.output
+    assert not (out / "files" / "data" / "two.mat.json").exists()
+    assert "part B: 1 row(s) hold no value (not-measured 1)" in result.output
+    assert "part C: 1 row(s) hold no value (function file 1)" in result.output
+
+
 def test_an_unknown_part_is_a_usage_error(repo: Path, tmp_path: Path) -> None:
     """The parts are a fixed choice; any other is a usage error."""
     args = ["facility", "export", "mml", "--repo", str(repo), "--ring", "R1", "--mode", "1"]

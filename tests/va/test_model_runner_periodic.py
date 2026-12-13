@@ -22,6 +22,8 @@ from typing import Any
 
 import pytest
 
+from osprey.services.virtual_accelerator.serving.step_clock import StepClock
+
 SLICE = 3
 READINGS = tuple(f"ZZ:RB{index:02d}" for index in range(10))
 SETTING = "ZZ:SP"
@@ -104,6 +106,7 @@ def posts(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 def _runner(module: Any, model: _Model) -> Any:
     """A runner over ``model`` with the state ``__init__`` and the base class would set."""
     runner = object.__new__(module.ModelRunner)
+    runner._step_clock = StepClock()
     runner.model = model
     runner.queue = queue.Queue()
     runner.update_rate = 0.0

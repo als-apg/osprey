@@ -24,7 +24,7 @@ from osprey.health.core import get_core_category_factory
 from osprey.health.models import Status
 from tests.cli._simulator_view import add_deck_models, write_simulator_view
 
-AR_ERROR = "scenario ar-errors: FileNotFoundError: /data/simulator/decks/AR.json"
+RING2_ERROR = "scenario ring2-errors: FileNotFoundError: /data/simulator/decks/RING2.json"
 
 VA_CONTAINER = {
     "control_system": {
@@ -78,20 +78,20 @@ def _run(config: dict[str, Any] | None, repo: Path) -> list[Any]:
 def test_a_failed_model_is_an_error_row_naming_it_and_its_error(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _serve(monkeypatch, {"va": {"AR": AR_ERROR, "BR": "no deck", "SR": "ok"}})
+    _serve(monkeypatch, {"va": {"RING2": RING2_ERROR, "BR": "no deck", "SR": "ok"}})
 
     rows = {row.name: row for row in _run(VA_CONTAINER, repo)}
 
-    assert set(rows) == {"simulator_va_AR", "simulator_va_BR", "simulator_va_SR"}
-    assert rows["simulator_va_AR"].status is Status.ERROR
-    assert rows["simulator_va_AR"].message == "AR on va: failed"
-    assert AR_ERROR in rows["simulator_va_AR"].details
+    assert set(rows) == {"simulator_va_RING2", "simulator_va_BR", "simulator_va_SR"}
+    assert rows["simulator_va_RING2"].status is Status.ERROR
+    assert rows["simulator_va_RING2"].message == "RING2 on va: failed"
+    assert RING2_ERROR in rows["simulator_va_RING2"].details
 
 
 def test_a_model_with_no_deck_is_ok_and_said_to_be_not_built(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _serve(monkeypatch, {"va": {"AR": "ok", "BR": "no deck", "SR": "ok"}})
+    _serve(monkeypatch, {"va": {"RING2": "ok", "BR": "no deck", "SR": "ok"}})
 
     rows = {row.name: row for row in _run(VA_CONTAINER, repo)}
 
@@ -101,14 +101,14 @@ def test_a_model_with_no_deck_is_ok_and_said_to_be_not_built(
 
 
 def test_every_served_simulator_target_is_read(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    healthy = {"AR": "ok", "BR": "no deck", "SR": "ok"}
-    asked = _serve(monkeypatch, {"va": {**healthy, "AR": AR_ERROR}, "standin": healthy})
+    healthy = {"RING2": "ok", "BR": "no deck", "SR": "ok"}
+    asked = _serve(monkeypatch, {"va": {**healthy, "RING2": RING2_ERROR}, "standin": healthy})
 
     rows = {row.name: row for row in _run(VA_AND_STANDIN, repo)}
 
     assert asked == ["va", "standin"]
-    assert rows["simulator_va_AR"].status is Status.ERROR
-    assert rows["simulator_standin_AR"].status is Status.OK
+    assert rows["simulator_va_RING2"].status is Status.ERROR
+    assert rows["simulator_standin_RING2"].status is Status.OK
 
 
 def test_an_unreadable_target_is_one_warning_row(
@@ -184,13 +184,18 @@ def test_the_child_prints_each_models_status_read_through_the_connector(
 
     monkeypatch.setattr(ConnectorFactory, "create_control_system_connector", create)
     monkeypatch.setattr(status_module.os, "_exit", exit_now)
-    payload = {"section": {}, "target": "va", "models": ["AR"], "addresses": {"AR": "ca:AR"}}
+    payload = {
+        "section": {},
+        "target": "va",
+        "models": ["RING2"],
+        "addresses": {"RING2": "ca:RING2"},
+    }
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))
 
     with pytest.raises(Exited):
         status_module._main()
 
-    assert 'OSPREY_MODEL_STATUSES {"AR": "read ca:AR"}' in capsys.readouterr().out
+    assert 'OSPREY_MODEL_STATUSES {"RING2": "read ca:RING2"}' in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(
@@ -250,7 +255,7 @@ def test_a_targets_models_are_read_through_that_targets_own_connector(
 
     monkeypatch.setattr(ConnectorFactory, "create_control_system_connector", create)
 
-    asyncio.run(target_model_statuses(section, target, ["AR"], {"AR": "ca:AR"}))
+    asyncio.run(target_model_statuses(section, target, ["RING2"], {"RING2": "ca:RING2"}))
 
     assert [config.get("type") for config in sections] == [built]
 
