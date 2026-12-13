@@ -50,9 +50,9 @@ Add the entry in ``providers.yml``, beside the deployment's ``profile.yml``:
      cborg-open:
        api_key: ${CBORG_OPEN_API_KEY}
        base_url: https://api.cborg.lbl.gov/v1   # keep the /v1
-       default_model: gpt-oss-120b
+       default_model: <model-id>   # a model ID from CBORG's catalogue
        models:
-         - gpt-oss-120b
+         - <model-id>
 
 and in ``profile.yml``:
 
@@ -60,9 +60,10 @@ and in ``profile.yml``:
 
    provider: cborg-open
 
-The entry names ``gpt-oss-120b`` as its default, so the profile needs no
-``model:``. The provider serves no Claude models, so the build prints one line
-saying Claude Code's haiku, sonnet and opus aliases point at ``gpt-oss-120b``.
+``default_model`` is the model the entry uses when the profile names none, so
+the profile needs no ``model:``. The provider serves no Claude models, so the
+build prints one line saying Claude Code's haiku, sonnet and opus aliases point
+at that model. Which open models pass the suite is under `Which models work`_.
 
 A provider you add yourself takes its key from ``<NAME>_API_KEY``, with the
 name uppercased and dashes turned to underscores. So ``cborg-open`` reads
@@ -99,24 +100,20 @@ answers in plain text. In the project's ``providers.yml``, list ``qwen4-35b``
 under the ``vllm`` entry's ``models``; in ``profile.yml``, set
 ``provider: vllm`` and ``model: qwen4-35b``.
 
-Which models are known to work
-------------------------------
+Which models work
+-----------------
 
-These open families were verified to complete the **full OSPREY end-to-end
-suite**. For an agentic system, "runs" means sustaining a multi-step
-tool-calling loop across that suite, not just emitting plausible text.
+Running the end-to-end suite is not the same as passing it. A model works for
+OSPREY when it sustains the multi-step tool-calling loop and gets the tasks
+right, so this page names only models whose pass rates we measured on the
+current suite.
 
-- ``gpt-oss`` (20B and 120B)
-- ``gemma`` (``gemma-4``)
-- ``cborg-coder``
-- ``qwen-3`` / ``qwen-3-coder``
-
-This set was chosen from the open models **available on the CBORG provider** — it
-reflects CBORG's catalogue at benchmark time, not an exhaustive survey of open
-models. Capability varies widely across the set.
-
-``Qwen4-35B-A3B-FP8``, self-hosted with vLLM on one GPU, also completes the
-full suite; its pass rates are under :ref:`Benchmark results <open-model-benchmark-results>`.
+- ``Qwen4-35B-A3B-FP8``, self-hosted with vLLM on one GPU, passes nearly all
+  of it; see :ref:`Benchmark results <open-model-benchmark-results>`.
+- ``gpt-oss`` (20B and 120B) does not work: it failed most of the suite in
+  our October 2026 run.
+- The other open models on the CBORG provider (``gemma-4``, ``cborg-coder``,
+  ``qwen-3``, ``qwen-3-coder``) are being measured again on the current suite.
 
 .. _open-model-hardware:
 
@@ -209,10 +206,10 @@ dashboard scores each test on its first attempt, without reruns:
    scripts/benchmark/matrix.py --dry-run
 
    # one model (substring filter), serially
-   scripts/benchmark/matrix.py --only gpt-oss-20b --parallel 1
+   scripts/benchmark/matrix.py --only <model-id> --parallel 1
 
    # a smoke run: only the tests a pytest -k expression selects
-   scripts/benchmark/matrix.py --only gpt-oss-20b --select vacuum_burst --results-dir results-smoke
+   scripts/benchmark/matrix.py --only <model-id> --select vacuum_burst --results-dir results-smoke
 
    # the whole grid, then render the dashboard
    scripts/benchmark/build_board_images.sh   # the images a full run needs, once per revision
