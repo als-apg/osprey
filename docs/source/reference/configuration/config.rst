@@ -899,8 +899,8 @@ Each entry has a ``type`` and an optional ``label``:
   ``oidc``, and only a ``users`` entry takes it.
 - ``shared`` — one card per login in ``shared``, titled by the login's
   ``name:``, opened by anyone on the roster (:ref:`multi-user-shared-card`).
-  The retired ``apps`` reads as ``shared`` for one release, with a lint
-  warning.
+  The retired ``apps`` is refused; ``osprey init --revalidate`` rewrites it to
+  ``shared``.
 - ``links`` — your own cards, each a ``label`` and a ``url``.
 
 .. code-block:: yaml

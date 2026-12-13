@@ -23,8 +23,8 @@ default first action, not an afterthought.
 {% set in_core_agents = ["channel-finder", "logbook-search", "logbook-deep-research", "data-visualizer", "facility-knowledge", "facility-knowledge-graph", "pyat-specialist"] -%}
 ## Agents
 
-Your specialized agents handle domain-specific tasks. Delegate to them —
-do not attempt their work with your own tools.
+Your specialized agents handle domain-specific tasks. Each agent's line below
+says when to delegate to it.
 
 {% if channel_finder_enabled -%}
 - **channel-finder** — Finds channel/PV addresses. You do NOT have channel-finding tools.

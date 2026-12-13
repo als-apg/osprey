@@ -250,9 +250,8 @@ Title, host, port, and auto-launch live under ``health.title`` and
 
 The first refresh runs as the dashboard's server starts (inside a web
 terminal, once the terminal is ready), not on the first request.
-Until it has a report, the panel shows its loading state, ``/checks`` answers
-``warming: true``, and the health dot on the control-target chip reads
-*warming*.
+Until it has a report, the panel shows its loading state and ``/checks``
+answers ``warming: true``.
 
 The sidecar re-reads ``config.yml`` and the project ``.env`` on each refresh,
 so most edits are picked up on the next poll without a restart. The exception
