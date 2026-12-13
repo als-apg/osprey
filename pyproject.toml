@@ -65,14 +65,14 @@ dependencies = [
     # Capped below 3.x: the 3.0 major is a client rewrite (new httpx2 stack).
     # Adopting it should be a reviewed change, not something a lock refresh
     # picks up on its own from an open-ended floor.
-    "openai>=2.53.0,<3",
+    "openai>=2.53.0,<4",
     "google-generativeai",
     # Advanced code generation
     # Claude Code SDK - pinned. Bundles CLI 2.1.228 (verified to work with
     # als-apg routing). >=0.1.46 needed for list_subagents/
     # get_subagent_messages, which the e2e trace collector uses to read sub-agent
     # transcripts (CLI >=2.1.x no longer streams them through query()).
-    "claude-agent-sdk==0.2.136",
+    "claude-agent-sdk==0.2.190",
     # Data processing - required for archiver connectors and data handling
     # Archiver connectors return pandas DataFrames for time-series data
     "pandas>=2.2.3",
@@ -195,13 +195,13 @@ dependencies = [
     # pairing, not a floor. 2.0.9 requires `tiled[client]>=0.2.12`, which the
     # floor above satisfies, and it is the pairing the bridge's Tiled read path
     # is exercised against.
-    "bluesky-tiled-plugins==2.0.9",
+    "bluesky-tiled-plugins==2.0.16",
     # Queue-server client the bridge's `QueueBackend` speaks to the RE manager
     # with. Exact-pinned (not floor-pinned like the rest of the stack): the
     # 0.0.x API still moves between patch releases, and the adapter is the only
     # thing standing between that surface and every queue route. Bumps go
     # through dependabot so the adapter's contract tests gate them.
-    "bluesky-queueserver-api==0.0.13",
+    "bluesky-queueserver-api==0.0.14",
     "duckdb>=1.5.4",
     # agent-record decodes OTLP logs itself (http/protobuf and http/json). The
     # range is the 1.x line of the locked opentelemetry-api/sdk, so the proto
@@ -305,7 +305,7 @@ dev = [
     # with. The baseline is a measurement; a checker free to move minors reports
     # errors the diff did not introduce, so the pin is what makes a red gate mean
     # the change under it.
-    "mypy>=1.19.1,<1.20",
+    "mypy>=1.19.1,<2.5",
     # Stub distributions for the typeless third-party imports in src/. Without any
     # one of them mypy stops with "errors prevented further checking" and examines
     # no module at all.
@@ -314,12 +314,12 @@ dev = [
     "types-psutil",  # `psutil`
     # Pinned to the minor of the locked pandas: a newer stub minor describes
     # API the installed pandas lacks.
-    "pandas-stubs>=3.0,<3.1",  # `pandas`
+    "pandas-stubs>=3.0,<3.2",  # `pandas`
     "pre-commit",
     # Pinned to the same minor the pre-commit hook uses. Ruff's formatter output
     # changes between minors, so an unpinned floor lets CI and the local hook
     # disagree about what "formatted" means.
-    "ruff>=0.16.2,<0.17",
+    "ruff>=0.16.2,<0.18",
     # Pinned so every venue judges the workflows by the same rules: a linter
     # free to move versions reports findings the diff did not introduce.
     "actionlint-py==1.7.12.25",
@@ -342,7 +342,7 @@ dev = [
     # The HTTP client starlette's TestClient is built on. Without it the test
     # client falls back to httpx, which starlette deprecates.
     "httpx2>=2.13.0",
-    "pyaml-test-lattice==0.2.0",  # pyAML's test lattices, loaded by the pyAML view tests
+    "pyaml-test-lattice==0.5.0",  # pyAML's test lattices, loaded by the pyAML view tests
     # Validates a built facility.json against the published open JSON Schema in
     # the schema-pin tests; only a transitive dependency otherwise.
     "jsonschema>=4.26,<5",
