@@ -2769,9 +2769,10 @@ def test_find_service_config_resolves_flat_names_only() -> None:
 # `ariel-postgres` resolvable via an explicit network alias, or every in-network
 # DSN consumer breaks with "could not translate host name".
 # ---------------------------------------------------------------------------
-def _render_postgres_template(project_name: str) -> str:
+def _render_postgres_template(project_name: str, max_connections: int = 100) -> str:
     template = _packaged_compose_template("services/postgresql/docker-compose.yml.j2")
     return template.render(
+        osprey_postgres={"max_connections": max_connections},
         services={"postgresql": {"port_host": 5432}},
         deployment={},
         system={"timezone": "UTC"},
