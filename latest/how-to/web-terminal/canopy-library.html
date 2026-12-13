@@ -903,8 +903,8 @@ it in the profile as a <strong>screen set</strong>:</p>
 or absolute. Every web terminal that shows CANOPY binds the directory
 read-only as <code class="docutils literal notranslate"><span class="pre">screens/&lt;folder&gt;/</span></code> of its library, so the file
 <code class="docutils literal notranslate"><span class="pre">var/canopy/generated/home/overview.screen.json</span></code> is the screen
-<code class="docutils literal notranslate"><span class="pre">generated/home/overview</span></code>: in the sidebar, as a home screen and in
-<code class="docutils literal notranslate"><span class="pre">navigation.json</span></code>, like a committed one. A terminal
+<code class="docutils literal notranslate"><span class="pre">generated/home/overview</span></code>: in the sidebar, as a home screen, in
+<code class="docutils literal notranslate"><span class="pre">navigation.json</span></code> and in a facility collection, like a committed one. A terminal
 sees a regenerated set without a restart. A path under <code class="docutils literal notranslate"><span class="pre">var/</span></code> is already
 outside git in a deployment <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span></code> set up; ignore any other
 directory inside the repository yourself.</p>
@@ -913,7 +913,8 @@ directory inside the repository yourself.</p>
 screens. The directory must lie outside <code class="docutils literal notranslate"><span class="pre">web/canopy/library</span></code>.</p>
 <p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">validate</span></code> judge <code class="docutils literal notranslate"><span class="pre">home_screen</span></code> and
 <code class="docutils literal notranslate"><span class="pre">navigation.json</span></code> against the committed library and the declared sets
-together. On a machine that does not hold a set’s directory, such as a
+together, and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> judges the screens of the facility collections
+the same way. On a machine that does not hold a set’s directory, such as a
 laptop or a CI runner, an entry of that set cannot be judged; the build goes
 through and names what it left unjudged in a warning. On the host, where the
 directory exists, a missing screen is refused like any other. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code>
@@ -929,17 +930,17 @@ write is decided by the generator. Every write from a screen still passes
 the writes gate of the user’s project (<a class="reference internal" href="canopy.html"><span class="doc">CANOPY</span></a>).</p></li>
 <li><p>A set is served in the web terminals. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">web</span></code> on your own machine
 shows the committed library only.</p></li>
-<li><p>A facility collection names committed screens only: the image build checks
-the collections against the library in the image, which holds no set.</p></li>
 </ul>
 </section>
 <section id="facility-collections">
 <h2>Facility collections<a class="headerlink" href="#facility-collections" title="Link to this heading">#</a></h2>
 <p>A <strong>collection</strong> opens several screens and tools together in one view. The
 deployment’s own collections are JSON files in <code class="docutils literal notranslate"><span class="pre">web/canopy/collections</span></code>,
-one <code class="docutils literal notranslate"><span class="pre">&lt;id&gt;.json</span></code> each, and every user sees them read-only. The image build
-checks them against the library and fails on a collection that names a
-screen the library does not hold. The format is CANOPY’s own; see its
+one <code class="docutils literal notranslate"><span class="pre">&lt;id&gt;.json</span></code> each, and every user sees them read-only. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code>
+and the image build fail on a collection that names a screen neither the
+library nor a <a class="reference internal" href="#canopy-library-screen-sets"><span class="std std-ref">screen set</span></a> holds. The image
+holds no set, so the image build leaves a set’s screens to <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code>
+on the host and says how many it left. The format is CANOPY’s own; see its
 documentation on collections. The <code class="docutils literal notranslate"><span class="pre">demo</span></code> preset ships one,
 <code class="docutils literal notranslate"><span class="pre">demo</span></code>, which opens by default: the overview, orbit feedback,
 and Trace, the correlation plot and the waveform view, each already showing
@@ -961,6 +962,8 @@ image);</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">navigation.json</span></code> is not a navigation the viewer draws as written, or
 names a screen that neither the library nor a screen set on this machine
 holds (see <a class="reference internal" href="#canopy-library-navigation"><span class="std std-ref">Order the sidebar</span></a>);</p></li>
+<li><p>a facility collection names a screen that neither the library nor a
+screen set on this machine holds;</p></li>
 <li><p>a screen set is named like a folder the committed library holds under
 <code class="docutils literal notranslate"><span class="pre">screens/</span></code> (see <a class="reference internal" href="#canopy-library-screen-sets"><span class="std std-ref">Serve screens the host generates</span></a>);</p></li>
 <li><p>a file is not readable by other users, or is writable by them. The refusal
