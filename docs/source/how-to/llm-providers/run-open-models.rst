@@ -116,7 +116,7 @@ reflects CBORG's catalogue at benchmark time, not an exhaustive survey of open
 models. Capability varies widely across the set.
 
 ``Qwen4-35B-A3B-FP8``, self-hosted with vLLM on one GPU, also completes the
-full suite; its pass rates are under :ref:`Benchmark results <open-model-benchmark-results>`.
+full suite; its pass rates will be under :ref:`Benchmark results <open-model-benchmark-results>`.
 
 .. _open-model-hardware:
 
@@ -217,20 +217,14 @@ dashboard scores each test on its first attempt, without reruns:
 
 .. _open-model-benchmark-results:
 
+.. TODO(rerun): fill in the Qwen4-35B-A3B-FP8 pass rates from the rerun on the
+   current suite (picture cases scored, not skipped).
+
 .. admonition:: Benchmark results
    :class: important
 
-   ``Qwen4-35B-A3B-FP8`` on one H200 with vLLM, three seeds, first attempt,
-   December 2026. The seeds ran with a 4-bit context cache; one repeat with the
-   ``serve`` command above (8-bit cache) scored the same.
-
-   - Tier 1: 78 of 81 passed (96%).
-   - Tier 2: 36 of 45 passed (80%).
-   - Median per question: about 15 s and 4 model turns.
-
-   The misses were the model naming a tool under the wrong server, asking the
-   channel finder for a device class that does not exist, and skipping a
-   required read. Results for further models will be added here.
+   Results by model and test (pass rate, time and token use per task) will be
+   published here after the next full benchmark run.
 
 .. seealso::
 
