@@ -116,7 +116,7 @@ reflects CBORG's catalogue at benchmark time, not an exhaustive survey of open
 models. Capability varies widely across the set.
 
 ``Qwen4-35B-A3B-FP8``, self-hosted with vLLM on one GPU, also completes the
-full suite; its pass rates will be under :ref:`Benchmark results <open-model-benchmark-results>`.
+full suite; its pass rates are under :ref:`Benchmark results <open-model-benchmark-results>`.
 
 .. _open-model-hardware:
 
@@ -142,6 +142,10 @@ First token, 128K / 256K prompt    4.5 s / 9.4 s           3.1 s / 6.6 s
 
 The larger card mostly buys room for more users. Speed per user is
 similar once several users share a card.
+
+A Mac with Apple silicon can run the same model for one person trying it out
+(about 40 tokens/s on an M3 Ultra, but 15 s to the first token of a 30K prompt).
+It is not a shared host: with four users the first token takes minutes.
 
 For comparison, Claude models through a hosted gateway (first-token times
 include a long-distance network round trip):
@@ -217,14 +221,14 @@ dashboard scores each test on its first attempt, without reruns:
 
 .. _open-model-benchmark-results:
 
-.. TODO(rerun): fill in the Qwen4-35B-A3B-FP8 pass rates from the rerun on the
-   current suite (picture cases scored, not skipped).
-
 .. admonition:: Benchmark results
    :class: important
 
-   Results by model and test (pass rate, time and token use per task) will be
-   published here after the next full benchmark run.
+   ``Qwen4-35B-A3B-FP8``, served with the ``vllm serve`` command above on one
+   H200, three seeds, December 2026: Tier 1 passed 82 of 84 runs (98%), Tier 2
+   passed 48 of 48. The two misses were the same test, channel-finder
+   delegation, where the model guessed a device name. A typical query took
+   13 s and 3 turns. Results for other models will follow the next full run.
 
 .. seealso::
 
