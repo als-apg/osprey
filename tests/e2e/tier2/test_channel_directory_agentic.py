@@ -109,7 +109,7 @@ DEPLOYED_SERVICES = ["panel-builder", "server_fleet", "virtual_accelerator"]
 CHANNEL_FINDER_PREFIX = "mcp__channel-finder__"
 CHANNEL_DIRECTORY_PREFIX = "mcp__channel-directory__"
 OPEN_PANEL = "mcp__osprey_workspace__open_panel"
-CHANNEL_READ = "mcp__controls__channel_read"
+SERVER_RECORD = f"{CHANNEL_DIRECTORY_PREFIX}server_record"
 
 #: The value the simulator serves on every IOC's ENGINEER PV.
 DEMO_ENGINEER = "demo engineer"
@@ -348,9 +348,9 @@ def _opened_panel(result: Any, link: str) -> bool:
     )
 
 
-def _read_channel(result: Any, address: str) -> bool:
+def _looked_up_server(result: Any, server: str) -> bool:
     return any(
-        t.name == CHANNEL_READ and address in json.dumps(t.input or {}) for t in result.tool_traces
+        t.name == SERVER_RECORD and server in json.dumps(t.input or {}) for t in result.tool_traces
     )
 
 
@@ -524,16 +524,19 @@ class Aliveness(BaseModel):
     tier=2,
     title="Is an IOC alive",
     asks="Is the storage-ring IOC, sim-SR, alive?",
-    passes_if="reads ca:SIM:SR:HEARTBEAT and answers alive",
+    passes_if="looks up sim-SR's server record and answers alive",
 )
 @pytest.mark.asyncio
 async def test_server_alive(request, deployed_repo, tmp_path, scoreboard, record_property) -> None:
+    # The deployment runs the server fleet, so the server record's ``fleet``
+    # entry answers liveness and the agent is told not to read the heartbeat
+    # itself. A heartbeat read is not scored either way.
     expected = Expected(channel="ca:SIM:SR:HEARTBEAT", server="sim-SR", curated=None)
     result, final = await _ask(
         request, deployed_repo, tmp_path, expected, scoreboard, record_property
     )
-    assert _read_channel(result, expected.channel), (
-        f"{CHANNEL_READ} never read {expected.channel}. Tools: {result.tool_names}"
+    assert _looked_up_server(result, expected.server), (
+        f"{SERVER_RECORD} was never called for {expected.server}. Tools: {result.tool_names}"
     )
     judge = LLMJudge(provider=JUDGE_PROVIDER)
     reported = await judge.extract(
