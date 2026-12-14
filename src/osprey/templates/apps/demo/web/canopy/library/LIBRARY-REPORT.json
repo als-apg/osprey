@@ -4,7 +4,7 @@
     "canopy_version": "0.0.2.dev603+gd23339408"
   },
   "files": {
-    "digest": "sha256:c072a56d075283b5a551cd1d4d288b2749d38e83c910947215868e0fa3000929",
+    "digest": "sha256:fef57291a176b9ae66bfc4ed42269a050edea7f1bf299bd9466c3acee71adeaf",
     "list": [
       {
         "path": "screens/facility/overview.screen.json",
@@ -64,7 +64,7 @@
       },
       {
         "path": "screens/storage-ring/rf-phoebus/_cavity.screen.json",
-        "sha256": "a9d92e8817d900e491c703eeb07c8e0bc8300e3a8c6559e8c98e6e4a79df41f8"
+        "sha256": "fc179c4985bc45e0a02c3615d63b892ee1cdab3c78e25a96496ca233d811a592"
       },
       {
         "path": "screens/storage-ring/rf-phoebus/rf.screen.json",
@@ -396,7 +396,7 @@
       "path": "screens/storage-ring/rf-phoebus/_cavity.screen.json",
       "screen": "storage-ring/rf-phoebus/_cavity",
       "role": "manifest",
-      "sha256": "a9d92e8817d900e491c703eeb07c8e0bc8300e3a8c6559e8c98e6e4a79df41f8",
+      "sha256": "fc179c4985bc45e0a02c3615d63b892ee1cdab3c78e25a96496ca233d811a592",
       "declaredMacros": [],
       "referencedMacros": [
         "DEV",

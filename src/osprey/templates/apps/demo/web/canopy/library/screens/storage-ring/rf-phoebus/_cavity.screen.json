@@ -67,10 +67,10 @@
             "type": "pv-text-input",
             "props": {
               "pv": "${P}:VOLTAGE:SP",
+              "writeOnEnter": true,
               "precision": 2,
               "precisionFromPV": false,
               "showUnits": true,
-              "revertOnBlur": true,
               "foregroundColor": "#000000",
               "backgroundColor": "#80ffff",
               "fontSize": 14,
@@ -143,10 +143,10 @@
             "type": "pv-text-input",
             "props": {
               "pv": "${P}:TUNER:SP",
+              "writeOnEnter": true,
               "precision": 3,
               "precisionFromPV": false,
               "showUnits": true,
-              "revertOnBlur": true,
               "foregroundColor": "#000000",
               "backgroundColor": "#80ffff",
               "fontSize": 14,
