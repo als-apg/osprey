@@ -742,14 +742,21 @@ writes; the container re-reads them when they change. Unset serves
 project <code class="docutils literal notranslate"><span class="pre">.env</span></code> to the virtual accelerator instance only. Unset or
 empty refuses every model write.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">VA_PUT_RECORD</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">VA_TRANSPORTS</span></code></p></td>
+<td><p>The transports the process serves: <code class="docutils literal notranslate"><span class="pre">ca,pva</span></code>, the default when
+unset, or <code class="docutils literal notranslate"><span class="pre">ca</span></code> for Channel Access alone. With <code class="docutils literal notranslate"><span class="pre">ca</span></code> no PVAccess
+server is created, so the process opens no PVAccess socket and the
+model RPC is not served. Any other value refuses the boot. Not passed
+by the compose file: a process started outside it sets it.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">VA_PUT_RECORD</span></code></p></td>
 <td><p>A file every Channel Access put is recorded in, on its arrival and
 again with its verdict. A PVAccess put is not recorded. Unset, the
 default, records nothing. Not
 passed by the compose file: a test harness that starts the container
 process itself sets it.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">VA_PUT_RECORD_MARKER</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">VA_PUT_RECORD_MARKER</span></code></p></td>
 <td><p>The address whose puts set the marker state the put record carries.
 Read only when <code class="docutils literal notranslate"><span class="pre">VA_PUT_RECORD</span></code> is set.</p></td>
 </tr>

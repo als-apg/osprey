@@ -645,6 +645,14 @@ server (<code class="docutils literal notranslate"><span class="pre">EPICS_PVA_N
 which is TCP, so TCP is all that is published — there is no UDP search to
 answer. A stand-in instance publishes its Channel Access port alone: the model
 surface belongs to the <code class="docutils literal notranslate"><span class="pre">virtual_accelerator</span></code> instance.</p>
+<p>A process can serve Channel Access alone. <code class="docutils literal notranslate"><span class="pre">VA_TRANSPORTS=ca</span></code> in its
+environment creates no PVAccess server: the process opens no PVAccess socket,
+TCP or UDP, which matters where it must listen on one interface only, because
+the PVAccess server’s search socket is bound to every interface. Channel
+Access still carries the whole namespace, and the health record is kept as
+before. What goes with PVAccess is the model surface: the model RPC is not
+served, so model-only variables cannot be reached. The default, <code class="docutils literal notranslate"><span class="pre">ca,pva</span></code>,
+serves both; any other value refuses the boot.</p>
 </section>
 <section id="physics-is-optional">
 <h2>Physics is optional<a class="headerlink" href="#physics-is-optional" title="Link to this heading">#</a></h2>
@@ -768,10 +776,10 @@ multi-variable writes, one solve per batch, rollback on a lost closed
 orbit.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">lume-pva-apg[ca,pva]</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">0.1.6</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">0.1.7</span></code></p></td>
 <td><p>The serving stack <code class="docutils literal notranslate"><span class="pre">runner.py</span></code> subclasses — <code class="docutils literal notranslate"><span class="pre">pcaspy</span></code> for Channel
 Access, <code class="docutils literal notranslate"><span class="pre">p4p</span></code> for PVAccess.</p>
-<p>Releases 0.1.3 to 0.1.6 add the features OSPREY relies on, listed
+<p>Releases 0.1.3 to 0.1.7 add the features OSPREY relies on, listed
 below the table.</p>
 </td>
 </tr>
@@ -797,6 +805,8 @@ public tick period whose ticks coalesce.</p></li>
 runner narrow a pass’s rollback snapshot; and raises the Channel Access
 events of a post at the cost of the channels posted, not of every channel
 served.</p></li>
+<li><p><strong>0.1.7</strong> creates the PVAccess server only when the configuration serves
+PVAccess, which is what lets a process serve Channel Access alone.</p></li>
 </ul>
 <p><code class="docutils literal notranslate"><span class="pre">pcaspy</span></code> publishes wheels for linux-x86_64 only, so the <code class="docutils literal notranslate"><span class="pre">lume-pva-apg</span></code>
 entry that brings it is marked accordingly, and <code class="docutils literal notranslate"><span class="pre">serving/runner.py</span></code> alone is
