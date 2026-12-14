@@ -31,7 +31,6 @@ from .facility import FacilityArchiver, FacilityConnector, FacilityDirectory
 # Registrations made here stay for the process (V1 has no public unregister); each
 # name is unique to this package, and registering it again is a no-op.
 
-# ``opcua`` is an addition the maintainer accepted into V1 after the contract tag.
 BUILTIN_CONTROL_SYSTEMS = {
     "epics",
     "virtual_accelerator",
