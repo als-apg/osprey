@@ -1,4 +1,4 @@
-"""The demo template's storage-ring sector screens, ``sr/sector-NN``.
+"""The demo template's storage-ring sector screens, ``storage-ring/sectors/sector-NN``.
 
 ``scripts/facility_demo/facility_overview.py`` generates one screen per storage-ring
 sector from the example facility's records, beside ``facility/overview`` whose sector
@@ -9,9 +9,9 @@ insertion devices, front-end shutters, absorber thermocouples, scrapers, the tun
 environment, harmonic cavities, radiation monitors), every element with its device
 name as its ``tooltip``. Under the arc the orbit band draws each BPM's X and Y reading
 as a bar below it. Panels bind each device's status and readbacks. Each sector opens
-its vacuum detail ``sr/_vacuum-NN``, the orbit feedback ``sr/orbit-feedback`` and,
+its vacuum detail ``storage-ring/sectors/_vacuum-NN``, the orbit feedback ``storage-ring/orbit-feedback`` and,
 where its straight has absorber thermocouples, its absorber detail
-``sr/_absorbers-NN``. The booster screen carries the
+``storage-ring/sectors/_absorbers-NN``. The booster screen carries the
 same names on its lattice.
 """
 
@@ -146,7 +146,10 @@ def devices() -> dict:
 
 @pytest.fixture(scope="module")
 def docs() -> dict[int, dict]:
-    return {n: json.loads(_path(f"sr/sector-{n:02d}").read_text("utf-8")) for n in SECTORS}
+    return {
+        n: json.loads(_path(f"storage-ring/sectors/sector-{n:02d}").read_text("utf-8"))
+        for n in SECTORS
+    }
 
 
 @pytest.fixture
@@ -207,8 +210,10 @@ def _expected_peripherals(channels: dict, devices: dict, n: int, signals: dict) 
 def test_one_screen_per_sector_and_one_detail_per_family_where_needed(
     channels: dict, devices: dict
 ) -> None:
-    held = sorted(p.name for p in (LIBRARY / "screens" / "sr").glob("*.screen.json"))
-    expected = ["orbit-feedback.screen.json"]
+    held = sorted(
+        p.name for p in (LIBRARY / "screens" / "storage-ring" / "sectors").glob("*.screen.json")
+    )
+    expected = []
     for n in SECTORS:
         expected += [f"sector-{n:02d}.screen.json", f"_vacuum-{n:02d}.screen.json"]
         if _placed(channels, devices, "SR:VAC:TC", n):
@@ -221,7 +226,7 @@ def test_each_sector_screen_validates_and_passes_the_semantic_check(
 ) -> None:
     """The one finding allowed is CANOPY's note that a write button is inert in OSPREY."""
     for n, doc in docs.items():
-        assert doc["id"] == f"sr/sector-{n:02d}"
+        assert doc["id"] == f"storage-ring/sectors/sector-{n:02d}"
         assert doc["metadata"]["title"] == f"SR sector {n:02d}"
         assert check_schema(doc, spec_dir) == [], n
         buttons = {node["id"] for node in _nodes(doc["root"]) if node["type"] == "regular-button"}
@@ -391,9 +396,12 @@ def test_the_only_writes_are_valve_and_gauge_buttons_and_links_open_details_and_
         expected = [(f"SR:VAC:VALVE:{v}:OPEN:SP", value) for v in valves for value in "10"]
         expected += [(f"SR:VAC:GAUGE:{g}:RESET:SP", "1") for g in gauges]
         assert sorted(writes) == sorted(expected), n
-        detail = [f"../sr/_vacuum-{n:02d}.screen.json", "../sr/orbit-feedback.screen.json"]
+        detail = [
+            f"../../storage-ring/sectors/_vacuum-{n:02d}.screen.json",
+            "../../storage-ring/orbit-feedback.screen.json",
+        ]
         if _placed(channels, devices, "SR:VAC:TC", n):
-            detail.append(f"../sr/_absorbers-{n:02d}.screen.json")
+            detail.append(f"../../storage-ring/sectors/_absorbers-{n:02d}.screen.json")
         assert sorted(links) == sorted(detail), n
 
 
@@ -511,7 +519,7 @@ def test_the_injection_straight_shows_its_screen_and_its_septa_interlocks(
             assert embeds == [] and leds == [], n
             continue
         [tv] = embeds
-        assert tv["props"]["file"] == "../common/embedded/_tv.screen.json"
+        assert tv["props"]["file"] == "../../injector/_tv.screen.json"
         assert tv["props"]["macros"]["paddle"] == f"{INJECTION_SCREEN}:PADDLE:SP"
         words = Counter(node["props"]["pv"] for node in leds)
         assert words == {
@@ -528,7 +536,7 @@ def test_the_detail_screens_bind_every_signal_of_their_family(
 ) -> None:
     store = DraftStore(LIBRARY)
     for n in SECTORS:
-        doc = json.loads(_path(f"sr/_vacuum-{n:02d}").read_text("utf-8"))
+        doc = json.loads(_path(f"storage-ring/sectors/_vacuum-{n:02d}").read_text("utf-8"))
         assert doc["metadata"]["title"] == f"SR sector {n:02d} · vacuum"
         assert check_schema(doc, spec_dir) == [], n
         pvs = set(screens.expanded_pvs(doc, store, doc["id"])) | _bound(doc)
@@ -536,7 +544,7 @@ def test_the_detail_screens_bind_every_signal_of_their_family(
         tcs = _placed(channels, devices, "SR:VAC:TC", n)
         if not tcs:
             continue
-        doc = json.loads(_path(f"sr/_absorbers-{n:02d}").read_text("utf-8"))
+        doc = json.loads(_path(f"storage-ring/sectors/_absorbers-{n:02d}").read_text("utf-8"))
         assert check_schema(doc, spec_dir) == [], n
         assert check_semantic(doc) == [], n
         pvs = set(screens.expanded_pvs(doc, store, doc["id"]))
@@ -569,7 +577,9 @@ def test_the_straight_two_cavities_read_in_mv_with_two_decimals(channels: dict) 
 
 
 def test_the_booster_lattice_names_its_devices(channels: dict, gen: ModuleType) -> None:
-    doc = json.loads((LIBRARY / "screens" / "br" / "overview.screen.json").read_text("utf-8"))
+    doc = json.loads(
+        (LIBRARY / "screens" / "injector" / "booster" / "booster.screen.json").read_text("utf-8")
+    )
     tips = sorted(
         node["props"][gen.TOOLTIP] for node in _nodes(doc["root"]) if gen.TOOLTIP in node["props"]
     )

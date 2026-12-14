@@ -357,7 +357,7 @@ class TestAStaleReport:
         files = len(library_list(library).splitlines())
         assert current.stdout == f"report is current ({files} files, --served-at library)\n"
 
-        screen_file = library / "screens" / "sr" / "orbit-feedback.screen.json"
+        screen_file = library / "screens" / "storage-ring" / "orbit-feedback.screen.json"
         screen = json.loads(screen_file.read_bytes())
         screen["metadata"]["title"] = "edited after the report was written"
         screen_file.write_text(json.dumps(screen), encoding="utf-8")

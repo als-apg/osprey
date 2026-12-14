@@ -73,15 +73,15 @@ def test_the_guide_holds_every_library_screen_and_what_it_opens(
     assert [s.ref for s in guide.screens] == refs
     assert not guide.warnings
     by_ref = {s.ref: s for s in guide.screens}
-    assert {f"library/sr/sector-{n:02d}" for n in range(1, 13)} <= set(
+    assert {f"library/storage-ring/sectors/sector-{n:02d}" for n in range(1, 13)} <= set(
         by_ref["library/facility/overview"].opens
     )
-    assert by_ref["library/sr/sector-07"].opens == (
-        "library/sr/_absorbers-07",
-        "library/sr/_vacuum-07",
-        "library/sr/orbit-feedback",
+    assert by_ref["library/storage-ring/sectors/sector-07"].opens == (
+        "library/storage-ring/orbit-feedback",
+        "library/storage-ring/sectors/_absorbers-07",
+        "library/storage-ring/sectors/_vacuum-07",
     )
-    assert by_ref["library/sr/_vacuum-07"].is_sub_screen
+    assert by_ref["library/storage-ring/sectors/_vacuum-07"].is_sub_screen
     assert [system for system, _ in by_ref["library/facility/overview"].devices] == [
         "BR",
         "BTS",
@@ -106,10 +106,10 @@ def test_each_sector_lists_its_bpms_pumps_gauges_valves_and_insertion_devices(
             if d.get("place") == f"SR/SECT{n}" and d.get("class") in classes
         }
         assert placed, n
-        shown = _expand(_labels(guide[f"library/sr/sector-{n:02d}"], "SR"))
+        shown = _expand(_labels(guide[f"library/storage-ring/sectors/sector-{n:02d}"], "SR"))
         assert placed <= shown, (n, sorted(placed - shown))
     assert {"EPU7", "EPU8", "BPM 37", "ION-PUMP 38"} <= _expand(
-        _labels(guide["library/sr/sector-07"], "SR")
+        _labels(guide["library/storage-ring/sectors/sector-07"], "SR")
     )
 
 
@@ -121,7 +121,7 @@ def test_the_build_renders_the_skill_from_the_library(
     for path in sorted((LIBRARY / "screens").rglob("*.screen.json")):
         ref = f"library/{path.relative_to(LIBRARY / 'screens').as_posix()[:-12]}"
         assert f"`{ref}`" in text, ref
-    sector = text.split("— `library/sr/sector-07`", 1)[1].split("\n### ", 1)[0]
+    sector = text.split("— `library/storage-ring/sectors/sector-07`", 1)[1].split("\n### ", 1)[0]
     assert "- SR: " in sector and "EPU7" in sector and "ION-PUMP 37–42" in sector
     # The bare tools open empty; each seeded view is a collection member's own query.
     assert "`open_tool` with `tool: waveform`" not in text

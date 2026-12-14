@@ -1,15 +1,17 @@
-"""The demo template's converted Phoebus display, ``phoebus/storage-ring-rf``.
+"""The demo template's converted Phoebus display, ``storage-ring/rf-phoebus/rf``.
 
-``web/canopy/sources/phoebus`` holds two Phoebus Display Builder files: the
-storage-ring RF display and the cavity block it embeds twice, once per cavity.
-``web/canopy/library/screens/phoebus`` holds what the PyDM converter makes of
-them. The sources sit beside the library, not in it: a library admits screens,
-images and a folder's channel index only.
+``web/canopy/sources/storage-ring/rf-phoebus`` holds two Phoebus Display Builder
+files: the storage-ring RF display and the cavity block it embeds twice, once per
+cavity. ``web/canopy/library/screens/storage-ring/rf-phoebus`` holds what the PyDM
+converter makes of them. The sources sit beside the library, not in it: a library
+admits screens, images and a folder's channel index only.
 
-Converting the committed sources with the installed converter, which the
-contract runs at the pinned commit, has to give the committed screens byte for
-byte. So an edit to a source without a new conversion fails here, and so does a
-converter that converts them differently. Importing PyDMConverter at module
+The converter titles a screen after its file name. The display then gets its
+proper title, ``Storage ring RF (Phoebus)``, as the one step after conversion.
+Converting the committed sources with the installed converter, which the contract
+runs at the pinned commit, and taking that step has to give the committed screens
+byte for byte. So an edit to a source without a new conversion fails here, and so
+does a converter that converts them differently. Importing PyDMConverter at module
 level carries the ``canopy`` mark.
 """
 
@@ -34,12 +36,13 @@ LIBRARY = repo_layout.child_path(
     DEMO_TEMPLATE / repo_layout.entry("web").path, "web", "canopy-library"
 )
 SOURCES = LIBRARY.parent / "sources"
-FOLDER = "phoebus"
+FOLDER = "storage-ring/rf-phoebus"
 EXAMPLE_CHANNELS = (
     ROOT / "src" / "osprey" / "templates" / "facilities" / "example" / "records" / "channels.yaml"
 )
-TOP = "phoebus/storage-ring-rf"
-EMBEDDED = "phoebus/_cavity"
+TOP = "storage-ring/rf-phoebus/rf"
+TITLE = "Storage ring RF (Phoebus)"
+EMBEDDED = "storage-ring/rf-phoebus/_cavity"
 
 CAVITY_SIGNALS = (
     "POWER:FWD",
@@ -75,12 +78,16 @@ def converted(tmp_path_factory: pytest.TempPathFactory) -> Path:
     found, failed = convert_folder(SOURCES, out, suffixes=[".bob"])
     assert failed == []
     assert found == len(list(SOURCES.rglob("*.bob")))
+    top = out / f"{TOP}.screen.json"
+    text = top.read_text(encoding="utf-8")
+    assert '"title": "rf",' in text
+    top.write_text(text.replace('"title": "rf",', f'"title": "{TITLE}",', 1), encoding="utf-8")
     return out
 
 
 def test_every_source_is_a_phoebus_display() -> None:
     sources = sorted(p.relative_to(SOURCES).as_posix() for p in SOURCES.rglob("*") if p.is_file())
-    assert sources == [f"{FOLDER}/_cavity.bob", f"{FOLDER}/storage-ring-rf.bob"]
+    assert sources == [f"{FOLDER}/_cavity.bob", f"{FOLDER}/rf.bob"]
     for name in sources:
         root = ET.parse(SOURCES / name).getroot()
         assert (root.tag, root.get("version")) == ("display", "2.0.0"), name

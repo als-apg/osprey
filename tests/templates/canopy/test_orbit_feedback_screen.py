@@ -1,6 +1,6 @@
 """The demo template's storage-ring orbit-feedback screen.
 
-``web/canopy/library/screens/sr/orbit-feedback.screen.json`` ships with the app
+``web/canopy/library/screens/storage-ring/orbit-feedback.screen.json`` ships with the app
 template and is copied into a deployment's screen library. It shows the stored
 current, the orbit RMS per plane, the BPM orbit and corrector readbacks, and the
 one corrector setpoint. Its PV set is what the viewer subscribes when the screen
@@ -37,8 +37,8 @@ LIBRARY = repo_layout.child_path(
 EXAMPLE_CHANNELS = (
     ROOT / "src" / "osprey" / "templates" / "facilities" / "example" / "records" / "channels.yaml"
 )
-SCREEN = LIBRARY / "screens" / "sr" / "orbit-feedback.screen.json"
-DRAFT_ID = "sr/orbit-feedback"
+SCREEN = LIBRARY / "screens" / "storage-ring" / "orbit-feedback.screen.json"
+DRAFT_ID = "storage-ring/orbit-feedback"
 
 # 144 BPM positions + 72 HCM + 72 VCM readbacks + 2 DCCT + 1 corrector setpoint.
 EXPECTED_PV_COUNT = 291

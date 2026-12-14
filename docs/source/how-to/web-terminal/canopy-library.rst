@@ -57,9 +57,14 @@ still matches the files before it builds anything, and the image build has
 CANOPY recompute the report and compare.
 
 A deployment made from the ``demo`` preset starts with the
-example facility's screens: ``facility/overview``, a plan of the whole machine
-where each part opens its own screen (``gtl/GTL``, ``br/overview``,
-``bts/BTS``, ``sr/sector-01`` to ``sr/sector-12``), and ``sr/orbit-feedback``.
+example facility's screens, filed by machine area and ordered in the sidebar
+by the library's ``navigation.json``: ``facility/overview``, a plan of the
+whole machine where each part opens its own screen; under ``injector/`` the
+transfer lines ``injector/gtl/gtl`` and ``injector/bts/bts`` and the booster
+``injector/booster/booster``; under ``storage-ring/`` the orbit feedback
+``storage-ring/orbit-feedback``, the converted Phoebus display
+``storage-ring/rf-phoebus/rf`` and the sectors
+``storage-ring/sectors/sector-01`` to ``storage-ring/sectors/sector-12``.
 They are a starting point to replace with your facility's own.
 
 .. warning::

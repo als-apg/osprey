@@ -2,8 +2,8 @@
 
 The template ships one facility collection (``web/canopy/collections/
 demo.json``), OSPREY's own content: ``default: true``, the
-``facility/overview`` and ``sr/orbit-feedback`` screens from the template's own
-library, and three named tools (Orbit, RF thermal, Septum pulse) that open the
+``facility/overview``, ``storage-ring/orbit-feedback`` and
+``storage-ring/rf-phoebus/rf`` screens from the template's own library, and three named tools (Orbit, RF thermal, Septum pulse) that open the
 preset's trace, correlation and waveform default views.
 
 The image build checks that directory from the deployment directory it has
@@ -74,14 +74,15 @@ class TestWhatTheTemplateShips:
         assert doc["name"] == "Demo"
         assert doc["default"] is True
         assert doc["description"] == (
-            "The facility overview and orbit feedback screens with Orbit, RF thermal "
-            "and Septum pulse each opened on its own view."
+            "The facility overview, orbit feedback and the converted Phoebus storage-ring "
+            "RF screens, with Orbit, RF thermal and Septum pulse each opened on its own view."
         )
         # Each tool member carries its query: a query-less member keys as
         # ``tool:<id>``, the bare launcher's key, and the two would share a tile.
         assert doc["members"] == [
             {"screen": "library/facility/overview"},
-            {"screen": "library/sr/orbit-feedback"},
+            {"screen": "library/storage-ring/orbit-feedback"},
+            {"screen": "library/storage-ring/rf-phoebus/rf"},
             {
                 "tool": "trace",
                 "name": "Orbit",

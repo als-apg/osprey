@@ -234,12 +234,15 @@ gives, followed by one collapsed group, **All screens**, with the folder tree
 reload: a screen you or the agent saves shows at once, and one that another
 process changes on disk shows within about two seconds.
 
-The demo library's **phoebus** folder holds a converted Phoebus display,
-``storage-ring-rf``, with the cavity block it embeds once per cavity. Their
-Display Builder sources (``.bob``) are in ``web/canopy/sources/phoebus`` of the
-deployment repository, beside the library; the screens are what PyDMConverter
-writes from them (``python -m pydmconverter web/canopy/sources
-web/canopy/library/screens bob --target react --override``). After a new
+The demo library's **Storage ring › RF (Phoebus)** entry is a converted
+Phoebus display, ``storage-ring/rf-phoebus/rf``, with the cavity block it
+embeds once per cavity. Their Display Builder sources (``.bob``) are in
+``web/canopy/sources/storage-ring/rf-phoebus`` of the deployment repository,
+beside the library; the screens are what PyDMConverter writes from them
+(``python -m pydmconverter web/canopy/sources web/canopy/library/screens bob
+--target react --override``). The converter titles a screen after its file
+name, so the display's ``metadata.title`` is then set to ``Storage ring RF
+(Phoebus)``. After a new
 conversion the library's report is regenerated (:ref:`canopy-library-report`).
 
 **A channel's menu.** Right-click any widget that shows a channel for a menu
