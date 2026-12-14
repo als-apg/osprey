@@ -313,9 +313,9 @@ def validate_composition(
             # Its own model first; then the other namespace under the same name.
             across = owner.get(plain) if model else fault_writer.get(plain)
             in_model = owner.get(target)
-            if in_model not in (None, name):
+            if in_model is not None and in_model != name:
                 found.setdefault(plain, Overlap(plain, in_model, name, model=model))
-            elif across not in (None, name):
+            elif across is not None and across != name:
                 found.setdefault(plain, Overlap(plain, across, name))
             else:
                 owner.setdefault(target, name)
