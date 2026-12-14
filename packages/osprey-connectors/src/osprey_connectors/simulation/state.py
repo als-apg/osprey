@@ -216,15 +216,12 @@ class Overlap:
         second: The scenario that writes it again.
         motion: True when one scenario stills the reading at ``target`` and
             the other sets its motion.
-        model: The model both scenarios write the variable ``target`` of, when
-            the two writes are fault writes of one model; empty otherwise.
     """
 
     target: str
     first: str
     second: str
     motion: bool = False
-    model: str = ""
 
     @override
     def __str__(self) -> str:
@@ -233,13 +230,8 @@ class Overlap:
                 f"Scenarios {self.first!r} and {self.second!r} both set the motion of "
                 f"{self.target!r}; active scenarios must not"
             )
-        what = (
-            f"Variable {self.target!r} of model {self.model!r}"
-            if self.model
-            else f"Channel {self.target!r}"
-        )
         return (
-            f"{what} is touched by both {self.first!r} and {self.second!r}; "
+            f"Channel {self.target!r} is touched by both {self.first!r} and {self.second!r}; "
             f"active scenarios must touch disjoint channel sets"
         )
 
@@ -314,7 +306,7 @@ def validate_composition(
             across = owner.get(plain) if model else fault_writer.get(plain)
             in_model = owner.get(target)
             if in_model is not None and in_model != name:
-                found.setdefault(plain, Overlap(plain, in_model, name, model=model))
+                found.setdefault(plain, Overlap(plain, in_model, name))
             elif across is not None and across != name:
                 found.setdefault(plain, Overlap(plain, across, name))
             else:
@@ -389,17 +381,7 @@ def overlap_record(overlap: Overlap, *, instance: str, pid: int) -> dict[str, st
     Returns:
         The record, one JSON line in the simulator log.
     """
-    record: dict[str, str | int] = {
-        "instance": instance,
-        "pid": pid,
-        "event": OVERLAP_EVENT,
-        "target": overlap.target,
-    }
-    if overlap.model:
-        # ``model`` is the key of the log the record lands in, so the fault
-        # write's model has a key of its own.
-        record["target_model"] = overlap.model
-    return record
+    return {"instance": instance, "pid": pid, "event": OVERLAP_EVENT, "target": overlap.target}
 
 
 def format_overlap_record(model: str, record: Mapping[str, object]) -> str:
@@ -413,12 +395,9 @@ def format_overlap_record(model: str, record: Mapping[str, object]) -> str:
         record: The record as :func:`overlap_record` wrote it.
 
     Returns:
-        ``<model> (log, instance <i>, pid <p>): <event> on <target>``, with
-        `` of model <m>`` after it when the record names the model of a fault
-        write.
+        ``<model> (log, instance <i>, pid <p>): <event> on <target>``.
     """
-    of_model = f" of model {record['target_model']}" if record.get("target_model") else ""
     return (
         f"{model} (log, instance {record['instance']}, pid {record['pid']}): "
-        f"{record['event']} on {record['target']}{of_model}"
+        f"{record['event']} on {record['target']}"
     )

@@ -198,3 +198,61 @@ On an injection chain (:ref:`va-injection-chain`) a ``stuck`` or
 ``disconnected`` request starts no shot, and a ``frozen`` reading raises no
 monitor event while the fault is active. Applying a scenario mid-shot
 abandons the shot: the chain restarts at the new scenario's start state.
+
+.. _reference-scenario-vocabulary:
+
+Vocabulary
+==========
+
+The words of the scenario feature, one meaning each. The middle column is the
+name the next version of the scenario engine (``v2`` of ``osprey-connectors``,
+with the scenario file keys and the ``osprey sim`` command) uses; the right
+column is what the current version calls the same thing. Until that version,
+the keys and names on this page and in :ref:`how-to-run-scenarios` are the
+current ones.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 18 46 36
+
+   * - Term
+     - Meaning
+     - Current names
+   * - scenario
+     - A named set of changes to the simulated machine, one file.
+     - scenario
+   * - model
+     - One simulated machine. A variable belongs to its model alone: two
+       models may each hold a variable of one name.
+     - model, served model, physics model
+   * - errors
+     - What is wrong inside a machine, stated per model: a misalignment, a
+       field error, a wrong polarity.
+     - ``faults``, fault write, fault seed, engine variable, ``writes``
+   * - channel fault
+     - A channel that is stuck, frozen or disconnected. The only meaning of
+       "fault".
+     - ``channel_faults``
+   * - active set
+     - The scenarios switched on in one simulator.
+     - active set, active scenarios, scenario set, scenario state
+   * - start set
+     - The set a simulator starts with when none was ever applied to it.
+     - start set, ``simulation.default_scenarios``, default set, start marks
+   * - base machine
+     - The simulated machine with no scenario active.
+     - the scenario ``nominal``, baseline scenario, clean model
+   * - conflict
+     - Two scenarios of one active set change the same thing: one channel, or
+       one variable of one model. Such a set is refused. A conflict names the
+       channel, or the variable and its model.
+     - overlap, collision, "does not compose", "touch", ``Overlap``
+   * - target
+     - The control target only, the machine a session talks to: ``live``,
+       ``va``, ``standin``. A simulator is called by its control target.
+     - control target; also "simulator target", instance,
+       ``virtual_accelerator`` / ``live_standin``; also what a scenario writes
+   * - apply time
+     - The instant an active set was applied; stored history is placed
+       against it.
+     - anchor, T0, activation anchor, ``--now``

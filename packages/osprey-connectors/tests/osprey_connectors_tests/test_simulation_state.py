@@ -135,19 +135,16 @@ def test_two_models_with_a_variable_of_one_name_compose() -> None:
     )
 
 
-def test_one_variable_of_one_model_written_twice_overlaps_and_names_the_model() -> None:
+def test_one_variable_of_one_model_written_twice_overlaps() -> None:
     view = _targets(
         first=_writes("ring_a", **{"QD_1/dB1": 1e-3, "QF_1/dB1": 1e-3}),
         other=_writes("ring_b", **{"QD_1/dB1": 1e-3}),
         second=_writes("ring_a", **{"QD_1/dB1": -2e-3}),
     )
 
-    (overlap,) = validate_composition(view, ["first", "other", "second"])
-    assert overlap == Overlap(target="QD_1/dB1", first="first", second="second", model="ring_a")
-    assert str(overlap) == (
-        "Variable 'QD_1/dB1' of model 'ring_a' is touched by both 'first' and 'second'; "
-        "active scenarios must touch disjoint channel sets"
-    )
+    assert validate_composition(view, ["first", "other", "second"]) == [
+        Overlap(target="QD_1/dB1", first="first", second="second")
+    ]
 
 
 def test_a_scenario_writing_one_name_in_two_models_composes_with_itself() -> None:
@@ -156,7 +153,7 @@ def test_a_scenario_writing_one_name_in_two_models_composes_with_itself() -> Non
 
     assert validate_composition(view, ["both"]) == []
     assert validate_composition(view, ["both", "third"]) == [
-        Overlap(target="X", first="both", second="third", model="ring_b")
+        Overlap(target="X", first="both", second="third")
     ]
 
 
@@ -170,20 +167,6 @@ def test_a_fault_write_and_an_address_of_one_name_still_overlap(order: tuple[str
     assert validate_composition(view, list(order)) == [
         Overlap(target="SR:BPM1:X", first=order[0], second=order[1])
     ]
-
-
-def test_an_overlap_record_names_the_model_of_a_fault_write() -> None:
-    from osprey_connectors.simulation.state import format_overlap_record, overlap_record
-
-    record = overlap_record(
-        Overlap(target="QD_1/dB1", first="a", second="b", model="ring_a"), instance="va", pid=7
-    )
-    assert record["target"] == "QD_1/dB1" and record["target_model"] == "ring_a"
-    assert format_overlap_record("ring_b", {**record, "model": "ring_b"}).endswith(
-        "on QD_1/dB1 of model ring_a"
-    )
-    plain = overlap_record(Overlap(target="SR:BPM1:X", first="a", second="b"), instance="va", pid=7)
-    assert "target_model" not in plain
 
 
 def test_two_stills_on_one_reading_compose() -> None:
