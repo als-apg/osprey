@@ -3,7 +3,7 @@
   "kind": "screen",
   "id": "rf",
   "metadata": {
-    "title": "Storage ring RF (Phoebus)",
+    "title": "rf",
     "source": {
       "type": "bob-converter"
     },

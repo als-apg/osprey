@@ -82,7 +82,7 @@ class TestWhatTheTemplateShips:
         assert doc["members"] == [
             {"screen": "library/facility/overview"},
             {"screen": "library/storage-ring/orbit-feedback"},
-            {"screen": "library/storage-ring/rf-phoebus/rf"},
+            {"screen": "library/storage-ring/rf-phoebus/rf", "name": "Storage ring RF (Phoebus)"},
             {
                 "tool": "trace",
                 "name": "Orbit",
