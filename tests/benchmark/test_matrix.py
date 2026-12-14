@@ -679,3 +679,42 @@ def test_drive_never_hands_out_a_block_another_run_holds(tmp_path, monkeypatch):
             _cfg(), results_dir=tmp_path, parallel=2, only=None, providers=None, extra_env={}
         )
     assert blocks and held not in blocks
+
+
+# --- a cell's pytest temporary roots go with the cell ---------------------------
+
+
+@pytest.mark.usefixtures("keys")
+@pytest.mark.parametrize("outcome", ["returns", "raises"])
+def test_a_cell_removes_its_temporary_roots_on_every_exit(tmp_path, monkeypatch, outcome):
+    """A red pytest run keeps its osprey-tests-* root (1-5 GB on the bench), and a
+    benchmark cell is red whenever a model misses a test; a night of cells filled
+    the host's disk."""
+    temproot = tmp_path / "host-temp"
+    temproot.mkdir()
+    neighbour = temproot / "osprey-tests-another-run"
+    neighbour.mkdir()
+    monkeypatch.setenv("PYTEST_DEBUG_TEMPROOT", str(temproot))
+    seen: dict[str, Path] = {}
+
+    def fake_call(_argv, *, env, **_kwargs):
+        root = Path(env["PYTEST_DEBUG_TEMPROOT"])
+        seen["root"] = root
+        (root / "osprey-tests-abc" / "popen-gw0").mkdir(parents=True)
+        if outcome == "raises":
+            raise KeyboardInterrupt
+        return 1
+
+    scoped(monkeypatch, matrix, "subprocess", call=fake_call)
+    cell = matrix.build_cell(_cfg(), {"id": "gpt-oss-20b", "provider": "cborg"}, 1)
+    results = tmp_path / "results"
+    results.mkdir()
+    if outcome == "raises":
+        with pytest.raises(KeyboardInterrupt):
+            matrix.run_cell(cell, results, results / "matrix.log", {})
+    else:
+        matrix.run_cell(cell, results, results / "matrix.log", {})
+
+    assert seen["root"].parent == temproot
+    assert not seen["root"].exists()
+    assert neighbour.is_dir()

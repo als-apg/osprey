@@ -37,6 +37,7 @@ import fcntl
 import json
 import math
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -432,16 +433,26 @@ def run_cell(cell: Cell, results_dir: Path, log_path: Path, extra_env: dict[str,
     env.update(extra_env)
     env.update(cell_env(cell))
     env["OSPREY_BENCH_RESULTS_DIR"] = str(results_dir.resolve())
+    # A red pytest run keeps its temporary root, and a cell is red whenever the
+    # model misses a test. Each cell's pytest runs make their roots under a
+    # directory of the cell's own, removed when the cell ends however it ends.
+    cell_temp = Path(tempfile.mkdtemp(prefix="osprey-cell-", dir=env.get("PYTEST_DEBUG_TEMPROOT")))
+    env["PYTEST_DEBUG_TEMPROOT"] = str(cell_temp)
     run_log = results_dir / f"{cell.safe}__seed{cell.seed}.run.log"
     _log(log_path, start_marker(cell, time.strftime("%H:%M:%S")))
-    with open(run_log, "w") as out:
-        rc = subprocess.call(
-            ["bash", str(WORKER), cell.model, str(cell.seed)],
-            cwd=str(REPO_ROOT),
-            env=env,
-            stdout=out,
-            stderr=subprocess.STDOUT,
-        )
+    try:
+        with open(run_log, "w") as out:
+            rc = subprocess.call(
+                ["bash", str(WORKER), cell.model, str(cell.seed)],
+                cwd=str(REPO_ROOT),
+                env=env,
+                stdout=out,
+                stderr=subprocess.STDOUT,
+            )
+    finally:
+        shutil.rmtree(cell_temp, ignore_errors=True)
+        if cell_temp.exists():
+            _log(log_path, f"{cell.model} seed{cell.seed}: could not remove {cell_temp}")
     _log(log_path, end_marker(cell, rc, time.strftime("%H:%M:%S")))
     return rc
 
