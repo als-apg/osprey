@@ -18,6 +18,7 @@
   display: flex;
   flex-direction: column;
   padding: calc(var(--wt-gutter) + var(--space-1)) var(--space-1) var(--wt-gutter) var(--space-2);
+  border-right: 1px solid var(--surface-hairline);
   color: var(--text-secondary);
   /* Clip, not hide: the sidebar never scrolls itself (its groups do), and the
      8 px margin lets the resize handle reach across the gutter to the tiles. */
@@ -2220,13 +2221,13 @@ html[data-sidebar="collapsed"] .sidebar-target :is(
 
 /* ---- Main layout ---- */
 
-/* The canvas under the cards: the sidebar column beside the workspace. --sbw
-   follows html[data-sidebar], so the width animates with the toggle; the
-   labelled width is the handle's --sidebar-user-width when one is set, and a
-   drag (html[data-sidebar-resizing]) does not animate. The
-   workspace keeps half a gutter round the dock; each card keeps the other
-   half (dockview-overrides.css), so cards stand 8 px apart and 8 px from
-   every edge. */
+/* The canvas under the sidebar column; the workspace beside it is on the card
+   surface (.main-container). --sbw follows html[data-sidebar], so the width
+   animates with the toggle; the labelled width is the handle's
+   --sidebar-user-width when one is set, and a drag
+   (html[data-sidebar-resizing]) does not animate. Each card keeps half a
+   gutter round it (dockview-overrides.css), so cards stand 8 px apart and
+   4 px from every edge of the workspace. */
 .shell-body {
   --sbw: var(--sidebar-user-width, var(--wt-sidebar-width));
   height: 100vh;
@@ -2258,14 +2259,18 @@ html[data-sidebar-resizing] {
 
 /* Workspace region: fills the column beside the sidebar and hosts the
    dockview grid (#dock-root). position: relative anchors any drag-time overlay
-   layer added by the dock modules. */
+   layer added by the dock modules. It is one surface with the dock inside it
+   (the card surface, which dockview also paints between the tiles), so no
+   frame of another colour shows round the tiles. The sidebar's hairline
+   (.sidebar) is the line between the two. No border or padding here: the
+   dock's drop preview (dock-drop.js) places itself from this box's outer
+   edge. */
 .main-container {
   position: relative;
   display: flex;
   min-width: 0;
   min-height: 0;
-  padding: calc(var(--wt-gutter) / 2);
-  background: var(--surface-canvas);
+  background: var(--surface-card);
   overflow: hidden;
 }
 
@@ -2863,7 +2868,7 @@ html:not([data-agent-surface="terminal"]) .terminal-handoff {
   position: absolute;
   inset: 0;
   z-index: 20;
-  background: var(--surface-canvas);
+  background: var(--surface-card);
   transition:
     opacity var(--duration-base) ease-out,
     visibility 0s linear var(--duration-base);
