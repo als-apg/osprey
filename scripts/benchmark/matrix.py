@@ -32,14 +32,17 @@ travelling on as a URL.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import fcntl
 import json
 import math
 import os
-import queue
 import subprocess
 import sys
+import tempfile
 import threading
 import time
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -252,6 +255,34 @@ def expand_grid(
 CELL_PORT_BLOCKS = (24000, 25000, 29000, 30000, 31000)
 MAX_PARALLEL = len(CELL_PORT_BLOCKS)
 
+#: One lock file per port block. A running cell holds its block's lock, so two
+#: matrix.py runs on one host (two lanes, two checkouts) never share a block. The
+#: kernel drops the lock when its holder dies, so a killed run frees its blocks.
+PORT_LOCK_DIR = Path(tempfile.gettempdir()) / "osprey-bench-port-blocks"
+
+#: How often a claim looks again while every block is held.
+PORT_CLAIM_POLL_S = 5.0
+
+
+@contextlib.contextmanager
+def claim_port_block(poll_s: float = PORT_CLAIM_POLL_S) -> Iterator[int]:
+    """Hold the first port block no cell on this host holds, for the ``with`` body."""
+    PORT_LOCK_DIR.mkdir(parents=True, exist_ok=True)
+    while True:
+        for block in CELL_PORT_BLOCKS:
+            fh = open(PORT_LOCK_DIR / f"{block}.lock", "a")  # noqa: SIM115 - held past this loop
+            try:
+                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                fh.close()
+                continue
+            try:
+                yield block
+            finally:
+                fh.close()  # closing the file releases its lock
+            return
+        time.sleep(poll_s)
+
 
 def cell_is_done(summary: Path) -> bool:
     """Whether a cell has a result. A cell its provider refused has none, so it runs again."""
@@ -462,21 +493,16 @@ def drive(
 
     # Each running cell builds its projects in a port block of its own: cells are
     # separate pytest runs, and two on one block share an artifact gallery, so one
-    # cell's tool calls reach the other's gallery and are refused (HTTP 401).
+    # cell's tool calls reach the other's gallery and are refused (HTTP 401). The
+    # blocks are claimed host-wide, so a second matrix.py run takes other blocks.
     if parallel > MAX_PARALLEL:
         raise SystemExit(f"--parallel {parallel}: at most {MAX_PARALLEL} cells have a port block")
-    free_blocks: queue.SimpleQueue[int] = queue.SimpleQueue()
-    for block in CELL_PORT_BLOCKS[: max(1, parallel)]:
-        free_blocks.put(block)
 
     def _work(cell: Cell) -> None:
-        block = free_blocks.get()
-        try:
+        with claim_port_block() as block:
             rc = run_cell(
                 cell, results_dir, log_path, {**extra_env, "OSPREY_E2E_PORT_BASE": str(block)}
             )
-        finally:
-            free_blocks.put(block)
         with lock:
             rcs[f"{cell.safe}__seed{cell.seed}"] = rc
 
