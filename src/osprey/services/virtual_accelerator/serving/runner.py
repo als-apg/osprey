@@ -121,7 +121,7 @@ from collections.abc import Callable, Collection
 from functools import partial
 from pathlib import Path
 from queue import Empty
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from lume.variables import NDVariable, StrVariable
 from lume_pva_apg.runner import Runner
@@ -171,6 +171,7 @@ from osprey.services.virtual_accelerator.serving.step_clock import StepClock
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from lume.model import LUMEModel
 
+    from osprey_connectors.simulation.composite import Composite
     from osprey_connectors.simulation.view import SimulatorView
 
 LOG = logging.getLogger(__name__)
@@ -402,8 +403,10 @@ class ModelRunner(Runner):
         # Built here, not with the model RPC channel: the health record every
         # publishing pass writes is the surface's, on either set of transports.
         # Without PVAccess there is no endpoint, and no ``status`` to report it.
+        # The base class types its model as a LUMEModel; the model this runner
+        # serves is the composite over the view, which is what the surface reads.
         self._surface = ModelSurface.for_view(
-            composite,
+            cast("Composite", composite),
             view,
             instance=instance if instance is not None else instance_name(),
             endpoint=pva_endpoint() if pvaccess else "",
