@@ -106,8 +106,9 @@ providers:
   ollama:
     api_key: ollama
     base_url: ${OLLAMA_HOST:-http://localhost:11434}
-    default_model: gpt-oss:20b
+    default_model: qwen4:35b-a3b
     models:                        # Local models — `ollama pull` each one before use
+      - qwen4:35b-a3b
       - mistral:7b
       - gpt-oss:20b
       - gpt-oss:120b

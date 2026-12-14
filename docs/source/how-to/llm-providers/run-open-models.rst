@@ -100,6 +100,10 @@ answers in plain text. In the project's ``providers.yml``, list ``qwen4-35b``
 under the ``vllm`` entry's ``models``; in ``profile.yml``, set
 ``provider: vllm`` and ``model: qwen4-35b``.
 
+Ollama serves the model as ``qwen4:35b-a3b``, the ``ollama`` provider's
+default model. Its weights are a different quantization from the FP8 build
+measured here. Run ``ollama pull qwen4:35b-a3b`` before the first use.
+
 Which models work
 -----------------
 
