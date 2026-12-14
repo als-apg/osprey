@@ -144,6 +144,15 @@ which is TCP, so TCP is all that is published — there is no UDP search to
 answer. A stand-in instance publishes its Channel Access port alone: the model
 surface belongs to the ``virtual_accelerator`` instance.
 
+A process can serve Channel Access alone. ``VA_TRANSPORTS=ca`` in its
+environment creates no PVAccess server: the process opens no PVAccess socket,
+TCP or UDP, which matters where it must listen on one interface only, because
+the PVAccess server's search socket is bound to every interface. Channel
+Access still carries the whole namespace, and the health record is kept as
+before. What goes with PVAccess is the model surface: the model RPC is not
+served, so model-only variables cannot be reached. The default, ``ca,pva``,
+serves both; any other value refuses the boot.
+
 Physics is optional
 ===================
 
