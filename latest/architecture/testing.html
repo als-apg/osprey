@@ -859,7 +859,9 @@ simulator view under <code class="docutils literal notranslate"><span class="pre
 <p><strong>Composition and one clock.</strong> <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span> <span class="pre">&lt;names&gt;</span></code> makes the names the
 active set; <code class="docutils literal notranslate"><span class="pre">nominal</span></code> is always in it. Two scenarios compose only when no two
 of them write the same target, a channel or a model’s fault, and a set that
-breaks the rule is refused before anything is written. Archive events are not a
+breaks the rule is refused before anything is written. A fault write is a
+target of its model: two models that each hold a variable of one name are two
+machines, and a scenario of each composes with the other. Archive events are not a
 target, so <code class="docutils literal notranslate"><span class="pre">vacuum-burst</span></code> and <code class="docutils literal notranslate"><span class="pre">rf-thermal</span></code>, which both script the beam
 current, compose. Apply fixes one anchor time and resolves everything against
 it: an archive event placed with <code class="docutils literal notranslate"><span class="pre">at_when</span></code> and the logbook entry that narrates

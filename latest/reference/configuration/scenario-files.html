@@ -710,6 +710,79 @@ these faults.</p>
 monitor event while the fault is active. Applying a scenario mid-shot
 abandons the shot: the chain restarts at the new scenario’s start state.</p>
 </section>
+<section id="vocabulary">
+<span id="reference-scenario-vocabulary"></span><h2>Vocabulary<a class="headerlink" href="#vocabulary" title="Link to this heading">#</a></h2>
+<p>The words of the scenario feature, one meaning each. The middle column is the
+name the next version of the scenario engine (<code class="docutils literal notranslate"><span class="pre">v2</span></code> of <code class="docutils literal notranslate"><span class="pre">osprey-connectors</span></code>,
+with the scenario file keys and the <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span></code> command) uses; the right
+column is what the current version calls the same thing. Until that version,
+the keys and names on this page and in <a class="reference internal" href="../../how-to/control-systems/use-virtual-accelerator.html#how-to-run-scenarios"><span class="std std-ref">Scenarios</span></a> are the
+current ones.</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<colgroup>
+<col style="width: 18.0%" />
+<col style="width: 46.0%" />
+<col style="width: 36.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Term</p></th>
+<th class="head"><p>Meaning</p></th>
+<th class="head"><p>Current names</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>scenario</p></td>
+<td><p>A named set of changes to the simulated machine, one file.</p></td>
+<td><p>scenario</p></td>
+</tr>
+<tr class="row-odd"><td><p>model</p></td>
+<td><p>One simulated machine. A variable belongs to its model alone: two
+models may each hold a variable of one name.</p></td>
+<td><p>model, served model, physics model</p></td>
+</tr>
+<tr class="row-even"><td><p>errors</p></td>
+<td><p>What is wrong inside a machine, stated per model: a misalignment, a
+field error, a wrong polarity.</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">faults</span></code>, fault write, fault seed, engine variable, <code class="docutils literal notranslate"><span class="pre">writes</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>channel fault</p></td>
+<td><p>A channel that is stuck, frozen or disconnected. The only meaning of
+“fault”.</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">channel_faults</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>active set</p></td>
+<td><p>The scenarios switched on in one simulator.</p></td>
+<td><p>active set, active scenarios, scenario set, scenario state</p></td>
+</tr>
+<tr class="row-odd"><td><p>start set</p></td>
+<td><p>The set a simulator starts with when none was ever applied to it.</p></td>
+<td><p>start set, <code class="docutils literal notranslate"><span class="pre">simulation.default_scenarios</span></code>, default set, start marks</p></td>
+</tr>
+<tr class="row-even"><td><p>base machine</p></td>
+<td><p>The simulated machine with no scenario active.</p></td>
+<td><p>the scenario <code class="docutils literal notranslate"><span class="pre">nominal</span></code>, baseline scenario, clean model</p></td>
+</tr>
+<tr class="row-odd"><td><p>conflict</p></td>
+<td><p>Two scenarios of one active set change the same thing: one channel, or
+one variable of one model. Such a set is refused. A conflict names the
+channel, or the variable and its model.</p></td>
+<td><p>overlap, collision, “does not compose”, “touch”, <code class="docutils literal notranslate"><span class="pre">Overlap</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>target</p></td>
+<td><p>The control target only, the machine a session talks to: <code class="docutils literal notranslate"><span class="pre">live</span></code>,
+<code class="docutils literal notranslate"><span class="pre">va</span></code>, <code class="docutils literal notranslate"><span class="pre">standin</span></code>. A simulator is called by its control target.</p></td>
+<td><p>control target; also “simulator target”, instance,
+<code class="docutils literal notranslate"><span class="pre">virtual_accelerator</span></code> / <code class="docutils literal notranslate"><span class="pre">live_standin</span></code>; also what a scenario writes</p></td>
+</tr>
+<tr class="row-odd"><td><p>apply time</p></td>
+<td><p>The instant an active set was applied; stored history is placed
+against it.</p></td>
+<td><p>anchor, T0, activation anchor, <code class="docutils literal notranslate"><span class="pre">--now</span></code></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
 </section>
 
 
@@ -763,6 +836,7 @@ abandons the shot: the chain restarts at the new scenario’s start state.</p>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#select-readings-to-still">Select readings to still</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#archive-events">Archive events</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#channel-faults">Channel faults</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#vocabulary">Vocabulary</a></li>
 </ul>
   </nav></div>
 
