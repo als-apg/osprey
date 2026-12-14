@@ -33,6 +33,7 @@ VIEW: dict[str, dict[str, Any]] = {
     "served_models.json": {"models": ["SR", "texture"]},
     "addresses.json": {"channels": ["SR:A", "SR:B", "SR:C"], "status": ["ca:SIM:SR:STATUS"]},
     "variables.json": {"code": "ca", "models": [], "channels": []},
+    "scenarios.json": {"scenarios": [{"name": "nominal"}]},
 }
 
 RUNNER_MODULE = "osprey.services.virtual_accelerator.serving.runner"
@@ -68,6 +69,8 @@ def recorded(monkeypatch: pytest.MonkeyPatch) -> _Recorded:
     class Composite:
         def __init__(self, view_dir: Path, **kwargs: Any) -> None:
             record.composite = {"view_dir": view_dir, **kwargs}
+            #: The active set the step clock follows.
+            self.active = ["nominal"]
 
     class ModelRunner:
         def __init__(self, composite: Any, view: Any, **kwargs: Any) -> None:
@@ -333,6 +336,21 @@ class TestTheFastPeriod:
         entrypoint.main()
 
         assert recorded.composite["evolve"] is True
+
+    @pytest.mark.usefixtures("served")
+    def test_the_runner_takes_a_step_clock_ticking_at_the_poll_interval(
+        self, recorded: _Recorded, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from osprey.services.virtual_accelerator.serving.step_clock import WALL, StepClock
+
+        monkeypatch.setenv("VA_POLL_INTERVAL_S", "0.5")
+
+        entrypoint.main()
+
+        clock = recorded.runner["step_clock"]
+        assert isinstance(clock, StepClock)
+        assert recorded.composite["read_clock"] is clock
+        assert (clock.step_s, clock.mode, clock.passes) == (0.5, WALL, 0)
 
 
 class TestTheStateAndTheToken:

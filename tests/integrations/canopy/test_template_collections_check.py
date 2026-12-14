@@ -6,16 +6,14 @@ demo.json``), OSPREY's own content: ``default: true``, the
 library, and three named tools (Orbit, RF thermal, Septum pulse) that open the
 preset's trace, correlation and waveform default views.
 
-The image build judges that directory against the library beside it, from
-the deployment directory it has just copied in
-(:func:`osprey.integrations.canopy.image_check.collections_command`:
-``python -I -m canopy_mcp.collections_cli web/canopy/collections --library
-web/canopy/library``), so a fresh project must pass that check without anyone
-touching anything. This module lays the template's collections and library at
-their declared source paths, as a deployment holds them, and runs the command
-the image check composes, in its environment, against the real ``canopy_mcp``
-under this interpreter. These tests reach CANOPY only through a subprocess, so
-they carry the ``canopy`` mark explicitly.
+The image build checks that directory from the deployment directory it has
+just copied in (``python -I -m osprey.integrations.canopy.image_check
+collections``): CANOPY's rules, then every screen member against the library
+beside it. A fresh project must pass that check without anyone touching
+anything. This module lays the template's collections and library at their
+declared source paths, as a deployment holds them, and runs that check against
+the real ``canopy_mcp`` under this interpreter. These tests reach CANOPY only
+through a subprocess, so they carry the ``canopy`` mark explicitly.
 """
 
 from __future__ import annotations
@@ -23,6 +21,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -55,11 +54,10 @@ def deployment(template_app: Path, tmp_path: Path) -> Path:
 
 
 def _check(deployment: Path) -> subprocess.CompletedProcess[str]:
-    """CANOPY's collection check, run from the deployment as the image build runs it."""
+    """The image's collections check, run from the deployment as the image build runs it."""
     return subprocess.run(
-        image_check.collections_command(),
+        [sys.executable, "-I", "-m", image_check.__name__, "collections"],
         cwd=deployment,
-        env=image_check.check_environment(),
         capture_output=True,
         text=True,
         timeout=120,
@@ -115,14 +113,14 @@ class TestWhatTheTemplateShips:
 
 class TestTheImageCheck:
     @pytest.mark.canopy
-    def test_canopys_check_passes_on_the_scaffolded_template(self, deployment):
+    def test_the_check_passes_on_the_scaffolded_template(self, deployment):
         result = _check(deployment)
         assert result.returncode == 0, result.stdout + result.stderr
         assert result.stdout == "collections: 1 checked, 0 refused\n"
         assert result.stderr == ""
 
     @pytest.mark.canopy
-    def test_canopys_check_refuses_a_member_the_library_does_not_list(self, deployment):
+    def test_the_check_refuses_a_member_the_library_does_not_list(self, deployment):
         """The check is live: it judges screen members against the shipped library."""
         path = deployment / SOURCE_COLLECTIONS / TEMPLATE_COLLECTION
         doc = json.loads(path.read_bytes())
@@ -130,6 +128,7 @@ class TestTheImageCheck:
         path.write_text(json.dumps(doc), encoding="utf-8")
         result = _check(deployment)
         assert result.returncode == 3, result.stdout + result.stderr
-        assert result.stdout == "collections: 1 checked, 1 refused\n"
-        assert result.stderr.startswith(f"canopy_mcp.collections: refused: {TEMPLATE_COLLECTION}: ")
-        assert "is not a screen the library lists" in result.stderr
+        assert result.stderr == (
+            f"osprey.canopy.collections: refused: collection: {TEMPLATE_COLLECTION}: "
+            "members[0].screen: the library holds no screen 'library/sr/not-in-the-library'\n"
+        )

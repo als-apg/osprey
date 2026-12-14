@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING
 from docs.screenshots import video_forge, video_layout, video_proposal
 from docs.screenshots.video_beats import Beat, click, focus, hold, prompt, wait_for, wait_gone
 from docs.screenshots.video_code_review import CODE_REVIEW, INIT_SETS, acknowledge_settings
-from docs.screenshots.video_landing import LANDING
+from docs.screenshots.video_landing import LANDING, overview_drawn
 from docs.screenshots.video_layout import Layout
 from docs.screenshots.video_proposal import PROPOSAL
 
@@ -132,12 +132,13 @@ VIDEOS: tuple[DocVideo, ...] = (
         name="landing",
         stem="osprey-demo",
         storyboard=LANDING,
-        # The operator chat beside the Artifacts tile, which has no sidebar
-        # entry of its own.
-        layout=Layout(surface="chat", active=None, tiles=("artifacts",)),
+        # The operator chat beside the Screens tile, open on the facility
+        # overview. The first artifact the operator opens takes that tile.
+        layout=Layout(surface="chat", active="canopy", tiles=("canopy",)),
         pages=("index.rst",),
         poster_step="rotate",
         window_s=(50.0, 80.0),
+        before_record=overview_drawn,
     ),
     DocVideo(
         name="watchdog",

@@ -50,7 +50,11 @@
         "type": "group-box",
         "props": {
           "title": "Beam",
-          "name": "Beam"
+          "name": "Beam",
+          "foregroundColor": "#000000",
+          "lineColor": "#000000",
+          "backgroundColor": "#bbbbbb",
+          "fontSize": 14
         },
         "geometry": {
           "x": 10,

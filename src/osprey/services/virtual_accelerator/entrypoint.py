@@ -319,13 +319,26 @@ def main() -> None:
         flush=True,
     )
 
+    from osprey.services.virtual_accelerator.serving.step_clock import StepClock
     from osprey_connectors.simulation.composite import Composite
+
+    # The step clock is the runner's: it ticks the clock once per periodic
+    # pass, a tick standing for the tick interval. The clock follows the
+    # composite's active scenarios, which select whether the composite's
+    # reads and the posts' time stamps follow it or the wall clock.
+    step_clock = StepClock(step_s=tick_interval_s)
 
     # The served machine evolves: the runner's timed passes advance it between
     # ticks at the fast period.
     composite = Composite(
-        view, state_dir=state_dir, instance=instance, log_dir=LOG_DIR, evolve=True
+        view,
+        state_dir=state_dir,
+        instance=instance,
+        log_dir=LOG_DIR,
+        evolve=True,
+        read_clock=step_clock,
     )
+    step_clock.follow(composite, view.scenarios(), state_dir=state_dir)
 
     # The runner module reaches the Channel Access server extension at import.
     # Constructing the runner creates the servers and starts serving.
@@ -340,6 +353,7 @@ def main() -> None:
         instance=instance,
         health_file=HEALTH_FILE,
         put_record=put_record,
+        step_clock=step_clock,
     )
 
     # The first publishing pass runs here, on the thread that runs the loop,

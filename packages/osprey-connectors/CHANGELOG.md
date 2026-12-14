@@ -20,6 +20,15 @@ and folded into the `[Unreleased]` section below when a release is cut:
 
 ## [Unreleased]
 
+## [2026.12.3] - 2026-12-12
+
+### Added
+
+- `Composite` takes an optional `read_clock`: the instant the keyed motion of a
+  read is taken at. Without it a read takes its motion at `clock`, as before.
+  The argument is a stated exception to the V1 freeze: it is optional and
+  keyword-only, and no existing call changes.
+
 ## [2026.12.2] - 2026-12-11
 
 ### Added

@@ -32,7 +32,11 @@
         "type": "group-box",
         "props": {
           "title": "$(DEV)",
-          "name": "$(DEV)"
+          "name": "$(DEV)",
+          "foregroundColor": "#000000",
+          "lineColor": "#000000",
+          "backgroundColor": "#bbbbbb",
+          "fontSize": 14
         },
         "geometry": {
           "x": 5,

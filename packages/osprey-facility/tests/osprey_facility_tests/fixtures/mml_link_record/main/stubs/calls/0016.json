@@ -1,0 +1,288 @@
+{
+ "record": "osprey-mml-record/1",
+ "value": {
+  "class": "struct",
+  "elements": [
+   [
+    {
+     "class": "double",
+     "data": [
+      "4030000000000000"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "zzl_read"
+     ],
+     "size": [
+      1,
+      8
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "read"
+     ],
+     "size": [
+      1,
+      4
+     ]
+    },
+    {
+     "class": "cell",
+     "data": [
+      {
+       "class": "char",
+       "rows": [
+        "ZZ:M:ONE"
+       ],
+       "size": [
+        1,
+        8
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "ZZ:M:REFUSED"
+       ],
+       "size": [
+        1,
+        12
+       ]
+      }
+     ],
+     "size": [
+      2,
+      1
+     ]
+    },
+    {
+     "class": "cell",
+     "data": [
+      {
+       "class": "cell",
+       "data": [
+        {
+         "class": "char",
+         "rows": [
+          "ZZ:M:ONE"
+         ],
+         "size": [
+          1,
+          8
+         ]
+        },
+        {
+         "class": "char",
+         "rows": [
+          "ZZ:M:REFUSED"
+         ],
+         "size": [
+          1,
+          12
+         ]
+        }
+       ],
+       "size": [
+        2,
+        1
+       ]
+      },
+      {
+       "class": "double",
+       "data": [
+        "0000000000000000"
+       ],
+       "size": [
+        1,
+        1
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "double"
+       ],
+       "size": [
+        1,
+        6
+       ]
+      }
+     ],
+     "size": [
+      1,
+      3
+     ]
+    },
+    {
+     "class": "double",
+     "data": [
+      "0000000000000000"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "<copy>/machine/lrc_values.m:8"
+     ],
+     "size": [
+      1,
+      29
+     ]
+    },
+    {
+     "class": "cell",
+     "data": [
+      {
+       "class": "char",
+       "rows": [
+        "<copy>/machine/lrc_values.m:8"
+       ],
+       "size": [
+        1,
+        29
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "<copy>/machine/lrc_main.m:10"
+       ],
+       "size": [
+        1,
+        28
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "<harness>/osprey/packages/osprey-facility/src/osprey_facility/layers/mml/matlab/observe/mml_observe_entry.m:26"
+       ],
+       "size": [
+        1,
+        110
+       ]
+      }
+     ],
+     "size": [
+      1,
+      3
+     ]
+    },
+    {
+     "class": "struct",
+     "elements": [
+      [
+       {
+        "class": "double",
+        "data": [
+         "0000000000000000"
+        ],
+        "size": [
+         1,
+         1
+        ]
+       },
+       {
+        "class": "char",
+        "rows": [],
+        "size": [
+         0,
+         0
+        ]
+       },
+       {
+        "class": "char",
+        "rows": [],
+        "size": [
+         0,
+         0
+        ]
+       },
+       {
+        "class": "char",
+        "rows": [],
+        "size": [
+         0,
+         0
+        ]
+       },
+       {
+        "class": "struct",
+        "elements": [
+         []
+        ],
+        "fields": [],
+        "size": [
+         1,
+         1
+        ]
+       }
+      ]
+     ],
+     "fields": [
+      "n",
+      "breakpoint",
+      "site",
+      "source",
+      "inputs"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "raised"
+     ],
+     "size": [
+      1,
+      6
+     ]
+    },
+    {
+     "class": "struct",
+     "elements": [],
+     "fields": [
+      "channel",
+      "value"
+     ],
+     "size": [
+      1,
+      0
+     ]
+    }
+   ]
+  ],
+  "fields": [
+   "n",
+   "link",
+   "kind",
+   "channels",
+   "args",
+   "outputs",
+   "site",
+   "stack",
+   "entry",
+   "outcome",
+   "readings"
+  ],
+  "size": [
+   1,
+   1
+  ]
+ }
+}

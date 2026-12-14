@@ -99,22 +99,22 @@ def test_a_model_whose_deck_is_missing_fails_and_the_others_serve(deployment: Pa
 
     lines = result.output.splitlines()
     assert result.exit_code == 1, result.output
-    (ar,) = [line for line in lines if line.startswith("AR: ")]
-    assert ar.startswith("AR: FAILED: [Errno 2] No such file or directory")
-    assert "decks/AR.json" in ar
+    (ring2,) = [line for line in lines if line.startswith("RING2: ")]
+    assert ring2.startswith("RING2: FAILED: [Errno 2] No such file or directory")
+    assert "decks/RING2.json" in ring2
     assert "SR: ok" in lines
 
 
 def test_a_model_with_no_deck_is_not_built_and_is_no_failure(deployment: Path) -> None:
     add_deck_models(_view(deployment))
     (_view(deployment) / "decks").mkdir()
-    (_view(deployment) / "decks" / "AR.json").write_text("{}", encoding="utf-8")
+    (_view(deployment) / "decks" / "RING2.json").write_text("{}", encoding="utf-8")
 
     result = _status(deployment)
 
     lines = result.output.splitlines()
     assert result.exit_code == 0, result.output
-    assert "AR: ok" in lines
+    assert "RING2: ok" in lines
     assert "BR: no deck (not built by design; its channels are the texture's)" in lines
     records = [
         json.loads(line)
@@ -136,9 +136,13 @@ def test_a_failed_model_on_a_va_target_is_named_with_its_error(
         "  connector:\n    virtual_accelerator:\n      host: localhost\n"
     )
     add_deck_models(write_simulator_view(stub_build(lifecycle_repo, config=config)))
-    ar_error = "scenario ar-errors: FileNotFoundError: /data/simulator/decks/AR.json"
+    ring2_error = "scenario ring2-errors: FileNotFoundError: /data/simulator/decks/RING2.json"
     connector = _StatusChannels(
-        {"ca:SIM:AR:STATUS": ar_error, "ca:SIM:BR:STATUS": "no deck", "ca:SIM:SR:STATUS": "ok"}
+        {
+            "ca:SIM:RING2:STATUS": ring2_error,
+            "ca:SIM:BR:STATUS": "no deck",
+            "ca:SIM:SR:STATUS": "ok",
+        }
     )
 
     async def create(section: dict, control_target: str | None = None) -> _StatusChannels:
@@ -151,7 +155,7 @@ def test_a_failed_model_on_a_va_target_is_named_with_its_error(
 
     lines = result.output.splitlines()
     assert result.exit_code == 1, result.output
-    assert f"AR: FAILED: {ar_error}" in lines
+    assert f"RING2: FAILED: {ring2_error}" in lines
     assert "BR: no deck (not built by design; its channels are the texture's)" in lines
     assert "SR: ok" in lines
 

@@ -403,6 +403,11 @@ class Composite(LUMEModel):
             :func:`log_dir` when ``model_log`` is set.
         evolve: Drive the children's time contract with ``clock``; ``False``
             never calls it, so every channel holds its start state until written.
+        read_clock: Returns the instant the keyed motion of a read (drift,
+            couplings, noise, the tooth of a top-off and a pulse's trace) is
+            taken at, in epoch seconds; ``None`` takes it at ``clock``'s.
+            Writes, the time contract of the children, deadlines and the
+            server health stay on ``clock``.
 
     Raises:
         ValueError: ``instance`` is not one of :data:`_INSTANCES`.
@@ -420,6 +425,7 @@ class Composite(LUMEModel):
         model_log: bool = True,
         log_dir: Path | str | None = None,
         evolve: bool = False,
+        read_clock: Callable[[], float] | None = None,
     ) -> None:
         if instance not in _INSTANCES:
             raise ValueError(f"instance is {instance!r}; use one of {list(_INSTANCES)}")
@@ -427,6 +433,7 @@ class Composite(LUMEModel):
             view = SimulatorView.open(view)
         self._instance = instance
         self._clock = clock
+        self._read_clock = read_clock
         self._started_s = float(clock())
         self._evolve = evolve
         self._state_path = (
@@ -455,6 +462,8 @@ class Composite(LUMEModel):
         physics = sorted(models)
 
         self._texture = TextureModel(variables, view.document(SEEDS_FILE), clock=clock)
+        if read_clock is not None:
+            self._texture._read_motion_at(read_clock)
         #: Each further address a served record states, mapped to the record's
         #: address, and each such record's further addresses.
         self._record_of: dict[str, str] = {}
@@ -752,6 +761,10 @@ class Composite(LUMEModel):
             return
         child.baseline = False
 
+    def _read_instant(self, t_s: float) -> float:
+        """The instant a read's motion is taken at: the read clock's, else ``t_s``."""
+        return float(t_s) if self._read_clock is None else float(self._read_clock())
+
     def _advance(self, t_s: float) -> None:
         for child in self._children.values():
             self._advance_child(child, t_s)
@@ -996,7 +1009,7 @@ class Composite(LUMEModel):
         self._faulted = dict(sorted(faulted.items()))
         self._fault_severity = severity
         self._moving = self._moving - frozenset(faulted)
-        self._snapshot = self._served(list(self._faulted), float(self._clock()))
+        self._snapshot = self._served(list(self._faulted), self._read_instant(self._clock()))
         self._texture_demands = {}
 
     # -- the LUME contract ---------------------------------------------------
@@ -1123,7 +1136,7 @@ class Composite(LUMEModel):
         t_s = float(self._clock())
         self._advance(t_s)
         own = self._own(names)
-        outputs = self._served(own, t_s)
+        outputs = self._served(own, self._read_instant(t_s))
         outputs.update(self._held_demands(own))
         for name in own:
             fault = self._faulted.get(name)

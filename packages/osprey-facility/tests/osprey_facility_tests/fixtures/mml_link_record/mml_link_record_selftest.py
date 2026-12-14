@@ -6,7 +6,8 @@ H is the harness root (this package lies at H/osprey/packages/osprey-facility),
 W the sandbox wrapper (``run_isolated.sh``), S its session folder root and OUT
 a new folder for the result. Each case runs one session through the debugger
 driver and the wrapper, with the recorders armed from ``inputs/``: the
-recorded names and their kinds, the unit marker and the generic entry. The
+recorded names and their kinds, the unit marker, the channel rule and the
+generic entry. The
 link library is the folder ``copy/library``: plain functions that log what
 they were handed (``out/library/NNNN.json``) and return fixed values.
 
@@ -15,7 +16,10 @@ they were handed (``out/library/NNNN.json``) and return fixed values.
   matrix; a call with two outputs and one whose value nobody asked for, each
   handed back to the caller; a put through a generic setter; a call the
   library refuses, caught by its caller; a call of a name that is passed on
-  with no record. The session ends by itself.
+  with no record; gets whose returned values are recorded (a number per
+  channel, one of them of a channel the channel rule masks, a waveform per
+  channel, a text per channel, one channel alone) and one the library
+  refuses. The session ends by itself.
 - ``shadow``: a second file of a recorded name is put on the path, outside
   the library folder; the placement's check stops the session before any
   call is passed on.
@@ -87,6 +91,7 @@ def record_config() -> dict:
         "link": given["link"],
         "library": str(FIXTURE / "copy/library"),
         "marker": given["marker"],
+        "channel_rules": given["channel_rules"],
         "generic": sorted({str(PurePosixPath(e).parent) for e in entries}),
         "exit": True,
     }

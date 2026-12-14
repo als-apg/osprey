@@ -1,0 +1,112 @@
+{
+ "record": "osprey-mml-record/1",
+ "value": {
+  "class": "struct",
+  "elements": [
+   [
+    {
+     "class": "double",
+     "data": [
+      "3ff0000000000000"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "prompt"
+     ],
+     "size": [
+      1,
+      6
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "questdlg"
+     ],
+     "size": [
+      1,
+      8
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "<copy>/machine/stb_kinds.m:30"
+     ],
+     "size": [
+      1,
+      29
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "<copy>/machine/stb_kinds.m:30"
+     ],
+     "size": [
+      1,
+      29
+     ]
+    },
+    {
+     "class": "cell",
+     "data": [
+      {
+       "class": "char",
+       "rows": [
+        "<copy>/machine/stb_kinds.m:30"
+       ],
+       "size": [
+        1,
+        29
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "<harness>/osprey/packages/osprey-facility/src/osprey_facility/layers/mml/matlab/observe/mml_observe_entry.m:26"
+       ],
+       "size": [
+        1,
+        110
+       ]
+      }
+     ],
+     "size": [
+      1,
+      2
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "the prompt questdlg at <copy>/machine/stb_kinds.m:30 has the answer bogus, which is no answer kind"
+     ],
+     "size": [
+      1,
+      98
+     ]
+    }
+   ]
+  ],
+  "fields": [
+   "n",
+   "kind",
+   "name",
+   "detail",
+   "site",
+   "stack",
+   "message"
+  ],
+  "size": [
+   1,
+   1
+  ]
+ }
+}

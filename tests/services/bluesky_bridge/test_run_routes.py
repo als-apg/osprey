@@ -190,16 +190,40 @@ def test_get_run_carries_progress_once_the_document_plane_has_rows(bridge) -> No
     assert body["progress"]["fraction"] == pytest.approx(0.5)
 
 
+def _feed_run(run_id: str, *, opened: float, row_times: list[float], num_points: int) -> None:
+    """Route a run's documents through the real router: opened at *opened*,
+    one row at each of *row_times* (the worker's clock, as on the wire)."""
+    router = document_plane.RunDocumentRouter()
+    router(
+        "start",
+        {"uid": "re-uid", "time": opened, "osprey_run_id": run_id, "num_points": num_points},
+    )
+    router(
+        "descriptor",
+        {"uid": "desc", "run_start": "re-uid", "time": opened, "name": "primary", "data_keys": {}},
+    )
+    for seq, moment in enumerate(row_times, start=1):
+        router(
+            "event",
+            {
+                "uid": f"event-{seq}",
+                "descriptor": "desc",
+                "seq_num": seq,
+                "time": moment,
+                "data": {"BPM1": float(seq)},
+                "timestamps": {"BPM1": moment},
+            },
+        )
+
+
 def test_get_run_carries_the_managers_timing_and_the_rate(bridge, monkeypatch) -> None:
     from osprey.services.bluesky_bridge import runs
 
     start = 1_760_000_000.0
-    monkeypatch.setattr(runs, "_wall_clock", lambda: start + 4.0)
-    document_plane.record_expected_points("running", 10)
-    recorder = live_rows.LiveRowRecorder(key="running")
-    recorder("start", {"uid": "re-uid"})
-    recorder("event", {"data": {"BPM1": 1.0}})
-    recorder("event", {"data": {"BPM1": 2.0}})
+    monkeypatch.setattr(runs, "_wall_clock", lambda: start + 6.0)
+    _feed_run(
+        "running", opened=start, row_times=[start + 2.0, start + 4.0, start + 6.0], num_points=10
+    )
 
     running = {**_item("running"), "properties": {"time_start": start}}
     client, _ = bridge(queue={"items": [], "running_item": running})
@@ -209,10 +233,84 @@ def test_get_run_carries_the_managers_timing_and_the_rate(bridge, monkeypatch) -
     from datetime import datetime
 
     assert datetime.fromisoformat(body["started_at"]).timestamp() == start
-    assert body["elapsed_s"] == pytest.approx(4.0)
+    assert body["elapsed_s"] == pytest.approx(6.0)
     assert "finished_at" not in body
+    # Two intervals over the 4 s since the first row.
     assert body["progress"]["points_per_s"] == pytest.approx(0.5)
-    assert body["progress"]["remaining_s"] == pytest.approx(16.0)
+    assert body["progress"]["remaining_s"] == pytest.approx(14.0)
+
+
+def test_the_rate_does_not_count_the_set_up_before_the_first_row(bridge, monkeypatch) -> None:
+    """A plan that spends two minutes before its first point, then produces
+    five points in four seconds, runs at one point per second, not at five
+    points over two minutes. Set-up time is not a per-point cost, so the rate
+    starts at the first row and the time left is the points left at that rate."""
+    from osprey.services.bluesky_bridge import runs
+
+    start = 1_760_000_000.0
+    first_row = start + 120.5
+    monkeypatch.setattr(runs, "_wall_clock", lambda: first_row + 4.0)
+    _feed_run(
+        "running",
+        opened=start + 120.0,
+        row_times=[first_row + offset for offset in (0.0, 1.0, 2.0, 3.0, 4.0)],
+        num_points=360,
+    )
+
+    running = {**_item("running"), "properties": {"time_start": start}}
+    client, _ = bridge(queue={"items": [], "running_item": running})
+    with client:
+        body = client.get("/runs/running").json()
+
+    assert body["progress"]["rows_seen"] == 5
+    assert body["progress"]["points_per_s"] == pytest.approx(1.0)
+    assert body["progress"]["remaining_s"] == pytest.approx(355.0)
+
+
+def test_too_few_rows_give_no_rate_at_all(bridge, monkeypatch) -> None:
+    """Two rows are one interval: not enough to estimate from, so neither key
+    appears rather than a number built on one gap."""
+    from osprey.services.bluesky_bridge import runs
+
+    start = 1_760_000_000.0
+    monkeypatch.setattr(runs, "_wall_clock", lambda: start + 10.0)
+    _feed_run("running", opened=start, row_times=[start + 1.0, start + 2.0], num_points=10)
+
+    running = {**_item("running"), "properties": {"time_start": start}}
+    client, _ = bridge(queue={"items": [], "running_item": running})
+    with client:
+        body = client.get("/runs/running").json()
+
+    assert body["progress"]["rows_seen"] == 2
+    assert "points_per_s" not in body["progress"]
+    assert "remaining_s" not in body["progress"]
+
+
+def test_a_finished_run_rates_its_rows_up_to_the_managers_stop_stamp(bridge, monkeypatch) -> None:
+    from osprey.services.bluesky_bridge import runs
+
+    start = 1_760_000_000.0
+    monkeypatch.setattr(runs, "_wall_clock", lambda: start + 1000.0)
+    _feed_run(
+        "done",
+        opened=start + 30.0,
+        row_times=[start + 30.0 + i for i in range(5)],
+        num_points=5,
+    )
+    done = _item(
+        "done",
+        result={
+            "exit_status": "completed",
+            "run_uids": ["re-uid"],
+            "time_start": start,
+            "time_stop": start + 34.0,
+        },
+    )
+    client, _ = bridge(history={"items": [done]})
+    with client:
+        body = client.get("/runs/done").json()
+
+    assert body["progress"]["points_per_s"] == pytest.approx(1.0)
 
 
 # =========================================================================

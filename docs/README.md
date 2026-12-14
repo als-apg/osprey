@@ -118,7 +118,8 @@ makes it a committed doc image.
 ## Docs videos
 
 Pages can embed videos recorded in the real Web Terminal on the
-`demo` tutorial stack. The landing page plays the demo: three
+`demo` tutorial stack. The landing page plays the demo: it opens on the
+facility overview in the Screens tab, then makes three
 requests to the agent (a 3D plot, a correlation plot, a logbook post), cut to a
 50–80 second window. The agent's working time is sped up; a clock burned into every frame
 shows the real elapsed time, and a badge shows the speed-up while it applies.
@@ -136,7 +137,9 @@ fetch the front-end libraries once with `uv run osprey vendor fetch`). The
 provider must serve an Opus model: the tutorial is pinned to it. Pick the
 provider with `OSPREY_DOCSHOTS_PROVIDER=<name>` (the preset's default
 otherwise). A missing prerequisite prints one `skipped video:` line on stderr
-and exits without recording.
+and exits without recording. The landing and proposal videos also need CANOPY
+on the host: install a CANOPY payload's wheels into this environment (so
+`canopy_mcp` imports) and point `OSPREY_CANOPY_PAYLOAD` at that payload.
 
 **Recording a take.** From the repository root:
 

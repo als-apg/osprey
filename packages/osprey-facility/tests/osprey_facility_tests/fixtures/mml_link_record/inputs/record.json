@@ -3,9 +3,11 @@
   {"name": "zzl_put", "kind": "record_wait"},
   {"name": "zzl_putnw", "kind": "record_nowait"},
   {"name": "zzl_get", "kind": "record_call"},
+  {"name": "zzl_read", "kind": "record_read"},
   {"name": "zzl_status", "kind": "record_call"},
   {"name": "zzl_fail", "kind": "record_call"},
   {"name": "zzl_quiet", "kind": "record_pass"}
  ],
+ "channel_rules": [{"channel": "*:Secret", "site": "link-record-selftest-rule"}],
  "marker": {"channel": "ZZ:M:MARK", "link": "zzl_put"}
 }
