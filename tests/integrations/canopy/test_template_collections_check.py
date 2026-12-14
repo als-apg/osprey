@@ -3,7 +3,7 @@
 The template ships one facility collection (``web/canopy/collections/
 demo.json``), OSPREY's own content: ``default: true``, the
 ``facility/overview``, ``storage-ring/orbit-feedback`` and
-``storage-ring/rf-phoebus/rf`` screens from the template's own library, and three named tools (Orbit, RF thermal, Septum pulse) that open the
+``storage-ring/rf-phoebus/storage-ring-rf`` screens from the template's own library, and three named tools (Orbit, RF thermal, Septum pulse) that open the
 preset's trace, correlation and waveform default views.
 
 The image build checks that directory from the deployment directory it has
@@ -82,7 +82,10 @@ class TestWhatTheTemplateShips:
         assert doc["members"] == [
             {"screen": "library/facility/overview"},
             {"screen": "library/storage-ring/orbit-feedback"},
-            {"screen": "library/storage-ring/rf-phoebus/rf", "name": "Storage ring RF (Phoebus)"},
+            {
+                "screen": "library/storage-ring/rf-phoebus/storage-ring-rf",
+                "name": "Storage ring RF (Phoebus)",
+            },
             {
                 "tool": "trace",
                 "name": "Orbit",
