@@ -42,6 +42,26 @@ logger = logging.getLogger(__name__)
 ContainerT = TypeVar("ContainerT")
 
 
+#: How long one Docker API call may take. docker-py's own 60 s fails reads that a
+#: daemon behind parallel image builds answers minutes later, and the failure
+#: reads as "Read timed out" or "Docker is not available".
+DOCKER_API_TIMEOUT = 300
+
+
+def lengthen_docker_api_timeout() -> None:
+    """Give every docker-py client this process builds, testcontainers' included,
+    :data:`DOCKER_API_TIMEOUT` in place of docker-py's 60 s.
+
+    ``docker.from_env`` reads its default from its module at each call, and
+    testcontainers builds its clients through it, so one assignment covers both.
+    """
+    try:
+        import docker.client
+    except ImportError:
+        return
+    docker.client.DEFAULT_TIMEOUT_SECONDS = DOCKER_API_TIMEOUT
+
+
 def is_docker_available() -> bool:
     """Return True if the Docker daemon is reachable.
 
@@ -51,7 +71,7 @@ def is_docker_available() -> bool:
     try:
         import docker
 
-        client = docker.from_env()
+        client = docker.from_env(timeout=DOCKER_API_TIMEOUT)
         client.ping()
         return True
     except Exception as e:
