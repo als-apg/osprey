@@ -102,6 +102,7 @@ _THIRD_PARTY_MODULES: dict[str, str] = {
     "canopy_mcp": "the Canopy MCP server, from the Canopy wheel",
     "canopy_mcp.skill": "the Canopy skill installer, from the Canopy wheel",
     "canopy_mcp.report": "the Canopy library report, from the Canopy wheel",
+    "pydmconverter": "the screen converter, from the PyDMConverter wheel",
 }
 
 #: ``(page, name)`` pairs a page may write although they do not resolve, each
