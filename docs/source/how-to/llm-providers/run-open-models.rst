@@ -109,11 +109,20 @@ right, so this page names only models whose pass rates we measured on the
 current suite.
 
 - ``Qwen4-35B-A3B-FP8``, self-hosted with vLLM on one GPU, passes nearly all
-  of it; see :ref:`Benchmark results <open-model-benchmark-results>`.
+  of it.
+- ``cborg-coder`` on CBORG passes nearly all of it.
+- ``gemma-4`` on CBORG does not work: it does not delegate logbook searches
+  to the subagent and gets channel-finder selections wrong.
+- ``Muse Glimmer 30B``, self-hosted with vLLM, does not work: long tasks
+  overflow its 131K-token context.
+- ``Nemotron 3.5 Lightning``, self-hosted with vLLM, does not work: it takes
+  no image input and retries refused writes on another machine.
 - ``gpt-oss`` (20B and 120B) does not work: it failed most of the suite in
   our October 2026 run.
-- The other open models on the CBORG provider (``gemma-4``, ``cborg-coder``,
-  ``qwen-3``, ``qwen-3-coder``) are being measured again on the current suite.
+
+The numbers are under :ref:`Benchmark results <open-model-benchmark-results>`.
+``qwen-3`` and ``qwen-3-coder`` on CBORG could not be measured: CBORG gives
+no access to the models behind them.
 
 .. _open-model-hardware:
 
@@ -221,11 +230,52 @@ dashboard scores each test on its first attempt, without reruns:
 .. admonition:: Benchmark results
    :class: important
 
-   ``Qwen4-35B-A3B-FP8``, served with the ``vllm serve`` command above on one
-   H200, three seeds, December 2026: Tier 1 passed 82 of 84 runs (98%), Tier 2
-   passed 48 of 48. The two misses were the same test, channel-finder
-   delegation, where the model guessed a device name. A typical query took
-   13 s and 3 turns. Results for other models will follow the next full run.
+   Three seeds, first attempt only, December 2026. Tier 1 has 28 tests and
+   Tier 2 has 16, so 84 and 48 runs per model. Time is the median per query.
+
+   .. list-table::
+      :header-rows: 1
+      :widths: 40 20 20 20
+
+      * - Model
+        - Tier 1
+        - Tier 2
+        - Time per query
+      * - ``claude-opus-5-5``
+        - 84/84
+        - 48/48
+        - 39 s
+      * - ``claude-sonnet-5-5``
+        - 83/84
+        - 46/48
+        - 28 s
+      * - ``claude-haiku-5-5``
+        - 82/84
+        - 45/48
+        - 32 s
+      * - ``cborg-coder`` (CBORG)
+        - 82/84
+        - 46/48
+        - 20 s
+      * - ``Qwen4-35B-A3B-FP8`` (vLLM, one H200)
+        - 81/84
+        - 47/48
+        - 15 s
+      * - ``gemma-4`` (CBORG)
+        - 57/84
+        - 27/48
+        - 36 s
+      * - ``Muse Glimmer 30B`` (vLLM)
+        - 55/84
+        - 27/48
+        - 88 s
+      * - ``Nemotron 3.5 Lightning`` (vLLM)
+        - 49/84
+        - 27/48
+        - 18 s
+
+   Claude times include a long-distance network round trip to the hosted
+   gateway.
 
 .. seealso::
 
