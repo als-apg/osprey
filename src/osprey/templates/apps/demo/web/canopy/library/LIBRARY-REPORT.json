@@ -4,7 +4,7 @@
     "canopy_version": "0.0.2.dev603+gd23339408"
   },
   "files": {
-    "digest": "sha256:fef57291a176b9ae66bfc4ed42269a050edea7f1bf299bd9466c3acee71adeaf",
+    "digest": "sha256:9a6040fa2bb465243dfa1297746bd9aea0c251741c11eaccf01da6cda4ed0eed",
     "list": [
       {
         "path": "screens/facility/overview.screen.json",
@@ -67,8 +67,8 @@
         "sha256": "fc179c4985bc45e0a02c3615d63b892ee1cdab3c78e25a96496ca233d811a592"
       },
       {
-        "path": "screens/storage-ring/rf-phoebus/rf.screen.json",
-        "sha256": "efd39050f814991291087aab7b97b82192c697684119c194308ae56772d818dc"
+        "path": "screens/storage-ring/rf-phoebus/storage-ring-rf.screen.json",
+        "sha256": "9ee1e6cd78f8d8b14f25a0d2caec7748facccaaf523f064c5c54ee7edcfd3d9d"
       },
       {
         "path": "screens/storage-ring/sectors/_absorbers-02.screen.json",
@@ -218,7 +218,7 @@
     "injector/gtl/gtl",
     "storage-ring/orbit-feedback",
     "storage-ring/rf-phoebus/_cavity",
-    "storage-ring/rf-phoebus/rf",
+    "storage-ring/rf-phoebus/storage-ring-rf",
     "storage-ring/sectors/_absorbers-02",
     "storage-ring/sectors/_absorbers-04",
     "storage-ring/sectors/_absorbers-05",
@@ -404,10 +404,10 @@
       ]
     },
     {
-      "path": "screens/storage-ring/rf-phoebus/rf.screen.json",
-      "screen": "storage-ring/rf-phoebus/rf",
+      "path": "screens/storage-ring/rf-phoebus/storage-ring-rf.screen.json",
+      "screen": "storage-ring/rf-phoebus/storage-ring-rf",
       "role": "manifest",
-      "sha256": "efd39050f814991291087aab7b97b82192c697684119c194308ae56772d818dc",
+      "sha256": "9ee1e6cd78f8d8b14f25a0d2caec7748facccaaf523f064c5c54ee7edcfd3d9d",
       "declaredMacros": [],
       "referencedMacros": []
     },
@@ -2003,12 +2003,12 @@
       ]
     },
     {
-      "id": "storage-ring/rf-phoebus/rf",
-      "path": "screens/storage-ring/rf-phoebus/rf.screen.json",
+      "id": "storage-ring/rf-phoebus/storage-ring-rf",
+      "path": "screens/storage-ring/rf-phoebus/storage-ring-rf.screen.json",
       "instances": [
         {
           "instance": "",
-          "screen": "storage-ring/rf-phoebus/rf",
+          "screen": "storage-ring/rf-phoebus/storage-ring-rf",
           "hidden": false
         },
         {
@@ -4410,7 +4410,7 @@
       "unresolvedMacro": true
     },
     {
-      "top": "storage-ring/rf-phoebus/rf",
+      "top": "storage-ring/rf-phoebus/storage-ring-rf",
       "screen": "storage-ring/rf-phoebus/_cavity",
       "instance": "/0:w-010",
       "nodeId": "w-004",
@@ -4421,7 +4421,7 @@
       "unresolvedMacro": false
     },
     {
-      "top": "storage-ring/rf-phoebus/rf",
+      "top": "storage-ring/rf-phoebus/storage-ring-rf",
       "screen": "storage-ring/rf-phoebus/_cavity",
       "instance": "/0:w-010",
       "nodeId": "w-008",
@@ -4432,7 +4432,7 @@
       "unresolvedMacro": false
     },
     {
-      "top": "storage-ring/rf-phoebus/rf",
+      "top": "storage-ring/rf-phoebus/storage-ring-rf",
       "screen": "storage-ring/rf-phoebus/_cavity",
       "instance": "/1:w-011",
       "nodeId": "w-004",
@@ -4443,7 +4443,7 @@
       "unresolvedMacro": false
     },
     {
-      "top": "storage-ring/rf-phoebus/rf",
+      "top": "storage-ring/rf-phoebus/storage-ring-rf",
       "screen": "storage-ring/rf-phoebus/_cavity",
       "instance": "/1:w-011",
       "nodeId": "w-008",
@@ -6189,8 +6189,8 @@
       "hidden": false
     },
     {
-      "topScreen": "storage-ring/rf-phoebus/rf",
-      "screen": "storage-ring/rf-phoebus/rf",
+      "topScreen": "storage-ring/rf-phoebus/storage-ring-rf",
+      "screen": "storage-ring/rf-phoebus/storage-ring-rf",
       "instance": "",
       "nodeId": "w-012",
       "nodeType": "regular-button",
@@ -7601,8 +7601,8 @@
       "hidden": false
     },
     {
-      "topScreen": "storage-ring/rf-phoebus/rf",
-      "screen": "storage-ring/rf-phoebus/rf",
+      "topScreen": "storage-ring/rf-phoebus/storage-ring-rf",
+      "screen": "storage-ring/rf-phoebus/storage-ring-rf",
       "instance": "",
       "nodeId": "w-012",
       "nodeType": "regular-button",

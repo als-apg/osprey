@@ -1,9 +1,9 @@
 {
   "schemaVersion": "1.0",
   "kind": "screen",
-  "id": "rf",
+  "id": "storage-ring-rf",
   "metadata": {
-    "title": "rf",
+    "title": "storage-ring-rf",
     "source": {
       "type": "bob-converter"
     },
