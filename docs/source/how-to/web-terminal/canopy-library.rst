@@ -56,16 +56,24 @@ together with the regenerated report**. ``osprey build`` checks that the report
 still matches the files before it builds anything, and the image build has
 CANOPY recompute the report and compare.
 
-A deployment made from the ``demo`` preset starts with the
-example facility's screens, filed by machine area and ordered in the sidebar
-by the library's ``navigation.json``: ``facility/overview``, a plan of the
-whole machine where each part opens its own screen; under ``injector/`` the
-transfer lines ``injector/gtl/gtl`` and ``injector/bts/bts`` and the booster
-``injector/booster/booster``; under ``storage-ring/`` the orbit feedback
-``storage-ring/orbit-feedback``, the converted Phoebus display
-``storage-ring/rf-phoebus/rf`` and the sectors
-``storage-ring/sectors/sector-01`` to ``storage-ring/sectors/sector-12``.
+A deployment made from the ``demo`` preset starts with the example facility's
+screens, filed by machine area and listed in the sidebar in the order of the
+library's ``navigation.json``:
+
+- ``facility/overview``: a plan of the machine that opens each part's screen.
+- ``injector/``: ``gtl/gtl``, ``booster/booster`` and ``bts/bts``.
+- ``storage-ring/``: ``orbit-feedback``, ``rf-phoebus/rf`` and
+  ``sectors/sector-01`` to ``sectors/sector-12``.
+
 They are a starting point to replace with your facility's own.
+``rf-phoebus/rf`` is a Phoebus display that PyDMConverter converted from the
+Display Builder files (``.bob``) in ``web/canopy/sources/storage-ring/rf-phoebus``,
+beside the library. After editing those, convert them again and regenerate
+the report (:ref:`canopy-library-report`):
+
+.. code-block:: bash
+
+   python -m pydmconverter web/canopy/sources web/canopy/library/screens bob --target react --override
 
 .. warning::
 

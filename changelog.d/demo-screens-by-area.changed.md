@@ -1,3 +1,2 @@
-The demo screen library is filed by machine area: the sidebar lists Facility
-overview, Injector (GTL, Booster, BTS) and Storage ring (Orbit feedback, RF
-(Phoebus), Sectors), and the Demo collection also opens the RF display.
+The demo screen library is filed by machine area (facility, injector, storage
+ring), and the Demo collection also opens the converted RF display.
