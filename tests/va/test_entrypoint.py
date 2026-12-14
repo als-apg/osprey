@@ -117,6 +117,7 @@ def served(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "VA_POLL_INTERVAL_S",
         "VA_FAST_INTERVAL_S",
         "VA_MODEL_WRITE_TOKEN",
+        "VA_TRANSPORTS",
         "VA_PUT_RECORD",
         "VA_PUT_RECORD_MARKER",
     ):
@@ -395,6 +396,59 @@ class TestTheStateAndTheToken:
 
         assert recorded.runner["model_write_token"] == " s3cret "
         assert "s3cret" not in capsys.readouterr().out
+
+
+class TestTheTransports:
+    @pytest.mark.parametrize("value", [None, "", "  ", "ca,pva", "pva, ca", "CA,PVA"])
+    @pytest.mark.usefixtures("served")
+    def test_both_transports_are_served_unless_told_otherwise(
+        self,
+        recorded: _Recorded,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        value: str | None,
+    ) -> None:
+        if value is not None:
+            monkeypatch.setenv("VA_TRANSPORTS", value)
+
+        entrypoint.main()
+
+        assert recorded.runner["pvaccess"] is True
+        out = capsys.readouterr().out
+        assert "Model RPC off" not in out
+        assert "Model writes disabled: VA_MODEL_WRITE_TOKEN unset" in out
+
+    @pytest.mark.parametrize("value", ["ca", " CA ", "ca,ca"])
+    @pytest.mark.usefixtures("served")
+    def test_channel_access_alone_serves_no_pvaccess_and_says_so(
+        self,
+        recorded: _Recorded,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        value: str,
+    ) -> None:
+        monkeypatch.setenv("VA_TRANSPORTS", value)
+        monkeypatch.setenv("VA_MODEL_WRITE_TOKEN", "s3cret")
+
+        entrypoint.main()
+
+        assert recorded.runner["pvaccess"] is False
+        out = capsys.readouterr().out
+        assert "Model RPC off: VA_TRANSPORTS=ca" in out
+        assert "Model writes armed" not in out
+        assert "s3cret" not in out
+
+    @pytest.mark.parametrize("value", ["pva", "ca,pva,http", "none", "ca;pva", ","])
+    @pytest.mark.usefixtures("served")
+    def test_any_other_set_of_transports_refuses_the_boot(
+        self, recorded: _Recorded, monkeypatch: pytest.MonkeyPatch, value: str
+    ) -> None:
+        monkeypatch.setenv("VA_TRANSPORTS", value)
+
+        with pytest.raises(SystemExit, match="VA_TRANSPORTS"):
+            entrypoint.main()
+
+        assert not hasattr(recorded, "runner")
 
 
 class TestThePutRecord:

@@ -79,7 +79,7 @@ if importlib.util.find_spec("aioca") is None:
 #: stub view again for a start-up pass that fails. ``stop`` and ``fleet`` are
 #: the servers of ``test_stopped_servers_live.py`` and ``test_server_fleet_live.py``,
 #: which serve through this harness.
-SERVERS = ("names", "demo", "stub", "first_pass", "stop", "fleet")
+SERVERS = ("names", "demo", "stub", "first_pass", "stop", "fleet", "ca_only")
 
 #: Whether this is the pytest process rather than a server it spawns. A spawned
 #: server re-imports this module and takes its ports from the spec its parent
@@ -624,6 +624,7 @@ def _serve(spec: dict[str, Any], conn: Any) -> None:
             model_write_token=TOKEN,
             tick_interval_s=spec["tick"],
             health_file=Path(spec["health_file"]),
+            pvaccess=spec["pvaccess"],
         )
         _fault_periodic_passes(runner, fault)
         _instrument(runner, observed)
@@ -689,6 +690,13 @@ def _serve(spec: dict[str, Any], conn: Any) -> None:
         with observed.lock:
             observed.hold_put_cycle = True
 
+    def bound_ports() -> list[int]:
+        # Every local port a socket of this process is bound to, TCP and UDP.
+        import psutil
+
+        sockets = psutil.Process().net_connections(kind="inet")
+        return sorted({sock.laddr.port for sock in sockets if sock.laddr})
+
     commands: dict[str, Callable[..., Any]] = {
         "config": lambda: json.loads(json.dumps(runner.config)),
         "tick": runner._start_periodic,
@@ -700,6 +708,7 @@ def _serve(spec: dict[str, Any], conn: Any) -> None:
         "fail_next_pass": fail_next_pass,
         "undeliverable_next_reply": undeliverable_next_reply,
         "hold_next_put_cycle": hold_next_put_cycle,
+        "bound_ports": bound_ports,
     }
     while True:
         try:
@@ -724,6 +733,8 @@ class _Server:
         self.channels = {str(c["address"]): c for c in view["channels"]}
         self.started: dict[str, Any] | None = None
         self.health_file = Path(spec["health_file"])
+        #: The PVAccess server port and search port this server was given.
+        self.pva_ports = (int(spec["pva_port"]), int(spec["pva_broadcast"]))
         context = multiprocessing.get_context("spawn")
         self._conn, child = context.Pipe()
         self._proc = context.Process(target=_serve, args=(spec, child), daemon=True)
@@ -794,6 +805,7 @@ def _served(
     physics: bool = False,
     stub: bool = False,
     first_pass_fault: str | None = None,
+    pvaccess: bool = True,
 ) -> Iterator[_Server]:
     from osprey_connectors.control_system._ca_loop import get_ca_loop
 
@@ -808,6 +820,7 @@ def _served(
             "physics": physics,
             "stub": stub,
             "first_pass_fault": first_pass_fault,
+            "pvaccess": pvaccess,
             "health_file": str(view_dir.parent / f"{server}-health" / "health.json"),
         }
         view = json.loads((view_dir / "variables.json").read_text(encoding="utf-8"))
@@ -1541,6 +1554,11 @@ class TestStubComposite:
         # A float channel stating no precision is served the default, not CA's 0.
         assert _ca_precision(STUB_SETPOINT) == FLOAT_PRECISION
 
+    def test_both_transports_bind_the_pvaccess_ports(self, stub_server: _Server) -> None:
+        # The counterpart of the Channel Access only server below: the probe
+        # that finds no PVAccess socket there finds both of them here.
+        assert set(stub_server.pva_ports) <= set(stub_server.ask("bound_ports"))
+
     def test_a_child_failed_at_build_names_its_error_on_its_status_channel(
         self, stub_server: _Server
     ) -> None:
@@ -1677,3 +1695,34 @@ def test_a_failing_start_up_pass_is_what_first_pass_returns(
     assert started["health"]["state"] == "degraded"
     assert started["health"]["passes_failed"] == 1
     assert started["health"]["last_pass"]["outcome"] == "failed"
+
+
+def test_channel_access_alone_serves_without_a_pvaccess_socket(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> None:
+    view_dir = _write_stub_view(tmp_path_factory.mktemp("ca_only"))
+
+    with _served(
+        view_dir, "ca_only", tick_interval_s=STUB_TICK_S, stub=True, pvaccess=False
+    ) as served:
+        config = served.ask("config")
+        setpoint = _ca(STUB_SETPOINT)
+        assert _caput(STUB_SETPOINT, STUB_SETPOINT_START + 1.0)
+        written = _wait_until(
+            lambda: _ca(STUB_SETPOINT)["value"] == pytest.approx(STUB_SETPOINT_START + 1.0)
+        )
+        served.ask("tick_and_wait")
+        bound = set(served.ask("bound_ports"))
+        health = json.loads(served.health_file.read_text(encoding="utf-8"))
+        with pytest.raises(TimeoutError):
+            served.rpc("status", timeout=2.0)
+
+    assert config["protocol"] == ["ca"]
+    assert setpoint["value"] == pytest.approx(STUB_SETPOINT_START)
+    assert written
+    # Channel Access is served, and neither PVAccess port is bound.
+    assert int(CA_PORTS["ca_only"]) in bound
+    assert not bound & set(served.pva_ports)
+    # The health record is kept without the PVAccess side.
+    assert health["state"] == "serving"
+    assert health["passes_failed"] == 0

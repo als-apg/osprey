@@ -72,6 +72,9 @@ Ctrl-C (or `docker stop`) shuts the IOC down cleanly.
   ticks, in seconds, greater than zero (filled from `simulation.fast_tick_s`);
   unset, the default `0.1` applies. **`VA_MODEL_WRITE_TOKEN`**
   arms model RPC writes; unset refuses them.
+- **`VA_TRANSPORTS`** names the transports served: `ca,pva`, the default, or
+  `ca` for Channel Access alone, which creates no PVAccess server and so
+  serves no model RPC. Any other value refuses the boot.
 - **`VA_PUT_RECORD`** names a file every Channel Access put is recorded in:
   one line when the put arrives, with the value received, and one with its
   verdict and the value applied, so a refused put shows as a refusal although

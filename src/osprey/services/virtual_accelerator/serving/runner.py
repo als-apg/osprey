@@ -121,7 +121,7 @@ from collections.abc import Callable, Collection
 from functools import partial
 from pathlib import Path
 from queue import Empty
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from lume.variables import NDVariable, StrVariable
 from lume_pva_apg.runner import Runner
@@ -171,6 +171,7 @@ from osprey.services.virtual_accelerator.serving.step_clock import StepClock
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from lume.model import LUMEModel
 
+    from osprey_connectors.simulation.composite import Composite
     from osprey_connectors.simulation.view import SimulatorView
 
 LOG = logging.getLogger(__name__)
@@ -199,6 +200,9 @@ _CA_JOB_TIMEOUT_S = 5.0
 
 class ModelRunner(Runner):
     """Serves a composite's channels on both transports, and its model RPC on PVA.
+
+    ``pvaccess=False`` serves Channel Access alone: no PVAccess server is
+    created and the model RPC is not served.
 
     The configuration is ``Runner.generate_config`` over the composite with
     the view's write safety applied
@@ -303,6 +307,7 @@ class ModelRunner(Runner):
         fast_interval_s: float = 0.1,
         put_record: PutRecord | None = None,
         step_clock: StepClock | None = None,
+        pvaccess: bool = True,
     ) -> None:
         """Serve ``composite``, built from the simulator view ``view``.
 
@@ -331,6 +336,10 @@ class ModelRunner(Runner):
             step_clock: the step clock that follows ``composite``, ticked once
                 per periodic pass, or ``None`` for one of the runner's own,
                 which posts on the wall clock.
+            pvaccess: whether PVAccess is served beside Channel Access.
+                ``False`` creates no PVAccess server, so the process opens no
+                PVAccess socket and the model RPC, which PVAccess alone
+                carries, is not served.
 
         Raises:
             ValueError: ``fast_interval_s`` is not a number greater than zero.
@@ -347,9 +356,7 @@ class ModelRunner(Runner):
         self._step_clock = StepClock() if step_clock is None else step_clock
         self._put_recorder = PutRecorder(put_record) if put_record is not None else None
         self._view = view
-        self._instance = instance
         self._health_file = health_file
-        self._model_write_token = model_write_token
         self._periodic = periodic_addresses(view)
         self._server_health = server_health_addresses(view)
         texture_reach = getattr(composite, "texture_reach", None)
@@ -390,6 +397,21 @@ class ModelRunner(Runner):
             failed_pass_tolerance
             if failed_pass_tolerance is not None
             else HEALTH_KEYS["failed_pass_tolerance"]
+        )
+        if not pvaccess:
+            config["protocol"] = ["ca"]
+        # Built here, not with the model RPC channel: the health record every
+        # publishing pass writes is the surface's, on either set of transports.
+        # Without PVAccess there is no endpoint, and no ``status`` to report it.
+        # The base class types its model as a LUMEModel; the model this runner
+        # serves is the composite over the view, which is what the surface reads.
+        self._surface = ModelSurface.for_view(
+            cast("Composite", composite),
+            view,
+            instance=instance if instance is not None else instance_name(),
+            endpoint=pva_endpoint() if pvaccess else "",
+            model_write_token=model_write_token,
+            failed_pass_tolerance=config["failed_pass_tolerance"],
         )
         serve_value_field_names()
         super().__init__(model=composite, config=config)
@@ -1235,16 +1257,11 @@ class ModelRunner(Runner):
             self.pvdb[pv] = {**self.pvdb[pv], "count": shape[0]}
 
     def _create_model_info(self) -> None:
-        """Serve the model RPC channel beside the base class's model info."""
+        """Serve the model RPC channel beside the base class's model info.
+
+        The base class calls this only when PVAccess is served.
+        """
         super()._create_model_info()
-        self._surface = ModelSurface.for_view(
-            self.model,
-            self._view,
-            instance=self._instance if self._instance is not None else instance_name(),
-            endpoint=pva_endpoint(),
-            model_write_token=self._model_write_token,
-            failed_pass_tolerance=self.config["failed_pass_tolerance"],
-        )
         channel = SharedPV(initial=REPLY_TYPE.wrap(""))
         channel.rpc(
             RpcFrontDoor(
