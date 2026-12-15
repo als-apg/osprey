@@ -423,11 +423,15 @@ def test_the_measure_tool_resolves_and_advertises_the_kind(built) -> None:
 
 def test_the_operator_skill_names_the_kind_its_step_keys_and_its_arguments(built) -> None:
     from osprey.cli.templates.manager import TemplateManager
+    from tests._skill_text import skill_template
 
-    template = TemplateManager().jinja_env.get_template(
-        "claude_code/claude/skills/pyaml-tools/SKILL.md.j2"
+    # A skill row renders only its frontmatter; its text is its pieces.
+    template = skill_template(
+        TemplateManager().jinja_env, "claude_code/claude/skills/pyaml-tools/SKILL.md.j2"
     )
-    lines = template.render(pyaml_view_present=True, facility_facts=_facts(built)).splitlines()
+    lines = template.render(
+        pyaml_view_present=True, enabled_servers={"python"}, facility_facts=_facts(built)
+    ).splitlines()
 
     (listed,) = [line for line in lines if line.startswith(f"  - `{KIND}`:")]
     assert (

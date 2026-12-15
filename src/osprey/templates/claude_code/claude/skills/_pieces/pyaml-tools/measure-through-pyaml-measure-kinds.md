@@ -1,0 +1,1 @@
+- The kinds the measurement files allow, each with the step and settle keys it reads from the model's measurement file:
