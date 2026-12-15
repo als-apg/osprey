@@ -48,7 +48,10 @@ was retaken when a limits record's range came to be written as floats,
 previous digest. The example facility's ``scenarios.json`` was retaken when
 the ``demo-history`` logbook entry DEMO-036 came to report the beam loss with
 its cause unknown, and no longer the sector 7 vacuum burst; with the old entry
-text and tags put back the file has the previous digest.
+text and tags put back the file has the previous digest. It was retaken
+again when the descriptions of ``bpm-polarity`` and ``orm-dual-fault`` stopped
+saying their faults apply at boot; with the old sentences put back the file has
+the previous digest.
 """
 
 from __future__ import annotations
