@@ -24,8 +24,8 @@ Against the served stack:
   different frequencies — and finite everywhere else;
 * no texture channel (a channel no model wires) is among the served
   quantities;
-* the rendered guidance names every served channel, and the main session's
-  single-pass rule names the model and the Lattice tools that read it;
+* the rendered guidance names every served channel, and the agent's
+  ``CLAUDE.md`` names the model and the Lattice tools that read it;
 * with the virtual accelerator stopped, both analyses answer ``unavailable``.
 
 Every fact asserted is read from the mounted machine, its build or what the
@@ -665,11 +665,11 @@ def test_a_mounted_single_pass_machine_shows_what_it_serves(stack: Stack) -> Non
     manifest = yaml.safe_load((LATTICE_APP / "app.yml").read_text(encoding="utf-8"))
     lattice_tools = [f"mcp__{manifest['name']}__{tool}" for tool in manifest["tools"]["read"]]
     guides = [
-        found.read_text(encoding="utf-8")
-        for found in stack.build.rglob("single-pass-models.md")
-        if found.parent.name == "rules" and found.parent.parent.name == ".claude"
+        text
+        for found in stack.build.rglob("CLAUDE.md")
+        if "what a served single-pass model serves" in (text := found.read_text(encoding="utf-8"))
     ]
-    assert guides, "no rendered .claude/rules/single-pass-models.md names the served models"
+    assert guides, "no rendered CLAUDE.md carries the served single-pass models rule"
     for guide in guides:
         assert f"`{machine.name}`" in guide
         assert "data/facility_facts.md" in guide
