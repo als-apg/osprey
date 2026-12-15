@@ -1,0 +1,1 @@
+- Your reply to the parent lists, among its identifier lines, the entry id and `attachment_id` of every picture you viewed, as `<entry_id> <attachment_id>`, even when the question did not ask for identifiers: the parent sees only that reply, and needs both ids to show the operator that picture.
