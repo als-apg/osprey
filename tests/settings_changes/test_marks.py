@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 
 from osprey.settings_changes import marks as marks_module
-from osprey.settings_changes.handles import LIMITS, handle_of
+from osprey.settings_changes.handles import LIMITS, PERSON_TEXT, TEXT, handle_of
 from osprey.settings_changes.marks import (
     MarkContext,
     handle_fields,
@@ -141,6 +141,13 @@ def test_a_strict_first_value_off_its_list_is_refused() -> None:
     fields = ChangeFields(proposable=True, direction=Direction(DirectionKind.STRICT_FIRST))
     with pytest.raises(ValueError, match="never"):
         mark_of(fields, "always", "never", MarkContext(values=("always", "skip")))
+
+
+def test_a_text_handle_carries_no_direction() -> None:
+    for handle in (TEXT, PERSON_TEXT):
+        fields = handle_fields(handle, "safety")
+        assert fields.proposable and fields.direction is None and not fields.acts_outside
+        assert not fields.strict
 
 
 def test_a_limits_entry_is_not_a_switch() -> None:

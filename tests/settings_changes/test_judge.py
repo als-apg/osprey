@@ -29,11 +29,13 @@ from osprey.settings_changes.judge import (
     SOURCES_FIELD,
     ChangeFacts,
     Fault,
+    PieceFact,
     Refusal,
     conflict_key,
     judge_at_accept,
     judge_change,
     judge_line_registry,
+    left_by_accept_all,
     needs_typed_name,
     person_file_possible,
     refusal_of_verdict,
@@ -445,6 +447,202 @@ def test_a_strict_loosening_needs_the_name_typed_at_accept(reg) -> None:
     assert not needs_typed_name(reg, changed)
 
 
+# --- instruction text -----------------------------------------------------------
+
+#: The largest text body a line may carry, in bytes of UTF-8.
+TEXT_LIMIT = 256 * 1024
+
+
+def _pieces(**rows: PieceFact) -> MappingProxyType:
+    base = {
+        "safety": PieceFact(kind="authored", owner="osprey", safety=True),
+        "task-habits": PieceFact(kind="authored", owner="osprey"),
+        "beamline-notes": PieceFact(kind="authored", owner="deployment"),
+        "timezone": PieceFact(kind="generated", owner="osprey", settings=("timezone",)),
+        "person-alice": PieceFact(kind="authored", owner="person:alice"),
+    }
+    base.update(rows)
+    return MappingProxyType(base)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        _line("text:safety", "Old words.", "New words."),
+        _line("text:beamline-notes", None, "A first text for a new piece."),
+        _line("text:task-habits", "x", "Braces {in prose} and {facility_name} stay legal."),
+        _line("text:task-habits", "x", "a" * TEXT_LIMIT),
+        _line("person-text:alice", None, "My own notes."),
+    ],
+    ids=["bundled", "new-piece", "braces", "at-limit", "person-text"],
+)
+def test_a_whole_authored_body_passes_the_registry(reg, line: Line) -> None:
+    assert line.file_kind is FileKind.AGENT and line.reason == ""
+    assert judge_line_registry(reg, line) is None
+
+
+@pytest.mark.parametrize(
+    ("new", "fault"),
+    [
+        ("", "text_empty"),
+        ("  \n\t\n", "text_empty"),
+        (None, "not_in_domain"),
+        (True, "not_in_domain"),
+        (5, "not_in_domain"),
+        (["a list"], "not_in_domain"),
+        ("a" * (TEXT_LIMIT + 1), "text_too_long"),
+        # Two bytes each in UTF-8: under the limit in characters, over it in bytes.
+        ("é" * (TEXT_LIMIT // 2 + 1), "text_too_long"),
+        ("Hello {{ name }}.", "text_not_authored"),
+        ("{% if x %}on{% endif %}", "text_not_authored"),
+        ("{# a note #}", "text_not_authored"),
+        ("---\nbased_on: abc\n---\n\nThe body.", "text_frontmatter"),
+    ],
+    ids=[
+        "empty",
+        "blank",
+        "none",
+        "bool",
+        "int",
+        "list",
+        "over-limit",
+        "over-limit-bytes",
+        "jinja-expression",
+        "jinja-block",
+        "jinja-comment",
+        "frontmatter",
+    ],
+)
+def test_a_text_value_outside_its_domain_is_refused(reg, new: Any, fault: str) -> None:
+    for handle in ("text:safety", "person-text:alice"):
+        assert _fault(judge_line_registry(reg, _line(handle, "Old words.", new))) == fault
+
+
+def test_a_text_line_whose_old_side_is_not_text_is_refused(reg) -> None:
+    line = _line("text:safety", {"a": 1}, "New words.")
+    assert _fault(judge_line_registry(reg, line)) == "not_in_domain"
+
+
+def test_a_text_line_that_changes_nothing_is_refused(reg) -> None:
+    line = _line("text:safety", "Same words.", "Same words.")
+    assert _fault(judge_line_registry(reg, line)) == "value_unchanged"
+
+
+@pytest.mark.parametrize(
+    ("handle", "file_kind", "fault"),
+    [
+        ("text:safety", FileKind.PROFILE, "not_proposable"),
+        ("text:safety", FileKind.PERSON, "not_per_login"),
+        ("person-text:alice", FileKind.PERSON, "not_per_login"),
+    ],
+)
+def test_a_text_line_in_another_file_is_refused(reg, handle, file_kind, fault) -> None:
+    line = _raw_line(handle, "Old words.", "New words.", file_kind)
+    assert _fault(judge_line_registry(reg, line)) == fault
+
+
+@pytest.mark.parametrize(
+    "handle",
+    ["text:../secrets", "text:Safety", "text:safety/frontmatter", "text:safety.based_on"],
+)
+def test_a_text_target_that_names_no_piece_is_refused(reg, handle: str) -> None:
+    line = _line(handle, "Old words.", "New words.")
+    assert _fault(judge_line_registry(reg, line)) == "not_proposable"
+
+
+@pytest.mark.parametrize("handle", ["person-text:../alice", "person-text:a/b", "person-text:."])
+def test_a_person_text_target_that_names_no_login_is_refused(reg, handle: str) -> None:
+    line = _line(handle, "Old words.", "New words.")
+    assert _fault(judge_line_registry(reg, line)) == "not_proposable"
+
+
+def test_a_generated_piece_is_refused_naming_its_settings(reg) -> None:
+    refusal = judge_line_registry(reg, _line("text:target-roster", "x", "y"))
+    assert _fault(refusal) == "text_generated"
+    assert refusal.params["settings"] == ["writes_tier", "target_switch_enabled"]
+
+
+def test_a_person_piece_is_never_a_text_target(reg) -> None:
+    refusal = judge_line_registry(reg, _line("text:person-alice", "x", "y"))
+    assert _fault(refusal) == "text_person_owned"
+
+
+@pytest.mark.parametrize(
+    ("target", "fault"),
+    [
+        ("text:safety", None),
+        ("text:task-habits", None),
+        ("text:beamline-notes", None),
+        ("text:timezone", "text_generated"),
+        ("text:person-alice", "text_person_owned"),
+        ("text:not-in-this-render", "not_proposable"),
+        ("person-text:alice", None),
+        ("person-text:bob", "text_person_owned"),
+    ],
+)
+def test_text_rows_for_a_login(reg, target: str, fault: str | None) -> None:
+    # Not an admin: every login may ask for a text change.
+    facts = _facts(pieces=_pieces())
+    assert _fault(row_refusal(reg, facts, LOGIN, target)) == fault
+
+
+def test_a_person_owned_piece_is_refused_by_its_owner_as_well(reg) -> None:
+    facts = _facts(pieces=_pieces(**{"own-notes": PieceFact(kind="authored", owner="person")}))
+    assert _fault(row_refusal(reg, facts, LOGIN, "text:own-notes")) == "text_person_owned"
+
+
+def test_a_login_without_a_person_file_has_no_text_of_its_own(reg) -> None:
+    facts = _facts(pieces=_pieces(), shared_login=True)
+    assert _fault(row_refusal(reg, facts, LOGIN, "person-text:alice")) == "no_person_file"
+    assert row_refusal(reg, facts, LOGIN, "text:safety") is None
+
+
+def test_a_text_line_is_judged_end_to_end_with_no_reason(reg) -> None:
+    facts = _facts(pieces=_pieces())
+    for line in (
+        _line("text:safety", "Old words.", "New words."),
+        _line("person-text:alice", "Old.", "New."),
+    ):
+        assert line.reason == ""
+        assert judge_change(reg, facts, LOGIN, line) is None
+        assert judge_at_accept(reg, _sent(line, None)) is None
+    generated = _line("text:timezone", "x", "y")
+    assert _fault(judge_change(reg, facts, LOGIN, generated)) == "text_generated"
+
+
+@pytest.mark.parametrize(
+    ("handle", "typed"),
+    [
+        ("text:safety", True),
+        ("text:control-system-safety", True),
+        ("text:opcua-safety", True),
+        ("text:task-habits", False),
+        ("text:beamline-notes", False),
+        ("person-text:alice", False),
+    ],
+)
+def test_a_safety_piece_needs_its_name_typed_at_accept(reg, handle: str, typed: bool) -> None:
+    line = _line(handle, "Old words.", "New words.")
+    assert needs_typed_name(reg, line) is typed
+
+
+def test_accept_all_leaves_every_text_line_whatever_its_marks(reg) -> None:
+    assert left_by_accept_all(reg, _line("text:task-habits", "Old.", "New."))
+    assert left_by_accept_all(reg, _line("person-text:alice", "Old.", "New."))
+    unmarked = _line("code_review.level", "block", "flag")
+    assert not left_by_accept_all(reg, unmarked)
+    assert left_by_accept_all(reg, unmarked, frozenset({"loosens"}))
+    loosening = _line("code_review.enabled", True, False, marks=frozenset({"loosens"}))
+    assert left_by_accept_all(reg, loosening)
+    assert not left_by_accept_all(reg, loosening, frozenset())
+
+
+def test_text_lines_conflict_per_piece() -> None:
+    line = _line("text:safety", "Old.", "New.")
+    assert conflict_key(line, "alice") == conflict_key(line, "bob") == ("agent", "text:safety")
+    assert conflict_key(line, "alice") != conflict_key(_line("text:task-habits", "a", "b"), "alice")
+
+
 # --- the conflict key ---------------------------------------------------------
 
 
@@ -629,6 +827,10 @@ def test_change_facts_read_the_login_from_its_render(parity_repo: Path) -> None:
     settings = (render.render_dir / ".claude" / "settings.json").read_text(encoding="utf-8")
     assert facts.turn_state_hook == ("osprey_turn_state.py" in settings)
     assert facts.setup_door
+    safety = facts.pieces["safety"]
+    assert (safety.kind, safety.owner, safety.safety) == ("authored", "osprey", True)
+    assert facts.pieces["timezone"].kind == "authored"
+    assert facts.pieces["target-roster"].kind == "generated"
 
     stranger = change_facts(render, "nobody", {})
     assert not stranger.on_roster and not person_file_possible(stranger)

@@ -1,7 +1,7 @@
 """The change targets that are not one config key, and what each one needs.
 
 Most proposable rows of the settings page are config keys, and the settings
-registry answers for them. Four kinds of row are not, and this fixed table
+registry answers for them. Six kinds of row are not, and this fixed table
 answers for those instead. A target is spelled as a *handle*:
 
 * ``skills:<name>`` — a skill on or off for every login, in ``profile.yml``;
@@ -11,6 +11,13 @@ answers for those instead. A target is spelled as a *handle*:
 * ``limits:<channel>`` — one channel's entry in the deployment's limits file:
   changed, added or removed.
 * ``watchdogs.<name>.enabled`` — one watchdog on or off, in ``profile.yml``.
+* ``text:<piece>`` — the whole body of one authored instruction piece, in the
+  deployment's agent text; every login may propose it.
+* ``person-text:<user>`` — the body of one login's own instruction piece, in
+  the deployment's agent text for that login.
+
+Only authored pieces have a text handle: a generated piece names the settings
+it is built from, and a piece's frontmatter is never a change target.
 
 Each handle states the file an accepted change lands in, who it reaches, where
 the value it is checked against comes from (:class:`BaseSource`), and the data
@@ -50,6 +57,9 @@ class FileKind(StrEnum):
     PERSON = "person"
     #: The deployment's limits file.
     LIMITS = "limits"
+    #: The deployment's agent text: the file an authored instruction piece's
+    #: body is taken from (under ``agent/``, or a helper's or skill's own file).
+    AGENT = "agent"
 
 
 class Reach(StrEnum):
@@ -78,6 +88,9 @@ class BaseSource(StrEnum):
     #: The rendered watchdogs (on) and the sources file's ``watchdogs_off``
     #: section (off, with its ``profile.yml`` line).
     WATCHDOGS = "watchdogs"
+    #: The hash of the piece's source body without its frontmatter, as the
+    #: pieces record carries it.
+    TEXT = "text"
 
 
 #: Where a config key's checked value comes from.
@@ -111,6 +124,8 @@ class Handle:
             (``remove`` for an entry, or the unsafe value of a switch).
         add_loosens_in_mode: The limits mode in which adding an entry loosens
             (an entry added in any other mode tightens), or ``None``.
+        accept_all_skips: Whether "accept all" leaves every line on this
+            handle for the admin to decide one by one, whatever its marks.
     """
 
     kind: str
@@ -124,6 +139,7 @@ class Handle:
     field_directions: Mapping[str, Direction] = field(default_factory=lambda: _frozen({}))
     strict_on: frozenset[Any] = frozenset()
     add_loosens_in_mode: str | None = None
+    accept_all_skips: bool = False
 
     def target(self, name: str) -> str:
         """The handle spelled for one argument, e.g. ``limits:SR:RF:01``."""
@@ -185,9 +201,29 @@ WATCHDOG = Handle(
     direction=Direction(DirectionKind.SAFE, True),
 )
 
+# A text body carries no direction: a typo fix is not "loosening". Every text
+# line is still left for the admin to read, so "accept all" never takes one.
+TEXT = Handle(
+    kind="text",
+    spelling="text:<name>",
+    file=FileKind.AGENT,
+    reach=Reach.EVERY_LOGIN,
+    base_source=BaseSource.TEXT,
+    accept_all_skips=True,
+)
+
+PERSON_TEXT = Handle(
+    kind="person-text",
+    spelling="person-text:<name>",
+    file=FileKind.AGENT,
+    reach=Reach.THIS_LOGIN,
+    base_source=BaseSource.TEXT,
+    accept_all_skips=True,
+)
+
 #: The handle table, by kind.
 HANDLES: Mapping[str, Handle] = _frozen(
-    {handle.kind: handle for handle in (SKILLS, PERSON_SKILL, LIMITS, WATCHDOG)}
+    {handle.kind: handle for handle in (SKILLS, PERSON_SKILL, LIMITS, WATCHDOG, TEXT, PERSON_TEXT)}
 )
 
 _WATCHDOG_PREFIX, _WATCHDOG_SUFFIX = "watchdogs.", ".enabled"
@@ -208,6 +244,14 @@ def handle_of(target: str) -> tuple[Handle, str] | None:
     if not sep or not name or handle is None or handle is WATCHDOG:
         return None
     return handle, name
+
+
+def text_handle_of(target: str) -> tuple[Handle, str] | None:
+    """The text handle a target is spelled with, and its argument; else ``None``."""
+    found = handle_of(target)
+    if found is None or found[0] not in (TEXT, PERSON_TEXT):
+        return None
+    return found
 
 
 def base_source_of(target: str) -> BaseSource:

@@ -135,7 +135,10 @@ def handle_fields(handle: Handle, name: str) -> ChangeFields:
 
     A watchdog's switch is safe on. A skill switch loosens when it turns on a
     skill the handle names as loosening and carries no mark for any other
-    skill. A limits entry is not one switch: mark it with :func:`mark_of_limit`.
+    skill. A text body has no direction, so a text line carries no mark: a
+    typo fix is not loosening, and the handle table, not a mark, keeps every
+    text line from "accept all". A limits entry is not one switch: mark it
+    with :func:`mark_of_limit`.
 
     Raises:
         ValueError: ``handle`` is the limits handle.
