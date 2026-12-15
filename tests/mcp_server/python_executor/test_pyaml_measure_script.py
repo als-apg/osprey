@@ -227,10 +227,10 @@ class FakeHolder:
         self.tool = SimpleNamespace(
             orm=orm, dispersion=dispersion, trm=trm, crm=crm, get=self._get_tool
         )
-        self.magnets = SimpleNamespace(get=self.arrays.__getitem__)
+        self.magnet = SimpleNamespace(get_array=self.arrays.__getitem__)
         self.rf = SimpleNamespace(get=lambda name: self.rf_plant)
         self.diagnostic = SimpleNamespace(
-            bpms=SimpleNamespace(get=lambda name: FakeArray([FakeMagnet("SR_BPM01")]))
+            bpm=SimpleNamespace(get_array=lambda name: FakeArray([FakeMagnet("SR_BPM01")]))
         )
 
     def _get_tool(self, name: str) -> FakeMonitor:
