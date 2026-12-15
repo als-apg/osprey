@@ -33,6 +33,10 @@ Every key is optional.
      - ``{<address>: stuck | frozen | disconnected}``, faults of the channel
        itself. They work on any simulated channel, wired to a model or not.
        `Channel faults`_ says what each does.
+   * - ``stopped_servers``
+     - ``[sim-<model>, ...]``, the simulated servers stopped while the
+       scenario is active. ``sim-texture`` serves every channel no served
+       model wires. No channel of a stopped server answers a read or a write.
    * - ``archiver``
      - ``[{channel, events}]``, the history each channel's archive shows.
        `Archive events`_ describes the events.
@@ -43,6 +47,17 @@ Every key is optional.
        ``attachments``. ``attachments`` lists the entry's pictures, each
        ``{path: <picture file>}`` or ``{plot: <plot spec .json>}``, relative
        to the folder ``facility/simulation/scenarios/<name>/``.
+   * - ``requests``
+     - Requests and notices people filed before the scenario was applied,
+       ``[{kind, title, text, sender, when}]``, and optionally ``facts``,
+       ``origin``, ``thread`` and ``outcome``. ``kind`` is ``publish``,
+       ``access``, ``machine_data``, ``environment``, ``problem``, ``agent``
+       or ``notice``, and ``sender`` is a login. A ``thread`` item is
+       ``{author, when, text}``. ``outcome`` is ``{state, by}`` with an
+       optional ``when`` and ``reason``; ``state`` is ``accepted``, ``live``,
+       ``declined`` (which states a ``reason``) or ``withdrawn``, and a
+       ``notice`` can only be ``withdrawn``. Every ``when`` is
+       ``{days_ago, time}`` and none lies before the request's own.
    * - ``drivers``, ``couple``
      - Slow shared signals, and the channels that follow them.
    * - ``noise``
@@ -129,7 +144,8 @@ The ``shape`` is one of these:
 
 - ``step``, with ``to``.
 - ``ramp``, with ``to``.
-- ``spike``, with ``amplitude`` and ``width``, a Gaussian sigma in seconds.
+- ``spike``, with ``amplitude`` and ``width``, a Gaussian sigma in seconds,
+  or a window fraction for a spike placed by ``at``.
 - ``burst``, with ``amplitude``, reached at the event and then decaying
   exponentially over ``decay_s``. An optional slower tail ``tail_decay_s``
   carries ``tail_share`` of it.
@@ -138,6 +154,8 @@ The ``shape`` is one of these:
 
 The position is one of these:
 
+- ``at``: a fraction from 0 to 1 of the time window read, the same relative
+  place in every window. A ramp ends at ``until``, also a fraction.
 - ``at_offset``: seconds from the apply-time anchor. A ramp ends at
   ``until_offset``.
 - ``at_time``: a daily ``HH:MM:SS`` in the facility time zone.
