@@ -3,24 +3,36 @@
 A waveform channel states the type of its elements as ``element_type``, one of
 :data:`ELEMENT_BYTES`; one that states none holds 64-bit floats.
 
-The seed names the file as ``nominal_file``.
-
-The file is text in UTF-8: finite numbers separated by commas or white space,
-in the order an inline ``nominal`` list has. A line whose first character
-that is no white space is ``#`` is skipped. The path is relative to the
+The seed names the file as ``nominal_file``. The path is relative to the
 facility tree and stays inside it.
+
+A file whose name does not end in ``.npy`` is text in UTF-8: finite numbers
+separated by commas or white space, in the order an inline ``nominal`` list
+has. A line whose first character that is no white space is ``#`` is skipped.
+
+A file whose name ends in ``.npy`` is a NumPy array file. :func:`array_header`
+reads its shape and element type from the file's header, as the format states
+it, and loads no data: the array is in C order and in this machine's byte
+order, its elements of one of :data:`ELEMENT_BYTES`. The data are read where
+NumPy is present.
 
 The module imports only the standard library.
 """
 
 from __future__ import annotations
 
+import ast
 import math
+import struct
+import sys
 from collections.abc import Mapping
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, NamedTuple
 
 __all__ = [
+    "ArrayHeader",
+    "array_header",
+    "is_array_file",
     "DEFAULT_ELEMENT_TYPE",
     "ELEMENT_BYTES",
     "ELEMENT_TYPE",
@@ -50,6 +62,114 @@ ELEMENT_BYTES: dict[str, int] = {
     "uint32": 4,
     "int32": 4,
 }
+
+
+#: The first bytes of a NumPy array file.
+_MAGIC = b"\x93NUMPY"
+
+#: The bytes of the header length, by the format's major version, and its packing.
+_LENGTH_FIELD = {1: (2, "<H"), 2: (4, "<I"), 3: (4, "<I")}
+
+#: The kind letter and bytes of a NumPy type string, for each element type.
+_KINDS = {
+    f"{'f' if name.startswith('float') else name[0]}{size}": name
+    for name, size in ELEMENT_BYTES.items()
+}
+
+#: The byte-order marks of a type string that state this machine's order.
+_NATIVE_ORDER = ("<" if sys.byteorder == "little" else ">", "=")
+
+
+class ArrayHeader(NamedTuple):
+    """What the header of a NumPy array file states.
+
+    Attributes:
+        shape: The array's dimensions.
+        element_type: The type of one element, one of :data:`ELEMENT_BYTES`.
+        data_offset: The byte of the file its data start at.
+    """
+
+    shape: tuple[int, ...]
+    element_type: str
+    data_offset: int
+
+
+def is_array_file(relative: str) -> bool:
+    """Whether the name *relative* is that of a NumPy array file: it ends in ``.npy``."""
+    return relative.lower().endswith(".npy")
+
+
+def _stated_type(descr: object) -> str:
+    """The element type a header's ``descr`` states.
+
+    Raises:
+        ValueError: ``descr`` is no number type of this machine's byte order
+            that a waveform states.
+    """
+    if isinstance(descr, list):
+        raise ValueError("it holds records, not numbers")
+    if not isinstance(descr, str) or len(descr) < 2:
+        raise ValueError("its header is not readable")
+    order, kind = descr[0], descr[1:]
+    if kind == "O":
+        raise ValueError("it holds Python objects")
+    name = _KINDS.get(kind)
+    if name is None:
+        raise ValueError(f"its elements are {descr}, none of the element types a waveform states")
+    # One byte has no order, whatever mark its type string carries.
+    if ELEMENT_BYTES[name] > 1 and order not in _NATIVE_ORDER:
+        raise ValueError(f"its elements are {descr}, not in this machine's byte order")
+    return name
+
+
+def array_header(path: Path) -> ArrayHeader:
+    """The shape and element type the NumPy array file at *path* states.
+
+    Only the header is read, as a literal, and the file's length is held to
+    it; no data are loaded and nothing is unpickled.
+
+    Raises:
+        ValueError: The file is no NumPy array file of format version 1 to 3,
+            its header is cut short or no literal, it is in Fortran order, in
+            another byte order than this machine's, of an element type no
+            waveform states, or of another length than its header states. The
+            message is one clause that says which.
+    """
+    with path.open("rb") as handle:
+        start = handle.read(len(_MAGIC) + 2)
+        if not start.startswith(_MAGIC) or len(start) < len(_MAGIC) + 2:
+            raise ValueError("it is no NumPy array file")
+        major = start[len(_MAGIC)]
+        if major not in _LENGTH_FIELD:
+            raise ValueError(f"it is of NumPy format version {major}, not 1 to 3")
+        width, packing = _LENGTH_FIELD[major]
+        field = handle.read(width)
+        if len(field) < width:
+            raise ValueError("its header is cut short")
+        (length,) = struct.unpack(packing, field)
+        raw = handle.read(length)
+        if len(raw) < length:
+            raise ValueError("its header is cut short")
+    data_offset = len(start) + width + length
+    try:
+        stated = ast.literal_eval(raw.decode("utf-8" if major == 3 else "latin-1"))
+        descr, fortran, shape = stated["descr"], stated["fortran_order"], stated["shape"]
+    except (ValueError, SyntaxError, TypeError, KeyError, MemoryError, RecursionError):
+        raise ValueError("its header is not readable") from None
+    if (
+        not isinstance(shape, tuple)
+        or not isinstance(fortran, bool)
+        or any(type(size) is not int or size < 0 for size in shape)
+    ):
+        raise ValueError("its header is not readable")
+    name = _stated_type(descr)
+    if fortran:
+        raise ValueError("it is in Fortran order")
+    held = path.stat().st_size - data_offset
+    wanted = math.prod(shape) * ELEMENT_BYTES[name]
+    if held != wanted:
+        raise ValueError(f"it holds {held} bytes of data, and its header states {wanted}")
+    return ArrayHeader(shape, name, data_offset)
 
 
 def element_type(channel: Mapping[str, Any]) -> str:
