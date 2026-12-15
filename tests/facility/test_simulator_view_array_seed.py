@@ -193,3 +193,38 @@ def test_the_reader_refuses_an_array_beside_a_nominal(tmp_path: Path) -> None:
 
     with pytest.raises(ViewSchemaError, match="nominal_array"):
         SimulatorView(view).seed(IMAGE)
+
+
+def test_a_facility_package_from_before_array_files_reads_every_file_as_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The framework runs on an older osprey-facility, which has no ``is_array_file``."""
+    from osprey.facility.views import simulator
+    from osprey_facility import seed_files
+
+    monkeypatch.delattr(seed_files, "is_array_file")
+    table = tmp_path / "table.csv"
+    table.write_text("1, 2, 3\n", encoding="utf-8")
+    stated = {"channels": [{"id": "W", "simulation": {"nominal_file": "table.csv"}}]}
+
+    assert simulator._seeds_document(stated, tmp_path) == {
+        "schema": SEEDS_SCHEMA,
+        "seeds": {"W": {"nominal": [1.0, 2.0, 3.0]}},
+    }
+
+
+def test_a_reader_from_before_array_seeds_is_carried_no_array(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The framework runs on an older osprey-connectors, which reads no array from a view."""
+    from osprey.facility.views import simulator
+    from osprey_facility.errors import FacilityBuildError
+
+    monkeypatch.setattr(simulator, "ARRAYS_DIR", None)
+    _save(tmp_path)
+    stated = {"channels": [{"id": IMAGE, "simulation": {"nominal_file": FRAME_FILE}}]}
+
+    with pytest.raises(FacilityBuildError) as caught:
+        simulator._seeds_document(stated, tmp_path / "facility")
+    assert caught.value.record_id == IMAGE
+    assert "upgrade osprey-connectors" in caught.value.remedy

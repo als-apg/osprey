@@ -125,8 +125,12 @@ from osprey_connectors.simulation.view import (
 
 try:
     from osprey_connectors.simulation.view import ARRAYS_DIR, SEEDS_ARRAYS_SCHEMA
-except ImportError:  # an osprey-connectors from before array seeds
-    ARRAYS_DIR = SEEDS_ARRAYS_SCHEMA = None  # type: ignore[assignment]
+except ImportError:
+    # An osprey-connectors from before array seeds reads no array from a view:
+    # none is carried, and every view states the schema that reader takes.
+    from osprey_connectors.simulation.view import SEEDS_SCHEMA as SEEDS_ARRAYS_SCHEMA
+
+    ARRAYS_DIR = None  # type: ignore[assignment]
 from osprey_facility import DEFAULT_ROLE, STILL_ALL, TEXTURE, source_tree, wiring_addresses
 from osprey_facility.records import FacilityRecords
 from osprey_facility.scenarios import scenario_logbook
@@ -485,25 +489,27 @@ def _seeds_document(
     # `nominal_file` is read here, so the runtime finds its numbers as `nominal`.
     # An array file is not expanded: the view carries a copy and the seed names it.
     read_numbers: Callable[[Path], list[float]] | None
-    is_array_file: Callable[[str], bool] | None = None
+    is_array_file: Callable[[str], bool]
     try:
         from osprey_facility.seed_files import NOMINAL_FILE
+        from osprey_facility.seed_files import is_array_file as _is_array_file
         from osprey_facility.seed_files import read_numbers as _read_numbers
 
-        read_numbers = _read_numbers
+        read_numbers, is_array_file = _read_numbers, _is_array_file
     except ImportError:
-        # An osprey-facility from before `nominal_file`. Its validation passes no
-        # seed that carries the slot; one that reaches here anyway is refused.
-        NOMINAL_FILE = "nominal_file"
-        read_numbers = None
-    else:
+        is_array_file = _never_an_array_file
         try:
-            from osprey_facility.seed_files import is_array_file as _is_array_file
+            # An osprey-facility from before array files reads every file as
+            # text, in validation too, so no array file reaches here.
+            from osprey_facility.seed_files import NOMINAL_FILE
+            from osprey_facility.seed_files import read_numbers as _read_numbers
 
-            is_array_file = _is_array_file
+            read_numbers = _read_numbers
         except ImportError:
-            # An osprey-facility from before array files reads every file as text.
-            pass
+            # An osprey-facility from before `nominal_file`. Its validation passes no
+            # seed that carries the slot; one that reaches here anyway is refused.
+            NOMINAL_FILE = "nominal_file"
+            read_numbers = None
 
     seeds = {}
     carried: dict[Path, str] = {}
@@ -520,7 +526,7 @@ def _seeds_document(
             if read_numbers is None:
                 raise _unread_seed(channel, "upgrade osprey-facility", "this osprey-facility")
             source = facility_dir / str(seed[NOMINAL_FILE])
-            if is_array_file is not None and is_array_file(str(seed[NOMINAL_FILE])):
+            if is_array_file(str(seed[NOMINAL_FILE])):
                 if ARRAYS_DIR is None:
                     raise _unread_seed(channel, "upgrade osprey-connectors", "this simulator")
                 if source not in carried:
@@ -536,6 +542,11 @@ def _seeds_document(
     if arrays is not None:
         arrays.update((path, source) for source, path in carried.items())
     return {"schema": SEEDS_ARRAYS_SCHEMA if carried else SEEDS_SCHEMA, "seeds": seeds}
+
+
+def _never_an_array_file(_relative: str) -> bool:
+    """The answer of an osprey-facility from before array files: every file is text."""
+    return False
 
 
 def _unread_seed(channel: Mapping[str, Any], remedy: str, reader: str) -> Exception:
