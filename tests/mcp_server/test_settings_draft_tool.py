@@ -225,11 +225,132 @@ async def test_discovery_lists_only_proposable_rows(person, store_root):
     assert rows[TOOL]["current"] == "skip"
     assert rows[TOOL]["values"] == ["always", "skip"]
     assert "web.port" not in rows
-    # Exactly the page's proposable rows, as the route builds them.
-    assert list(rows.values()) == person.get(f"{routes.PREFIX}/draftable").json()["rows"]
+    # Exactly the page's proposable rows, as the route builds them; a text row
+    # is listed by its name and kind, without its text.
+    served = person.get(f"{routes.PREFIX}/draftable").json()["rows"]
+    assert list(rows.values()) == [settings_draft._listed(row) for row in served]
+    assert any(row["type"] == "text" for row in served)
+    assert all("current" not in row for row in rows.values() if row["type"] == "text")
     assert all(row["label"] for row in rows.values())
     assert person.calls[0][:2] == ("GET", settings_draft.DRAFTABLE_ROUTE)
     assert _tray(store_root, PERSON) == {}
+
+
+# ---------------------------------------------------------------------------
+# Text pieces
+
+#: A text piece as the draftable route serves it: the row's current value is
+#: the piece's whole body.
+BODY = "Verify before acting.\n\nNever write without approval.\n"
+TEXT_ROWS = [
+    {
+        "handle": "text:safety",
+        "label": "Safety rule",
+        "type": "text",
+        "values": [],
+        "current": BODY,
+    },
+    {
+        "handle": "person-text:person-alice",
+        "label": "Your own text",
+        "type": "text",
+        "values": [],
+        "current": "Call me Al.\n",
+    },
+    {
+        "handle": TOOL,
+        "label": "Channel read",
+        "type": "choice",
+        "values": ["always", "skip"],
+        "current": "skip",
+    },
+]
+
+
+@pytest.fixture
+def text_routes(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str, Any]]:
+    """A terminal serving :data:`TEXT_ROWS`; every call the tool makes is recorded."""
+    calls: list[tuple[str, str, Any]] = []
+
+    def _request(method: str, path: str, payload: dict | None = None) -> tuple[int, Any]:
+        calls.append((method, path, payload))
+        if method == "GET" and path.startswith(settings_draft.DRAFTABLE_ROUTE):
+            return 200, {"rows": TEXT_ROWS}
+        if method == "POST" and path == settings_draft.DRAFT_LINE_ROUTE:
+            return 200, {"line": {"handle": payload["handle"], "new": payload["new"]}}
+        return 404, {}
+
+    monkeypatch.setattr(settings_draft, "_request", _request)
+    return calls
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("text_routes")
+async def test_discovery_lists_text_pieces_by_name_and_kind_without_bodies():
+    rows = {row["handle"]: row for row in (await _draft())["rows"]}
+    assert rows["text:safety"] == {
+        "handle": "text:safety",
+        "label": "Safety rule",
+        "type": "text",
+        "name": "safety",
+        "kind": "text",
+    }
+    assert rows["person-text:person-alice"]["kind"] == "person-text"
+    assert rows["person-text:person-alice"]["name"] == "person-alice"
+    listed = json.dumps(list(rows.values()))
+    assert "Verify before acting" not in listed and "Call me Al" not in listed
+    # A setting row is listed exactly as the route serves it.
+    assert rows[TOOL] == TEXT_ROWS[2]
+
+
+@pytest.mark.asyncio
+async def test_a_text_handle_with_no_value_returns_the_pieces_body(text_routes):
+    found = await _draft(handle="text:safety")
+    assert found["text"] == BODY
+    assert found["name"] == "safety" and found["kind"] == "text"
+    assert found["next"]
+    # It read the one row through discovery and staged nothing.
+    assert [(method, path) for method, path, _ in text_routes] == [
+        ("GET", f"{settings_draft.DRAFTABLE_ROUTE}?handle=text%3Asafety")
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_text_value_is_drafted_as_the_whole_new_body(text_routes):
+    new = BODY + "Ask before touching the magnets.\n"
+    found = await _draft(handle="text:safety", value=new)
+    assert found["line"]["new"] == new and found["next"]
+    assert text_routes == [
+        (
+            "POST",
+            settings_draft.DRAFT_LINE_ROUTE,
+            {"handle": "text:safety", "new": new, "reason": ""},
+        )
+    ]
+
+
+@pytest.mark.asyncio
+async def test_reading_a_piece_the_login_may_not_propose_is_refused(text_routes):
+    with assert_raises_error(error_type="validation_error"):
+        await _draft(handle="text:control-system-safety")
+    assert all(method == "GET" for method, _, _ in text_routes)
+
+
+@pytest.mark.asyncio
+async def test_reading_an_unlisted_piece_against_the_real_routes_stages_nothing(person, store_root):
+    with assert_raises_error(error_type="validation_error"):
+        await _draft(handle="text:no-such-piece")
+    assert [method for method, _, _ in person.calls] == ["GET"]
+    assert _tray(store_root, PERSON) == {}
+    assert RequestStore(store_root, ADMIN, admin=True).incoming() == ()
+
+
+def test_the_description_says_a_text_value_is_the_whole_new_body():
+    doc = " ".join((settings_draft.draft_setting_change.__doc__ or "").split())
+    assert "whole new text of the piece" in doc
+    assert "never a fragment or a diff" in doc
+    assert "without its text" in doc
+    assert "change request" in doc
 
 
 # ---------------------------------------------------------------------------
