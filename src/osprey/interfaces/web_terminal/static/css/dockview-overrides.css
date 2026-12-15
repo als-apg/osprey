@@ -157,20 +157,22 @@
   opacity: 1;
 }
 
-/* ---- Inset cards on the canvas ----
- * The dock is a canvas (--surface-canvas, one step deeper than the cards)
- * with every tile an inset card: --surface-card, hairline border,
- * --radius-xl corners, clipped to them. dockview sizes each .dv-view
- * absolutely (border-box), so padding on a LEAF view (the one holding a
- * .dv-groupview, not a nested split's branch view) insets its card without
- * touching dockview's math. Half a gutter per side makes one full
- * --wt-gutter between two cards; the other half at the dock's outer edge
- * comes from the dock's container. The sash stays on the view boundary,
- * centred in the gutter, so its 12px hit zone (above) spans the gap.
- * Overlay iframes sit outside the card and are rounded to match in
- * dock-iframe.js (TILE_BODY_RADIUS). */
+/* ---- Inset cards ----
+ * The dock is on the card surface, the same as the workspace round it
+ * (terminal.css .main-container) and as dockview's own root
+ * (`.dv-dockview` paints --dv-group-view-background-color), so the tiles
+ * and the gaps between them read as one surface. Every tile is an inset
+ * card: --surface-card, hairline border, --radius-xl corners, clipped to
+ * them. dockview sizes each .dv-view absolutely (border-box), so padding on
+ * a LEAF view (the one holding a .dv-groupview, not a nested split's branch
+ * view) insets its card without touching dockview's math. Half a gutter per
+ * side makes one full --wt-gutter between two cards and half a gutter at the
+ * workspace's edge. The sash stays on the view boundary, centred in the
+ * gutter, so its 12px hit zone (above) spans the gap. Overlay iframes sit
+ * outside the card and are rounded to match in dock-iframe.js
+ * (TILE_BODY_RADIUS). */
 .dock-root {
-  background: var(--surface-canvas);
+  background: var(--surface-card);
 }
 
 .dock-root .dv-view:has(> .dv-groupview) {

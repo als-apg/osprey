@@ -53,6 +53,8 @@ import { insertPrompt } from './first-contact.js';
 import { initControlTargetPopover } from './control-target-popover.js';
 import { initFeedback } from './feedback-boot.js';
 import { hydrateIcons, initSidebar } from './sidebar.js';
+import { initAgentEdgeTab } from './agent-edge-tab.js';
+import { showAgentPane } from './panel-menu-policy.js';
 import { initSidebarTarget } from './sidebar-target.js';
 import { listenForReviewMessages } from './write-request-review.js';
 import {
@@ -102,6 +104,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   // The sidebar shell — width toggle (Cmd/Ctrl+\), list disclosure, the Agent
   // row — before the panel manager renders its rows into it.
   initSidebar();
+  // The tab on the workspace's right edge that brings a closed Agent pane back.
+  initAgentEdgeTab({ open: showAgentPane });
   // One tooltip layer for the whole page. A sidebar row whose label shows
   // needs only its explanation; every other tip carries label and detail.
   initTooltips(document.body, {
