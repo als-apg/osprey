@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable, Iterator, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,7 +18,12 @@ from osprey.runtime import (
     ENV_CONTROL_TARGET_GENERATION,
     ControlTargetChangedError,
 )
-from osprey.runtime.guarded_run import lock
+from osprey.runtime.guarded_run import (
+    ActionContext,
+    guarded_run_target,
+    lock,
+    target_limits_off,
+)
 from osprey_connectors.control_system._base import (
     ChannelMetadata,
     ChannelValue,
@@ -320,6 +326,27 @@ def guarded_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Pa
     reset_config_cache()
 
 
+@contextlib.contextmanager
+def measure_hold(target: str | None = None, *, tool: str = _run.MEASURE_TOOL) -> Iterator[Path]:
+    """Hold *target*'s run lock as the sandbox wrapper holds it for a run of *tool*.
+
+    The context is the one the wrapper writes: the process's stamped target
+    when *target* is ``None``, nobody as owner, that target as the admitted one,
+    the target's limits posture, and *tool*, ``pyaml_measure`` unless a test
+    names another.
+    """
+    name = guarded_run_target(target)
+    context = ActionContext(
+        target=name,
+        owner=None,
+        approved_target=name,
+        limits_off=target_limits_off(name),
+        tool=tool,
+    )
+    with lock(name, context=context) as directory:
+        yield directory
+
+
 class RunRecord:
     """The process's pyAML run as a test sees it."""
 
@@ -331,18 +358,16 @@ class RunRecord:
 
 @pytest.fixture
 def guarded(guarded_repo: Path) -> Iterator[RunRecord]:  # noqa: ARG001 - the run needs its repo
-    """A pyAML run under ``live``'s run lock in a throwaway deployment repo, for the test."""
-    with lock("live"), _run.opened("live"):
+    """A pyAML run under ``live``'s ``pyaml_measure`` hold in a throwaway deployment repo."""
+    with measure_hold("live"), _run.opened():
         yield RunRecord()
     assert _run.moved() == {}, "the run ends with the test"
 
 
 @pytest.fixture
-def in_run() -> Iterator[RunRecord]:
-    """A pyAML run open for the test, as a ``run_tool`` call opens it, with no lock taken."""
-    with _run.opened("live"):
-        yield RunRecord()
-    assert _run.moved() == {}, "the run ends with the test"
+def in_run(guarded: RunRecord) -> RunRecord:
+    """A pyAML run open for the test, as a ``run_tool`` call of ``pyaml_measure`` opens it."""
+    return guarded
 
 
 def plant_facility(root: Path, channels: dict[str, tuple[str, float | None]]) -> Path:

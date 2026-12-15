@@ -1,11 +1,12 @@
 """Run a pyAML tool under the control target's run lock, recording what it moves.
 
 A pyAML tuning tool (a response-matrix measurement, a tune or orbit correction)
-writes many setpoints in sequence. :func:`run_tool` calls it under the target's
-run lock (:func:`osprey.runtime.guarded_run.lock`, joining the hold the process
-already has): a second run on the target is refused busy before the tool starts,
-and the tool's writes are the only pyAML writes the package lets through
-(:mod:`pyaml_cs_osprey._run`). Before the first write of each address its value
+writes many setpoints in sequence. :func:`run_tool` calls it inside the
+process's pyAML run, under the run lock the process already holds; it never
+takes the lock itself, and with none held the tool is not called. The tool's
+writes are accepted only when that lock was admitted for ``pyaml_measure``
+(:mod:`pyaml_cs_osprey._run`); under any other hold, ``execute`` included, each
+write is refused. Before the first write of each address its value
 is read once and listed in memory, in the order the writes were made; the
 address is taken off only when the runtime showed its write never went out (no
 attempt, or ``refused``). A write whose outcome is unknown stays listed.
@@ -46,7 +47,6 @@ from typing import Any
 
 from pyaml.tuning_tools.measurement_tool import MeasurementTool
 
-from osprey.runtime.guarded_run import lock
 from pyaml_cs_osprey import _run
 
 __all__ = ["ToolRun", "run_tool"]
@@ -215,10 +215,10 @@ def run_tool(
     In every case the tool's own callback slot is cleared afterwards, and
     nothing is written back.
 
-    The call holds the run lock of the process's stamped control target
-    (:func:`osprey.runtime.guarded_run.lock`), joining the hold the process
-    already has, from this thread or another, and taking it otherwise. A
-    method that takes a ``callback`` always gets one, which returns ``False``
+    The call runs under the run lock the process already holds, from this
+    thread or another, and never takes it. Its writes are accepted only when
+    that lock's context was admitted for ``pyaml_measure``. A method that
+    takes a ``callback`` always gets one, which returns ``False``
     once a Ctrl-C asked the run to stop and otherwise passes the caller's
     callback's result through.
 
@@ -234,12 +234,10 @@ def run_tool(
         gone out, with its value before its first write.
 
     Raises:
-        osprey.runtime.guarded_run.OspreyRunBusy: Another run holds the
-            target's run lock; the method was not called.
-        osprey.runtime.guarded_run.GuardedRunDirError: The target's guarded-run
-            directory cannot be resolved or written; the method was not called.
-        osprey.runtime.guarded_run.OspreyWriteRefused: This is a readonly run;
-            the method was not called.
+        osprey.runtime.guarded_run.OspreyWriteRefused: The process holds no
+            run lock with a context; the method was not called. Raised from a
+            write, carrying ``moved_setpoints``, when the lock was not
+            admitted for ``pyaml_measure``.
         KeyboardInterrupt: The run got a ``SIGINT``, or the method was
             interrupted without a callback asking it to stop; carries
             ``moved_setpoints``.
@@ -250,11 +248,7 @@ def run_tool(
         outermost = not state.levels
         state.levels.append(level)
         try:
-            with (
-                lock(None, join=True) as directory,
-                _run.opened(directory.name),
-                _sigint_installed(state, outermost),
-            ):
+            with _run.opened(), _sigint_installed(state, outermost):
                 try:
                     return _run_level(tool_method, args, kwargs, callback, level)
                 except BaseException as exc:

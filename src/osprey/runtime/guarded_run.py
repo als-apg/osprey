@@ -86,6 +86,7 @@ __all__ = [
     "command_write",
     "guarded_run_dir",
     "guarded_run_target",
+    "held_context",
     "lock",
     "target_limits_off",
 ]
@@ -763,6 +764,17 @@ def lock(
         yield directory
     finally:
         _release(hold)
+
+
+def held_context() -> ActionContext | None:
+    """The :class:`ActionContext` of the run lock this process holds.
+
+    ``None`` when the process holds no run lock, or holds one taken without a
+    context.
+    """
+    with _run_state.LOCK:
+        hold = _run_state.STATE.hold
+    return None if hold is None else hold.context
 
 
 def _facility_commands() -> frozenset[str]:
