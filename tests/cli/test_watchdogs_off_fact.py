@@ -41,45 +41,45 @@ _WATCHDOG = "guard-circumvention"
 #: file. Each, with its ``watchdogs_off`` section taken out, hashes to it again.
 _BEFORE_THE_SECTION: dict[str, str] = {
     ".image/demo-admin/build/settings-sources.json": (
-        "f202bf73cf3082a7490d68d321166cc58259b62934e656a59f83145ad78c5026"
+        "b96932635ba43a5f68f3c6f82f5a45e25a74138a65e4ef3f3d86f2799f28b2e1"
     ),
     ".image/demo-channel-finder/build/settings-sources.json": (
-        "0001519d3b73e1729adca4349e13431950302371b4e6c7f3d60a1ba643b888c6"
+        "4c26d39daa57553a78b6fd62af6d00dd3713019534c18b0e58786a630635c29f"
     ),
     ".image/demo-knowledge/build/settings-sources.json": (
-        "8ff126eb13dd16a4df7555161e016446542257e5a88c4dc76b941a516f37745a"
+        "5d8712e58906f1875a97bee688d0b71e408af4fd02d995c7beb372ba6fc5d486"
     ),
     ".image/demo-logbook/build/settings-sources.json": (
-        "bcba43624f366a28aa1c3e7e994f02a4c5bc31daf23f422b7a75538792c36ede"
+        "1c9ed3a18d26c6b668d90f15701467b97f8b34835a0ae7f2773b091f44bf5be4"
     ),
     ".image/demo-readonly/build/settings-sources.json": (
-        "65a5dafb8145c4dbea299feab52fa69ac8820d4017ef51bb42c16e1cffd2d44d"
+        "6b90d4564ee23ec8e60c8076318812b9f7e1380b997ab37b32de7c5f8f96b1ed"
     ),
     ".image/demo-readwrite/build/settings-sources.json": (
-        "eece48b29723e117d07134cb053ce5b0ecbfd6501c04b89e8d0ab0e8bfb30e41"
+        "96e87f1b9157e3413f1414d98bf34199d9c1e021bab5cc60ef755704d774e416"
     ),
     ".image/demo/build/settings-sources.json": (
-        "7ee31ac02720c127b247e6c74fd11e01e993c526dfdcc2f5cec72bfc3c0c62a3"
+        "b92c5ea2ec995b5ff164fe04509722398ef0102af7b351c3ba89080f7e4041ee"
     ),
     "demo-admin/settings-sources.json": (
-        "f202bf73cf3082a7490d68d321166cc58259b62934e656a59f83145ad78c5026"
+        "b96932635ba43a5f68f3c6f82f5a45e25a74138a65e4ef3f3d86f2799f28b2e1"
     ),
     "demo-channel-finder/settings-sources.json": (
-        "0001519d3b73e1729adca4349e13431950302371b4e6c7f3d60a1ba643b888c6"
+        "4c26d39daa57553a78b6fd62af6d00dd3713019534c18b0e58786a630635c29f"
     ),
     "demo-knowledge/settings-sources.json": (
-        "8ff126eb13dd16a4df7555161e016446542257e5a88c4dc76b941a516f37745a"
+        "5d8712e58906f1875a97bee688d0b71e408af4fd02d995c7beb372ba6fc5d486"
     ),
     "demo-logbook/settings-sources.json": (
-        "bcba43624f366a28aa1c3e7e994f02a4c5bc31daf23f422b7a75538792c36ede"
+        "1c9ed3a18d26c6b668d90f15701467b97f8b34835a0ae7f2773b091f44bf5be4"
     ),
     "demo-readonly/settings-sources.json": (
-        "65a5dafb8145c4dbea299feab52fa69ac8820d4017ef51bb42c16e1cffd2d44d"
+        "6b90d4564ee23ec8e60c8076318812b9f7e1380b997ab37b32de7c5f8f96b1ed"
     ),
     "demo-readwrite/settings-sources.json": (
-        "eece48b29723e117d07134cb053ce5b0ecbfd6501c04b89e8d0ab0e8bfb30e41"
+        "96e87f1b9157e3413f1414d98bf34199d9c1e021bab5cc60ef755704d774e416"
     ),
-    "settings-sources.json": ("7ee31ac02720c127b247e6c74fd11e01e993c526dfdcc2f5cec72bfc3c0c62a3"),
+    "settings-sources.json": ("b92c5ea2ec995b5ff164fe04509722398ef0102af7b351c3ba89080f7e4041ee"),
 }
 
 

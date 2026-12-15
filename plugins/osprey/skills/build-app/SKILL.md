@@ -86,8 +86,8 @@ today and what is left to you.
    `skills:` entry together) when they do. A **subagent** is optional too:
    `agents:` lists each `agents/<name>.md`, installed where the app is shown.
    The check refuses a listed agent with no file, a name two apps share, a
-   name of one of OSPREY's own agents, a `model`, `hooks`, `permissionMode` or
-   `mcpServers` key in its frontmatter, an `mcp__<app>__<tool>` the app does
+   name of one of OSPREY's own agents, a `model`, `hooks`, `permissionMode`,
+   `mcpServers` or `omitClaudeMd` key in its frontmatter, an `mcp__<app>__<tool>` the app does
    not declare, a `delegates` tool the agent does not hold, `delegates`
    without `{delegated_tools}` in its `delegation` note, and the placeholder
    with no `delegates`.
@@ -274,7 +274,8 @@ A subagent instead, when the task reads a lot to answer a little: one file
 wildcard), `delegation` (the brief's note) and optionally `delegates` (the
 app's tools the main agent is told to leave to it, named where
 `{delegated_tools}` stands). The body is copied as written; the build adds the
-`model:` line.
+`model:` and `omitClaudeMd: true` lines and, after the body, the instructions
+every reader is given.
 
 ### 8. Verify
 

@@ -329,6 +329,7 @@ _FRAMEWORK_AGENT_EXPECTED: dict[str, dict[str, list[str]]] = {
             "mcp__ariel__entry_get",
             "mcp__ariel__capabilities",
             "mcp__ariel__attachment_view",
+            "mcp__osprey_workspace__facility_description",
             "mcp__osprey_workspace__submit_response",
         ],
         "disallowedTools": [
@@ -358,6 +359,7 @@ _FRAMEWORK_AGENT_EXPECTED: dict[str, dict[str, list[str]]] = {
             "mcp__ariel__sql_query",
             "mcp__ariel__entries_by_ids",
             "mcp__ariel__attachment_view",
+            "mcp__osprey_workspace__facility_description",
             "mcp__osprey_workspace__submit_response",
         ],
         "disallowedTools": [
@@ -502,7 +504,6 @@ def test_narrowed_skill_selection_renders_only_the_selected_skills(tmp_path):
         context={"channel_finder_mode": "hierarchical"},
         artifacts={
             "hooks": ["memory-guard"],
-            "rules": ["safety", "timezone"],
             "skills": ["session-report"],
             "output_styles": ["control-operator"],
             "web_panels": ["ariel"],
@@ -512,7 +513,8 @@ def test_narrowed_skill_selection_renders_only_the_selected_skills(tmp_path):
 
     skills_dir = project / ".claude" / "skills"
     rendered = sorted(p.name for p in skills_dir.iterdir()) if skills_dir.exists() else []
-    assert rendered == ["session-report"]
+    # `artifacts` and `diagnose` ship with the always-on pointers that name them.
+    assert rendered == ["artifacts", "diagnose", "session-report"]
 
 
 # ---------------------------------------------------------------------------
@@ -1686,7 +1688,6 @@ def test_hook_helper_files_ship_with_their_hooks_but_are_never_wired(tmp_path):
             # matches `Write` refuses to build at all, and a test that pins
             # copied-vs-wired needs a profile that builds.
             "hooks": ["approval", "memory-guard"],
-            "rules": ["safety"],
         },
         repo_root=bundle_source_root("demo"),
     )
@@ -2033,7 +2034,7 @@ def test_rendered_prompts_name_only_registered_workspace_tools(built_demo_projec
 @pytest.mark.parametrize(
     "template",
     [
-        "CLAUDE.md.j2",
+        "claude/rules/logbook-assistant.md",
         "claude/rules/artifacts.md",
         "claude/agents/data-visualizer.md.j2",
         "claude/skills/session-report/SKILL.md",
@@ -2044,10 +2045,20 @@ def test_artifact_prompts_call_only_registered_workspace_tools(template):
     """Bare backticked artifact calls in the prompt templates are registered tools.
 
     The ariel-gated CLAUDE.md lines do not render on the preset, so the
-    template source is scanned directly.
+    template source is scanned directly; a rule that is a head piece with
+    parts is scanned as the head and every part.
     """
+    from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
+
     root = Path(__file__).parents[2] / "src" / "osprey" / "templates" / "claude_code"
-    text = (root / template).read_text(encoding="utf-8")
+    sources = [template]
+    if template == "claude/rules/logbook-assistant.md":
+        pieces = instruction_pieces()
+        assert pieces.get("logbook-assistant").source == template
+        parts = [p.source for p in pieces.all() if p.name.startswith("logbook-assistant-")]
+        assert parts, "the logbook-assistant rule has no parts"
+        sources += parts
+    text = "\n".join((root / source).read_text(encoding="utf-8") for source in sources)
     calls = {name for name in _BACKTICKED_CALL.findall(text) if name.startswith("artifact_")}
     # Bare backticked names too, minus the id parameters (`artifact_id`, `artifact_ids`).
     calls |= {
