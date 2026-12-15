@@ -340,7 +340,6 @@ class TestTemplateManifest:
         profile = yaml.safe_load(profile_text)
 
         assert "hooks" in profile
-        assert "rules" in profile
         assert "skills" in profile
         assert "agents" in profile
         assert "output_styles" in profile

@@ -61,16 +61,16 @@ def test_exclude_works_across_multiple_fields(tmp_path: Path) -> None:
     """Every declared excludable field is subtracted independently."""
     _write(
         tmp_path / "base.yml",
-        "name: Base\nskills: [s1, s2]\nrules: [r1, r2]\ndependencies: [pkg-a, pkg-b]\n",
+        "name: Base\nskills: [s1, s2]\nagents: [a1, a2]\ndependencies: [pkg-a, pkg-b]\n",
     )
     child = _write(
         tmp_path / "child.yml",
         "extends: ./base.yml\nname: Child\n"
-        "exclude:\n  skills: [s2]\n  rules: [r1]\n  dependencies: [pkg-a]\n",
+        "exclude:\n  skills: [s2]\n  agents: [a1]\n  dependencies: [pkg-a]\n",
     )
     resolved, _ = resolve_build_profile(child.resolve(), preset=None)
     assert resolved.skills == ["s1"]
-    assert resolved.rules == ["r2"]
+    assert resolved.agents == ["a2"]
     assert resolved.dependencies == ["pkg-b"]
 
 

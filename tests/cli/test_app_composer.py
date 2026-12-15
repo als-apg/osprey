@@ -58,7 +58,6 @@ _HOST = {
     "provenance": {"preset": "demo"},
     "channel_finder_mode": "graph",
     "default_panel": "events",
-    "claude_md_template": "CLAUDE.md.j2",
     "hooks": ["hook-log", "target-state", "approval"],
     "skills": ["diagnose", "session-report"],
     "agents": ["channel-finder"],
@@ -79,11 +78,9 @@ _HOST = {
 _APP = {
     "name": "Logbook Research",
     "lists": "own",
-    "claude_md_template": "CLAUDE.logbook.md.j2",
     "default_panel": "ariel",
     "channel_finder_mode": None,
     "hooks": ["hook-log", "target-state"],
-    "rules": ["safety"],
     "skills": ["session-report", "logbook-deep-research"],
     "agents": [],
     "output_styles": ["control-operator"],
@@ -201,12 +198,10 @@ def test_lists_and_brief_come_from_the_app_file_alone(tmp_path: Path) -> None:
     raw = _resolve(_repo(tmp_path, _APP))
 
     assert raw["name"] == "Logbook Research"
-    assert raw["claude_md_template"] == "CLAUDE.logbook.md.j2"
     assert raw["default_panel"] == "ariel"
     assert raw["skills"] == ["session-report", "logbook-deep-research"]
     assert raw["agents"] == []
     assert raw["web_panels"] == ["ariel"]
-    assert raw["rules"] == ["safety"]
     assert raw["output_styles"] == ["control-operator"]
 
 

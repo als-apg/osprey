@@ -256,7 +256,6 @@ STATED: tuple[Stated, ...] = (
         lambda ctx: dependency_package_dirs(["./packages/chainpkg"], ctx.repo)[0].resolve(),
     ),
     Stated("hooks", "hooks/", BASE, "hooks", "dir", "CONVENTION_SOURCES", _convention("hooks")),
-    Stated("rules", "rules/", BASE, "rules", "dir", "CONVENTION_SOURCES", _convention("rules")),
     Stated("skills", "skills/", BASE, "skills", "dir", "CONVENTION_SOURCES", _convention("skills")),
     Stated("agents", "agents/", BASE, "agents", "dir", "CONVENTION_SOURCES", _convention("agents")),
     Stated(

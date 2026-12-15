@@ -229,11 +229,9 @@ def test_the_oracle_answers_asked_only_for_the_tier_key_spelling_it():
 _APP_BASE = {
     "name": "Logbook Research",
     "lists": "own",
-    "claude_md_template": "CLAUDE.logbook.md.j2",
     "default_panel": "ariel",
     "channel_finder_mode": None,
     "hooks": ["hook-log", "target-state"],
-    "rules": ["safety"],
     "skills": ["session-report"],
     "agents": [],
     "output_styles": ["control-operator"],

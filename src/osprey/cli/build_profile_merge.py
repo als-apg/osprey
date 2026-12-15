@@ -100,7 +100,6 @@ def _deep_merge(base: dict, child: dict) -> dict:
 _EXCLUDABLE_FIELDS: frozenset[str] = frozenset(
     {
         "skills",
-        "rules",
         "hooks",
         "agents",
         "output_styles",
@@ -146,11 +145,9 @@ def _convention_key_for_field(field_name: str) -> str | None:
 # a profile-shipped one is named by the filename the render wires into
 # ``settings.json`` (``hooks/osprey_writes_check.py``). The library probe below
 # still decides, as it does for every other field — the two spellings simply
-# cannot be confused for one another the way ``rules/safety`` and ``safety``
-# can.
-_ARTIFACT_LIBRARY_FIELDS: frozenset[str] = frozenset(
-    {"hooks", "rules", "skills", "agents", "output_styles"}
-)
+# cannot be confused for one another the way ``skills/diagnose`` and
+# ``diagnose`` can.
+_ARTIFACT_LIBRARY_FIELDS: frozenset[str] = frozenset({"hooks", "skills", "agents", "output_styles"})
 
 
 def _selecting_list_field(key: str | None) -> str | None:
@@ -375,6 +372,8 @@ def _apply_exclude(
         if field_name == "config":
             _apply_config_exclude(merged, entries)
             continue
+        if field_name == "rules":
+            raise BuildProfileError(_document.RETIRED_EXCLUDE_RULES_REFUSAL)
         key = _convention_key_for_field(field_name)
         if field_name not in _EXCLUDABLE_FIELDS and key is None:
             raise BuildProfileError(
@@ -838,13 +837,11 @@ def _attach(
 _LOGIN_OWNED_KEYS: tuple[str, ...] = (
     "name",
     "hooks",
-    "rules",
     "skills",
     "agents",
     "output_styles",
     "web_panels",
     "default_panel",
-    "claude_md_template",
     "channel_finder_mode",
 )
 

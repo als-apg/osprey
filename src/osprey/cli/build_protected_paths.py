@@ -204,7 +204,6 @@ INPUT_ENUMERATION_KEYS: Final[frozenset[str]] = frozenset(
         "dispatch.triggers",
         "dependencies",
         "hooks",
-        "rules",
         "skills",
         "agents",
         "output_styles",
