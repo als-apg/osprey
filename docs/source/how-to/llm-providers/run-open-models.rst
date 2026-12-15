@@ -254,7 +254,7 @@ dashboard scores each test on its first attempt, without reruns:
         - 46/48
         - 28 s
       * - ``claude-haiku-5-5``
-        - 82/84
+        - 84/84
         - 45/48
         - 32 s
       * - ``cborg-coder`` (CBORG)
@@ -279,7 +279,9 @@ dashboard scores each test on its first attempt, without reruns:
         - 18 s
 
    Claude times include a long-distance network round trip to the hosted
-   gateway.
+   gateway. Two of Haiku's Tier 1 runs failed on a bridge bug that stopped a
+   full-ring orbit-response plan at launch. After the fix, that test passed on
+   rerun, and the row counts it.
 
 .. seealso::
 
