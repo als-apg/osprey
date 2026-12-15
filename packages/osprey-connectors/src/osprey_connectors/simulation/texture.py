@@ -76,7 +76,8 @@ from __future__ import annotations
 import math
 import time
 from collections.abc import Callable, Mapping, Sequence
-from typing import TYPE_CHECKING, Final, Literal
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 import numpy as np
 import numpy.typing as npt
@@ -114,6 +115,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 __all__ = [
     "TEXTURE_OWNER",
     "TextureModel",
+    "channel_dtype",
     "channel_value_type",
     "channel_variable",
     "is_float_channel",
@@ -134,6 +136,11 @@ _INT_UNBOUNDED = 2**63 - 1
 def channel_value_type(channel: ChannelRecord) -> str:
     """A channel record's ``value_type``, ``float`` when it states none."""
     return channel.get("value_type") or values.DEFAULT_VALUE_TYPE
+
+
+def channel_dtype(channel: ChannelRecord) -> np.dtype[Any]:
+    """The dtype of a waveform channel's array: its ``element_type``, ``float64`` without one."""
+    return np.dtype(channel.get("element_type") or values.DEFAULT_ELEMENT_TYPE)
 
 
 def is_float_channel(channel: ChannelRecord) -> bool:
@@ -208,8 +215,8 @@ def channel_variable(channel: ChannelRecord, nominal: values.StoredValue) -> Var
     A setpoint the view marks writable is settable; every other channel is
     read-only. ``value_type`` picks the class: an ``EnumVariable`` over the
     channel's labels for ``bool`` and ``enum``, a ``StrVariable`` for
-    ``string``, an ``NDVariable`` of the channel's ``shape`` for
-    ``waveform``, an ``IntVariable`` for ``int`` and a ``ScalarVariable``
+    ``string``, an ``NDVariable`` of the channel's ``shape`` and
+    ``element_type`` for ``waveform``, an ``IntVariable`` for ``int`` and a ``ScalarVariable``
     otherwise, each bounded by the view's ``value_range``.
 
     Args:
@@ -237,10 +244,12 @@ def channel_variable(channel: ChannelRecord, nominal: values.StoredValue) -> Var
         )
     if value_type == "waveform":
         shape = tuple(int(size) for size in channel["shape"])
+        dtype = channel_dtype(channel)
         return NDVariable(
             name=address,
             shape=shape,
-            default_value=np.asarray(nominal, dtype=np.float64).reshape(shape),
+            dtype=dtype,
+            default_value=np.asarray(nominal, dtype=dtype).reshape(shape),
             unit=unit,
             read_only=read_only,
         )
@@ -273,6 +282,13 @@ class TextureModel(LUMEModel):
             ``channels[]``).
         seeds: The view's ``seeds.json`` document (``seeds`` by address).
         clock: Returns the current instant in epoch seconds.
+        view_dir: The view's directory, which a seed's ``nominal_array`` is
+            read from; ``None`` for a view whose seeds name no array.
+
+    Raises:
+        ValueError: A seed's ``nominal_array`` is not its channel's array: it
+            is no NumPy array file, or of another shape or element type; or a
+            seed names one and ``view_dir`` is ``None``.
     """
 
     def __init__(
@@ -281,8 +297,10 @@ class TextureModel(LUMEModel):
         seeds: SeedsDocument,
         *,
         clock: Callable[[], float] = time.time,
+        view_dir: Path | None = None,
     ) -> None:
         self._clock = clock
+        self._view_dir = view_dir
         self._motion_clock = clock
         self._seeds: dict[str, SeedRecord] = {
             str(address): seed for address, seed in (seeds.get("seeds") or {}).items()
@@ -387,8 +405,54 @@ class TextureModel(LUMEModel):
     def _coerce(self, address: str, value: object) -> values.StoredValue:
         channel = self._channels[address]
         return values.coerce(
-            value, channel_value_type(channel), channel.get("options"), channel.get("shape")
+            value,
+            channel_value_type(channel),
+            channel.get("options"),
+            channel.get("shape"),
+            channel.get("element_type"),
         )
+
+    def _seed_array(self, address: str, named: str) -> list[float]:
+        """The array file ``named`` under the view, as the start value of ``address``.
+
+        The file is the channel's array: of its element type, and of its shape
+        or as many elements in one dimension. It is loaded without unpickling.
+
+        Raises:
+            ValueError: The file is not that array, or the model has no view
+                directory to read it from.
+        """
+        channel = self._channels[address]
+        if self._view_dir is None:
+            raise ValueError(
+                f"the seed of {address} names the array {named}, and the model was given "
+                "no view directory to read it from"
+            )
+        try:
+            array = np.load(self._view_dir / named, allow_pickle=False)
+        except (OSError, ValueError) as refusal:
+            raise ValueError(
+                f"the seed of {address} names {named}, which is no NumPy array file of "
+                f"numbers: {refusal}"
+            ) from None
+        shape = [int(size) for size in channel.get("shape") or ()]
+        dtype = channel_dtype(channel)
+        if not isinstance(array, np.ndarray) or array.dtype != dtype:
+            raise ValueError(
+                f"the seed of {address} names {named}, which holds "
+                f"{getattr(array, 'dtype', type(array).__name__)}, and the channel is {dtype}"
+            )
+        if list(array.shape) not in (shape, [math.prod(shape)]):
+            raise ValueError(
+                f"the seed of {address} names {named}, which holds an array of shape "
+                f"{array.shape}, and the channel's shape is {shape}"
+            )
+        if not np.isfinite(array).all():
+            raise ValueError(
+                f"the seed of {address} names {named}, which holds a number that is not finite"
+            )
+        stored: list[float] = array.astype(np.float64).reshape(-1).tolist()
+        return stored
 
     def _nominal(self, address: str, wiring_default: object) -> values.StoredValue:
         channel = self._channels[address]
@@ -398,6 +462,8 @@ class TextureModel(LUMEModel):
             return self._coerce(address, held)
         if seed.get("nominal") is not None:
             return self._coerce(address, seed["nominal"])
+        if seed.get("nominal_array") is not None:
+            return self._seed_array(address, seed["nominal_array"])
         if wiring_default is not None:
             return self._coerce(address, wiring_default)
         return values.zero(
@@ -765,7 +831,7 @@ class TextureModel(LUMEModel):
             elif values.is_waveform(channel_value_type(channel)):
                 record = self._pulse(name)
                 array = held if record is None else self._pulse_trace(name, record, t_s)
-                outputs[name] = np.asarray(array, dtype=np.float64).reshape(
+                outputs[name] = np.asarray(array, dtype=channel_dtype(channel)).reshape(
                     tuple(int(size) for size in channel["shape"])
                 )
             else:

@@ -18,7 +18,8 @@ to :func:`apply_safety`, which fixes every key a write's safety depends on:
   included.
 
 It also refuses a view with a waveform channel whose array -- its declared
-length times :data:`ARRAY_ELEMENT_BYTES` -- exceeds the configuration's
+length times the bytes of one element on Channel Access,
+:data:`CA_ELEMENT_BYTES` of its element type -- exceeds the configuration's
 ``max_array_bytes``: such a channel would be served truncated, so the runner
 fails at start instead.
 
@@ -100,8 +101,24 @@ HEALTH_KEYS: Mapping[str, Any] = {"failed_pass_tolerance": 3}
 #: corrector kick in mrad below a microradian, where none would show either as 0.
 FLOAT_PRECISION = 4
 
-#: The bytes of one element of a served waveform: arrays are served as doubles.
+#: The bytes of one element of a served waveform of doubles, the element type
+#: of a waveform that states none.
 ARRAY_ELEMENT_BYTES = 8
+
+#: The bytes of one element of a served waveform on Channel Access, by its
+#: element type. The serving library gives an array of a float type a record
+#: of doubles and an array of an integer type a record of 32-bit integers,
+#: whatever the width of the type; ``max_array_bytes`` limits that record.
+CA_ELEMENT_BYTES: Mapping[str, int] = {
+    "float64": ARRAY_ELEMENT_BYTES,
+    "float32": ARRAY_ELEMENT_BYTES,
+    "uint8": 4,
+    "int8": 4,
+    "uint16": 4,
+    "int16": 4,
+    "uint32": 4,
+    "int32": 4,
+}
 
 _FLOAT = "float"
 _WAVEFORM = "waveform"
@@ -127,7 +144,8 @@ def apply_safety(config: Mapping[str, Any], view: SimulatorView) -> dict[str, An
 
     Raises:
         ValueError: a waveform channel's array, its declared length times
-            :data:`ARRAY_ELEMENT_BYTES`, exceeds ``max_array_bytes``.
+            :data:`CA_ELEMENT_BYTES` of its element type, exceeds
+            ``max_array_bytes``.
     """
     safe: dict[str, Any] = copy.deepcopy(dict(config))
     safe.update(SAFETY_KEYS)
@@ -149,13 +167,18 @@ def apply_safety(config: Mapping[str, Any], view: SimulatorView) -> dict[str, An
                 channel.precision if channel.precision is not None else FLOAT_PRECISION
             )
         elif channel.value_type == _WAVEFORM and channel.shape is not None:
-            _check_array_size(address, channel.shape, safe["max_array_bytes"])
+            _check_array_size(address, channel.shape, safe["max_array_bytes"], channel.element_type)
     return safe
 
 
-def _check_array_size(address: str, shape: Iterable[int], limit: int | str) -> None:
-    """Refuse the waveform at ``address`` when its array exceeds ``limit`` bytes."""
-    size = math.prod(shape) * ARRAY_ELEMENT_BYTES
+def _check_array_size(
+    address: str, shape: Iterable[int], limit: int | str, element_type: str | None = None
+) -> None:
+    """Refuse the waveform at ``address`` when its array exceeds ``limit`` bytes.
+
+    An element type the table does not name is counted as doubles.
+    """
+    size = math.prod(shape) * CA_ELEMENT_BYTES.get(element_type or "", ARRAY_ELEMENT_BYTES)
     if size > int(limit):
         raise ValueError(
             f"channel {address} is an array of {size} bytes, over the configuration's "

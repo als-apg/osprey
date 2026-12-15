@@ -1,7 +1,8 @@
 """The runner configuration refuses an array channel larger than its array byte limit.
 
-A waveform channel is served as an array of doubles, ``prod(shape)`` elements
-of 8 bytes each. A channel whose array exceeds the configuration's
+A waveform channel is served on Channel Access as an array of ``prod(shape)``
+elements: doubles, of 8 bytes each, for a float element type, and 32-bit
+integers, of 4 bytes each, for an integer one. A channel whose array exceeds the configuration's
 ``max_array_bytes`` would be served truncated, so ``apply_safety`` refuses
 the view instead, naming the channel, its size and the limit. Channels within
 the limit, and scalar channels, are configured as before.
@@ -51,7 +52,7 @@ def _view(tmp_path: Path, channels: list[dict[str, Any]]) -> SimulatorView:
         "status": [],
     }
     directory = tmp_path / "view"
-    directory.mkdir()
+    directory.mkdir(parents=True)
     (directory / ADDRESSES_FILE).write_text(json.dumps(addresses), encoding="utf-8")
     (directory / VARIABLES_FILE).write_text(json.dumps(variables), encoding="utf-8")
     return SimulatorView.open(directory)
@@ -133,3 +134,42 @@ def test_an_address_the_view_does_not_name_is_not_measured(tmp_path: Path) -> No
     config = apply_safety(_config(["T:A", "T:STATUS"], limit=1), view)
 
     assert config["variables"]["T:STATUS"]["mode"] == "ro"
+
+
+def test_size_check_uses_element_size(tmp_path: Path) -> None:
+    """A million integer elements pass a 4 MB limit that as many doubles fail."""
+    limit = 4_000_000
+    typed = _view(
+        tmp_path / "typed",
+        [
+            view_channel(
+                "CAM:image", value_type="waveform", shape=[1000, 1000], element_type="uint16"
+            )
+        ],
+    )
+    doubles = _view(
+        tmp_path / "doubles",
+        [view_channel("CAM:image", value_type="waveform", shape=[1000, 1000])],
+    )
+
+    config = apply_safety(_config(["CAM:image"], limit=limit), typed)
+
+    assert config["variables"]["CAM:image"]["mode"] == "ro"
+    with pytest.raises(ValueError, match=r"CAM:image.*8000000.*4000000"):
+        apply_safety(_config(["CAM:image"], limit=limit), doubles)
+
+
+@pytest.mark.parametrize(
+    ("element_type", "size"),
+    [("uint8", 404), ("int16", 404), ("uint32", 404), ("float32", 808), ("float64", 808)],
+)
+def test_an_array_over_the_limit_is_refused_at_the_size_of_its_element_type(
+    tmp_path: Path, element_type: str, size: int
+) -> None:
+    channel = view_channel(
+        "CAM:image", value_type="waveform", shape=[101], element_type=element_type
+    )
+    view = _view(tmp_path, [channel])
+
+    with pytest.raises(ValueError, match=rf"CAM:image.*{size} bytes"):
+        apply_safety(_config(["CAM:image"], limit=400), view)

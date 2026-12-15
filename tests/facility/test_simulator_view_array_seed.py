@@ -20,6 +20,7 @@ import numpy as np
 import pytest
 
 from osprey.facility.views import view_bytes
+from osprey_connectors.simulation.texture import TextureModel
 from osprey_connectors.simulation.view import (
     ARRAYS_DIR,
     SEEDS_ARRAYS_SCHEMA,
@@ -71,6 +72,19 @@ def test_an_array_seed_is_carried_as_a_file(tmp_path: Path) -> None:
     assert _channels(view)[IMAGE]["element_type"] == "uint16"
     assert SimulatorView(view).seed(IMAGE) == {"nominal_array": _carried(source)}
     assert SimulatorView(view).channel(IMAGE).element_type == "uint16"
+
+
+def test_the_model_starts_a_channel_at_its_carried_array(tmp_path: Path) -> None:
+    _save(tmp_path)
+    view = SimulatorView(served_tree(tmp_path, readings=[IMAGE], channels={IMAGE: FRAME}))
+
+    model = TextureModel(
+        view.document(VARIABLES_FILE), view.document(SEEDS_FILE), view_dir=view.path
+    )
+
+    read = model.get([IMAGE])[IMAGE]
+    assert read.dtype == np.dtype("uint16")
+    np.testing.assert_array_equal(read, PIXELS)
 
 
 def test_two_channels_naming_the_same_file_share_one_copy(tmp_path: Path) -> None:

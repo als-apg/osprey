@@ -11,6 +11,12 @@ Stored representations:
 * ``string`` -> ``str``;
 * ``waveform`` -> a flat, row-major ``list[float]`` whose length is the
   product of ``shape``.
+
+A waveform channel states the type of its elements as ``element_type``, one of
+:data:`ELEMENT_BYTES`; one that states none holds 64-bit floats. The stored
+representation is the same list for every element type; an integer type takes
+whole numbers inside its range, and ``float32`` numbers a 32-bit float holds
+as finite.
 """
 
 from __future__ import annotations
@@ -18,6 +24,7 @@ from __future__ import annotations
 import math
 import numbers
 from collections.abc import Mapping, Sequence
+from types import MappingProxyType
 from typing import (
     TYPE_CHECKING,
     Literal,
@@ -47,14 +54,35 @@ _SHORT_TEXT_BYTES = 39
 #: A channel value in its stored representation.
 StoredValue: TypeAlias = float | int | str | list[float]
 
+#: The element type of a waveform channel that states none.
+DEFAULT_ELEMENT_TYPE = "float64"
+#: The element types a waveform channel may state, each with the bytes of one element.
+ELEMENT_BYTES: Mapping[str, int] = MappingProxyType(
+    {
+        "float64": 8,
+        "float32": 4,
+        "uint8": 1,
+        "int8": 1,
+        "uint16": 2,
+        "int16": 2,
+        "uint32": 4,
+        "int32": 4,
+    }
+)
+#: The largest finite 32-bit float.
+_FLOAT32_MAX = 3.4028234663852886e38
+
 __all__ = [
     "DEFAULT_BOOL_OPTIONS",
+    "DEFAULT_ELEMENT_TYPE",
     "DEFAULT_VALUE_TYPE",
+    "ELEMENT_BYTES",
     "GATED_TYPES",
     "LABELLED_TYPES",
     "StoredValue",
     "channel_labels",
     "coerce",
+    "is_float_element",
     "is_waveform",
     "zero",
 ]
@@ -63,6 +91,29 @@ __all__ = [
 def is_waveform(value_type: str | None) -> bool:
     """Whether a channel of ``value_type`` carries a trace rather than a scalar."""
     return value_type == _WAVEFORM
+
+
+def is_float_element(element_type: str | None) -> bool:
+    """Whether a waveform of ``element_type`` holds floats; ``None`` means ``float64``."""
+    return (element_type or DEFAULT_ELEMENT_TYPE).startswith("float")
+
+
+def _element_span(element_type: str) -> tuple[float, float, bool]:
+    """The least and greatest number ``element_type`` takes, and whether only whole ones.
+
+    Raises:
+        ValueError: ``element_type`` is none of :data:`ELEMENT_BYTES`.
+    """
+    if element_type not in ELEMENT_BYTES:
+        raise ValueError(
+            f"unknown element_type {element_type!r} (expected one of {list(ELEMENT_BYTES)})"
+        )
+    if element_type == "float32":
+        return -_FLOAT32_MAX, _FLOAT32_MAX, False
+    bits = 8 * ELEMENT_BYTES[element_type]
+    if element_type.startswith("u"):
+        return 0, 2**bits - 1, True
+    return -(2 ** (bits - 1)), 2 ** (bits - 1) - 1, True
 
 
 def _refuse(value: object, value_type: str, reason: str) -> ValueError:
@@ -177,6 +228,7 @@ def coerce(
     value_type: Literal["float"],
     options: Sequence[str] | None = None,
     shape: Sequence[int] | None = None,
+    element_type: str | None = None,
 ) -> float: ...
 @overload
 def coerce(
@@ -184,6 +236,7 @@ def coerce(
     value_type: Literal["int"],
     options: Sequence[str] | None = None,
     shape: Sequence[int] | None = None,
+    element_type: str | None = None,
 ) -> int: ...
 @overload
 def coerce(
@@ -191,6 +244,7 @@ def coerce(
     value_type: Literal["bool", "enum", "string"],
     options: Sequence[str] | None = None,
     shape: Sequence[int] | None = None,
+    element_type: str | None = None,
 ) -> str: ...
 @overload
 def coerce(
@@ -198,6 +252,7 @@ def coerce(
     value_type: Literal["waveform"],
     options: Sequence[str] | None = None,
     shape: Sequence[int] | None = None,
+    element_type: str | None = None,
 ) -> list[float]: ...
 @overload
 def coerce(
@@ -205,12 +260,14 @@ def coerce(
     value_type: str | None,
     options: Sequence[str] | None = None,
     shape: Sequence[int] | None = None,
+    element_type: str | None = None,
 ) -> StoredValue: ...
 def coerce(
     value: object,
     value_type: str | None,
     options: Sequence[str] | None = None,
     shape: Sequence[int] | None = None,
+    element_type: str | None = None,
 ) -> StoredValue:
     """Coerce ``value`` to the stored representation of ``value_type``.
 
@@ -222,13 +279,17 @@ def coerce(
         shape: The dimensions of a ``waveform`` channel, or the length of a
             long-text ``string`` channel; a ``string`` channel without it
             is short text.
+        element_type: The element type of a ``waveform`` channel, one of
+            :data:`ELEMENT_BYTES`; ``None`` means ``float64``. Read for a
+            waveform only.
 
     Returns:
         The coerced value in its stored representation.
 
     Raises:
         ValueError: The value is refused for the type; the message names the
-            type and the value.
+            type and the value. A waveform element its ``element_type`` does
+            not take is named alone, without the array.
     """
     value_type = value_type or DEFAULT_VALUE_TYPE
     if value_type == "float":
@@ -271,7 +332,21 @@ def coerce(
             raise _refuse(
                 value, value_type, f"expected {size} values for shape {list(shape or ())}"
             )
-        return [float(item) for item in reals]
+        stored = [float(item) for item in reals]
+        if element_type is not None and element_type != DEFAULT_ELEMENT_TYPE:
+            low, high, whole = _element_span(element_type)
+            for number in stored:
+                if whole and not number.is_integer():
+                    raise ValueError(
+                        f"a waveform of {element_type} takes whole numbers, and {number!r} is "
+                        "no whole number"
+                    )
+                if not low <= number <= high:
+                    raise ValueError(
+                        f"a waveform of {element_type} takes {low} to {high}, and "
+                        f"{int(number) if whole else number!r} is outside {element_type}"
+                    )
+        return stored
     raise ValueError(f"unknown value_type {value_type!r} (expected one of {list(_VALUE_TYPES)})")
 
 
