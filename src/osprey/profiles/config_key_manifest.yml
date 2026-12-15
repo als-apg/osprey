@@ -4116,8 +4116,8 @@ keys:
   web.voice: {rendered: false, evidence: '\.get\("web", \{\}\)\.get\("voice", \{\}\)', default: {}}
   web.voice.inputs: {rendered: false, evidence: '_voice_inputs\(voice\.get\("inputs"\)\)', default: [button]}
   web.voice.key: {rendered: false, evidence: 'voice\.get\("key"\) or DEFAULT_KEY', default: Ctrl+Shift+Space}
-  web.voice.model: {rendered: false, evidence: 'voice\.get\("model"\) or DEFAULT_MODEL', default: small.en}
-  web.voice.model_dir: {rendered: false, evidence: 'voice\.get\("model_dir"\)', default: derived, default_note: "Whisper's own cache, $XDG_CACHE_HOME/whisper or ~/.cache/whisper"}
+  web.voice.model: {rendered: false, evidence: '_model\(voice\.get\("model"\)\)', default: small.en}
+  web.voice.model_dir: {rendered: false, evidence: 'voice\.get\("model_dir"\)', default: derived, default_note: "Whisper's own cache, $XDG_CACHE_HOME/whisper or ~/.cache/whisper", path: protect}
   web.voice.threads: {rendered: false, evidence: '_number\(voice, "threads"', default: 4}
   web.voice.idle_minutes: {rendered: false, evidence: '_number\(voice, "idle_minutes"', default: 10}
   web.config_panel:

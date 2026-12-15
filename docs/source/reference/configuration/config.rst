@@ -721,11 +721,15 @@ operator who does not use voice input costs nothing.
        terminal already uses, and tells the operator.
    * - ``web.voice.model``
      - ``small.en``
-     - The Whisper model: a name (``base.en`` is faster and less accurate) or
-       the path to a ``.pt`` file.
+     - The Whisper model, by name (``base.en`` is faster and less accurate).
+       The server loads ``<name>.pt`` from ``web.voice.model_dir``, so a site's
+       own model goes there under its own name.
    * - ``web.voice.model_dir``
      - ``~/.cache/whisper``
-     - The directory that holds the model file for a model name.
+     - The directory that holds the model files. A relative path is read from
+       the project root. When the key is set, ``osprey build`` protects the
+       directory from the agent's Python executor, so agent code cannot replace
+       a model.
    * - ``web.voice.threads``
      - ``4``
      - The CPU threads for one transcription. Each process transcribes one

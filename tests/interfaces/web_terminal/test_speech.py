@@ -130,9 +130,9 @@ def test_a_model_name_finds_the_file_whisper_keeps_for_it(tmp_path, model, file)
     assert speech.VoiceSettings(model=model, model_dir=tmp_path).model_file() == tmp_path / file
 
 
-def test_a_model_path_is_the_file(tmp_path):
-    checkpoint = tmp_path / "site-tuned.pt"
-    assert speech.VoiceSettings(model=str(checkpoint)).model_file() == checkpoint
+def test_a_site_model_is_found_by_its_name(tmp_path):
+    settings = speech.VoiceSettings(model="site-tuned", model_dir=tmp_path)
+    assert settings.model_file() == tmp_path / "site-tuned.pt"
 
 
 # ---- spoken_text -----------------------------------------------------------
@@ -287,7 +287,8 @@ def stand_in_whisper(tmp_path, monkeypatch):
                     text = f"{self.name} {torch.threads} {os.getpid()}"
                     return {"text": text, "segments": []}
 
-            def load_model(name, download_root=None):
+            def load_model(path):
+                name = os.path.basename(path).removesuffix(".pt")
                 if name == "broken":
                     raise RuntimeError("bad checkpoint")
                 return _Model(name)
@@ -412,6 +413,13 @@ def test_the_rest_of_web_voice_is_read(monkeypatch):
     assert speech.voice_settings() == speech.VoiceSettings(
         ("key",), "F8", "base.en", Path("/opt/whisper"), 8, 0.0
     )
+
+
+@pytest.mark.parametrize("model", ["/srv/models/site.pt", "site.pt", "models/site"])
+def test_a_model_path_warns_and_gives_the_default(monkeypatch, caplog, model):
+    config_says(monkeypatch, {"web": {"voice": {"model": model}}})
+    assert speech.voice_settings().model == "small.en"
+    assert "web.voice.model_dir" in caplog.text
 
 
 @pytest.mark.parametrize(

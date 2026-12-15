@@ -47,6 +47,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from osprey.utils.config_paths import resolve_config_relative_path
+
 logger = logging.getLogger(__name__)
 
 #: The Whisper model used when ``web.voice.model`` is unset: English-only.
@@ -107,10 +109,8 @@ class VoiceSettings:
     idle_minutes: float = DEFAULT_IDLE_MINUTES
 
     def model_file(self) -> Path:
-        """The model's checkpoint: ``model`` itself when it is a path to a
-        ``.pt`` file, else the file Whisper keeps for that name in ``model_dir``."""
-        if self.model.endswith(".pt") or os.sep in self.model:
-            return Path(self.model).expanduser()
+        """The model's checkpoint: ``<model>.pt`` in ``model_dir``, the file
+        Whisper keeps for that name (a site's own model goes there too)."""
         return self.model_dir / f"{_MODEL_FILE_ALIASES.get(self.model, self.model)}.pt"
 
 
@@ -157,12 +157,29 @@ def _number(voice: dict[str, Any], key: str, default: float, minimum: float) -> 
     return raw
 
 
+def _model(raw: Any) -> str:
+    """``web.voice.model``: a model name; a path warns and gives the default,
+    since the file belongs in ``web.voice.model_dir``."""
+    name = str(raw or "").strip()
+    if not name:
+        return DEFAULT_MODEL
+    if "/" in name or os.sep in name or name.endswith(".pt"):
+        logger.warning(
+            "web.voice.model is a model name; put %s in web.voice.model_dir. Using %s",
+            name,
+            DEFAULT_MODEL,
+        )
+        return DEFAULT_MODEL
+    return name
+
+
 def voice_settings() -> VoiceSettings:
     """``web.voice`` from the deployment's config.
 
     Mistakes warn and are worked around (see :func:`_voice_inputs`), and an
     unreadable config gives the defaults: a settings mistake never blocks the
-    chat.
+    chat. A relative ``model_dir`` is read from the project root, as the build
+    reads it when it protects that directory from agent code.
     """
     try:
         from osprey_connectors.workspace import load_osprey_config
@@ -177,8 +194,8 @@ def voice_settings() -> VoiceSettings:
     return VoiceSettings(
         inputs=_voice_inputs(voice.get("inputs")),
         key=str(voice.get("key") or DEFAULT_KEY).strip() or DEFAULT_KEY,
-        model=str(voice.get("model") or DEFAULT_MODEL).strip() or DEFAULT_MODEL,
-        model_dir=Path(model_dir).expanduser() if model_dir else _default_model_dir(),
+        model=_model(voice.get("model")),
+        model_dir=resolve_config_relative_path(model_dir) if model_dir else _default_model_dir(),
         threads=int(_number(voice, "threads", DEFAULT_THREADS, 1)),
         idle_minutes=float(_number(voice, "idle_minutes", DEFAULT_IDLE_MINUTES, 0)),
     )
@@ -225,17 +242,16 @@ class SpeechBusy(RuntimeError):
 _worker_model: Any = None
 
 
-def _worker_init(model: str, model_dir: str, threads: int) -> None:
-    """Load the model once, with PyTorch held to *threads*."""
+def _worker_init(model_file: str, threads: int) -> None:
+    """Load the model once, from its file, with PyTorch held to *threads*."""
     os.environ["OMP_NUM_THREADS"] = str(threads)
     os.environ["MKL_NUM_THREADS"] = str(threads)
     torch = importlib.import_module("torch")
     torch.set_num_threads(threads)
     whisper = importlib.import_module("whisper")
     global _worker_model
-    # status() checked that the file is in model_dir, so this loads it
-    # rather than downloading it.
-    _worker_model = whisper.load_model(model, download_root=model_dir)
+    # By path, so Whisper never downloads: status() checked the file is there.
+    _worker_model = whisper.load_model(model_file)
 
 
 def _worker_transcribe(path: str) -> str:
@@ -293,7 +309,7 @@ class Transcriber:
                 # A fresh interpreter: a fork would copy the web process.
                 mp_context=multiprocessing.get_context("spawn"),
                 initializer=_worker_init,
-                initargs=(s.model, str(s.model_dir), s.threads),
+                initargs=(str(s.model_file()), s.threads),
             )
         return self._pool
 
