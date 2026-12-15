@@ -24,20 +24,13 @@ import yaml
 
 from osprey.agent_runner.build_artifacts.catalog import BuildArtifact, BuildArtifactCatalog
 from osprey.agent_runner.build_artifacts.ownership import get_user_owned
-from osprey.cli.profile_conventions import (
-    CONTEXT_BASELINE_FILENAME,
-    CONTEXT_RULE_PATH,
-    PER_USER_CONTEXT_DIRNAME,
-)
 from osprey.cli.templates.manager import TemplateManager
-from osprey.cli.templates.manifest import load_project_manifest, recorded_claude_md_template
 from osprey.interfaces.web_terminal.ownership import (
     generated_project_paths,
     owning_profile_root,
     profile_artifacts,
     reserved_write_channel,
 )
-from osprey.repo_layout import display_path
 from osprey_connectors.config import resolve_env_vars
 
 logger = logging.getLogger(__name__)
@@ -54,8 +47,13 @@ _EXT_LANG = {
 _FM_RE = re.compile(r"^---\n(.*?)\n---", re.DOTALL)
 _PY_FM_RE = re.compile(r'^(?:#!.*\n)?"""\n---\n(.*?)\n---', re.DOTALL)
 
-# Subdirectories under .claude/ to scan for artifact files
-_CLAUDE_SUBDIRS = ("agents", "commands", "hooks", "output-styles", "rules", "skills")
+# Subdirectories under .claude/ to scan for artifact files. Instruction
+# pieces are built into CLAUDE.md, helpers and skills; the build writes no
+# .claude/rules/ file, so that directory is no artifact home.
+_CLAUDE_SUBDIRS = ("agents", "commands", "hooks", "output-styles", "skills")
+
+# Catalog categories whose output paths the build no longer writes.
+_UNWRITTEN_CATEGORIES = frozenset({"rules"})
 
 # Config-tier files: (relative_path, relative_path) — checked first in scan order
 _CONFIG_FILES = (
@@ -74,9 +72,7 @@ class ScaffoldGalleryService:
 
     def __init__(self, project_dir: Path) -> None:
         self.project_dir = project_dir
-        self._registry = BuildArtifactCatalog.default(
-            claude_md_template=recorded_claude_md_template(load_project_manifest(project_dir))
-        )
+        self._registry = BuildArtifactCatalog.default()
         self._profile_root = owning_profile_root(project_dir)
         self._manager: TemplateManager | None = None
         self._ctx: dict[str, Any] | None = None
@@ -203,11 +199,6 @@ class ScaffoldGalleryService:
                         "language": self._infer_language(art.output_path),
                     }
                 )
-            elif rel_path == CONTEXT_RULE_PATH:
-                # The user's context, written here by web-terminal seeding:
-                # neither a template nor the user's file, and read-only
-                # because the profile's context files are where it changes.
-                result.append(self._seeded_context_entry())
             else:
                 # Not in registry — check if it's a registered custom artifact
                 canonical = self._path_to_canonical(rel_path)
@@ -258,34 +249,11 @@ class ScaffoldGalleryService:
 
         return result
 
-    def _seeded_context_entry(self) -> dict[str, Any]:
-        """The gallery card for the context web-terminal seeding wrote."""
-        baseline = display_path(PER_USER_CONTEXT_DIRNAME, CONTEXT_BASELINE_FILENAME)
-        extra = display_path(PER_USER_CONTEXT_DIRNAME, "<user>", "extra.md")
-        return {
-            "name": self._path_to_canonical(CONTEXT_RULE_PATH),
-            "category": "rules",
-            "summary": "This terminal's user context, seeded from the profile",
-            "description": (
-                f"Written by web-terminal seeding from the profile's `{baseline}` and "
-                f"`{extra}`; edit those files to change it."
-            ),
-            "output_path": CONTEXT_RULE_PATH,
-            "status": "framework",
-            "custom": False,
-            "language": "markdown",
-        }
-
     # ── Content retrieval ─────────────────────────────────────────────
 
     def get_content(self, name: str) -> dict[str, Any]:
         """Get the active content for an artifact (always reads from disk)."""
         art = self._registry.get(name)
-        if art is None and name == self._path_to_canonical(CONTEXT_RULE_PATH):
-            content = self._safe_read(self.project_dir / CONTEXT_RULE_PATH)
-            if content is None:
-                raise FileNotFoundError(f"Seeded context not found: {CONTEXT_RULE_PATH}")
-            return {"content": content, "source": "seeded", "language": "markdown"}
         if art is None:
             return self._get_custom_content(name)
 
@@ -349,12 +317,14 @@ class ScaffoldGalleryService:
     @property
     def _scan_dirs(self) -> tuple[str, ...]:
         """Categories where users may create new .md files (excludes hooks and config)."""
-        return tuple(sorted(self._registry.categories - {"config", "hooks"}))
+        return tuple(
+            sorted(self._registry.categories - {"config", "hooks"} - _UNWRITTEN_CATEGORIES)
+        )
 
     def scan_untracked(self) -> list[dict[str, Any]]:
         """Find files in .claude/ that are active in Claude Code but not managed.
 
-        Scans .claude/{rules,agents,commands,skills}/ for .md files whose
+        Scans .claude/{agents,commands,skills,...}/ for .md files whose
         output path doesn't match any registered artifact, whose derived
         canonical name isn't already in ``scaffold.user_owned``, and which is
         not in the protected set
@@ -410,7 +380,7 @@ class ScaffoldGalleryService:
     def _path_to_canonical(rel_path: str) -> str:
         """Derive a canonical name from a relative output path.
 
-        ``.claude/rules/test.md`` -> ``rules/test``. Only ``.md`` is stripped:
+        ``.claude/skills/test.md`` -> ``skills/test``. Only ``.md`` is stripped:
         a hook keeps its ``.py``, because that is the name it is owned under
         (the inverse of :meth:`_canonical_to_path`).
         """
@@ -555,7 +525,13 @@ class ScaffoldGalleryService:
         return self._manager, self._ctx  # type: ignore[return-value]
 
     def _render_framework(self, art: BuildArtifact) -> str:
-        """Render the framework template with the current config context."""
+        """Render the framework template as the build places it, for the current config.
+
+        A helper is assembled with the everyone text the render's pieces record
+        names (:func:`~osprey.cli.templates.claude_code.framework_helper_text`).
+        """
+        from osprey.cli.templates.claude_code import framework_helper_text
+
         manager, ctx = self._ensure_template_context()
         claude_code_dir = manager.template_root / "claude_code"
         template_file = claude_code_dir / art.template_path
@@ -567,7 +543,9 @@ class ScaffoldGalleryService:
             template_rel = f"claude_code/{art.template_path}"
             template = manager.jinja_env.get_template(template_rel)
             rendered: str = template.render(**ctx)
-            return rendered
+            return framework_helper_text(
+                self.project_dir, art.output_path, rendered, manager.jinja_env, ctx
+            )
         text: str = template_file.read_text(encoding="utf-8")
         return text
 

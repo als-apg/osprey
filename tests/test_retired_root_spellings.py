@@ -145,7 +145,7 @@ LINE_ALLOWLIST: Mapping[tuple[str, str], str] = {
         "The build states data/facility/ariel/vocabulary.yml",
     ): "names the render's copy, which the render still places under data/",
     (
-        "src/osprey/templates/claude_code/claude/skills/pyaml-tools/SKILL.md.j2",
+        "src/osprey/templates/claude_code/claude/skills/_pieces/pyaml-tools/measure-through-pyaml-measure-tail.md",
         "exceeds half its `max_step` in `data/facility/limits.yaml`",
     ): "the agent reads the render's facility tree",
     (
@@ -176,10 +176,6 @@ LINE_ALLOWLIST: Mapping[tuple[str, str], str] = {
         "src/osprey/cli/templates/manager.py",
         "project's ``data/facility`` beside the deployment's own content",
     ): "names the render's facility tree",
-    (
-        "docs/source/how-to/build-profiles.rst",
-        "- web-terminal-context/base.md   #",
-    ): "an exclude entry names an artifact by its convention key, not a path",
 }
 
 #: Who a retired path is spelled as belonging to when it is the deployment's.

@@ -93,12 +93,24 @@ def project_dir(tmp_path):
     (render / ".mcp.json").write_text(json.dumps(mcp_json, indent=2))
 
     claude_dir = render / ".claude"
-    (claude_dir / "rules").mkdir(parents=True)
     (claude_dir / "agents").mkdir(parents=True)
     (claude_dir / "skills" / "session-report").mkdir(parents=True)
 
-    (claude_dir / "rules" / "safety.md").write_text("# Safety Rules")
-    (claude_dir / "rules" / "error-handling.md").write_text("# Error Handling")
+    # The build's record of the instruction pieces it placed; one that is not
+    # present for this login is listed nowhere.
+    from osprey.cli.build_persistence import PIECES_RECORD_SCHEMA, write_pieces_record
+
+    write_pieces_record(
+        render,
+        {
+            "schema": PIECES_RECORD_SCHEMA,
+            "pieces": [
+                {"name": "safety", "present": True},
+                {"name": "error-handling", "present": True},
+                {"name": "test-ioc-safety", "present": False},
+            ],
+        },
+    )
     (claude_dir / "agents" / "channel-finder.md").write_text("# Channel Finder")
     (claude_dir / "skills" / "session-report" / "SKILL.md").write_text("# Session Report")
 
@@ -149,7 +161,7 @@ async def test_inspect_returns_all_sections(project_dir):
         "mcp_servers",
         "settings",
         "hooks",
-        "rules",
+        "instructions",
         "agents",
         "skills",
         "environment",
@@ -177,9 +189,9 @@ async def test_inspect_config_content(project_dir):
     [
         # setup_inspect returns .mcp.json content.
         pytest.param(("mcp_servers", "mcpServers"), "workspace", id="mcp_servers"),
-        # setup_inspect lists rule files and agent files.
-        pytest.param(("rules",), "safety.md", id="rules-safety"),
-        pytest.param(("rules",), "error-handling.md", id="rules-error-handling"),
+        # setup_inspect lists the placed instruction pieces and agent files.
+        pytest.param(("instructions",), "safety", id="instructions-safety"),
+        pytest.param(("instructions",), "error-handling", id="instructions-error-handling"),
         pytest.param(("agents",), "channel-finder.md", id="agents"),
         # setup_inspect lists skill directories.
         pytest.param(("skills",), "session-report", id="skills"),
@@ -188,7 +200,7 @@ async def test_inspect_config_content(project_dir):
     ],
 )
 async def test_inspect_lists_the_project_surface(project_dir, section, member):
-    """setup_inspect reports the project's MCP servers, rules, agents, skills and hooks."""
+    """setup_inspect reports the project's MCP servers, instructions, agents, skills and hooks."""
     fn = _get_setup_inspect()
     config = yaml.safe_load((project_dir / "config.yml").read_text())
     with _patch_config_path(project_dir), _patch_load_config(config):
@@ -741,3 +753,14 @@ async def test_inspect_masks_a_secret_typed_into_a_nested_block(project_dir):
         "enabled": True,
         "settings": {"patterns_enabled": True},
     }
+
+
+@pytest.mark.asyncio
+async def test_inspect_lists_only_placed_instruction_pieces(project_dir):
+    """A piece the record marks absent for this login is not listed."""
+    fn = _get_setup_inspect()
+    config = yaml.safe_load((project_dir / "config.yml").read_text())
+    with _patch_config_path(project_dir), _patch_load_config(config):
+        result = json.loads(await fn())
+
+    assert result["instructions"] == ["error-handling", "safety"]

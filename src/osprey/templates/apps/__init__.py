@@ -18,8 +18,8 @@ deployment needs beside its profile, never configuration:
   repository's ``agent/mcp_servers/`` directory and launched by the profile's
   ``mcp_servers:`` entries.
 - ``agent/context/`` (optional) : the bundle's ``base.md`` for the web
-  terminal, overriding the framework fallback under
-  ``templates/claude_code/web-terminal-context/``.
+  terminal, replacing the body of the ``web-terminal-base`` instruction piece
+  (the shared base text every login's ``CLAUDE.md`` carries).
 
 No bundle renders ``config.yml`` or ``README.md``: every project file renders
 from ``templates/project/``, and what a deployment configures is spelled in
