@@ -151,8 +151,12 @@ def _profile_edits() -> dict[str, Any]:
     finder answers from the hierarchical database the bundle ships). The stored
     archive, the live stand-in, the bluesky stack, dispatch, the record archive
     and the web terminals are trimmed as the chart-value-reading lane trims
-    them. The preset's ``channel_directory`` section, with its replayed alarm feed,
-    stays as the preset ships it.
+    them. The preset's bundled application goes as well, under ``apps: {}``:
+    it would deploy beside the simulator. The preset's ``channel_directory``
+    section, with its replayed alarm feed, stays as the preset ships it, less
+    its server fleet: ``channel_directory.fleet`` is nulled because its injector
+    would add the ``server_fleet`` service, and the scenarios score the
+    directory's own IOC health PVs, not the fleet's entry.
     """
     return _orm_stack.knowledge_services_off(
         {
@@ -160,6 +164,7 @@ def _profile_edits() -> dict[str, Any]:
                 "control_system.type": "virtual_accelerator",
                 "modules.web_terminals.enabled": False,
                 "claude_code.servers.bluesky.enabled": False,
+                "channel_directory.fleet": None,
             },
             "va_archiver": None,
             "virtual_accelerator": {"live_standin": None},
@@ -167,6 +172,7 @@ def _profile_edits() -> dict[str, Any]:
             "bluesky_web": None,
             "dispatch": None,
             "services": {},
+            "apps": {},
         }
     )
 
