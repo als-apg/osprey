@@ -10,6 +10,8 @@ guarded-run directory the run stops before the tool is called.
 from __future__ import annotations
 
 import copy
+import json
+import textwrap
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -19,7 +21,13 @@ import pytest
 from pyaml.accelerator import Accelerator
 
 import osprey.runtime
-from osprey.runtime.guarded_run import GuardedRunDirError, lock
+from osprey.runtime.guarded_run import (
+    ActionContext,
+    GuardedRunDirError,
+    guarded_run_target,
+    lock,
+    target_limits_off,
+)
 from osprey_connectors.control_system._base import ChannelWriteResult, WriteOutcome
 from osprey_connectors.control_system._limits_validator import (
     ChannelLimitsConfig,
@@ -31,6 +39,7 @@ from osprey_connectors.errors import (
 )
 from osprey_connectors.types import LIMITS_MODE_EXCLUSIVE
 from pyaml_cs_osprey import _run
+from pyaml_cs_osprey._run import OUTSIDE_A_RUN
 from pyaml_cs_osprey.catalog import parse_reference
 from pyaml_cs_osprey.device import OspreyDevice
 from pyaml_cs_osprey.devices import OspreyDeviceList
@@ -40,6 +49,7 @@ from pyaml_cs_osprey.errors import (
     OspreyWriteRefused,
 )
 from pyaml_cs_osprey.run_tool import run_tool
+from tests.mcp_server.python_executor.test_approved_call_forwarding import _Sandbox
 from tests.pyaml_cs_osprey.conftest import DictConnector, RunRecord
 
 MAGNET = "QF_001"
@@ -134,6 +144,71 @@ class TestExecuteIsReadOnly:
         with pytest.raises(OspreyWriteRefused, match="only inside pyaml_measure"):
             _strength(sr).set(1.5)
         assert connector.puts == []
+
+
+#: ``execute`` user code that wraps a pyAML set in ``run_tool`` itself; it
+#: reports how the call ended in ``results``.
+_EXECUTE_CALLS_RUN_TOOL = textwrap.dedent(
+    f"""
+    import copy
+    from pyaml.accelerator import Accelerator
+    from pyaml_cs_osprey.errors import OspreyWriteRefused
+    from pyaml_cs_osprey.run_tool import run_tool
+
+    sr = Accelerator.from_dict(copy.deepcopy({CONFIG!r}))
+    strength = sr.live.magnet.get(name={MAGNET!r}).strength
+    try:
+        run = run_tool(strength.set, 1.5)
+    except OspreyWriteRefused as refused:
+        results = {{"refused": refused.reason, "address": refused.channel_address}}
+    else:
+        results = {{"completed": run.completed, "moved": run.moved}}
+    """
+)
+
+
+class TestExecuteCannotWriteThroughRunTool:
+    """``run_tool`` called by ``execute`` user code is not a ``pyaml_measure`` run.
+
+    ``execute`` holds the target's run lock with the context the wrapper names;
+    user code that imports ``run_tool`` and passes it a pyAML set is still an
+    ``execute`` write, so it is refused and nothing reaches the machine.
+    """
+
+    def test_a_readwrite_execute_script_that_calls_run_tool_is_refused_with_no_put(
+        self, tmp_path: Path
+    ) -> None:
+        sandbox = _Sandbox(tmp_path / "repo", {SETPOINT: 1.0, READBACK: 1.0})
+
+        metadata = sandbox.run({}, _EXECUTE_CALLS_RUN_TOOL)
+
+        assert "_results" in metadata, metadata.get("traceback")
+        machine = json.loads(sandbox.values_path.read_text(encoding="utf-8"))
+        assert machine[SETPOINT] == 1.0, "the setpoint never moved"
+        assert metadata["_results"] == {"refused": OUTSIDE_A_RUN, "address": SETPOINT}
+
+    def test_run_tool_under_the_lock_as_execute_holds_it_is_refused_with_no_put(
+        self, sr: Accelerator, connector: _CountingConnector
+    ) -> None:
+        target = guarded_run_target(None)
+        held_as_execute = ActionContext(
+            target=target,
+            owner=None,
+            approved_target=target,
+            limits_off=target_limits_off(target),
+        )
+
+        refused: OspreyWriteRefused | None = None
+        with lock(None, context=held_as_execute):
+            try:
+                run_tool(_strength(sr).set, 1.5)
+            except OspreyWriteRefused as exc:
+                refused = exc
+
+        assert connector.puts == []
+        assert connector._state[SETPOINT] == 1.0
+        assert refused is not None
+        assert refused.reason == OUTSIDE_A_RUN
 
 
 class TestRunToolWrites:
