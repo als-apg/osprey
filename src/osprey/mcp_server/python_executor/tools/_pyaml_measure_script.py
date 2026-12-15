@@ -466,7 +466,7 @@ def observables(measured, holder, bpm_array):
         return [[str(n), str(p)] for n, p in zip(names, planes)]
     if names:
         return [split_label(str(n)) for n in names]
-    bpms = list(holder.diagnostic.bpms.get(bpm_array).names())
+    bpms = list(holder.diagnostic.bpm.get_array(bpm_array).names())
     return [[n, "x"] for n in bpms] + [[n, "y"] for n in bpms]
 
 
@@ -575,7 +575,7 @@ def plan(holder, copy_dir):
         members = {m.get_name(): m for name in magnets["members"] for m in getattr(tool, name)}
     else:
         array_name = getattr(tool, magnets["array"])
-        members = {m.get_name(): m for m in holder.magnets.get(array_name)}
+        members = {m.get_name(): m for m in holder.magnet.get_array(array_name)}
     if BY == "group":
         group = PLAN.get("group")
         if not group:

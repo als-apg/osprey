@@ -98,7 +98,7 @@ CONFIG: dict[str, Any] = {
         *(_magnet("sextupole", name, "1/m**2") for name in SEXTS),
         *(
             {
-                "type": "pyaml.diagnostics.bpm.bpm",
+                "type": "pyaml.diagnostics.bpm",
                 "name": name,
                 "x_pos": f"{name}:x[m]",
                 "y_pos": f"{name}:y[m]",
@@ -326,6 +326,35 @@ class TestEveryPath:
         first, _value = connector.puts[0]
         assert run.moved[first] == pytest.approx(SETPOINTS[first])
         assert measurement._callback is None
+
+    @pytest.mark.usefixtures("connector")
+    def test_every_step_callback_says_which_step_it_reports(
+        self, kind: str, sr: Accelerator
+    ) -> None:
+        # pyAML hands the callback the tool's callback data, not an argument of
+        # send_callback: a step reported without its index names no variable, and a
+        # stopped run then lists every variable as missing.
+        seen: list[tuple[Action, dict[str, Any]]] = []
+
+        def record(action: Action, data: dict[str, Any]) -> bool:
+            seen.append((action, dict(data)))
+            return True
+
+        measurement = PATHS[kind][0](sr.live)
+        run = run_tool(measurement.measure, callback=record)
+
+        assert run.completed is True
+        # The chromaticity monitor a crm run reads through reports its own RF steps
+        # on the same callback; only the measurement's own steps are judged here.
+        steps = [
+            data
+            for action, data in seen
+            if action in (Action.APPLY, Action.RESTORE) and data.get("source") is measurement
+        ]
+        assert steps, "the run reported its steps"
+        assert all("idx" in data for data in steps)
+        if kind in ("trm", "crm"):
+            assert all("group" in data for data in steps)
 
 
 class TestCalls:
