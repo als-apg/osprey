@@ -1126,3 +1126,55 @@ def test_both_wrappers_stop_an_unfinished_move_before_the_grant_is_released(
 
     assert not isinstance(failure.value, PositionerStopError)
     _stopped_under_one_grant(ledger, person, connector)
+
+
+# --- a survey stopped at the cap inside a plan that restores in ``finally`` --
+
+
+def _restoring_scan(devices: Any, params: Any) -> Iterator[Any]:
+    """Step the quad through the points inside a stage wrapper, and put it back in ``finally``.
+
+    The shape of the shipped ``orm`` plan: a restore that yields when the plan
+    is closed, so closing it mid-sweep raises ``generator ignored GeneratorExit``.
+    """
+    from bluesky import preprocessors as bpp
+
+    quad = devices[params.quad]
+
+    def sweep() -> Iterator[Any]:
+        try:
+            yield from _scan(devices, params)
+        finally:
+            yield from bps.mv(quad, 0.0)
+
+    yield from bpp.stage_wrapper(sweep(), [quad])
+
+
+def test_a_survey_stopped_at_the_cap_inside_a_restoring_plan_is_incomplete_and_does_not_raise(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(write_grant, "SURVEY_MESSAGE_CAP", 3)
+    device = ConnectorSettable(_Connector(), CHANNEL, name=DEVICE)
+    params = _Params(points=[float(point) for point in range(1, 11)])
+
+    survey = write_grant.survey_writes(lambda: _restoring_scan({DEVICE: device}, params))
+    with pytest.raises(StopIteration) as done:
+        next(survey)
+
+    result = done.value.value
+    assert result.complete is False
+    assert result.steps == 1  # stage, set 1.0, wait: the cap stops it there
+    assert set(result.ranges) == {CHANNEL}
+
+
+def test_a_plan_whose_survey_hits_the_cap_inside_a_restoring_plan_still_runs(
+    person: _Person, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(write_grant, "SURVEY_MESSAGE_CAP", 3)
+    connector = _Connector()
+
+    _run(_restoring_scan, connector)
+
+    assert connector.writes == [1.0, 2.0, 3.0, 0.0]
+    # An incomplete survey is given headroom, as a plan that reads is.
+    assert person.seen[0].steps == 1 + write_grant.EXTRA_STEPS_FLOOR
