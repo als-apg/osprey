@@ -689,6 +689,38 @@ channel, and with ``value-invalid`` when the channel is no waveform, the file
 holds a word that is no finite number, or it holds another count of numbers
 than the channel's ``shape`` takes.
 
+A waveform channel holds 64-bit floats unless its record states
+``element_type``: one of ``float64``, ``float32``, ``uint8``, ``int8``,
+``uint16``, ``int16``, ``uint32`` and ``int32``. The simulator serves the
+channel in that type. A camera image of 16-bit pixels, 1024 rows of 1280:
+
+.. code-block:: yaml
+
+   # records/channels.yaml
+   - id: ES1:DIAG:SCREEN:01:IMAGE:WAVEFORM
+     value_type: waveform
+     element_type: uint16
+     shape: [1024, 1280]
+
+   # the channel's seed
+   ES1:DIAG:SCREEN:01:IMAGE:WAVEFORM:
+     nominal_file: simulation/frames/screen_01.npy
+
+A ``nominal_file`` whose name ends in ``.npy`` is a NumPy array file, as
+``numpy.save`` writes it. The build reads its header only and copies the file
+into the simulator view, so a frame of a million pixels is never a list. The
+file's array has the channel's ``shape``, or one dimension of as many
+elements, and the channel's ``element_type``; the build stops with
+``value-invalid`` when it has another, or when the file is in Fortran order,
+in another byte order than the machine's, holds Python objects or records, or
+is cut short. A text file or an inline ``nominal`` seeds a typed waveform as
+well: for an integer type every number is whole and inside the type's range,
+or the build stops with ``value-invalid``. ``pulse`` on a waveform of an
+integer type stops the build with ``seed-invalid``, and ``noise`` and
+``drift`` are for float channels, not waveforms. A client's write to a typed
+waveform is refused whole when one element is no whole number or lies outside
+the type's range; nothing is wrapped.
+
 ``pulse`` gives a waveform channel its trace. It names two other channels:
 ``driver``, whose reading scales the trace, and ``enable``, which switches it
 on. The trace's shape is fixed in code, not in the seed; with ``enable`` off

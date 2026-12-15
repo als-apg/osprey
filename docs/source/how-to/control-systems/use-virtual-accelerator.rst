@@ -1639,8 +1639,10 @@ turn record that is not a float, and an input whose
 ``engine`` is not one ``{signal: ...}`` the ring reads. The model fails to
 build, with the text in its status channel, when an ``rf_switch`` is wired
 over a deck with no RF cavity. The container refuses to start when an array
-is larger than the configuration's ``max_array_bytes`` at 8 bytes a sample,
-naming the channel and both sizes.
+is larger than the configuration's ``max_array_bytes``, naming the channel and
+both sizes. A sample counts as Channel Access carries it: 8 bytes for a
+waveform of a float ``element_type``, which is every waveform that states
+none, and 4 bytes for one of an integer type.
 
 **The response matrix.** ``model_response_matrix`` takes ``kind``, in the
 Python executor tool (:doc:`/reference/contracts/python-executor`) and in
