@@ -66,7 +66,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 14, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 15, 2026"/>
   </head>
   
   
@@ -674,13 +674,13 @@ library’s <code class="docutils literal notranslate"><span class="pre">navigat
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">facility/overview</span></code>: a plan of the machine that opens each part’s screen.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">injector/</span></code>: <code class="docutils literal notranslate"><span class="pre">gtl/gtl</span></code>, <code class="docutils literal notranslate"><span class="pre">booster/booster</span></code> and <code class="docutils literal notranslate"><span class="pre">bts/bts</span></code>.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">storage-ring/</span></code>: <code class="docutils literal notranslate"><span class="pre">orbit-feedback</span></code>, <code class="docutils literal notranslate"><span class="pre">rf-phoebus/rf</span></code> and
+<li><p><code class="docutils literal notranslate"><span class="pre">storage-ring/</span></code>: <code class="docutils literal notranslate"><span class="pre">orbit-feedback</span></code>, <code class="docutils literal notranslate"><span class="pre">rf-phoebus/storage-ring-rf</span></code> and
 <code class="docutils literal notranslate"><span class="pre">sectors/sector-01</span></code> to <code class="docutils literal notranslate"><span class="pre">sectors/sector-12</span></code>.</p></li>
 </ul>
 <p>They are a starting point to replace with your facility’s own.
-<code class="docutils literal notranslate"><span class="pre">rf-phoebus/rf</span></code> is a Phoebus display that PyDMConverter converted from the
-Display Builder files (<code class="docutils literal notranslate"><span class="pre">.bob</span></code>) in <code class="docutils literal notranslate"><span class="pre">web/canopy/sources/storage-ring/rf-phoebus</span></code>,
-beside the library. After editing those, convert them again and regenerate
+<code class="docutils literal notranslate"><span class="pre">rf-phoebus/storage-ring-rf</span></code> is a Phoebus display that PyDMConverter
+converted from the Display Builder files (<code class="docutils literal notranslate"><span class="pre">.bob</span></code>) in
+<code class="docutils literal notranslate"><span class="pre">web/canopy/sources/storage-ring/rf-phoebus</span></code>, beside the library. After editing those, convert them again and regenerate
 the report (<a class="reference internal" href="#canopy-library-report"><span class="std std-ref">Regenerate the report</span></a>):</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>python<span class="w"> </span>-m<span class="w"> </span>pydmconverter<span class="w"> </span>web/canopy/sources<span class="w"> </span>web/canopy/library/screens<span class="w"> </span>bob<span class="w"> </span>--target<span class="w"> </span>react<span class="w"> </span>--override
 </pre></div>
