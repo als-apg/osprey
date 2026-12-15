@@ -29,7 +29,7 @@ from tests._facility_file import write_facility_v4, write_facility_views
 from tests._preset_data import bundle_source_root
 
 import osprey
-from osprey.cli.templates.claude_code import config_derived_context
+from osprey.cli.templates.claude_code import bundled_helper_text, config_derived_context
 from osprey.facility.views.facts import FACTS_FILE, zero_source_facts
 from osprey_facility import TEXTURE
 
@@ -149,11 +149,7 @@ def test_a_pyorbit_only_render_serves_no_deck(tmp_path: Path) -> None:
 def _render_agent(context: dict) -> str:
     from osprey.cli.templates.manager import TemplateManager
 
-    return (
-        TemplateManager()
-        .jinja_env.get_template("claude_code/claude/agents/pyat-specialist.md.j2")
-        .render(**context)
-    )
+    return bundled_helper_text(TemplateManager().jinja_env, "pyat-specialist", context)
 
 
 def test_a_pyorbit_line_beside_a_ring_lists_only_the_ring_deck(tmp_path: Path) -> None:
@@ -176,11 +172,7 @@ def test_a_pyorbit_line_beside_a_ring_lists_only_the_ring_deck(tmp_path: Path) -
     assert context["served_decks"] == [
         {"model": "SR", "path": "build/data/simulator/decks/SR.json", "periodic": True}
     ]
-    text = (
-        TemplateManager()
-        .jinja_env.get_template("claude_code/claude/agents/pyat-specialist.md.j2")
-        .render(**context)
-    )
+    text = bundled_helper_text(TemplateManager().jinja_env, "pyat-specialist", context)
     assert 'at.load_lattice("build/data/simulator/decks/SR.json")' in text
     assert ".xdxf" not in text
     assert 'at.load_lattice("build/data/simulator/decks/LINAC' not in text
@@ -276,11 +268,7 @@ def test_the_agent_loads_a_mat_deck_by_the_file_the_view_writes(tmp_path: Path) 
     context = config_derived_context({}, tmp_path)
     context["enabled_agents"] = {"pyat-specialist"}
 
-    text = (
-        TemplateManager()
-        .jinja_env.get_template("claude_code/claude/agents/pyat-specialist.md.j2")
-        .render(**context)
-    )
+    text = bundled_helper_text(TemplateManager().jinja_env, "pyat-specialist", context)
 
     assert "- `SR`: `build/data/simulator/decks/SR.mat`" in text
     assert 'at.load_lattice("build/data/simulator/decks/SR.mat")' in text

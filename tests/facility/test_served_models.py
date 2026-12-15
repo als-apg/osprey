@@ -132,7 +132,8 @@ def _measurement_surface(render_dir: Path, config: dict[str, Any]) -> dict[str, 
 
     from fastmcp import FastMCP
 
-    from osprey.cli.templates.claude_code import config_derived_context
+    from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
+    from osprey.cli.templates.claude_code import compose_pieces, config_derived_context
     from osprey.cli.templates.manager import TemplateManager
     from osprey.mcp_server.python_executor.server import register_optional_tools
 
@@ -140,16 +141,21 @@ def _measurement_surface(render_dir: Path, config: dict[str, Any]) -> dict[str, 
     server = FastMCP("probe")
     register_optional_tools(server, render_dir)
     env = TemplateManager().jinja_env
-    skill = env.get_template("claude_code/claude/skills/pyaml-tools/SKILL.md.j2").render(ctx)
-    prompt = env.get_template("claude_code/CLAUDE.md.j2").render(
-        ctx, enabled_servers={"python"}, agents=[], agent_data_root="var/agent_data"
+    skill = env.get_template("claude_code/claude/skills/pyaml-tools/SKILL.md.j2").render(
+        ctx, enabled_servers={"python"}
+    )
+    pointer_ctx = {**ctx, "enabled_servers": {"python"}}
+    pieces = instruction_pieces()
+    pointer = pieces.get("measurements")
+    prompt = compose_pieces(
+        env, [pointer] if pieces.holds(pointer, pointer_ctx) else [], pointer_ctx
     )
     return {
         "view": (render_dir / "data" / "pyaml").exists(),
         "present": ctx["pyaml_view_present"],
         "tools": {tool.name for tool in asyncio.run(server.list_tools())},
         "skill": skill.strip() != "",
-        "prompt": "## Measurements" in prompt,
+        "prompt": "open the `pyaml-tools` skill" in prompt,
     }
 
 
