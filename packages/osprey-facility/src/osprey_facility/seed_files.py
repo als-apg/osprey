@@ -25,13 +25,15 @@ import ast
 import math
 import struct
 import sys
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path, PurePosixPath
 from typing import Any, NamedTuple
 
 __all__ = [
     "ArrayHeader",
     "array_header",
+    "element_problem",
+    "is_float_type",
     "is_array_file",
     "DEFAULT_ELEMENT_TYPE",
     "ELEMENT_BYTES",
@@ -170,6 +172,59 @@ def array_header(path: Path) -> ArrayHeader:
     if held != wanted:
         raise ValueError(f"it holds {held} bytes of data, and its header states {wanted}")
     return ArrayHeader(shape, name, data_offset)
+
+
+#: The largest finite 32-bit float.
+_FLOAT32_MAX = 3.4028234663852886e38
+
+
+def is_float_type(stated: str) -> bool:
+    """Whether the element type *stated* is a float type."""
+    return stated.startswith("float")
+
+
+def _bounds(stated: str) -> tuple[int, int]:
+    """The least and the greatest value of the integer element type *stated*."""
+    bits = 8 * ELEMENT_BYTES[stated]
+    if stated.startswith("u"):
+        return 0, 2**bits - 1
+    return -(2 ** (bits - 1)), 2 ** (bits - 1) - 1
+
+
+def _written(number: float) -> str:
+    """*number* as a message states it: a whole number without its decimal point."""
+    if float(number).is_integer() and abs(number) < 1e16:
+        return str(int(number))
+    return repr(float(number))
+
+
+def element_problem(numbers: Iterable[float], stated: str) -> str | None:
+    """Why *numbers* are not all elements of type *stated*, or ``None`` when they are.
+
+    An integer type takes whole numbers inside its range, ``float32`` numbers
+    a 32-bit float holds as finite, and ``float64`` every finite number.
+
+    Args:
+        numbers: Finite numbers.
+        stated: An element type, one of :data:`ELEMENT_BYTES`.
+
+    Returns:
+        One clause that names the first number the type does not take.
+    """
+    if stated == DEFAULT_ELEMENT_TYPE:
+        return None
+    if is_float_type(stated):
+        for number in numbers:
+            if abs(number) > _FLOAT32_MAX:
+                return f"it holds {_written(number)}, outside {stated}"
+        return None
+    low, high = _bounds(stated)
+    for number in numbers:
+        if not float(number).is_integer():
+            return f"it holds {_written(number)}, and {stated} takes whole numbers"
+        if not low <= number <= high:
+            return f"it holds {_written(number)}, outside {stated} ({low} to {high})"
+    return None
 
 
 def element_type(channel: Mapping[str, Any]) -> str:
