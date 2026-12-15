@@ -1,4 +1,4 @@
-# Python Execution
+## Python Execution
 
 Use the `execute` MCP tool (on the `python` server) to run Python code.
 

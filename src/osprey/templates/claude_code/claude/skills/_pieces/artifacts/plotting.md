@@ -1,4 +1,4 @@
-{% if "data-visualizer" not in enabled_agents %}# Data Visualization
+## Plotting
 
 Use `save_artifact(obj, title, description)` to register plots in the artifact
 gallery. This helper is available in all execution environments (`execute`,
@@ -33,6 +33,5 @@ The workspace visualization tools (`create_static_plot`, `create_interactive_plo
 scipy, and their respective visualization library. Additional imports (including `at`)
 are allowed — see each tool's description for details.
 
-Use the `execute` tool when code needs EPICS channel access or other packages
+Use the `execute` tool when code needs `osprey.runtime` or other packages
 not in the sandbox whitelist.
-{% endif %}
