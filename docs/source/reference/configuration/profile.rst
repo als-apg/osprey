@@ -116,14 +116,6 @@ Profile YAML reference
        fails the build. The
        ``label: [ids]`` list form fails the build with the layout to write.
        Renders ``web.presets``.
-   * - ``claude_md_template``
-     - string
-     - ``CLAUDE.md.j2``
-     - The bundled ``templates/claude_code/`` template rendered as the
-       project's ``CLAUDE.md``, for a preset that ships an alternate render. A
-       name that is not a bundled render is refused. The project copy is the
-       build's, so a hand-written ``CLAUDE.md`` in the ``ops/project/`` mirror is
-       refused.
    * - ``config``
      - mapping
      - ``{}``
@@ -137,7 +129,7 @@ Profile YAML reference
      - ``{}``
      - Entries to subtract from what this profile would otherwise bring
        (see :ref:`profile-exclude`).
-   * - ``hooks`` / ``rules`` / ``skills`` / ``agents`` / ``output_styles``
+   * - ``hooks`` / ``skills`` / ``agents`` / ``output_styles``
      - list
      - ``[]``
      - Built-in artifacts to install. Your own files go in the matching

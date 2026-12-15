@@ -109,9 +109,11 @@ pull request is merged and OSPREY is rebuilt and restarted (see
 The first screen is a search box and these rows, each with its current value
 and a detail behind it:
 
-- **Assistant** — what the assistant works from, in three tabs:
-  **Instructions** (what it reads every session), **Helpers** (the helpers it
-  can hand work to and what each reaches) and **Skills**.
+- **Assistant** — what the assistant works from: its **Helpers** (the helpers
+  it can hand work to and what each reaches) and **Skills**. The settings page
+  has no screen for the assistant's texts yet; it arrives in epic phase 7.
+  Until then a text change is drafted by the assistant and answered under
+  **Incoming change requests** (:ref:`web-terminal-text-change-requests`).
 - **Channel limits** — every channel with a limit: its range, largest step and
   unit, and the channels whose writes are refused. A line above the table says
   what happens to a channel that is not listed.
@@ -181,8 +183,10 @@ only the admin, your access level (ask the admin), or the admin in the
 deployment's files. A per-login change is offered only where the login can
 keep choices of its own; on a shared login, or one whose access level is
 decided at sign-in, the page says so instead. Some values are shown here and
-never proposed: the instructions and helpers, and the values the build sets
-for the whole deployment, such as the watchdog's threshold. Turning the channel limits check off, changing many
+never proposed on the page: the instructions and helpers, and the values the
+build sets for the whole deployment, such as the watchdog's threshold. A change
+to an instruction text is drafted by the assistant instead
+(:ref:`web-terminal-text-change-requests`). Turning the channel limits check off, changing many
 limits at once and letting the assistant change OSPREY's settings without
 asking are not offered at all.
 
@@ -288,7 +292,8 @@ Ask the assistant to draft a change
 In a container, every login's assistant can put a change into that login's
 proposed changes for you — ask it, say, to have an action run without asking
 you first. It uses the ``draft_setting_change`` tool, which can
-draft any change you could propose on the page yourself, and nothing else. The
+draft any change you could propose on the page yourself, and a change to an
+instruction text (below), and nothing else. The
 line appears in your proposed changes tagged *drafted by the assistant*, and
 the tag stays with it on the admin's side.
 
@@ -296,6 +301,41 @@ A drafted line changes nothing and is not sent. You review it like any other,
 and sending it stays your step. The assistant's own permission to change a
 setting directly applies to the host-only setup tool, not to drafts: a setting
 the assistant may not write can still be drafted for you to send.
+
+.. _web-terminal-text-change-requests:
+
+Ask for a change to the assistant's instructions
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The settings page has no screen for the assistant's texts yet; it arrives in
+epic phase 7. Until then a text change is drafted by the assistant and answered
+under **Incoming change requests**.
+
+Ask the assistant to change one of its instruction texts — the deployment's
+facility description, a rule, or the text only your login reads. It first reads
+the text as it stands, then drafts the whole new text, never a fragment. The
+line goes into your proposed changes tagged *drafted by the assistant*, and you
+send it like any other. Texts OSPREY computes from the deployment's settings
+cannot be drafted; the assistant names the settings to propose instead. The
+text only your login reads needs a :ref:`person file <multi-user-person-file>`
+for your login, and no login can draft another person's.
+
+On the admin side a text line differs from a setting line:
+
+- It carries no **LOOSENS** or **TIGHTENS** mark.
+- **Accept all** never takes it; each text line is accepted one by one.
+- A change to a safety text needs its name typed before it is accepted.
+- If the text changed after the request was sent — an edit in the repository,
+  or an OSPREY upgrade that changed OSPREY's text — this is caught when the line
+  is accepted and again when the pull request is prepared, and the line must be
+  accepted again against the current text.
+
+An accepted text lands in the deployment's repository through the pull request:
+a rule in ``agent/rules/<name>.md``, the shared web-terminal text in
+``agent/context/base.md``, and a person's own text in
+``agent/context/<login>/extra.md``. A text that was OSPREY's becomes the
+deployment's own copy, so a later OSPREY change to it is reported by the build
+instead of replacing it (:ref:`profile-instruction-text`).
 
 .. _web-terminal-live-switches:
 

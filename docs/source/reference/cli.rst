@@ -162,7 +162,7 @@ this OSPREY in place: the current profile vocabulary, what the presets changed
 since the repository last took them, the provider entries and keys OSPREY
 added since (every value already in ``providers.yml`` is kept), and, while the
 profile's lists name nothing by path, the repo's own
-skills, agents, rules, output styles and hooks named by path in ``profile.yml``
+skills, agents, output styles and hooks named by path in ``profile.yml``
 and each ``lists: own`` login (a bare entry the repo ships a file for becomes its path), so
 every render keeps what it carried.
 A preset change is applied only where your file still holds the preset's old
@@ -380,7 +380,7 @@ source a deployment is built from — see :doc:`/how-to/build-profiles`.
    ``--preset NAME`` for ``osprey init``.
 
 ``osprey profile artifacts``
-   List every artifact the six profile lists can name — hooks, rules, skills,
+   List every artifact the five profile lists can name — hooks, skills,
    agents, output styles, and web panels — with a one-line description of
    each. The same menu appears as commented entries in an emitted profile.
 
@@ -1880,7 +1880,9 @@ All subcommands accept a common flag:
    ``agent/hooks/my-guard``). A
    file moves as a file; skills and services move as whole directories. The
    build copy is *moved*, not copied — it lives in one place until the next
-   ``osprey build`` renders it again.
+   ``osprey build`` renders it again. A rule is the exception: it is written
+   as its text under a ``based_on`` line naming the OSPREY text it was taken
+   from, and every build places it where OSPREY's text was.
 
    Refused, with the reason: a **generated** artifact rather than an authored one —
    ``CLAUDE.md``, ``.claude/settings.json``, ``.mcp.json``,

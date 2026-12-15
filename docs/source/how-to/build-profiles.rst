@@ -99,10 +99,10 @@ What ``osprey init`` writes
      apps/           one directory per application the profile lists, with a
                      .provenance sidecar (only when it lists one)
      agent/          what the agent is told and runs with, by kind:
-       rules/        rules/facility.md, the facility description, to rewrite
+       rules/        facility.md, the facility description, to rewrite
                      in your own words
-       context/      the shared base.md baseline, plus one seeded
-                     directory per operator on the roster
+       context/      the shared base.md baseline, plus one directory per
+                     operator on the roster
        watchdogs/    one directory per watchdog the profile declares
        code_review/  reviewer.md, the rules the code reviewer judges by
        mcp_servers/  the MCP server packages the preset ships
@@ -173,7 +173,7 @@ Convention directories
 ======================
 
 Put a file in the directory that matches what it is, and the build carries it
-into the project. Where each one lands is fixed. Skills, agents, rules, output
+into the project. Where each one lands is fixed. Skills, agents and output
 styles are also *selected* by name (see :ref:`profile-own-artifacts-by-name`),
 and hooks by the declaration that wires them (see :ref:`profile-custom-hooks`);
 everything else lands in every render.
@@ -186,8 +186,8 @@ everything else lands in every render.
      - It lands here
      - One entry is
    * - ``agent/rules/``
-     - ``.claude/rules/``
-     - a ``.md`` file
+     - ``CLAUDE.md``, a helper or a skill, wherever the instruction it is placed in lives
+     - a ``.md`` file; one named like an OSPREY instruction replaces that instruction's text
    * - ``agent/skills/``
      - ``.claude/skills/``
      - a directory with a ``SKILL.md``
@@ -204,7 +204,7 @@ everything else lands in every render.
      - ``.claude/hooks/``
      - a script, usually ``.py``
    * - ``agent/context/``
-     - ``docker/web-terminal-context/``
+     - each web-terminal login's ``CLAUDE.md``
      - a directory named for one operator, plus one shared ``base.md``
    * - ``agent/mcp_servers/``
      - ``_mcp_servers/``
@@ -226,10 +226,10 @@ and a build replaces it wholesale.
 
 .. _profile-own-artifacts-by-name:
 
-Naming your own skills, agents, rules and output styles
--------------------------------------------------------
+Naming your own skills, agents and output styles
+------------------------------------------------
 
-These four render only where a list names them, like the library artifacts in
+These render only where a list names them, like the library artifacts in
 the same list. Name one with its directory's name under ``agent/`` as a prefix:
 
 .. code-block:: yaml
@@ -244,12 +244,11 @@ the same list. Name one with its directory's name under ``agent/`` as a prefix:
 
 ``profile.yml``'s lists select for the deployment and every login, a login adds
 to them, and a ``lists: own`` login's lists are its whole selection. A bare entry always means
-OSPREY's artifact. A file named like one (``agent/rules/facility.md``) replaces it
-only where its path, ``rules/facility``, is named: there it counts as that
+OSPREY's artifact. A file named like one (``agent/skills/diagnose/``) replaces it
+only where its path, ``skills/diagnose``, is named: there it counts as that
 artifact for wiring, checks and the brief, and supplies only the content.
 Listing both in one render is a build error. A path naming no file fails the build; a file no list names
-reaches no render, and the build warns. ``osprey init`` names the facility
-description it seeds by its path. On a profile whose lists name nothing by path
+reaches no render, and the build warns. On a profile whose lists name nothing by path
 yet, ``osprey init --revalidate`` turns a bare entry into the path wherever the
 repo ships the file, and names every other unnamed one in ``profile.yml`` and
 each login, so its renders stay as they were.
@@ -260,8 +259,12 @@ other entry is refused. Your own hooks are wired, and copied, by their
 
 A file you ship this way is registered as **yours** in the project: later
 re-renders never overwrite it, and cleanup never removes it. Name a file after
-something the framework also renders (``agent/rules/safety.md``) and list its path
-(``rules/safety``) instead of the bare name: yours wins in that render.
+something the framework also renders (``agent/agents/channel-finder.md``) and list
+its path (``agents/channel-finder``) instead of the bare name: yours wins in that
+render.
+
+Instruction text in ``agent/rules/`` is the exception: no list names it, and
+every file there is placed on its own (:ref:`profile-instruction-text`).
 
 Ownership is *derived* from what the build actually copied, after exclusions
 are applied — there is no list to maintain. An artifact the profile
@@ -274,6 +277,63 @@ renders in its place.
    ``agent/rule/`` is not ``agent/rules/``, and nothing reads it. The build warns about
    unrecognized top-level entries in a profile for exactly this reason — read
    that warning rather than wondering why an artifact never arrived.
+
+.. _profile-instruction-text:
+
+The agent's instruction text
+----------------------------
+
+What the agent is told comes from short instruction texts. OSPREY places its
+own by what a login enables — its tool servers and helpers — so a login is told
+only about what it can use. Each text lands in ``CLAUDE.md``, in a helper's
+prompt, or in a skill the agent opens when a task calls for it, which keeps the
+text every session reads at start short. No profile key selects, swaps or
+removes OSPREY's texts; ``agent/rules/`` is where a deployment changes them.
+
+Every ``.md`` file directly in ``agent/rules/`` is placed without being listed:
+
+- **Named like an OSPREY text** (``agent/rules/safety.md``), it replaces that
+  text's wording only. It keeps where, when and for whom OSPREY's text is
+  placed, and its frontmatter carries nothing but a ``based_on`` line naming
+  the OSPREY text it was taken from. ``osprey scaffold claim rules/<name>``
+  writes such a copy (:ref:`profile-claim`). A text OSPREY computes from
+  settings cannot be replaced; the build names the settings to change instead.
+- **Any other name** adds a text of the deployment's own. Its frontmatter may
+  set ``audience`` (``everyone``, the default, or ``main`` for the main session
+  only), ``read`` (``always``, the default, or ``on-demand``, which gives a
+  ``main`` text its own skill), ``description`` (default: the text's first
+  line) and ``logins`` (default: every login):
+
+  .. code-block:: markdown
+
+     ---
+     audience: main
+     read: on-demand
+     description: How to run a beam-based alignment shift.
+     logins: [admin, readwrite]
+     ---
+     Before a beam-based alignment shift, ...
+
+A file name must be kebab-case and may not start with ``person-``; a file with
+no text, with template markers, or with frontmatter keys it may not set is
+refused, each with its fix.
+
+When an OSPREY upgrade changes a text a copy was taken from, every
+``osprey build`` reports it:
+
+.. code-block:: text
+
+   1 instruction piece copy is based on an older OSPREY text: agent/rules/safety.md — compare with the installed text, then update based_on
+
+Your copy keeps rendering as it is; the line is how you learn that OSPREY's
+wording moved under it.
+
+The profile keys that used to select instruction text are retired:
+``rules:``, ``claude_md_template:`` and an ``exclude:`` entry ``rules:``.
+``osprey build`` and ``osprey validate`` refuse each, in ``profile.yml`` and in
+a login file alike, and the message names the fix: delete the key, or run
+``osprey init --revalidate``, which deletes it. To take out a text of your own,
+delete its file.
 
 .. _profile-reserved-paths:
 
@@ -299,7 +359,8 @@ channel:
    * - ``.mcp.json``
      - the profile's ``mcp_servers:`` block
    * - ``CLAUDE.md``
-     - the profile's ``claude_md_template:`` key
+     - the build, from what each login enables and the profile's ``agent/rules/``
+       and ``agent/context/`` texts
    * - ``.env`` / ``.env.example``
      - the profile's own ``.env`` file and ``env:`` keys
    * - ``.osprey-manifest.json``
@@ -332,24 +393,23 @@ The shared web-terminal baseline
 
 ``agent/context/`` is the one convention directory that accepts a loose
 file: ``base.md``, the text every operator's terminal starts from. It sits
-beside the per-operator directories and rides the same channel, landing at
-``docker/web-terminal-context/base.md``.
+beside the per-operator directories and is built into the ``CLAUDE.md`` of
+each web-terminal login.
 
 Three layers stack, in this order:
 
-- **the framework's fallback.** Every build installs a generic ``base.md`` into
-  the rendered project, so a deployment always has one.
+- **the framework's fallback.** OSPREY ships a generic shared text, so a
+  deployment always has one.
 - **the profile's own copy.** A ``agent/context/base.md`` in the profile
-  is copied over that fallback. ``osprey init`` materializes one — from the app
+  replaces that fallback's text. ``osprey init`` materializes one — from the app
   template's text where it ships its own, otherwise the framework's — so the
   baseline is in your repository from the first minute, where you can read and
   edit it.
-- **each operator's ``extra.md``.** At seed time the baseline and that user's
-  ``agent/context/<user>/extra.md`` are concatenated and written into their
-  terminal's project as ``.claude/rules/web-terminal-context.md``, which every
-  session in that terminal loads; a plain CLI session does not. The name is
-  reserved, so a build refuses a profile rule of that name. The settings
-  drawer shows the file read-only: edit ``base.md`` or ``extra.md`` instead.
+- **each operator's ``extra.md``.** ``agent/context/<user>/extra.md`` is
+  built into that person's own login, after the shared text; it needs a person
+  file for that user. Every session in that terminal reads it; a plain CLI
+  session does not. Edit ``base.md`` or ``extra.md`` to change what a terminal
+  is told.
 
 Unlike the per-operator directories, the baseline is **not** roster-derived. It
 is copied on every build, including a login render that has no roster at all,
@@ -358,21 +418,15 @@ and ``osprey init`` writes it whenever the profile stands up web terminals
 profile that names no operators yet still starts from text it can see. A
 profile with no web-terminal module gets no ``agent/context/``.
 
-The profile drops it with the ordinary convention vocabulary, qualified like any
-other profile-shipped file:
-
-.. code-block:: yaml
-
-   exclude:
-     web-terminal-context:
-       - web-terminal-context/base.md   # the framework fallback renders instead
+Delete ``agent/context/base.md`` to have the framework's fallback text render
+instead.
 
 A login render has no web terminals of its own, so it resolves an empty
 roster and copies no operator directories.
 
 To keep the baseline in the deployment but leave it out of one login's
 terminals, set ``seed_base: false`` at the top of its file in ``tiers/``: its
-users are seeded from their own ``extra.md`` alone.
+users' ``CLAUDE.md`` then carries their own ``extra.md`` without the shared text.
 
 .. admonition:: ``base.md`` is the only loose file
    :class: important
@@ -448,9 +502,12 @@ To customize something OSPREY generates — a rule, an agent, a service template
 The artifact is **moved** out of ``build/`` and into the matching convention
 slot of the repository's profile — ``rules/safety`` lands at
 ``<profile>/agent/rules/safety.md``, ``services/postgresql`` at
-``<profile>/ops/services/postgresql/``. A claimed skill, agent, rule, output style
-or hook is named by its path (``rules/safety``) wherever ``profile.yml`` or a
-login listed its bare name. Edit it there, then rebuild:
+``<profile>/ops/services/postgresql/``. A claimed skill, agent, output style
+or hook is named by its path (``agents/channel-finder``) wherever ``profile.yml``
+or a login listed its bare name. A claimed rule is written as its text under a
+``based_on`` line naming the OSPREY text it was taken from, and every build
+places it where OSPREY's text was (:ref:`profile-instruction-text`). Edit it
+there, then rebuild:
 
 .. code-block:: bash
 
@@ -655,8 +712,8 @@ landing page opens a **login**: one file in ``tiers/``, laid over
        channel-finder.yml # channel search, shared
 
 A login file says what its card's agent is: ``name``, ``model``,
-``claude_md_template``, ``default_panel``, ``channel_finder_mode``, the
-``hooks``, ``rules``, ``skills``, ``agents``, ``output_styles``,
+``default_panel``, ``channel_finder_mode``, the
+``hooks``, ``skills``, ``agents``, ``output_styles``,
 ``web_panels`` and ``mcp_servers`` lists, ``panel_presets``, ``config:``,
 the per-render keys ``extra_mounts``, ``seed_base`` and ``image``, and the
 ``provenance:`` block ``osprey init`` writes. A deployment fact — the
@@ -671,12 +728,11 @@ deployment decides for every login, such as the roster or ``images.tag``
 - ``lists: add`` (the default) adds them by name, and its ``config:`` keys win.
   ``readonly`` holds chiefly ``control_system.writes: never``; ``admin`` the
   privileges the profile deliberately withholds.
-- ``lists: own`` takes ``name``, the ``hooks``, ``rules``, ``skills``,
-  ``agents``, ``output_styles`` and ``web_panels`` lists, ``default_panel``,
-  ``claude_md_template`` and ``channel_finder_mode`` from the file alone;
-  nothing the deployment selects is inherited. A key the file leaves out is
-  not inherited either: a login without ``claude_md_template`` renders the
-  bundled ``CLAUDE.md.j2``, not the deployment's template. Its
+- ``lists: own`` takes ``name``, the ``hooks``, ``skills``, ``agents``,
+  ``output_styles`` and ``web_panels`` lists, ``default_panel`` and
+  ``channel_finder_mode`` from the file alone; nothing the deployment selects
+  is inherited. A key the file leaves out is not inherited either. The
+  login's ``CLAUDE.md`` follows from the servers and helpers it enables. Its
   ``mcp_servers`` are added to the deployment's, but none of the deployment's
   server switches reach it, so the file switches off each server it does
   without. The guards still reach
@@ -774,7 +830,7 @@ A **bare** name unselects a built-in artifact, so it is no longer installed. A
 name — which is how a profile that wants the stock version back gets it: drop
 your shadowing copy, and the still-selected built-in renders again.
 
-Bare exclusion accepts ``skills``, ``rules``, ``hooks``, ``agents``,
+Bare exclusion accepts ``skills``, ``hooks``, ``agents``,
 ``output_styles``, ``web_panels`` and ``dependencies``; qualified exclusion
 accepts any convention directory. Excluding something that is not there is a
 silent no-op.
@@ -1328,7 +1384,6 @@ What gets generated
    my-facility/build/
    ├── .claude/
    │   ├── agents/           # built-ins, plus anything from the profile's agent/agents/
-   │   ├── rules/            # built-ins, plus the profile's agent/rules/
    │   ├── hooks/            # hook scripts, plus the generated hook_config.json
    │   ├── skills/
    │   ├── output-styles/
@@ -1341,9 +1396,12 @@ What gets generated
    ├── _mcp_servers/         # facility server code from the profile
    └── .env.example          # every variable this deployment reads, no values
 
-Which built-in agents, rules, hooks and skills are installed comes from the
-``agents:``, ``rules:``, ``hooks:`` and ``skills:`` lists in ``profile.yml``.
-Your own files come from the convention directories and are marked as yours.
+Which built-in agents, hooks and skills are installed comes from the
+``agents:``, ``hooks:`` and ``skills:`` lists in ``profile.yml``. OSPREY's
+instruction text is placed by what each login enables, so ``CLAUDE.md`` and the
+skills it points to carry only what that login can use
+(:ref:`profile-instruction-text`). Your own files come from the convention
+directories and are marked as yours.
 
 .. _build-settings-sources:
 
