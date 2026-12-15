@@ -433,6 +433,13 @@ async def get_run_data(
         Readable for runs get_run no longer knows about: a run rotated out of
         the manager's history still has its data, so a 404 from get_run is
         never a reason to skip reading here.
+
+    Refusals:
+        - no_run_data: the manager knows the run but it recorded no data (a
+          plan that failed before its run opened, or one not started yet);
+          the message names its status and error.
+        - unknown_run: neither the bridge's data nor the manager knows this
+          run id.
     """
     params = f"max_rows={max_rows}"
     if offset is not None:
@@ -441,10 +448,40 @@ async def get_run_data(
         params += "&tail=true"
     status, body = await anyio.to_thread.run_sync(_http_get_json, f"/runs/{run_id}/data?{params}")
     if status == 404:
-        return make_error("unknown_run", bridge_error_message(body, status), UNKNOWN_RUN_HINTS)
+        record_status, record = await anyio.to_thread.run_sync(_http_get_json, f"/runs/{run_id}")
+        if record_status == 200 and isinstance(record, dict):
+            return make_error(
+                "no_run_data", _no_run_data_message(run_id, record), _NO_RUN_DATA_HINTS
+            )
+        return make_error(
+            "unknown_run", bridge_error_message(body, status), _UNKNOWN_RUN_DATA_HINTS
+        )
     if status != 200:
         return make_error("bluesky_bridge_error", bridge_error_message(body, status))
     return _fit_to_budget(body, RUN_DATA_MAX_BYTES, tail=tail)
+
+
+# get_run_data's 404 has already looked in the live buffer, durable storage and
+# the manager, so neither list may send the agent back to get_run_data.
+_UNKNOWN_RUN_DATA_HINTS = [
+    "Neither the bridge's data nor the queue manager knows this run id.",
+    "Check the id against list_runs.",
+]
+_NO_RUN_DATA_HINTS = [
+    "The run never opened, so there are no rows to read; its record is in get_run.",
+    "Report the status and error; reading again will not find data.",
+]
+
+
+def _no_run_data_message(run_id: str, record: dict[str, Any]) -> str:
+    """The 404 of a run the manager knows: it has recorded no data."""
+    state = record.get("status")
+    if state in _FINAL_RUN_STATUSES:
+        message = f"run {run_id} ended with status {state} before recording any data"
+    else:
+        message = f"run {run_id} has status {state} and has recorded no data yet"
+    error = record.get("error")
+    return f"{message}: {error}" if error else message
 
 
 #: The most JSON one get_run_data answer carries. A row budget alone does not
