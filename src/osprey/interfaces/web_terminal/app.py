@@ -2220,6 +2220,11 @@ def _create_lifespan(
         if app.state.session_namer is not None:
             await app.state.session_namer.shutdown()
 
+        # The voice input's worker process, if a clip started one.
+        from osprey.interfaces.web_terminal import speech
+
+        speech.shutdown()
+
         if app.state.code_review_switch_listener is not None:
             await app.state.code_review_switch_listener.close()
 
