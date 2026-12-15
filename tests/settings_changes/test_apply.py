@@ -396,3 +396,99 @@ def test_an_entry_whose_address_disagrees_with_its_handle_is_refused() -> None:
             FileKind.LIMITS,
             [_line(f"limits:{QF}", {"address": QD, "writable": False}, FileKind.LIMITS)],
         )
+
+
+# -- instruction text ---------------------------------------------------------
+
+COPY = """\
+---
+based_on: 0123abcd
+---
+
+# Safety
+
+Old words.
+More old words.
+"""
+
+NEW_PIECE = """\
+---
+audience: main
+read: always
+description: Beamline habits.
+---
+Old habit.
+"""
+
+
+def test_a_text_line_replaces_the_body_and_keeps_the_frontmatter_bytes() -> None:
+    after = apply_change(
+        COPY,
+        FileKind.AGENT,
+        [_line("text:safety", "# Safety\n\nNew words.\nMore old words.\n", FileKind.AGENT)],
+    )
+    assert after == "---\nbased_on: 0123abcd\n---\n\n# Safety\n\nNew words.\nMore old words.\n"
+    assert _hunks(COPY, after) == 1
+
+
+def test_a_new_deployment_piece_keeps_its_own_frontmatter() -> None:
+    after = apply_change(
+        NEW_PIECE, FileKind.AGENT, [_line("text:beamline-habits", "New habit.\n", FileKind.AGENT)]
+    )
+    assert after == NEW_PIECE.replace("Old habit.\n", "New habit.\n")
+
+
+def test_the_first_copy_of_a_bundled_piece_names_the_bundled_source() -> None:
+    from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
+    from osprey.cli.templates.claude_code import _FRONTMATTER, bundled_base_fact
+
+    after = apply_change("", FileKind.AGENT, [_line("text:safety", "Mine.\n", FileKind.AGENT)])
+    hex_ = bundled_base_fact(instruction_pieces().get("safety"))
+    assert after == f"---\nbased_on: {hex_}\n---\n\nMine.\n"
+    assert _FRONTMATTER.sub("", after, count=1) == "Mine.\n"
+
+
+def test_the_first_copy_of_the_shared_base_text_names_its_bundled_source() -> None:
+    after = apply_change(
+        "", FileKind.AGENT, [_line("text:web-terminal-base", "Shared.\n", FileKind.AGENT)]
+    )
+    assert after.startswith("---\nbased_on: ") and after.endswith("---\n\nShared.\n")
+
+
+def test_a_persons_own_text_has_no_frontmatter() -> None:
+    first = apply_change(
+        "", FileKind.AGENT, [_line("person-text:alice", "My notes.\n", FileKind.AGENT)]
+    )
+    assert first == "My notes.\n"
+    again = apply_change(
+        first, FileKind.AGENT, [_line("person-text:alice", "Newer.\n", FileKind.AGENT)]
+    )
+    assert again == "Newer.\n"
+
+
+def test_a_text_line_without_a_file_or_a_bundled_piece_is_refused() -> None:
+    with pytest.raises(ApplyError, match="names no piece"):
+        apply_change("", FileKind.AGENT, [_line("text:no-such-piece", "x\n", FileKind.AGENT)])
+
+
+@pytest.mark.parametrize(
+    "new",
+    [
+        pytest.param(None, id="no-text"),
+        pytest.param(["a"], id="not-a-string"),
+        pytest.param("---\nbased_on: ffff\n---\nBody\n", id="frontmatter"),
+    ],
+)
+def test_a_text_line_that_is_not_a_body_is_refused(new: Any) -> None:
+    with pytest.raises(ApplyError, match="text:safety"):
+        apply_change(COPY, FileKind.AGENT, [_line("text:safety", new, FileKind.AGENT)])
+
+
+def test_a_switch_line_never_lands_in_an_instruction_text_file() -> None:
+    with pytest.raises(ApplyError, match="instruction-text"):
+        apply_change(COPY, FileKind.AGENT, [_line("skills:setup-mode", True, FileKind.AGENT)])
+
+
+def test_a_text_line_for_another_file_is_refused() -> None:
+    with pytest.raises(ApplyError, match="agent"):
+        apply_change(PROFILE, FileKind.PROFILE, [_line("text:safety", "x\n", FileKind.AGENT)])

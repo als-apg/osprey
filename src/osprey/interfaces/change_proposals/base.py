@@ -14,7 +14,12 @@ kind of target:
 * a skill or a watchdog switch: ``{"on": bool}``;
 * a limits entry: ``{"entry": <entry or None>}``, the entry with every field
   the loader defaults filled in, so an entry that leaves a default out equals
-  one that spells it.
+  one that spells it;
+* an instruction text: ``{"text": <base fact or None>}``, the base fact (the
+  one function, :func:`~osprey.cli.templates.claude_code.base_fact`) of the
+  deployment's file for the piece, else of the bundled source installed with
+  OSPREY; ``None`` when neither exists. A bundled source that an OSPREY
+  upgrade moved counts as moved like any other base.
 
 :func:`moved` compares a fact with the one recorded on the line or decision.
 A recorded fact may be a file fact, or the render's form
@@ -38,10 +43,13 @@ from osprey.repo_layout import entry
 from osprey.settings_changes.handles import (
     LIMITS,
     PERSON_SKILL,
+    PERSON_TEXT,
     SKILLS,
+    TEXT,
     WATCHDOG,
     FileKind,
     handle_of,
+    text_handle_of,
 )
 from osprey.settings_changes.judge import SOURCES_FIELD
 from osprey.settings_changes.model import UNCHECKED, Line
@@ -209,13 +217,51 @@ def fetch_tree(forge: Forge, base: str, place: Place, root: Path) -> BaseTree:
 
 
 def target_file(line: Line, sender: str) -> str:
-    """The file ``line`` lands in, inside the profile directory."""
+    """The file ``line`` lands in, inside the profile directory.
+
+    A person's own text lands in the sender's context directory; any other
+    instruction text in the piece's deployment file (``agent/rules/<name>.md``,
+    the shared base text in ``agent/context/base.md``). The path is derived
+    from the handle and the sender, never from anything a caller sends.
+    """
     kind = FileKind(line.file_kind)
     if kind is FileKind.PERSON:
         return f"users/{sender}.yml"
     if kind is FileKind.LIMITS:
         return LIMITS_FILE
+    if kind is FileKind.AGENT:
+        return _text_target(line, sender)
     return PROFILE_FILE
+
+
+def _text_target(line: Line, sender: str) -> str:
+    from osprey.cli.profile_conventions import (
+        PER_USER_CONTEXT_DIRNAME,
+        PERSON_TEXT_FILENAME,
+        bundled_piece_target,
+        display_path,
+    )
+
+    found = text_handle_of(line.handle)
+    if found is None:
+        raise ValueError(f"`{line.handle}` is not an instruction-text line")
+    kind, name = found
+    if kind is PERSON_TEXT:
+        return display_path(PER_USER_CONTEXT_DIRNAME, sender, PERSON_TEXT_FILENAME)
+    return bundled_piece_target(name)
+
+
+def _text_fact(line: Line, sender: str, tree: BaseTree) -> str | None:
+    """The base fact of the piece's text at base: its file, else the bundled source."""
+    from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
+    from osprey.cli.templates.claude_code import base_fact, bundled_base_fact
+
+    relative = target_file(line, sender)
+    if tree.exists(relative):
+        return base_fact(tree.text(relative))
+    found = handle_of(line.handle)
+    piece = instruction_pieces().get(found[1]) if found and found[0] is TEXT else None
+    return bundled_base_fact(piece) if piece is not None and piece.kind == "authored" else None
 
 
 def _mapping(value: Any) -> Mapping[str, Any]:
@@ -268,6 +314,8 @@ def limits_entries(tree: BaseTree) -> dict[str, Mapping[str, Any]]:
 
 def file_fact(line: Line, sender: str, tree: BaseTree) -> dict[str, Any]:
     """What ``line``'s target file says at base, as a file fact."""
+    if FileKind(line.file_kind) is FileKind.AGENT:
+        return {"text": _text_fact(line, sender, tree)}
     document = _mapping(tree.document(target_file(line, sender)))
     found = handle_of(line.handle)
     if found is None:
@@ -298,6 +346,10 @@ def _expected(line: Line, recorded: Any, sender: str) -> Mapping[str, Any]:
             return {"set": is_set, "value": value if is_set else None}
         return {"value": value}
     kind, _name = found
+    if kind is TEXT or kind is PERSON_TEXT:
+        if "text" in fact:
+            return {"text": fact["text"]}
+        return {"text": _old_text_fact(line.old)}
     if kind is LIMITS:
         if "entry" in fact:
             return {"entry": entry_of(fact["entry"])}
@@ -305,6 +357,13 @@ def _expected(line: Line, recorded: Any, sender: str) -> Mapping[str, Any]:
     if "on" in fact:
         return fact
     return {"on": (fact.get("value", line.old) if fact else line.old) is True}
+
+
+def _old_text_fact(old: Any) -> str | None:
+    """The base fact of a line's old text, which is a piece's source."""
+    from osprey.cli.templates.claude_code import base_fact
+
+    return base_fact(old) if isinstance(old, str) else None
 
 
 def moved(line: Line, recorded: Any, fact: Mapping[str, Any], sender: str) -> bool:
@@ -317,6 +376,8 @@ def moved(line: Line, recorded: Any, fact: Mapping[str, Any], sender: str) -> bo
     if recorded == UNCHECKED:
         return True
     expected = _expected(line, recorded, sender)
+    if "text" in fact:
+        return bool(expected.get("text") != fact["text"])
     if "entry" in fact:
         return entry_of(expected.get("entry")) != entry_of(fact["entry"])
     if "on" in fact:

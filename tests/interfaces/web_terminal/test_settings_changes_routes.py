@@ -21,10 +21,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from osprey.interfaces import web_auth
+from osprey.interfaces.change_proposals import prepare
 from osprey.interfaces.common_middleware import PANEL_ADMISSION_STATE_KEY
 from osprey.interfaces.web_terminal.routes import settings_changes as routes
 from osprey.interfaces.web_terminal.settings_page.payload import change_words
 from osprey.settings_changes.model import DraftedBy, Line
+from osprey.settings_changes.model import Request as Request_
 from osprey.settings_changes.store import (
     ADMINS_ENV,
     STORE_ROOT_ENV,
@@ -174,7 +176,8 @@ class TestDraftLine:
             (TOOL, "always", "permissions"),
             (CHECK, True, "checks"),
             ("control_system.limits_checking.mode", "exclusive", "checks"),
-            ("person-skill:diagnose", True, "assistant"),
+            # A library skill the person render does not carry.
+            ("person-skill:writing-bluesky-plans", True, "assistant"),
         ],
     )
     def test_a_staging_post_builds_only_its_own_section(
@@ -450,6 +453,91 @@ class TestMineDecisions:
         line = self._mine_line(client)
         assert line["state"] == "sent"
         assert (line["decided_by"], line["decision_reason"], line["url"]) == (None, None, None)
+
+
+# ---------------------------------------------------------------------------
+# Instruction text: one column, line by line, never the two whole texts
+
+#: An instruction piece alice may ask to change, and its text before and after.
+TEXT = "text:safety"
+BEFORE = "# Safety\n\nStop the beam when unsure.\nAsk the operator.\n"
+AFTER = "# Safety\n\nStop the beam when in doubt.\nAsk the operator.\nLog it.\n"
+
+
+def _text_line(old: str | None = BEFORE, new: str = AFTER) -> Line:
+    return Line.draft(TEXT, old, new)
+
+
+def _kinds(diff: dict) -> list[str]:
+    return [row["kind"] for row in diff["lines"]]
+
+
+def _marked(row: dict) -> list[str]:
+    return [span["text"] for span in row["spans"] if span["changed"]]
+
+
+class TestTextDiff:
+    def test_a_text_line_is_served_as_its_diff_not_its_bodies(self):
+        request = Request_(id="r1", sender=PERSON, created="2026-12-13", lines=(_text_line(),))
+        [view] = routes._lines_view(request, {})
+        assert view["old"] is None and view["new"] is None
+        assert BEFORE not in str(view) and "Log it." in str(view["diff"])
+        diff = view["diff"]
+        assert _kinds(diff) == ["context", "context", "removed", "added", "context", "added"]
+        assert (diff["added"], diff["removed"]) == (2, 1)
+        assert diff["summary"] == "2 lines added, 1 removed · 10 → 13 words"
+
+    def test_a_changed_line_marks_only_its_changed_words(self):
+        rows = routes._lines_view(
+            Request_(id="r1", sender=PERSON, created="2026-12-13", lines=(_text_line(),)), {}
+        )[0]["diff"]["lines"]
+        removed, added = rows[2], rows[3]
+        assert (removed["old_number"], removed["new_number"]) == (3, None)
+        assert (added["old_number"], added["new_number"]) == (None, 3)
+        assert _marked(removed) == ["unsure."] and _marked(added) == ["in doubt."]
+        assert "".join(span["text"] for span in added["spans"]) == "Stop the beam when in doubt."
+        # An added line with no removed partner is shown whole, no word marked.
+        assert _marked(rows[5]) == [] and rows[5]["new_number"] == 5
+
+    def test_long_unchanged_runs_fold_to_one_gap(self):
+        body = "".join(f"line {n}\n" for n in range(1, 21))
+        diff = prepare.text_diff(body, body.replace("line 10\n", "line ten\n"))
+        assert _kinds(diff) == [
+            "gap",
+            *["context"] * 2,
+            "removed",
+            "added",
+            *["context"] * 2,
+            "gap",
+        ]
+        assert [row.get("old_number") for row in diff["lines"][1:-1]] == [8, 9, 10, None, 11, 12]
+
+    def test_a_new_persons_text_is_all_added(self):
+        diff = prepare.text_diff(None, "One.\nTwo.\n")
+        assert _kinds(diff) == ["added", "added"]
+        assert diff["summary"] == "2 lines added, 0 removed · 0 → 2 words"
+
+    def test_one_line_reads_singular(self):
+        assert prepare.text_diff("a\n", "b\n")["summary"] == "1 line added, 1 removed · 1 → 1 words"
+
+    def test_a_setting_line_keeps_its_values(self):
+        request = Request_(
+            id="r1", sender=PERSON, created="2026-12-13",
+            lines=(Line.draft(TOOL, "skip", "always"),),
+        )  # fmt: skip
+        [view] = routes._lines_view(request, {})
+        assert (view["old"], view["new"]) == ("skip", "always") and "diff" not in view
+
+    def test_the_tray_and_my_requests_serve_the_diff(self, client, store_root):
+        requester = RequestStore(store_root, PERSON)
+        requester.put_line(PERSON, _text_line(), by=DraftedBy.PERSON)
+        [tray] = _tray(client).values()
+        assert tray["new"] is None and tray["diff"]["added"] == 2
+        requester.send(PERSON, facts={TEXT: ({"text": None}, {"fault_id": None})})
+        [entry] = client.get(f"{P}/mine").json()["requests"]
+        [line] = entry["lines"]
+        assert line["state"] == "sent" and line["old"] is None
+        assert line["diff"]["summary"].startswith("2 lines added, 1 removed")
 
 
 # ---------------------------------------------------------------------------
