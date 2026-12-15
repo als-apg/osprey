@@ -1,4 +1,9 @@
-"""The file a waveform's seed names as its start value: ``nominal_file``.
+"""A waveform's element type, and the file its seed names as its start value.
+
+A waveform channel states the type of its elements as ``element_type``, one of
+:data:`ELEMENT_BYTES`; one that states none holds 64-bit floats.
+
+The seed names the file as ``nominal_file``.
 
 The file is text in UTF-8: finite numbers separated by commas or white space,
 in the order an inline ``nominal`` list has. A line whose first character
@@ -11,12 +16,46 @@ The module imports only the standard library.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from pathlib import Path, PurePosixPath
+from typing import Any
 
-__all__ = ["NOMINAL_FILE", "read_numbers", "tree_file"]
+__all__ = [
+    "DEFAULT_ELEMENT_TYPE",
+    "ELEMENT_BYTES",
+    "ELEMENT_TYPE",
+    "NOMINAL_FILE",
+    "element_type",
+    "read_numbers",
+    "tree_file",
+]
 
 #: The seed slot that names the file.
 NOMINAL_FILE = "nominal_file"
+
+#: The channel slot that states the type of a waveform's elements.
+ELEMENT_TYPE = "element_type"
+
+#: The element type of a waveform channel that states none.
+DEFAULT_ELEMENT_TYPE = "float64"
+
+#: The element types a waveform channel may state, each with the bytes of one element.
+ELEMENT_BYTES: dict[str, int] = {
+    "float64": 8,
+    "float32": 4,
+    "uint8": 1,
+    "int8": 1,
+    "uint16": 2,
+    "int16": 2,
+    "uint32": 4,
+    "int32": 4,
+}
+
+
+def element_type(channel: Mapping[str, Any]) -> str:
+    """The element type the waveform *channel* states, or ``float64`` when it states none."""
+    stated = channel.get(ELEMENT_TYPE)
+    return DEFAULT_ELEMENT_TYPE if stated is None else str(stated)
 
 
 def tree_file(facility_dir: Path, relative: object) -> Path | None:

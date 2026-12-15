@@ -75,7 +75,13 @@ from osprey_facility.records import ChannelSelection, FacilityRecords
 from osprey_facility.relations import shape_problems
 from osprey_facility.retired import refuse_retired
 from osprey_facility.scenarios import FaultRoster, fault_roster, map_fault_errors
-from osprey_facility.seed_files import NOMINAL_FILE, read_numbers, tree_file
+from osprey_facility.seed_files import (
+    ELEMENT_BYTES,
+    ELEMENT_TYPE,
+    NOMINAL_FILE,
+    read_numbers,
+    tree_file,
+)
 from osprey_facility.sources import Sources, group_families, load_sources
 from osprey_facility.start import START_SPELLINGS, start_error
 
@@ -2218,6 +2224,26 @@ class _Records:
                     problem = "a string channel's `shape` is not one int above 0, its length"
             elif shape is not None:
                 problem = f"a {value_type} channel carries `shape`"
+        if problem is None and ELEMENT_TYPE in channel:
+            stated = channel[ELEMENT_TYPE]
+            remedy = None
+            if not is_waveform(value_type):
+                problem = f"a {value_type} channel carries `{ELEMENT_TYPE}`"
+                remedy = f"state `{ELEMENT_TYPE}` on a waveform channel"
+            elif stated not in ELEMENT_BYTES:
+                problem = f"`{ELEMENT_TYPE}` is {stated}, none of {', '.join(ELEMENT_BYTES)}"
+                remedy = f"state one of them, or remove `{ELEMENT_TYPE}` for float64"
+            if problem is not None and remedy is not None:
+                self.broken.add(address)
+                yield self._error(
+                    "value-invalid",
+                    "channel",
+                    address,
+                    stating_files(channel, ELEMENT_TYPE),
+                    problem,
+                    remedy,
+                )
+                return
         precision = channel.get("precision")
         if problem is None and precision is not None:
             if value_type != "float":

@@ -904,6 +904,20 @@ class ValueTypeEnum(str, Enum):
     waveform = "waveform"
 
 
+class ElementTypeEnum(str, Enum):
+    """
+    The type of one element of a waveform channel.
+    """
+    float64 = "float64"
+    float32 = "float32"
+    uint8 = "uint8"
+    int8 = "int8"
+    uint16 = "uint16"
+    int16 = "int16"
+    uint32 = "uint32"
+    int32 = "int32"
+
+
 class EnergyScalingEnum(str, Enum):
     """
     How a calibration scales with the reference energy.
@@ -1864,6 +1878,7 @@ class Channel(ConfiguredBaseModel):
     value_type: Optional[ValueTypeEnum] = Field(default=None, description="""Absent means float.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Channel']} })
     options: Optional[list[str]] = Field(default=None, description="""The labels of a bool or enum channel.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Channel'], 'list_elements_ordered': True} })
     shape: Optional[list[int]] = Field(default=None, description="""The dimensions of a waveform channel. On a string channel, one int: the channel holds long text and is served as a character array of that length, the last element the terminator. A string channel without it holds short text, at most 39 bytes, as a string record or field does.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Channel'], 'list_elements_ordered': True} })
+    element_type: Optional[ElementTypeEnum] = Field(default=None, description="""The type of one element of a waveform channel. Absent means float64. Only on a waveform channel.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Channel']} })
     precision: Optional[int] = Field(default=None, description="""The decimals a display shows, 0 to 17; only on a float channel.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Channel']} })
     simulation: Optional[Seed] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Channel']} })
     command: Optional[bool] = Field(default=None, description="""Computed; true on a command, a setpoint fired rather than set: its vocabulary signal is a command word or a model's engine marks its wiring record command. Absent on every other channel.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Channel']} })
