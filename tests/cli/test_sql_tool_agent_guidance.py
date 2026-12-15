@@ -13,19 +13,24 @@ import re
 
 import pytest
 
+from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
 from osprey.cli.templates.claude_code import (
     _ariel_read_tools,
     _ariel_sql_tool,
+    compose_pieces,
     config_derived_context,
 )
 from osprey.cli.templates.manager import TemplateManager
 from osprey.registry.mcp import resolve_agents, resolve_servers
 from osprey_connectors.workspace import DEFAULT_AGENT_DATA_BASE_DIR
+from tests._skill_text import skill_template
 
 DEEP_RESEARCH = "claude_code/claude/agents/logbook-deep-research.md.j2"
 SKILL = "claude_code/claude/skills/logbook-deep-research/SKILL.md.j2"
-CLAUDE_ARIEL = "claude_code/CLAUDE.logbook.md.j2"
-CLAUDE_MD = "claude_code/CLAUDE.md.j2"
+#: The logbook login's rule: its head piece and the parts named after it.
+CLAUDE_ARIEL = "logbook-assistant"
+# The main session's helper roster, where the logbook routing lives.
+CLAUDE_MD = "claude_code/claude/rules/_parts/helper-roster-list.md.j2"
 BODIES = [DEEP_RESEARCH, SKILL, CLAUDE_ARIEL]
 
 AUTHORED = "postgresql://ariel@logbook-db.example.org:5432/ariel"
@@ -51,8 +56,23 @@ def _ctx(sql_tool: bool) -> dict:
     return ctx
 
 
+def _rule_text(rule: str, ctx: dict) -> str:
+    """The rule's text as the build composes it: its head and the parts whose conditions hold."""
+    pieces = instruction_pieces()
+    named = [n for n in pieces.names() if n == rule or n.startswith(f"{rule}-")]
+    placed = [pieces.get(n) for n in named if pieces.holds(pieces.get(n), ctx)]
+    return compose_pieces(TemplateManager().jinja_env, placed, ctx)
+
+
+def _logbook_login(ctx: dict) -> dict:
+    """*ctx* as the logbook login builds it: the logbook server on, no control server."""
+    return {**ctx, "enabled_servers": {"ariel"}, "enabled_agents": set()}
+
+
 def _render(path: str, sql_tool: bool) -> str:
-    return TemplateManager().jinja_env.get_template(path).render(**_ctx(sql_tool))
+    if path == CLAUDE_ARIEL:
+        return _rule_text(CLAUDE_ARIEL, _logbook_login(_ctx(sql_tool)))
+    return skill_template(TemplateManager().jinja_env, path).render(**_ctx(sql_tool))
 
 
 @pytest.mark.parametrize("path", BODIES)
