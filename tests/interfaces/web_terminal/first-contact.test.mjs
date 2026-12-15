@@ -74,14 +74,15 @@ const transport = vi.hoisted(() => ({
   // The message box's slash-command list loads through it.
   fetchCommands: vi.fn(() => Promise.resolve([])),
   followChat: vi.fn(() => ({ close: () => {} })),
+  // Voice input asks whether speech-to-text works here; it plays no part in
+  // first contact, so the answer is no.
+  fetchSpeechStatus: vi.fn(() =>
+    Promise.resolve({ available: false, model: null, reason: 'off', inputs: [], key: '' })
+  ),
+  transcribeSpeech: vi.fn(),
 }));
 
 vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/chat-client.js', () => transport);
-// Voice input asks the server whether it can work; it plays no part in first
-// contact.
-vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/chat-voice.js', () => ({
-  initChatVoice: () => {},
-}));
 
 /** @type {typeof import('../../../src/osprey/interfaces/web_terminal/static/js/first-contact.js')} */
 let fc;

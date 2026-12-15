@@ -50,6 +50,8 @@ const transport = {
   followChat: vi.fn(),
   uploadChatAttachment: vi.fn(),
   removeChatAttachment: vi.fn(),
+  fetchSpeechStatus: vi.fn(),
+  transcribeSpeech: vi.fn(),
 };
 
 vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/chat-client.js', () => ({
@@ -67,17 +69,13 @@ vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/chat-client.js', 
     transport.uploadChatAttachment(key, file, o),
   removeChatAttachment: (/** @type {any} */ key, /** @type {any} */ name, /** @type {any} */ o) =>
     transport.removeChatAttachment(key, name, o),
+  fetchSpeechStatus: () => transport.fetchSpeechStatus(),
+  transcribeSpeech: (/** @type {any} */ clip) => transport.transcribeSpeech(clip),
 }));
 
 // terminal.js is xterm glue; the console only needs its panel broadcast, and
 // first-contact.js (imported by the console) only needs its session hook.
 const notifySessionChange = vi.fn();
-// Voice input asks the server whether speech-to-text works there; the chat
-// only has to start it, so a stand-in that records what it was handed.
-const voice = { initChatVoice: vi.fn() };
-vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/chat-voice.js', () => ({
-  initChatVoice: (/** @type {any} */ ctx) => voice.initChatVoice(ctx),
-}));
 vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/terminal.js', () => ({
   notifySessionChange: (/** @type {any} */ id) => notifySessionChange(id),
   onSessionChange: () => {},
@@ -206,6 +204,11 @@ beforeEach(() => {
       type: file.type,
     }));
   transport.removeChatAttachment.mockReset().mockResolvedValue(undefined);
+  // No speech-to-text on the server unless a test says so.
+  transport.fetchSpeechStatus
+    .mockReset()
+    .mockResolvedValue({ available: false, model: null, reason: 'off', inputs: [], key: '' });
+  transport.transcribeSpeech.mockReset();
 });
 
 afterEach(() => {
@@ -344,14 +347,41 @@ async function busModule() {
 }
 
 describe('voice input', () => {
-  test('starts with the message box and Send, inside the chat', async () => {
-    voice.initChatVoice.mockClear();
+  /** A browser that can record, as far as the mic icon needs to know. */
+  class Recorder {
+    static isTypeSupported() {
+      return false;
+    }
+  }
+
+  test('the mic icon stands before Send once the server says it can transcribe', async () => {
+    vi.stubGlobal('MediaRecorder', Recorder);
+    transport.fetchSpeechStatus.mockResolvedValue({
+      available: true,
+      model: 'base.en',
+      reason: null,
+      inputs: ['button'],
+      key: 'Ctrl+Shift+Space',
+    });
+    try {
+      await mountChat({ pointer: 'K1' });
+      const mic = /** @type {HTMLButtonElement} */ (one('.op-input-controls .op-mic-btn'));
+      await vi.waitFor(() => expect(mic.hidden).toBe(false));
+      expect(mic.nextElementSibling?.nextElementSibling).toBe(one('.op-send-btn'));
+      expect(mic.title).toBe('Hold to talk');
+      expect(one('.op-input-area textarea')?.getAttribute('placeholder')).toMatch(
+        /hold the mic to talk/
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test('without speech-to-text on the server there is no mic icon, and the box keeps its hint', async () => {
     await mountChat({ pointer: 'K1' });
-    expect(voice.initChatVoice).toHaveBeenCalledTimes(1);
-    const ctx = voice.initChatVoice.mock.calls[0][0];
-    expect(ctx.textarea).toBe(one('.op-input-area textarea'));
-    expect(ctx.sendBtn).toBe(one('.op-send-btn'));
-    expect(ctx.container).toBe(container);
+    await vi.waitFor(() => expect(transport.fetchSpeechStatus).toHaveBeenCalled());
+    expect(/** @type {HTMLElement} */ (one('.op-mic-btn')).hidden).toBe(true);
+    expect(one('.op-input-area textarea')?.getAttribute('placeholder')).toBe('Message the agent…');
   });
 });
 

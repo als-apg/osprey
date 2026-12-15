@@ -2076,9 +2076,11 @@ html[data-agent-surface="terminal"] #operator-container {
   margin-top: 4px;
 }
 
-/* The "/" hint that opens the command list, and the paperclip beside it. */
+/* The "/" hint that opens the command list, the paperclip beside it, and the
+   mic before Send (its own rules follow Send's). */
 .op-cmd-btn,
-.op-attach-btn {
+.op-attach-btn,
+.op-mic-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2096,15 +2098,19 @@ html[data-agent-surface="terminal"] #operator-container {
     background var(--wt-transition-fast);
 }
 
+/* Hover only at rest: holding the mic keeps the pointer over it, and the
+   recording red must win. */
 .op-cmd-btn:hover:not(:disabled),
-.op-attach-btn:hover:not(:disabled) {
+.op-attach-btn:hover:not(:disabled),
+.op-mic-btn[data-state="idle"]:hover:not(:disabled) {
   color: var(--text-primary);
   border-color: var(--border-accent);
   background: var(--accent-tint-08);
 }
 
 .op-cmd-btn:disabled,
-.op-attach-btn:disabled {
+.op-attach-btn:disabled,
+.op-mic-btn:disabled {
   opacity: 0.35;
   cursor: not-allowed;
 }
@@ -2167,80 +2173,52 @@ html[data-agent-surface="terminal"] #operator-container {
 }
 
 /* Voice input before Send (chat-voice.js): the mic icon, outlined like the
-   "/" button. Red while the microphone is live, for whichever of
-   web.voice.inputs are on: pulsing while it records (holding the icon or the
-   talk key, or `mic` hearing speech), steady while `mic` listens between
-   clips. Accent
-   while the microphone opens or a clip is transcribed. */
-.op-input-controls .op-mic-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+   "/" button (see .op-cmd-btn) and sized like Send. Red while the microphone
+   is live, for whichever of web.voice.inputs are on: pulsing while it records
+   (holding the icon or the talk key, or `mic` hearing speech), steady while
+   `mic` listens between clips. Accent while the microphone opens or a clip is
+   transcribed. */
+.op-mic-btn {
   width: 30px;
+  min-width: 0;
   height: 30px;
   padding: 0;
-  background: transparent;
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-full);
-  color: var(--text-secondary);
-  cursor: pointer;
   touch-action: none;
   user-select: none;
-  transition: color var(--wt-transition-fast), border-color var(--wt-transition-fast),
-    background var(--wt-transition-fast);
 }
 
-.op-input-controls .op-mic-btn[hidden] {
-  display: none;
-}
-
-.op-input-controls .op-mic-btn .op-icon {
+.op-mic-btn .op-icon {
   width: 16px;
   height: 16px;
 }
 
 /* With only `key` on, the icon only shows the state; the key does the talking. */
-.op-input-controls .op-mic-btn[data-role='indicator'] {
+.op-mic-btn[data-role="indicator"] {
   cursor: default;
 }
 
-/* Hover only at rest: holding the icon keeps the pointer over it, and the
-   recording red must win. */
-.op-input-controls .op-mic-btn[data-state='idle']:hover:not(:disabled) {
-  color: var(--text-primary);
-  border-color: var(--border-accent);
-  background: var(--accent-tint-08);
-}
-
-.op-input-controls .op-mic-btn:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-}
-
-.op-input-controls .op-mic-btn[data-state='starting'],
-.op-input-controls .op-mic-btn[data-state='transcribing'] {
+.op-mic-btn[data-state="starting"],
+.op-mic-btn[data-state="transcribing"] {
   color: var(--color-accent-light);
   border-color: var(--border-accent);
 }
 
-.op-input-controls .op-mic-btn[data-state='listening'],
-.op-input-controls .op-mic-btn[data-state='recording'],
-.op-input-controls .op-mic-btn[data-state='hearing'] {
+.op-mic-btn[data-state="listening"],
+.op-mic-btn[data-state="recording"],
+.op-mic-btn[data-state="hearing"] {
   color: var(--color-error);
   border-color: var(--color-error);
   background: var(--error-tint-08);
 }
 
-.op-input-controls .op-mic-btn[data-state='recording'],
-.op-input-controls .op-mic-btn[data-state='hearing'] {
-  animation: ledPulse 1.5s ease-in-out infinite; /* hygiene-allow-scale: decorative animation timing, not interaction-transition scale */
+.op-mic-btn[data-state="recording"],
+.op-mic-btn[data-state="hearing"] {
+  animation: op-mic-pulse 1.5s ease-in-out infinite; /* hygiene-allow-scale: decorative pulse cadence, slower than any transition token */
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .op-input-controls .op-mic-btn[data-state='recording'],
-  .op-input-controls .op-mic-btn[data-state='hearing'] {
-    animation: none;
-  }
+@keyframes op-mic-pulse {
+  0%, 100% { box-shadow: 0 0 3px currentColor; }
+  50% { box-shadow: 0 0 8px currentColor; }
 }
 
 /* ---- Slash-command suggestions ---- */
@@ -2348,6 +2326,12 @@ html[data-agent-surface="terminal"] #operator-container {
 
   /* No breathing: the live colour alone marks the current action. */
   .op-row.pulse > .op-row-head .op-row-glyph .op-icon {
+    animation: none;
+  }
+
+  /* No pulse: the steady red alone marks a live microphone. */
+  .op-mic-btn[data-state="recording"],
+  .op-mic-btn[data-state="hearing"] {
     animation: none;
   }
 }

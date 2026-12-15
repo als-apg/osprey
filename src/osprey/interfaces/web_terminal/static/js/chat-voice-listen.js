@@ -12,7 +12,10 @@
  * A clip keeps a moment of sound from just before speech was detected, so the
  * first word is not clipped, and is encoded as 16 kHz mono WAV (what Whisper
  * works at; a minute stays under the server's size limit). Clips too short to
- * be speech (a bump of the button) are dropped.
+ * be speech (a bump of the button) are dropped. A clip that runs to the
+ * longest length is cut there and reported as full: steady sound that never
+ * goes quiet (a room that got louder after the quiet level was learned) looks
+ * like that, so the quiet level is learned again from what follows.
  *
  * The detection (createClipCutter) is plain arithmetic on sample frames and
  * is tested without a browser; createListener is the thin layer that feeds it
@@ -129,18 +132,22 @@ export function encodeWav(frames, inRate, outRate = LISTEN.clipSampleRate) {
  * @property {(samples: Float32Array, sampleRate: number) => void} feed - one
  *   frame from the microphone (copied; the caller may reuse its buffer)
  * @property {() => boolean} hearing - whether a clip is being recorded
- * @property {() => void} reset - drop any clip in progress and relearn the floor
+ */
+
+/**
+ * The handlers a clip cutter reports to: onStart when speech begins; onClip
+ * with each finished clip, and whether it was cut at the longest length
+ * rather than ended by quiet; onDrop when a clip ended too short to be speech.
+ * @typedef {object} CutterHandlers
+ * @property {() => void} [onStart]
+ * @property {(clip: Blob, full: boolean) => void} onClip
+ * @property {() => void} [onDrop]
+ * @property {ListenSettings} [settings]
  */
 
 /**
  * Turn a stream of sample frames into speech clips.
- * @param {{
- *   onStart?: () => void,
- *   onClip: (clip: Blob) => void,
- *   onDrop?: () => void,
- *   settings?: ListenSettings,
- * }} handlers - onStart when speech begins; onClip with each finished clip;
- *   onDrop when a clip ended too short to be speech
+ * @param {CutterHandlers} handlers
  * @returns {ClipCutter}
  */
 export function createClipCutter({ onStart, onClip, onDrop, settings = LISTEN }) {
@@ -162,7 +169,8 @@ export function createClipCutter({ onStart, onClip, onDrop, settings = LISTEN })
   let clip = [];
   let rate = 0;
 
-  function finish() {
+  /** @param {boolean} full - cut at the longest length, not ended by quiet */
+  function finish(full) {
     const speechMs = clipMs - leadMs - quietMs;
     const frames = clip;
     hearing = false;
@@ -170,8 +178,11 @@ export function createClipCutter({ onStart, onClip, onDrop, settings = LISTEN })
     clipMs = 0;
     quietMs = 0;
     aboveMs = 0;
+    // Sound that never went quiet may be the room, not speech: learn the
+    // quiet level again from what comes next.
+    if (full) floor = null;
     if (speechMs < settings.minSpeechMs) onDrop?.();
-    else onClip(encodeWav(frames, rate));
+    else onClip(encodeWav(frames, rate), full);
   }
 
   return {
@@ -186,7 +197,8 @@ export function createClipCutter({ onStart, onClip, onDrop, settings = LISTEN })
         clipMs += ms;
         if (db < startDb - settings.endBelowStartDb) quietMs += ms;
         else quietMs = 0;
-        if (quietMs >= settings.endMs || clipMs >= settings.maxClipMs) finish();
+        if (quietMs >= settings.endMs) finish(false);
+        else if (clipMs >= settings.maxClipMs) finish(true);
         return;
       }
 
@@ -222,16 +234,6 @@ export function createClipCutter({ onStart, onClip, onDrop, settings = LISTEN })
       floor = db < floor ? db : floor + (db - floor) * 0.05;
     },
     hearing: () => hearing,
-    reset() {
-      floor = null;
-      hearing = false;
-      aboveMs = 0;
-      quietMs = 0;
-      clipMs = 0;
-      recent = [];
-      recentMs = 0;
-      clip = [];
-    },
   };
 }
 
@@ -241,19 +243,20 @@ export function createClipCutter({ onStart, onClip, onDrop, settings = LISTEN })
  */
 
 /**
- * Open the microphone and cut speech clips from it until stopped.
- * @param {{
+ * Open the microphone and cut speech clips from it until stopped. Rejects
+ * when the microphone is refused or the browser will not run audio here (a
+ * suspended AudioContext hears nothing). `onEnded` is called when the
+ * microphone goes away on its own (unplugged, or taken by the system): the
+ * listener is then of no use and should be stopped.
+ * @param {CutterHandlers & {
  *   getMicrophone: (constraints: MediaTrackConstraints) => Promise<MediaStream>,
  *   AudioContextImpl: any,
- *   onStart?: () => void,
- *   onClip: (clip: Blob) => void,
- *   onDrop?: () => void,
- *   settings?: ListenSettings,
+ *   onEnded?: () => void,
  * }} options
  * @returns {Promise<Listener>}
  */
 export async function createListener(options) {
-  const { getMicrophone, AudioContextImpl, ...handlers } = options;
+  const { getMicrophone, AudioContextImpl, onEnded, ...handlers } = options;
   // No automatic gain: it would lift the quiet level the detection learns.
   const stream = await getMicrophone({
     autoGainControl: false,
@@ -264,6 +267,12 @@ export async function createListener(options) {
   let context = null;
   try {
     context = new AudioContextImpl();
+    // A context made outside a user gesture (after the permission prompt) can
+    // start suspended; nothing is heard until it runs.
+    await context.resume?.();
+    if (context.state && context.state !== 'running') {
+      throw new Error(`The audio context is ${context.state}`);
+    }
     const cutter = createClipCutter(handlers);
     const source = context.createMediaStreamSource(stream);
     // ScriptProcessorNode is deprecated in favour of AudioWorklet, but needs
@@ -275,6 +284,11 @@ export async function createListener(options) {
     source.connect(node);
     node.connect(context.destination); // a processor only runs when connected
     let stopped = false;
+    for (const track of stream.getTracks()) {
+      track.onended = () => {
+        if (!stopped) onEnded?.();
+      };
+    }
     return {
       stop() {
         if (stopped) return;
@@ -283,7 +297,10 @@ export async function createListener(options) {
         source.disconnect();
         node.disconnect();
         void context.close?.();
-        for (const track of stream.getTracks()) track.stop();
+        for (const track of stream.getTracks()) {
+          track.onended = null;
+          track.stop();
+        }
       },
     };
   } catch (err) {

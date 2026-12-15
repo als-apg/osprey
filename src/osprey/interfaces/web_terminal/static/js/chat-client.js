@@ -32,6 +32,12 @@ const COMMANDS_ENDPOINT = '/api/chat/commands';
 /** The project's MCP servers with their tools, backing the chat's `/mcp`. */
 const MCP_SERVERS_ENDPOINT = '/api/mcp-servers';
 
+/** Whether speech-to-text works here, and how the chat offers voice input. */
+const SPEECH_STATUS_ENDPOINT = '/api/speech/status';
+
+/** One recorded clip in, its transcript out. */
+const SPEECH_TRANSCRIBE_ENDPOINT = '/api/speech/transcribe';
+
 /**
  * A single decoded server event. Every event carries a `type`; the remaining
  * fields depend on it (e.g. `text` carries `content`, `result` carries cost and
@@ -482,6 +488,60 @@ export async function fetchCommands() {
 export async function fetchMcpServers() {
   const body = await fetchJSON(MCP_SERVERS_ENDPOINT);
   return Array.isArray(body) ? body : [];
+}
+
+/**
+ * Whether voice input can work here (`available`; `reason` says why not and
+ * `model` names the speech model), and how the deployment offers it:
+ * `inputs` lists the ways of talking switched on, in the server's own,
+ * already settled form, and `key` is the chord held for the `key` input.
+ * @typedef {{ available: boolean, model: string | null, reason: string | null,
+ *   inputs: string[], key: string }} SpeechStatus
+ */
+
+/**
+ * Ask whether speech-to-text works here and how the chat offers it. The
+ * server's list of inputs is taken as it is; a body without one yields an
+ * empty list. A transport failure or a non-2xx status rejects.
+ * @returns {Promise<SpeechStatus>}
+ */
+export async function fetchSpeechStatus() {
+  const body = await fetchJSON(SPEECH_STATUS_ENDPOINT);
+  return {
+    available: Boolean(body?.available),
+    model: typeof body?.model === 'string' ? body.model : null,
+    reason: typeof body?.reason === 'string' ? body.reason : null,
+    inputs: Array.isArray(body?.inputs) ? body.inputs.map(String) : [],
+    key: typeof body?.key === 'string' ? body.key : '',
+  };
+}
+
+/**
+ * Transcribe one recorded clip. The clip's bytes are the request body, typed
+ * as the clip is (without codec parameters). Resolves with the text, which
+ * may be empty when nothing was recognised. A refusal rejects with an Error
+ * whose message is the server's own (`{error}`, the status line when the
+ * body has none) and whose `status` is the HTTP status.
+ * @param {Blob} clip
+ * @returns {Promise<string>}
+ */
+export async function transcribeSpeech(clip) {
+  const res = await fetch(withPrefix(SPEECH_TRANSCRIBE_ENDPOINT), {
+    method: 'POST',
+    headers: { 'Content-Type': clip.type.split(';')[0] || 'audio/webm' },
+    body: clip,
+  });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    const message =
+      typeof body?.error === 'string' && body.error
+        ? body.error
+        : `HTTP ${res.status}: ${res.statusText}`;
+    const err = /** @type {Error & { status: number }} */ (new Error(message));
+    err.status = res.status;
+    throw err;
+  }
+  return typeof body?.text === 'string' ? body.text : '';
 }
 
 /**

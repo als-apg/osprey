@@ -24,8 +24,26 @@ import {
 } from '../../../src/osprey/interfaces/web_terminal/static/js/chat-voice-listen.js';
 import {
   LISTEN_IDLE_MS,
+  MAX_FULL_CLIPS,
+  MAX_PENDING_CLIPS,
   createVoiceInput,
 } from '../../../src/osprey/interfaces/web_terminal/static/js/chat-voice.js';
+
+/** The server, as the chat transport reaches it. */
+const server = {
+  status: vi.fn(),
+  transcribe: vi.fn(),
+};
+vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/chat-client.js', () => ({
+  fetchSpeechStatus: () => server.status(),
+  transcribeSpeech: (/** @type {Blob} */ clip) => server.transcribe(clip),
+}));
+/** The Agent tile's surface: listeners told when it changes. */
+const page = { surface: /** @type {Array<() => void>} */ ([]) };
+vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/agent-surface.js', () => ({
+  isTerminalSurface: () => false,
+  onSurfaceChange: (/** @type {() => void} */ fn) => page.surface.push(fn),
+}));
 
 const RATE = 16_000;
 const FRAME_MS = 50;
@@ -99,6 +117,9 @@ describe('encodeWav', () => {
 describe('createClipCutter', () => {
   /** @type {Blob[]} */
   let clips;
+  /** Whether each clip was cut at the longest length. */
+  /** @type {boolean[]} */
+  let fulls;
   let starts = 0;
   let drops = 0;
   /** @type {ReturnType<typeof createClipCutter>} */
@@ -106,11 +127,15 @@ describe('createClipCutter', () => {
 
   beforeEach(() => {
     clips = [];
+    fulls = [];
     starts = 0;
     drops = 0;
     cutter = createClipCutter({
       onStart: () => (starts += 1),
-      onClip: (c) => clips.push(c),
+      onClip: (c, full) => {
+        clips.push(c);
+        fulls.push(full);
+      },
       onDrop: () => (drops += 1),
     });
   });
@@ -175,10 +200,28 @@ describe('createClipCutter', () => {
     expect(clips).toHaveLength(1);
   });
 
-  test('speech running past the longest clip is cut there', () => {
+  test('speech running past the longest clip is cut there, and reported as full', () => {
     play(cutter.feed, -Infinity, 500);
     play(cutter.feed, -25, LISTEN.maxClipMs + 1_000);
     expect(clips).toHaveLength(1);
+    expect(fulls).toEqual([true]);
+    play(cutter.feed, -Infinity, 1_000);
+    play(cutter.feed, -25, 1_000);
+    play(cutter.feed, -Infinity, 1_000);
+    expect(fulls).toEqual([true, false]);
+  });
+
+  test('a room that gets louder after the quiet level was learned gives one full clip, then is the quiet level', () => {
+    play(cutter.feed, -Infinity, 1_000); // the quiet level: a gated mic
+    play(cutter.feed, -50, LISTEN.maxClipMs * 3); // the room, three minutes of it
+    expect(clips).toHaveLength(1);
+    expect(fulls).toEqual([true]);
+    expect(cutter.hearing()).toBe(false);
+    // Speech over that room is still heard.
+    play(cutter.feed, -25, 1_000);
+    play(cutter.feed, -50, 1_000);
+    expect(clips).toHaveLength(2);
+    expect(fulls).toEqual([true, false]);
   });
 });
 
@@ -188,6 +231,8 @@ describe('createClipCutter', () => {
 function fakeStream() {
   const track = {
     stopped: false,
+    /** @type {(() => void) | null} */
+    onended: null,
     stop() {
       this.stopped = true;
     },
@@ -199,13 +244,20 @@ function fakeStream() {
 class FakeAudioContext {
   /** @type {FakeAudioContext[]} */
   static made = [];
+  /** What `resume()` leaves the context in; a browser may refuse to run it. */
+  static resumesTo = 'running';
   constructor() {
     this.sampleRate = RATE;
     this.closed = false;
     this.destination = {};
+    this.state = 'suspended';
     /** @type {any} */
     this.node = null;
     FakeAudioContext.made.push(this);
+  }
+  resume() {
+    this.state = FakeAudioContext.resumesTo;
+    return Promise.resolve();
   }
   createMediaStreamSource() {
     return { connect() {}, disconnect() {} };
@@ -232,10 +284,10 @@ class FakeAudioContext {
 describe('the mic input: listening for a push-to-talk microphone', () => {
   /** @type {HTMLTextAreaElement} */
   let textarea;
-  /** @type {ReturnType<typeof vi.fn>} */
-  let fetchImpl;
   /** @type {import('vitest').Mock<(message: string) => void>} */
   let onError;
+  /** @type {import('vitest').Mock<(text: string) => void>} */
+  let announce;
   /** @type {ReturnType<typeof fakeStream>} */
   let mic;
   /** @type {any} */
@@ -247,10 +299,10 @@ describe('the mic input: listening for a push-to-talk microphone', () => {
     const voice = createVoiceInput({
       textarea,
       onError: (/** @type {string} */ m) => onError(m),
+      announce: (/** @type {string} */ t) => announce(t),
       getMicrophone: /** @type {any} */ (getMicrophone),
       Recorder: class {},
       AudioContextImpl: FakeAudioContext,
-      fetchImpl: /** @type {any} */ (fetchImpl),
       ...overrides,
     });
     built.push(voice);
@@ -269,31 +321,40 @@ describe('the mic input: listening for a push-to-talk microphone', () => {
     };
   }
 
-  const transcribeCalls = () =>
-    fetchImpl.mock.calls.filter(([url]) => String(url).endsWith('/api/speech/transcribe'));
+  /** Speak once: quiet, a burst of sound, quiet. */
+  function speak(/** @type {FakeAudioContext} */ ctx, ms = 800) {
+    ctx.play(-Infinity, 500);
+    ctx.play(-25, ms);
+    ctx.play(-Infinity, 1_000);
+  }
+
+  /** Make the server available with *inputs*. */
+  function serverSays(inputs = ['mic'], key = 'Ctrl+Shift+Space') {
+    server.status.mockResolvedValue({
+      available: true,
+      model: 'small.en',
+      reason: null,
+      inputs,
+      key,
+    });
+  }
 
   beforeEach(() => {
     vi.useFakeTimers();
     textarea = document.createElement('textarea');
     document.body.append(textarea);
     onError = vi.fn();
+    announce = vi.fn();
     mic = fakeStream();
     getMicrophone = vi.fn(async () => mic.stream);
     FakeAudioContext.made = [];
+    FakeAudioContext.resumesTo = 'running';
+    page.surface = [];
     built = [];
-    fetchImpl = vi.fn(async (/** @type {string} */ url) => {
-      if (url.endsWith('/api/speech/status')) {
-        return {
-          ok: true,
-          json: async () => ({ available: true, model: 'small.en', inputs: ['mic'] }),
-        };
-      }
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({ text: 'read the beam current' }),
-      };
-    });
+    server.status.mockReset();
+    server.transcribe.mockReset();
+    serverSays();
+    server.transcribe.mockResolvedValue('read the beam current');
   });
 
   afterEach(() => {
@@ -315,12 +376,23 @@ describe('the mic input: listening for a push-to-talk microphone', () => {
     expect(without.button.hidden).toBe(true);
   });
 
-  test('clicking the icon opens the mic without automatic gain; the icon shows it is listening', async () => {
-    const { voice } = await listening();
+  test('clicking the icon opens the mic without automatic gain and runs the audio; the icon shows it is listening', async () => {
+    const { voice, ctx } = await listening();
     expect(getMicrophone).toHaveBeenCalledWith(expect.objectContaining({ autoGainControl: false }));
+    expect(ctx.state).toBe('running');
     expect(voice.button.dataset.state).toBe('listening');
     expect(voice.button.getAttribute('aria-pressed')).toBe('true');
     expect(textarea.placeholder).toMatch(/hold your mic/i);
+    expect(announce).toHaveBeenCalledWith('Listening for your microphone');
+  });
+
+  test('a browser that will not run the audio says so, and releases the microphone', async () => {
+    FakeAudioContext.resumesTo = 'suspended';
+    const { voice, ctx } = await listening();
+    expect(voice.button.dataset.state).toBe('idle');
+    expect(mic.track.stopped).toBe(true);
+    expect(ctx.closed).toBe(true);
+    expect(onError).toHaveBeenCalledWith(expect.stringMatching(/microphone could not be opened/));
   });
 
   test('speaking with the mic button held puts the transcript in the box, unsent', async () => {
@@ -331,36 +403,74 @@ describe('the mic input: listening for a push-to-talk microphone', () => {
     ctx.play(-Infinity, 1_000);
     await vi.advanceTimersByTimeAsync(0);
 
-    const calls = transcribeCalls();
-    expect(calls).toHaveLength(1);
-    expect(calls[0][1].headers['Content-Type']).toBe('audio/wav');
+    expect(server.transcribe).toHaveBeenCalledTimes(1);
+    expect(server.transcribe.mock.calls[0][0].type).toBe('audio/wav');
     expect(textarea.value).toBe('read the beam current');
     expect(voice.button.dataset.state).toBe('listening');
   });
 
   test('two clips in a row are transcribed in the order spoken', async () => {
     let n = 0;
-    fetchImpl.mockImplementation(async (/** @type {string} */ url) => {
-      if (url.endsWith('/api/speech/status'))
-        return { ok: true, json: async () => ({ available: true, inputs: ['mic'] }) };
+    server.transcribe.mockImplementation(async () => {
       n += 1;
-      const text = `part ${n}`;
-      return { ok: true, status: 200, json: async () => ({ text }) };
+      return `part ${n}`;
     });
     const { ctx } = await listening();
-    for (let i = 0; i < 2; i += 1) {
-      ctx.play(-Infinity, 500);
-      ctx.play(-25, 800);
-      ctx.play(-Infinity, 1_000);
-    }
+    for (let i = 0; i < 2; i += 1) speak(ctx);
     await vi.advanceTimersByTimeAsync(0);
     expect(textarea.value).toBe('part 1 part 2');
   });
 
-  test('with only mic on, holding the icon does not record, and Ctrl + Space does nothing', async () => {
+  test('clips past the waiting cap are dropped, and it says so', async () => {
+    server.transcribe.mockImplementation(() => new Promise(() => {}));
+    const { ctx } = await listening();
+    for (let i = 0; i < MAX_PENDING_CLIPS + 1; i += 1) speak(ctx);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(server.transcribe).toHaveBeenCalledTimes(1); // the rest wait their turn
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenCalledWith(expect.stringMatching(/Too many clips/));
+  });
+
+  test('clips that keep running to the longest length turn listening off: a loud room, not speech', async () => {
+    const { voice, ctx } = await listening();
+    // The quiet level is learned on a gated mic (silence); then the room is
+    // heard. Each clip ends only at the longest length; the quiet level is
+    // learned again after each, so the next needs a louder room still.
+    ctx.play(-Infinity, 500);
+    const levels = [-50, -30, -10];
+    for (let i = 0; i < MAX_FULL_CLIPS; i += 1) {
+      ctx.play(levels[i], LISTEN.maxClipMs + 2 * FRAME_MS);
+      await vi.advanceTimersByTimeAsync(0);
+      if (i < MAX_FULL_CLIPS - 1) expect(voice.button.dataset.state).toBe('listening');
+    }
+    expect(voice.button.dataset.state).toBe('idle');
+    expect(mic.track.stopped).toBe(true);
+    expect(onError).toHaveBeenCalledWith(expect.stringMatching(/steady sound, not speech/));
+    // The full clips before the cut-off were still transcribed.
+    expect(server.transcribe).toHaveBeenCalledTimes(MAX_FULL_CLIPS - 1);
+  });
+
+  test('a clip ended by quiet starts the count of full-length clips over', async () => {
+    const { voice, ctx } = await listening();
+    ctx.play(-Infinity, 500);
+    for (let i = 0; i < 2; i += 1) {
+      ctx.play(-25, LISTEN.maxClipMs + 2 * FRAME_MS);
+      ctx.play(-Infinity, 1_000);
+      speak(ctx);
+    }
+    await vi.advanceTimersByTimeAsync(0);
+    expect(voice.button.dataset.state).toBe('listening');
+  });
+
+  test('with only mic on, holding the icon does not record, and the chord does nothing', async () => {
     const { voice } = await listening();
     voice.button.dispatchEvent(new Event('pointerdown', { cancelable: true }));
-    const down = new KeyboardEvent('keydown', { key: ' ', ctrlKey: true, cancelable: true });
+    const down = new KeyboardEvent('keydown', {
+      key: ' ',
+      ctrlKey: true,
+      shiftKey: true,
+      cancelable: true,
+    });
     document.dispatchEvent(down);
     await vi.advanceTimersByTimeAsync(0);
     expect(down.defaultPrevented).toBe(false);
@@ -384,6 +494,24 @@ describe('the mic input: listening for a push-to-talk microphone', () => {
     expect(ctx.closed).toBe(true);
     expect(voice.button.dataset.state).toBe('idle');
     expect(textarea.placeholder).not.toMatch(/hold your mic/i);
+    expect(announce).toHaveBeenLastCalledWith('Listening off');
+  });
+
+  test('a microphone that goes away turns listening off, and says so', async () => {
+    const { voice, ctx } = await listening();
+    mic.track.onended?.();
+    expect(voice.button.dataset.state).toBe('idle');
+    expect(ctx.closed).toBe(true);
+    expect(onError).toHaveBeenCalledWith(expect.stringMatching(/microphone went away/));
+  });
+
+  test('the chat leaving the screen turns listening off at once', async () => {
+    let active = true;
+    const { voice } = await listening({ isActive: () => active });
+    active = false;
+    for (const fn of page.surface) fn();
+    expect(voice.button.dataset.state).toBe('idle');
+    expect(mic.track.stopped).toBe(true);
   });
 
   test('five minutes without speech turns listening off and says so', async () => {
@@ -422,11 +550,9 @@ describe('the mic input: listening for a push-to-talk microphone', () => {
   test('a clip while the message box is locked is not transcribed, and says why', async () => {
     const { voice, ctx } = await listening();
     voice.setDisabled(true);
-    ctx.play(-Infinity, 500);
-    ctx.play(-25, 800);
-    ctx.play(-Infinity, 1_000);
+    speak(ctx);
     await vi.advanceTimersByTimeAsync(0);
-    expect(transcribeCalls()).toHaveLength(0);
+    expect(server.transcribe).not.toHaveBeenCalled();
     expect(onError).toHaveBeenCalledWith(expect.stringMatching(/message box is locked/));
     expect(voice.button.dataset.state).toBe('listening');
   });
@@ -435,11 +561,9 @@ describe('the mic input: listening for a push-to-talk microphone', () => {
     let active = true;
     const { voice, ctx } = await listening({ isActive: () => active });
     active = false;
-    ctx.play(-Infinity, 500);
-    ctx.play(-25, 800);
-    ctx.play(-Infinity, 1_000);
+    speak(ctx);
     await vi.advanceTimersByTimeAsync(0);
-    expect(transcribeCalls()).toHaveLength(0);
+    expect(server.transcribe).not.toHaveBeenCalled();
     expect(voice.button.dataset.state).toBe('idle');
   });
 
@@ -450,36 +574,51 @@ describe('the mic input: listening for a push-to-talk microphone', () => {
     expect(onError).toHaveBeenCalledWith(expect.stringMatching(/microphone could not be opened/));
   });
 
-  test('button and mic listed together: mic wins, so a click toggles listening', async () => {
-    fetchImpl.mockImplementation(async (/** @type {string} */ url) =>
-      url.endsWith('/api/speech/status')
-        ? { ok: true, json: async () => ({ available: true, inputs: ['button', 'mic'] }) }
-        : { ok: true, status: 200, json: async () => ({ text: 'x' }) }
-    );
+  test('button and mic listed together: the icon is the listening toggle, not held', async () => {
+    serverSays(['button', 'mic']);
     const { voice } = await listening();
-    expect(voice.inputs()).toEqual(['mic']);
+    expect(voice.button.dataset.role).toBe('toggle');
     expect(voice.button.dataset.state).toBe('listening');
+    voice.button.dispatchEvent(new Event('pointerdown', { cancelable: true }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(getMicrophone).toHaveBeenCalledTimes(1); // only the listening's
   });
 
-  test('key and mic together: the key holds to talk, but not while listening', async () => {
-    fetchImpl.mockImplementation(async (/** @type {string} */ url) =>
-      url.endsWith('/api/speech/status')
-        ? { ok: true, json: async () => ({ available: true, inputs: ['key', 'mic'] }) }
-        : { ok: true, status: 200, json: async () => ({ text: 'x' }) }
-    );
+  test('key and mic together: the key holds to talk, but not while listening, and listening waits for a hold', async () => {
+    serverSays(['key', 'mic']);
     textarea.placeholder = 'Message the agent…';
-    const voice = build();
+    const Recorder = class extends EventTarget {
+      mimeType = '';
+      start() {}
+      stop() {
+        this.dispatchEvent(new Event('stop'));
+      }
+    };
+    const voice = build({ Recorder });
     await voice.checkAvailability();
     expect(textarea.placeholder).toBe(
-      'Message the agent… (click the mic to listen, or hold Ctrl + Space to talk)'
+      'Message the agent… (click the mic to listen, or hold Ctrl + Shift + Space to talk)'
     );
+    const chord = () =>
+      new KeyboardEvent('keydown', { key: ' ', ctrlKey: true, shiftKey: true, cancelable: true });
+    // Holding the key: a click on the icon starts no listening until it ends.
+    document.dispatchEvent(chord());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(voice.button.dataset.state).toBe('recording');
     voice.button.click();
     await vi.advanceTimersByTimeAsync(0);
-    const down = new KeyboardEvent('keydown', { key: ' ', ctrlKey: true, cancelable: true });
+    expect(FakeAudioContext.made).toHaveLength(0);
+    document.dispatchEvent(new KeyboardEvent('keyup', { key: ' ' }));
+    await vi.advanceTimersByTimeAsync(0);
+    // Listening: the key is ignored.
+    voice.button.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(voice.button.dataset.state).toBe('listening');
+    const down = chord();
     document.dispatchEvent(down);
     await vi.advanceTimersByTimeAsync(0);
     expect(down.defaultPrevented).toBe(false);
-    expect(getMicrophone).toHaveBeenCalledTimes(1); // only the listening's
+    expect(getMicrophone).toHaveBeenCalledTimes(2); // the hold's, then the listening's
   });
 
   test('disposing the input stops listening', async () => {
