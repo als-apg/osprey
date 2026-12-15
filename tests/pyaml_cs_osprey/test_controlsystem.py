@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 from pyaml.accelerator import Accelerator
 from pyaml.common.exception import PyAMLException
+from pyaml.control.si_deviceaccess import SIDeviceAccessList
 
 import osprey.runtime
 from pyaml_cs_osprey.controlsystem import PYAMLCLASS, OspreyControlSystem
@@ -56,7 +57,7 @@ CONFIG: dict[str, Any] = {
             },
         },
         *(
-            {"type": "pyaml.diagnostics.bpm.bpm", "name": name, "x_pos": x, "y_pos": y}
+            {"type": "pyaml.diagnostics.bpm", "name": name, "x_pos": x, "y_pos": y}
             for name, (x, y) in BPM_REFS.items()
         ),
     ],
@@ -150,18 +151,18 @@ def test_malformed_reference_raises_pyaml_exception() -> None:
         OspreyControlSystem("live").get_device_access("(unterminated[A]")
 
 
-def test_get_devices_access_maps_the_list_in_order() -> None:
+def test_get_si_devices_access_maps_the_list_in_order() -> None:
     cs = OspreyControlSystem("live")
     refs = ["A:x[m]", None, "A:x[m]", "(B:rb, B:sp)[A]"]
-    devices = cs.get_devices_access(refs)
+    devices = cs.get_si_devices_access(refs, None)
     assert devices[1] is None
     assert devices[0] is devices[2]
     assert [d.name() for d in (devices[0], devices[3])] == ["A:x", "B:sp"]
 
 
-def test_get_devices_access_refuses_a_non_list() -> None:
+def test_get_si_devices_access_refuses_a_non_list() -> None:
     with pytest.raises(PyAMLException):
-        OspreyControlSystem("live").get_devices_access("A:x[m]")  # type: ignore[arg-type]
+        OspreyControlSystem("live").get_si_devices_access("A:x[m]", None)  # type: ignore[arg-type]
 
 
 def test_every_aggregator_is_new_and_empty() -> None:
@@ -186,10 +187,11 @@ def test_three_bpm_aggregators_share_no_devices(no_runtime: list[str]) -> None:
 
 
 def _inner_list(aggregator: Any) -> OspreyDeviceList:
-    """The OSPREY device list a pyAML scalar aggregator wraps."""
-    found = [v for v in vars(aggregator).values() if isinstance(v, OspreyDeviceList)]
-    assert len(found) == 1, vars(aggregator)
-    return found[0]
+    """The OSPREY device list a pyAML scalar aggregator wraps, under pyAML's SI list."""
+    wrapped = [v for v in vars(aggregator).values() if isinstance(v, SIDeviceAccessList)]
+    assert len(wrapped) == 1, vars(aggregator)
+    assert isinstance(wrapped[0].raw, OspreyDeviceList)
+    return wrapped[0].raw
 
 
 def _devices(device_list: OspreyDeviceList) -> list[Any]:
@@ -218,7 +220,7 @@ def test_bpm_array_reads_positions_over_a_connector(
     )
     with patch("osprey.runtime._get_connector", new_callable=AsyncMock) as get:
         get.return_value = connector
-        positions = sr.live.diagnostic.bpms.get("BPMS").positions.get()
+        positions = sr.live.diagnostic.bpm.get_array("BPMS").position.get()
     np.testing.assert_allclose(positions, [[1.0e-3, -2.0e-3], [3.0e-3, 4.0e-3]])
 
 
