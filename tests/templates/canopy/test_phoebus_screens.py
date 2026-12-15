@@ -1,4 +1,4 @@
-"""The demo template's converted Phoebus display, ``storage-ring/rf-phoebus/rf``.
+"""The demo template's converted Phoebus display, ``storage-ring/rf-phoebus/storage-ring-rf``.
 
 ``web/canopy/sources/storage-ring/rf-phoebus`` holds two Phoebus Display Builder
 files: the storage-ring RF display and the cavity block it embeds twice, once per
@@ -38,7 +38,7 @@ FOLDER = "storage-ring/rf-phoebus"
 EXAMPLE_CHANNELS = (
     ROOT / "src" / "osprey" / "templates" / "facilities" / "example" / "records" / "channels.yaml"
 )
-TOP = "storage-ring/rf-phoebus/rf"
+TOP = "storage-ring/rf-phoebus/storage-ring-rf"
 EMBEDDED = "storage-ring/rf-phoebus/_cavity"
 
 CAVITY_SIGNALS = (
@@ -80,7 +80,7 @@ def converted(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 def test_every_source_is_a_phoebus_display() -> None:
     sources = sorted(p.relative_to(SOURCES).as_posix() for p in SOURCES.rglob("*") if p.is_file())
-    assert sources == [f"{FOLDER}/_cavity.bob", f"{FOLDER}/rf.bob"]
+    assert sources == [f"{FOLDER}/_cavity.bob", f"{FOLDER}/storage-ring-rf.bob"]
     for name in sources:
         root = ET.parse(SOURCES / name).getroot()
         assert (root.tag, root.get("version")) == ("display", "2.0.0"), name

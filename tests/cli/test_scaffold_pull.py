@@ -277,7 +277,7 @@ DEMO_PULLABLE = [
     "web/canopy/library/screens/injector/images/TV on.jpg",
     "web/canopy/library/screens/storage-ring/orbit-feedback.screen.json",
     "web/canopy/library/screens/storage-ring/rf-phoebus/_cavity.screen.json",
-    "web/canopy/library/screens/storage-ring/rf-phoebus/rf.screen.json",
+    "web/canopy/library/screens/storage-ring/rf-phoebus/storage-ring-rf.screen.json",
     *(
         f"web/canopy/library/screens/storage-ring/sectors/_absorbers-{n:02d}.screen.json"
         for n in (2, *range(4, 13))
@@ -291,7 +291,7 @@ DEMO_PULLABLE = [
         for n in range(1, 13)
     ),
     "web/canopy/sources/storage-ring/rf-phoebus/_cavity.bob",
-    "web/canopy/sources/storage-ring/rf-phoebus/rf.bob",
+    "web/canopy/sources/storage-ring/rf-phoebus/storage-ring-rf.bob",
     "web/canopy/theme/osprey.json",
     "web/landing/working-safely.md",
 ]

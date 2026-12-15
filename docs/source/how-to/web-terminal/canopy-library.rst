@@ -62,13 +62,13 @@ library's ``navigation.json``:
 
 - ``facility/overview``: a plan of the machine that opens each part's screen.
 - ``injector/``: ``gtl/gtl``, ``booster/booster`` and ``bts/bts``.
-- ``storage-ring/``: ``orbit-feedback``, ``rf-phoebus/rf`` and
+- ``storage-ring/``: ``orbit-feedback``, ``rf-phoebus/storage-ring-rf`` and
   ``sectors/sector-01`` to ``sectors/sector-12``.
 
 They are a starting point to replace with your facility's own.
-``rf-phoebus/rf`` is a Phoebus display that PyDMConverter converted from the
-Display Builder files (``.bob``) in ``web/canopy/sources/storage-ring/rf-phoebus``,
-beside the library. After editing those, convert them again and regenerate
+``rf-phoebus/storage-ring-rf`` is a Phoebus display that PyDMConverter
+converted from the Display Builder files (``.bob``) in
+``web/canopy/sources/storage-ring/rf-phoebus``, beside the library. After editing those, convert them again and regenerate
 the report (:ref:`canopy-library-report`):
 
 .. code-block:: bash

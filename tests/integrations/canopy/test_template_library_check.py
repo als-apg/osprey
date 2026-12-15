@@ -5,7 +5,7 @@ by machine area: the generated landing page ``facility/overview``; under ``injec
 the transfer-line panels ``injector/gtl/gtl`` and ``injector/bts/bts`` with the screens
 and images they embed, and the booster screen ``injector/booster/booster``; under
 ``storage-ring/`` the orbit-feedback screen, the converted Phoebus display
-``storage-ring/rf-phoebus/rf`` with the cavity block it embeds, and the sector screens
+``storage-ring/rf-phoebus/storage-ring-rf`` with the cavity block it embeds, and the sector screens
 ``storage-ring/sectors/sector-NN``. Beside them are ``navigation.json``, which orders
 the sidebar, and the two
 ``LIBRARY-REPORT`` files CANOPY generated for it. Two checks stand between that library and a running container, and a
@@ -75,7 +75,7 @@ PANELS = ("injector/bts/bts", "injector/gtl/gtl")
 EMBEDDED = ("_knob-device", "_bpm", "_tv")
 IMAGES = ("Light off", "Light on", "Paddle in", "Paddle out", "TV off", "TV on")
 # The converted Phoebus display and the cavity block it embeds once per cavity.
-PHOEBUS = "storage-ring/rf-phoebus/rf"
+PHOEBUS = "storage-ring/rf-phoebus/storage-ring-rf"
 PHOEBUS_CAVITY = "storage-ring/rf-phoebus/_cavity"
 LIBRARY_FILES = 5 + len(SECTORS) + len(DETAILS) + len(PANELS) + len(EMBEDDED) + len(IMAGES)
 

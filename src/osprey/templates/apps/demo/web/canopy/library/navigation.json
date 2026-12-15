@@ -28,7 +28,7 @@
         "label": "Orbit feedback"
       },
       {
-        "screen": "library/storage-ring/rf-phoebus/rf",
+        "screen": "library/storage-ring/rf-phoebus/storage-ring-rf",
         "label": "RF (Phoebus)"
       },
       {
