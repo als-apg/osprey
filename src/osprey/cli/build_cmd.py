@@ -35,6 +35,7 @@ persistence (config overrides, convention artifacts, MCP servers) in
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import difflib
 import errno
 import json
@@ -134,7 +135,7 @@ from .build_lifecycle import (
 )
 from .build_limits_check import limits_database_errors
 from .build_persistence import (
-    FACILITY_RULE_PATH_ENTRY,
+    FACILITY_RULE_RELPATH,
     _apply_config_overrides,
     _apply_conventions,
     _persist_artifact_server,
@@ -2656,6 +2657,7 @@ def _render_project(
     extra_known: Sequence[str] = (),
     injected_out: list[str] | None = None,
     repair: bool = True,
+    person: str | None = None,
 ) -> Path:
     """Render one resolved profile into ``<output_dir>/<project_name>``.
 
@@ -2710,6 +2712,8 @@ def _render_project(
             ``agent/context/<user>/`` directory for each roster user
             without one. ``False`` renders from the profile as it stands and
             writes nothing outside ``output_dir``.
+        person: The person whose render this is, for a person's render: their
+            ``agent/context/<person>/extra.md`` is placed in it and in no other.
 
     Returns:
         The rendered project directory.
@@ -2755,9 +2759,7 @@ def _render_project(
     from .build_protected_paths import root_entry_names
     from .build_sources import config_leaves
     from .profile_conventions import (
-        convention_selections,
         library_selection,
-        profile_artifact_lists,
         render_convention_selections,
     )
     from .templates.claude_code import edit_guard_hook_selection, watchdog_hook_selection
@@ -2839,12 +2841,11 @@ def _render_project(
     # A login's image is the deployment's image plus its own render (#3322).
     context["from_deployment_image"] = not deployment
 
-    # The facility description is the profile's when the render names its
-    # path, `rules/facility`: the convention copy carries the profile's file in
-    # (validation has made sure there is one) and the framework renders no
-    # second. A bare `facility` is OSPREY's rule, rendered from the template
-    # like any library artifact.
-    if FACILITY_RULE_PATH_ENTRY in convention_selections(profile_artifact_lists(build_profile)):
+    # The facility description is the profile's when the profile ships one in
+    # its rules directory: the convention copy carries that file in and the
+    # framework renders no second. Otherwise it is OSPREY's, rendered from the
+    # template like every bundled instruction text.
+    if (repo_root / FACILITY_RULE_RELPATH).is_file():
         context["profile_owns_facility_rule"] = True
 
     # The facility roots the build resolved once. A render outside a build
@@ -3247,6 +3248,7 @@ def _render_project(
             if reg_count:
                 progress("  ✓ Registered %d profile artifact(s) in config.yml", reg_count)
 
+        app_skills: dict[str, str] = {}
         if shared.applications.manifests:
             login = ROOT_LOGIN if profile_path.parent == repo_root else profile_path.stem
             copied = _copy_app_skills(
@@ -3255,6 +3257,14 @@ def _render_project(
                 shared.applications.manifests,
                 shared.applications.logins[login],
             )
+            from osprey.apps.projection import login_skills
+
+            app_skills = {
+                skill: app
+                for app, skill in login_skills(
+                    shared.applications.manifests, shared.applications.logins[login]
+                )
+            }
             if copied:
                 progress("  ✓ Applied %d application skill(s): %s", len(copied), ", ".join(copied))
             copied = _copy_app_agents(
@@ -3343,7 +3353,6 @@ def _render_project(
     }
     if build_profile.channel_finder_mode is not None:
         manifest_context["channel_finder_mode"] = build_profile.channel_finder_mode
-    manifest_context["claude_md_template"] = build_profile.claude_md_template
     # The same three arguments the re-render below is handed, so the recorded
     # decision is the one that render makes.
     runtime_root_override = shared.runtime_root or str(repo_root)
@@ -3361,8 +3370,27 @@ def _render_project(
     )
     _stamp_repo_manifest(render_dir, repo_root, profile_path, key_digests=deployment)
 
+    # The deployment's instruction pieces (agent/rules/, agent/context/), loaded
+    # once for this render's login: the render places them, and its pieces
+    # record lists them. A login's render is a web terminal's and reads the
+    # shared base text unless its login file turns `seed_base` off; a person's
+    # render adds that person's own text.
+    from osprey.deployment.web_terminals.render_naming import reads_shared_base
+
+    from .profile_conventions import load_deployment_pieces
+
+    own_render = profile_path.parent == repo_root
+    pieces = load_deployment_pieces(
+        repo_root,
+        login=ROOT_LOGIN if own_render else profile_path.stem,
+        person=person,
+        web_terminal_base=not own_render and reads_shared_base(profile_path),
+    )
+    if app_skills:
+        pieces = dataclasses.replace(pieces, app_skills=app_skills)
     manager.regenerate_claude_code(
         render_dir,
+        pieces=pieces,
         project_root_override=runtime_root_override,
         # The venv is at its final path in the output zone and only joins the
         # staged tree during the swap, so the tree being written has none to
@@ -3375,6 +3403,9 @@ def _render_project(
         runtime_interpreter=shared.runtime_interpreter,
     )
     progress("  ✓ Re-rendered Claude Code artifacts")
+    if deployment and not shared.runtime_root:
+        # Once per build: a copy's drift is the same in every login's record.
+        _warn_piece_drift(render_dir)
 
     validation_errors = validate_agent_tools_against_permissions(render_dir)
     if validation_errors:
@@ -3468,6 +3499,24 @@ def _warn_model_facts(spec: Any, reported: set[str]) -> None:
             continue
         reported.add(summary)
         output.warn_fact(logger, summary, detail, remedy)
+
+
+def _warn_piece_drift(render_dir: Path) -> None:
+    """Print the drift line of the render's pieces record, when a copy is stale.
+
+    The record is the one place a copy's drift is decided
+    (:func:`~osprey.cli.profile_conventions.deployment_piece_drift_line`).
+
+    Args:
+        render_dir: The render whose pieces record was just written.
+    """
+    from . import output
+    from .build_persistence import read_pieces_record
+    from .profile_conventions import deployment_piece_drift_line
+
+    line = deployment_piece_drift_line(read_pieces_record(render_dir) or {})
+    if line is not None:
+        output.warn_fact(logger, line)
 
 
 def _warn_facility_build(warnings: Iterable[FacilityBuildWarning]) -> None:
@@ -3738,7 +3787,8 @@ def _persons(
     (:func:`~osprey.cli.build_profile_person.judge_person_files`) — and only
     when every file of the deployment is accepted is each resolved
     (:func:`_layer_render`). The refusals are the sentences ``osprey
-    validate`` prints for the same files.
+    validate`` prints for the same files, the per-user text under
+    ``agent/context/`` among them, judged even when there is no person file.
 
     Raises:
         BuildProfileError: Naming every refused person file, before any render
@@ -3753,8 +3803,6 @@ def _persons(
         files = person_files(repo_root)
     except BuildProfileError as e:
         raise BuildProfileError(f"Profile validation failed:\n  {e}") from e
-    if not files:
-        return ()
     tier_files = {
         layer.stem: layer for kind, layer in layer_files(repo_root) if kind is ProfileKind.TIER
     }
@@ -3767,6 +3815,7 @@ def _persons(
             renders[tier_files[level]],
             access_level_apps(repo_root, level),
         ),
+        repo_root=repo_root,
     )
     if errors:
         raise BuildProfileError("Profile validation failed:\n  " + "\n  ".join(errors))
@@ -3851,6 +3900,7 @@ def _render_projects(
                 deployment=False,
                 progress=logger.debug,
                 extra_known=already_warned,
+                person=render if kind == "person" else None,
             )
         )
     return rendered
@@ -4515,6 +4565,7 @@ def _render_container_project(
         deployment=deployment,
         progress=logger.debug,
         extra_known=unknown_root_entries(shared.repo_root),
+        person=person_file.stem if person_file is not None else None,
     )
     rendered.rename(image_root / BUILD_DIR_NAME)
     scratch.rmdir()
@@ -5572,7 +5623,7 @@ def _collect_profile_artifacts(
     from .profile_conventions import library_selection
 
     artifacts: dict[str, list[str]] = {}
-    for artifact_type in ("hooks", "rules", "skills", "agents", "output_styles"):
+    for artifact_type in ("hooks", "skills", "agents", "output_styles"):
         # A `skills/<name>`-style entry selects the profile's own artifact,
         # which the convention copy renders. The library sees its own names,
         # and a path that replaces one of its artifacts selects that artifact:
@@ -5973,7 +6024,6 @@ def _repo_render_context(
         context["default_panel"] = build_profile.default_panel
     if build_profile.panel_presets:
         context["panel_presets"] = build_profile.panel_presets
-    context["claude_md_template"] = build_profile.claude_md_template
     context["ariel_server_on"] = _ariel_server_enabled(build_profile)
 
     python_env = build_profile.python_env or "project"

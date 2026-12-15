@@ -1,0 +1,52 @@
+---
+summary: The operator's guidance for working at this facility
+description: The operator's guidance, with pointers to the facts page and the facility_knowledge tools
+---
+
+# Facility Description
+
+<!-- This file holds the operator's guidance for the OSPREY agent.
+     It is auto-loaded as a rule for the main agent,
+     and served via the facility_description MCP tool for sub-agents,
+     together with the build's generated facts.
+     Edit it in the repo, at `agent/rules/facility.md`: each build copies that
+     copy in here, and `osprey build` never overwrites it. -->
+
+## Identity and facts
+
+The facility's identity (name, code, description) and the facts its build
+generated are on `data/facility_facts.md`, which every build rewrites and
+`facility_description` returns together with this rule. This rule is the
+operator's own prose about how to work at this facility.
+
+## Deep Facility Knowledge
+
+Subsystem descriptions, device details, operational procedures, terminology
+and facility-specific behaviors live in the facility knowledge bundle. Retrieve
+them from the bundle, by the route this session's CLAUDE.md names.
+
+A `[label](facility:ADDRESS)` link in a knowledge page names that channel
+address or device id of the facility file; that string is what the channel and
+control tools take.
+
+{% if "facility-knowledge-graph" in enabled_agents | default([]) %}
+For the machine's *structure* — what exists, where it sits along the beam, what
+a device exposes, which channels read vs write — delegate to the
+**facility-knowledge-graph** agent instead: it queries the facility knowledge
+graph directly.
+{% endif %}
+Do not attempt to enumerate subsystems, devices, or procedures from memory.
+Retrieve them on demand.
+
+## The Facility as Built
+
+`facility_description` also returns the facts this facility's build generated:
+its places in the facility's own level words, the device classes with their
+counts, aliases and groups, the models, and the signals and roles its channels
+use. Read them before naming a place, a kind of device or a group.
+
+---
+
+*The identity lives in `facility/identity.yaml`. This file holds the
+operator's own guidance; OSPREY never overwrites it. Populate the knowledge
+bundle via `osprey knowledge` commands.*

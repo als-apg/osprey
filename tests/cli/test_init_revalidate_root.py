@@ -280,6 +280,7 @@ def test_moves_merge_into_an_existing_successor(_template: Path, tmp_path: Path)
     assert sorted(p.name for p in (root / "agent" / "rules").iterdir()) == [
         ".keep-me",
         "current.md",
+        "facility.md",
         "plant.md",
     ]
     assert not (root / "rules").exists()
@@ -454,6 +455,7 @@ def test_a_moved_directory_reads_through_the_plan(_template: Path, tmp_path: Pat
     assert listed == [
         "agent/rules/.keep-me",
         "agent/rules/current.md",
+        "agent/rules/facility.md",
         "agent/rules/plant.md",
         "ops/ci-extra.yml",
     ]
