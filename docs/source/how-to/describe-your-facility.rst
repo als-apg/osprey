@@ -692,23 +692,29 @@ than the channel's ``shape`` takes.
 A waveform channel holds 64-bit floats unless its record states
 ``element_type``: one of ``float64``, ``float32``, ``uint8``, ``int8``,
 ``uint16``, ``int16``, ``uint32`` and ``int32``. The simulator serves the
-channel in that type. A camera image of 16-bit pixels, 1024 rows of 1280:
+channel in that type. A spectrum of counts, each a 32-bit unsigned integer,
+as its channel record:
 
 .. code-block:: yaml
 
-   # records/channels.yaml
-   - id: ES1:DIAG:SCREEN:01:IMAGE:WAVEFORM
+   - id: ES1:DET:MCA:01:SPECTRUM:WAVEFORM
+     'on': {device: ES1-MCA01}
+     signal: spectrum_readback
      value_type: waveform
-     element_type: uint16
-     shape: [1024, 1280]
+     element_type: uint32
+     shape: [1024]
 
-   # the channel's seed
-   ES1:DIAG:SCREEN:01:IMAGE:WAVEFORM:
-     nominal_file: simulation/frames/screen_01.npy
+and its seed, which names an array file:
+
+.. code-block:: yaml
+
+   # the same channel, seeded from an array file
+   ES1:DET:MCA:01:SPECTRUM:WAVEFORM:
+     nominal_file: simulation/values/mca_spectrum.npy
 
 A ``nominal_file`` whose name ends in ``.npy`` is a NumPy array file, as
 ``numpy.save`` writes it. The build reads its header only and copies the file
-into the simulator view, so a frame of a million pixels is never a list. The
+into the simulator view, so a camera frame of a million pixels is never a list. The
 file's array has the channel's ``shape``, or one dimension of as many
 elements, and the channel's ``element_type``; the build stops with
 ``value-invalid`` when it has another, or when the file is in Fortran order,
