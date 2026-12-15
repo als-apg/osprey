@@ -34,13 +34,24 @@ imported when a config-key line is judged), and a person skill is judged
 against OSPREY's installed skill library through the build's own skill reader;
 nothing else here reads anything but the registry and its arguments.
 :func:`needs_typed_name` answers whether accepting a line needs the setting's
-name typed.
+name typed, and :func:`left_by_accept_all` whether "accept all" leaves a line
+for the admin to decide one by one.
+
+A text line (``text:<piece>``, ``person-text:<login>``) carries the whole new
+body of one authored instruction piece: non-empty text of at most
+:data:`TEXT_LIMIT_BYTES`, free of template markers and of frontmatter. A
+generated piece names the settings it is made from instead, and a person's own
+piece is changed only from that person's own login. OSPREY's bundled
+instruction catalog answers which pieces are generated and which are safety
+pieces; the requesting login's render (:attr:`ChangeFacts.pieces`) answers
+which pieces it has.
 """
 
 from __future__ import annotations
 
 import difflib
 import math
+import re
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -50,7 +61,9 @@ from typing import Any, Final
 from osprey.settings_changes.handles import (
     LIMITS,
     PERSON_SKILL,
+    PERSON_TEXT,
     SKILLS,
+    TEXT,
     WATCHDOG,
     FileKind,
     handle_of,
@@ -63,13 +76,16 @@ __all__ = [
     "PERSON_CHOICES",
     "SOURCES_FIELD",
     "ChangeFacts",
+    "TEXT_LIMIT_BYTES",
     "Fault",
+    "PieceFact",
     "Refusal",
     "conflict_key",
     "judge_at_accept",
     "judge_change",
     "judge_line_registry",
     "key_type",
+    "left_by_accept_all",
     "needs_typed_name",
     "person_choice_registry_fault",
     "person_choice_render_fault",
@@ -130,6 +146,22 @@ _LIMIT_FIELDS: Final[Mapping[str, str]] = MappingProxyType(
 #: The skill that edits the deployment's settings through the setup tool.
 _SETTINGS_EDITING_SKILL: Final = "setup-mode"
 
+#: The largest body a text line may carry, in bytes of UTF-8.
+TEXT_LIMIT_BYTES: Final = 256 * 1024
+
+#: The piece kinds: prose a person writes, and text computed from settings.
+_AUTHORED: Final = "authored"
+_GENERATED: Final = "generated"
+
+#: The owner of a person's own piece, alone or as ``person:<login>``.
+_PERSON_OWNER: Final = "person"
+
+#: The name prefix reserved for a person's own piece.
+_PERSON_PIECE_PREFIX: Final = "person-"
+
+#: A login a ``person-text`` handle may name: no path separator, no leading dot.
+_LOGIN_NAME: Final = re.compile(r"^[^./\\\s][^/\\\s]*$")
+
 
 class Fault(StrEnum):
     """Why a change line is refused; each one has a sentence of page copy."""
@@ -153,6 +185,12 @@ class Fault(StrEnum):
     SKILL_NO_SETUP_DOOR = "skill_no_setup_door"
     SKILL_GRANTS_TOOLS = "skill_grants_tools"
     WATCHDOG_ON = "watchdog_on"
+    TEXT_EMPTY = "text_empty"
+    TEXT_TOO_LONG = "text_too_long"
+    TEXT_NOT_AUTHORED = "text_not_authored"
+    TEXT_FRONTMATTER = "text_frontmatter"
+    TEXT_GENERATED = "text_generated"
+    TEXT_PERSON_OWNED = "text_person_owned"
 
 
 #: Per-login settings refused whatever the registry says of them, and the
@@ -241,6 +279,25 @@ def refusal_of_verdict(verdict: Any) -> Refusal | None:
 
 
 @dataclass(frozen=True, slots=True)
+class PieceFact:
+    """What the judge reads of one instruction piece of a login's render.
+
+    Attributes:
+        kind: ``authored`` (prose a person can change) or ``generated``
+            (computed from settings).
+        owner: Whose text it is: ``osprey``, ``deployment``, ``app:<app>``,
+            ``person`` or ``person:<login>``.
+        safety: Whether it is a safety piece.
+        settings: For a generated piece, the settings it is computed from.
+    """
+
+    kind: str
+    owner: str = ""
+    safety: bool = False
+    settings: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class ChangeFacts:
     """What one login's render says that bears on its change lines.
 
@@ -266,6 +323,7 @@ class ChangeFacts:
             in the agent's hands.
         limits_mode_keys: The per-connector keys that set a limits mode.
         admins: The deployment's admin logins.
+        pieces: The render's instruction pieces, by name.
     """
 
     config: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
@@ -283,6 +341,7 @@ class ChangeFacts:
     setup_door: bool = False
     limits_mode_keys: tuple[str, ...] = ()
     admins: frozenset[str] = frozenset()
+    pieces: Mapping[str, PieceFact] = field(default_factory=lambda: MappingProxyType({}))
 
     @property
     def approval_on(self) -> bool:
@@ -524,12 +583,74 @@ def _forbidden(line: Any) -> Refusal | None:
     return None
 
 
+def _bundled_piece(name: str) -> Any:
+    """OSPREY's bundled instruction piece ``name``, or ``None``."""
+    from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
+
+    return instruction_pieces().get(name)
+
+
+def _person_owned(name: str, owner: str = "") -> bool:
+    """Whether piece ``name`` (owned by ``owner``) is a person's own text."""
+    return (
+        name.startswith(_PERSON_PIECE_PREFIX)
+        or owner == _PERSON_OWNER
+        or owner.startswith(f"{_PERSON_OWNER}:")
+    )
+
+
+def _text_target_fault(kind: Any, name: str, target: str) -> Refusal | None:
+    """The refusal of a text handle's target that its name alone decides.
+
+    A ``text`` handle names a piece; a person's own piece is not one, and a
+    bundled generated piece names the settings it is made from. A
+    ``person-text`` handle names a login.
+    """
+    if kind is PERSON_TEXT:
+        if not _LOGIN_NAME.match(name):
+            return _refuse(Fault.NOT_PROPOSABLE, target=target)
+        return None
+    from osprey.agent_runner.build_artifacts.catalog import _PIECE_NAME
+
+    if not _PIECE_NAME.match(name):
+        return _refuse(Fault.NOT_PROPOSABLE, target=target)
+    if _person_owned(name):
+        return _refuse(Fault.TEXT_PERSON_OWNED, target=target)
+    bundled = _bundled_piece(name)
+    if bundled is not None and bundled.kind == _GENERATED:
+        return _refuse(Fault.TEXT_GENERATED, target=target, settings=bundled.settings)
+    return None
+
+
+def _text_value_fault(line: Any) -> Refusal | None:
+    """The refusal of a text line's value: the whole new body of an authored piece."""
+    from osprey.agent_runner.build_artifacts.catalog import authored_text_problems
+    from osprey.cli.templates.claude_code import _FRONTMATTER
+
+    new = line.new
+    if not isinstance(new, str) or not (line.old is None or isinstance(line.old, str)):
+        return _refuse(Fault.NOT_IN_DOMAIN, target=line.handle)
+    if not new.strip():
+        return _refuse(Fault.TEXT_EMPTY, target=line.handle)
+    size = len(new.encode("utf-8"))
+    if size > TEXT_LIMIT_BYTES:
+        return _refuse(Fault.TEXT_TOO_LONG, target=line.handle, bytes=size)
+    if _FRONTMATTER.match(new):
+        return _refuse(Fault.TEXT_FRONTMATTER, target=line.handle)
+    problems = authored_text_problems(new)
+    if problems:
+        return _refuse(Fault.TEXT_NOT_AUTHORED, target=line.handle, problems=problems)
+    return None
+
+
 def _handle_registry_fault(line: Any, kind: Any, name: str) -> Refusal | None:
     """The registry-only refusal of a line on a handle."""
     if FileKind(line.file_kind) is not kind.file or line.scope is not None:
         claimed_person = FileKind(line.file_kind) is FileKind.PERSON
         fault = Fault.NOT_PER_LOGIN if claimed_person else Fault.NOT_PROPOSABLE
         return _refuse(fault, target=line.handle)
+    if kind is TEXT or kind is PERSON_TEXT:
+        return _text_target_fault(kind, name, line.handle) or _text_value_fault(line)
     if kind is LIMITS:
         if not (_limits_entry_in_domain(line.old) and _limits_entry_in_domain(line.new)):
             return _refuse(Fault.NOT_IN_DOMAIN, target=line.handle)
@@ -586,7 +707,9 @@ def judge_line_registry(reg: SettingsRegistry, line: Any) -> Refusal | None:
     Checks, in order: a retired spelling, a forbidden value, the per-login
     rules (a per-login line is an approval choice of ``always`` or ``skip``, or
     an OSPREY library skill turned on), a row that is not proposable, a value
-    outside the setting's domain, and a value equal to the one the person saw.
+    outside the setting's domain (for a text line: a piece that is generated or
+    a person's own, and a body that is empty, too long, carries template
+    markers or frontmatter), and a value equal to the one the person saw.
     The rules are the same for every login.
     """
     found = handle_of(line.handle)
@@ -648,18 +771,39 @@ def judge_at_accept(reg: SettingsRegistry, line: Any) -> Refusal | None:
 def needs_typed_name(reg: SettingsRegistry, line: Any) -> bool:
     """Whether accepting ``line`` needs the admin to type the setting's name.
 
-    A loosening change to a setting the registry marks ``strict``, and, for a
+    A loosening change to a setting the registry marks ``strict``; for a
     handle, an operation its handle table names strict (removing a limits
-    entry, or switching to a value the handle names).
+    entry, or switching to a value the handle names); and any change to a
+    piece OSPREY's instruction catalog names a safety piece.
     """
     found = handle_of(line.handle)
     if found is not None:
-        kind, _name = found
+        kind, name = found
+        if kind is TEXT:
+            bundled = _bundled_piece(name)
+            return bundled is not None and bundled.safety
         if kind is LIMITS:
             return "remove" in kind.strict_on and line.new is None
         return any(type(line.new) is type(value) and line.new == value for value in kind.strict_on)
     fields = reg.change_fields(line.handle)
     return fields is not None and fields.strict and _LOOSENS in line.marks
+
+
+def left_by_accept_all(
+    reg: SettingsRegistry, line: Any, marks: Collection[str] | None = None
+) -> bool:
+    """Whether "accept all" leaves ``line`` for the admin to decide one by one.
+
+    A line carrying a mark the manifest's ``change_rules`` names, and every
+    line on a handle whose table entry says so (every text line), whatever its
+    marks. ``marks`` replaces the line's own when given (marks recomputed
+    against a moved base).
+    """
+    found = handle_of(line.handle)
+    if found is not None and found[0].accept_all_skips:
+        return True
+    carried = line.marks if marks is None else marks
+    return bool(frozenset(carried) & reg.change_rules.accept_all_skips)
 
 
 # ---------------------------------------------------------------------------
@@ -676,12 +820,18 @@ def row_refusal(
     login that is not an admin, a watchdog the render does not know, a
     per-login row for a login that cannot keep a person file, a row an access
     level's file sets, and the limits mode where a per-connector key sets it.
+    A text row is open to every login: a piece the render does not have is
+    not proposable, a generated piece names its settings instead, and a
+    person's own text is open only to that person, where it can keep a person
+    file.
     """
     from osprey.settings_changes.model import ChangeModelError, file_kind_of
 
     found = handle_of(target)
     if found is not None:
         kind, name = found
+        if kind is TEXT or kind is PERSON_TEXT:
+            return _text_row_fault(facts, login, kind, name, target)
         if kind is SKILLS and kind.admin_only and login not in facts.admins:
             return _refuse(Fault.NOT_PROPOSABLE, target=target)
         if kind is WATCHDOG and name not in facts.watchdogs_on | facts.watchdogs_off:
@@ -704,6 +854,31 @@ def row_refusal(
         return _refuse(Fault.SET_BY_ACCESS_LEVEL, dotted=target)
     if target == LIMITS_MODE and facts.limits_mode_keys:
         return _refuse(Fault.NOT_PROPOSABLE, dotted=target, set_at=facts.limits_mode_keys[0])
+    return None
+
+
+def _text_row_fault(
+    facts: ChangeFacts, login: str, kind: Any, name: str, target: str
+) -> Refusal | None:
+    """Why ``login`` may not propose a change to text row ``target``, if it may not."""
+    refusal = _text_target_fault(kind, name, target)
+    if refusal is not None:
+        return refusal
+    if kind is PERSON_TEXT:
+        if name != login:
+            return _refuse(Fault.TEXT_PERSON_OWNED, target=target)
+        if not person_file_possible(facts):
+            return _refuse(Fault.NO_PERSON_FILE, target=target)
+        return None
+    piece = facts.pieces.get(name)
+    if piece is None:
+        return _refuse(Fault.NOT_PROPOSABLE, target=target)
+    if _person_owned(name, piece.owner):
+        return _refuse(Fault.TEXT_PERSON_OWNED, target=target)
+    if piece.kind == _GENERATED:
+        return _refuse(Fault.TEXT_GENERATED, target=target, settings=piece.settings)
+    if piece.kind != _AUTHORED:
+        return _refuse(Fault.NOT_PROPOSABLE, target=target)
     return None
 
 

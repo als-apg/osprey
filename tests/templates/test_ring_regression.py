@@ -25,6 +25,7 @@ from tests._builds import BuiltProject
 from tests._facility_file import write_facility_views
 from tests._preset_data import bundle_source_root
 
+from osprey.cli.templates.claude_code import assemble_helper_text, recorded_everyone_text
 from osprey.facility.views.facts import FACTS_PAGE
 
 BASELINE = Path(__file__).resolve().parents[1] / "fixtures" / "ring_baseline"
@@ -121,9 +122,11 @@ def _baseline(*parts: str) -> str:
 
 
 def test_a_rings_only_render_keeps_its_pyat_specialist_text(rings_only: Path) -> None:
-    assert (rings_only / AGENT).read_text(encoding="utf-8") == _baseline(
-        "rings_only", "pyat-specialist.md"
+    # The baseline is the helper's own text; the render assembles it as every helper is.
+    expected = assemble_helper_text(
+        _baseline("rings_only", "pyat-specialist.md"), recorded_everyone_text(rings_only)
     )
+    assert (rings_only / AGENT).read_text(encoding="utf-8") == expected
 
 
 def test_a_rings_only_render_keeps_its_agent_roster(rings_only: Path) -> None:

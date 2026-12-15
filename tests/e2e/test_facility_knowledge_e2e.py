@@ -8,23 +8,15 @@ agent to consult the facility_knowledge MCP server, and asserts:
 - The LLM judge rates the answer as passing (correct, relevant, no unhandled
   errors).
 
-In addition to the two direct-retrieval tests, a delegation test asserts:
-
-- The main orchestrator delegates to the ``facility-knowledge`` subagent
-  (subagent tool calls observed with a non-None ``parent_tool_use_id``).
-- FK tools are called from within the subagent context — not directly by
-  the orchestrator.
-
-Architectural forcing: ``disallowed_tools`` blocks the orchestrator from
-calling FK tools directly, so it must hand off to the subagent.  This is
-the same mechanism used for channel-finder delegation (a settings constraint,
-not a prompt hint).
+A third test asks a question the main session may answer itself or hand to
+the ``facility-knowledge`` subagent. It grades the answer and that the bundle
+was consulted, by either route.
 
 Prompt design: operator-style questions only — no concept IDs, PV patterns,
 or "if any" hedges are inlined.  The agent must discover what the bundle
 contains and navigate to the answer on its own.
 
-Budget: max_turns=6 (direct tests) / max_turns=20 (delegation test),
+Budget: max_turns=6 / max_turns=20 (status-flags test),
 max_budget_usd=0.25 / 1.0.
 Marked ``@pytest.mark.flaky(reruns=2)`` per the agentic-e2e convention for
 rare LLM stochastic misses.
@@ -180,32 +172,23 @@ async def test_facility_knowledge_vacuum_recovery(tmp_path: Path) -> None:
         "Which status flags does a BPM carry, and which must be set before its data is used for "
         "orbit correction?"
     ),
-    passes_if="the answer comes through the knowledge subagent and matches the facility knowledge",
+    passes_if="the answer is retrieved from the facility knowledge and matches it",
 )
 @pytest.mark.asyncio
 @pytest.mark.flaky(reruns=2)
-async def test_facility_knowledge_delegation(tmp_path: Path) -> None:
-    """Main agent delegates a facility-knowledge question to the facility-knowledge subagent.
+async def test_facility_knowledge_bpm_status_flags(tmp_path: Path) -> None:
+    """The agent answers a facility-knowledge question from the bundle.
 
-    Delegation is driven by the CLAUDE.md directive: "For ANY question about
-    documented facility content … delegate to **facility-knowledge**. Do NOT
-    call `list_concepts`, `read_concept`, or `search` yourself."  When the
-    orchestrator follows this directive, FK tool calls will be observed from
-    within a subagent context (non-None ``parent_tool_use_id``).
-
-    Note: ``disallowed_tools`` is intentionally NOT used here.  SDK-level
-    disallowed_tools applies session-wide (orchestrator AND subagents), so it
-    would block the very tools the subagent needs to answer.  Delegation
-    fidelity is enforced by the CLAUDE.md prompt constraint, not an
-    architectural tool block.
+    The brief lets the main session look up one concept itself and offers the
+    ``facility-knowledge`` subagent for answers that combine several documents,
+    so the route is not asserted.
 
     Assertions:
-    - Sub-agent tool calls are observed (``parent_tool_use_id`` is not None).
-    - At least one FK tool was called (from the subagent context).
+    - At least one FK tool was called, by the main session or a subagent.
     - The session completed without an SDK-level error.
     - Answer is grounded: the judge confirms the response addresses the question.
     """
-    repo = init_project(tmp_path, "fk_del", template="demo", provider="als-apg")
+    repo = init_project(tmp_path, "fk_flags", template="demo", provider="als-apg")
     judge = LLMJudge(provider="als-apg")
     prompt = (
         "What status flags does a beam position monitor carry at this facility, "
@@ -220,27 +203,16 @@ async def test_facility_knowledge_delegation(tmp_path: Path) -> None:
         max_budget_usd=1.0,
     )
 
-    print_run_summary("facility-knowledge delegation", result)
+    print_run_summary("facility-knowledge status flags", result)
 
     # Session completed without SDK error.
     assert result.result is not None, "No ResultMessage received"
     assert not result.result.is_error, f"SDK query ended in error: {result.result.result}"
 
-    # Sub-agent was invoked — any tool with a non-None parent_tool_use_id.
-    # This validates the CLAUDE.md delegation directive took effect.
-    sa_traces = [t for t in result.tool_traces if t.parent_tool_use_id is not None]
-    assert len(sa_traces) > 0, (
-        "No sub-agent tool calls observed. The CLAUDE.md delegation directive "
-        "('For ANY question about documented facility content … delegate to "
-        "facility-knowledge') was not followed — the orchestrator may have "
-        "answered from training data without consulting the bundle. "
-        f"Tools called: {result.tool_names}"
-    )
-
-    # At least one FK tool was called from within the subagent.
+    # The bundle was consulted, by the main session or a subagent.
     fk_calls = [t for t in result.tool_traces if t.name.startswith(_FK_TOOL_PREFIX)]
     assert len(fk_calls) > 0, (
-        f"No {_FK_TOOL_PREFIX}* tool was called (not even via the subagent). "
+        f"No {_FK_TOOL_PREFIX}* tool was called, directly or via a subagent. "
         f"Tools called: {result.tool_names}"
     )
 

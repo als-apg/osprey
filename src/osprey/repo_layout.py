@@ -326,7 +326,7 @@ ROOT_ENTRIES: tuple[RootEntry, ...] = (
         "rules",
         "agent/rules",
         _DIR,
-        "Agent behavior rules",
+        "Instruction pieces, built into CLAUDE.md, helpers and skills",
         zone=Zone.SOURCE,
         convention=True,
         init=InitRole.FACILITY_RULE,

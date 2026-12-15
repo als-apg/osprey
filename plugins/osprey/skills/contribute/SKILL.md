@@ -155,8 +155,10 @@ The contributor edits code; the skill is mostly absent. Two reminders:
   `_`-prefixed part in its path is private and free to change. A failing test
   under `packages/osprey-connectors/tests/osprey_connectors_tests/contract_v1/`
   means the change breaks V1: fix the change, never the test. The
-  `connectors-v1-freeze` check compares the public API with the
-  `osprey-connectors-v2026.12.1` tag and fails on any departure.
+  `connectors-v1-contract` CI lane runs those tests as the tag has them, so an
+  edit to them here does not pass it. The `connectors-v1-freeze` check compares
+  the public API with the `osprey-connectors-v2026.12.1` tag and fails on any
+  departure.
 - Keep the change focused. If the working tree starts to span unrelated
   concerns (e.g., "fix bug X" plus an unrelated refactor), suggest invoking
   the external `commit-organize` skill, if installed, to split it before

@@ -1,8 +1,9 @@
-"""An agent's delegation note renders under its entry in the operator brief.
+"""An agent's delegation note renders under its entry in the helper roster.
 
-The generic agent loop of the brief renders an agent's ``delegation`` note in
-place of its routing ``description`` when the agent carries one. A note moved
-out of a hand-written block therefore renders byte for byte as the block did.
+The roster piece renders an application or project agent's ``delegation`` note
+in place of its ``description`` when the agent carries one; a framework agent's
+entry is its description followed by its rendered routing. A note written like
+a framework entry therefore renders byte for byte as that entry does.
 """
 
 from __future__ import annotations
@@ -10,25 +11,23 @@ from __future__ import annotations
 import pytest
 
 from osprey.cli.templates.manager import TemplateManager
-from osprey.registry.mcp import resolve_agents, resolve_servers
+from osprey.registry.mcp import FRAMEWORK_AGENTS, resolve_agents, resolve_servers
 from osprey_connectors.workspace import DEFAULT_AGENT_DATA_BASE_DIR
 
-CLAUDE_MD = "claude_code/CLAUDE.md.j2"
-CLAUDE_CF = "claude_code/CLAUDE.channel-finder.md.j2"
-BRIEFS = [CLAUDE_MD, CLAUDE_CF]
+# The main session's helper roster: one piece for every login.
+CLAUDE_MD = "claude_code/claude/rules/_parts/helper-roster-list.md.j2"
+SINGLE_PASS = "single-pass-models"
+BRIEFS = [CLAUDE_MD]
 
-# The facility-knowledge paragraph of CLAUDE.md.j2, as an author writes it in
-# an agent file: first line the summary, each further line a sentence.
+# The facility-knowledge roster entry, as an author writes it in an agent file:
+# first line the summary, each further line a sentence.
 KB_NOTE = (
-    "Looks up facility-specific documented knowledge: subsystem descriptions, device "
-    "specifications, operational procedures, safety rules, physics references, and "
-    "terminology.\n"
-    "For ANY question about documented facility content — procedures, subsystem "
-    "descriptions, device specs, safety rules, or facility-specific terminology — "
-    "delegate to **kb-fixture**. Do NOT call `list_concepts`, `read_concept`, or "
-    "`search` yourself; use **kb-fixture** to retrieve and synthesize bundle content. "
-    "You may call `view_asset` yourself with an image path **kb-fixture** returned; "
-    "finding images stays delegated."
+    FRAMEWORK_AGENTS["facility-knowledge"].description + "\n"
+    "For documented facility content — procedures, subsystem descriptions, device specs, "
+    "safety rules, or facility-specific terminology — look up one concept yourself with "
+    "`list_concepts`, `read_concept` or `search`. Use **kb-fixture** when the answer needs "
+    "several documents read and combined. Look at an image a concept embeds with "
+    "`view_asset`, by its bundle path."
 )
 
 
@@ -65,7 +64,20 @@ def _agent(name: str, *, enabled: bool = True, delegation: str | None = None) ->
 
 
 def _render(path: str, ctx: dict) -> str:
+    if path == SINGLE_PASS:
+        return _rule_text(path, ctx)
     return TemplateManager().jinja_env.get_template(path).render(**ctx)
+
+
+def _rule_text(rule: str, ctx: dict) -> str:
+    """The rule's text as the build composes it: its head and the parts whose conditions hold."""
+    from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
+    from osprey.cli.templates.claude_code import compose_pieces
+
+    pieces = instruction_pieces()
+    named = [n for n in pieces.names() if n == rule or n.startswith(f"{rule}-")]
+    placed = [pieces.get(n) for n in named if pieces.holds(pieces.get(n), ctx)]
+    return compose_pieces(TemplateManager().jinja_env, placed, ctx)
 
 
 def _bullet_block(text: str, name: str) -> str:
@@ -115,20 +127,15 @@ def test_disabled_agent_with_note_renders_nothing(path):
 
 
 def test_single_pass_guidance_leaves_the_agent_roster_unchanged():
-    def agents_roster(text: str) -> str:
-        start = text.index("## Agents")
-        return text[start : text.index("\n## ", start + 1)].rstrip()
-
     enabled = {"facility-knowledge": True, "pyat-specialist": True}
-    plain = _render(CLAUDE_MD, _ctx(enabled))
+    plain = _ctx(enabled)
     ctx = _ctx(enabled)
     ctx["facility_facts"] = {
         "models": [
             {"name": "LINE", "engine": "pyat", "served": True, "solve": None, "periodic": False}
         ]
     }
-    with_line = _render(CLAUDE_MD, ctx)
 
-    assert "## Served Single-Pass Models" in with_line
-    assert "## Served Single-Pass Models" not in plain
-    assert agents_roster(with_line) == agents_roster(plain)
+    assert "`LINE`" in _render(SINGLE_PASS, ctx)
+    assert "`LINE`" not in _render(SINGLE_PASS, plain)
+    assert _render(CLAUDE_MD, ctx) == _render(CLAUDE_MD, plain)

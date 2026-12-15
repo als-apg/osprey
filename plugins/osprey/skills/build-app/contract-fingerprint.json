@@ -1,12 +1,12 @@
 {
   "_comment": "Written by scripts/app_contract.py --refresh after SKILL.md was re-read against the contract. Do not edit by hand.",
-  "reviewed_against": "2026.11.1-1299-g514bf66cd5",
+  "reviewed_against": "2026.11.1-1426-gd69bcc6ea5",
   "files": {
     "apps/contract.py": "298c1b0e6f470ba57461c6ec4a8a5aded0ed50b1e16d5f5a9305ff162923771e",
     "apps/manifest.py": "11dcc537d38316278d5669b1b478b94cb820fab0f0fadda38deb867ec50418d2",
     "apps/rules.py": "7a7efaa8624efae32e1b2e9f2f1d83b44c195b7c1b2732f82a5ebefeca2d45f9",
     "apps/loader.py": "5aef2bd0c6e33c7d174ff994a01a4f67807372966ea52f0d5859c2a890148e96",
-    "apps/agents.py": "05c9bfb9da6786598beec26c1081c4ed9f347490a2847d74c4f4b3add6c944f3",
+    "apps/agents.py": "5c91390905e6b017ff45c9740de3d4983c465fcdced257b8bed6974d5fb257d9",
     "apps/boundary.py": "aff99a596979b409175779e4f341c57d190b4e2b42abc317d5ad6eb004e6d788",
     "apps/sdk/__init__.py": "ee25a08f853bd415bdf7d63010fa0f225b1aa391c744de5ea7f32e8c01e3c429",
     "apps/sdk/forge.py": "6a99360c8712181f01a1fed5f8a5a9d30ceb7cc1df20bd8889878a00f73498fa",

@@ -438,7 +438,8 @@ in ``profile.yml`` — EPICS here, as the example:
    osprey set config.archiver.type=epics_archiver
    osprey set va_archiver=null
 
-``connector`` names your control system — ``epics``, ``doocs`` or ``tango`` —
+``connector`` names your control system — ``epics``, ``doocs``, ``tango`` or
+``opcua`` —
 and ``config.archiver.type`` the archiver that records it;
 :doc:`../how-to/control-systems/use-connectors` lists every one and the keys
 each needs.

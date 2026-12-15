@@ -6,7 +6,10 @@ the registry has no words for, as a login with a tray and an admin sees them
 (change objects, request rows and the first screen's change facts included).
 Render data quoted as written is excluded by field: names (channels, helpers,
 skills, watchdogs, instruction pieces), descriptions, bodies and units; so is a
-change object's ``handle``, the target the page sends back and never displays.
+change object's ``handle``, the target the page sends back and never displays,
+and a text change's ``current``, the instruction text quoted as written with its
+placeholders unfilled (each one shown to be an instruction text's own source);
+a draftable text row's ``label`` is that text's name, quoted as a name is.
 The admin's pull request preview is walked the same way, its ``file`` field
 (the file each line lands in, which the admin is shown) the one field excluded
 for that route: each line is served under its row label, and no line serves its
@@ -50,7 +53,8 @@ from .conftest import FixtureRenders
 pytestmark = pytest.mark.slow
 
 #: Fields that quote render data as written, and the change target never displayed.
-QUOTED_FIELDS = frozenset({"name", "description", "body", "unit", "handle"})
+#: A ``heading`` of a part's outline quotes a heading line of the text as written.
+QUOTED_FIELDS = frozenset({"name", "description", "body", "unit", "handle", "heading"})
 
 #: The login the payloads are built for, and the deployment's admin.
 LOGIN = "alice"
@@ -89,13 +93,33 @@ def _strings(
 ) -> Iterator[tuple[str, str]]:
     if isinstance(value, dict):
         for key, item in value.items():
-            if key not in quoted:
+            if key not in quoted and not (key in _TEXT_QUOTED and _is_text_change(value)):
                 yield from _strings(item, key, quoted)
     elif isinstance(value, list | tuple):
         for item in value:
             yield from _strings(item, field, quoted)
     elif isinstance(value, str):
         yield field, value
+
+
+#: The fields of a text change, or of a draftable text row, quoting the text's
+#: render data: its text with placeholders unfilled, and its name.
+_TEXT_QUOTED = frozenset({"current", "label"})
+
+
+def _is_text_change(value: dict) -> bool:
+    return value.get("type") == "text" and "handle" in value
+
+
+def _text_currents(value: Any) -> Iterator[Any]:
+    if isinstance(value, dict):
+        if _is_text_change(value):
+            yield value["current"]
+        for item in value.values():
+            yield from _text_currents(item)
+    elif isinstance(value, list | tuple):
+        for item in value:
+            yield from _text_currents(item)
 
 
 def _environ(store: Path) -> dict[str, str]:
@@ -155,6 +179,42 @@ def test_no_ids_on_any_fixture_render(
 ) -> None:
     facts = read_render(getattr(fixture_renders, name))
     assert _leaks(facts, tmp_path / "store") == []
+
+
+def test_a_text_change_quotes_only_an_instruction_text(
+    fixture_renders: FixtureRenders, tmp_path: Path
+) -> None:
+    """The text change's ``current`` exemption covers instruction sources and is needed."""
+    facts = read_render(fixture_renders.regular)
+    served = payload.assistant(facts, login=LOGIN, environ=_environ(tmp_path / "store"))
+    currents = list(_text_currents(served))
+    sources = {piece.source for piece in facts.instructions if piece.kind == "authored"}
+    assert currents
+    assert set(currents) <= sources
+    assert any(_leaks_in("assistant", {"text": text}) for text in currents)
+
+
+def test_an_outline_heading_quotes_only_a_heading_of_the_text(
+    fixture_renders: FixtureRenders, tmp_path: Path
+) -> None:
+    """The ``heading`` exemption covers headings of instruction texts and is needed."""
+    facts = read_render(fixture_renders.regular)
+    served = payload.assistant(facts, login=LOGIN, environ=_environ(tmp_path / "store"))
+    lines = {
+        line.lstrip("#").strip().rstrip("#").strip()
+        for piece in facts.instructions
+        for line in piece.body.splitlines()
+        if line.startswith("#")
+    }
+    headings = [
+        entry["heading"]
+        for text in served["texts"]
+        for part in text["parts"]
+        for entry in part["outline"]
+    ]
+    assert headings
+    assert set(headings) <= lines
+    assert any(_leaks_in("assistant", {"text": heading}) for heading in headings)
 
 
 def test_no_ids_for_an_action_and_a_server_the_registry_has_no_words_for(
@@ -376,6 +436,10 @@ def test_no_ids_in_the_change_routes(
     monkeypatch.setenv(STORE_ROOT_ENV, str(store))
     monkeypatch.setenv(ADMINS_ENV, ROUTE_ADMIN)
     served = _route_payloads(fixture_renders.admin, store)
+    names = {piece.name for piece in read_render(fixture_renders.admin).instructions}
+    texts = [row for row in served["draftable"]["rows"] if _is_text_change(row)]
+    assert texts
+    assert {row["label"] for row in texts} <= names
     leaks = [
         leak
         for part, answer in served.items()

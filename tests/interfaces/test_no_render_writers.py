@@ -61,9 +61,23 @@ A tenth delta, (j) in :data:`_DECLARED_FILES`, is the operator-secret line of
 ``.env.example`` at the render root, in every per-login render dir and in an
 image's build, which names the live-switches and change-proposals services the
 start mints ``OSPREY_TERMINAL_SECRET`` for.
+An eleventh delta, (k) in :data:`_DECLARED_FILES`, is the instruction text cut
+into pieces. At the render root, in every per-login render dir and in an image's
+build it moves ``CLAUDE.md``, the removed ``.claude/rules/*.md``, every file under
+``.claude/skills/``, the helpers ``.claude/agents/*.md``, the output style
+``.claude/output-styles/*.md``, the error hook ``.claude/hooks/osprey_error_guidance.py``
+that now points at the ``diagnose`` skill, the ``config.yml`` that names no rules,
+the pieces record ``instruction-pieces.json`` and the removed
+``docker/web-terminal-context/**``; it moves the ``services/<name>/config.yml``
+copies of that config; and in an image's sources it moves the preset and tier
+files that listed rules (``.osprey/preset-base/presets/*.yml`` and the
+``channel-finder``, ``knowledge`` and ``logbook`` tiers, in ``tiers/`` and in the
+preset base), the shared base text ``agent/context/base.md``, the operator's rule
+``agent/rules/*.md`` and the image's ``README.md``, which lists ``agent/rules/``
+as the operator's own.
 :class:`TestTheBuildMovesOnlyByItsDeclaredDeltas` holds the person-layer golden
 to that: every digest outside the declared files is compared with the one
-recorded before the store. What each of the first two deltas adds is checked by
+recorded before the store and the pieces. What each of the first two deltas adds is checked by
 stripping it elsewhere, over real builds: ``tests/cli/test_watchdogs_off_fact.py``
 and ``tests/cli/test_draft_tool_reach.py``.
 """
@@ -816,7 +830,7 @@ class TestWalkIsLoadBearing:
         assert _outside_the_sides(lines) == lines[3:]
 
 
-#: The files of the declared deltas (a)–(f) and (h)–(j), each by path. A manifest beside one of
+#: The files of the declared deltas (a)–(f) and (h)–(k), each by path. A manifest beside one of
 #: them is left out with it (:func:`_is_declared`).
 _DECLARED_FILES: tuple[re.Pattern[str], ...] = tuple(
     re.compile(pattern)
@@ -854,6 +868,36 @@ _DECLARED_FILES: tuple[re.Pattern[str], ...] = tuple(
         # per-login render dir and image's build.
         r"^(?:[^/]+/)?\.env\.example$",
         r"^\.image/[^/]+/build/\.env\.example$",
+        # (k) the instruction text cut into pieces. In every render root, per-login render
+        # dir and image's build: the always-on file, the removed rules, the skills, the
+        # helpers, the output style, the error hook's pointer, the config naming no
+        # rules, and the pieces record; the removed web-terminal context; the services'
+        # config copies; and the sources an image copies: preset and tier files, the
+        # shared base text, the operator's rule and the image's README.
+        r"^(?:[^/]+/)?CLAUDE\.md$",
+        r"^\.image/[^/]+/build/CLAUDE\.md$",
+        r"^(?:[^/]+/)?\.claude/rules/[^/]+\.md$",
+        r"^\.image/[^/]+/build/\.claude/rules/[^/]+\.md$",
+        r"^(?:[^/]+/)?\.claude/skills/[^/]+/.+$",
+        r"^\.image/[^/]+/build/\.claude/skills/[^/]+/.+$",
+        r"^(?:[^/]+/)?\.claude/agents/[^/]+\.md$",
+        r"^\.image/[^/]+/build/\.claude/agents/[^/]+\.md$",
+        r"^(?:[^/]+/)?\.claude/output-styles/[^/]+\.md$",
+        r"^\.image/[^/]+/build/\.claude/output-styles/[^/]+\.md$",
+        r"^(?:[^/]+/)?\.claude/hooks/osprey_error_guidance\.py$",
+        r"^\.image/[^/]+/build/\.claude/hooks/osprey_error_guidance\.py$",
+        r"^(?:[^/]+/)?config\.yml$",
+        r"^\.image/[^/]+/build/config\.yml$",
+        r"^services/[^/]+/config\.yml$",
+        r"^(?:[^/]+/)?instruction-pieces\.json$",
+        r"^\.image/[^/]+/build/instruction-pieces\.json$",
+        r"^(?:[^/]+/)?docker/web-terminal-context/.+$",
+        r"^\.image/[^/]+/build/docker/web-terminal-context/.+$",
+        r"^\.image/[^/]+/\.osprey/preset-base/presets/[^/]+\.yml$",
+        r"^\.image/[^/]+/(?:\.osprey/preset-base/)?tiers/(?:channel-finder|knowledge|logbook)\.yml$",
+        r"^\.image/[^/]+/agent/context/base\.md$",
+        r"^\.image/[^/]+/agent/rules/[^/]+\.md$",
+        r"^\.image/[^/]+/README\.md$",
     )
 )
 
@@ -920,31 +964,28 @@ _LIVE_SWITCHES_FILES: dict[str, frozenset[str]] = {
 
 #: Per deployment, the fingerprint of every golden path and digest outside the
 #: declared deltas (:func:`_outside_the_deltas`), as the build recorded them at the
-#: merge of main's FROM-deployment images (39a95b644a). The deltas cover every path
-#: the request store writes, so these equal the build before the store on that
-#: base. Changing one declares another delta: name it in the module docstring and
+#: sync of main into the instruction pieces' base (d69bcc6ea5). The deltas cover every
+#: path the request store and the instruction pieces write, so these equal the build
+#: before both on that base. Changing one declares another delta: name it in the module docstring and
 #: PLAN.md's Guards line. :func:`_record` says how to recompute both records.
 _OUTSIDE_THE_DELTAS_BEFORE_THE_STORE: dict[str, str] = {
-    "hello-world": "d597fd36537f485af38695be5454296c5971509a927e0aa61043416d7735e645",
-    "demo": "d40aba44630055aa3396d3d0e4523065534a577a2e09062f447ea69dd50780cf",
-    "person-layer-fixture": "c7bc6fb82b6cf990b4a469d36e67c703a6bad8637ea4a6a4afbe6e797f4681a2",
+    "hello-world": "07226db482f5fc12297f3b5e292c82ca99dafc3ab5770ce842ee950c86b54bf4",
+    "demo": "fe62dfe1621889c14a53daaa63bb3291680202e09b00d3674beb5d363857f46e",
+    "person-layer-fixture": "5adaa6358e04db111cf03c6a099b881c743cc404f42a98f3efcf683122452793",
 }
 
 #: The same digests per area (:func:`_area`), so a failure names where the build moved.
 _AREAS_BEFORE_THE_STORE: dict[str, dict[str, str]] = {
     "hello-world": {
-        ".claude": "f9781eded0c7",
+        ".claude": "9b2567713693",
         ".dockerignore": "64338d2bc260",
         ".gitignore": "f11a141b2fcf",
-        ".image/hello-world": "ad0318166ee5",
+        ".image/hello-world": "4de0e2861508",
         ".mcp.json": "dc27f7c1a909",
-        "CLAUDE.md": "237486aced15",
         "Dockerfile": "b45a3935d6ba",
         "README.md": "d7a04aa78e11",
         "_mcp_servers": "cee98627487e",
-        "config.yml": "6394b2099e72",
         "data": "5723ae5276c8",
-        "docker": "99cb1a2d22ad",
         "env-chain.json": "76c7ee6445a8",
         "facility.json": "d0a6f80999ff",
         "osprey-labels.override.yml": "d50b9a301a2c",
@@ -952,50 +993,46 @@ _AREAS_BEFORE_THE_STORE: dict[str, dict[str, str]] = {
         "web_terminals": "049df41a8919",
     },
     "demo": {
-        ".claude": "41474d55db20",
+        ".claude": "cda49b503d39",
         ".dockerignore": "64338d2bc260",
         ".gitignore": "f11a141b2fcf",
-        ".image/demo": "063f1090cce1",
-        ".image/demo-admin": "00b039038343",
-        ".image/demo-channel-finder": "510244e1280e",
-        ".image/demo-knowledge": "a5bd458d35a5",
-        ".image/demo-logbook": "82775781055d",
-        ".image/demo-readonly": "9cf6bb031577",
-        ".image/demo-readwrite": "301a3f17628a",
+        ".image/demo": "b2b0a5917261",
+        ".image/demo-admin": "485b401beb85",
+        ".image/demo-channel-finder": "6910b75ee980",
+        ".image/demo-knowledge": "27b1cd685a13",
+        ".image/demo-logbook": "c8a5e208ede1",
+        ".image/demo-readonly": "609f184226b7",
+        ".image/demo-readwrite": "60b0ea30f7d6",
         ".mcp.json": "d0681df23390",
-        "CLAUDE.md": "fe4b2d3247b6",
         "Dockerfile": "2853dc604521",
         "README.md": "4ba8be3b120f",
-        "data": "f6d05a54587b",
-        "demo-admin": "28ce386239fe",
-        "demo-channel-finder": "ea561e9850f9",
-        "demo-knowledge": "36c406f3d60d",
-        "demo-logbook": "2dd006af5641",
-        "demo-readonly": "3e632246de89",
-        "demo-readwrite": "59acd5c50c82",
-        "docker": "434755b737f1",
+        "data": "fa1afaf99af6",
+        "demo-admin": "9afb4d5b21ab",
+        "demo-channel-finder": "64e24a2abc73",
+        "demo-knowledge": "88b7151fe3ce",
+        "demo-logbook": "858892a9aa98",
+        "demo-readonly": "f1a667369494",
+        "demo-readwrite": "ce0db4cd7e46",
         "env-chain.json": "e37e0d44d6e4",
         "facility.json": "a97ace693af1",
         "osprey-deployment-packages": "97a5ea521ec0",
-        "services": "cf9fc9807013",
+        "services": "e6ef227b2ffd",
         "triggers.yml": "07d7fb000125",
         "web_terminals": "ebbc81d3604e",
     },
     "person-layer-fixture": {
-        ".claude": "f9781eded0c7",
+        ".claude": "9b2567713693",
         ".dockerignore": "64338d2bc260",
         ".gitignore": "f11a141b2fcf",
-        ".image/pl": "1c15b26cd8ba",
-        ".image/pl-readonly": "ffd6421ce83b",
+        ".image/pl": "0951cde7e4bf",
+        ".image/pl-readonly": "ba2285d6b4cb",
         ".mcp.json": "dc27f7c1a909",
-        "CLAUDE.md": "237486aced15",
         "Dockerfile": "3498fa434a1b",
         "README.md": "d96e47ae94f8",
         "data": "6845148f9588",
-        "docker": "c64de427dede",
         "env-chain.json": "8070e54eb8aa",
         "facility.json": "d9de259a2a86",
-        "pl-readonly": "4ffe4455e159",
+        "pl-readonly": "3756d26b0f65",
         "services": "32477c19e5c1",
     },
 }
@@ -1060,15 +1097,15 @@ def _record(golden: dict[str, Any]) -> tuple[dict[str, str], dict[str, dict[str,
     Regenerate the golden at the recorded commit in a detached worktree under
     ``.claude/scratch/``, read the records from it, then remove the worktree::
 
-        git worktree add --detach .claude/scratch/golden-39a95b6 39a95b644a
-        cd .claude/scratch/golden-39a95b6 && \\
+        git worktree add --detach .claude/scratch/golden-d69bcc6 d69bcc6ea5
+        cd .claude/scratch/golden-d69bcc6 && \\
             PYTHONPATH=src:.:packages/osprey-connectors/tests \\
             <this tree>/.venv/bin/python tests/cli/test_person_layer_baseline.py
         cd <this tree> && ./.venv/bin/python -c "import json; \\
             from tests.interfaces.test_no_render_writers import _record; \\
             print(_record(json.load(open(\\
-            '.claude/scratch/golden-39a95b6/tests/cli/golden/person_layer_baseline.json'))))"
-        git worktree remove --force .claude/scratch/golden-39a95b6
+            '.claude/scratch/golden-d69bcc6/tests/cli/golden/person_layer_baseline.json'))))"
+        git worktree remove --force .claude/scratch/golden-d69bcc6
     """
     deployments = golden["deployments"]
     return (
@@ -1092,7 +1129,7 @@ class TestTheBuildMovesOnlyByItsDeclaredDeltas:
         ), (
             f"{deployment}: files outside the declared deltas are added, removed or built "
             f"differently than before the request store, under: {', '.join(moved) or '?'}. "
-            "Regenerate the golden at 39a95b644a (see _OUTSIDE_THE_DELTAS_BEFORE_THE_STORE) "
+            "Regenerate the golden at d69bcc6ea5 (see _OUTSIDE_THE_DELTAS_BEFORE_THE_STORE) "
             "and diff it with golden/person_layer_baseline.json for the files."
         )
 
@@ -1130,6 +1167,42 @@ class TestTheBuildMovesOnlyByItsDeclaredDeltas:
             ".env.example",
             "alice/.env.example",
             ".image/alice/build/.env.example",
+            "CLAUDE.md",
+            "alice/CLAUDE.md",
+            ".image/alice/build/CLAUDE.md",
+            ".claude/rules/safety.md",
+            "alice/.claude/rules/safety.md",
+            ".image/alice/build/.claude/rules/safety.md",
+            ".claude/skills/diagnose/SKILL.md",
+            "alice/.claude/skills/canopy-screens/references/examples/a.screen.json",
+            ".image/alice/build/.claude/skills/setup-mode/SKILL.md",
+            ".claude/agents/logbook-search.md",
+            "alice/.claude/agents/logbook-search.md",
+            ".image/alice/build/.claude/agents/logbook-search.md",
+            ".claude/output-styles/control-operator.md",
+            "alice/.claude/output-styles/control-operator.md",
+            ".image/alice/build/.claude/output-styles/control-operator.md",
+            ".claude/hooks/osprey_error_guidance.py",
+            "alice/.claude/hooks/osprey_error_guidance.py",
+            ".image/alice/build/.claude/hooks/osprey_error_guidance.py",
+            "config.yml",
+            "alice/config.yml",
+            ".image/alice/build/config.yml",
+            "services/dispatch_worker/config.yml",
+            "instruction-pieces.json",
+            "alice/instruction-pieces.json",
+            ".image/alice/build/instruction-pieces.json",
+            "docker/web-terminal-context/base.md",
+            "docker/web-terminal-context/alice/.gitkeep",
+            "alice/docker/web-terminal-context/base.md",
+            ".image/alice/build/docker/web-terminal-context/base.md",
+            ".image/alice/.osprey/preset-base/presets/demo.yml",
+            ".image/alice/.osprey/preset-base/tiers/knowledge.yml",
+            ".image/alice/tiers/channel-finder.yml",
+            ".image/alice/tiers/logbook.yml",
+            ".image/alice/agent/context/base.md",
+            ".image/alice/agent/rules/facility.md",
+            ".image/alice/README.md",
             MANIFEST_NAME,
             f"alice/{MANIFEST_NAME}",
             f".image/alice/build/{MANIFEST_NAME}",
@@ -1149,34 +1222,55 @@ class TestTheBuildMovesOnlyByItsDeclaredDeltas:
             ".osprey/preset-base/apps.yml",
             "osprey-deployment-packages/other-0.1.0-py3-none-any.whl",
             f"services/archive/{MANIFEST_NAME}",
-            "services/dispatch_worker/config.yml",
             "services/event_dispatcher/docker-compose.yml",
+            "README.md",
+            "data/canopy/config.yml",
+            ".claude/skills/README.md",
+            ".claude/agents/logbook-search/settings.json",
+            ".image/alice/CLAUDE.md",
+            ".image/alice/.claude/skills/diagnose/SKILL.md",
+            ".image/alice/.claude/rules/safety.md",
+            ".image/alice/config.yml",
+            ".image/alice/tiers/admin.yml",
+            ".image/alice/.osprey/preset-base/tiers/readonly.yml",
+            ".image/alice/agent/context/alice/extra.md",
+            ".image/alice/agent/mcp_servers/server.yml",
+            ".image/alice/build/README.md",
+            "web_terminals/alice/instruction-pieces.json",
         ]
         files = dict.fromkeys(declared + compared, "0" * 64)
         assert sorted(path for path in files if not _is_declared(path, files)) == sorted(compared)
 
     def test_the_live_switches_delta_leaves_out_its_paths_in_its_deployment_only(self):
-        files = {"config.yml": "0" * 64, "services/live_switches/Dockerfile": "0" * 64}
-        moved = {"config.yml": "1" * 64, "services/live_switches/Dockerfile": "1" * 64}
+        files = {
+            "osprey-labels.override.yml": "0" * 64,
+            "services/live_switches/Dockerfile": "0" * 64,
+        }
+        moved = {
+            "osprey-labels.override.yml": "1" * 64,
+            "services/live_switches/Dockerfile": "1" * 64,
+        }
         assert _outside_the_deltas(moved, "demo") == _outside_the_deltas(files, "demo")
         assert _outside_the_deltas(moved, "hello-world") != _outside_the_deltas(
             files, "hello-world"
         )
         assert _outside_the_deltas(moved) != _outside_the_deltas(files)
-        assert "config.yml" not in _LIVE_SWITCHES_FILES.get("hello-world", frozenset())
+        assert "osprey-labels.override.yml" not in _LIVE_SWITCHES_FILES.get(
+            "hello-world", frozenset()
+        )
 
     def test_a_move_outside_the_deltas_changes_the_fingerprint_and_one_inside_does_not(self):
-        files = {"entrypoint.sh": "0" * 64, MANIFEST_NAME: "0" * 64, "config.yml": "0" * 64}
+        files = {"entrypoint.sh": "0" * 64, MANIFEST_NAME: "0" * 64, "Dockerfile": "0" * 64}
         before = _outside_the_deltas(files)
         assert _outside_the_deltas({**files, "entrypoint.sh": "1" * 64}) == before
         assert _outside_the_deltas({**files, MANIFEST_NAME: "1" * 64}) == before
-        assert _outside_the_deltas({**files, "config.yml": "1" * 64}) != before
+        assert _outside_the_deltas({**files, "Dockerfile": "1" * 64}) != before
         assert _outside_the_deltas({**files, "forge.py": "0" * 64}) != before
         assert _outside_the_deltas({"entrypoint.sh": "0" * 64, MANIFEST_NAME: "0" * 64}) != before
 
     def test_a_failure_names_the_areas_that_moved(self):
         files = {
-            "config.yml": "0" * 64,
+            "Dockerfile": "0" * 64,
             ".image/alice/build/Dockerfile": "0" * 64,
             ".image/bob/build/Dockerfile": "0" * 64,
             "entrypoint.sh": "0" * 64,
@@ -1184,20 +1278,56 @@ class TestTheBuildMovesOnlyByItsDeclaredDeltas:
         before = _areas(files)
         assert ".image/alice" in before and "entrypoint.sh" not in before
         now = {**files, ".image/bob/build/Dockerfile": "1" * 64, "entrypoint.sh": "1" * 64}
-        del now["config.yml"]
+        del now["Dockerfile"]
         now["services/new.j2"] = "0" * 64
-        assert _moved_areas(before, _areas(now)) == [".image/bob", "config.yml", "services"]
+        assert _moved_areas(before, _areas(now)) == [".image/bob", "Dockerfile", "services"]
 
 
 #: The paths each later declared delta writes, by the pattern that declares them: the
 #: notebook's note definition (f), the dispatch worker's compose (h), the memory
-#: guard (i) and the env example (j). Each is held to the golden below, so a delta cannot be declared for
-#: files the build no longer writes, nor leave a file of the build undeclared.
+#: guard (i), the env example (j) and the instruction pieces (k), kind by kind. Each is
+#: held to the golden below, so a delta cannot be declared for files the build no
+#: longer writes, nor leave a file of the build undeclared.
 _DELTA_FILES: dict[str, re.Pattern[str]] = {
     "notes entries": re.compile(r"(?:^|/)\.claude/hooks/osprey_notes_entries\.py$"),
     "dispatch worker compose": re.compile(r"(?:^|/)services/dispatch_worker/docker-compose\.yml"),
     "memory guard": re.compile(r"(?:^|/)\.claude/hooks/osprey_memory_guard\.py$"),
     "env example": re.compile(r"(?:^|/)\.env\.example$"),
+    "always-on file": re.compile(r"(?:^|/)CLAUDE\.md$"),
+    "skills": re.compile(r"(?:^|/)\.claude/skills/[^/]+/.+$"),
+    "helpers": re.compile(r"(?:^|/)\.claude/agents/[^/]+\.md$"),
+    "output style": re.compile(r"(?:^|/)\.claude/output-styles/[^/]+\.md$"),
+    "error hook": re.compile(r"(?:^|/)\.claude/hooks/osprey_error_guidance\.py$"),
+    "config naming no rules": re.compile(r"(?:^|/)config\.yml$"),
+    "pieces record": re.compile(r"(?:^|/)instruction-pieces\.json$"),
+    "image instruction sources": re.compile(
+        r"^\.image/[^/]+/(?:\.osprey/preset-base/presets/[^/]+\.yml"
+        r"|(?:\.osprey/preset-base/)?tiers/(?:channel-finder|knowledge|logbook)\.yml"
+        r"|agent/context/base\.md|agent/rules/[^/]+\.md|README\.md)$"
+    ),
+}
+
+#: The deltas a deployment writes no file of, each with why.
+_DELTA_ABSENT: dict[tuple[str, str], str] = {
+    ("dispatch worker compose", "hello-world"): "only the demo deploys the dispatch worker",
+    (
+        "dispatch worker compose",
+        "person-layer-fixture",
+    ): "only the demo deploys the dispatch worker",
+    ("helpers", "hello-world"): "only the demo renders helpers",
+    ("helpers", "person-layer-fixture"): "only the demo renders helpers",
+    ("image instruction sources", "person-layer-fixture"): (
+        "the fixture's images copy no preset, tier, base text or rule"
+    ),
+}
+
+#: The files delta (k) removes from every render: the rules the pieces replace and the
+#: web-terminal context the per-login build replaces. The golden holds none of them,
+#: so stripping them is the golden itself; :data:`_DECLARED_FILES` still declares them,
+#: as the build before the pieces wrote them.
+_REMOVED_BY_THE_PIECES: dict[str, re.Pattern[str]] = {
+    "rules": re.compile(r"(?:^|/)\.claude/rules/"),
+    "web-terminal context": re.compile(r"(?:^|/)docker/web-terminal-context/"),
 }
 
 _SETUP_SKILL = re.compile(r"(?:^|/)\.claude/skills/setup-mode/SKILL\.md$")
@@ -1214,8 +1344,9 @@ class TestTheLaterDeltasAreStrippedAndTheSetupSkillIsPinned:
         files = _golden_files(deployment)
         pattern = _DELTA_FILES[delta]
         held = {path for path in files if pattern.search(path)}
-        if delta == "dispatch worker compose" and deployment != "demo":
-            assert not held, "only the demo deploys the dispatch worker"
+        absent = _DELTA_ABSENT.get((delta, deployment))
+        if absent:
+            assert not held, absent
             return
         assert held, f"{deployment} records no {delta} file"
         assert all(_is_declared(path, files) for path in held), sorted(held)
@@ -1236,14 +1367,31 @@ class TestTheLaterDeltasAreStrippedAndTheSetupSkillIsPinned:
             }
             assert _outside_the_deltas(moved, deployment) == before
 
-    def test_the_setup_mode_skill_is_outside_every_delta_and_pinned(self):
+    @pytest.mark.parametrize("removed", sorted(_REMOVED_BY_THE_PIECES))
+    @pytest.mark.parametrize("deployment", DEPLOYMENTS)
+    def test_the_files_the_pieces_remove_are_gone_and_declared(self, removed: str, deployment: str):
+        pattern = _REMOVED_BY_THE_PIECES[removed]
+        assert not [path for path in _golden_files(deployment) if pattern.search(path)]
+        examples = {
+            "rules": (".claude/rules/safety.md", "alice/.claude/rules/timezone.md"),
+            "web-terminal context": (
+                "docker/web-terminal-context/base.md",
+                ".image/alice/build/docker/web-terminal-context/bob/.gitkeep",
+            ),
+        }[removed]
+        assert all(pattern.search(path) and _is_declared(path, {}) for path in examples)
+
+    def test_the_setup_mode_skill_moves_only_as_the_pieces_delta(self):
+        """The setup-mode skill was compared on its own; the pieces rewrite it, so it is
+        declared with every skill, and the golden pins its text in both admin renders."""
         files = _golden_files("demo")
         skills = sorted(path for path in files if _SETUP_SKILL.search(path))
-        assert skills, "the demo's admin renders carry the setup-mode skill"
-        assert not [path for path in skills if _is_declared(path, files)], skills
+        assert skills == [
+            ".image/demo-admin/build/.claude/skills/setup-mode/SKILL.md",
+            "demo-admin/.claude/skills/setup-mode/SKILL.md",
+        ]
+        assert all(_is_declared(path, files) for path in skills), skills
         before = _outside_the_deltas(files, "demo")
         assert before == _OUTSIDE_THE_DELTAS_BEFORE_THE_STORE["demo"]
         for path in skills:
-            assert _outside_the_deltas({**files, path: "1" * 64}, "demo") != before, path
-            stripped = {p: v for p, v in files.items() if p != path}
-            assert _outside_the_deltas(stripped, "demo") != before, path
+            assert _outside_the_deltas({**files, path: "1" * 64}, "demo") == before, path

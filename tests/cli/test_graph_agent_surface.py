@@ -45,6 +45,7 @@ import pytest
 import yaml
 
 from osprey import repo_layout
+from osprey.cli.templates.claude_code import EVERYONE_MARKER
 from osprey.cli.templates.manager import TemplateManager
 from tests._builds import BuiltProject
 from tests._preset_data import create_project_as_built
@@ -206,9 +207,11 @@ def test_the_rendered_agent_carries_no_hardcoded_vocabulary(built_store_project)
     returns zero rows rather than an error, which is the failure mode this very
     prompt spends a section warning about.
     """
-    text = (built_store_project / ".claude" / "agents" / "facility-knowledge-graph.md").read_text(
-        encoding="utf-8"
-    )
+    rendered = (
+        built_store_project / ".claude" / "agents" / "facility-knowledge-graph.md"
+    ).read_text(encoding="utf-8")
+    # The text after the marker is the one every reader is given, not this prompt's.
+    text = rendered.split(EVERYONE_MARKER, 1)[0]
 
     assert hardcoded_vocabulary_hits(text) == [], (
         "the rendered facility-knowledge-graph agent hard-codes facility "

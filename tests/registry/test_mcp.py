@@ -8,6 +8,7 @@ import pytest
 from osprey.deployment.web_terminals.render import render_web_terminals
 from osprey.registry.mcp import (
     _WRITES_CHECK,
+    FRAMEWORK_AGENTS,
     FRAMEWORK_SERVERS,
     HOOK_PRESETS,
     MIXED_READ_WRITE_TEMPLATES,
@@ -20,6 +21,7 @@ from osprey.registry.mcp import (
 )
 from osprey_connectors.workspace import DEFAULT_AGENT_DATA_BASE_DIR
 from tests._renders import tier_render
+from tests._skill_text import skill_template
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -1091,7 +1093,8 @@ class TestPhoebusAgentAccess:
             phoebus_agent_access=access,
             _claude_code_config=cfg if cfg is not None else TestTemplateRendering._EXTENDS_CFG,
         )
-        return rendering._render(TemplateManager(), template_path, ctx)
+        # A skill row renders only its frontmatter; its text is its pieces.
+        return skill_template(TemplateManager().jinja_env, template_path).render(**ctx)
 
     def test_render_settings_json_without_drive_under_read(self):
         data = json.loads(self._render("claude_code/claude/settings.json.j2", "read"))
@@ -1254,7 +1257,7 @@ class TestResolveAgents:
         assert "data-visualizer" in enabled
 
     def test_every_agent_dict_carries_delegation(self):
-        """Framework and config-defined agents resolve with no delegation note."""
+        """Framework agents resolve with their routing; config-defined ones with none."""
         ctx = _base_ctx()
         servers = resolve_servers({}, ctx)
         agents = resolve_agents(
@@ -1263,7 +1266,11 @@ class TestResolveAgents:
             resolved_servers=servers,
         )
         assert all("delegation" in a for a in agents)
-        assert all(a["delegation"] is None for a in agents)
+        for a in agents:
+            expected = (
+                FRAMEWORK_AGENTS[a["name"]].delegation if a["name"] in FRAMEWORK_AGENTS else None
+            )
+            assert a["delegation"] == expected
 
     def test_disable_framework_agent(self):
         """New format: agents: {logbook-search: {enabled: false}}."""
@@ -1559,7 +1566,9 @@ class TestTemplateRendering:
     def test_render_claude_md(self, template_manager):
         """Rendered CLAUDE.md includes enabled agents."""
         ctx = self._full_ctx(facility_name="Test Facility")
-        rendered = self._render(template_manager, "claude_code/CLAUDE.md.j2", ctx)
+        rendered = self._render(
+            template_manager, "claude_code/claude/rules/_parts/helper-roster-list.md.j2", ctx
+        )
         assert "logbook-search" in rendered
         assert "logbook-deep-research" in rendered
         # Logbook guidance sentence should appear

@@ -1,0 +1,5 @@
+- `browse` — List recent entries with optional filters
+- `filter_options` — Discover available authors and source systems
+- `entry_get` — Fetch full entry details by ID
+- `entries_by_ids` — Batch fetch multiple entries by ID
+- `capabilities` — Check available search modes and modules

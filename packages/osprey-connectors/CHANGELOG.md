@@ -20,6 +20,32 @@ and folded into the `[Unreleased]` section below when a release is cut:
 
 ## [Unreleased]
 
+## [2026.12.2] - 2026-12-11
+
+### Added
+
+- An OPC UA control system connector, type `opcua`: it reads, writes and
+  subscribes to the Variable nodes of one server
+  (`control_system.connector.opcua.url`), addressed by NodeId (`ns=2;s=Name` or
+  `nsu=<namespace uri>;s=Name`). Its writes go through the same limits
+  validator and confirmation policy as the other connectors. `security` must be
+  stated, `policy: none` included. It needs `asyncua`, which the package does
+  not install.
+
+### Changed
+
+- Registering the archiver connectors no longer imports pandas; it is loaded
+  when a query returns data, which shortens the start of every process that
+  registers the built-in connectors.
+- The in-process simulator builds its model in a worker thread, so the process
+  that connects it keeps answering while the model stack loads.
+
+### Fixed
+
+- `control_context.claimed` takes an optional `targets`, the deployment's
+  configured targets, and moves a switched record on a target that is not among
+  them to the baseline at a new generation.
+
 ## [2026.12.1] - 2026-12-05
 
 ### Added

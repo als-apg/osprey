@@ -14,6 +14,14 @@ from ``write_channel``, :class:`ChannelWriteBlockedError` (``LIMITS``) from
 ``write_channel_checked`` and refuses the whole batch; an address the view does
 not serve is refused ``CHANNEL_NOT_FOUND`` and a readback is refused by the
 simulator (``CONTROL_SYSTEM_REFUSED``), both before anything is put.
+
+What the simulator itself decides about a value it was sent is pinned too. A
+value it refuses (an index its paired labelled readback has no label for) is
+refused ``CONTROL_SYSTEM_REFUSED``, raises :class:`ChannelWriteBlockedError` from
+``write_channel_checked``, refuses only its own write in a batch, and leaves the
+simulator holding what it held. A value it takes but holds otherwise (a setpoint
+an interlock gates to zero) is a ``MISMATCH`` carrying what it holds, and raises
+:class:`ChannelWriteFailedError` from ``write_channel_checked``.
 """
 
 from __future__ import annotations
@@ -27,23 +35,53 @@ from osprey_connectors.control_system import ControlSystemConnector, WriteOutcom
 from osprey_connectors.errors import (
     ChannelLimitsViolationError,
     ChannelWriteBlockedError,
+    ChannelWriteFailedError,
     RefusalReason,
 )
 from osprey_connectors.factory import ConnectorFactory, register_builtin_connectors
 
 from .deployment import Deployment, deployment
-from .simulator_render import READBACK, READBACK_VALUE, SETPOINTS, in_process_section, write_view
+from .simulator_render import (
+    READBACK,
+    READBACK_VALUE,
+    SETPOINTS,
+    channel,
+    in_process_section,
+    write_view,
+)
 
 TARGET = "va"
 FIRST, SECOND, LIMITED = SETPOINTS
 LIMIT = 10.0
+
+#: A mode written by index, whose readback states it by label: index 5 has none.
+MODE = "CV1:MAG:MODE:SP"
+MODE_STATE = "CV1:MAG:MODE"
+MODE_LABELS = ("OFF", "ON")
+#: A setpoint an interlock gates: while ``INTERLOCK`` reads ``TRIPPED`` it holds zero.
+GATED = "CV1:MAG:GATED:SP"
+GATED_NOMINAL = 2.5
+INTERLOCK = "CV1:ILK:STATE"
+
+VERDICT_CHANNELS = (
+    channel(MODE, role="setpoint", value_type="int", pair=MODE_STATE),
+    channel(MODE_STATE, role="readback", value_type="enum", options=MODE_LABELS),
+    channel(GATED, role="setpoint", unit="A"),
+    channel(INTERLOCK, role="setpoint", value_type="enum", options=("OK", "TRIPPED")),
+)
+VERDICT_SEEDS = {
+    MODE: {"nominal": 0},
+    MODE_STATE: {"nominal": "OFF"},
+    GATED: {"nominal": GATED_NOMINAL, "gate": {"inputs": {INTERLOCK: "TRIPPED"}, "gated": 0.0}},
+    INTERLOCK: {"nominal": "TRIPPED"},
+}
 
 
 @pytest.fixture
 def deployed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Deployment]:
     """A render serving the view in process, every switch off, a limits entry on ``LIMITED``."""
     root = tmp_path / "render"
-    write_view(root)
+    write_view(root, channels=VERDICT_CHANNELS, seeds=VERDICT_SEEDS)
     register_builtin_connectors()
     with deployment(
         root,
@@ -208,5 +246,54 @@ async def test_an_address_outside_the_view_and_a_readback_are_refused_unsent(
         assert readback.outcome is WriteOutcome.REFUSED
         assert readback.refusal_reason is RefusalReason.CONTROL_SYSTEM_REFUSED
         assert await _held(connector, READBACK) == pytest.approx(READBACK_VALUE)
+    finally:
+        await connector.disconnect()
+
+
+async def test_a_value_the_simulator_refuses_is_refused_and_nothing_is_held(
+    deployed: Deployment,
+) -> None:
+    deployed.arm(TARGET)
+    connector = await _create(deployed)
+    try:
+        result = await connector.write_channel(MODE, 5)
+        assert result.outcome is WriteOutcome.REFUSED
+        assert result.refusal_reason is RefusalReason.CONTROL_SYSTEM_REFUSED
+        assert result.value_written == 5
+
+        with pytest.raises(ChannelWriteBlockedError) as blocked:
+            await connector.write_channel_checked(MODE, 5)
+        assert blocked.value.reason is RefusalReason.CONTROL_SYSTEM_REFUSED
+
+        results = await connector.write_multiple_channels([(FIRST, 7.0), (MODE, 5)])
+        assert [r.outcome for r in results] == [WriteOutcome.CONFIRMED, WriteOutcome.REFUSED]
+        assert results[1].refusal_reason is RefusalReason.CONTROL_SYSTEM_REFUSED
+        assert await _held(connector, FIRST) == pytest.approx(7.0)
+
+        assert await _held(connector, MODE) == 0
+        assert (await connector.read_channel(MODE_STATE)).metadata.enum_label == "OFF"
+        # The channel takes a value it has a label for: the refusal was the value's.
+        assert (await connector.write_channel(MODE, 1)).outcome is WriteOutcome.CONFIRMED
+        assert (await connector.read_channel(MODE_STATE)).metadata.enum_label == "ON"
+    finally:
+        await connector.disconnect()
+
+
+async def test_a_value_the_simulator_holds_otherwise_is_a_mismatch(deployed: Deployment) -> None:
+    deployed.arm(TARGET)
+    connector = await _create(deployed)
+    try:
+        result = await connector.write_channel(GATED, 4.5)
+        assert result.outcome is WriteOutcome.MISMATCH
+        assert result.value_written == 4.5
+        assert result.observed_value == pytest.approx(0.0)
+        assert await _held(connector, GATED) == pytest.approx(0.0)
+
+        with pytest.raises(ChannelWriteFailedError):
+            await connector.write_channel_checked(GATED, 4.5)
+
+        results = await connector.write_multiple_channels([(FIRST, 7.0), (GATED, 4.5)])
+        assert [r.outcome for r in results] == [WriteOutcome.CONFIRMED, WriteOutcome.MISMATCH]
+        assert results[1].observed_value == pytest.approx(0.0)
     finally:
         await connector.disconnect()

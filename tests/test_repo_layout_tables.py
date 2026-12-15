@@ -97,7 +97,6 @@ def test_convention_sources() -> None:
 
 def test_selected_convention_sources() -> None:
     assert tuple(profile_conventions.SELECTED_CONVENTION_SOURCES.items()) == (
-        ("rules", "rules"),
         ("skills", "skills"),
         ("agents", "agents"),
         ("output_styles", "output-styles"),
@@ -111,9 +110,9 @@ _CONVENTION_DIR_ROWS: tuple[dict[str, object], ...] = (
         "destination": ".claude/rules",
         "shape": "markdown",
         "entry_noun": "rule",
-        "description": "Agent behavior rules",
+        "description": "Instruction pieces, built into CLAUDE.md, helpers and skills",
         "per_user": False,
-        "list_field": "rules",
+        "list_field": None,
     },
     {
         "source": "agent/skills",

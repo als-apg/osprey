@@ -59,7 +59,8 @@ class TestCatalogServiceEntries:
         assert on_disk == registered
 
     def test_claude_artifacts_still_default_root(self):
-        art = BuildArtifactCatalog.default().get("claude-md")
+        art = BuildArtifactCatalog.default().get("settings-json")
+        assert art is not None
         assert art.template_root == "claude_code"
         assert not art.is_directory
 

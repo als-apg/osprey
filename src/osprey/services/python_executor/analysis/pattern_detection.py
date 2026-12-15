@@ -53,8 +53,8 @@ def get_framework_standard_patterns() -> dict[str, list[str]]:
         enforce. It names the spellings the framework happens to know -
         osprey.runtime, Channel Access clients (aioca's and pyepics'
         ``caput``, pyepics' ``PV``), p4p (PVAccess), pvaPy
-        (``pvaccess``, Channel Access and PVAccess), PyTango, doocs4py and
-        LabVIEW bindings - and a library or an idiom outside that
+        (``pvaccess``, Channel Access and PVAccess), PyTango, doocs4py,
+        asyncua and python-opcua (OPC UA) and LabVIEW bindings - and a library or an idiom outside that
         list is simply not detected. Extend it with facility-specific
         spellings under control_system.patterns in config.yml. The layers that
         do NOT depend on spelling are the ones to rely on: the readonly
@@ -125,6 +125,18 @@ def get_framework_standard_patterns() -> dict[str, list[str]]:
             # ordinary analysis code.
             r"\bdoocs4py\b[\s\S]*?\.set\s*\(",  # doocs4py.set('ADDRESS', value)
             # ============================================================
+            # CIRCUMVENTION DETECTION: OPC UA (asyncua, python-opcua)
+            # ============================================================
+            # Node.write_attribute is matched by the Tango entry above and
+            # python-opcua's Node.set_value by the EPICS one.
+            r"\.write_values?\s*\(",  # node.write_value(v), client.write_values(nodes, vals)
+            r"\.write_attributes\s*\(",  # client.uaclient.write_attributes(nodeids, dvs)
+            r"\.write_params\s*\(",  # node.write_params(params)
+            r"\.call_method\s*\(",  # node.call_method(method, *args) - an OPC UA method call
+            # A request built by hand and sent below the service methods.
+            r"\._?send_request\s*\(",  # uaclient.protocol.send_request(request), session._send_request
+            r"\b(?:Write|Call|HistoryUpdate|AddNodes|AddReferences|DeleteNodes|DeleteReferences)Request\s*\(",  # ua.WriteRequest(...)
+            # ============================================================
             # CIRCUMVENTION DETECTION: LabVIEW (potential patterns)
             # ============================================================
             # Note: LabVIEW Python integration varies by implementation
@@ -179,6 +191,11 @@ def get_framework_standard_patterns() -> dict[str, list[str]]:
             r"\.read_attribute\s*\(",  # device.read_attribute(...)
             r"\.read_attribute_asynch\s*\(",  # device.read_attribute_asynch(...)
             r"tango\.DeviceProxy\([^)]*\)\.read",  # tango.DeviceProxy(...).read_attribute(...)
+            # ============================================================
+            # CIRCUMVENTION DETECTION: OPC UA (asyncua, python-opcua)
+            # ============================================================
+            r"\.read_(?:data_)?values?\s*\(",  # node.read_value(), client.read_values(nodes)
+            r"\.subscribe_data_change\s*\(",  # sub.subscribe_data_change(node)
             # ============================================================
             # CIRCUMVENTION DETECTION: LabVIEW (potential patterns)
             # ============================================================

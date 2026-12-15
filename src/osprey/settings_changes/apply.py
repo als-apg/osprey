@@ -19,6 +19,10 @@ The invariants:
   line does not name are kept; a field set to ``None`` is taken out (its
   default applies). An edited limits file is the deployment's own, so OSPREY's
   bundled-file header line is dropped.
+* An instruction-text line replaces the body of the piece's file and keeps its
+  frontmatter bytes as they are: frontmatter is never a change target. The
+  first copy of a bundled piece is created naming the base fact of the bundled
+  source it replaces (``based_on``); a person's own text has no frontmatter.
 
 The ruamel and build-profile imports are made inside the functions, so
 importing the package stays light.
@@ -38,10 +42,12 @@ from osprey.repo_layout import entry
 from osprey.settings_changes.handles import (
     LIMITS,
     PERSON_SKILL,
+    PERSON_TEXT,
     SKILLS,
     WATCHDOG,
     FileKind,
     handle_of,
+    text_handle_of,
 )
 from osprey.settings_changes.model import Line, thaw
 
@@ -73,8 +79,9 @@ def apply_change(text: str, file_kind: FileKind, lines: Sequence[Line]) -> str:
     Raises:
         ApplyError: On a line for another file, a switch that is not
             ``True``/``False``, an undeclared watchdog, a limits entry to
-            remove that the file does not have, or a text that is not a
-            mapping.
+            remove that the file does not have, a text that is not a
+            mapping, or an instruction text that is not a body (not a
+            string, or opening with frontmatter) or names no piece.
         BuildProfileError: On a retired spelling.
     """
     file_kind = FileKind(file_kind)
@@ -89,6 +96,8 @@ def apply_change(text: str, file_kind: FileKind, lines: Sequence[Line]) -> str:
         return _apply_profile(text, lines)
     if file_kind is FileKind.PERSON:
         return _apply_person(text, lines)
+    if file_kind is FileKind.AGENT:
+        return _apply_text(text, lines)
     return _apply_limits(text, lines)
 
 
@@ -266,6 +275,49 @@ def _apply_person(text: str, lines: Sequence[Line]) -> str:
         else:
             raise ApplyError("`config:` in the person file is not a mapping")
     return _dump(handle, data)
+
+
+# -- instruction text -------------------------------------------------------------
+
+
+def _apply_text(text: str, lines: Sequence[Line]) -> str:
+    """``text`` with its body replaced by each line's new body, in order.
+
+    The frontmatter block the file opens with is kept byte for byte. A file
+    that does not exist yet is a person's own text (body only), or the first
+    copy of a bundled piece (body under ``based_on`` naming the bundled
+    source's base fact).
+    """
+    from osprey.cli.templates.claude_code import _FRONTMATTER, bundled_base_fact, piece_form
+
+    for line in lines:
+        found = text_handle_of(line.handle)
+        if found is None:
+            raise ApplyError(f"`{line.handle}` does not land in an instruction-text file")
+        kind, name = found
+        body = thaw(line.new)
+        if not isinstance(body, str):
+            raise ApplyError(f"`{line.handle}` takes the whole text, not {type(body).__name__}")
+        if _FRONTMATTER.match(body):
+            raise ApplyError(f"`{line.handle}` opens with frontmatter, which is never changed")
+        if text:
+            match = _FRONTMATTER.match(text)
+            text = (match.group(0) if match else "") + body
+        elif kind is PERSON_TEXT:
+            text = body
+        else:
+            text = piece_form(body, bundled_base_fact(_bundled_piece(name, line.handle)))
+    return text
+
+
+def _bundled_piece(name: str, handle: str) -> Any:
+    """The bundled piece ``name``, whose first deployment copy a line creates."""
+    from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
+
+    piece = instruction_pieces().get(name)
+    if piece is None:
+        raise ApplyError(f"`{handle}` names no piece of OSPREY's and the deployment has no file")
+    return piece
 
 
 # -- the limits file --------------------------------------------------------------

@@ -1,7 +1,7 @@
 """MCP tool: draft_setting_change.
 
-Puts one proposed settings change into this login's own tray on the settings
-page, tagged as drafted by the assistant. The tool writes no file and no
+Puts one proposed change request (a setting or a piece's text) into this
+login's own tray on the settings page, tagged as drafted by the assistant. The tool writes no file and no
 setting and never sends: the person reviews the line on the page and sends it,
 the admin accepts it, and a person merges the resulting pull request.
 
@@ -18,6 +18,7 @@ import contextlib
 import json
 import logging
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any
 
@@ -25,6 +26,7 @@ import anyio
 
 from osprey.mcp_server.errors import make_error
 from osprey.mcp_server.http import _panel_auth_headers, web_terminal_url
+from osprey.settings_changes.handles import text_handle_of
 
 logger = logging.getLogger("osprey.mcp_server.tools.settings_draft")
 
@@ -41,6 +43,39 @@ _DRAFTED = (
     "The line is in the person's tray on the settings page, marked as drafted by "
     "the assistant. Nothing changes until the person sends it and the admin accepts it."
 )
+
+
+#: The row type of an instruction text piece; its value is the piece's whole body.
+TEXT_TYPE = "text"
+
+_READ = (
+    "This is the piece's text as written. To propose a change, call again with this "
+    "handle and the whole new text as the value; nothing changes until the person "
+    "sends the change request and the admin accepts it."
+)
+
+
+def _text_target(handle: str) -> tuple[str, str] | None:
+    """``(kind, name)`` when ``handle`` names an instruction text piece, else ``None``."""
+    found = text_handle_of(handle)
+    if found is None:
+        return None
+    return found[0].kind, found[1]
+
+
+def _listed(row: dict) -> dict:
+    """A discovery row as the tool lists it: a text piece by name and kind, no body."""
+    target = _text_target(str(row.get("handle", "")))
+    if row.get("type") != TEXT_TYPE and target is None:
+        return row
+    kind, name = target if target is not None else (TEXT_TYPE, str(row.get("handle", "")))
+    return {
+        "handle": row.get("handle"),
+        "label": row.get("label"),
+        "type": TEXT_TYPE,
+        "name": name,
+        "kind": kind,
+    }
 
 
 def _request(method: str, path: str, payload: dict | None = None) -> tuple[int, Any]:
@@ -103,19 +138,21 @@ def _call(method: str, path: str, payload: dict | None = None) -> dict:
 
 
 async def draft_setting_change(handle: str | None = None, value: Any = None) -> str:
-    """Draft one settings change into this person's tray on the settings page.
+    """Draft one change request into this person's tray on the settings page.
 
     Use this when the person asks for a setting to be changed: a permission
     (whether an action asks first), a check, a watchdog on or off, a channel's
-    limits entry, or a skill. The line lands in the person's own tray, marked as
-    drafted by the assistant. It changes nothing: the person reviews it on the
-    settings page and sends it, the admin accepts it, and a person merges the
-    change. Never describe a drafted line as applied or sent.
+    limits entry, a skill, or the text of an instruction, helper or skill
+    piece. The line lands in the person's own tray, marked as drafted by the
+    assistant. It changes nothing: the person reviews it on the settings page
+    and sends the change request, the admin accepts it, and a person merges
+    the change. Never describe a drafted line as applied or sent.
 
     Call with no arguments first to list the rows this login may propose. Each
     row has a ``handle``, a ``label``, a ``type``, its allowed ``values`` and
-    its ``current`` value. Then call again with one ``handle`` and the new
-    ``value``:
+    its ``current`` value. A text piece (``type`` ``text``) is listed by its
+    ``name`` and ``kind`` only, without its text. Then call again with one
+    ``handle`` and the new ``value``:
 
     - a permission or check: one of the row's ``values`` (or true/false);
     - a watchdog (``watchdogs.<name>.enabled``) or a skill
@@ -123,7 +160,11 @@ async def draft_setting_change(handle: str | None = None, value: Any = None) -> 
       turn off;
     - a channel's limits (``limits:<channel>``): the whole entry as an object,
       for example ``{"min_value": 0, "max_value": 10, "writable": true}``, or
-      null to remove it. A channel not listed by discovery may still be named.
+      null to remove it. A channel not listed by discovery may still be named;
+    - a text piece (``text:<name>``, ``person-text:<name>``): the whole new
+      text of the piece as one string, never a fragment or a diff. Call with
+      the handle and no value first to read the piece's current text, then
+      send it back whole with your edits.
 
     Drafting the value the person currently has removes the line from the tray.
     A line is marked when it loosens or tightens a protection or acts outside
@@ -132,22 +173,53 @@ async def draft_setting_change(handle: str | None = None, value: Any = None) -> 
 
     Args:
         handle: The row to change, as discovery lists it. Omit to discover.
-        value: The value proposed for ``handle``.
+        value: The value proposed for ``handle``. For a text piece, the whole
+            new text; omit it to read the piece's current text.
 
     Returns:
-        JSON: with no handle, ``{"rows": [...]}``; with a handle, the drafted
-        ``line`` (old and new value, marks, drafted by the assistant) or ``removed: true``, and a ``next`` sentence.
+        JSON: with no handle, ``{"rows": [...]}``; with a text handle and no
+        value, the piece's ``handle``, ``name``, ``kind`` and ``text``; with a
+        handle and a value, the drafted ``line`` (old and new value, marks,
+        drafted by the assistant) or ``removed: true``, and a ``next`` sentence.
     """
     if handle is None or not str(handle).strip():
         body = await anyio.to_thread.run_sync(_call, "GET", DRAFTABLE_ROUTE)
-        return json.dumps({"rows": body.get("rows", [])}, default=str)
-    payload = {"handle": str(handle).strip(), "new": value, "reason": ""}
+        rows = [_listed(row) for row in body.get("rows", []) if isinstance(row, dict)]
+        return json.dumps({"rows": rows}, default=str)
+    handle = str(handle).strip()
+    text = _text_target(handle)
+    if value is None and text is not None:
+        return await _read_text(handle, *text)
+    payload = {"handle": handle, "new": value, "reason": ""}
     body = await anyio.to_thread.run_sync(_call, "POST", DRAFT_LINE_ROUTE, payload)
     result = {"line": body.get("line"), "removed": bool(body.get("removed"))}
     result["next"] = (
         "The line was removed from the person's tray." if result["line"] is None else _DRAFTED
     )
     return json.dumps(result, default=str)
+
+
+async def _read_text(handle: str, kind: str, name: str) -> str:
+    """The current text of the piece ``handle`` names; reads only, stages nothing."""
+    path = f"{DRAFTABLE_ROUTE}?{urllib.parse.urlencode({'handle': handle})}"
+    body = await anyio.to_thread.run_sync(_call, "GET", path)
+    row = next(
+        (r for r in body.get("rows", []) if isinstance(r, dict) and r.get("handle") == handle),
+        None,
+    )
+    if row is None or not isinstance(row.get("current"), str):
+        make_error(
+            "validation_error",
+            "This login may not propose a change to that piece's text.",
+            [
+                "Call this tool with no handle to list the rows this login may propose, "
+                "including the text pieces by name."
+            ],
+        )
+    return json.dumps(
+        {"handle": handle, "name": name, "kind": kind, "text": row["current"], "next": _READ},
+        default=str,
+    )
 
 
 def register(server: Any) -> None:

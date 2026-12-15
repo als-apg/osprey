@@ -246,6 +246,15 @@ def _render_entry(
     return entry
 
 
+def reads_shared_base(login_file: Path) -> bool:
+    """Whether the login *login_file* defines reads the shared web-terminal base text.
+
+    It does unless the file sets ``seed_base: false`` at its top level; any
+    other value reads as the default, as the roster resolves it.
+    """
+    return _layer_top_level(login_file).get("seed_base") is not False
+
+
 def _layer_top_level(path: Path) -> Mapping[str, Any]:
     """The top-level mapping of one login file; empty when it has none."""
     try:

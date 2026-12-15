@@ -4979,7 +4979,12 @@ def test_the_connectors_package_declares_its_own_lanes() -> None:
         CANOPY_MODULE,
     ]
     own = {lane.job for lane in check.DECLARED.modules[connectors].LANES}
-    assert own == {"connectors-standalone", "connectors-compat-plan", "connectors-compat"}
+    assert own == {
+        "connectors-standalone",
+        "connectors-compat-plan",
+        "connectors-compat",
+        "connectors-v1-contract",
+    }
     assert own <= {lane.job for lane in check.LANES}
     assert not own & {lane.job for lane in fw.LANES}
 

@@ -12,6 +12,8 @@ Every path is under ``/api/settings-changes/``:
   type, allowed values, current value), built by the page's own payload
   functions.
 - ``GET /draft`` lists the tray; ``DELETE /draft/{line_id}`` drops one line.
+  Every list of lines serves an instruction text's line as its line-by-line
+  diff and a few words of its size, never the two whole texts.
 - ``POST /send`` sends the tray: every line is judged again and records its
   source fact and the verdict it was sent with; a line without a reason is
   sent as it is.
@@ -37,7 +39,8 @@ first and refused to a write the gate admitted on the panel token:
 - ``POST /admin/decline`` declines one sent line, with an optional reason.
 - ``POST /admin/accept-all`` accepts every sent line accept would accept
   without a typed name or a confirmation, leaving the lines whose marks are in
-  ``change_rules.accept_all_skips``; it names each line it left, with its marks.
+  ``change_rules.accept_all_skips`` and every text line; it names each line it
+  left, with its marks.
 - ``POST /admin/send-and-accept`` takes one line of the admin's own tray
   straight to accepted, with the same typed name, conflict key
   and base check, judged with the full
@@ -100,6 +103,7 @@ from osprey.interfaces.change_proposals import (
     PROPOSALS_ROUTE,
     SERVICE_NAME,
 )
+from osprey.interfaces.change_proposals.prepare import text_diff
 from osprey.interfaces.common_middleware import PANEL_ADMISSION_STATE_KEY
 from osprey.interfaces.web_terminal.door_service import (
     Answer,
@@ -130,6 +134,7 @@ from osprey.settings_changes.judge import (
     conflict_key,
     judge_at_accept,
     judge_change,
+    left_by_accept_all,
     needs_typed_name,
     refusal_of_verdict,
     verdict_of,
@@ -493,12 +498,21 @@ def _marks(facts: RenderFacts, handle: str, old: Any, new: Any, values: Any) -> 
 
 
 def _source_fact(judged: ChangeFacts, handle: str, current: Any) -> dict[str, Any]:
-    """The fact of ``handle``'s base value this login's render records at send."""
+    """The fact of ``handle``'s base value this login's render records at send.
+
+    An instruction text's fact is the base fact of its ``current``, the piece's
+    source from the pieces record: the record's ``source_hash``, by the same
+    one function the proposals service applies to the deployment file.
+    """
     found = handle_of(handle)
     if found is None:
         return {"value": current, "sources": list(judged.sources.get(handle, ()))}
     if found[0] is LIMITS:
         return {"entry": current}
+    if found[0].file is FileKind.AGENT:
+        from osprey.cli.templates.claude_code import base_fact
+
+        return {"text": base_fact(current) if isinstance(current, str) else None}
     return {"on": current is True}
 
 
@@ -510,10 +524,16 @@ def _lines_view(
     """The request's lines as JSON, each with its state when ``states`` is given.
 
     Each line carries ``old_word`` and ``new_word``: its values in the words
-    the page's row shows, ``None`` where the row has no word for one.
+    the page's row shows, ``None`` where the row has no word for one. An
+    instruction text's line carries ``diff`` in place of its ``old`` and
+    ``new`` (both ``None``; the bodies stay in the store): the one-column,
+    line-by-line change of :func:`~osprey.interfaces.change_proposals.prepare.text_diff`.
     """
     views = []
     for view, line in zip(dump_request(request)["lines"], request.lines, strict=True):
+        if FileKind(line.file_kind) is FileKind.AGENT:
+            view["diff"] = text_diff(line.old, line.new)
+            view["old"] = view["new"] = None
         word = words.get(line.handle)
         view["old_word"] = word(view["old"]) if word is not None else None
         view["new_word"] = (
@@ -1201,7 +1221,7 @@ def _incoming_line(entry: Filed, line: Line, view: dict[str, Any]) -> dict[str, 
     reg = registry()
     refusal = judge_at_accept(reg, line)
     view["typed_name"] = _name_of(line.handle) if needs_typed_name(reg, line) else None
-    view["accept_all_skips"] = bool(line.marks & reg.change_rules.accept_all_skips)
+    view["accept_all_skips"] = left_by_accept_all(reg, line)
     view["refusal"] = _words()["faults"][refusal.fault_id.value] if refusal else None
     decision = entry.decision(line.id)
     view["decided_by"] = decision.by if decision is not None else None
@@ -1271,7 +1291,6 @@ async def post_accept_all(request: Request) -> dict[str, Any]:
     store, login = _admin(request)
     filed = _incoming(store)
     held = _holding(filed)
-    skips = registry().change_rules.accept_all_skips
     facts = _facts(request)
     accepted: list[dict[str, str]] = []
     skipped: list[dict[str, Any]] = []
@@ -1290,7 +1309,7 @@ async def post_accept_all(request: Request) -> dict[str, Any]:
         for line in entry.request.lines:
             if entry.state(line.id) is not RequesterState.SENT:
                 continue
-            if line.marks & skips or judge_at_accept(registry(), line):
+            if left_by_accept_all(registry(), line) or judge_at_accept(registry(), line):
                 skip(entry, line, line.marks)
                 continue
             candidates.append((entry, line))
@@ -1310,7 +1329,7 @@ async def post_accept_all(request: Request) -> dict[str, Any]:
             base = _seen_base(previewed)
         if (
             base.moved
-            or base.marks & skips
+            or left_by_accept_all(registry(), line, base.marks)
             or _accept_refusal(line, entry.request.sender, base, held, "")
         ):
             skip(entry, line, base.marks)

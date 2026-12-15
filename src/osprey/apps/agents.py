@@ -1,7 +1,9 @@
 """An application's subagent: the frontmatter of ``agents/<name>.md``.
 
 The file is what Claude Code reads from ``.claude/agents/``; the build copies it
-there as written, adding only the ``model:`` line the deployment decides. Its
+there as written, adding the ``model:`` line the deployment decides, the
+``omitClaudeMd: true`` line every helper carries and, after the body, the
+instructions every reader is given. Its
 frontmatter is an allowlist: a key OSPREY has not decided on is refused, and
 each key an agent file may carry elsewhere but an application may not is
 refused with what to do instead.
@@ -44,6 +46,10 @@ REFUSED_KEYS: dict[str, tuple[str, str]] = {
     "mcpServers": (
         "agent_key_refused",
         "an app's tools are its `tools:` server; remove mcpServers:",
+    ),
+    "omitClaudeMd": (
+        "agent_key_refused",
+        "the build sets omitClaudeMd on every helper and writes its prompt; remove omitClaudeMd:",
     ),
 }
 

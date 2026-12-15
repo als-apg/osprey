@@ -225,7 +225,6 @@ class TestProfileLoading:
         assert profile.env == EnvConfig()
         assert profile.dependencies == []
         assert profile.hooks == []
-        assert profile.rules == []
         assert profile.skills == []
         assert profile.agents == []
         assert profile.output_styles == []
@@ -1468,7 +1467,6 @@ class TestProfileExtends:
                 "provider": "cborg",
                 "model": "claude-opus-5",
                 "hooks": ["hook-a", "hook-b"],
-                "rules": ["rule-x"],
                 "config": {
                     "control_system.type": "virtual_accelerator",
                     "control_system.connector.virtual_accelerator.serving": "in_process",
@@ -1500,7 +1498,6 @@ class TestProfileExtends:
         profile = load_profile(child_path)
         assert profile.name == "Child Profile"
         assert profile.hooks == ["hook-a", "hook-b"]
-        assert profile.rules == ["rule-x"]
         assert profile.provider == "cborg"
 
     def test_scalar_override(self, tmp_path: Path):
@@ -1660,7 +1657,6 @@ class TestProfileExtends:
                 "extends": "grandparent.yml",
                 "name": "Parent",
                 "hooks": ["hook-b"],
-                "rules": ["rule-x"],
             },
         )
         child_path = _write_yaml(
@@ -1675,7 +1671,6 @@ class TestProfileExtends:
         profile = load_profile(child_path)
         assert profile.name == "Child"
         assert profile.hooks == ["hook-a", "hook-b", "hook-c"]
-        assert profile.rules == ["rule-x"]  # inherited from parent
         assert profile.provider == "cborg"  # inherited from grandparent
 
     def test_no_extends_unchanged(self, minimal_profile_yaml: Path):

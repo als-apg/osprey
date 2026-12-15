@@ -255,12 +255,15 @@ The config block
          Edit it in the **source profile** — the ``modules.web_terminals.users``
          entry under ``config:`` in ``profile.yml`` — and rebuild. A roster change
          made directly in the built ``build/config.yml`` deploys, but the next
-         build overwrites it. Rebuilding also seeds an empty
-         ``agent/context/<user>/`` slot for each new operator, which is
-         where their per-user context goes.
+         build overwrites it. An operator's own text goes in
+         ``agent/context/<user>/extra.md``. It is built into that person's own
+         login and needs a :ref:`person file <multi-user-person-file>` for
+         them, ``users/<user>.yml``, which may be empty; a shared login cannot
+         have one, and the build says to put that text in the shared baseline
+         instead. A change to it takes effect at the next rebuild.
 
-         Beside those slots sits ``agent/context/base.md`` — the shared
-         baseline every seeded user's context starts from. ``osprey init``
+         Beside those directories sits ``agent/context/base.md`` — the shared
+         baseline every terminal's text starts from. ``osprey init``
          materializes it from the preset so the text is visible and editable in
          your repo; edit it there and rebuild, and every terminal picks up the
          change. A profile without one falls back to a generic framework

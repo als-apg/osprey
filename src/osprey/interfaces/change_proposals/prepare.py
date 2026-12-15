@@ -18,7 +18,9 @@ and web lint read files no line touches and that the base tree does not hold.
 
 from __future__ import annotations
 
+import difflib
 import logging
+import re
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -41,6 +43,7 @@ from osprey.interfaces.change_proposals.base import (
     skill_names,
     target_file,
 )
+from osprey.repo_layout import display_path
 from osprey.settings_changes.handles import (
     LIMITS,
     SKILLS,
@@ -80,6 +83,7 @@ __all__ = [
     "prepare",
     "preview",
     "pull_request_text",
+    "text_diff",
 ]
 
 #: The limits mode a deployment that names none runs under.
@@ -219,6 +223,9 @@ def recomputed_marks(
             )
         elif found[0] is LIMITS:
             marks = mark_of_limit(fact["entry"], entry_of(line.new), _limits_mode(tree))
+        elif FileKind(line.file_kind) is FileKind.AGENT:
+            # A text's base is a fact of its source, not its words: mark from the line's own old.
+            marks = mark_of(handle_fields(*found), line.old, line.new, MarkContext())
         else:
             kind, name = found
             marks = mark_of(handle_fields(kind, name), fact["on"], line.new, MarkContext())
@@ -308,6 +315,114 @@ def preview(
 
 
 # ---------------------------------------------------------------------------
+# An instruction text's change, line by line
+
+#: Unchanged lines kept on each side of a change; longer unchanged runs fold to one gap.
+_DIFF_CONTEXT = 2
+#: A line's words and the whitespace between them, each its own token.
+_WORD_TOKENS = re.compile(r"(\s+)")
+
+
+def _spans(tokens: Sequence[str], changed: Sequence[bool]) -> list[dict[str, Any]]:
+    """Runs of ``tokens`` with one ``changed`` flag each.
+
+    Whitespace is never a change of its own: between two changed words it is
+    part of their run, anywhere else it is unchanged.
+    """
+    flags = list(changed)
+    for at, token in enumerate(tokens):
+        if token.isspace() or not token:
+            inside = 0 < at < len(tokens) - 1 and flags[at - 1] and changed[at + 1]
+            flags[at] = bool(inside)
+    spans: list[dict[str, Any]] = []
+    for token, flag in zip(tokens, flags, strict=True):
+        if not token:
+            continue
+        if spans and spans[-1]["changed"] is flag:
+            spans[-1]["text"] += token
+        else:
+            spans.append({"text": token, "changed": flag})
+    return spans
+
+
+def _word_spans(old: str, new: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """The spans of a removed line and the added line it became, changed words marked."""
+    a, b = _WORD_TOKENS.split(old), _WORD_TOKENS.split(new)
+    in_a, in_b = [True] * len(a), [True] * len(b)
+    matcher = difflib.SequenceMatcher(None, a, b, autojunk=False)
+    for block in matcher.get_matching_blocks():
+        in_a[block.a : block.a + block.size] = [False] * block.size
+        in_b[block.b : block.b + block.size] = [False] * block.size
+    return _spans(a, in_a), _spans(b, in_b)
+
+
+def _diff_row(kind: str, text: str, old: int | None, new: int | None) -> dict[str, Any]:
+    return {
+        "kind": kind,
+        "old_number": old,
+        "new_number": new,
+        "spans": [{"text": text, "changed": False}] if text else [],
+    }
+
+
+def _plural(count: int, noun: str) -> str:
+    return f"{count} {noun}{'' if count == 1 else 's'}"
+
+
+def text_diff(old: str | None, new: str | None) -> dict[str, Any]:
+    """An instruction text's change as one column, line by line.
+
+    ``lines`` is the unified diff of ``old`` to ``new`` in reading order: each
+    row's ``kind`` is ``context``, ``removed`` or ``added``, with its line
+    number on the old side, the new side or both, and its ``spans`` of text.
+    A run of removed lines followed by a run of added lines is paired line for
+    line, and in each pair the words that differ are the ``changed`` spans; a
+    removed or added line with no partner is one unchanged span. Unchanged
+    lines more than :data:`_DIFF_CONTEXT` away from a change fold into one
+    ``gap`` row. ``added`` and ``removed`` count lines, ``words_before`` and
+    ``words_after`` count words, and ``summary`` says the change in a few
+    words. A missing text is an empty one.
+    """
+    a, b = (old or "").splitlines(), (new or "").splitlines()
+    rows: list[dict[str, Any]] = []
+    matcher = difflib.SequenceMatcher(None, a, b, autojunk=False)
+    for tag, a0, a1, b0, b1 in matcher.get_opcodes():
+        if tag == "equal":
+            rows += [_diff_row("context", a[i], i + 1, b0 + i - a0 + 1) for i in range(a0, a1)]
+            continue
+        removed = [_diff_row("removed", a[i], i + 1, None) for i in range(a0, a1)]
+        added = [_diff_row("added", b[j], None, j + 1) for j in range(b0, b1)]
+        for pair in range(min(len(removed), len(added))):
+            removed[pair]["spans"], added[pair]["spans"] = _word_spans(a[a0 + pair], b[b0 + pair])
+        rows += removed + added
+    near = [False] * len(rows)
+    for at, row in enumerate(rows):
+        if row["kind"] != "context":
+            for keep in range(max(0, at - _DIFF_CONTEXT), min(len(rows), at + _DIFF_CONTEXT + 1)):
+                near[keep] = True
+    lines: list[dict[str, Any]] = []
+    for row, keep in zip(rows, near, strict=True):
+        if keep:
+            lines.append(row)
+        elif not lines or lines[-1]["kind"] != "gap":
+            lines.append({"kind": "gap"})
+    added_count = sum(row["kind"] == "added" for row in rows)
+    removed_count = sum(row["kind"] == "removed" for row in rows)
+    before, after = len((old or "").split()), len((new or "").split())
+    return {
+        "lines": lines,
+        "added": added_count,
+        "removed": removed_count,
+        "words_before": before,
+        "words_after": after,
+        "summary": (
+            f"{_plural(added_count, 'line')} added, {removed_count} removed"
+            f" · {before} → {after} words"
+        ),
+    }
+
+
+# ---------------------------------------------------------------------------
 # The pull request's words
 
 
@@ -340,7 +455,8 @@ def pull_request_text(
 
     The title names the count of changes and the senders; the description has
     one section per file (added or replaced) and one entry per line: the
-    setting, old and new value, marks, sender, whether the assistant drafted
+    setting, old and new value (for an instruction text, the size of its
+    change only: its words are the pull request's file diff), marks, sender, whether the assistant drafted
     it, the accepting admin and, when the line has one, its reason as inert
     quoted text; a line without a reason has nothing under it. Every word
     around them is the manifest's copy.
@@ -361,8 +477,13 @@ def pull_request_text(
             line, decision = item.line, item.decision
             marks = decision.marks if decision is not None else line.marks
             marked = [mark_words[mark] for mark in CHANGE_MARKS if mark in marks]
+            if FileKind(line.file_kind) is FileKind.AGENT:
+                # A text is named with the size of its change; the words are the file diff's.
+                change = text_diff(line.old, line.new)["summary"]
+            else:
+                change = f"{_value(line.old)} → {_value(line.new)}"
             parts = [
-                f"**{_label(reg, line.handle)}**: {_value(line.old)} → {_value(line.new)}",
+                f"**{_label(reg, line.handle)}**: {change}",
                 *marked,
                 f"{words['entry']['sent_by']} {code(item.sender, 64)}",
             ]
@@ -434,8 +555,17 @@ def _admit_preparing(located: Sequence[Located]) -> None:
             )
 
 
+#: The folder holding the shared base text and each person's own text.
+_PERSON_TEXT_FOLDER = display_path("web-terminal-context") + "/"
+
+
 def _bounded_checks(tree: BaseTree, changed: Mapping[str, str]) -> list[str]:
-    """The build's refusals of the written tree: the profile, changed person files, limits."""
+    """The build's refusals of the written tree: the profile, changed person files, limits.
+
+    Loading the profile checks its convention directories, so an instruction
+    piece the build would refuse is refused here too; a changed person's text
+    is judged with every person file, as the build judges it.
+    """
     from osprey.cli.build_profile_deploy import limits_block_errors
     from osprey.cli.build_profile_load import load_profile
     from osprey.cli.validate_cmd import person_file_errors
@@ -451,8 +581,11 @@ def _bounded_checks(tree: BaseTree, changed: Mapping[str, str]) -> list[str]:
         for relative in changed
         if relative.startswith("users/")
     }
-    if people:
-        # Host-variant overlays are host-local and never part of the base.
+    # Host-variant overlays are host-local and never part of the base.
+    if any(relative.startswith(_PERSON_TEXT_FOLDER) for relative in changed):
+        # A person's text is judged against every person file, so judge them all.
+        errors.extend(person_file_errors(tree.root, profile.config, ()))
+    elif people:
         errors.extend(person_file_errors(tree.root, profile.config, (), files=people))
     if LIMITS_FILE in changed:
         try:

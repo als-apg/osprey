@@ -14,6 +14,7 @@ from osprey.apps.agents import parse_agent
 from osprey.apps.manifest import parse_manifest
 from osprey.apps.rules import AppSelection, LoginSelection
 from osprey.cli.build_cmd import _copy_app_agents
+from osprey.cli.templates.claude_code import assemble_helper_text, recorded_everyone_text
 from osprey.deployment.web_terminals.render_naming import render_project
 from osprey_connectors.errors import BuildProfileError
 from tests.apps._contract import with_contract
@@ -131,11 +132,14 @@ def _allowed(render: Path) -> list[str]:
 
 @pytest.mark.parametrize("login", SHOWING)
 def test_a_showing_login_carries_the_agent_file(agents_repo: Path, login: str | None) -> None:
-    agent_file = _render(agents_repo, login) / ".claude" / "agents" / "knob-helper.md"
+    render = _render(agents_repo, login)
+    agent_file = render / ".claude" / "agents" / "knob-helper.md"
     text = agent_file.read_text(encoding="utf-8")
 
+    # As written, assembled as every helper is: omitClaudeMd and the everyone text.
+    expected = assemble_helper_text(AGENT_MD, recorded_everyone_text(render))
     assert _model_line(agent_file).startswith("model: ")
-    assert text.replace(_model_line(agent_file) + "\n", "") == AGENT_MD
+    assert text.replace(_model_line(agent_file) + "\n", "") == expected
 
 
 @pytest.mark.parametrize("login", SHOWING)

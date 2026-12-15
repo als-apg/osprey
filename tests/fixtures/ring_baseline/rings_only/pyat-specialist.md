@@ -218,7 +218,6 @@ the same identifiers you filed with the artifact>
 Never paste the artifact body — tables, per-device listings, full entry text —
 into the reply.
 
-
 ## Handoff to Visualization
 
 You cannot spawn other agents. If the operator wants plots or dashboards of what you

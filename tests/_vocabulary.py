@@ -215,9 +215,10 @@ PENDING_REWORDING: frozenset[TextKey] = frozenset(
         # ``SR: <labels>``.
         ("rendered", ".claude/skills/canopy-screens/SKILL.md", "text"),
         ("rendered", ".claude/output-styles/control-operator.md", "text"),
-        ("rendered", ".claude/rules/control-system-safety.md", "text"),
-        ("rendered", ".claude/rules/safety.md", "text"),
-        ("rendered", ".claude/rules/test-ioc-safety.md", "text"),
+        # The per-connection detail and the test-IOC rule: on-demand skills that
+        # speak each connection's own protocol words.
+        ("rendered", ".claude/skills/control-system-connections/SKILL.md", "text"),
+        ("rendered", ".claude/skills/test-ioc-safety/SKILL.md", "text"),
         ("rendered", ".claude/skills/session-report/reference.md", "text"),
         ("rendered", ".claude/skills/writing-bluesky-plans/SKILL.md", "text"),
         ("rendered", "CLAUDE.md", "text"),

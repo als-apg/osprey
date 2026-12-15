@@ -1,0 +1,28 @@
+{% if "controls" in enabled_servers | default([]) %}---
+name: control-system-connections
+description: >
+  How this deployment's control-system connection is read and written from
+  Python and the tools: the client libraries that are refused and why, the
+  exceptions a connection has, readwrite scripts, which tool answers which
+  request, and when a measurement belongs on a queue. Use before writing
+  Python that touches the control system, or when unsure which tool a read,
+  write or multi-setting measurement needs.
+summary: Per-connection detail of control-system reads and writes, and which tool fits a request
+---
+{% endif %}
+{% if control_system_transport is not defined %}{{ fail("control-system-connections: the render context has no control_system_transport") }}{% endif %}
+{% set transport = control_system_transport %}
+{% set labels = {
+    'ca': ('EPICS', 'EPICS Channel Access'),
+    'doocs': ('DOOCS', 'DOOCS'),
+    'tango': ('Tango', 'Tango Controls'),
+    'opcua': ('OPC UA', 'OPC UA'),
+} %}
+{% if transport is none or transport == 'in_process' %}
+{% set protocol_name, protocol_long = 'Control System', 'Control System' %}
+{% elif transport in labels %}
+{% set protocol_name, protocol_long = labels[transport] %}
+{% else %}
+{{ fail("control-system-connections: no rule block for transport " ~ transport) }}
+{% endif %}
+{# the blank line above ends this text #}

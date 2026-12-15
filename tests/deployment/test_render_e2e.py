@@ -33,7 +33,9 @@ from pathlib import Path
 import pytest
 import yaml
 
+from osprey.cli.build_persistence import read_pieces_record
 from osprey.cli.repo_resolver import PROFILE_FILENAME
+from osprey.cli.templates.claude_code import _FRONTMATTER
 from osprey.deployment.staleness import DriftState, check_drift
 from osprey.deployment.web_terminals.render_images import verify_renders
 from osprey.deployment.web_terminals.roster import RENDER_CATALOG_REQUIRED, resolve_cards
@@ -147,7 +149,19 @@ def test_build_renders_a_project_for_every_layer_delta(built_repo):
         # tree the agent reads, its conventions.
         assert rendered["control_system"]["type"] == "virtual_accelerator"
         assert (project / "data" / "channel_limits.json").is_file()
-        assert (project / ".claude" / "rules" / "facility.md").is_file()
+        # The facility description is a piece composed into the render's
+        # CLAUDE.md, from the root profile's own copy when it has one.
+        record = read_pieces_record(project)
+        assert record is not None, render
+        facility = next(row for row in record["pieces"] if row["name"] == "facility")
+        assert facility["present"], render
+        claude_md = (project / "CLAUDE.md").read_text(encoding="utf-8")
+        assert facility["body"].strip() in claude_md, render
+        root_copy = built_repo / facility["target"]
+        if root_copy.is_file():
+            assert facility["source"] == _FRONTMATTER.sub(
+                "", root_copy.read_text(encoding="utf-8"), count=1
+            ), render
         # And the repo root, not the render, is what every path in it anchors
         # on — a render shares its host's durable state, it does not get its
         # own copy inside the disposable zone.

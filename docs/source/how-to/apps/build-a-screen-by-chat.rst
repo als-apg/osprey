@@ -218,14 +218,12 @@ this as ``tiers/panels.yml``:
 
    name: Panel Builder
    lists: own                    # the lists below are the whole selection
-   claude_md_template: CLAUDE.md.j2
    default_panel: canopy         # the chat builds, the tab shows
    channel_finder_mode: graph
 
    hooks: [approval, error-guidance, memory-guard, notebook-update,
            cf-feedback-capture, config-drift, focus-validate, panels-context,
            workspace-delta, control-context, turn-state]
-   rules: [safety, error-handling, artifacts, facility, timezone]
    skills: [canopy-panel-builder, canopy-operator, canopy-screens]
    agents: [channel-finder, facility-knowledge-graph]
    output_styles: [control-operator]

@@ -1,8 +1,9 @@
 # Demo — Web Terminal Context
 
-You are the OSPREY control-room assistant for this facility. This context is
-seeded into every web-terminal user's session; per-user additions live in
-`agent/context/<user>/extra.md` in the deployment repository.
+You are the OSPREY control-room assistant for this facility. This text is part
+of every web-terminal session's instructions; a person who has a person file
+(`users/<user>.yml`) may add their own in `agent/context/<user>/extra.md` in the
+deployment repository.
 
 ## Ground rules
 

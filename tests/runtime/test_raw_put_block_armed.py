@@ -43,6 +43,9 @@ P4P_RPC_TEXT = "rpc is not mediated and cannot be approved — use the supervise
 TANGO_COMMAND_TEXT = (
     "Tango command refused in a limits-checked run: a command carries no value to bound"
 )
+OPCUA_METHOD_TEXT = (
+    "OPC UA method call refused in a limits-checked run: a method call carries no value to bound"
+)
 
 _FAKE = "osprey_fake_armed"
 
@@ -573,6 +576,115 @@ def test_put_and_rpc_on_one_class_both_apply(client):
         client.Context().rpc("SR:P4P", 1)
 
 
+# --- asyncua, the real library ----------------------------------------------
+
+
+@pytest.fixture
+def asyncua_rows(restore_patches):  # noqa: F811
+    """The write-surface rows of asyncua, armed on the installed library."""
+    pytest.importorskip("asyncua")
+    import asyncua.client.client
+    import asyncua.client.ua_client
+    import asyncua.client.ua_session
+    import asyncua.common.node
+
+    from osprey.services.python_executor.execution.wrapper import (
+        ARMED_RPC_REFUSALS,
+        _armed_rows,
+    )
+    from osprey.services.python_executor.write_surface import _ARMED_BLOCKED, _ARMED_RPC
+
+    restore_patches(
+        asyncua,
+        asyncua.common.node,
+        asyncua.common.node.Node,
+        asyncua.client.client,
+        asyncua.client.client.Client,
+        asyncua.client.ua_client,
+        asyncua.client.ua_client.UaClient,
+        asyncua.client.ua_session,
+        asyncua.client.ua_session.UaSession,
+    )
+
+    def _own(table):
+        return _armed_rows(
+            {row: why for row, why in table.items() if row[0].startswith("asyncua.")}
+        )
+
+    _install(
+        blocked_targets=_own(_ARMED_BLOCKED),
+        rpc_targets=_own(_ARMED_RPC),
+        refuse_rpc=True,
+        rpc_refusals=dict(ARMED_RPC_REFUSALS),
+    )
+    return asyncua
+
+
+class _FakeSession:
+    """Stands in for the server: records what the Write service was handed."""
+
+    def __init__(self) -> None:
+        self.written: list = []
+
+    async def write_attributes(self, nodeids, _datavalues, _attributeid=None):
+        self.written.append([nodeid.to_string() for nodeid in nodeids])
+        return ["Good"]
+
+
+def test_asyncua_node_and_client_writes_are_refused_outside_the_door(asyncua_rows):
+    asyncua = asyncua_rows
+    node = asyncua.Node(None, "ns=2;s=Magnet.Q1.Current")
+    for write in (node.write_value, node.set_value):
+        with pytest.raises(ChannelWriteBlockedError) as info:
+            asyncio.run(write(1.0))
+        assert info.value.reason == "RAW_CLIENT_WRITE"
+        assert info.value.channel_address == "ns=2;s=Magnet.Q1.Current"
+    with pytest.raises(ChannelWriteBlockedError) as info:
+        asyncio.run(asyncua.Client("opc.tcp://localhost:4840").write_values([node], [1.0]))
+    assert info.value.channel_address == "ns=2;s=Magnet.Q1.Current"
+
+
+def test_asyncua_service_write_calls_through_the_open_door(asyncua_rows):
+    """The connector's own spelling: ``client.uaclient.write_attributes`` inside the door."""
+    asyncua = asyncua_rows
+    uaclient = asyncua.client.ua_client.UaClient()
+    session = _FakeSession()
+    uaclient.session = session
+    nodeids = [asyncua.ua.NodeId.from_string("ns=2;s=Magnet.Q1.Current")]
+    values = [asyncua.ua.DataValue(asyncua.ua.Variant(1.0))]
+
+    with pytest.raises(ChannelWriteBlockedError) as info:
+        asyncio.run(uaclient.write_attributes(nodeids, values))
+    assert info.value.channel_address == "ns=2;s=Magnet.Q1.Current"
+    assert session.written == []
+
+    async def _connector_write():
+        with open_door():
+            return await uaclient.write_attributes(nodeids, values)
+
+    assert asyncio.run(_connector_write()) == ["Good"]
+    assert session.written == [["ns=2;s=Magnet.Q1.Current"]]
+
+
+def test_asyncua_sync_wrapper_lands_on_the_refused_row(asyncua_rows):
+    """``asyncua.sync`` has no row: it calls the asyncio method at call time."""
+    from asyncua.sync import SyncNode, ThreadLoop
+
+    node = asyncua_rows.Node(None, "ns=2;s=Magnet.Q1.Current")
+    with ThreadLoop() as loop:
+        with pytest.raises(ChannelWriteBlockedError) as info:
+            SyncNode(loop, node).write_value(1.0)
+    assert info.value.channel_address == "ns=2;s=Magnet.Q1.Current"
+
+
+def test_asyncua_method_call_is_refused_with_its_text(asyncua_rows):
+    node = asyncua_rows.Node(None, "ns=2;s=Magnet.Q1")
+    with open_door(), pytest.raises(RuntimeError) as info:  # the door is not consulted
+        asyncio.run(node.call_method("ns=2;s=Magnet.Q1.Reset"))
+    assert str(info.value) == OPCUA_METHOD_TEXT
+    assert not isinstance(info.value, ChannelWriteBlockedError)
+
+
 # --- what armed mode leaves alone -------------------------------------------
 
 
@@ -828,6 +940,52 @@ def test_address_from_cadef_chid(monkeypatch):
             (_Named(get_name=lambda: "magnets"), "current", 1),
             {},
             "magnets/current",
+        ),
+        (
+            "asyncua.Node",
+            "write_value",
+            (_Named(nodeid=_Named(to_string=lambda: "ns=2;s=Magnet.Q1.Current")), 1.0),
+            {},
+            "ns=2;s=Magnet.Q1.Current",
+        ),
+        (
+            "asyncua.Client",
+            "write_values",
+            (
+                object(),
+                [
+                    _Named(nodeid=_Named(to_string=lambda: "ns=2;s=A")),
+                    _Named(nodeid=_Named(to_string=lambda: "ns=2;s=B")),
+                ],
+                [1, 2],
+            ),
+            {},
+            "ns=2;s=A, ns=2;s=B",
+        ),
+        (
+            "asyncua.client.ua_client.UaClient",
+            "write_attributes",
+            (object(), [_Named(to_string=lambda: "nsu=urn:plant;s=Q1")], [1.0]),
+            {},
+            "nsu=urn:plant;s=Q1",
+        ),
+        (
+            "asyncua.client.ua_session.UaSession",
+            "write",
+            (
+                object(),
+                _Named(NodesToWrite=[_Named(NodeId=_Named(to_string=lambda: "ns=3;i=1001"))]),
+            ),
+            {},
+            "ns=3;i=1001",
+        ),
+        ("asyncua.client.ua_session.UaSession", "add_nodes", (object(), []), {}, "<unknown>"),
+        (
+            "opcua.Node",
+            "set_value",
+            (_Named(nodeid=_Named(to_string=lambda: "ns=2;s=Legacy")), 1.0),
+            {},
+            "ns=2;s=Legacy",
         ),
         ("epics", "caput", (), {}, "<unknown>"),
         ("epics", "caput", (object(), 1), {}, "<unknown>"),

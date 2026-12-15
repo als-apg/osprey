@@ -198,7 +198,7 @@ class TestVizSandboxRegression:
         assert ("ctypes", "ctypes module") in _DANGEROUS_PATTERNS
 
     def test_dangerous_patterns_name_every_shipped_client(self):
-        """The blocklist names pyepics and Tango; it must name DOOCS too.
+        """The blocklist names pyepics and Tango; it must name DOOCS and OPC UA too.
 
         A sandbox that blocks the clients one facility uses and not the ones
         another facility uses is not a blocklist, it is a coincidence.
@@ -207,6 +207,7 @@ class TestVizSandboxRegression:
         """
         assert ("doocs4py", "doocs4py module") in _DANGEROUS_PATTERNS
         assert ("aioca", "aioca module") in _DANGEROUS_PATTERNS
+        assert ("asyncua", "asyncua module") in _DANGEROUS_PATTERNS
 
     def test_viz_single_arg_call_still_behaves_identically(self):
         """The pre-existing single-positional-arg call (the viz sandbox's own

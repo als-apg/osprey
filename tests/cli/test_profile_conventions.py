@@ -176,8 +176,7 @@ def test_destination_for_rejects_a_non_convention_root():
         (".mcp.json", "`mcp_servers:`"),
         (".env", "`env:`"),
         (".env.example", "`env:`"),
-        ("CLAUDE.md", "claude_md_template"),
-        ("docker/web-terminal-context/base.md", "`agent/context/base.md`"),
+        ("CLAUDE.md", "`agent/rules/`"),
     ],
 )
 def test_reserved_path_names_its_channel(reserved: str, channel_hint: str):
@@ -633,10 +632,10 @@ def test_loose_file_advice_offers_the_baseline_slot_too(profile_dir: Path):
     assert f"{convention_source(PER_USER_CONTEXT_DIRNAME)}/<user>/shift-notes.md" in message
 
 
-def test_base_md_at_the_convention_root_is_accepted_and_planned(profile_dir: Path):
-    """``base.md`` is the per-user convention's one loose file: the shared
-    baseline every seeded user starts from, overriding the framework's
-    fallback at the same destination."""
+def test_base_md_at_the_convention_root_is_accepted_and_never_copied(profile_dir: Path):
+    """``base.md`` is the per-user convention's one loose file: the shared base
+    text every web-terminal login reads, placed into ``CLAUDE.md`` as a piece
+    rather than copied into the render."""
     _write(
         profile_dir / convention_source(PER_USER_CONTEXT_DIRNAME) / CONTEXT_BASELINE_FILENAME,
         "# baseline\n",
@@ -644,41 +643,39 @@ def test_base_md_at_the_convention_root_is_accepted_and_planned(profile_dir: Pat
 
     validate_convention_sources(profile_dir)
 
-    copies = plan_convention_copies(profile_dir, context_users=["alice"])
-    baselines = [c for c in copies if c.destination == "docker/web-terminal-context/base.md"]
-    assert len(baselines) == 1
-    assert not baselines[0].is_directory
-    assert baselines[0].category == PER_USER_CONTEXT_DIRNAME
+    assert plan_convention_copies(profile_dir) == []
 
 
-def test_base_md_copies_even_without_a_roster(profile_dir: Path):
-    """The baseline is roster-independent: a render (no roster) still
-    carries the profile's text, like every other convention artifact."""
+def test_base_md_is_read_in_place_as_the_shared_base_piece(profile_dir: Path):
+    """The piece loader reads the slot where the profile keeps it."""
+    from osprey.cli.profile_conventions import WEB_TERMINAL_BASE_PIECE, load_deployment_pieces
+
     _write(
         profile_dir / convention_source(PER_USER_CONTEXT_DIRNAME) / CONTEXT_BASELINE_FILENAME,
         "# baseline\n",
     )
 
-    copies = plan_convention_copies(profile_dir, context_users=None)
-    assert any(c.destination == "docker/web-terminal-context/base.md" for c in copies)
+    pieces = load_deployment_pieces(profile_dir)
+
+    assert pieces.texts[WEB_TERMINAL_BASE_PIECE].target == "agent/context/base.md"
 
 
 def test_a_base_md_directory_is_not_read_as_the_baseline(profile_dir: Path):
     """Only the FILE is the baseline slot — a directory named ``base.md`` is
-    just a user directory naming nobody on the roster, skipped like any
-    other departed user."""
+    just a user directory naming nobody, and no shared base text."""
+    from osprey.cli.profile_conventions import WEB_TERMINAL_BASE_PIECE, load_deployment_pieces
+
     (profile_dir / convention_source(PER_USER_CONTEXT_DIRNAME) / CONTEXT_BASELINE_FILENAME).mkdir(
         parents=True
     )
 
     validate_convention_sources(profile_dir)
-    copies = plan_convention_copies(profile_dir, context_users=["alice"])
-    assert not any(c.destination == "docker/web-terminal-context/base.md" for c in copies)
+    assert WEB_TERMINAL_BASE_PIECE not in load_deployment_pieces(profile_dir).texts
 
 
-def test_mirrored_base_md_is_rejected_naming_the_slot(profile_dir: Path):
-    """The mirror may not write the baseline's destination: the slot is its one
-    channel, so two writers can never race on build ordering."""
+def test_the_retired_context_overlay_path_is_no_longer_reserved(profile_dir: Path):
+    """Nothing renders ``docker/web-terminal-context/`` any more, so the mirror
+    writing there races no build channel."""
     _write(
         profile_dir
         / convention_source(PROJECT_MIRROR_DIR)
@@ -687,14 +684,8 @@ def test_mirrored_base_md_is_rejected_naming_the_slot(profile_dir: Path):
         / "base.md"
     )
 
-    with pytest.raises(BuildProfileError) as excinfo:
-        validate_convention_sources(profile_dir)
-
-    message = str(excinfo.value)
-    assert (
-        f"`{convention_source(PER_USER_CONTEXT_DIRNAME)}/{CONTEXT_BASELINE_FILENAME}` slot"
-        in message
-    )
+    assert reserved_path_channel("docker/web-terminal-context/base.md") is None
+    validate_convention_sources(profile_dir)
 
 
 def test_the_other_directory_conventions_keep_their_move_advice(profile_dir: Path):
@@ -758,7 +749,8 @@ def test_plan_covers_each_category_with_the_right_granularity(profile_dir: Path)
 
     plan = {copy.destination: copy for copy in plan_convention_copies(profile_dir)}
 
-    assert plan[".claude/rules/facility-ops.md"].is_directory is False
+    # A rule is an instruction piece, read in place by the build: never copied.
+    assert not any(dest.startswith(".claude/rules") for dest in plan)
     assert plan[".claude/commands/ops/restart.md"].category == "commands"
     # A skill is claimed as a whole directory, not file by file.
     assert plan[".claude/skills/orbit-check"].is_directory is True
@@ -788,20 +780,12 @@ def test_plan_mirrors_dot_prefixed_files_but_skips_them_elsewhere(profile_dir: P
     assert not any(dest.endswith(".DS_Store") for dest in destinations)
 
 
-def test_plan_skips_per_user_context_without_a_roster(profile_dir: Path):
-    _write(profile_dir / "agent" / "context" / "alice" / "context.md")
-    assert plan_convention_copies(profile_dir) == []
-    assert plan_convention_copies(profile_dir, context_users=[]) == []
-
-
-def test_plan_copies_only_roster_users(profile_dir: Path):
+def test_plan_never_copies_per_user_context(profile_dir: Path):
+    """A person's text is a piece in that person's ``CLAUDE.md``, never a copy."""
     _write(profile_dir / "agent" / "context" / "alice" / "context.md")
     _write(profile_dir / "agent" / "context" / "departed" / "context.md")
 
-    plan = plan_convention_copies(profile_dir, context_users=["alice", "bob"])
-
-    assert [copy.destination for copy in plan] == ["docker/web-terminal-context/alice"]
-    assert plan[0].is_directory is True
+    assert plan_convention_copies(profile_dir) == []
 
 
 def test_plan_is_sorted_by_destination(profile_dir: Path):
@@ -1086,7 +1070,7 @@ def test_reserved_exact_table_is_unchanged_by_the_pattern_table():
     """
     assert RESERVED_EXACT_PATHS == frozenset(r.path for r in RESERVED_PROJECT_PATHS)
     assert RESERVED_PATH_CHANNELS == {r.path: r.channel for r in RESERVED_PROJECT_PATHS}
-    assert len(RESERVED_PROJECT_PATHS) == 11
+    assert len(RESERVED_PROJECT_PATHS) == 10
 
 
 @pytest.mark.parametrize(

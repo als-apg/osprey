@@ -292,7 +292,8 @@ async def setup_inspect() -> str:
     """Inspect OSPREY agent configuration.
 
     Returns a comprehensive JSON snapshot of the current agent configuration
-    including config.yml, MCP servers, settings, hooks, rules, agents, skills,
+    including config.yml, MCP servers, settings, hooks, the instruction pieces
+    the build placed for this login, agents, skills,
     environment variables, and workspace structure.
 
     The config is reported UNEXPANDED --- ``${VAR}`` placeholders intact ---
@@ -324,9 +325,16 @@ async def setup_inspect() -> str:
         # Hooks (extracted from settings)
         hooks = settings.get("hooks", {}) if isinstance(settings, dict) else {}
 
-        # Rules
-        rules_dir = claude_dir / "rules"
-        rules = _list_files_in(rules_dir)
+        # Instruction pieces: what the build placed for this login, by name,
+        # from the pieces record at the render root. Empty without a build.
+        from osprey.cli.build_persistence import read_pieces_record
+
+        record = read_pieces_record(project_root) or {}
+        instructions = sorted(
+            row["name"]
+            for row in record.get("pieces", [])
+            if isinstance(row, dict) and row.get("present") and isinstance(row.get("name"), str)
+        )
 
         # Agents
         agents_dir = claude_dir / "agents"
@@ -356,7 +364,7 @@ async def setup_inspect() -> str:
                 "mcp_servers": mcp_servers,
                 "settings": settings,
                 "hooks": hooks,
-                "rules": rules,
+                "instructions": instructions,
                 "agents": agents,
                 "skills": skills,
                 "environment": masked_env,

@@ -395,7 +395,6 @@ def test_a_set_edit_on_an_app_build_stays_pinned(pair: str, tmp_path: Path) -> N
             {
                 "name": "Logbook",
                 "lists": "own",
-                "claude_md_template": "CLAUDE.logbook.md.j2",
                 "hooks": [],
                 "config": {"claude_code.servers.controls.enabled": False},
             }

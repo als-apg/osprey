@@ -359,7 +359,7 @@ def _live_switches_deltas() -> tuple[Delta, ...]:
 #: The protected-path set ``osprey build`` writes into every render, per preset:
 #: the inputs the preset's profile names, in its own spelling.
 _PROTECTED_PATHS: dict[str, list[str]] = {
-    "hello-world": ["agent/mcp_servers", "facility", "profile.yml"],
+    "hello-world": ["agent/mcp_servers", "agent/rules", "facility", "profile.yml"],
     "demo": [
         "agent/context",
         "agent/rules",
@@ -396,6 +396,27 @@ def _protected_paths_deltas(preset: str, *documents: str) -> tuple[Delta, ...]:
     """
     return tuple(
         Delta(document=document, path="protected_paths", live=_PROTECTED_PATHS[preset])
+        for document in documents
+    )
+
+
+def _rule_copy_ownership_deltas(*documents: str) -> tuple[Delta, ...]:
+    """The ownership entry each of *documents* loses now that no rule is copied.
+
+    The demo's ``agent/rules/facility.md`` is an instruction piece the build
+    places into the instructions, not a file it copies into the render, so the
+    render no longer registers ``rules/facility`` as the deployment's own.
+
+    Args:
+        documents: The rendered documents the cell emits.
+
+    Returns:
+        The deltas of every document.
+    """
+    return tuple(
+        Delta(
+            document=document, path="scaffold.user_owned", fixture=["rules/facility"], live=ABSENT
+        )
         for document in documents
     )
 
@@ -447,6 +468,7 @@ CELL_DELTAS: dict[str, tuple[Delta, ...]] = {
             *_server_fleet_deltas(*_DEMO_RENDERS),
             *_live_switches_deltas(),
             *_protected_paths_deltas("demo", *_DEMO_RENDERS),
+            *_rule_copy_ownership_deltas(*_DEMO_RENDERS),
             *_privilege_gate_deltas("demo", *_DEMO_RENDERS),
         )
         for mode in ("in_context", "hierarchical", "middle_layer", "graph")

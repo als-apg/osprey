@@ -772,7 +772,8 @@ anywhere inside the repository:
    osprey up -d
 
 The three ``osprey set`` lines are the go-live edit, with EPICS as the example:
-``connector`` names your control system (``epics``, ``doocs`` or ``tango``) and
+``connector`` names your control system (``epics``, ``doocs``, ``tango`` or
+``opcua``) and
 ``config.archiver.type`` the archiver that records it (``epics_archiver``,
 ``doocs_archiver``, ``mongodb_archiver`` or ``mya_archiver``).
 :doc:`control-systems/use-connectors` lists each one and the keys it needs.

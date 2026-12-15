@@ -162,6 +162,62 @@ def test_new_public_api_fails_at_its_outermost_object(repo: Path) -> None:
     ]
 
 
+def test_an_accepted_name_passes_and_brings_nothing_else(repo: Path, monkeypatch) -> None:
+    monkeypatch.setattr(guard, "ACCEPTED_NAMES", frozenset({"osprey_connectors.factory.Other"}))
+    _write(
+        repo,
+        {
+            "factory.py": FROZEN["factory.py"].replace('"Thing"]', '"Thing", "Other", "More"]')
+            + "class Other:\n    pass\nclass More:\n    pass\n"
+        },
+    )
+    assert _changed(repo) == ["osprey_connectors.factory.More: new public API"]
+
+
+KINDS = {"factory.py": FROZEN["factory.py"] + 'KINDS = ["a", "b"]\n'}
+
+
+@pytest.fixture()
+def repo_with_a_value(tmp_path: Path) -> Path:
+    """A repository whose ``TAG`` holds a public list, ``factory.KINDS``."""
+    _write(
+        tmp_path,
+        FROZEN | {"factory.py": KINDS["factory.py"].replace('"Thing"]', '"Thing", "KINDS"]')},
+    )
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-q", "-m", "release")
+    _git(tmp_path, "tag", TAG)
+    return tmp_path
+
+
+def _with_kinds(repo: Path, value: str) -> None:
+    text = (repo / PACKAGE / "factory.py").read_text(encoding="utf-8")
+    _write(repo, {"factory.py": text.replace('KINDS = ["a", "b"]', f"KINDS = {value}")})
+
+
+def test_a_value_that_grew_by_its_accepted_insertion_passes(
+    repo_with_a_value: Path, monkeypatch
+) -> None:
+    monkeypatch.setattr(guard, "ACCEPTED_INSERTIONS", {"osprey_connectors.factory.KINDS": ", 'c'"})
+    _with_kinds(repo_with_a_value, '["a", "b", "c"]')
+    assert _changed(repo_with_a_value) == []
+
+
+@pytest.mark.parametrize(
+    "value",
+    ['["a", "b", "c", "d"]', '["a", "c"]', '["a", "b", "c", "c"]'],
+    ids=["one-more", "one-replaced", "inserted-twice"],
+)
+def test_any_other_change_to_that_value_still_fails(
+    repo_with_a_value: Path, monkeypatch, value: str
+) -> None:
+    monkeypatch.setattr(guard, "ACCEPTED_INSERTIONS", {"osprey_connectors.factory.KINDS": ", 'c'"})
+    _with_kinds(repo_with_a_value, value)
+    [line] = _changed(repo_with_a_value)
+    assert line.startswith("osprey_connectors.factory.KINDS: Attribute value was changed")
+
+
 def test_the_guard_stands_down_without_the_tag(repo: Path) -> None:
     _write(repo, {"added.py": ""})
     assert guard.check(repo, "osprey-connectors-v2000.2.0") is None

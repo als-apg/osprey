@@ -180,37 +180,78 @@ def test_the_suites_load_the_guard_and_deselect_the_source_text_tests() -> None:
     ]
 
 
-@pytest.mark.parametrize("package", LANES)
-def test_a_release_tree_is_pointed_at_the_installed_package(
-    package, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    name = package.import_name
+def _contract_install(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, origin: Path, version: str
+) -> list[list[str]]:
+    """Run ``install-contract`` for head with every uv call recorded, and what it found."""
+    calls: list[list[str]] = []
     purelib = tmp_path / "site-packages"
-    (purelib / name).mkdir(parents=True)
-    (purelib / name / "__init__.py").write_text("HEAD = True\n")
-    release = tmp_path / "release"
-    stale = release / package.package_dir / "src" / name
-    stale.mkdir(parents=True)
-    (stale / "old.py").write_text("")
+    monkeypatch.setattr(lane, "_must", lambda argv: calls.append([str(a) for a in argv]))
+    monkeypatch.setattr(lane, "target", lambda _lane, _under_test: ("dist/c.whl", "2026.12.2"))
     monkeypatch.setattr(
         lane,
         "probe",
         lambda python, *modules: {
             "purelib": str(purelib),
-            "origins": {name: str(purelib / name / "__init__.py")},
+            "connectors": version,
+            "origins": {"osprey_connectors": str(origin)},
         },
     )
-    lane.replace_tree(package, tmp_path / "venv", release)
-    assert sorted(p.name for p in stale.iterdir()) == ["__init__.py"]
-    assert (stale / "__init__.py").read_text() == "HEAD = True\n"
+    lane.install_contract(lane.CONNECTORS, tmp_path / "contract", "head")
+    return calls
+
+
+def test_the_contract_release_keeps_its_environment_and_takes_the_connectors_under_test(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The tag's locked test environment, its own connectors never built, then the
+    connectors under test over it, checked."""
+    origin = tmp_path / "site-packages" / "osprey_connectors" / "__init__.py"
+    calls = _contract_install(tmp_path, monkeypatch, origin=origin, version="2026.12.2")
+    python = str(tmp_path / "contract" / ".venv" / "bin" / "python")
+    assert calls == [
+        ["uv", "sync", "--directory", str(tmp_path / "contract"), "--locked"]
+        + ["--package", "osprey-connectors", "--no-install-project", "--python", "3.11"],
+        ["uv", "pip", "install", "--python", python, lane.PRERELEASE]
+        + ["--reinstall-package", "osprey-connectors", "dist/c.whl"],
+        ["uv", "pip", "check", "--python", python],
+    ]
+
+
+@pytest.mark.parametrize(
+    ("where", "version", "error"),
+    [
+        pytest.param("tag", "2026.12.2", "imports from", id="the-tags-source"),
+        pytest.param("site", "2026.12.1", "2026.12.1 is installed, not 2026.12.2", id="another"),
+    ],
+)
+def test_a_contract_venv_without_the_connectors_under_test_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, where: str, version: str, error: str
+) -> None:
+    origin = (
+        (
+            tmp_path / "contract" / "packages" / "osprey-connectors" / "src"
+            if where == "tag"
+            else tmp_path / "site-packages"
+        )
+        / "osprey_connectors"
+        / "__init__.py"
+    )
+    with pytest.raises(lane.LaneError, match=error):
+        _contract_install(tmp_path, monkeypatch, origin=origin, version=version)
+
+
+def test_the_contract_is_the_connectors_alone(tmp_path: Path) -> None:
+    with pytest.raises(lane.LaneError, match="V1 contract is osprey-connectors's"):
+        lane.install_contract(lane.FACILITY, tmp_path, "head")
 
 
 @pytest.mark.parametrize("package", LANES)
 def test_a_relative_interpreter_is_read_against_the_callers_directory(
     package, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The nightly passes ``--python release/.venv/bin/python --cwd release``; the child
-    starts in ``release``, so the interpreter must not be looked up from there."""
+    """The contract lane passes ``--python contract/.venv/bin/python --cwd contract``; the child
+    starts in ``contract``, so the interpreter must not be looked up from there."""
     seen: dict[str, object] = {}
 
     def _fake_run(argv, cwd=None, **_kwargs):
@@ -219,11 +260,11 @@ def test_a_relative_interpreter_is_read_against_the_callers_directory(
 
     monkeypatch.setattr(lane, "_run", _fake_run)
     monkeypatch.chdir(tmp_path)
-    argv = ["--package", package.key, "pytest", "--python", "release/.venv/bin/python"]
-    argv += ["--cwd", "release", "--installed", package.import_name, "--", "-q"]
+    argv = ["--package", package.key, "pytest", "--python", "contract/.venv/bin/python"]
+    argv += ["--cwd", "contract", "--installed", package.import_name, "--", "-q"]
     assert lane.main(argv) == 0
-    assert seen["argv"][0] == str(tmp_path / "release" / ".venv" / "bin" / "python")
-    assert Path(seen["cwd"]) == Path("release")
+    assert seen["argv"][0] == str(tmp_path / "contract" / ".venv" / "bin" / "python")
+    assert Path(seen["cwd"]) == Path("contract")
 
 
 def _guarded(tmp_path: Path, installed: str) -> subprocess.CompletedProcess[str]:
@@ -347,7 +388,7 @@ def test_the_facility_lane_scans_the_installed_framework__mutation_imports_a_rem
         pytest.param(
             ["install", "--venv", "v", "--framework", "2026.11.2", "--connectors", "head"],
             "install",
-            ("v", "2026.11.2", "head", None),
+            ("v", "2026.11.2", "head"),
             id="install",
         ),
         pytest.param(["check", "--venv", "v", "--workdir", "w"], "check", ("v", "w"), id="check"),
@@ -358,20 +399,13 @@ def test_the_facility_lane_scans_the_installed_framework__mutation_imports_a_rem
             ("p", ["osprey_connectors"], "2026.11.15"),
             id="assert-installed",
         ),
-        pytest.param(
-            ["replace-connectors-tree", "--venv", "v", "--release-dir", "r"],
-            "replace_tree",
-            ("v", "r"),
-            id="replace-connectors-tree",
-        ),
     ],
 )
 def test_the_connectors_flags_reach_the_same_steps(
     argv: list[str], step: str, expected: tuple, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The connectors flags (``--connectors``, ``--connectors-version``,
-    ``replace-connectors-tree``) stay aliases; each reaches the connectors
-    cell's step with the same values."""
+    """The connectors flags (``--connectors``, ``--connectors-version``) stay
+    aliases; each reaches the connectors cell's step with the same values."""
     calls: list[tuple] = []
     monkeypatch.setattr(lane, step, lambda *args: calls.append(args) or 0)
     assert lane.main(["--package", "connectors", *argv]) == 0

@@ -1,0 +1,1 @@
+- A truncated caption is complete in entry_get.

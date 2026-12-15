@@ -21,7 +21,7 @@ from tests._builds import copy_build
 # Fixtures
 # ---------------------------------------------------------------------------
 
-SAFE_ARTIFACT = "rules/safety"  # Always available, real content
+SAFE_ARTIFACT = "skills/diagnose"  # Always available, real content
 
 #: An artifact the tests mark project-owned. An agent is a real rendered
 #: artifact of the demo preset, so it carries framework content to diff against.
@@ -215,10 +215,10 @@ class TestListArtifacts:
 
         # "agents/channel-finder" -> category "agents"
         assert by_name["agents/channel-finder"]["category"] == "agents"
-        # "rules/safety" -> category "rules"
-        assert by_name["rules/safety"]["category"] == "rules"
-        # "claude-md" (no slash) -> category "config"
-        assert by_name["claude-md"]["category"] == "config"
+        # "skills/diagnose" -> category "skills"
+        assert by_name["skills/diagnose"]["category"] == "skills"
+        # "settings-json" (no slash) -> category "config"
+        assert by_name["settings-json"]["category"] == "config"
 
     def test_list_artifacts_status_vocabulary(self, service):
         """Every status is one of the two the route's summary counts."""
@@ -244,9 +244,9 @@ class TestListArtifacts:
     def test_list_artifacts_excludes_missing_files(self, project_dir):
         """Artifacts not on disk are not returned (filesystem-first)."""
         # Delete a known artifact file from the initialized project
-        safety_file = project_dir / ".claude" / "rules" / "safety.md"
-        assert safety_file.exists(), "the render is expected to carry the safety rule"
-        safety_file.unlink()
+        skill_file = project_dir / BuildArtifactCatalog.default().get(SAFE_ARTIFACT).output_path
+        assert skill_file.exists(), "the render is expected to carry the diagnose skill"
+        skill_file.unlink()
 
         svc = ScaffoldGalleryService(project_dir)
         result = svc.list_artifacts()
@@ -362,15 +362,10 @@ class TestDescriptionExtraction:
                 "Creates plots, charts, dashboards, and compiles LaTeX reports",
                 "Creates data visualizations",
             ),
-            (
-                "rules/safety",
-                "Safety boundaries, channel write safety, and data integrity",
-                "tool confinement",
-            ),
             # A skill is a directory; its card reads the front matter of SKILL.md.
             (
                 "skills/diagnose",
-                "Investigate OSPREY infrastructure and agent failures",
+                "Error classes, escalation, the session log and OSPREY failure investigation",
                 None,
             ),
         ],
@@ -395,10 +390,10 @@ class TestDescriptionExtraction:
     def test_config_falls_back_to_registry(self, service):
         """Config artifacts (JSON templates) fall back to registry description."""
         registry = BuildArtifactCatalog.default()
-        reg_art = registry.get("claude-md")
+        reg_art = registry.get("settings-json")
         result = service.list_artifacts()
         by_name = {a["name"]: a for a in result}
-        art = by_name["claude-md"]
+        art = by_name["settings-json"]
         # No front matter in JSON templates -> falls back to registry
         assert art["summary"] == reg_art.description
 
@@ -477,40 +472,42 @@ class TestScanUntracked:
         assert [n for n in names if n.startswith("skills/")] == []
 
 
-class TestSeededContextRule:
-    """The context web-terminal seeding writes shows as what it is.
+class TestRetiredRulesDirectory:
+    """The build writes no ``.claude/rules/`` file, so the gallery shows none.
 
-    Not an orphan, and not hidden: one card naming the profile files it comes
-    from, whose content the panel can show.
+    Instruction pieces are built into ``CLAUDE.md``, helpers and skills. A file
+    left in ``.claude/rules/`` (by an older build or by hand) is neither a card
+    nor an orphan to adopt, including the retired seeded context file.
     """
 
     @pytest.fixture()
-    def seeded(self, project_dir) -> Path:
-        rule = project_dir / CONTEXT_RULE_PATH
-        rule.parent.mkdir(parents=True, exist_ok=True)
-        rule.write_text("# Web Terminal Context\n\nBeam is on.\n", encoding="utf-8")
-        return rule
-
-    @pytest.mark.usefixtures("seeded")
-    def test_it_is_listed_once_and_not_untracked(self, service):
-        cards = [a for a in service.list_artifacts() if a["output_path"] == CONTEXT_RULE_PATH]
-        assert len(cards) == 1
-        card = cards[0]
-        assert card["name"] == "rules/web-terminal-context"
-        assert card["status"] != "user-owned"
-        assert "agent/context/base.md" in card["description"]
-        assert "extra.md" in card["description"]
-        assert "rules/web-terminal-context" not in [
-            u["canonical_name"] for u in service.scan_untracked()
+    def leftovers(self, project_dir) -> list[Path]:
+        paths = [
+            project_dir / CONTEXT_RULE_PATH,
+            project_dir / ".claude" / "rules" / "safety.md",
         ]
+        for path in paths:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("# Leftover\n", encoding="utf-8")
+        return paths
 
-    @pytest.mark.usefixtures("seeded")
-    def test_its_content_is_readable(self, service):
-        content = service.get_content("rules/web-terminal-context")
-        assert content["content"] == "# Web Terminal Context\n\nBeam is on.\n"
+    def test_the_render_holds_no_rules_directory(self, project_dir):
+        assert not (project_dir / ".claude" / "rules").exists()
 
-    def test_no_card_when_nothing_was_seeded(self, service):
-        assert not [a for a in service.list_artifacts() if a["output_path"] == CONTEXT_RULE_PATH]
+    @pytest.mark.usefixtures("leftovers")
+    def test_no_card_names_a_rules_file(self, service):
+        listed = service.list_artifacts()
+        assert [a["name"] for a in listed if a["output_path"].startswith(".claude/rules")] == []
+        assert "rules" not in {a["category"] for a in listed}
+
+    @pytest.mark.usefixtures("leftovers")
+    def test_no_rules_file_is_offered_as_untracked(self, service):
+        names = [u["canonical_name"] for u in service.scan_untracked()]
+        assert [n for n in names if n.startswith("rules/")] == []
+
+    def test_the_retired_seeded_context_has_no_content_route(self, service):
+        with pytest.raises((KeyError, FileNotFoundError)):
+            service.get_content("rules/web-terminal-context")
 
 
 class TestCustomArtifacts:
@@ -618,42 +615,11 @@ class TestScanUntrackedJudgesTheResolvedFile:
 # ===========================================================================
 
 
-def _record_render(project_dir: Path, template: str) -> None:
-    """Stamp ``creation.claude_md_template`` into the render's manifest.
+class TestComposedInstructions:
+    """``CLAUDE.md`` is composed from instruction pieces, so the gallery lists no file for it."""
 
-    The key is the one ``generate_manifest`` writes for a non-default tier,
-    and the only thing the gallery reads to choose which render ``CLAUDE.md``
-    is.
-    """
-    manifest_path = project_dir / ".osprey-manifest.json"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    manifest.setdefault("creation", {})["claude_md_template"] = template
-    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-
-
-class TestInstructionsRender:
-    """The gallery names and renders the render the deployment records."""
-
-    @pytest.fixture()
-    def render_service(self, project_dir):
-        _record_render(project_dir, "CLAUDE.logbook.md.j2")
-        return ScaffoldGalleryService(project_dir)
-
-    def test_list_names_the_recorded_render(self, render_service):
-        by_name = {a["name"]: a for a in render_service.list_artifacts()}
-        art = by_name["claude-md-logbook"]
-        catalog_art = BuildArtifactCatalog.default().get("claude-md-logbook")
-        assert catalog_art is not None
-        assert art["output_path"] == "CLAUDE.md"
-        assert art["category"] == "config"
-        assert art["description"] == catalog_art.description
-        assert "claude-md" not in by_name
-
-    def test_framework_content_renders_the_recorded_render(self, render_service):
-        content = render_service.get_framework_content("claude-md-logbook")
-        assert "Logbook Research Assistant" in content
-
-    def test_an_unstamped_render_lists_the_default_tier(self, service):
-        names = {a["name"] for a in service.list_artifacts()}
-        assert "claude-md" in names
-        assert "claude-md-logbook" not in names
+    def test_claude_md_and_its_pieces_are_no_gallery_artifact(self, service):
+        listed = service.list_artifacts()
+        assert not [a for a in listed if a["output_path"] == "CLAUDE.md"]
+        assert not [a for a in listed if a["category"] == "rules"]
+        assert BuildArtifactCatalog.default().get("claude-md") is None

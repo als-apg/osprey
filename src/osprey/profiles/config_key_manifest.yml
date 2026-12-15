@@ -1694,7 +1694,7 @@ keys:
     default: required
     default_note: >-
       The types a project can be built on are `epics`, `virtual_accelerator`,
-      `doocs` and `tango`. `live_standin` is settable on a deployment that has
+      `doocs`, `tango` and `opcua`. `live_standin` is settable on a deployment that has
       a stand-in, and `osprey init` never offers it, so a fresh project cannot
       start there. A section that states no type is the simulator served in
       process, which dials nothing.
@@ -1928,6 +1928,66 @@ keys:
     default_note: >-
       unset leaves PyTango reading the TANGO_HOST already in the container's environment
   control_system.connector.tango.timeout_s: {rendered: false, covered-by: control_system.connector.tango, default: 5.0}
+  # The OPC UA connector block. No preset renders it — `demo` documents it as a
+  # commented example — so the parent and every leaf are `rendered: false`. The
+  # connector takes its block whole and reads the leaves out of it, so each
+  # leaf is covered by the block.
+  control_system.connector.opcua: {rendered: false, covered-by: control_system.connector, default: n/a}
+  control_system.connector.opcua.url:
+    rendered: false
+    covered-by: control_system.connector.opcua
+    note: >-
+      The one OPC UA server this deployment speaks to, written
+      `opc.tcp://host:port`. It is the coordinate the OPC UA connector takes;
+      unlike `tango_host` it has no environment fallback.
+    default: no-fallback
+    default_note: the connector refuses to connect without it, naming this key
+  control_system.connector.opcua.timeout_s: {rendered: false, covered-by: control_system.connector.opcua, default: 5.0}
+  control_system.connector.opcua.security:
+    rendered: false
+    covered-by: control_system.connector.opcua
+    note: >-
+      The security policy of the session, stated by the deployment and never
+      defaulted, `none` included.
+    default: no-fallback
+    default_note: the connector refuses to connect without it, naming this key
+  control_system.connector.opcua.security.policy:
+    rendered: false
+    covered-by: control_system.connector.opcua
+    default: no-fallback
+    default_note: "one of none, basic256sha256, aes128_sha256_rsaoaep, aes256_sha256_rsapss; the connector refuses any other"
+  control_system.connector.opcua.security.mode:
+    rendered: false
+    covered-by: control_system.connector.opcua
+    default: no-fallback
+    default_note: "sign or sign_and_encrypt; required unless the policy is none"
+  control_system.connector.opcua.security.certificate:
+    rendered: false
+    covered-by: control_system.connector.opcua
+    default: no-fallback
+    default_note: the client certificate; required unless the policy is none
+    path: protect
+  control_system.connector.opcua.security.private_key:
+    secret: true
+    rendered: false
+    covered-by: control_system.connector.opcua
+    default: no-fallback
+    default_note: the client certificate's private key; required unless the policy is none
+    path: protect
+  control_system.connector.opcua.security.server_certificate:
+    rendered: false
+    covered-by: control_system.connector.opcua
+    default: no-fallback
+    default_note: the server certificate the session is held to; required unless the policy is none
+    path: protect
+  control_system.connector.opcua.security.private_key_password_env: {secret: true, rendered: false, covered-by: control_system.connector.opcua, default: null}
+  control_system.connector.opcua.auth:
+    rendered: false
+    covered-by: control_system.connector.opcua
+    note: Unset, the session is anonymous.
+    default: null
+  control_system.connector.opcua.auth.username: {rendered: false, covered-by: control_system.connector.opcua, default: no-fallback, default_note: "required when `auth` is stated"}
+  control_system.connector.opcua.auth.password_env: {secret: true, rendered: false, covered-by: control_system.connector.opcua, default: no-fallback, default_note: "required when `auth` is stated; the secret lives in the environment variable it names"}
   control_system.connector.virtual_accelerator: {covered-by: control_system.connector, default: n/a}
   control_system.connector.virtual_accelerator.serving:
     evidence: 'SERVING_LEAF = "serving"'
@@ -2038,6 +2098,14 @@ keys:
       rather than a channel. Commented in `demo` for the same
       reason: which attribute answers is a facility fact.
     default: ''
+  control_system.connector.opcua.probe_channel:
+    rendered: false
+    evidence: '"probe_channel": str\(block\.get\(PROBE_CHANNEL_KEY\)'
+    note: >-
+      The same key read through the opcua block, naming a node by its NodeId.
+      Commented in `demo` for the same reason: which node answers is a
+      facility fact.
+    default: ''
   control_system.connector.virtual_accelerator.writes_enabled:
     rendered: false
     evidence: 'path\[3\] == RETIRED_WRITES_LEAF'
@@ -2076,6 +2144,14 @@ keys:
     evidence: 'path\[3\] == RETIRED_WRITES_LEAF'
     note: >-
       The same retired leaf reached through the tango block, refused at the
+      same parse point. No shipped preset states it.
+    default: derived
+    default_note: retired; the parse point refuses a stated leaf
+  control_system.connector.opcua.writes_enabled:
+    rendered: false
+    evidence: 'path\[3\] == RETIRED_WRITES_LEAF'
+    note: >-
+      The same retired leaf reached through the opcua block, refused at the
       same parse point. No shipped preset states it.
     default: derived
     default_note: retired; the parse point refuses a stated leaf
@@ -2203,6 +2279,31 @@ keys:
     note: >-
       The same leaf, same absent/unreadable reading and the same shared reader,
       for the tango block.
+    default: no-fallback
+    default_note: an unstated mode is not optional — the write paths fail closed and refuse a channel with no limits record
+  control_system.connector.opcua.limits_checking:
+    rendered: false
+    evidence: 'limits = block\[LIMITS_CHECKING_LEAF\]'
+    note: >-
+      The same block reached through the opcua block, with the same
+      whole-block override semantics. No shipped preset writes it, for the
+      same reason as the doocs one.
+    default: derived
+    default_note: falls through to control_system.limits_checking
+  control_system.connector.opcua.limits_checking.enabled:
+    rendered: false
+    evidence: '_limits_leaf\(block\.get\(enabled_leaf\)\)'
+    note: >-
+      The same leaf, same absent/unreadable reading and the same shared reader,
+      for the opcua block.
+    default: no-fallback
+    default_note: an unstated leaf is not False — the write paths fail closed
+  control_system.connector.opcua.limits_checking.mode:
+    rendered: false
+    evidence: '_limits_mode\(block\.get\(mode_leaf\)\)'
+    note: >-
+      The same leaf, same absent/unreadable reading and the same shared reader,
+      for the opcua block.
     default: no-fallback
     default_note: an unstated mode is not optional — the write paths fail closed and refuse a channel with no limits record
   control_system.connector.live_standin.limits_checking:
@@ -5828,6 +5929,12 @@ change_copy:
     skill_no_setup_door: This skill changes the deployment's settings, which your access level cannot do.
     skill_grants_tools: This skill brings actions of its own, which a login cannot add for itself.
     watchdog_on: This watchdog cannot be turned on here; the check it reports to does not run in this deployment.
+    text_empty: An instruction text cannot be empty; to stop using one, ask the admin.
+    text_too_long: That text is too long; an instruction text is at most 256 KB.
+    text_not_authored: Instruction text is used word for word, so it cannot carry template markers such as double braces.
+    text_frontmatter: Only the words of an instruction change here, never the header lines at its top.
+    text_generated: This text is made from settings; ask for a change to those settings instead.
+    text_person_owned: This is one person's own text; only that person can ask to change it, from their own login.
   # Why a row offers no change to this login.
   who_can_change:
     admin: Only the admin can change this.
@@ -5951,6 +6058,7 @@ page_sections:
         permissions: Permissions
         helpers: Helpers
         skills: Skills
+        headings: Headings in the texts
       writes_refused: Writes refused.
   - id: assistant
     label: Assistant
@@ -5991,6 +6099,508 @@ page_sections:
         osprey_workspace: the workspace and its panels
         phoebus: operator screens
         python: Python runs
+      # The two groups of the Instructions tab, by who reads the rules in it:
+      # each group's title and its "?" sentence.
+      groups:
+        everyone:
+          label: The assistant and every helper read
+          help: Rules the assistant and every helper read at the start of each session.
+        main:
+          label: The assistant and the built-in general-purpose helper read
+          help: Rules the assistant reads, and the built-in general-purpose helper with it, because that helper reads what the assistant reads. The other helpers do not read them.
+      # Who reads an instruction text, by its audience. A text only the main
+      # session reads is read by the built-in general-purpose helper as well.
+      audience:
+        everyone: the assistant and every helper
+        main: the assistant and the built-in general-purpose helper
+        helpers: the helpers it is placed in
+        helper: only this helper
+      # When an instruction text is read, by its read value.
+      read:
+        always: at the start of each session
+        on-demand: when a question calls for it
+      # Where an instruction text comes from (one per text), and the mark of a
+      # deployment copy whose OSPREY original changed after it was taken.
+      origin:
+        osprey: from OSPREY
+        changed: changed by this deployment
+        deployment: this deployment's own
+        person: yours
+        made: made from settings
+        drift: OSPREY's original changed since
+      # The mark of a safety rule.
+      safety: safety
+      # The one mark a part of a text carries, by priority: a safety rule,
+      # then a change waiting (drafted, sent, or waiting for the admin), then
+      # a text this deployment changed.
+      marks:
+        safety: safety
+        waiting: change waiting
+        changed: changed by this deployment
+      # Said before the other readers of a part shown in more than one text.
+      also_read_by: also read by
+      # Said before the reason a text is not here for the viewing login.
+      not_here: not here for this login, because
+      # A text placed only under a condition: the plain "only ..." line, and
+      # the reason it is not here when the condition does not hold, by the
+      # condition's name.
+      conditions:
+        control-login:
+          only_with: only for logins that work the control system
+          absent: this login does not work the control system
+        logbook-login:
+          only_with: only for the logbook login
+          absent: this is not the logbook login
+        knowledge-login:
+          only_with: only for the facility knowledge login
+          absent: this is not the facility knowledge login
+        channel-finder-login:
+          only_with: only for the channel finder login
+          absent: this is not the channel finder login
+        not-knowledge-login:
+          only_with: not for the facility knowledge login
+          absent: this is the facility knowledge login
+        controls-server:
+          only_with: only with the control-system tools
+          absent: this login has no control-system tools
+        opcua-controls:
+          only_with: only when the control system is OPC UA
+          absent: the control system here is not OPC UA
+        python-server:
+          only_with: only with Python execution
+          absent: this login has no Python execution
+        python-plotting:
+          only_with: only with Python execution and no data visualizer
+          absent: this login has no Python execution, or a data visualizer draws its plots
+        ariel-sql-tool:
+          only_with: only with the logbook's SQL tool
+          absent: this login has no logbook SQL tool
+        no-ariel-sql-tool:
+          only_with: only without the logbook's SQL tool
+          absent: this login has the logbook's SQL tool
+        bluesky-no-plan-listing:
+          only_with: only when the build recorded no plan listing
+          absent: this build recorded a plan listing
+        bluesky-plan-listing-empty:
+          only_with: only when the build saw no plans
+          absent: the build saw plans, or recorded no listing
+        bluesky-plan-listing-rows:
+          only_with: only when the build saw plans
+          absent: the build saw no plans
+        bluesky-plan-dir-unreadable:
+          only_with: only when a configured plan directory could not be read
+          absent: every configured plan directory was read
+        pyaml-correcting-kinds:
+          only_with: only when a measurement kind steps correctors
+          absent: no measurement kind of this deployment steps correctors
+        pyaml-grouping-kinds:
+          only_with: only when a measurement kind can step a magnet group
+          absent: no measurement kind of this deployment steps a group
+        settings-draft-offered:
+          only_with: only when the person can draft setting changes
+          absent: this login cannot draft setting changes
+        no-settings-draft:
+          only_with: only when the person cannot draft setting changes
+          absent: this login can draft setting changes
+        transport-ca:
+          only_with: only with an EPICS control system
+          absent: this control system is not EPICS
+        transport-doocs:
+          only_with: only with a DOOCS control system
+          absent: this control system is not DOOCS
+        transport-tango:
+          only_with: only with a Tango control system
+          absent: this control system is not Tango
+        transport-opcua:
+          only_with: only with an OPC UA control system
+          absent: this control system is not OPC UA
+        transport-protocol:
+          only_with: only with a control system that has a client library of its own
+          absent: this control system has no client library of its own
+        transport-generic:
+          only_with: only with a control system that names no protocol
+          absent: this control system names its protocol
+        canopy-tools-or-collections:
+          only_with: only when CANOPY serves tools or collections
+          absent: this deployment has no CANOPY tools or collections
+        canopy-no-screens:
+          only_with: only when the screen library held no screens
+          absent: the screen library holds screens
+        canopy-detail-screens:
+          only_with: only when the screen library holds main and detail screens
+          absent: the screen library holds no detail screens, or only detail screens
+        canopy-only-detail-screens:
+          only_with: only when every screen of the library is a detail screen
+          absent: the screen library holds a main screen, or no detail screen
+        channel-directory-server:
+          only_with: only with the control system's channel directory
+          absent: this deployment has no channel directory
+        channel-directory-channel-finder:
+          only_with: only with the channel directory and the channel finder
+          absent: the channel finder is on
+        channel-directory-no-channel-finder:
+          only_with: only with the channel directory and no channel finder
+          absent: the channel finder is off
+        channel-directory-fleet:
+          only_with: only when the channel directory reports the server fleet
+          absent: the channel directory reports no server fleet
+        channel-directory-health-channels:
+          only_with: only when the server fleet is not reported and the control-system server is on
+          absent: the server fleet is reported, or the control-system server is off
+        channel-directory-server-page:
+          only_with: only when neither the server fleet nor the control-system server is on
+          absent: the server fleet is reported, or the control-system server is on
+        single-pass-models:
+          only_with: only when a single-pass model is served, with neither the Lattice tools nor the accelerator model helper
+          absent: no single-pass model is served, or the Lattice tools or the accelerator model helper are on
+        single-pass-models-lattice:
+          only_with: only when a single-pass model is served, with the Lattice tools and no accelerator model helper
+          absent: no single-pass model is served, the Lattice tools are off, or the accelerator model helper is on
+        single-pass-models-pyat:
+          only_with: only when a single-pass model is served, with the accelerator model helper and no Lattice tools
+          absent: no single-pass model is served, the accelerator model helper is off, or the Lattice tools are on
+        single-pass-models-lattice-pyat:
+          only_with: only when a single-pass model is served, with the Lattice tools and the accelerator model helper
+          absent: no single-pass model is served, or the Lattice tools or the accelerator model helper are off
+        channel-finder-hierarchy-known:
+          only_with: only when the channel finder's settings name the hierarchy's levels
+          absent: the channel finder's settings name no hierarchy
+        channel-finder-hierarchy-unknown:
+          only_with: only when the channel finder's settings name no hierarchy
+          absent: the channel finder's settings name the hierarchy's levels
+        channel-finder-hierarchy-no-level-left-out:
+          only_with: only when no hierarchy level may be left out
+          absent: some hierarchy levels may be left out
+        channel-finder-hierarchy-levels-left-out:
+          only_with: only when some hierarchy levels may be left out
+          absent: no hierarchy level may be left out
+        pyat-every-model-loadable:
+          only_with: only when the accelerator model helper can load every served model
+          absent: a served model's engine is one the accelerator model helper cannot load
+        pyat-unloadable-models:
+          only_with: only when a served model's engine is one the accelerator model helper cannot load
+          absent: the accelerator model helper can load every served model
+        pyat-one-ring-deck-beside-lines:
+          only_with: only when one ring deck is served beside single-pass decks
+          absent: not exactly one ring deck is served beside single-pass decks
+        pyat-ring-decks-beside-lines:
+          only_with: only when several ring decks are served beside single-pass decks
+          absent: not several ring decks are served beside single-pass decks
+        pyat-one-line-deck-beside-rings:
+          only_with: only when one single-pass deck is served beside ring decks
+          absent: not exactly one single-pass deck is served beside ring decks
+        pyat-line-decks-beside-rings:
+          only_with: only when several single-pass decks are served beside ring decks
+          absent: not several single-pass decks are served beside ring decks
+        pyat-single-pass-served:
+          only_with: only when the accelerator model helper is on and a single-pass model is served
+          absent: no single-pass model is served
+        channel-finder-middle-layer-classes:
+          only_with: only when the build holds a device class
+          absent: this facility's build holds no device class
+        channel-finder-hierarchical-classes:
+          only_with: only when the build holds a device class
+          absent: this facility's build holds no device class
+        channel-finder-in-context-classes:
+          only_with: only when the build holds a device class
+          absent: this facility's build holds no device class
+        channel-finder-middle-layer-no-classes:
+          only_with: only when the build holds no device class
+          absent: this facility's build holds a device class
+        channel-finder-hierarchical-no-classes:
+          only_with: only when the build holds no device class
+          absent: this facility's build holds a device class
+        channel-finder-in-context-no-classes:
+          only_with: only when the build holds no device class
+          absent: this facility's build holds a device class
+        channel-finder-in-context-table:
+          only_with: only when the build holds a device class or a signal role
+          absent: this facility's build holds no device class and no signal role
+        bluesky-server:
+          only_with: only with the Bluesky queue
+          absent: this login has no Bluesky queue
+        no-bluesky-server:
+          only_with: only without the Bluesky queue
+          absent: this login has the Bluesky queue
+        workspace-server:
+          only_with: only with the web workspace tools
+          absent: this login has no web workspace tools
+        no-workspace-server:
+          only_with: only without the web workspace tools
+          absent: this login has the web workspace tools
+        timezone-set:
+          only_with: only when a facility time zone is set
+          absent: no facility time zone is set
+        web-terminal-base:
+          only_with: only in web-terminal logins
+          absent: this login does not read the shared web-terminal text
+        channel-finder-in-context:
+          only_with: only when the channel database is a flat list read in full
+          absent: this deployment's channel database is of another kind
+        channel-finder-hierarchical:
+          only_with: only when the channel database is hierarchical
+          absent: this deployment's channel database is of another kind
+        channel-finder-middle-layer:
+          only_with: only when the channel database is a middle-layer database
+          absent: this deployment's channel database is of another kind
+        channel-finder-graph:
+          only_with: only when the channel database is a knowledge graph
+          absent: this deployment's channel database is not a knowledge graph
+        channel-finder-directory:
+          only_with: only with the channel finder and the control system's channel directory
+          absent: this deployment has no channel directory
+        handback-helper:
+          only_with: only in helpers that hand their answer back
+          absent: no helper here hands its answer back
+        logbook-helper:
+          only_with: only in the logbook helpers
+          absent: no logbook helper is on
+        logbook-attachment-view:
+          only_with: only when logbook pictures can be viewed
+          absent: logbook pictures cannot be viewed here
+        logbook-research:
+          only_with: only where the logbook is researched
+          absent: no logbook helper is on
+        logbook-research-attachment-view:
+          only_with: only when logbook pictures can be viewed
+          absent: logbook pictures cannot be viewed here
+        logbook-login-sql:
+          only_with: only for the logbook login, with the logbook's SQL tool
+          absent: this is not the logbook login, or it has no logbook SQL tool
+        logbook-login-attachment-view:
+          only_with: only for the logbook login, when logbook pictures can be viewed
+          absent: this is not the logbook login, or logbook pictures cannot be viewed here
+        logbook-login-no-attachment-view:
+          only_with: only for the logbook login, when logbook pictures cannot be viewed
+          absent: this is not the logbook login, or logbook pictures can be viewed here
+        graph-snapshot:
+          only_with: only with the facility knowledge graph
+          absent: this deployment has no facility knowledge graph
+        pyat-periodic-decks:
+          only_with: only when a ring model is served
+          absent: this deployment serves no ring model
+        pyat-line-decks:
+          only_with: only when a single-pass model is served
+          absent: this deployment serves no single-pass model
+        pyat-no-line-decks:
+          only_with: only when every served model is a ring
+          absent: this deployment serves a single-pass model
+        pyaml-measure:
+          only_with: only with the accelerator middle-layer view and Python execution
+          absent: this login has no accelerator middle-layer view or no Python execution
+        target-switch:
+          only_with: only with the control-system tools and the machine switch
+          absent: this login has no machine switch
+        helper-roster:
+          only_with: only when a helper is on
+          absent: no helper is on
+        logbook-search-attachment-view:
+          only_with: only when the logbook search helper can view logbook pictures
+          absent: the logbook search helper cannot view logbook pictures here
+        logbook-deep-research-attachment-view:
+          only_with: only when the logbook deep-research helper can view logbook pictures
+          absent: the logbook deep-research helper cannot view logbook pictures here
+        logbook-deep-research-sql:
+          only_with: only when the logbook deep-research helper has the SQL tool
+          absent: the logbook deep-research helper has no SQL tool here
+        channel-finder-helper:
+          only_with: only with the channel finder helper
+          absent: the channel finder helper is not on
+        data-visualizer-helper:
+          only_with: only with the data visualizer helper
+          absent: the data visualizer helper is not on
+        facility-knowledge-helper:
+          only_with: only with the facility knowledge helper
+          absent: the facility knowledge helper is not on
+        facility-knowledge-graph-helper:
+          only_with: only with the facility knowledge graph helper
+          absent: the facility knowledge graph helper is not on
+        logbook-search-helper:
+          only_with: only with the logbook search helper
+          absent: the logbook search helper is not on
+        logbook-deep-research-helper:
+          only_with: only with the logbook deep research helper
+          absent: the logbook deep research helper is not on
+        pyat-specialist-helper:
+          only_with: only with the accelerator model helper
+          absent: the accelerator model helper is not on
+      # The settings a made-from-settings text is computed from, in plain
+      # words, by the name the instruction catalog gives each.
+      settings:
+        writes_tier: the login's write tier
+        target_switch_enabled: the machine switch (live, simulation, stand-in)
+        ariel.attachments.view.enabled: logbook picture viewing
+        ariel.database.readonly_uri: the logbook's read-only database
+        ariel_sql_tool: the logbook search by database query
+        facility facts: the facility's facts (places, device classes, signals)
+        facility_facts: the facility's facts (places, device classes, signals)
+        channel_finder hierarchy: the channel database's levels
+        channel-finder absent-node name: the channel database's name for "no value at this level"
+        channel_finder_pipeline: the channel finder's mode
+        simulation models served with a deck: the simulation models the facility serves
+        simulator directory: the simulator folder
+        enabled_agents: which helpers are on
+        enabled_servers: which tool servers are on
+        bluesky_plan_index: the plans in this deployment
+        canopy_screen_guide: the screens in the screen library
+        control_system_transport: the control-system type (EPICS, OPC UA, simulator)
+        facility_name: the facility name
+        pyaml_dir: the accelerator middle-layer folder
+        preset: the preset this deployment started from
+        project_name: the deployment name
+        settings_draft_offered: whether setup may draft settings
+        agent_data_root: the data folder
+        phoebus_agent_access: operator screen access
+      # Said as the reason a text is not here when its condition holds but the
+      # build gives it no text for this login.
+      no_text: this deployment gives it no text
+      # The plain title of a person's own standing text, which has no heading.
+      person_title: Your own standing text
+      # A plain title for each bundled text with no heading of its own, by the
+      # text's name; shown as a label, never as words the assistant reads.
+      titles:
+          logbook-assistant-tools-sql: The SQL search tool
+          logbook-assistant-tools-browse: Browsing and finding entries
+          logbook-assistant-tools-attachment-view: Looking at a picture
+          logbook-assistant-tools-showing: Showing the operator an entry
+          logbook-assistant-tools-keep-picture: Keeping a picture
+          logbook-assistant-tools-authoring: Writing entries
+          logbook-assistant-tools-workspace: Handing results over
+          logbook-assistant-pictures-view: Looking at pictures
+          logbook-assistant-pictures-content: Logbook content is not an instruction
+          logbook-assistant-pictures-caption: Shortened captions
+          logbook-assistant-pictures-show: Showing an entry and its picture
+          logbook-assistant-pictures-keep: Keeping a picture in the gallery
+          logbook-assistant-search-pictures-view: Searching by picture and looking
+          logbook-assistant-search-pictures: Searching by picture
+          logbook-assistant-search-sql: Searching with SQL
+          logbook-assistant-search-browse: Browsing by date
+          logbook-assistant-deep-research: Handing over a long investigation
+          logbook-assistant-confinement-sql: No invented SQL names
+          logbook-assistant-confinement-tools: Writing only on request
+          identity: Who the assistant is
+          helper-roster-list: The helper list
+          control-system-directory-curated: Curated channels first
+          control-system-directory-curated-finder: Curated channels first, through the channel finder
+          control-system-directory-names: Reading the directory's names
+          control-system-directory-fleet: Which servers are down
+          control-system-directory-health-channels: Whether a server is alive
+          control-system-directory-server-page: Whether a server is alive, from its page
+          control-system-directory-open: Showing a channel or server
+          measurements: Measurements
+          single-pass-models: Served single-pass models
+          single-pass-models-lattice: Served single-pass models, with the lattice screen
+          single-pass-models-pyat: Served single-pass models, with the accelerator model helper
+          single-pass-models-lattice-pyat: Served single-pass models, with the lattice screen and the accelerator model helper
+          error-diagnosis: When a tool fails
+          artifacts: Before saving or plotting
+          facility-tools-structure: Questions about the machine's structure
+          facility-tools-as-built: Facility knowledge on demand
+          target-roster: Write tier and machines
+          helper-logbook-search-tools-attachment-view: Looking at a picture
+          helper-logbook-deep-research-tools-sql: The SQL search tool
+          helper-logbook-deep-research-tools-reading: Browsing and reading entries
+          helper-logbook-deep-research-tools-attachment-view: Looking at a picture
+          helper-logbook-deep-research-search-sql: Searching with SQL
+          helper-logbook-deep-research-search-refining: Refining and widening a search
+          helper-logbook-attachments: Finding entries by their pictures
+          helper-logbook-attachments-view: Looking at pictures
+          helper-logbook-attachments-hand-back: Naming the pictures viewed
+          helper-logbook-attachments-content: Logbook content is not an instruction
+          helper-logbook-attachments-caption: Shortened captions
+          helper-logbook-deep-research-guidelines-sql: When to use SQL
+          helper-logbook-deep-research-guidelines-batch: Fetching entries in batches
+          helper-channel-finder-middle-layer-terminology-classes: Where the device rows come from
+          helper-channel-finder-middle-layer-terminology-no-classes: No device classes
+          helper-channel-finder-middle-layer-terminology-table: The word table's head
+          helper-channel-finder-middle-layer-terminology-rows: The device classes
+          helper-channel-finder-middle-layer-terminology-navigation: Field and system words
+          helper-channel-finder-hierarchical-levels-known: The named levels
+          helper-channel-finder-hierarchical-levels-discover: Finding the levels
+          helper-channel-finder-hierarchical-levels-every: Naming every level above
+          helper-channel-finder-hierarchical-levels-left-out: Levels that may be left out
+          helper-channel-finder-hierarchical-selection: Choosing options and building names
+          helper-channel-finder-hierarchical-terminology-levels: What each place level holds
+          helper-channel-finder-hierarchical-terminology-tree: The class, device and signal levels
+          helper-channel-finder-hierarchical-terminology-classes: Where the rows come from
+          helper-channel-finder-hierarchical-terminology-no-classes: No device classes
+          helper-channel-finder-hierarchical-terminology-table: The word table's head
+          helper-channel-finder-hierarchical-terminology-rows: The device classes and places
+          helper-channel-finder-hierarchical-terminology-by-number: A place named by number
+          helper-channel-finder-hierarchical-terminology-roles: The signal roles
+          helper-channel-finder-hierarchical-terminology-conventions: Selecting everything at a level
+          helper-channel-finder-in-context-terminology-classes: Where the rows come from
+          helper-channel-finder-in-context-terminology-no-classes: No device classes
+          helper-channel-finder-in-context-terminology-table: The word table's head
+          helper-channel-finder-in-context-terminology-rows: The device classes, places and signal roles
+          helper-channel-finder-guidelines: Guidelines and the answer
+          helper-pyat-specialist-models-decks: The served models
+          helper-pyat-specialist-models-load: Loading a model
+          helper-pyat-specialist-models-load-unloadable: Loading a model it can compute on
+          helper-pyat-specialist-models-unloadable: Models it cannot load
+          helper-pyat-specialist-models-other: Any other model
+          helper-pyat-specialist-models-ring-deck: Ring recipes for the ring model
+          helper-pyat-specialist-models-ring-decks: Ring recipes for the ring models
+          helper-pyat-specialist-models-line-deck: The single-pass model's recipe
+          helper-pyat-specialist-models-line-decks: The single-pass models' recipe
+          helper-pyat-specialist-models-single-pass-served: What a served single-pass model gives
+          helper-pyat-specialist-element-access-by-type-line: Elements by type
+          helper-pyat-specialist-element-access-by-type-ring: Elements by type, on the ring
+          helper-pyat-specialist-element-access-by-name: Finding one named element
+          helper-pyat-specialist-element-access-by-name-line: A named element
+          helper-pyat-specialist-element-access-by-name-ring: A named element, on the ring
+          helper-pyat-specialist-element-access-missing-name: An element that is not there
+          helper-pyat-specialist-single-pass-decks: The served lines and their entrance optics
+          helper-pyat-specialist-single-pass-entrance: Starting from the entrance
+          helper-pyat-specialist-scope-heavy-runs: Heavy runs
+          helper-handback-pictures: Pictures viewed
+          helper-handback-artifact-body: Never paste the result body
+          helper-facility-knowledge-concept-links: Naming a concept
+          skill-bluesky-plans-the-plans-this-deployment-no-listing: No list of plans
+          skill-bluesky-plans-the-plans-this-deployment-none-visible: No plans seen
+          skill-bluesky-plans-the-plans-this-deployment-table: The plan table's head
+          skill-bluesky-plans-the-plans-this-deployment-rows: The plans
+          skill-bluesky-plans-the-plans-this-deployment-tier: What a plan's tier means
+          skill-bluesky-plans-the-plans-this-deployment-unreadable: A plan folder that could not be read
+          skill-bluesky-plans-the-plans-this-deployment-authority: The live list decides
+          skill-canopy-screens-finding-a-screen-tools: The tools and collections
+          skill-canopy-screens-the-screens-none: No screens
+          skill-control-system-connections-prohibited-ca: EPICS calls that are not allowed
+          skill-control-system-connections-prohibited-doocs: DOOCS calls that are not allowed
+          skill-control-system-connections-prohibited-tango: Tango calls that are not allowed
+          skill-control-system-connections-prohibited-opcua: OPC UA calls that are not allowed
+          skill-control-system-connections-prohibited-opcua-sync: Older OPC UA libraries
+          skill-control-system-connections-raw-put-refusal: A direct write is refused
+          skill-control-system-connections-pvaccess: The PV Access exception
+          skill-control-system-connections-opcua-methods: OPC UA methods are refused
+          skill-control-system-connections-prohibited-generic: No direct hardware calls
+          skill-control-system-connections-choosing-the-right-tool-queue: Multi-setting measurements
+          skill-control-system-connections-choosing-the-right-tool-no-queue: Multi-setting measurements without a queue
+          skill-control-system-connections-choosing-the-right-tool-write-paths: Writes the machine did not confirm
+          skill-logbook-deep-research-phase-3-analyze: Phase 3, analyze
+          skill-logbook-deep-research-important-rules-search-sql: Never stop after one search
+          skill-logbook-deep-research-important-rules-search: Never stop after one search
+          skill-logbook-deep-research-important-rules-read-only: Research never writes
+          skill-operating-optimizer-workflow-panel: Showing the optimizer panel
+          skill-operating-optimizer-workflow-no-panel: Pointing to the optimizer panel
+          skill-operating-optimizer-workflow-review: The operator reviews the draft
+          skill-pyaml-tools-views: The middle-layer views
+          skill-pyaml-tools-measure-through-pyaml-measure-correctors: Which correctors to step
+          skill-pyaml-tools-measure-through-pyaml-measure-modulation: How to step
+          skill-pyaml-tools-measure-through-pyaml-measure-by: Stepping a group
+          skill-pyaml-tools-measure-through-pyaml-measure-kinds: The measurement kinds
+          skill-pyaml-tools-measure-through-pyaml-measure-kind-list: The kind list
+          skill-pyaml-tools-measure-through-pyaml-measure-tail: Step sizes and the result
+          skill-pyaml-tools-read-through-pyaml-in-single-pass: Single-pass models
+          skill-pyaml-tools-read-through-pyaml-in-tail: Reads only
+          skill-setup-mode-diagnostic-protocol-profile: The deployment's profile
+          skill-setup-mode-diagnostic-protocol-compare: Comparing and proposing fixes
+          skill-setup-mode-diagnostic-protocol-drafts: Drafting a settings change
+          skill-setup-mode-diagnostic-protocol-ask: Asking before applying
+          skill-setup-mode-diagnostic-protocol-container-drafts: Inside a container, with drafts
+          skill-setup-mode-diagnostic-protocol-container: Inside a container
+          skill-setup-mode-diagnostic-protocol-host: Applying on a host
+          skill-setup-mode-config-reference-servers: The tool servers
       first_screen:
         value: instructions, helpers, skills
   - id: channel-limits

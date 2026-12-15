@@ -211,11 +211,6 @@ tested:
     kind: pins
     contains: "ANY(l IN n.altLabel"
     what: the record-name match is RECORD_NAME_MATCH_RULE verbatim
-  - test: tests/docs/test_facility_graph_pages.py
-    pages: [how-to/facility-knowledge/facility-rules.rst]
-    languages: [yaml]
-    kind: checks
-    what: rules entries resolve against the build's artifact catalog
   - test: tests/docs/test_config_page_tables.py
     pages: [reference/configuration/config.rst]
     languages: [yaml]
@@ -290,6 +285,18 @@ tested:
     kind: pins
     contains: "my-facility/"
     what: the init tree lists what `osprey init` writes for both presets
+  - test: tests/docs/test_instruction_text_examples.py
+    pages: [how-to/build-profiles.rst]
+    languages: [markdown]
+    kind: runs
+    contains: "audience: main"
+    what: the agent/rules/ file loads as a text of the deployment's own with the frontmatter the page describes
+  - test: tests/docs/test_instruction_text_examples.py
+    pages: [how-to/build-profiles.rst]
+    languages: [text]
+    kind: checks
+    contains: "instruction piece copy is based on an older OSPREY text"
+    what: the quoted drift line is the one the build prints for one stale copy
   - test: tests/docs/test_contract_examples.py
     pages: [reference/contracts/*.rst]
     languages: [literalinclude]

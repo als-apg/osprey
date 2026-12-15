@@ -23,6 +23,8 @@ import pytest
 import yaml
 
 import osprey
+from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
+from osprey.cli.build_persistence import read_pieces_record
 from osprey.cli.templates.preset_data import FACILITIES_DIRNAME, FACILITY_DATA_DIRNAME
 from osprey.deployment.web_terminals.render_naming import render_project
 from osprey.profiles.web_panels import panel_spec_enabled
@@ -44,7 +46,12 @@ ADD_LOGINS = ("readonly", "readwrite", "admin")
 OWN_LOGINS = ("controls", "knowledge", "logbook")
 
 #: The deployment's own selections, which every ``add`` login starts from.
-ROOT_SKILLS = {"diagnose", "session-report"}
+ROOT_SKILLS = {"diagnose", "session-report", "control-system-connections"}
+#: The skills every render carries because an always-on pointer names them.
+POINTED_SKILLS = {"diagnose", "artifacts"}
+#: The skill the measurements pointer names: carried by a render with the pyAML
+#: view and the Python server, the only renders whose pointer is there.
+MEASURED_SKILLS = {"pyaml-tools"}
 ROOT_AGENTS = {"data-visualizer"}
 ROOT_PANELS = {"system-health"}
 #: The live switches entry every settings-admin render carries (all but the own logins).
@@ -98,8 +105,32 @@ def _agents(repo: Path, login: str | None) -> set[str]:
     return _names(_render_dir(repo, login) / ".claude" / "agents", ".md")
 
 
+#: The bundled rule texts: instruction pieces composed into ``CLAUDE.md``.
+_RULE_PIECES = {p.name for p in instruction_pieces().all() if p.source.startswith("claude/rules/")}
+
+
 def _rules(repo: Path, login: str | None) -> set[str]:
-    return _names(_render_dir(repo, login) / ".claude" / "rules", ".md")
+    """The rule pieces the login's ``CLAUDE.md`` composes, read from its pieces record.
+
+    A row whose text renders blank for this login composes nothing and is not
+    counted. Each counted one's text is asserted to be in that ``CLAUDE.md``,
+    so a row the record names but the render left out fails here.
+    """
+    render = _render_dir(repo, login)
+    record = read_pieces_record(render)
+    assert record is not None, render
+    composed = {
+        row["name"]: row["body"]
+        for row in record["pieces"]
+        if row["name"] in _RULE_PIECES
+        and row["present"]
+        and row["body"].strip()
+        and any(r["read"] == "always" and r["home"] == "claude-md" for r in row["readers"])
+    }
+    claude_md = (render / "CLAUDE.md").read_text(encoding="utf-8")
+    for name, body in composed.items():
+        assert body.strip() in claude_md, (login, name)
+    return set(composed)
 
 
 def _output_styles(repo: Path, login: str | None) -> set[str]:
@@ -164,7 +195,7 @@ def test_the_hand_tool_server_is_declared_once_on_the_root(repo: Path) -> None:
 
 
 def test_the_root_render_is_the_deployment_s_own_selection(repo: Path) -> None:
-    assert _skills(repo, None) == ROOT_SKILLS
+    assert _skills(repo, None) == ROOT_SKILLS | POINTED_SKILLS | MEASURED_SKILLS
     assert _agents(repo, None) == ROOT_AGENTS
     assert _panels(repo, None) == {*ROOT_PANELS, PANEL, LIVE_SWITCHES}
     assert HAND_SERVER in _servers(repo, None)
@@ -180,7 +211,7 @@ def test_an_add_login_switches_the_hand_server_off_and_keeps_the_root_lists(
 ) -> None:
     assert HAND_SERVER not in _servers(repo, login)
     assert _config(repo, login)["claude_code"]["servers"][HAND_SERVER]["enabled"] is False
-    assert _skills(repo, login) == ROOT_SKILLS
+    assert _skills(repo, login) == ROOT_SKILLS | POINTED_SKILLS | MEASURED_SKILLS
     assert _agents(repo, login) == ROOT_AGENTS
     assert _rules(repo, login) == _rules(repo, None)
     assert _hook_scripts(repo, login) == _hook_scripts(repo, None)
@@ -204,15 +235,42 @@ def test_an_add_login_adds_its_panels_and_states_its_tier(
 
 # --- the own logins -----------------------------------------------------------
 
+#: The rules every login is placed: no list selects a rule, what it enables does.
+_PLACED_RULES = {
+    "identity",
+    "safety",
+    "error-handling",
+    "error-diagnosis",
+    "timezone",
+    "artifacts",
+    "facility",
+    "facility-tools",
+    "facility-tools-as-built",
+}
+#: The rules a login with the controls and Python servers and its helpers is placed.
+_CONTROL_RULES = {
+    "control-assistant",
+    "helper-roster",
+    "helper-roster-list",
+    "measurements",
+    # The fixture serves a single-pass model beside the pyAT helper and no Lattice panel.
+    "single-pass-models-pyat",
+    "context-management",
+    "workflows",
+    "control-system-safety",
+    "target-roster",
+    "target-roster-machines",
+}
+
 
 @pytest.mark.parametrize(
     ("login", "skills", "agents", "rules", "styles", "panels", "default_panel", "title"),
     [
         (
             "controls",
-            {"controls-diag"},
+            {"controls-diag", *MEASURED_SKILLS},
             {"channel-finder"},
-            {"safety", "facility"},
+            _PLACED_RULES | _CONTROL_RULES,
             {"control-operator"},
             {"system-health", PANEL},
             "system-health",
@@ -222,7 +280,7 @@ def test_an_add_login_adds_its_panels_and_states_its_tier(
             "knowledge",
             set(),
             {"facility-knowledge"},
-            {"safety", "artifacts"},
+            _PLACED_RULES | {"knowledge-assistant", "helper-roster", "helper-roster-list"},
             {"control-operator"},
             {"okf"},
             "okf",
@@ -232,11 +290,13 @@ def test_an_add_login_adds_its_panels_and_states_its_tier(
             "logbook",
             {"session-report"},
             set(),
-            {"safety", "timezone"},
+            _PLACED_RULES | {"knowledge-assistant"},
             set(),
             {"channel-finder"},
             "channel-finder",
-            "Logbook Research Assistant",
+            # The brief follows what the login enables: with controls, python
+            # and the logbook off, the facility-knowledge server it keeps.
+            "Facility Knowledge Assistant",
         ),
     ],
 )
@@ -254,7 +314,9 @@ def test_an_own_login_takes_every_list_from_its_file_alone(
     config = _config(repo, login)
     claude_md = (_render_dir(repo, login) / "CLAUDE.md").read_text(encoding="utf-8")
 
-    assert _skills(repo, login) == skills
+    assert _skills(repo, login) == skills | POINTED_SKILLS
+    # The measured skill ships exactly where its pointer does.
+    assert ("open the `pyaml-tools` skill" in claude_md) == bool(skills & MEASURED_SKILLS)
     assert _agents(repo, login) == agents
     assert _rules(repo, login) == rules
     assert _output_styles(repo, login) == styles

@@ -28,10 +28,6 @@ from typing import Any
 
 from osprey import repo_layout
 from osprey.agent_record.config import parse_agent_record_block, refuse_retired_config_keys
-from osprey.agent_runner.build_artifacts.catalog import (
-    DEFAULT_CLAUDE_MD_TEMPLATE,
-    bundled_claude_md_templates,
-)
 from osprey.bluesky_bridge_connection import LANE_ONE, SECOND_LANE_KEYS
 from osprey.config_guards import is_positive_int
 from osprey.dispatch_pool_defaults import DEFAULT_MAX_CONCURRENT_RUNS, DEFAULT_MAX_QUEUE_DEPTH
@@ -67,6 +63,8 @@ from .build_profile_archiver import _expand_dotted, parse_va_archiver_block
 from .build_profile_deploy import _limits_block_leaf, _rendered_leaf_paths, parse_deploy_block
 from .build_profile_document import (
     RENDER_KEYS,
+    RETIRED_EXCLUDE_RULES_REFUSAL,
+    RETIRED_INSTRUCTION_KEYS,
     _normalize_empty_collections,
     _parse_profile_document,
     _read_profile_document,
@@ -433,14 +431,12 @@ _KNOWN_PROFILE_KEYS = frozenset(
         "osprey_install",
         "python_env",
         "hooks",
-        "rules",
         "skills",
         "agents",
         "output_styles",
         "web_panels",
         "default_panel",
         "panel_presets",
-        "claude_md_template",
         "artifact_server",
         "dispatch",
         "bluesky",
@@ -531,11 +527,9 @@ TIER_KIND_KEYS = (
             "name",
             "model",
             "channel_finder_mode",
-            "claude_md_template",
             "default_panel",
             "panel_presets",
             "hooks",
-            "rules",
             "skills",
             "agents",
             "output_styles",
@@ -1389,6 +1383,12 @@ def _refuse_retired_keys(raw: Mapping[Any, Any]) -> None:
         raise _retired_tier_refusal()
     if _RETIRED_DATA_KEY in raw:
         raise BuildProfileError(_RETIRED_DATA_REFUSAL)
+    for key, refusal in RETIRED_INSTRUCTION_KEYS.items():
+        if key in raw:
+            raise BuildProfileError(refusal)
+    exclude = raw.get("exclude")
+    if isinstance(exclude, Mapping) and "rules" in exclude:
+        raise BuildProfileError(RETIRED_EXCLUDE_RULES_REFUSAL)
 
 
 def _reject_unknown_keys(raw: dict[str, Any]) -> None:
@@ -1868,29 +1868,6 @@ def _apply_port_base_shorthand(raw: dict[str, Any]) -> dict[str, Any]:
         )
     config[PORT_BASE_CONFIG_KEY] = value
     return raw
-
-
-def _claude_md_template(raw: Mapping[str, Any]) -> str:
-    """Read ``claude_md_template:``: a bundled render's name, or absent for the default.
-
-    A key written with an empty, non-string or unknown value is refused rather
-    than read as the default: the author wrote the key, so the default is not
-    what they asked for. Leaving the key out is how a profile takes the default.
-
-    Raises:
-        BuildProfileError: If the value names no bundled CLAUDE.md render.
-    """
-    if "claude_md_template" not in raw:
-        return DEFAULT_CLAUDE_MD_TEMPLATE
-    value = raw["claude_md_template"]
-    bundled = bundled_claude_md_templates()
-    if not isinstance(value, str) or value not in bundled:
-        raise BuildProfileError(
-            f"Profile key 'claude_md_template': {value!r} is not a bundled CLAUDE.md "
-            f"render; name one of: {', '.join(bundled)}, or leave the key out for "
-            f"{DEFAULT_CLAUDE_MD_TEMPLATE}"
-        )
-    return value
 
 
 def _block(raw: Mapping[str, Any], key: str) -> dict[str, Any]:
@@ -2572,14 +2549,12 @@ def _parse_profile(raw: dict[str, Any]) -> BuildProfile:
         osprey_install=raw.get("osprey_install", "local"),
         python_env=raw.get("python_env", "project"),
         hooks=raw.get("hooks", []),
-        rules=raw.get("rules", []),
         skills=raw.get("skills", []),
         agents=raw.get("agents", []),
         output_styles=raw.get("output_styles", []),
         web_panels=raw.get("web_panels", []),
         default_panel=raw.get("default_panel"),
         panel_presets=raw.get("panel_presets", {}),
-        claude_md_template=_claude_md_template(raw),
         artifact_server=_block(raw, "artifact_server"),
         dispatch=dispatch,
         bluesky=bluesky,

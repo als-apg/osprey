@@ -22,55 +22,9 @@ from osprey.agent_runner.build_artifacts.catalog import BuildArtifactCatalog
 from osprey.agent_runner.provider_env import MANAGED_ENV_VARS
 from osprey.cli.templates import claude_code
 from osprey.cli.templates.manager import TemplateManager
-from osprey.cli.templates.manifest import recorded_claude_md_template
 from tests._preset_data import bundle_source_root
 from tests.cli._lifecycle_build import invoke_build, rendered_config
 from tests.cli._template_projects import create_project_with_manifest
-
-_BUNDLED_RENDERS = {
-    "CLAUDE.md.j2",
-    "CLAUDE.logbook.md.j2",
-    "CLAUDE.knowledge.md.j2",
-    "CLAUDE.channel-finder.md.j2",
-}
-
-
-def _render_project(manager: TemplateManager, tmp_path: Path, name: str, recorded: str) -> Path:
-    """A project whose manifest records ``recorded`` as its ``CLAUDE.md`` render.
-
-    Mirrors what a build does with a profile's ``claude_md_template:``: the key
-    goes into the render context and into the manifest context. The render uses
-    the recorded render when it is bundled and the default otherwise, so a
-    project recorded with an unknown render can still be built.
-    """
-    render = recorded if recorded in _BUNDLED_RENDERS else "CLAUDE.md.j2"
-    project = manager.create_project(
-        project_name=name,
-        output_dir=tmp_path,
-        data_bundle="demo",
-        context={"channel_finder_mode": "hierarchical", "claude_md_template": render},
-        repo_root=bundle_source_root("demo"),
-    )
-    manager.generate_manifest(
-        project,
-        name,
-        "demo",
-        {"claude_md_template": recorded},
-        artifacts=manager._effective_artifacts("demo", None),
-    )
-    return project
-
-
-def _own(project_dir: Path, name: str) -> None:
-    """Append ``name`` to ``scaffold.user_owned`` in the project's config.yml."""
-    config = yaml.safe_load((project_dir / "config.yml").read_text())
-    if "scaffold" not in config:
-        config["scaffold"] = {}
-    user_owned = config["scaffold"].get("user_owned", [])
-    user_owned.append(name)
-    config["scaffold"]["user_owned"] = user_owned
-    (project_dir / "config.yml").write_text(yaml.dump(config))
-
 
 # Hook modules that are shipped into .claude/hooks/ as importable support code
 # rather than as hook entry points. They are deliberately absent from
@@ -100,6 +54,40 @@ def _referenced_hook_basenames(settings: dict) -> dict[str, list[str]]:
                 for basename in _HOOK_BASENAME_RE.findall(hook.get("command", "")):
                     found.setdefault(basename, []).append(event)
     return found
+
+
+#: A framework render an operator may claim and edit in place.
+_OWNED_STYLE = ".claude/output-styles/control-operator.md"
+
+
+def _composed_piece(project_dir: Path, name: str) -> str:
+    """Instruction piece *name*'s text in the render's ``CLAUDE.md``, from its pieces record."""
+    from osprey.cli.build_persistence import read_pieces_record
+
+    record = read_pieces_record(project_dir)
+    assert record is not None, "the render should carry its pieces record"
+    (row,) = [r for r in record["pieces"] if r["name"] == name]
+    assert row["present"], name
+    assert row["body"].strip() in (project_dir / "CLAUDE.md").read_text(), name
+    return row["body"]
+
+
+def _rendered_piece(manager: TemplateManager, project_dir: Path, name: str) -> str:
+    """Instruction piece *name* as the render's own context renders it; asserted in CLAUDE.md.
+
+    Read without the pieces record, which a regen writes and a first render
+    does not.
+    """
+    from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
+
+    config = yaml.safe_load((project_dir / "config.yml").read_text())
+    ctx = claude_code.build_claude_code_context(
+        manager.template_root, manager.jinja_env, project_dir, config
+    )
+    body = claude_code.render_piece(manager.jinja_env, instruction_pieces().get(name), ctx)
+    assert body.strip(), name
+    assert body.strip() in (project_dir / "CLAUDE.md").read_text(), name
+    return body
 
 
 class TestBuildClaudeCodeContext:
@@ -413,7 +401,7 @@ class TestManifestPresetStamp:
 
         resolved = manifest_mod.load_template_manifest("child")
         assert resolved is not None
-        for category in ("hooks", "rules", "skills", "agents"):
+        for category in ("hooks", "skills", "agents"):
             assert set(base["artifacts"][category]) <= set(resolved["artifacts"][category]), (
                 f"child lost inherited {category}"
             )
@@ -547,11 +535,11 @@ class TestRegenerationCorrectness:
 
         manager.regenerate_claude_code(project_dir)
 
-        timezone_file = project_dir / ".claude" / "rules" / "timezone.md"
-        assert timezone_file.exists(), "timezone.md should be created when timezone is set"
-        content = timezone_file.read_text()
+        content = _composed_piece(project_dir, "timezone")
+        assert content, "the timezone piece should be composed when timezone is set"
         assert "UTC" in content
         assert "${TZ" not in content, "Env var pattern should be resolved, not literal"
+        assert "${TZ" not in (project_dir / "CLAUDE.md").read_text()
 
     def test_regen_resolves_env_var_in_timezone_with_env_set(self, tmp_path, monkeypatch):
         """${TZ:-...} resolves to actual TZ env value when set."""
@@ -572,9 +560,8 @@ class TestRegenerationCorrectness:
 
         manager.regenerate_claude_code(project_dir)
 
-        timezone_file = project_dir / ".claude" / "rules" / "timezone.md"
-        assert timezone_file.exists()
-        content = timezone_file.read_text()
+        content = _composed_piece(project_dir, "timezone")
+        assert content
         assert "Europe/Berlin" in content
 
 
@@ -852,7 +839,8 @@ class TestUserFilePreservation:
 
         content = (project_dir / "CLAUDE.md").read_text()
         assert "GENERATED BY OSPREY" in content
-        assert "claude_md_template" in content
+        assert "instruction pieces" in content
+        assert "claude_md_template" not in content
 
 
 class TestErrorHandling:
@@ -923,16 +911,19 @@ class TestErrorHandling:
             context={"channel_finder_mode": "hierarchical"},
             repo_root=bundle_source_root("demo"),
         )
-        safety_file = project_dir / ".claude" / "rules" / "safety.md"
-        safety_file.write_text("# My Custom Safety Rules\n")
+        style_file = project_dir / _OWNED_STYLE
+        assert style_file.is_file(), "the demo render should carry the framework style"
+        style_file.write_text("# My Custom Operator Style\n")
         config = yaml.safe_load((project_dir / "config.yml").read_text())
-        config.setdefault("scaffold", {}).setdefault("user_owned", []).append("rules/safety")
+        config.setdefault("scaffold", {}).setdefault("user_owned", []).append(
+            "output-styles/control-operator"
+        )
         (project_dir / "config.yml").write_text(yaml.dump(config))
         manager.regenerate_claude_code(project_dir)
-        assert safety_file.read_text() == "# My Custom Safety Rules\n"
+        assert style_file.read_text() == "# My Custom Operator Style\n"
 
         result = manager.regenerate_claude_code(project_dir, dry_run=True)
-        assert ".claude/rules/safety.md" not in result["changed"]
+        assert _OWNED_STYLE not in result["changed"]
         assert result["changed"] == []
 
     def test_dry_run_detects_changes(self, tmp_path):
@@ -1431,10 +1422,10 @@ class TestRegenRelocation:
 
 
 class TestFacilityMd:
-    """Test facility.md creation and preservation."""
+    """The facility description: a piece ``CLAUDE.md`` composes, never a rule file."""
 
     def test_facility_md_created_on_init(self, tmp_path):
-        """create_project() (osprey build path) creates .claude/rules/facility.md."""
+        """create_project() (osprey build path) composes the facility piece into CLAUDE.md."""
         manager = TemplateManager()
         project_dir = create_project_with_manifest(
             manager,
@@ -1445,14 +1436,16 @@ class TestFacilityMd:
             repo_root=bundle_source_root("demo"),
         )
 
-        facility_file = project_dir / ".claude" / "rules" / "facility.md"
-        assert facility_file.exists()
-        content = facility_file.read_text()
-        assert "data/facility_facts.md" in content
+        content = _rendered_piece(manager, project_dir, "facility")
+        assert "working at facility-init" in content
+        assert "{facility_name}" not in content
+        assert "`facility_description`" in content
         assert "Facility Identity" not in content
+        assert not (project_dir / ".claude" / "rules").exists()
 
-    def test_facility_md_user_owned_on_init(self, tmp_path):
-        """Init auto-registers facility.md as user-owned in config.yml."""
+    def test_facility_md_not_user_owned_on_init(self, tmp_path):
+        """The render registers no facility rule as user-owned: the deployment's
+        text lives in the profile's ``agent/rules/facility.md``, outside the render."""
         manager = TemplateManager()
         project_dir = create_project_with_manifest(
             manager,
@@ -1464,14 +1457,16 @@ class TestFacilityMd:
         )
 
         config = yaml.safe_load((project_dir / "config.yml").read_text())
-        user_owned = config.get("scaffold", {}).get("user_owned", [])
-        assert "rules/facility" in user_owned
+        user_owned = (config.get("scaffold") or {}).get("user_owned") or []
+        assert not [name for name in user_owned if name.startswith("rules/")]
 
         # No overrides/ directory should exist
         assert not (project_dir / "overrides").exists()
 
-    def test_facility_md_preserved_via_user_owned(self, tmp_path):
-        """Regen preserves customized facility.md via user_owned mechanism."""
+    def test_facility_md_edited_in_the_render_is_preserved_and_refused(self, tmp_path):
+        """An operator's edit of a render's old ``.claude/rules/facility.md`` is
+        never overwritten: the regen refuses, naming ``osprey init --revalidate``,
+        which moves the text into the profile."""
         manager = TemplateManager()
         project_dir = create_project_with_manifest(
             manager,
@@ -1482,19 +1477,23 @@ class TestFacilityMd:
             repo_root=bundle_source_root("demo"),
         )
 
-        # Customize facility.md in-place
+        # Customize facility.md in-place, where an earlier release placed it
         facility_file = project_dir / ".claude" / "rules" / "facility.md"
-        custom_content = "# My Custom Facility\n\nAdvanced Light Source at LBNL\n"
+        facility_file.parent.mkdir(parents=True, exist_ok=True)
+        custom_content = "# My Custom Facility\n\nExample Research Facility\n"
         facility_file.write_text(custom_content)
+        claude_md = (project_dir / "CLAUDE.md").read_text()
 
         # Regen
-        manager.regenerate_claude_code(project_dir)
+        with pytest.raises(claude_code.OwnedRuleFileError, match="osprey init --revalidate"):
+            manager.regenerate_claude_code(project_dir)
 
-        # Verify custom content preserved
+        # Verify custom content preserved and nothing rendered over it
         assert facility_file.read_text() == custom_content
+        assert (project_dir / "CLAUDE.md").read_text() == claude_md
 
     def test_facility_md_created_on_regen_if_missing(self, tmp_path):
-        """If facility.md doesn't exist and not user-owned, regen creates it."""
+        """If CLAUDE.md lost the facility text and nothing owns it, regen composes it again."""
         manager = TemplateManager()
         project_dir = create_project_with_manifest(
             manager,
@@ -1505,25 +1504,17 @@ class TestFacilityMd:
             repo_root=bundle_source_root("demo"),
         )
 
-        # Delete facility.md and remove from user_owned
-        facility_file = project_dir / ".claude" / "rules" / "facility.md"
-        facility_file.unlink()
-        assert not facility_file.exists()
+        # Drop the facility text from CLAUDE.md
+        claude_md = project_dir / "CLAUDE.md"
+        facility = _rendered_piece(manager, project_dir, "facility").strip()
+        claude_md.write_text(claude_md.read_text().replace(facility, ""))
+        assert facility not in claude_md.read_text()
 
-        # Remove from user_owned so regen will recreate it
-        config = yaml.safe_load((project_dir / "config.yml").read_text())
-        if "scaffold" in config and "user_owned" in config["scaffold"]:
-            config["scaffold"]["user_owned"] = [
-                n for n in config["scaffold"]["user_owned"] if n != "rules/facility"
-            ]
-        (project_dir / "config.yml").write_text(yaml.dump(config))
-
-        # Regen should recreate it
+        # Regen should compose it again
         manager.regenerate_claude_code(project_dir)
 
-        assert facility_file.exists()
-        content = facility_file.read_text()
-        assert "data/facility_facts.md" in content
+        content = _composed_piece(project_dir, "facility")
+        assert content.strip() == facility
 
 
 class TestUserOwned:
@@ -1564,25 +1555,26 @@ class TestUserOwned:
             repo_root=bundle_source_root("demo"),
         )
 
-        # Customize safety.md
-        safety_file = project_dir / ".claude" / "rules" / "safety.md"
-        custom_safety = "# My Custom Safety Rules\n\nCustom content here.\n"
-        safety_file.write_text(custom_safety)
+        # Customize the operator style
+        style_file = project_dir / _OWNED_STYLE
+        assert style_file.is_file(), "the demo render should carry the framework style"
+        custom_style = "# My Custom Operator Style\n\nCustom content here.\n"
+        style_file.write_text(custom_style)
 
-        # Add safety to user_owned
+        # Add the style to user_owned
         config = yaml.safe_load((project_dir / "config.yml").read_text())
         if "scaffold" not in config:
             config["scaffold"] = {}
         user_owned = config["scaffold"].get("user_owned", [])
-        user_owned.append("rules/safety")
+        user_owned.append("output-styles/control-operator")
         config["scaffold"]["user_owned"] = user_owned
         (project_dir / "config.yml").write_text(yaml.dump(config))
 
         # Regen
         manager.regenerate_claude_code(project_dir)
 
-        # safety.md should be preserved
-        assert safety_file.read_text() == custom_safety
+        # The style should be preserved
+        assert style_file.read_text() == custom_style
 
     def test_agents_never_user_owned(self, tmp_path):
         """Agent files are always regenerated even if user_owned list is long."""
@@ -1611,110 +1603,6 @@ class TestUserOwned:
         if agents_dir.exists():
             agent_files = list(agents_dir.glob("*.md"))
             assert len(agent_files) > 0
-
-
-class TestInstructionsRender:
-    """CLAUDE.md is the render the manifest records, for render and ownership alike."""
-
-    _OPERATOR = "# Operator's instructions\n"
-
-    def test_the_recorded_render_reads_back_from_the_manifest(self, tmp_path):
-        for manifest in (
-            None,
-            {},
-            {"creation": {}},
-            {"creation": "x"},
-            {"creation": {"claude_md_template": ""}},
-        ):
-            assert recorded_claude_md_template(manifest) == "CLAUDE.md.j2"
-        recorded = {"creation": {"claude_md_template": "CLAUDE.logbook.md.j2"}}
-        assert recorded_claude_md_template(recorded) == "CLAUDE.logbook.md.j2"
-
-        manager = TemplateManager()
-        project_dir = _render_project(manager, tmp_path, "render-ctx", "CLAUDE.logbook.md.j2")
-        config = yaml.safe_load((project_dir / "config.yml").read_text())
-        ctx = claude_code.build_claude_code_context(
-            manager.template_root, manager.jinja_env, project_dir, config
-        )
-        assert ctx["claude_md_template"] == "CLAUDE.logbook.md.j2"
-
-    def test_the_named_default_renders_as_an_absent_key(self, tmp_path):
-        """A profile naming the default render builds what one without the key builds."""
-        manager = TemplateManager()
-        renders = {}
-        for label, extra in (("absent", {}), ("named", {"claude_md_template": "CLAUDE.md.j2"})):
-            context = {"channel_finder_mode": "hierarchical", **extra}
-            project = manager.create_project(
-                project_name="instructions-default",
-                output_dir=tmp_path / label,
-                data_bundle="demo",
-                context=context,
-                repo_root=bundle_source_root("demo"),
-            )
-            manifest = manager.generate_manifest(
-                project,
-                "instructions-default",
-                "demo",
-                context,
-                artifacts=manager._effective_artifacts("demo", None),
-            )
-            assert "claude_md_template" not in manifest["creation"], label
-            renders[label] = (project / "CLAUDE.md").read_bytes()
-
-        assert renders["absent"] == renders["named"]
-
-    def test_regen_renders_the_recorded_render(self, tmp_path):
-        manager = TemplateManager()
-        project_dir = _render_project(manager, tmp_path, "render-render", "CLAUDE.logbook.md.j2")
-        manager.regenerate_claude_code(project_dir)
-        text = (project_dir / "CLAUDE.md").read_text()
-        assert "Logbook Research Assistant" in text
-        assert "Control System Assistant" not in text
-
-    def test_regen_keeps_a_claimed_alternate_render(self, tmp_path):
-        manager = TemplateManager()
-        project_dir = _render_project(manager, tmp_path, "render-owned", "CLAUDE.logbook.md.j2")
-        claude_md = project_dir / "CLAUDE.md"
-        claude_md.write_text(self._OPERATOR)
-        _own(project_dir, "claude-md-logbook")
-
-        manager.regenerate_claude_code(project_dir)
-
-        assert claude_md.read_text() == self._OPERATOR
-
-    def test_another_renders_name_does_not_own_claude_md(self, tmp_path):
-        manager = TemplateManager()
-        project_dir = _render_project(manager, tmp_path, "render-other", "CLAUDE.logbook.md.j2")
-        claude_md = project_dir / "CLAUDE.md"
-        claude_md.write_text(self._OPERATOR)
-        _own(project_dir, "claude-md")
-
-        manager.regenerate_claude_code(project_dir)
-
-        assert "Logbook Research Assistant" in claude_md.read_text()
-
-    def test_an_unknown_recorded_render_fails_the_regen_by_name(self, tmp_path):
-        manager = TemplateManager()
-        project_dir = _render_project(manager, tmp_path, "render-unknown", "CLAUDE.nope.md.j2")
-        claude_md = project_dir / "CLAUDE.md"
-        before = claude_md.read_text()
-
-        with pytest.raises(ValueError, match=r"CLAUDE\.nope\.md\.j2"):
-            manager.regenerate_claude_code(project_dir)
-
-        assert claude_md.read_text() == before
-
-    def test_dry_run_keeps_a_claimed_alternate_render(self, tmp_path):
-        manager = TemplateManager()
-        project_dir = _render_project(manager, tmp_path, "render-dry", "CLAUDE.logbook.md.j2")
-        claude_md = project_dir / "CLAUDE.md"
-        claude_md.write_text(self._OPERATOR)
-        _own(project_dir, "claude-md-logbook")
-        manager.regenerate_claude_code(project_dir)
-
-        result = manager.regenerate_claude_code(project_dir, dry_run=True)
-
-        assert "CLAUDE.md" not in result["changed"]
 
 
 class TestSettingsJsonValidity:

@@ -688,32 +688,48 @@ def test_profile_extension_types_persisted_to_config(tmp_path: Path) -> None:
 def test_profile_md_files_registered_as_user_owned(tmp_path: Path) -> None:
     """Convention artifacts a profile ships are registered as user_owned in the
     manifest, so a later `osprey build` treats them as the operator's
-    and never overwrites them."""
+    and never overwrites them. A profile's rule text is the exception: it is a
+    deployment instruction piece, composed into CLAUDE.md and named in the
+    pieces record, never copied as a file of its own."""
+    import json
+
+    from osprey.cli.build_persistence import read_pieces_record
+
     profile_dir = tmp_path / "repo"
     (profile_dir / "agent" / "rules").mkdir(parents=True)
     (profile_dir / "agent" / "rules" / "extra.md").write_text(
         "# Custom rule\nuser-defined content\n"
     )
+    (profile_dir / "agent" / "commands").mkdir(parents=True)
+    (profile_dir / "agent" / "commands" / "extra-command.md").write_text(
+        "# Custom command\nuser-defined content\n"
+    )
     _facility_data(profile_dir)
     profile = profile_dir / "profile.yml"
     profile.write_text(
-        "extends: hello-world\nname: ConventionTest\nproject_name: repo\n"
-        "provider: anthropic\nrules: [rules/extra]\n"
+        "extends: hello-world\nname: ConventionTest\nproject_name: repo\nprovider: anthropic\n"
     )
     result = _render_from(str(profile))
     assert result.exit_code == 0, result.output
     project_dir = _project(tmp_path, "repo")
     # 1. file actually landed
-    assert (project_dir / ".claude" / "rules" / "extra.md").exists()
+    assert (project_dir / ".claude" / "commands" / "extra-command.md").exists()
     # 2. registered in manifest user_owned section (or comparable artifact-ownership field)
-    import json
-
     manifest = json.loads((project_dir / ".osprey-manifest.json").read_text())
     # The exact ownership key may be 'user_owned' or under 'artifacts'; assert presence.
     serialized = json.dumps(manifest)
-    assert "extra.md" in serialized, (
+    assert "extra-command" in serialized, (
         "Profile artifact not referenced in manifest at all — check _register_convention_artifacts"
     )
+    # 3. the rule text reaches the assistant through CLAUDE.md, not a rule file
+    assert not (project_dir / ".claude" / "rules").exists()
+    assert "user-defined content" in (project_dir / "CLAUDE.md").read_text()
+    record = read_pieces_record(project_dir)
+    assert record is not None
+    rows = {row["name"]: row for row in record["pieces"]}
+    assert rows["extra"]["present"]
+    assert rows["extra"]["target"].endswith("rules/extra.md")
+    assert "user-defined content" in rows["extra"]["body"]
 
 
 def test_extends_missing_base_aborts(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:

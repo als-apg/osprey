@@ -189,7 +189,8 @@ def person_file_errors(
         config: The deployment's resolved ``config:`` block.
         overlays: The host-variant overlays the build applies.
         files: ``{name: path}`` of the person files to judge; every file under
-            ``users/`` when ``None``.
+            ``users/`` when ``None``, and then the per-user text under
+            ``agent/context/`` too.
         roster_errors: The refusals of the deployment's roster lint
             (:func:`roster_lint_errors`). A card that does not resolve to an
             access level is refused there, where the build stops, so it is not
@@ -199,12 +200,13 @@ def person_file_errors(
     from .build_profile_person import judge_person_files
     from .profile_root import ProfileKind, layer_files, person_files
 
+    whole = files is None
     if files is None:
         try:
             files = person_files(repo_root)
         except BuildProfileError as e:
             return [str(e)]
-    if not files:
+    if not files and not whole:
         return []
     errors, _accepted = judge_person_files(
         files,
@@ -214,6 +216,9 @@ def person_file_errors(
         },
         level_inputs=lambda level: person_rule_inputs(repo_root, level, overlays),
         roster_refused=bool(roster_errors),
+        # The per-user text is judged against every person file of the
+        # deployment, so only a whole-deployment check judges it.
+        repo_root=repo_root if whole else None,
     )
     return errors
 

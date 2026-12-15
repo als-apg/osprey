@@ -397,6 +397,25 @@ def test_writes_are_the_write_capable_widgets_and_the_write_pv_actions() -> None
     assert rules == 1
 
 
+def test_a_hover_line_on_a_write_capable_widget_is_not_a_write() -> None:
+    # The viewer reads a hover label's channels only while the label shows;
+    # they are reads, never channels the widget writes.
+    doc = screen(
+        [
+            {
+                "id": "b",
+                "type": "pv-button",
+                "props": {
+                    "pvName": "SR:SET",
+                    "hoverLabelLines": [{"label": "Current", "pv": "SR:CURRENT"}],
+                },
+            }
+        ]
+    )
+    writes, _, _ = pp.find_writes(doc)
+    assert [(w.node, w.kind, w.channel) for w in writes] == [("b", "pv-button", "SR:SET")]
+
+
 def test_the_description_lists_the_writes_and_says_what_was_not_read() -> None:
     doc = screen(
         [

@@ -297,6 +297,58 @@ Pick a control system
          ``mismatch``, and the quality rides on the result's alarm fields for
          the operator to interpret.
 
+   .. tab-item:: OPC UA
+      :sync: opcua
+
+      OPC UA, the protocol PLCs and industrial controllers speak. A channel
+      address is a NodeId: ``ns=2;s=Magnet.Q1.Current``, or with the
+      namespace named by its URI, ``nsu=urn:plant:magnets;s=Magnet.Q1.Current``.
+      A namespace index can change when the server restarts and its URI
+      cannot, so the URI form is the one to write into a limits database; both
+      name the same channel. The block names the one ``opc.tcp://`` server
+      the connector speaks to and how the session is secured:
+
+      .. literalinclude:: examples/control-system-opcua.yml
+         :language: yaml
+
+
+      ``security.policy`` is required: ``none``, ``basic256sha256``,
+      ``aes128_sha256_rsaoaep`` or ``aes256_sha256_rsapss``. Any policy but
+      ``none`` takes a ``mode``, the client's ``certificate`` and
+      ``private_key``, and the ``server_certificate`` the session is held
+      to. Passwords are not written into the config: ``auth`` and
+      ``private_key_password_env`` name the environment variables that hold
+      them. A script or notebook run starts from a scrubbed environment, so
+      list those variables under ``python_executor.child_env_passthrough``
+      for such a run to open a session; without them it reports the connector
+      unavailable.
+
+      A read that does not answer within ``timeout_s`` raises
+      ``TimeoutError``, and a write that runs out is reported ``unconfirmed``,
+      as for DOOCS and TANGO. A session the server drops is not rebuilt in
+      place: every later call reports the connector unavailable until it is
+      replaced.
+
+      Only the Value attribute of **Variable** nodes is exposed. OPC UA
+      *methods* (the Call service) carry arbitrary payloads the limits
+      database cannot bound, so they have no seam in the connector contract --
+      the same reason TANGO exposes no commands.
+
+      A write is sent as the node's own data type, because a server refuses
+      any other: a whole-numbered float becomes an integer for an integer
+      node, and a state written as its label becomes its index on a node that
+      reports its states. Reads report the status code as the channel's alarm
+      state (Uncertain as a minor alarm, Bad as a major one).
+
+      The connector requires ``asyncua``. The import is deferred to
+      ``connect()``, so the name registers everywhere and only fails -- with a
+      clear ``ImportError`` -- where ``asyncua`` is not installed.
+
+      .. note::
+
+         OPC UA confirms a write the way every connector does: one fresh read
+         of the node, compared exactly against the value that was sent.
+
    .. tab-item:: Virtual Accelerator
       :sync: va
 

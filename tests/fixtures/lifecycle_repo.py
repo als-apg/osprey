@@ -98,7 +98,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-import yaml
 
 from osprey.repo_layout import display_path
 
@@ -230,20 +229,9 @@ hooks:
   # - edit-guard  # PreToolUse gate for the Edit tool: refuses the agent's own configuration and every path executed code may not write; ships whenever a profile lifts Edit from the deny floor
   # - watchdog-trigger  # UserPromptSubmit hook that hands each prompt to the deployment's watchdogs; ships whenever a watchdog is enabled
 
-rules:
-  - safety              # Core safety rules: never write without approval
-  - error-handling      # Standard error handling and retry guidance
-  - artifacts           # Rules for saving diagnostic and tuning artifacts
-  - rules/facility      # Facility-level conventions (naming, units, logbook)
-  - workflows           # Approved workflow patterns (scan, ramp, restore)
-  - timezone            # Always localise timestamps to facility timezone
-  - python-execution    # Rules governing Python executor sandbox usage
-  - data-visualization  # Rules for producing control-room-ready plots
-  - control-system-safety  # EPICS PV safety: alarm limits, soft-IOC guards
-  - test-ioc-safety     # Test-IOC port isolation (EPICS-family control systems only)
-
 skills:
   - diagnose        # Run a structured fault-diagnosis workflow
+  - control-system-connections  # Per-connection read/write detail (needs the controls server)
   # setup-mode is left out on purpose: it can edit config.yml and .mcp.json,
   # which is admin work. The `admin` tier in tiers/ adds it back,
   # which is where an admin-facing profile of your own should start too.
@@ -447,8 +435,8 @@ config:
   # simulator, and this deployment's baseline: it is the one machine here where
   # a write is harmless, while "live_standin", the stand-in declared above, is
   # a target the operator switches to on purpose. "epics" is your own control
-  # system. "doocs" and "tango" reach those control systems in place of
-  # Channel Access. Those four are every type `osprey init` will materialize;
+  # system. "doocs", "tango" and "opcua" reach those control systems in place
+  # of Channel Access. Those five are every type `osprey init` will materialize;
   # `osprey config --defaults` lists them too.
   # `control_system.connector.virtual_accelerator.serving: in_process` runs the
   # same simulator without containers, but cannot complete a plan.
@@ -458,8 +446,8 @@ config:
   # and requires your own
   # `control_system.target_switch.live_gateway_acknowledged` — the operator
   # saying those gateways really are this facility's.
-  # `osprey set connector=<type>` ("epics", "doocs" or "tango") makes your
-  # facility's machine the session baseline in place of the simulator, with
+  # `osprey set connector=<type>` ("epics", "doocs", "tango" or "opcua") makes
+  # your facility's machine the session baseline in place of the simulator, with
   # `osprey set config.archiver.type=<the archiver that records it>` and
   # `osprey set va_archiver=null`, because that store records the simulator.
   control_system.type: virtual_accelerator
@@ -573,6 +561,20 @@ config:
   # control_system.connector.tango.timeout_s: 5.0
   # Device attribute the target switch reads to prove this machine is reachable.
   # control_system.connector.tango.probe_channel: sys/tg_test/1/ampli
+  # OPC UA connector: one coordinate of its own, the one server this
+  # deployment speaks to, and a security block stated in full — `policy: none`
+  # included, because the policy is never defaulted. Secrets are named by
+  # environment variable, never written here.
+  # control_system.connector.opcua.url: opc.tcp://your-plc.example.com:4840
+  # control_system.connector.opcua.security.policy: basic256sha256
+  # control_system.connector.opcua.security.mode: sign_and_encrypt
+  # control_system.connector.opcua.security.certificate: /etc/osprey/opcua/client-cert.der
+  # control_system.connector.opcua.security.private_key: /etc/osprey/opcua/client-key.pem
+  # control_system.connector.opcua.security.server_certificate: /etc/osprey/opcua/server-cert.der
+  # Seconds a read, a write or a browse waits before it is given up on.
+  # control_system.connector.opcua.timeout_s: 5.0
+  # Node the target switch reads to prove this machine is reachable.
+  # control_system.connector.opcua.probe_channel: ns=2;s=Magnet.Q1.Current
   # Target switch: how a running session moves between the connectors above.
   #
   # Seconds in-flight operations get to finish on the old target before it is
@@ -1516,8 +1518,6 @@ provenance:
 deploy_services: true
 # Named web-terminal layouts, as label -> tiles of panel-id tabs.
 panel_presets: {}
-# Bundled template rendered as CLAUDE.md, the agent's instructions.
-claude_md_template: CLAUDE.md.j2
 @DEPLOY_BLOCK@
 # --- Facility MCP servers ----------------------------------------------------
 # Your own MCP servers, injected into the build's .mcp.json next to the
@@ -1868,11 +1868,6 @@ name: Logbook Research
 # The whole selection is the lists below.
 lists: own
 
-# The logbook-research brief instead of the control-room operator one: the
-# agent's whole brief is written for searching, reading and synthesising
-# logbook entries through the ARIEL tools.
-claude_md_template: CLAUDE.logbook.md.j2
-
 # Open on the LOGBOOK (ARIEL search) tab. The always-on Workspace tab stays present (the
 # deep-research skill hands artifacts off through it); it is just not the one
 # you land on.
@@ -1894,17 +1889,6 @@ hooks:
   - workspace-delta   # Report web workspace changes since the agent's last turn
   - control-context   # Tell the agent the active control target and each target's write state
   - turn-state        # Tell the web terminal when a turn starts and ends
-
-rules:
-  # The safety rule governs no tool this login carries today. It stays because
-  # the login runs inside a deployment that does move hardware: if a control
-  # server is ever switched back on here, the rule is already in place.
-  - safety            # Core safety rules: never write without approval
-  - error-handling    # Standard error handling and retry guidance
-  - artifacts         # Rules for saving diagnostic artifacts
-  - rules/facility    # Facility-level conventions (naming, units, logbook)
-  - workflows         # Approved workflow patterns (plan, delegate, parallelize)
-  - timezone          # Always localise timestamps to facility timezone
 
 # Logbook search and deep research run as SKILLS from the main agent, with the
 # whole session's context, rather than through a subagent boundary that a
@@ -1990,10 +1974,6 @@ name: Facility Knowledge
 # The whole selection is the lists below.
 lists: own
 
-# The knowledge brief: answering "how is the machine built" from three
-# read-only sources and citing which one answered.
-claude_md_template: CLAUDE.knowledge.md.j2
-
 # Open on the KNOWLEDGE tab. The CHANNELS tab is the other one this login keeps.
 default_panel: okf
 
@@ -2013,15 +1993,6 @@ hooks:
   - workspace-delta   # Report web workspace changes since the agent's last turn
   - control-context   # Tell the agent the active control target and each target's write state
   - turn-state        # Tell the web terminal when a turn starts and ends
-
-rules:
-  # The safety rule governs no tool this login carries today. It stays because
-  # the login runs inside a deployment that does move hardware.
-  - safety            # Core safety rules: never write without approval
-  - error-handling    # Standard error handling and retry guidance
-  - artifacts         # Rules for saving diagnostic artifacts
-  - rules/facility    # Facility-level conventions (naming, units, logbook)
-  - timezone          # Always localise timestamps to facility timezone
 
 # No skills: every bundled skill either writes to the logbook, drives the
 # machine or needs the Python sandbox, and this login reaches none of them.
@@ -2101,9 +2072,6 @@ name: Channel Finder
 # The whole selection is the lists below.
 lists: own
 
-# The channel-finder brief: how to query, narrow and report channel addresses.
-claude_md_template: CLAUDE.channel-finder.md.j2
-
 # Open on the CHANNELS tab.
 default_panel: channel-finder
 
@@ -2123,16 +2091,6 @@ hooks:
   - workspace-delta   # Report web workspace changes since the agent's last turn
   - control-context   # Tell the agent the active control target and each target's write state
   - turn-state        # Tell the web terminal when a turn starts and ends
-
-rules:
-  # The safety rule governs no tool this login carries today. It stays because
-  # the login runs inside a deployment that does move hardware.
-  - safety            # Core safety rules: never write without approval
-  - error-handling    # Standard error handling and retry guidance
-  - artifacts         # Rules for saving diagnostic artifacts
-  - rules/facility    # Facility-level conventions (naming, units, logbook)
-  - workflows         # Approved workflow patterns (plan, delegate, parallelize)
-  - timezone          # Always localise timestamps to facility timezone
 
 # No skills: every bundled skill either writes to the logbook, drives the
 # machine or needs the Python sandbox, and this login reaches none of them.
@@ -3267,16 +3225,15 @@ def expand_sentinels(text: str) -> str:
     return _PRESET_HASH_SENTINEL.sub(lambda m: _preset_hash(m.group(1)), text)
 
 
-def seeded_facility_rule(profile_text: str) -> str:
-    """The facility rule as ``osprey init`` seeds it beside *profile_text*."""
+def seeded_facility_rule() -> str:
+    """The facility rule as ``osprey init`` seeds it: the bundled source in piece form."""
     import tempfile
 
     from osprey.cli.build_persistence import ensure_profile_facility_rule
 
-    agents = (yaml.safe_load(expand_sentinels(profile_text)) or {}).get("agents") or []
     with tempfile.TemporaryDirectory() as scratch:
         root = Path(scratch)
-        ensure_profile_facility_rule(root, enabled_agents=agents)
+        ensure_profile_facility_rule(root)
         return (root / display_path("rules", "facility.md")).read_text(encoding="utf-8")
 
 
@@ -3419,7 +3376,7 @@ def _exemplar_source_texts(*, with_ci: bool = False) -> dict[str, str]:
     files["providers.yml"] = packaged_providers_yml()
     # The facility description `osprey init` seeds for a profile selecting the
     # facility rule, rendered from the package for the same reason.
-    files[display_path("rules", "facility.md")] = seeded_facility_rule(files["profile.yml"])
+    files[display_path("rules", "facility.md")] = seeded_facility_rule()
     if with_ci:
         files.update(CI_PIPELINE_FILES)
     return files

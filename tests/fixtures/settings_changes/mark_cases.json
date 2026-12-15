@@ -104,7 +104,13 @@
     {"id": "other skill on", "handle": "skills:logbook",
      "old": false, "new": true, "marks": []},
     {"id": "other person skill off", "handle": "person-skill:logbook",
-     "old": true, "new": false, "marks": []}
+     "old": true, "new": false, "marks": []},
+    {"id": "safety text changed", "handle": "text:safety",
+     "old": "Ask before every write.", "new": "Writes follow the write switch.", "marks": []},
+    {"id": "text piece first written", "handle": "text:beamline-notes",
+     "old": null, "new": "A first text.", "marks": []},
+    {"id": "person text changed", "handle": "person-text:alice",
+     "old": "Old notes.", "new": "New notes.", "marks": []}
   ],
   "limits": [
     {"id": "wider max", "handle": "limits:SR:RF:01",

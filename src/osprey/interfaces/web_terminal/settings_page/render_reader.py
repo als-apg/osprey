@@ -38,7 +38,7 @@ from pathlib import Path, PurePosixPath
 from types import MappingProxyType
 from typing import Any, Literal
 
-from osprey.settings_changes.judge import ChangeFacts
+from osprey.settings_changes.judge import ChangeFacts, PieceFact
 from osprey.settings_sources import SettingsSources, read_settings_sources
 
 __all__ = [
@@ -64,10 +64,9 @@ SETTINGS_FILE = ".claude/settings.json"
 #: The hooks' contract, whose ``governed_tools`` follow the write switch.
 HOOK_CONFIG_FILE = ".claude/hooks/hook_config.json"
 
-#: Where the render's helpers, skills and instruction files sit.
+#: Where the render's helpers and skills sit.
 AGENTS_DIR = ".claude/agents"
 SKILLS_DIR = ".claude/skills"
-RULES_DIR = ".claude/rules"
 
 #: The config block of the limits policy.
 _LIMITS_CHECKING = ("control_system", "limits_checking")
@@ -175,11 +174,14 @@ class HelperFact:
         description: Its one-line description (``summary``, else ``description``,
             else the first body line), or ``""``.
         tools: The tool ids its frontmatter ``tools`` grants, in order.
+        pieces: The names of the instruction pieces placed in the helper
+            (a home ``helper:<name>``), in the pieces record's order.
     """
 
     name: str
     description: str
     tools: tuple[str, ...]
+    pieces: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -191,26 +193,91 @@ class SkillFact:
         description: Its one-line description, or ``""``.
         person_file: In a person's render, the ``users/<name>.yml:<line>`` that
             turned the skill on; ``None`` for a skill of the access level.
+        pieces: The names of the instruction pieces placed in the skill
+            (a home ``skill:<name>``), in the pieces record's order.
     """
 
     name: str
     description: str
     person_file: str | None
+    pieces: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ReaderFact:
+    """One reader of an instruction piece, an entry of its row's ``readers``.
+
+    Attributes:
+        reader: Who reads it: ``everyone``, ``main`` or ``helper:<agent>``.
+        home: The text it is placed into for that reader (``claude-md``,
+            ``output-style``, ``helper:<agent>``, ``skill:<name>``).
+        position: Where it stands among the pieces of that home.
+        read: When that reader reads it: ``always`` or ``on-demand``.
+        installed: For a skill reader, whether the skill is installed for this
+            login; ``None`` for any other reader, or when the build did not say.
+    """
+
+    reader: str
+    home: str
+    position: int
+    read: str
+    installed: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class InstructionFact:
-    """One instruction file, ``.claude/rules/<name>.md``.
+    """One instruction piece of the render, a row of its pieces record.
 
     Attributes:
-        name: The file stem.
-        description: Its frontmatter ``summary`` or ``description``, or ``""``.
-        body: The text after the frontmatter.
+        name: The piece's name.
+        description: Its one-line description, or ``""``.
+        body: The text the login's assistant is given; ``""`` when the piece is
+            not present for the login.
+        readers: Who reads it: each reader with its home, the piece's
+            position there and its reading time, in the record's order.
+        kind: ``authored`` (prose a person can change) or ``generated``
+            (computed from settings).
+        safety: Whether it is a safety piece.
+        owner: Whose text it is: ``osprey``, ``deployment``, ``app:<app>`` or
+            ``person:<user>``.
+        present: Whether the piece's condition holds for the login.
+        drifted: Whether the deployment's copy is based on an older bundled
+            text than the one shipped now.
+        condition: The name of the condition the piece is placed under, or
+            ``None`` when it is always placed.
+        settings: For a generated piece, the settings it is computed from.
+        source: An authored piece's text, placeholders unfilled: what a text
+            change replaces; ``None`` for a generated piece.
+        changed: Whether the deployment's copy of a bundled piece says
+            something other than the text it was taken from.
+        shown: How the record says the piece is shown: ``text``, ``settings``
+            (made from settings, no editor) or ``absent``; ``""`` when unread.
+        title: The record's plain label for a piece with no heading of its
+            own; ``None`` when it has one.
+        only_with: The record's plain "only ..." line of its condition, or
+            ``None``.
+        absent: The record's plain reason the piece is not here, or ``None``.
+        settings_words: The settings it is made from, in the record's words.
     """
 
     name: str
     description: str
     body: str
+    readers: tuple[ReaderFact, ...] = ()
+    kind: str = ""
+    safety: bool = False
+    owner: str = ""
+    present: bool = True
+    drifted: bool = False
+    condition: str | None = None
+    settings: tuple[str, ...] = ()
+    source: str | None = None
+    changed: bool = False
+    shown: str = ""
+    title: str | None = None
+    only_with: str | None = None
+    absent: str | None = None
+    settings_words: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -231,7 +298,8 @@ class RenderFacts:
             (``hook_config.json`` ``governed_tools``).
         helpers: The helper agents, sorted by name.
         skills: The skills, sorted by name.
-        instructions: The instruction files, sorted by name.
+        instructions: Every instruction piece of the pieces record, present for
+            the login or not, in the record's order.
         watchdogs_off: Each watchdog the profile declares and the render ships
             switched off -> the source of the profile's ``watchdogs:`` block,
             from the sources record; empty when there is none or the record is
@@ -425,7 +493,7 @@ class _Reading:
             found.append((path, frontmatter, body))
         return found
 
-    def helpers(self) -> tuple[HelperFact, ...]:
+    def helpers(self, instructions: Sequence[InstructionFact] = ()) -> tuple[HelperFact, ...]:
         from osprey.interfaces.web_terminal.slash_commands import _description
 
         helpers = []
@@ -436,16 +504,21 @@ class _Reading:
                 granted = tuple(tool.strip() for tool in tools.split(",") if tool.strip())
             else:
                 granted = _string_tuple(tools)
+            named = name if isinstance(name, str) and name.strip() else path.stem
             helpers.append(
                 HelperFact(
-                    name=name if isinstance(name, str) and name.strip() else path.stem,
-                    description=_description(frontmatter, body),
+                    name=named,
+                    # The helper's own one line, the one its roster entry opens on.
+                    description=_description({"description": frontmatter.get("description")}, body),
                     tools=granted,
+                    pieces=_placed(instructions, f"helper:{named}"),
                 )
             )
         return tuple(sorted(helpers, key=lambda helper: helper.name))
 
-    def skills(self, sources: SettingsSources | None) -> tuple[SkillFact, ...]:
+    def skills(
+        self, sources: SettingsSources | None, instructions: Sequence[InstructionFact] = ()
+    ) -> tuple[SkillFact, ...]:
         from osprey.interfaces.web_terminal.slash_commands import list_skills
 
         # A person file spells a skill by name or by the deployment's own
@@ -459,23 +532,89 @@ class _Reading:
                 name=skill.name,
                 description=skill.description,
                 person_file=added.get(skill.name),
+                pieces=_placed(instructions, f"skill:{skill.name}"),
             )
             for skill in list_skills(self.render_dir / SKILLS_DIR)
         )
         return tuple(sorted(skills, key=lambda skill: skill.name))
 
     def instructions(self) -> tuple[InstructionFact, ...]:
+        from osprey.cli.build_persistence import PIECES_RECORD_FILENAME, read_pieces_record
+
+        record = read_pieces_record(self.render_dir)
+        if record is None:
+            if (self.render_dir / PIECES_RECORD_FILENAME).exists():
+                self.missing(PIECES_RECORD_FILENAME)
+            return ()
+        rows = record.get("pieces")
         found = []
-        for path, frontmatter, body in self._markdown(RULES_DIR):
-            described = frontmatter.get("summary") or frontmatter.get("description")
+        for row in rows if isinstance(rows, list) else ():
+            if not isinstance(row, Mapping):
+                continue
+            name, described, body = row.get("name"), row.get("description"), row.get("body")
+            if not isinstance(name, str) or not isinstance(body, str):
+                continue
+            source, based_on = row.get("source"), row.get("based_on")
+            condition = row.get("condition")
             found.append(
                 InstructionFact(
-                    name=path.stem,
+                    name=name,
                     description=" ".join(described.split()) if isinstance(described, str) else "",
                     body=body,
+                    readers=_reader_facts(row.get("readers")),
+                    kind=_text(row.get("kind")),
+                    safety=row.get("safety") is True,
+                    owner=_text(row.get("owner")),
+                    present=row.get("present") is True,
+                    drifted=row.get("drifted") is True,
+                    condition=condition if isinstance(condition, str) and condition else None,
+                    settings=_string_tuple(row.get("settings")),
+                    source=source if isinstance(source, str) else None,
+                    changed=isinstance(based_on, str) and based_on != row.get("source_hash"),
+                    shown=_text(row.get("shown")),
+                    title=_text(row.get("title")) or None,
+                    only_with=_text(row.get("only_with")) or None,
+                    absent=_text(row.get("absent")) or None,
+                    settings_words=_string_tuple(row.get("settings_words")),
                 )
             )
         return tuple(found)
+
+
+def _text(value: Any) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def _reader_facts(value: Any) -> tuple[ReaderFact, ...]:
+    """The well-formed entries of a row's ``readers``, in order."""
+    found = []
+    for entry in value if isinstance(value, list) else ():
+        if not isinstance(entry, Mapping):
+            continue
+        reader, home, position = entry.get("reader"), entry.get("home"), entry.get("position")
+        if isinstance(reader, str) and isinstance(home, str) and type(position) is int:
+            installed = entry.get("installed")
+            found.append(
+                ReaderFact(
+                    reader,
+                    home,
+                    position,
+                    _text(entry.get("read")),
+                    installed if isinstance(installed, bool) else None,
+                )
+            )
+    return tuple(found)
+
+
+def _placed(instructions: Sequence[InstructionFact], home: str) -> tuple[str, ...]:
+    """The names of the pieces placed at *home*, in the order they stand there."""
+    placed = [
+        (reader.position, piece.name)
+        for piece in instructions
+        for reader in piece.readers
+        if reader.home == home
+    ]
+    return tuple(name for _, name in sorted(placed))
 
 
 def read_render(render_dir: Path) -> RenderFacts:
@@ -495,6 +634,7 @@ def read_render(render_dir: Path) -> RenderFacts:
         from osprey.settings_sources import SETTINGS_SOURCES_FILENAME
 
         reading.missing(SETTINGS_SOURCES_FILENAME)
+    instructions = reading.instructions()
     return RenderFacts(
         render_dir=reading.render_dir,
         config=_freeze(config),
@@ -503,9 +643,9 @@ def read_render(render_dir: Path) -> RenderFacts:
         channels=reading.channels(config),
         approval_tools=reading.approval_tools(),
         governed_tools=reading.governed_tools(),
-        helpers=reading.helpers(),
-        skills=reading.skills(sources),
-        instructions=reading.instructions(),
+        helpers=reading.helpers(instructions),
+        skills=reading.skills(sources, instructions),
+        instructions=instructions,
         watchdogs_off=sources.watchdogs_off if sources is not None else MappingProxyType({}),
         unreadable=tuple(sorted(reading.unreadable)),
     )
@@ -628,4 +768,15 @@ def change_facts(facts: RenderFacts, login: str, environ: Mapping[str, str]) -> 
         setup_door=_setup_door(facts.config),
         limits_mode_keys=_limits_mode_keys(facts.config),
         admins=admins_from(environ),
+        pieces=MappingProxyType(
+            {
+                piece.name: PieceFact(
+                    kind=piece.kind,
+                    owner=piece.owner,
+                    safety=piece.safety,
+                    settings=piece.settings,
+                )
+                for piece in facts.instructions
+            }
+        ),
     )

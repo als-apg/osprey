@@ -750,7 +750,7 @@ class TestAdminTierConfigWrites:
 
 
 @pytest.fixture(scope="module")
-def seeded_container(admin_image, preset_repo: Path, rendered_config: dict):
+def seeded_container(admin_image, rendered_config: dict):
     """Seed one roster user's live container, exactly as ``osprey up`` does.
 
     The admin image is reused rather than a third one built: carol is the
@@ -789,15 +789,9 @@ def seeded_container(admin_image, preset_repo: Path, rendered_config: dict):
         "supposed to be the default for a render that names none"
     )
     name = web_container_name(resolve_project_name(rendered_config), user)
-    skill = "e2e-privsplit-probe"
-
-    context_dir = preset_repo / "build" / "docker" / "web-terminal-context"
-    assert (context_dir / "base.md").is_file(), f"no rendered overlay tree at {context_dir}"
-    skill_dir = context_dir / user / "skills" / skill
-    skill_dir.mkdir(parents=True, exist_ok=True)
-    (skill_dir / "SKILL.md").write_text(
-        "---\nname: e2e-privsplit-probe\ndescription: seeding probe\n---\n", encoding="utf-8"
-    )
+    root = f"/app/{project}"
+    skills_dir = f"{root}/build/.claude/skills"
+    rule = f"{root}/build/.claude/rules/web-terminal-context.md"
 
     volume = f"{TAG_PREFIX}-seed-{uuid.uuid4().hex[:8]}"
     # Still refuse to reclaim a name that is somehow taken -- `docker rm -f`
@@ -836,18 +830,20 @@ def seeded_container(admin_image, preset_repo: Path, rendered_config: dict):
         else:
             pytest.fail(f"seeding container never reached the privilege drop:\n{_logs(name)}")
 
-        seed_user_containers(
-            rendered_config,
-            user=user,
-            env=dict(os.environ),
-            config_path=preset_repo / "build" / "config.yml",
+        # What an earlier seed left behind: the context rule, a skill it placed
+        # (marked by its sentinel) and one placed by hand (no sentinel).
+        left = _exec(
+            name,
+            "sh",
+            "-c",
+            f"mkdir -p $(dirname {rule}) {skills_dir}/seeded-probe {skills_dir}/own-probe"
+            f" && echo old > {rule}"
+            f" && touch {skills_dir}/seeded-probe/.deploy-managed {skills_dir}/own-probe/SKILL.md",
         )
+        assert left.returncode == 0, left.stderr
+        seed_user_containers(rendered_config, user=user, env=dict(os.environ))
         yield SimpleNamespace(
-            cid=name,
-            project=project,
-            root=f"/app/{project}",
-            skills_dir=f"/app/{project}/build/.claude/skills",
-            skill=skill,
+            cid=name, project=project, root=root, skills_dir=skills_dir, rule=rule
         )
     finally:
         _docker("rm", "-f", name, timeout=120)
@@ -855,74 +851,36 @@ def seeded_container(admin_image, preset_repo: Path, rendered_config: dict):
 
 
 class TestMultiUserSeeding:
-    """Where a seeded skill lands, and who owns what it lands in."""
+    """What a seed does to a live container now that its text is built, not seeded."""
 
-    def test_seeded_skills_land_in_the_render_zone_root_owned(self, seeded_container):
-        """The skills target is inside the render zone, so it is root-owned:
-        a render-zone file the runtime user could rewrite would let one session
-        edit the skills the next session loads."""
-        stat = _exec(seeded_container.cid, "stat", "-c", "%U", seeded_container.skills_dir)
-        assert stat.returncode == 0, f"no seeded skills dir: {stat.stderr}"
-        assert stat.stdout.strip() == "root"
+    def test_the_retired_context_rule_is_removed(self, seeded_container):
+        """The shared base and the person's text are in the render's ``CLAUDE.md``;
+        a rule left by an earlier seed would be read twice."""
+        rule = _exec(seeded_container.cid, "test", "-e", seeded_container.rule)
+        assert rule.returncode != 0, "the retired context rule survived the seed"
 
-        owners = _exec(
-            seeded_container.cid,
-            "find",
-            f"{seeded_container.skills_dir}/{seeded_container.skill}",
-            "!",
-            "-user",
-            "root",
+    def test_a_seeded_skill_is_removed_and_a_hand_placed_one_kept(self, seeded_container):
+        """Only a directory an earlier seed marked as its own is removed."""
+        seeded = _exec(
+            seeded_container.cid, "test", "-e", f"{seeded_container.skills_dir}/seeded-probe"
         )
-        assert owners.returncode == 0, owners.stderr
-        assert not owners.stdout.strip(), f"non-root paths under the seeded skill:\n{owners.stdout}"
+        assert seeded.returncode != 0, "a skill an earlier seed placed survived the seed"
+        own = _exec(seeded_container.cid, "test", "-e", f"{seeded_container.skills_dir}/own-probe")
+        assert own.returncode == 0, "a hand-placed skill was removed by the seed"
 
     def test_the_claude_config_volume_is_owned_by_the_runtime_uid(self, seeded_container):
-        """The other side of the same seed: the per-user volume is root-owned
-        until its first chown, and the agent's user has to own it to use it.
-        Asserted numerically — the seeding reads ``OSPREY_RUNTIME_UID`` out of
-        the image rather than guessing, and 1000 is what that variable says."""
+        """The per-user volume is root-owned until its first chown, and the
+        agent's user has to own it to use it. Asserted numerically — the
+        seeding reads ``OSPREY_RUNTIME_UID`` out of the image rather than
+        guessing, and 1000 is what that variable says."""
         stat = _exec(seeded_container.cid, "stat", "-c", "%u:%g", CLAUDE_CONFIG_DIR)
         assert stat.returncode == 0, stat.stderr
         assert stat.stdout.strip() == "1000:1000"
 
-    def test_seeded_context_lands_in_the_render_zone_root_owned(self, seeded_container):
-        """The user's context is a project rule in the render zone, where a
-        ``--setting-sources project`` launch reads it, and root-owned like the
-        skills beside it; nothing is left in the user scope, which no launch
-        reads."""
-        rule = f"{seeded_container.root}/build/.claude/rules/web-terminal-context.md"
-        stat = _exec(seeded_container.cid, "stat", "-c", "%U", rule)
-        assert stat.returncode == 0, f"no seeded context: {stat.stderr}"
-        assert stat.stdout.strip() == "root"
-
+    def test_nothing_is_left_in_the_user_scope(self, seeded_container):
+        """No launch reads the user scope, so no ``CLAUDE.md`` is kept there."""
         retired = _exec(seeded_container.cid, "test", "-e", f"{CLAUDE_CONFIG_DIR}/CLAUDE.md")
         assert retired.returncode != 0, "a CLAUDE.md is still seeded into the user scope"
-
-    def test_a_seeded_skill_is_visible_from_the_agents_project_cwd(self, seeded_container):
-        """The regression guard, asked the way the CLI asks it.
-
-        The launcher runs Claude Code with ``--setting-sources project`` after
-        chdir-ing into ``<container_project_dir>/build``, so a skill anywhere
-        else — ``$CLAUDE_CONFIG_DIR/skills``, or the repo root's ``.claude/`` —
-        is loaded by nothing. Resolved from that cwd, as that user, relative:
-        an absolute path would pass for a skill the agent cannot see.
-        """
-        seen = _docker(
-            "exec",
-            "-u",
-            "1000",
-            "-w",
-            f"{seeded_container.root}/build",
-            seeded_container.cid,
-            "test",
-            "-f",
-            f".claude/skills/{seeded_container.skill}/SKILL.md",
-            timeout=60,
-        )
-        assert seen.returncode == 0, (
-            "the seeded skill is not visible from the agent's project cwd — it "
-            "landed outside the scope --setting-sources project loads"
-        )
 
 
 # ── per-card control identity: uid 1000 answers to a person ─────────────────

@@ -23,8 +23,15 @@ from osprey.settings_changes.handles import (
 from osprey.settings_registry import Direction, DirectionKind, registry
 
 
-def test_the_table_holds_the_four_handles() -> None:
-    assert set(HANDLES) == {"skills", "person-skill", "limits", "watchdogs"}
+def test_the_table_holds_the_six_handles() -> None:
+    assert set(HANDLES) == {
+        "skills",
+        "person-skill",
+        "limits",
+        "watchdogs",
+        "text",
+        "person-text",
+    }
 
 
 @pytest.mark.parametrize(
@@ -34,6 +41,8 @@ def test_the_table_holds_the_four_handles() -> None:
         ("person-skill", FileKind.PERSON, Reach.THIS_LOGIN, BaseSource.PERSON_FILE, False),
         ("limits", FileKind.LIMITS, Reach.EVERY_LOGIN, BaseSource.LIMITS_ENTRY, False),
         ("watchdogs", FileKind.PROFILE, Reach.EVERY_LOGIN, BaseSource.WATCHDOGS, False),
+        ("text", FileKind.AGENT, Reach.EVERY_LOGIN, BaseSource.TEXT, False),
+        ("person-text", FileKind.AGENT, Reach.THIS_LOGIN, BaseSource.TEXT, False),
     ],
 )
 def test_each_handle_lands_where_the_scope_table_says(
@@ -55,6 +64,9 @@ def test_each_handle_lands_where_the_scope_table_says(
         ("person-skill:pyat-specialist", "person-skill", "pyat-specialist"),
         ("limits:SR:RF:CAVITY:01:FREQUENCY:SP", "limits", "SR:RF:CAVITY:01:FREQUENCY:SP"),
         ("watchdogs.guard-circumvention.enabled", "watchdogs", "guard-circumvention"),
+        ("text:web-terminal-base", "text", "web-terminal-base"),
+        ("text:safety", "text", "safety"),
+        ("person-text:alice", "person-text", "alice"),
     ],
 )
 def test_a_handle_target_parses_to_its_handle_and_argument(
@@ -78,6 +90,9 @@ def test_a_handle_target_parses_to_its_handle_and_argument(
         "skills:",
         "unknown:thing",
         "watchdogs:guard",
+        "text:",
+        "person-text:",
+        "text",
     ],
 )
 def test_a_config_key_or_a_malformed_handle_is_no_handle(target: str) -> None:
@@ -89,6 +104,8 @@ def test_a_config_key_is_checked_against_the_render() -> None:
     assert base_source_of("control_system.limits_checking.mode") is BaseSource.CONFIG
     assert base_source_of("skills:logbook") is BaseSource.FORGE
     assert base_source_of("watchdogs.guard.enabled") is BaseSource.WATCHDOGS
+    assert base_source_of("text:safety") is BaseSource.TEXT
+    assert base_source_of("person-text:alice") is BaseSource.TEXT
 
 
 def test_turning_the_settings_editing_skill_on_loosens() -> None:
@@ -120,3 +137,20 @@ def test_a_watchdog_is_safe_on() -> None:
     assert watchdog.direction == Direction(DirectionKind.SAFE, True)
     # Watchdog off loosens but is not one of the strict lines.
     assert watchdog.strict_on == frozenset()
+
+
+@pytest.mark.parametrize("kind", ["text", "person-text"])
+def test_a_text_line_carries_no_direction_and_accept_all_skips_it(kind: str) -> None:
+    # A typo fix is not "loosening": text carries no direction mark, and every
+    # text line waits for the admin's own decision.
+    handle = HANDLES[kind]
+    assert handle.accept_all_skips is True
+    assert handle.direction is None
+    assert handle.loosening_on == frozenset()
+    assert dict(handle.field_directions) == {}
+    assert handle.strict_on == frozenset()
+
+
+@pytest.mark.parametrize("kind", ["skills", "person-skill", "limits", "watchdogs"])
+def test_accept_all_leaves_the_other_handles_to_their_marks(kind: str) -> None:
+    assert HANDLES[kind].accept_all_skips is False

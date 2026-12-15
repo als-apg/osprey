@@ -24,6 +24,7 @@ import yaml
 from click.testing import CliRunner, Result
 
 from osprey import repo_layout
+from osprey.cli.build_persistence import read_pieces_record
 from osprey.cli.facility_cmd import _relation_summary
 from osprey.cli.main import cli
 from osprey_connectors.workspace import BUILD_DIR_NAME
@@ -262,12 +263,18 @@ def test_a_run_repairs_nothing_the_build_would(built: tuple[Path, Result]) -> No
     """Nothing is written for a missing facility description or per-user context."""
     repo, result = built
     assert result.exit_code == 0, result.output
-    assert (repo / BUILD_DIR_NAME / ".claude" / "rules" / "facility.md").is_file()
-    # A repo from before the rule moved into the profile: no source-zone copy,
-    # and the library rule selected by its bare name.
+    # The build placed the facility description: a piece composed into CLAUDE.md.
+    render = repo / BUILD_DIR_NAME
+    record = read_pieces_record(render)
+    assert record is not None
+    facility = next(row for row in record["pieces"] if row["name"] == "facility")
+    assert facility["present"]
+    assert facility["body"].strip() in (render / "CLAUDE.md").read_text(encoding="utf-8")
+    # A repo with no deployment copy of the facility description, and a user
+    # with no per-user context: the build would place both, validate never does.
     (repo / "agent" / "rules" / "facility.md").unlink()
     profile = repo / "profile.yml"
-    text = profile.read_text(encoding="utf-8").replace("  - rules/facility ", "  - facility ")
+    text = profile.read_text(encoding="utf-8")
     assert text.count("\n    users:\n") == 1
     profile.write_text(
         text.replace(
