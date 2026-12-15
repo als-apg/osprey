@@ -1,28 +1,3 @@
-
-## Channel Database Terminology
-
-### Database Profile
-
-This is a **Middle Layer (MML)** channel database — channels are organized by
-functional grouping: Systems → Families → Fields → Subfields → ChannelNames.
-Navigation follows the MML convention used in many accelerator control systems.
-
-### Terminology Mapping
-
-Operators use domain language.
-{% if facility_facts.device_classes %}
-The device rows below are read from this facility's build: each device class it
-holds, the words operators use for it and the families its devices belong to.
-{% else %}
-This facility's build holds no device class.
-The table below carries only navigation guidance: match on names and
-descriptions in the database and verify with a lookup rather than guessing.
-{% endif %}
-| Operator Language | MML Navigation |
-|---|---|
-{%- for name, entry in facility_facts.device_classes | dictsort(case_sensitive=true) %}
-| {{ ('"' ~ (entry.aliases | join('", "')) ~ '"') if entry.aliases else name }} | {% if middle_layer_families[name] %}Family: {% for family in middle_layer_families[name] %}`{{ family.name }}`{% if family.system %} (System {{ family.system }}){% endif %}{% if not loop.last %} or {% endif %}{% endfor %} (class {{ name }}){% else %}Class {{ name }}: no family holds its devices; match on names and descriptions{% endif %} |
-{%- endfor %}
 | "readback" / "monitor" | Navigate to system/family first, then select `Monitor` field |
 | "setpoint" / "control" | Navigate to system/family first, then select `Setpoint` field |
 | "main machine" / "booster" / "transport line" | System: this facility's own abbreviation for that machine — read the descriptions `list_systems()` returns |
