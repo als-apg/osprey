@@ -8,7 +8,9 @@ Written into ``<render>/data/simulator/``::
     decks/<model><suffix>   a byte copy of each deck-bearing model's deck, under its own suffix
     decks/<model>.<file>    a byte copy of each file the model's settings name beside its deck
     variables.json       {schema: osprey.facility.simulator/4, code, models: [...], channels: [...]}
-    seeds.json           {schema: osprey.facility.seeds/2, seeds: {<address>: <seed record>}}
+    seeds.json           {schema: osprey.facility.seeds/2, seeds: {<address>: <seed record>}};
+                         schema osprey.facility.seeds/3 when a seed names an array
+    arrays/<checksum>.npy  a byte copy of each NumPy array file a seed names
     follows.json         {schema: osprey.facility.follows/1, totals: {...}, pairs: [...]}
     scenarios.json       {schema: osprey.facility.scenarios/3, scenarios: [...]}
     scenarios/<name>/    a byte copy of each file a scenario's logbook entries attach
@@ -30,7 +32,7 @@ it (:func:`served_settings`), ``wiring`` is
 when the model declares one, so a model without inputs is written as under
 ``/3``. Its
 ``channels`` are every channel, sorted by address, as ``{address, role, pair,
-value_type, options?, shape?, started_by?, unit, description, writable,
+value_type, options?, shape?, element_type?, started_by?, unit, description, writable,
 value_range, owner, on}``: ``role`` defaults to ``readback`` and ``value_type`` to ``float``
 as in the facility file; ``pair`` is a setpoint's readback (itself when it names none) and
 null on any other role; ``owner`` is the model wiring the address, as a record's
@@ -46,7 +48,15 @@ refuses it.
 
 ``seeds.json`` maps each channel carrying a seed record to that record, less
 ``follows``, which a setpoint's ``pair`` in ``variables.json`` already carries;
-a seed of ``follows`` alone is not listed. A seed stating ``responds`` carries
+a seed of ``follows`` alone is not listed. A waveform's seed that names a
+text file as ``nominal_file`` carries the file's numbers as ``nominal``. One
+that names a NumPy array file carries ``nominal_array``, the path under
+``data/simulator/`` of the file's byte copy, ``arrays/<first 16 hex digits of
+its SHA-256>.npy``; files of the same bytes share one copy. A ``seeds.json``
+with such a seed states schema ``osprey.facility.seeds/3``, which a reader
+from before array seeds refuses; without one it is written as before. A
+waveform channel's ``element_type`` is in ``variables.json`` unless it is
+``float64``. A seed stating ``responds`` carries
 the status's ``idle`` as its ``nominal`` and ``responds`` as ``{to, for_s,
 value}``.
 ``follows.json`` says for each pair, a setpoint whose ``pair`` names another
@@ -86,6 +96,7 @@ channel, its ``value_type`` and ``shape``.
 from __future__ import annotations
 
 import copy
+import hashlib
 import shutil
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
@@ -111,6 +122,11 @@ from osprey_connectors.simulation.view import (
     VARIABLES_SCHEMA,
     SimulatorView,
 )
+
+try:
+    from osprey_connectors.simulation.view import ARRAYS_DIR, SEEDS_ARRAYS_SCHEMA
+except ImportError:  # an osprey-connectors from before array seeds
+    ARRAYS_DIR = SEEDS_ARRAYS_SCHEMA = None  # type: ignore[assignment]
 from osprey_facility import DEFAULT_ROLE, STILL_ALL, TEXTURE, source_tree, wiring_addresses
 from osprey_facility.records import FacilityRecords
 from osprey_facility.scenarios import scenario_logbook
@@ -156,6 +172,10 @@ INACTIVE_UNSERVED = "model not served"
 
 #: The channel keys ``variables.json`` carries only when the record states them.
 _CHANNEL_OPTIONAL_KEYS = ("options", "shape", "precision", "started_by")
+
+#: The channel slot stating a waveform's element type, and the type that goes unstated.
+_ELEMENT_TYPE = "element_type"
+_DEFAULT_ELEMENT_TYPE = "float64"
 
 #: The scenario blocks ``scenarios.json`` carries verbatim when stated.
 _SCENARIO_BLOCKS = (
@@ -400,6 +420,8 @@ def _variables_document(inputs: ViewInputs) -> dict[str, Any]:
         for key in _CHANNEL_OPTIONAL_KEYS:
             if record.get(key) is not None:
                 channel[key] = copy.deepcopy(record[key])
+        if record.get(_ELEMENT_TYPE) not in (None, _DEFAULT_ELEMENT_TYPE):
+            channel[_ELEMENT_TYPE] = str(record[_ELEMENT_TYPE])
         channels.append(channel)
 
     return {
@@ -443,11 +465,27 @@ def _model_entry(inputs: ViewInputs, model: Mapping[str, Any]) -> dict[str, Any]
     return entry
 
 
-def _seeds_document(doc: Mapping[str, Any], facility_dir: Path) -> dict[str, Any]:
+def _seeds_document(
+    doc: Mapping[str, Any], facility_dir: Path, arrays: dict[str, Path] | None = None
+) -> dict[str, Any]:
+    """The seeds document of the facility file ``doc``.
+
+    Args:
+        doc: The facility file.
+        facility_dir: The facility tree a ``nominal_file`` is read from.
+        arrays: Filled with each array file the document names, by its path
+            under the view; the caller copies them.
+
+    Returns:
+        The document. Its schema is :data:`SEEDS_ARRAYS_SCHEMA` when a seed
+        names an array, else :data:`SEEDS_SCHEMA`.
+    """
     # `follows` is decided at build time and carried by a setpoint's `pair` in
-    # variables.json; the runtime reads seeds for values and motion only. A
+    # variables.json; the runtime reads seeds for values and motion only. A text
     # `nominal_file` is read here, so the runtime finds its numbers as `nominal`.
+    # An array file is not expanded: the view carries a copy and the seed names it.
     read_numbers: Callable[[Path], list[float]] | None
+    is_array_file: Callable[[str], bool] | None = None
     try:
         from osprey_facility.seed_files import NOMINAL_FILE
         from osprey_facility.seed_files import read_numbers as _read_numbers
@@ -456,12 +494,19 @@ def _seeds_document(doc: Mapping[str, Any], facility_dir: Path) -> dict[str, Any
     except ImportError:
         # An osprey-facility from before `nominal_file`. Its validation passes no
         # seed that carries the slot; one that reaches here anyway is refused.
-        from osprey_facility.errors import FacilityBuildError
-
         NOMINAL_FILE = "nominal_file"
         read_numbers = None
+    else:
+        try:
+            from osprey_facility.seed_files import is_array_file as _is_array_file
+
+            is_array_file = _is_array_file
+        except ImportError:
+            # An osprey-facility from before array files reads every file as text.
+            pass
 
     seeds = {}
+    carried: dict[Path, str] = {}
     for channel in doc.get("channels", []):
         seed = channel.get("simulation")
         if seed is None:
@@ -473,20 +518,38 @@ def _seeds_document(doc: Mapping[str, Any], facility_dir: Path) -> dict[str, Any
         }
         if NOMINAL_FILE in seed:
             if read_numbers is None:
-                raise FacilityBuildError(
-                    "value-invalid",
-                    str(channel["id"]),
-                    [],
-                    "upgrade osprey-facility to a release that reads nominal_file",
-                    record_kind="channel",
-                    detail=f"its seed states {NOMINAL_FILE}, which this osprey-facility cannot read",
-                )
-            kept["nominal"] = read_numbers(facility_dir / str(seed[NOMINAL_FILE]))
+                raise _unread_seed(channel, "upgrade osprey-facility", "this osprey-facility")
+            source = facility_dir / str(seed[NOMINAL_FILE])
+            if is_array_file is not None and is_array_file(str(seed[NOMINAL_FILE])):
+                if ARRAYS_DIR is None:
+                    raise _unread_seed(channel, "upgrade osprey-connectors", "this simulator")
+                if source not in carried:
+                    checksum = hashlib.sha256(source.read_bytes()).hexdigest()[:16]
+                    carried[source] = f"{ARRAYS_DIR}/{checksum}.npy"
+                kept["nominal_array"] = carried[source]
+            else:
+                kept["nominal"] = read_numbers(source)
         if "responds" in kept:
             kept.update(_responding(channel, kept["responds"]))
         if kept:
             seeds[str(channel["id"])] = kept
-    return {"schema": SEEDS_SCHEMA, "seeds": seeds}
+    if arrays is not None:
+        arrays.update((path, source) for source, path in carried.items())
+    return {"schema": SEEDS_ARRAYS_SCHEMA if carried else SEEDS_SCHEMA, "seeds": seeds}
+
+
+def _unread_seed(channel: Mapping[str, Any], remedy: str, reader: str) -> Exception:
+    """The stop for a seed whose ``nominal_file`` an installed package cannot read."""
+    from osprey_facility.errors import FacilityBuildError
+
+    return FacilityBuildError(
+        "value-invalid",
+        str(channel["id"]),
+        [],
+        f"{remedy} to a release that reads nominal_file",
+        record_kind="channel",
+        detail=f"its seed states nominal_file, which {reader} cannot read",
+    )
 
 
 def _responding(channel: Mapping[str, Any], responds: Mapping[str, Any]) -> dict[str, Any]:
@@ -662,6 +725,7 @@ def write_simulator_view(root: Path, inputs: ViewInputs) -> list[Path]:
     doc = inputs.records.document
     code = str(doc["identity"]["code"])
     physics = [name for name in inputs.served if name != TEXTURE]
+    arrays: dict[str, Path] = {}
     documents = {
         SERVED_MODELS_FILE: {"schema": SERVED_MODELS_SCHEMA, "models": list(inputs.served)},
         ADDRESSES_FILE: {
@@ -673,7 +737,7 @@ def write_simulator_view(root: Path, inputs: ViewInputs) -> list[Path]:
             ],
         },
         VARIABLES_FILE: _variables_document(inputs),
-        SEEDS_FILE: _seeds_document(doc, inputs.facility_dir),
+        SEEDS_FILE: _seeds_document(doc, inputs.facility_dir, arrays),
         FOLLOWS_FILE: _follows_document(doc),
         SCENARIOS_FILE: _scenarios_document(inputs),
     }
@@ -686,6 +750,12 @@ def write_simulator_view(root: Path, inputs: ViewInputs) -> list[Path]:
         written.append(target)
 
     written.extend(_copy_scenario_files(root, inputs))
+
+    for carried, source in sorted(arrays.items()):
+        target = root / carried
+        target.parent.mkdir(exist_ok=True)
+        target.write_bytes(source.read_bytes())
+        written.append(target)
 
     for model in doc.get("models", []):
         served = served_deck_path(model)

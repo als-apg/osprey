@@ -31,6 +31,14 @@ states the seconds a command reads a written value before its nominal; the
 reader refuses one that is not ``{for_s}``, times nothing, or sits on a
 channel that is no setpoint of the view.
 
+A waveform's seed states its start value as ``nominal``, a list, or as
+``nominal_array``, the path under the view of a NumPy array file the build
+copied into :data:`ARRAYS_DIR`. A ``seeds.json`` that carries one states
+:data:`SEEDS_ARRAYS_SCHEMA`; one that carries none states :data:`SEEDS_SCHEMA`
+as before, and this OSPREY reads both. The reader refuses a ``nominal_array``
+that sits beside a ``nominal`` or names no file of the view's
+:data:`ARRAYS_DIR`.
+
 The module imports only the standard library and ``osprey_connectors``, so a
 reader that must not load a model can open a view.
 """
@@ -63,6 +71,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 __all__ = [
     "ADDRESSES_FILE",
     "ADDRESSES_SCHEMA",
+    "ARRAYS_DIR",
     "COMMAND_MARK",
     "DECKS_DIR",
     "ENGINEER",
@@ -84,6 +93,7 @@ __all__ = [
     "SERVED_SIGNAL_PROPERTY",
     "SERVER_HEALTH_SIGNALS",
     "SCHEMAS",
+    "SEEDS_ARRAYS_SCHEMA",
     "SEEDS_FILE",
     "SEEDS_SCHEMA",
     "SERVED_MODELS_FILE",
@@ -115,6 +125,10 @@ VARIABLES_FILE: Final = "variables.json"
 VARIABLES_SCHEMA = "osprey.facility.simulator/4"
 SEEDS_FILE: Final = "seeds.json"
 SEEDS_SCHEMA = "osprey.facility.seeds/2"
+#: The schema of a ``seeds.json`` in which a seed states ``nominal_array``. A
+#: reader from before array seeds refuses it; read as ``/2``, such a seed would
+#: start its channel at zeros.
+SEEDS_ARRAYS_SCHEMA = "osprey.facility.seeds/3"
 SCENARIOS_FILE: Final = "scenarios.json"
 SCENARIOS_SCHEMA = "osprey.facility.scenarios/3"
 #: The view's directory holding a byte copy of each deck-bearing model's deck.
@@ -124,6 +138,9 @@ DECKS_DIR = "decks"
 #: ``scenarios/<name>/``. An output name of the view, not the facility tree's
 #: scenarios source path.
 SCENARIOS_DIR = "scenarios"
+#: The view's directory holding a byte copy of each NumPy array file a seed
+#: names, ``arrays/<first 16 hex digits of the file's SHA-256>.npy``.
+ARRAYS_DIR = "arrays"
 
 #: Each view file and the schema it carries.
 SCHEMAS: Mapping[str, str] = MappingProxyType(
@@ -136,10 +153,14 @@ SCHEMAS: Mapping[str, str] = MappingProxyType(
     }
 )
 
-#: The schemas this OSPREY reads besides the one it writes, per file: a released
-#: ``/3`` facility file reads as one whose models declare no inputs.
+#: The schemas this OSPREY reads besides the one :data:`SCHEMAS` names, per
+#: file: a released ``/3`` facility file reads as one whose models declare no
+#: inputs, and a ``seeds.json`` with an array seed states its own schema.
 _ALSO_READ: Mapping[str, frozenset[str]] = MappingProxyType(
-    {VARIABLES_FILE: frozenset({"osprey.facility.simulator/3"})}
+    {
+        VARIABLES_FILE: frozenset({"osprey.facility.simulator/3"}),
+        SEEDS_FILE: frozenset({SEEDS_ARRAYS_SCHEMA}),
+    }
 )
 
 #: The engine of the model that serves every channel no physics model wires.
@@ -277,6 +298,8 @@ class Channel:
         options: An enum channel's options, or ``None``.
         shape: A waveform channel's shape, or ``None``.
         precision: A float channel's display precision, or ``None``.
+        element_type: The type of a waveform channel's elements when it is
+            not ``float64``, else ``None``.
     """
 
     address: str
@@ -292,6 +315,7 @@ class Channel:
     options: tuple[str, ...] | None
     shape: tuple[int, ...] | None
     precision: int | None
+    element_type: str | None = None
 
     @classmethod
     def from_entry(cls, entry: ChannelRecord) -> Channel:
@@ -316,6 +340,7 @@ class Channel:
                 options=tuple(entry["options"]) if "options" in entry else None,
                 shape=tuple(entry["shape"]) if "shape" in entry else None,
                 precision=entry.get("precision"),
+                element_type=entry.get("element_type"),
             )
         except KeyError as missing:
             raise ViewSchemaError(
@@ -574,6 +599,7 @@ class SimulatorView:
                     elif name == SEEDS_FILE:
                         self._check_responds(document)
                         self._check_momentary(document)
+                        self._check_nominal_array(document)
                     self._documents[name] = _freeze(document)
         return self._documents[name]
 
@@ -683,6 +709,42 @@ class SimulatorView:
                     f"{self.path / SEEDS_FILE}: the seed of {address!r} states `momentary`, "
                     f"but {refusal}: rebuild with osprey build"
                 )
+
+    def _check_nominal_array(self, document: Mapping[str, object]) -> None:
+        """Refuse a seed whose ``nominal_array`` sits beside a ``nominal`` or names no array of the view."""
+        seeds = document.get("seeds")
+        if not isinstance(seeds, Mapping):
+            return
+        for address, seed in seeds.items():
+            if not isinstance(seed, Mapping) or "nominal_array" not in seed:
+                continue
+            named = seed["nominal_array"]
+            refusal: str | None = None
+            if "nominal" in seed:
+                refusal = "it states `nominal` too"
+            elif (
+                not isinstance(named, str)
+                or PurePosixPath(named).parent != PurePosixPath(ARRAYS_DIR)
+                or PurePosixPath(named).name in ("", ".", "..")
+            ):
+                refusal = f"{named!r} is no file of the view's {ARRAYS_DIR}/"
+            elif not (self.path / named).is_file():
+                refusal = f"the view holds no {named}"
+            if refusal is not None:
+                raise ViewSchemaError(
+                    f"{self.path / SEEDS_FILE}: the seed of {address!r} states `nominal_array`, "
+                    f"but {refusal}: rebuild with osprey build"
+                )
+
+    def seed_array(self, address: str) -> Path | None:
+        """The NumPy array file the seed of the channel at ``address`` starts from.
+
+        Returns:
+            The file, under the view's :data:`ARRAYS_DIR`, or ``None`` when
+            the channel has no seed or its seed states no ``nominal_array``.
+        """
+        named = (self.seed(address) or {}).get("nominal_array")
+        return None if named is None else self.path / named
 
     @classmethod
     def warm_project(cls, project_dir: Path | str) -> SimulatorView | None:
