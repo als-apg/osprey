@@ -65,6 +65,12 @@ FAULT_IDS = frozenset(
         "skill_no_setup_door",
         "skill_grants_tools",
         "watchdog_on",
+        "text_empty",
+        "text_too_long",
+        "text_not_authored",
+        "text_frontmatter",
+        "text_generated",
+        "text_person_owned",
     }
 )
 

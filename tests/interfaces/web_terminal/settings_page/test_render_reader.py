@@ -15,6 +15,12 @@ from pathlib import Path
 import pytest
 import yaml
 
+from osprey.cli.build_persistence import (
+    PIECES_RECORD_FILENAME,
+    PIECES_RECORD_SCHEMA,
+    read_pieces_record,
+    write_pieces_record,
+)
 from osprey.cli.build_sources import ConfigProvenance, ProfileLayer
 from osprey.interfaces.web_terminal.settings_page.render_reader import (
     HOOK_CONFIG_FILE,
@@ -270,11 +276,10 @@ def test_reads_are_uncached(fixture_renders: FixtureRenders, tmp_path: Path) -> 
         "SR:MAG:QF:01:CURRENT:SP"
     ]
 
-    rules = render / ".claude" / "rules"
-    rules.mkdir(parents=True)
     assert read_render(render).instructions == ()
-    (rules / "late.md").write_text("Added after the first read.\n", encoding="utf-8")
-    assert [rule.name for rule in read_render(render).instructions] == ["late"]
+    late = {"name": "late", "present": True, "description": "", "body": "Added late.\n"}
+    write_pieces_record(render, {"schema": PIECES_RECORD_SCHEMA, "pieces": [late]})
+    assert [piece.name for piece in read_render(render).instructions] == ["late"]
 
 
 # ── the channel database ────────────────────────────────────────────────────
@@ -360,15 +365,182 @@ def test_skills_are_the_skill_directories(fixture_renders: FixtureRenders) -> No
         assert all(skill.description == by_name[skill.name] for skill in facts.skills)
 
 
-def test_instruction_files_carry_name_and_body(fixture_renders: FixtureRenders) -> None:
+def test_instruction_pieces_are_the_records_rows(fixture_renders: FixtureRenders) -> None:
     facts = read_render(fixture_renders.regular)
-    rules = fixture_renders.regular / ".claude" / "rules"
-    assert {rule.name for rule in facts.instructions} == _stems(rules)
-    safety = next(rule for rule in facts.instructions if rule.name == "safety")
+    record = read_pieces_record(fixture_renders.regular)
+    assert record is not None
+    rows = record["pieces"]
+    assert [piece.name for piece in facts.instructions] == [row["name"] for row in rows]
+    for piece, row in zip(facts.instructions, rows, strict=True):
+        assert (piece.kind, piece.owner) == (row["kind"], row["owner"])
+        assert [dataclasses.asdict(reader) for reader in piece.readers] == row["readers"]
+        assert (piece.safety, piece.present, piece.drifted) == (
+            row["safety"],
+            row["present"],
+            row["drifted"],
+        )
+        assert piece.body == row["body"]
+    assert any(not piece.present for piece in facts.instructions)
+    assert all(piece.body == "" for piece in facts.instructions if not piece.present)
+    safety = next(piece for piece in facts.instructions if piece.name == "safety")
     assert safety.description
     assert safety.body.strip()
     assert not safety.body.startswith("---")
-    assert safety.body in (rules / "safety.md").read_text()
+    assert safety.body == next(row["body"] for row in rows if row["name"] == "safety")
+    assert "\n" not in safety.description
+
+
+def _reader(
+    home: str,
+    position: int = 0,
+    reader: str = "everyone",
+    read: str = "always",
+    installed: bool | None = None,
+) -> dict:
+    return {
+        "reader": reader,
+        "home": home,
+        "position": position,
+        "read": read,
+        "installed": installed,
+    }
+
+
+def _row(name: str, *readers: dict, **fields: object) -> dict:
+    return {
+        "name": name,
+        "description": f"The {name} piece.",
+        "body": f"{name} text.\n",
+        "readers": list(readers),
+        "kind": "authored",
+        "safety": False,
+        "owner": "osprey",
+        "present": True,
+        "drifted": False,
+    } | fields
+
+
+def test_a_record_row_reads_into_every_field(tmp_path: Path) -> None:
+    row = _row(
+        "core",
+        _reader("helper:finder", 3, "helper:finder"),
+        _reader("skill:diagnose", 1, "main", "on-demand", installed=True),
+        # An entry that is no reader is left out.
+        {"reader": "main", "home": "claude-md"},
+        kind="generated",
+        safety=True,
+        owner="deployment",
+        present=False,
+        drifted=True,
+        body="",
+        condition="logbook-helper",
+        settings=["facility_name"],
+        source="core {facility_name} text.\n",
+        source_hash="b" * 64,
+        based_on="a" * 64,
+        shown="absent",
+        title="The core",
+        only_with="only for the logbook login",
+        absent="this is not the logbook login",
+        settings_words=["the facility name"],
+    )
+    write_pieces_record(tmp_path, {"schema": PIECES_RECORD_SCHEMA, "pieces": [row]})
+    (piece,) = read_render(tmp_path).instructions
+    assert dataclasses.asdict(piece) == {
+        "name": "core",
+        "description": "The core piece.",
+        "body": "",
+        "readers": (
+            _reader("helper:finder", 3, "helper:finder"),
+            _reader("skill:diagnose", 1, "main", "on-demand", installed=True),
+        ),
+        "kind": "generated",
+        "safety": True,
+        "owner": "deployment",
+        "present": False,
+        "drifted": True,
+        "condition": "logbook-helper",
+        "settings": ("facility_name",),
+        "source": "core {facility_name} text.\n",
+        "changed": True,
+        "shown": "absent",
+        "title": "The core",
+        "only_with": "only for the logbook login",
+        "absent": "this is not the logbook login",
+        "settings_words": ("the facility name",),
+    }
+
+
+def test_a_copy_matching_the_text_it_was_taken_from_is_not_changed(tmp_path: Path) -> None:
+    row = _row("core", "claude-md", source="core text.\n", source_hash="a" * 64, based_on="a" * 64)
+    write_pieces_record(tmp_path, {"schema": PIECES_RECORD_SCHEMA, "pieces": [row]})
+    (piece,) = read_render(tmp_path).instructions
+    assert (piece.changed, piece.condition, piece.settings) == (False, None, ())
+
+
+def test_a_rules_directory_without_a_record_places_no_piece(tmp_path: Path) -> None:
+    rules = tmp_path / ".claude" / "rules"
+    rules.mkdir(parents=True)
+    (rules / "stray.md").write_text("---\nsummary: Stray.\n---\nStray text.\n", encoding="utf-8")
+    assert read_render(tmp_path).instructions == ()
+
+
+def test_helpers_and_skills_list_their_pieces_in_record_order(tmp_path: Path) -> None:
+    agents = tmp_path / ".claude" / "agents"
+    agents.mkdir(parents=True)
+    (agents / "finder.md").write_text(
+        "---\nname: finder\ndescription: Finds.\ntools: Read\n---\nBody.\n", encoding="utf-8"
+    )
+    (agents / "plotter.md").write_text(
+        "---\nname: plotter\ndescription: Plots.\n---\nBody.\n", encoding="utf-8"
+    )
+    skill = tmp_path / ".claude" / "skills" / "diagnose"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text(
+        "---\nname: diagnose\ndescription: Diagnoses.\n---\nBody.\n", encoding="utf-8"
+    )
+    rows = [
+        _row("identity", _reader("claude-md"), _reader("helper:finder"), _reader("helper:plotter")),
+        # A shared part stands in each home at that home's own position.
+        _row("safety", _reader("claude-md", 1), _reader("helper:finder", 2), safety=True),
+        _row(
+            "finder-own",
+            _reader("helper:finder", 1, "helper:finder"),
+            present=False,
+            body="",
+        ),
+        _row("errors", _reader("skill:diagnose", 0, "main", "on-demand")),
+    ]
+    write_pieces_record(tmp_path, {"schema": PIECES_RECORD_SCHEMA, "pieces": rows})
+    facts = read_render(tmp_path)
+    helpers = {helper.name: helper.pieces for helper in facts.helpers}
+    assert helpers == {
+        "finder": ("identity", "finder-own", "safety"),
+        "plotter": ("identity",),
+    }
+    assert [(skill.name, skill.pieces) for skill in facts.skills] == [("diagnose", ("errors",))]
+
+
+def test_fixture_helpers_name_the_pieces_homed_in_them(fixture_renders: FixtureRenders) -> None:
+    facts = read_render(fixture_renders.regular)
+    for helper in facts.helpers:
+        home = f"helper:{helper.name}"
+        placed = sorted(
+            (reader.position, piece.name)
+            for piece in facts.instructions
+            for reader in piece.readers
+            if reader.home == home
+        )
+        assert helper.pieces == tuple(name for _, name in placed)
+        assert [position for position, _ in placed] == list(range(len(placed)))
+    assert any(helper.pieces for helper in facts.helpers)
+
+
+def test_an_unreadable_pieces_record_is_listed(tmp_path: Path) -> None:
+    (tmp_path / PIECES_RECORD_FILENAME).write_text("not json", encoding="utf-8")
+    facts = read_render(tmp_path)
+    assert facts.instructions == ()
+    assert PIECES_RECORD_FILENAME in facts.unreadable
 
 
 def test_a_render_without_agent_files_reads_empty(tmp_path: Path) -> None:

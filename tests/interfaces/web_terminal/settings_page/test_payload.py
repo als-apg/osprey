@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import re
 from collections.abc import Mapping
 from pathlib import Path
 from types import MappingProxyType
@@ -687,6 +688,7 @@ def test_the_search_index_carries_the_first_screens_words(facts, reg) -> None:
             "permissions": "Permissions",
             "helpers": "Helpers",
             "skills": "Skills",
+            "headings": "Headings in the texts",
         },
         "writes_refused": "Writes refused.",
     }
@@ -1388,3 +1390,343 @@ def test_the_payload_serves_no_history_and_no_write_stop(facts, reg) -> None:
     text = json.dumps(view).lower()
     assert "all writes off" not in text
     assert "write_stop" not in text
+
+
+# ── assistant: instruction texts ────────────────────────────────────────────
+
+
+def _items(served: dict) -> dict[str, dict]:
+    return {item["name"]: item for item in served["instructions"]["items"]}
+
+
+def _page_words(value, field: str = ""):
+    """Every string the page may write: quoted render data and change objects aside.
+
+    A ``heading`` of a part's outline is the text's own heading, quoted as written.
+    """
+    if isinstance(value, dict):
+        for key, child in value.items():
+            if key not in {"name", "description", "body", "heading", "change"}:
+                yield from _page_words(child, key)
+    elif isinstance(value, list | tuple):
+        for child in value:
+            yield from _page_words(child, field)
+    elif isinstance(value, str):
+        yield value
+
+
+def test_each_instruction_text_says_who_reads_it_and_when(facts, reg) -> None:
+    copy = _copy(reg, "assistant")
+    fact = facts["regular"]
+    items = _items(payload.assistant(fact, reg))
+    for piece in fact.instructions:
+        item = items[piece.name]
+        assert item["description"] == piece.description
+        assert item["body"] == piece.body
+        first = piece.readers[0]
+        assert item["audience"] == copy["audience"][first.reader.partition(":")[0]]
+        assert item["read"] == copy["read"][first.read]
+    main = next(piece for piece in fact.instructions if piece.readers[0].reader == "main")
+    # A main-session text is read by the built-in general-purpose helper too.
+    assert "general-purpose helper" in items[main.name]["audience"]
+    served = payload.assistant(fact, reg)["instructions"]
+    assert served["groups"] == _plain(copy["groups"])
+    assert "general-purpose helper" in served["groups"]["main"]["label"]
+    assert served["not_here"] == copy["not_here"]
+
+
+def test_the_three_kinds_of_instruction_text(facts, reg) -> None:
+    copy = _copy(reg, "assistant")
+    fact = facts["regular"]
+    items = _items(payload.assistant(fact, reg))
+    authored = next(p for p in fact.instructions if p.kind == "authored" and p.present)
+    made = next(p for p in fact.instructions if p.kind == "generated" and p.present and p.settings)
+    absent = next(p for p in fact.instructions if not p.present and p.condition)
+
+    text = items[authored.name]
+    assert (text["kind"], text["origin"], text["settings"]) == (
+        "text",
+        copy["origin"]["osprey"],
+        [],
+    )
+    assert text["absent"] is None
+
+    settings = items[made.name]
+    assert (settings["kind"], settings["origin"]) == ("settings", copy["origin"]["made"])
+    assert len(settings["settings"]) == len(made.settings)
+    assert all(words in copy["settings"].values() for words in settings["settings"])
+
+    gone = items[absent.name]
+    assert (gone["kind"], gone["present"], gone["body"]) == ("absent", False, "")
+    assert gone["absent"] == copy["conditions"][absent.condition]["absent"]
+    assert gone["only_with"] == copy["conditions"][absent.condition]["only_with"]
+
+
+def test_every_condition_and_setting_of_the_catalog_has_plain_words(reg) -> None:
+    from osprey.agent_runner.build_artifacts.catalog import PREDICATES, instruction_pieces
+
+    copy = _copy(reg, "assistant")
+    assert set(PREDICATES) <= set(copy["conditions"])
+    assert all(words["only_with"] and words["absent"] for words in copy["conditions"].values())
+    settings = {name for piece in instruction_pieces().all() for name in piece.settings}
+    assert settings <= set(copy["settings"])
+
+
+def test_origin_drift_and_safety_marks(facts, reg) -> None:
+    copy = _copy(reg, "assistant")
+    fact = facts["regular"]
+    base = next(p for p in fact.instructions if p.kind == "authored" and p.owner == "osprey")
+    cases = {
+        "changed": dataclasses.replace(base, name="changed", changed=True, drifted=True),
+        "copy": dataclasses.replace(base, name="copy", changed=False),
+        "own": dataclasses.replace(base, name="own", owner="deployment"),
+        "app": dataclasses.replace(base, name="app", owner="app:beam-tools"),
+        "person": dataclasses.replace(base, name="person-alice", owner="person"),
+        "safe": dataclasses.replace(base, name="safe", safety=True),
+    }
+    items = _items(
+        payload.assistant(dataclasses.replace(fact, instructions=tuple(cases.values())), reg)
+    )
+    origin = copy["origin"]
+    assert items["changed"]["origin"] == origin["changed"]
+    assert items["changed"]["drift"] == origin["drift"]
+    assert (items["copy"]["origin"], items["copy"]["drift"]) == (origin["osprey"], None)
+    assert items["own"]["origin"] == items["app"]["origin"] == origin["deployment"]
+    assert items["person-alice"]["origin"] == origin["person"]
+    assert items["safe"]["safety"] == copy["safety"]
+    assert items["own"]["safety"] is None
+
+
+def test_an_authored_text_carries_a_text_change(facts, reg, tmp_path) -> None:
+    fact = facts["regular"]
+    served = payload.assistant(fact, reg, login=_ALICE, environ=_environ(tmp_path))
+    items = _items(served)
+    for piece in fact.instructions:
+        item = items[piece.name]
+        if piece.kind != "authored":
+            assert "change" not in item
+            continue
+        change = item["change"]
+        assert change["handle"] == f"text:{piece.name}"
+        assert change["type"] == "text"
+        assert change["current"] == piece.source
+        assert change["direction"] is None
+        assert change["strict"] is piece.safety
+        _assert_proposable(change)
+    assert any(piece.safety and piece.kind == "authored" for piece in fact.instructions)
+
+
+def test_a_person_text_is_changed_through_the_login_own_file(facts, reg, tmp_path) -> None:
+    fact = facts["person"]
+    base = next(p for p in fact.instructions if p.kind == "authored")
+    own = dataclasses.replace(base, name="person-alice", owner="person:alice")
+    fact = dataclasses.replace(fact, instructions=(own,))
+    (item,) = payload.assistant(fact, reg, login=_ALICE, environ=_environ(tmp_path))[
+        "instructions"
+    ]["items"]
+    assert item["change"]["handle"] == "person-text:alice"
+    assert item["change"]["type"] == "text"
+
+
+def test_helpers_and_skills_name_their_texts_in_reading_order(facts, reg) -> None:
+    fact = facts["regular"]
+    served = payload.assistant(fact, reg)
+    assert [[i["name"] for i in h["instructions"]] for h in served["helpers"]] == [
+        list(h.pieces) for h in fact.helpers
+    ]
+    assert [[i["name"] for i in s["instructions"]] for s in served["skills"]] == [
+        list(s.pieces) for s in fact.skills
+    ]
+    assert any(h["instructions"] for h in served["helpers"])
+
+
+@pytest.mark.parametrize("name", _RENDERS)
+def test_the_assistant_page_words_never_say_piece(name, facts, reg, tmp_path) -> None:
+    served = payload.assistant(facts[name], reg, login=_ALICE, environ=_environ(tmp_path))
+    words = list(_page_words(served))
+    assert words
+    assert not [w for w in words if re.search(r"\b(?:piece|pieces|parts)\b", w, re.I)]
+
+
+def test_the_first_screen_counts_the_rules_every_session_reads(facts, reg) -> None:
+    fact = facts["regular"]
+    count = payload.overview(fact, 0, reg)
+    row = next(r for r in count["rows"] if r["id"] == "assistant")
+    assert row["instructions"] == sum(
+        1
+        for p in fact.instructions
+        if p.present
+        and any(r.read == "always" and r.reader in {"everyone", "main"} for r in p.readers)
+    )
+    assert 0 < row["instructions"] < len(fact.instructions)
+
+
+# ── the texts as their ordered parts ───────────────────────────────────────
+
+
+def _record_rows(render: Path) -> dict[str, dict]:
+    from osprey.cli.build_persistence import read_pieces_record
+
+    return {row["name"]: row for row in read_pieces_record(render)["pieces"]}
+
+
+def _texts(served: dict) -> dict[tuple[str, str], dict]:
+    return {(text["kind"], text["name"]): text for text in served["texts"]}
+
+
+@pytest.mark.parametrize("name", _RENDERS)
+def test_each_text_is_served_as_its_ordered_parts(name, facts, reg) -> None:
+    fact = facts[name]
+    copy = _copy(reg, "assistant")
+    texts = _texts(payload.assistant(fact, reg))
+    every = [
+        p.name
+        for p in fact.instructions
+        if any(r.reader in {"everyone", "main"} for r in p.readers)
+    ]
+    main = texts[("instructions", copy["tabs"]["instructions"]["label"])]
+    assert [part["name"] for part in main["parts"]] == every
+    for helper in fact.helpers:
+        assert [p["name"] for p in texts[("helper", helper.name)]["parts"]] == list(helper.pieces)
+    for skill in fact.skills:
+        assert [p["name"] for p in texts[("skill", skill.name)]["parts"]] == list(skill.pieces)
+    assert len(texts) == 1 + len(fact.helpers) + len(fact.skills)
+    by_name = {piece.name: piece for piece in fact.instructions}
+    for text in texts.values():
+        # A word count on whole texts only: never on a part or a heading.
+        assert text["words"] == sum(len(by_name[p["name"]].body.split()) for p in text["parts"])
+        for part in text["parts"]:
+            assert "words" not in part
+            assert all(set(entry) == {"level", "heading"} for entry in part["outline"])
+    assert main["words"] > 0
+
+
+@pytest.mark.parametrize("name", _RENDERS)
+def test_each_part_carries_the_records_kind_title_and_caption_words(
+    name, facts, fixture_renders, reg
+) -> None:
+    rows = _record_rows(getattr(fixture_renders, name))
+    seen = set()
+    for text in payload.assistant(facts[name], reg)["texts"]:
+        for part in text["parts"]:
+            row = rows[part["name"]]
+            seen.add(row["shown"])
+            assert part["shown"] == row["shown"]
+            assert part["title"] == row["title"]
+            caption = part["caption"]
+            assert caption["only_with"] == row["only_with"]
+            assert caption["absent"] == (row["absent"] if row["shown"] == "absent" else None)
+            assert caption["settings"] == (
+                row["settings_words"] if row["shown"] == "settings" else []
+            )
+    assert {"text", "settings"} <= seen
+
+
+def test_a_shared_part_names_its_other_readers_and_when_they_read(facts, reg) -> None:
+    copy = _copy(reg, "assistant")
+    fact = facts["regular"]
+    shared = next((p for p in fact.instructions if len({r.home for r in p.readers}) > 1), None)
+    if shared is None:
+        pytest.skip("this render places no part in two texts")
+    served = payload.assistant(fact, reg)["texts"]
+    places = [t for t in served if any(p["name"] == shared.name for p in t["parts"])]
+    assert len(places) > 1
+    for text in places:
+        part = next(p for p in text["parts"] if p["name"] == shared.name)
+        others = part["caption"]["also_read_by"]
+        assert others
+        assert all(o["read"] in copy["read"].values() for o in others)
+        assert text["kind"] == "instructions" or text["name"] not in {o["name"] for o in others}
+    assert copy["also_read_by"]
+
+
+def test_the_outline_starts_each_part_afresh() -> None:
+    body = "## Writes\n\ntext\n\n### Tiers\n\n```\n# not a heading\n```\n\n## Reads ##\n"
+    assert payload._outline(body) == [
+        {"level": 1, "heading": "Writes"},
+        {"level": 2, "heading": "Tiers"},
+        {"level": 1, "heading": "Reads"},
+    ]
+    # The part boundary wins: a part opening on a deep heading is still level 1.
+    assert payload._outline("#### Deep\n\n##### Deeper\n") == [
+        {"level": 1, "heading": "Deep"},
+        {"level": 2, "heading": "Deeper"},
+    ]
+    assert payload._outline("no heading here\n#hashtag\n") == []
+
+
+def test_every_present_headed_part_outlines_from_level_one(facts, reg) -> None:
+    outlined = 0
+    for text in payload.assistant(facts["regular"], reg)["texts"]:
+        for part in text["parts"]:
+            if part["outline"]:
+                outlined += 1
+                assert part["outline"][0]["level"] == 1
+                assert part["title"] is None or part["outline"]
+    assert outlined
+
+
+def _part_marks(served: dict) -> dict[str, dict | None]:
+    return {p["name"]: p["mark"] for text in served["texts"] for p in text["parts"]}
+
+
+def test_a_part_carries_at_most_one_mark_by_priority(facts, reg, tmp_path) -> None:
+    marks = _copy(reg, "assistant")["marks"]
+    fact = facts["person"]
+    plain = next(
+        p
+        for p in fact.instructions
+        if p.kind == "authored"
+        and p.present
+        and not p.safety
+        and not p.changed
+        and p.owner == "osprey"
+    )
+    safe = next(p for p in fact.instructions if p.safety)
+    environ = _environ(tmp_path)
+    served = _part_marks(payload.assistant(fact, reg, login=_ALICE, environ=environ))
+    assert served[plain.name] is None
+    assert served[safe.name] == {"kind": "safety", "word": marks["safety"]}
+
+    # Changed by this deployment.
+    changed = dataclasses.replace(
+        fact,
+        instructions=tuple(
+            dataclasses.replace(p, changed=True) if p.name in {plain.name, safe.name} else p
+            for p in fact.instructions
+        ),
+    )
+    served = _part_marks(payload.assistant(changed, reg, login=_ALICE, environ=environ))
+    assert served[plain.name] == {"kind": "changed", "word": marks["changed"]}
+    assert served[safe.name]["kind"] == "safety"
+
+    # A change waiting in the login's tray outranks changed by this deployment.
+    store = RequestStore(environ[STORE_ROOT_ENV], _ALICE)
+    target = payload._text_target(plain)
+    store.put_line(_ALICE, Line.draft(target, plain.source, "New words.\n"), by=DraftedBy.PERSON)
+    served = _part_marks(payload.assistant(changed, reg, login=_ALICE, environ=environ))
+    assert served[plain.name] == {"kind": "waiting", "word": marks["waiting"]}
+    # Without a login nothing is waiting for anyone.
+    assert _part_marks(payload.assistant(changed, reg))[plain.name]["kind"] == "changed"
+
+
+def test_the_search_index_carries_the_headings_in_the_texts(facts, reg) -> None:
+    fact = facts["regular"]
+    index = payload.search_index(fact, reg)
+    assert index["copy"]["groups"]["headings"] == "Headings in the texts"
+    headings = index["headings"]
+    served = {
+        (part["name"], entry["heading"])
+        for text in payload.assistant(fact, reg)["texts"]
+        for part in text["parts"]
+        for entry in part["outline"]
+    }
+    assert len(headings) == len(served) > 0
+    assert {h["name"] for h in headings} == {heading for _, heading in served}
+    assert all(h["section"] == "assistant" for h in headings)
+
+
+def test_todays_instruction_fields_stay(facts, reg) -> None:
+    served = payload.assistant(facts["regular"], reg)
+    assert set(served) >= {"label", "tabs", "instructions", "helpers", "skills", "texts"}
+    assert served["instructions"]["items"]

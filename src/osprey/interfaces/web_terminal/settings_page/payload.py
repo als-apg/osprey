@@ -39,7 +39,8 @@ from __future__ import annotations
 
 import functools
 import json
-from collections.abc import Iterable, Mapping, Sequence
+import re
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from importlib import resources
 from types import MappingProxyType
@@ -50,6 +51,7 @@ from osprey.interfaces.web_terminal.claude_memory_service import ASSISTANT_WRITE
 from osprey.interfaces.web_terminal.safety_switches import SafetySwitches
 from osprey.interfaces.web_terminal.settings_page.render_reader import (
     SETTINGS_FILE,
+    InstructionFact,
     LimitEntry,
     RenderFacts,
     change_facts,
@@ -58,7 +60,9 @@ from osprey.interfaces.web_terminal.settings_page.render_reader import (
 from osprey.settings_changes.handles import (
     LIMITS,
     PERSON_SKILL,
+    PERSON_TEXT,
     SKILLS,
+    TEXT,
     WATCHDOG,
     FileKind,
     handle_of,
@@ -97,6 +101,7 @@ from osprey.settings_registry import (
     PageSection,
     SettingsRegistry,
     TakesEffect,
+    ValueType,
     registry,
 )
 
@@ -290,6 +295,8 @@ class _Viewer:
         facts: What the change judge reads of the login's render.
         tray: Whether the login has a tray to stage changes in.
         words: The settings-changes words.
+        waiting: The targets with a change waiting for the login: in its
+            tray, sent by it, or, for an admin, sent to it and not decided.
     """
 
     reg: SettingsRegistry
@@ -297,6 +304,7 @@ class _Viewer:
     facts: ChangeFacts
     tray: bool
     words: Mapping[str, Any]
+    waiting: frozenset[str] = frozenset()
 
 
 def _viewer(
@@ -316,7 +324,34 @@ def _viewer(
         facts=change_facts(facts, login, environ),
         tray=tray_available(environ, login),
         words=change_words(reg),
+        waiting=_waiting(environ, login),
     )
+
+
+def _waiting(environ: Mapping[str, str], login: str) -> frozenset[str]:
+    """The targets with a change waiting for *login*; none where it has no tray.
+
+    A store that cannot be read has nothing waiting.
+    """
+    if not tray_available(environ, login):
+        return frozenset()
+    found: set[str] = set()
+    try:
+        store = _store(environ, login, admin=False)
+        draft = store.draft(login)
+        found.update(line.handle for line in (draft.lines if draft else ()))
+        filed = list(store.mine(login))
+        if login in admins_from(environ):
+            filed += _store(environ, login, admin=True).incoming()
+        found.update(
+            line.handle
+            for one in filed
+            for line in one.request.lines
+            if one.state(line.id) is RequesterState.SENT
+        )
+    except (StoreError, StoreRefused, OSError):
+        return frozenset()
+    return frozenset(found)
 
 
 def _direction(direction: Direction | None) -> dict[str, Any] | None:
@@ -950,6 +985,232 @@ def _skill_change(viewer: _Viewer, name: str, person_file: bool) -> dict[str, An
     return _switch_change(viewer, target, True)
 
 
+#: The owner value of a person's own text, alone or as ``person:<login>``.
+_PERSON_OWNER = "person"
+
+#: The audiences of the instruction texts every session reads: the
+#: Instructions tab's two groups.
+_EVERY_SESSION = frozenset({"everyone", "main"})
+
+#: The kinds of instruction text, by what a person sees: OSPREY's or the
+#: deployment's own words, text made from settings, and text not here for the
+#: viewing login.
+_TEXT, _MADE, _ABSENT = "text", "settings", "absent"
+
+
+def _text_target(piece: InstructionFact) -> str:
+    """The change target of an authored text: a person's own file, else the piece."""
+    owner, _, login = piece.owner.partition(":")
+    if owner == _PERSON_OWNER:
+        return PERSON_TEXT.target(login or piece.name.removeprefix(f"{_PERSON_OWNER}-"))
+    return TEXT.target(piece.name)
+
+
+def _text_change(viewer: _Viewer, piece: InstructionFact) -> dict[str, Any]:
+    """The ``change`` object of an authored text; its value is the text, placeholders unfilled."""
+    target = _text_target(piece)
+    handle, name = handle_of(target) or (TEXT, piece.name)
+    fields = handle_fields(handle, name)
+    return _change(
+        viewer,
+        target,
+        kind=ValueType.TEXT.value,
+        values=(),
+        current=piece.source,
+        fields=ChangeFields(proposable=fields.proposable, strict=piece.safety),
+        refusal=row_refusal(viewer.reg, viewer.facts, viewer.login, target),
+    )
+
+
+def _origin(piece: InstructionFact, origins: Mapping[str, str]) -> str:
+    """Where a text comes from, in origin words."""
+    if piece.kind == "generated":
+        return origins["made"]
+    owner = piece.owner.partition(":")[0]
+    if owner == _PERSON_OWNER:
+        return origins["person"]
+    if owner == "osprey":
+        return origins["changed"] if piece.changed else origins["osprey"]
+    return origins["deployment"]
+
+
+def _setting_words(reg: SettingsRegistry, setting: str, words: Mapping[str, str]) -> str:
+    """A setting a made-from-settings text is computed from, in plain words."""
+    return words.get(setting) or _label(reg, setting) or humanize(setting.rsplit(".", 1)[-1])
+
+
+def _instruction(
+    piece: InstructionFact, reg: SettingsRegistry, viewer: _Viewer | None
+) -> dict[str, Any]:
+    """One instruction text as the page shows it, for the viewing login."""
+    copy = _section(reg, "assistant").copy
+    # A text with several readers is shown by its first: the one it is listed under.
+    first = piece.readers[0] if piece.readers else None
+    audience = first.reader.partition(":")[0] if first else ""
+    generated = piece.kind == "generated"
+    kind = _MADE if generated else _TEXT
+    only_with = absent = None
+    if piece.condition is not None:
+        words = copy["conditions"].get(piece.condition)
+        fallback = humanize(piece.condition)
+        only_with = words["only_with"] if words else fallback
+        absent = words["absent"] if words else fallback
+    if piece.present:
+        absent = None
+    else:
+        kind = _ABSENT
+    found: dict[str, Any] = {
+        "name": piece.name,
+        "description": piece.description,
+        "body": piece.body,
+        "kind": kind,
+        "present": piece.present,
+        "audience": copy["audience"].get(audience),
+        "read": copy["read"].get(first.read if first else ""),
+        "origin": _origin(piece, copy["origin"]),
+        "drift": copy["origin"]["drift"] if piece.drifted else None,
+        "safety": copy["safety"] if piece.safety else None,
+        "only_with": only_with,
+        "absent": absent,
+        "settings": (
+            [_setting_words(reg, name, copy["settings"]) for name in piece.settings]
+            if generated
+            else []
+        ),
+    }
+    if viewer is not None and piece.kind == "authored":
+        found["change"] = _text_change(viewer, piece)
+    return found
+
+
+#: A Markdown heading line: its level and its words.
+_HEADING = re.compile(r"^(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$")
+#: A line opening or closing a fenced code block, whose lines are no headings.
+_FENCE = re.compile(r"^[ \t]*(`{3,}|~{3,})")
+
+#: The readers of the Instructions: every session's.
+_INSTRUCTIONS = "instructions"
+
+
+def _outline(body: str) -> list[dict[str, Any]]:
+    """The headings of one part, each with its ``level`` from 1.
+
+    Levels count from the part's own top heading: the part boundary wins, so a
+    part's headings never nest under a heading of the part before it.
+    """
+    found: list[tuple[int, str]] = []
+    fence: str | None = None
+    for line in body.splitlines():
+        opened = _FENCE.match(line)
+        if opened:
+            mark = opened.group(1)
+            if fence is None:
+                fence = mark
+            elif mark[0] == fence[0] and len(mark) >= len(fence):
+                fence = None
+            continue
+        heading = None if fence else _HEADING.match(line)
+        if heading:
+            found.append((len(heading.group(1)), heading.group(2).strip()))
+    top = min((level for level, _ in found), default=1)
+    return [{"level": level - top + 1, "heading": words} for level, words in found]
+
+
+def _mark(piece: InstructionFact, copy: Mapping[str, Any], viewer: _Viewer | None):
+    """A part's one mark: safety, else a change waiting, else changed here; or ``None``."""
+    marks = copy["marks"]
+    if piece.safety:
+        kind = "safety"
+    elif viewer is not None and piece.kind == "authored" and _text_target(piece) in viewer.waiting:
+        kind = "waiting"
+    elif piece.changed:
+        kind = "changed"
+    else:
+        return None
+    return {"kind": kind, "word": marks[kind]}
+
+
+def _reader_of(reader: Any, copy: Mapping[str, Any]) -> dict[str, Any]:
+    """One other reader of a part: a helper or skill by its name, else its audience words."""
+    home_kind, _, home_name = reader.home.partition(":")
+    named = home_kind in {"helper", "skill"} and home_name
+    return {
+        "name": home_name if named else None,
+        "audience": None if named else copy["audience"].get(reader.reader.partition(":")[0]),
+        "read": copy["read"].get(reader.read),
+    }
+
+
+def _part(
+    piece: InstructionFact,
+    homes: Callable[[Any], bool],
+    copy: Mapping[str, Any],
+    viewer: _Viewer | None,
+) -> dict[str, Any]:
+    """One part of a text as its outline shows it; *homes* says which readers are this text."""
+    others = [_reader_of(r, copy) for r in piece.readers if not homes(r)]
+    return {
+        "name": piece.name,
+        "title": piece.title,
+        "shown": piece.shown,
+        "caption": {
+            "origin": None if piece.shown == _MADE else _origin(piece, copy["origin"]),
+            "only_with": piece.only_with,
+            "absent": piece.absent if piece.shown == _ABSENT else None,
+            "settings": list(piece.settings_words) if piece.shown == _MADE else [],
+            "also_read_by": others,
+        },
+        "mark": _mark(piece, copy, viewer),
+        "outline": _outline(piece.body),
+    }
+
+
+def _texts(
+    facts: RenderFacts, reg: SettingsRegistry, viewer: _Viewer | None
+) -> list[dict[str, Any]]:
+    """Every whole text the assistant and its helpers read, each as its ordered parts.
+
+    The Instructions come first, then each helper, then each skill. A text's
+    ``words`` counts the words its readers are given; parts and headings carry
+    no count.
+    """
+    copy = _section(reg, "assistant").copy
+    by_name = {piece.name: piece for piece in facts.instructions}
+
+    def whole(kind: str, name: str, pieces: Iterable[InstructionFact], homes) -> dict[str, Any]:
+        parts = list(pieces)
+        return {
+            "kind": kind,
+            "name": name,
+            "words": sum(len(piece.body.split()) for piece in parts),
+            "parts": [_part(piece, homes, copy, viewer) for piece in parts],
+        }
+
+    def every_session(reader) -> bool:
+        return reader.reader in _EVERY_SESSION
+
+    found = [
+        whole(
+            _INSTRUCTIONS,
+            copy["tabs"]["instructions"]["label"],
+            (p for p in facts.instructions if any(every_session(r) for r in p.readers)),
+            every_session,
+        )
+    ]
+    for kind, items in (("helper", facts.helpers), ("skill", facts.skills)):
+        for item in items:
+            home = f"{kind}:{item.name}"
+            found.append(
+                whole(
+                    kind,
+                    item.name,
+                    (by_name[name] for name in item.pieces if name in by_name),
+                    lambda reader, home=home: reader.home == home,
+                )
+            )
+    return found
+
+
 def _library_skills() -> list[str]:
     from osprey.cli.templates.artifact_library import list_artifacts
 
@@ -1005,14 +1266,36 @@ def assistant(
     Returns:
         ``label``; ``tabs`` (``instructions``, ``helpers`` and ``skills``, each
         with its ``label`` and ``help`` sentence, and the ``help`` of the
-        ``library`` group); ``instructions`` (its ``line`` and ``items``: ``name``,
-        ``description``, ``body``); ``helpers`` (``name``, ``description`` and
-        the Reaches parts: ``reaches``, ``write_switch``,
-        ``follows_write_switch``, ``no_machine_writes``); ``skills``
-        (``name``, ``description``, the ``login_only`` mark or ``None``, and
-        the ``change`` turning it off); ``skill_candidates`` (the installed
-        library skills the render does not carry: ``name`` and the ``change``
-        turning it on for this login).
+        ``library`` group); ``instructions`` (its ``line``; ``groups``, the
+        Instructions tab's two groups by audience, each with its ``label`` and
+        ``help``; ``not_here``, said before a missing text's reason; and
+        ``items``, every instruction text of the render in order, each with:
+        ``name``, ``description`` (its help sentence) and ``body`` (the text
+        the login's assistant is given, ``""`` when not here), quoted as
+        written; ``kind``: ``text`` (OSPREY's or the deployment's own words),
+        ``settings`` (made from settings) or ``absent`` (not here for this
+        login); ``present``; who reads it (``audience``) and when (``read``);
+        ``origin``, where it comes from; the ``drift`` and ``safety`` marks or
+        ``None``; ``only_with``, the plain line of its condition, or ``None``;
+        ``absent``, the reason it is not here, or ``None``; ``settings``, the
+        settings a made-from-settings text is computed from, in plain words;
+        and for an authored text the ``change`` of type ``text``, whose
+        ``current`` is the text with placeholders unfilled); ``helpers``
+        (``name``, ``description``, ``instructions``, the texts placed in it
+        in reading order, each as its ``name``, and the Reaches parts: ``reaches``,
+        ``write_switch``, ``follows_write_switch``, ``no_machine_writes``);
+        ``skills`` (``name``, ``description``, the ``login_only`` mark or
+        ``None``, ``instructions`` as for a helper, and the ``change`` turning
+        it off); ``skill_candidates`` (the installed library skills the render
+        does not carry: ``name`` and the ``change`` turning it on for this
+        login); and ``texts``, every whole text in order (the Instructions,
+        each helper, each skill), each with its ``kind``, ``name``, ``words``
+        (its word count) and ``parts`` in reading order, each part with its
+        ``name``, ``title`` and ``shown`` kind from the pieces record, its
+        ``caption`` (``origin``, ``only_with``, ``absent``, ``settings`` and
+        ``also_read_by``, the part's other readers with when they read it),
+        its one ``mark`` (``kind`` and ``word``) or ``None``, and its heading
+        ``outline`` (``level`` from 1 within the part, ``heading``).
     """
     reg = reg or registry()
     return _assistant(facts, reg, _viewer(facts, reg, login, environ))
@@ -1028,13 +1311,16 @@ def _assistant(facts: RenderFacts, reg: SettingsRegistry, viewer: _Viewer | None
         "tabs": _plain(copy["tabs"]),
         "instructions": {
             "line": copy["instructions"],
-            "items": [
-                {"name": piece.name, "description": piece.description, "body": piece.body}
-                for piece in facts.instructions
-            ],
+            "groups": _plain(copy["groups"]),
+            "not_here": copy["not_here"],
+            "items": [_instruction(piece, reg, viewer) for piece in facts.instructions],
         },
         "helpers": [
-            {"name": helper.name, "description": helper.description}
+            {
+                "name": helper.name,
+                "description": helper.description,
+                "instructions": [{"name": name} for name in helper.pieces],
+            }
             | _helper(helper.tools, governed, reg)
             for helper in facts.helpers
         ],
@@ -1043,6 +1329,7 @@ def _assistant(facts: RenderFacts, reg: SettingsRegistry, viewer: _Viewer | None
                 "name": skill.name,
                 "description": skill.description,
                 "login_only": login_only if skill.person_file else None,
+                "instructions": [{"name": name} for name in skill.pieces],
             }
             | (
                 {}
@@ -1052,6 +1339,7 @@ def _assistant(facts: RenderFacts, reg: SettingsRegistry, viewer: _Viewer | None
             for skill in facts.skills
         ],
     }
+    found["texts"] = _texts(facts, reg, viewer)
     if viewer is not None:
         found["skill_candidates"] = _skill_candidates(facts, viewer)
     return found
@@ -1379,7 +1667,12 @@ def overview(
         },
         "notes": _notes_value(notes_count, reg),
         "assistant": {
-            "instructions": len(helped["instructions"]["items"]),
+            "instructions": sum(
+                1
+                for piece in facts.instructions
+                if piece.present
+                and any(r.read == "always" and r.reader in _EVERY_SESSION for r in piece.readers)
+            ),
             "helpers": len(helped["helpers"]),
             "skills": len(helped["skills"]),
         },
@@ -1401,7 +1694,7 @@ def overview(
 
 
 def search_index(facts: RenderFacts, reg: SettingsRegistry | None = None) -> dict[str, Any]:
-    """The search answers, grouped under Channels, Permissions, Helpers and Skills.
+    """The search answers, grouped under Channels, Permissions, Helpers, Skills and Headings.
 
     The index carries channel names, action labels with their value words, and
     helper and skill names with their one-line descriptions; never a raw config
@@ -1412,7 +1705,9 @@ def search_index(facts: RenderFacts, reg: SettingsRegistry | None = None) -> dic
     Returns:
         ``channels`` (``name``, ``refused``), ``permissions`` (``label``,
         ``value``, ``group``), ``helpers`` and ``skills`` (``name``,
-        ``description``), each entry naming the ``section`` it opens; and
+        ``description``), ``headings`` (each heading in the texts as its
+        ``name`` and the ``text`` it is first in), each entry naming the
+        ``section`` it opens; and
         ``copy``: the first screen's ``label`` (the page's name, which every
         detail's back button reads) and its words.
     """
@@ -1448,7 +1743,25 @@ def search_index(facts: RenderFacts, reg: SettingsRegistry | None = None) -> dic
             {"name": skill.name, "description": skill.description, "section": "assistant"}
             for skill in facts.skills
         ],
+        "headings": _headings(facts, reg),
     }
+
+
+def _headings(facts: RenderFacts, reg: SettingsRegistry) -> list[dict[str, Any]]:
+    """Every heading in the texts, once per part: its words and the text it is first in."""
+    found = []
+    seen: set[tuple[str, str]] = set()
+    for text in _texts(facts, reg, None):
+        for part in text["parts"]:
+            for entry in part["outline"]:
+                key = (part["name"], entry["heading"])
+                if key in seen:
+                    continue
+                seen.add(key)
+                found.append(
+                    {"name": entry["heading"], "text": text["name"], "section": "assistant"}
+                )
+    return found
 
 
 def changes(

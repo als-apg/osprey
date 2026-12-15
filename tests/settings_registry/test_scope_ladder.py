@@ -93,12 +93,32 @@ ACCESS_LEVEL_KEYS = (
 RECORD_BEFORE_LOGIN_SHA256 = "037533c79062731ea8f945ac55fcf494916b5e85c98058193387caab01c503c6"
 
 #: Keys the record gained after that pin, each answering ``deployment``:
-#: ``services.mongodb.memory`` and ``modules.web_terminals.landing.visibility``.
+#: ``services.mongodb.memory``, ``modules.web_terminals.landing.visibility``,
+#: an application container's ``reads_target`` and the OPC UA connector's block.
 #: Their lines are dropped before hashing; every other answer stays held to the pin.
 ADDED_AFTER_PIN = (
     "services.mongodb.memory",
     "modules.web_terminals.landing.visibility",
     "services.<app-container>.reads_target",
+    # The OPC UA connector's block.
+    "control_system.connector.opcua",
+    "control_system.connector.opcua.url",
+    "control_system.connector.opcua.timeout_s",
+    "control_system.connector.opcua.security",
+    "control_system.connector.opcua.security.policy",
+    "control_system.connector.opcua.security.mode",
+    "control_system.connector.opcua.security.certificate",
+    "control_system.connector.opcua.security.private_key",
+    "control_system.connector.opcua.security.server_certificate",
+    "control_system.connector.opcua.security.private_key_password_env",
+    "control_system.connector.opcua.auth",
+    "control_system.connector.opcua.auth.username",
+    "control_system.connector.opcua.auth.password_env",
+    "control_system.connector.opcua.probe_channel",
+    "control_system.connector.opcua.writes_enabled",
+    "control_system.connector.opcua.limits_checking",
+    "control_system.connector.opcua.limits_checking.enabled",
+    "control_system.connector.opcua.limits_checking.mode",
 )
 
 #: Keys the record gained after that pin, each with its answer: the

@@ -370,12 +370,15 @@ def test_regular_walk(fixture_renders: FixtureRenders, tmp_path, monkeypatch, ch
         _assert_no_leaks(page)
         _back(page)
 
-        # A helper and a skill open Assistant at their entries.
-        for name in (helper, skill):
+        # A helper and a skill open Assistant at their entries, each in its own
+        # tab: an instruction piece may share a skill's name.
+        for name, tab in ((helper, "helpers"), (skill, "skills")):
             _search(page, name)
             _answer(page, "assistant", name).click()
             expect(
-                _detail(page, "assistant").locator(f".settings-item[data-name='{name}']")
+                _detail(page, "assistant").locator(
+                    f".assistant-tab[data-tab='{tab}'] .settings-item[data-name='{name}']"
+                )
             ).to_be_visible()
             _assert_no_leaks(page)
             _back(page)
