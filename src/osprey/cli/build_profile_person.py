@@ -46,6 +46,7 @@ __all__ = [
     "access_level_apps",
     "access_level_profile",
     "judge_person_files",
+    "person_context_errors",
     "person_layer_errors",
     "person_layer_faults",
     "served_tools",
@@ -318,6 +319,7 @@ def judge_person_files(
     tier_stems: Collection[str],
     level_inputs: Callable[[str], tuple[LoadedProfile, AccessLevelApps]],
     roster_refused: bool = False,
+    repo_root: Path | None = None,
 ) -> tuple[list[str], list[tuple[str, str, PersonDocument]]]:
     """Bind, read and judge every person file of a deployment.
 
@@ -337,6 +339,10 @@ def judge_person_files(
         roster_refused: Whether the deployment's roster lint already refuses
             this config (see
             :func:`~osprey.cli.build_profile_person_binding.person_binding_errors`).
+        repo_root: The deployment root, when *files* are all of its person
+            files: the per-user text under ``agent/context/`` is judged
+            against them too (:func:`person_context_errors`). ``None`` judges
+            the person files alone.
 
     Returns:
         ``(errors, accepted)``: every refusal, and ``(name, access level,
@@ -356,6 +362,8 @@ def judge_person_files(
         roster_refused=roster_refused,
     )
     cards = roster_cards(as_dict(web_terminals))
+    if repo_root is not None:
+        errors.extend(person_context_errors(repo_root, files, web_terminals))
     inputs: dict[str, tuple[LoadedProfile, AccessLevelApps] | str] = {}
     accepted: list[tuple[str, str, PersonDocument]] = []
     for name, level in levels.items():
@@ -388,6 +396,125 @@ def judge_person_files(
         )
         accepted.append((name, level, person))
     return errors, accepted
+
+
+def person_context_errors(
+    repo_root: Path, files: Mapping[str, Path], web_terminals: Any
+) -> list[str]:
+    """Every refusal of the per-user text under ``agent/context/``; empty when all of it builds.
+
+    A person's own text, ``agent/context/<user>/extra.md``, is built into that
+    person's render only, and a person's render exists only with a person
+    file: text for a name without one would reach nobody. A shared login has
+    no person file at all — several people open it — so its text belongs in
+    the shared base, ``agent/context/base.md``. The retired flat
+    ``agent/context/<user>.md`` and a ``<user>/skills/`` directory are refused
+    with the place their content goes now.
+
+    Judged by :func:`judge_person_files`, which ``osprey build`` and ``osprey
+    validate`` both run over every person file of the deployment, so both
+    refuse with these words.
+
+    Args:
+        repo_root: The deployment root.
+        files: ``{name: path}`` of the deployment's person files.
+        web_terminals: The deployment's ``modules.web_terminals`` subtree: it
+            says whether a name is a shared login, one person's card, or
+            neither.
+
+    Returns:
+        One complete message per refusal, each naming the file and the fix.
+    """
+    from osprey.repo_layout import display_path
+
+    from .profile_conventions import (
+        CONTEXT_BASELINE_FILENAME,
+        PER_USER_CONTEXT_DIRNAME,
+        PERSON_TEXT_FILENAME,
+        convention_source,
+    )
+    from .profile_root import USERS_DIRNAME
+
+    root = repo_root / convention_source(PER_USER_CONTEXT_DIRNAME)
+    if not root.is_dir():
+        return []
+
+    def shown(*parts: str) -> str:
+        return display_path(PER_USER_CONTEXT_DIRNAME, *parts)
+
+    base = shown(CONTEXT_BASELINE_FILENAME)
+    errors: list[str] = []
+    for entry in sorted(root.iterdir(), key=lambda p: p.name):
+        if entry.name.startswith("."):
+            continue
+        if entry.is_file():
+            # The retired flat layout, for a person with a person file. Any
+            # other loose file is the convention validator's to refuse: it
+            # cannot tell a user's text from baseline text under another name.
+            if entry.suffix == ".md" and entry.stem in files:
+                errors.append(
+                    f"{shown(entry.name)} is {entry.stem!r}'s text in a layout OSPREY no "
+                    f"longer reads.\n  Move it to {shown(entry.stem, PERSON_TEXT_FILENAME)}"
+                    f" (`osprey init --revalidate` moves it)."
+                )
+            continue
+        if not entry.is_dir():
+            continue
+        name = entry.name
+        person_file = f"{USERS_DIRNAME}/{name}.yml"
+        if (entry / "skills").exists():
+            errors.append(
+                f"{shown(name, 'skills')}/ is not read: a person's skills are turned on in "
+                f"their person file.\n  Name each skill under `skills:` in {person_file} "
+                f"(a skill of your own goes in the deployment's skills/ directory), then "
+                f"delete {shown(name, 'skills')}/."
+            )
+        text = shown(name, PERSON_TEXT_FILENAME)
+        if not (entry / PERSON_TEXT_FILENAME).is_file() or name in files:
+            continue
+        kind = _login_kind(name, web_terminals)
+        if kind == "shared":
+            errors.append(
+                f"{text} is text for {name!r}, a shared login several people open; a "
+                f"shared login has no person file, and per-user text is built only into "
+                f"a person's own render.\n  Move the text into {base}, the shared base "
+                f"every web-terminal login reads, and delete {text}."
+            )
+        elif kind == "person":
+            errors.append(
+                f"{text} is {name!r}'s own text, but there is no person file "
+                f"{person_file}, and per-user text is built only into a person's own "
+                f"render.\n  Add {person_file} (it may be empty), or delete {text}."
+            )
+        else:
+            errors.append(
+                f"{text} is text for {name!r}, who is not on the web-terminal roster and "
+                f"has no person file {person_file}; per-user text is built only into a "
+                f"person's own render.\n  Add {name!r} to the roster with a person file "
+                f"{person_file} (it may be empty), or move the text into {base}, the "
+                f"shared base every web-terminal login reads, and delete {text}."
+            )
+    return errors
+
+
+def _login_kind(name: str, web_terminals: Any) -> str:
+    """``"shared"``, ``"person"`` or ``"unknown"``: what *name* is on the roster."""
+    from osprey.deployment.web_terminals.roster import as_dict, entry_is_shared
+
+    from .build_profile_person_binding import app_render_names, roster_cards
+
+    subtree = as_dict(web_terminals)
+    if name in app_render_names(web_terminals):
+        return "shared"
+    card = roster_cards(subtree).get(name)
+    if card is None:
+        return "unknown"
+    if not isinstance(card, Mapping):
+        return "person"
+    try:
+        return "shared" if entry_is_shared(dict(card)) else "person"
+    except ValueError:
+        return "person"
 
 
 def _level_words(card: Any) -> str:
