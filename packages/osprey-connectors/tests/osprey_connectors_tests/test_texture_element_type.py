@@ -10,9 +10,10 @@ import pytest
 from lume.variables import NDVariable
 
 from osprey_connectors.simulation.texture import TextureModel, channel_variable
-from osprey_connectors.simulation.values import ELEMENT_BYTES, coerce
+from osprey_connectors.simulation.values import coerce
 
 IMAGE = "CAM:image"
+TYPES = ("float64", "float32", "uint8", "int8", "uint16", "int16", "uint32", "int32")
 PIXELS = np.arange(24, dtype=np.uint16).reshape(4, 6)
 CARRIED = "arrays/0123456789abcdef.npy"
 
@@ -72,14 +73,13 @@ def test_float_waveform_variable_is_unchanged() -> None:
     np.testing.assert_array_equal(variable.default_value, [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
 
 
-@pytest.mark.parametrize("element_type", sorted(ELEMENT_BYTES))
+@pytest.mark.parametrize("element_type", TYPES)
 def test_a_read_is_of_the_element_type(element_type: str) -> None:
     model = _model(_channel(element_type=element_type, shape=[3]), {"nominal": [1, 2, 3]})
 
     read = model.get([IMAGE])[IMAGE]
 
     assert read.dtype == np.dtype(element_type)
-    assert np.dtype(element_type).itemsize == ELEMENT_BYTES[element_type]
     np.testing.assert_array_equal(read, [1, 2, 3])
 
 

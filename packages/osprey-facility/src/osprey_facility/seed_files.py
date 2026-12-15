@@ -30,12 +30,10 @@ from pathlib import Path, PurePosixPath
 from typing import Any, NamedTuple
 
 __all__ = [
-    "ArrayHeader",
     "array_header",
     "element_problem",
     "is_float_type",
     "is_array_file",
-    "DEFAULT_ELEMENT_TYPE",
     "ELEMENT_BYTES",
     "ELEMENT_TYPE",
     "NOMINAL_FILE",
@@ -51,7 +49,7 @@ NOMINAL_FILE = "nominal_file"
 ELEMENT_TYPE = "element_type"
 
 #: The element type of a waveform channel that states none.
-DEFAULT_ELEMENT_TYPE = "float64"
+_DEFAULT_ELEMENT_TYPE = "float64"
 
 #: The element types a waveform channel may state, each with the bytes of one element.
 ELEMENT_BYTES: dict[str, int] = {
@@ -211,7 +209,7 @@ def element_problem(numbers: Iterable[float], stated: str) -> str | None:
     Returns:
         One clause that names the first number the type does not take.
     """
-    if stated == DEFAULT_ELEMENT_TYPE:
+    if stated == _DEFAULT_ELEMENT_TYPE:
         return None
     if is_float_type(stated):
         for number in numbers:
@@ -230,7 +228,7 @@ def element_problem(numbers: Iterable[float], stated: str) -> str | None:
 def element_type(channel: Mapping[str, Any]) -> str:
     """The element type the waveform *channel* states, or ``float64`` when it states none."""
     stated = channel.get(ELEMENT_TYPE)
-    return DEFAULT_ELEMENT_TYPE if stated is None else str(stated)
+    return _DEFAULT_ELEMENT_TYPE if stated is None else str(stated)
 
 
 def tree_file(facility_dir: Path, relative: object) -> Path | None:

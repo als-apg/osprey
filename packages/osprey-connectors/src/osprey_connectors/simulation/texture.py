@@ -77,7 +77,7 @@ import math
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, Literal
+from typing import TYPE_CHECKING, Final, Literal
 
 import numpy as np
 import numpy.typing as npt
@@ -115,7 +115,6 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 __all__ = [
     "TEXTURE_OWNER",
     "TextureModel",
-    "channel_dtype",
     "channel_value_type",
     "channel_variable",
     "is_float_channel",
@@ -138,9 +137,9 @@ def channel_value_type(channel: ChannelRecord) -> str:
     return channel.get("value_type") or values.DEFAULT_VALUE_TYPE
 
 
-def channel_dtype(channel: ChannelRecord) -> np.dtype[Any]:
+def _channel_dtype(channel: ChannelRecord) -> np.dtype[np.generic[object]]:
     """The dtype of a waveform channel's array: its ``element_type``, ``float64`` without one."""
-    return np.dtype(channel.get("element_type") or values.DEFAULT_ELEMENT_TYPE)
+    return np.dtype(channel.get("element_type") or "float64")
 
 
 def is_float_channel(channel: ChannelRecord) -> bool:
@@ -244,7 +243,7 @@ def channel_variable(channel: ChannelRecord, nominal: values.StoredValue) -> Var
         )
     if value_type == "waveform":
         shape = tuple(int(size) for size in channel["shape"])
-        dtype = channel_dtype(channel)
+        dtype = _channel_dtype(channel)
         return NDVariable(
             name=address,
             shape=shape,
@@ -436,7 +435,7 @@ class TextureModel(LUMEModel):
                 f"numbers: {refusal}"
             ) from None
         shape = [int(size) for size in channel.get("shape") or ()]
-        dtype = channel_dtype(channel)
+        dtype = _channel_dtype(channel)
         if not isinstance(array, np.ndarray) or array.dtype != dtype:
             raise ValueError(
                 f"the seed of {address} names {named}, which holds "
@@ -831,7 +830,7 @@ class TextureModel(LUMEModel):
             elif values.is_waveform(channel_value_type(channel)):
                 record = self._pulse(name)
                 array = held if record is None else self._pulse_trace(name, record, t_s)
-                outputs[name] = np.asarray(array, dtype=channel_dtype(channel)).reshape(
+                outputs[name] = np.asarray(array, dtype=_channel_dtype(channel)).reshape(
                     tuple(int(size) for size in channel["shape"])
                 )
             else:

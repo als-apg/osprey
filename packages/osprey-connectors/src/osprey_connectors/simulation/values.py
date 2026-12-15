@@ -13,7 +13,7 @@ Stored representations:
   product of ``shape``.
 
 A waveform channel states the type of its elements as ``element_type``, one of
-:data:`ELEMENT_BYTES`; one that states none holds 64-bit floats. The stored
+eight numeric types; one that states none holds 64-bit floats. The stored
 representation is the same list for every element type; an integer type takes
 whole numbers inside its range, and ``float32`` numbers a 32-bit float holds
 as finite.
@@ -55,9 +55,9 @@ _SHORT_TEXT_BYTES = 39
 StoredValue: TypeAlias = float | int | str | list[float]
 
 #: The element type of a waveform channel that states none.
-DEFAULT_ELEMENT_TYPE = "float64"
+_DEFAULT_ELEMENT_TYPE = "float64"
 #: The element types a waveform channel may state, each with the bytes of one element.
-ELEMENT_BYTES: Mapping[str, int] = MappingProxyType(
+_ELEMENT_BYTES: Mapping[str, int] = MappingProxyType(
     {
         "float64": 8,
         "float32": 4,
@@ -74,15 +74,12 @@ _FLOAT32_MAX = 3.4028234663852886e38
 
 __all__ = [
     "DEFAULT_BOOL_OPTIONS",
-    "DEFAULT_ELEMENT_TYPE",
     "DEFAULT_VALUE_TYPE",
-    "ELEMENT_BYTES",
     "GATED_TYPES",
     "LABELLED_TYPES",
     "StoredValue",
     "channel_labels",
     "coerce",
-    "is_float_element",
     "is_waveform",
     "zero",
 ]
@@ -93,24 +90,19 @@ def is_waveform(value_type: str | None) -> bool:
     return value_type == _WAVEFORM
 
 
-def is_float_element(element_type: str | None) -> bool:
-    """Whether a waveform of ``element_type`` holds floats; ``None`` means ``float64``."""
-    return (element_type or DEFAULT_ELEMENT_TYPE).startswith("float")
-
-
 def _element_span(element_type: str) -> tuple[float, float, bool]:
     """The least and greatest number ``element_type`` takes, and whether only whole ones.
 
     Raises:
-        ValueError: ``element_type`` is none of :data:`ELEMENT_BYTES`.
+        ValueError: ``element_type`` is none of the eight.
     """
-    if element_type not in ELEMENT_BYTES:
+    if element_type not in _ELEMENT_BYTES:
         raise ValueError(
-            f"unknown element_type {element_type!r} (expected one of {list(ELEMENT_BYTES)})"
+            f"unknown element_type {element_type!r} (expected one of {list(_ELEMENT_BYTES)})"
         )
     if element_type == "float32":
         return -_FLOAT32_MAX, _FLOAT32_MAX, False
-    bits = 8 * ELEMENT_BYTES[element_type]
+    bits = 8 * _ELEMENT_BYTES[element_type]
     if element_type.startswith("u"):
         return 0, 2**bits - 1, True
     return -(2 ** (bits - 1)), 2 ** (bits - 1) - 1, True
@@ -280,7 +272,8 @@ def coerce(
             long-text ``string`` channel; a ``string`` channel without it
             is short text.
         element_type: The element type of a ``waveform`` channel, one of
-            :data:`ELEMENT_BYTES`; ``None`` means ``float64``. Read for a
+            ``float64``, ``float32``, ``uint8``, ``int8``, ``uint16``, ``int16``,
+            ``uint32`` and ``int32``; ``None`` means ``float64``. Read for a
             waveform only.
 
     Returns:
@@ -333,7 +326,7 @@ def coerce(
                 value, value_type, f"expected {size} values for shape {list(shape or ())}"
             )
         stored = [float(item) for item in reals]
-        if element_type is not None and element_type != DEFAULT_ELEMENT_TYPE:
+        if element_type is not None and element_type != _DEFAULT_ELEMENT_TYPE:
             low, high, whole = _element_span(element_type)
             for number in stored:
                 if whole and not number.is_integer():
