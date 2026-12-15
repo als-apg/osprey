@@ -90,17 +90,6 @@ hooks:
   - focus-validate    # Strip stale artifact IDs from focus_state.txt on each prompt
   - panels-context    # Inject the web terminal panel inventory into agent context
 
-rules:
-  - safety              # Core safety rules: never write without approval
-  - error-handling      # Standard error handling and retry guidance
-  - artifacts           # Rules for saving diagnostic and tuning artifacts
-  - facility            # Facility-level conventions (naming, units, logbook)
-  - workflows           # Approved workflow patterns (scan, ramp, restore)
-  - timezone            # Always localise timestamps to facility timezone
-  - python-execution    # Rules governing Python executor sandbox usage
-  - data-visualization  # Rules for producing control-room-ready plots
-  - control-system-safety  # EPICS PV safety: alarm limits, soft-IOC guards
-
 skills:
   - diagnose        # Run a structured fault-diagnosis workflow
   - setup-mode      # Toggle between interactive and automated operating modes

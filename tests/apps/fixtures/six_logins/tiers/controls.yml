@@ -2,15 +2,11 @@
 # server, with the skill that goes with it and the application's panel.
 name: Controls
 lists: own
-claude_md_template: CLAUDE.md.j2
 default_panel: system-health
 channel_finder_mode: in_context
 hooks:
   - approval
   - error-guidance
-rules:
-  - safety
-  - facility
 skills:
   - skills/controls-diag
 agents:

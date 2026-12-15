@@ -37,16 +37,16 @@ PINNED_PRESET_HASHES: dict[str, str] = {
     # A digest moves whenever its preset's resolved content does, and the commit
     # that moves it says why. A comment is not resolved content, and neither is
     # a key the hash pops before digesting, so editing either moves nothing.
-    "demo": ("sha256:1c1640025ef57c7e38ff282828ee7fd75ff8e2db3008e9b82322deadac58775e"),
-    "hello-world": ("sha256:fe5db225cd6063d472efecb81af5e3737ee41ab58449466abb27d865273a5a92"),
+    "demo": ("sha256:e80f2eacff3fdbab63f35543bcbd817a9f54fc0ae4921b2b5aa8e7b0965f13b1"),
+    "hello-world": ("sha256:0a4c3a2f80c2a202fef4c2229ffaa67be304bc684726047b4c660ec7f088f064"),
     "tiers/admin": ("sha256:7a009940d0ae68c4c5861ec25cce491982376ae5cadf9fc8917739a456a9eddd"),
     "tiers/readonly": ("sha256:8d24dbff3b01876824e3fc10ac61595d9e841feddf632064894ceef7e5031a81"),
     "tiers/readwrite": ("sha256:b9d4b4bbc15d569649062636055ae0a9997948679b7ec84228991e287b7df2a3"),
     "tiers/channel-finder": (
-        "sha256:fae0acda4aeea5d60ce3815317c71cdeb521c94b8fe386da5b6dac9146dccb5f"
+        "sha256:b61862fa071d48b103689c307dcb48403648e7b10a490387c6f1e935aab75d52"
     ),
-    "tiers/knowledge": ("sha256:807cebbe516e4e0d58b291d64d502e893823b1408d48c3f38926aef81fc69d9c"),
-    "tiers/logbook": ("sha256:615bbc1fe3ad1d3e6101531664e48100159a95bf98178cbdc7daa190f72cb4f1"),
+    "tiers/knowledge": ("sha256:909972ecd11bfe99ae18a729cca7f9723085eb7ba10c64c3fb9a4f9548e5fb25"),
+    "tiers/logbook": ("sha256:4eaa7c73e6a0df332800ab8f0d395982afd3e67288e157bb79ab25e5c8061226"),
 }
 
 

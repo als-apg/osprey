@@ -61,7 +61,7 @@ import pytest
 import yaml
 
 from osprey.cli.build_cmd import _profile_data_bundle
-from osprey.cli.build_persistence import _apply_config_overrides
+from osprey.cli.build_persistence import _apply_config_overrides, read_pieces_record
 from osprey.cli.build_profile import BuildProfile, resolve_build_profile
 from osprey.cli.build_profile_document import retired_write_answer
 from osprey.cli.build_profile_load import _KNOWN_PROFILE_KEYS, load_profile
@@ -269,13 +269,11 @@ APP_KIND_KEYS = frozenset(
     {
         "name",
         "hooks",
-        "rules",
         "skills",
         "agents",
         "output_styles",
         "web_panels",
         "default_panel",
-        "claude_md_template",
         "channel_finder_mode",
         "config",
         "mcp_servers",
@@ -291,20 +289,18 @@ APP_REQUIRED_KEYS = frozenset(
     {
         "name",
         "hooks",
-        "rules",
         "skills",
         "agents",
         "output_styles",
         "web_panels",
         "default_panel",
-        "claude_md_template",
         "channel_finder_mode",
         "config",
         "mcp_servers",
         "lists",
     }
 )
-_APP_LIST_KEYS = ("hooks", "rules", "skills", "agents", "output_styles", "web_panels")
+_APP_LIST_KEYS = ("hooks", "skills", "agents", "output_styles", "web_panels")
 _APP_FORBIDDEN_KEYS = frozenset(
     {"extends", "exclude", "services", "deployed_services", "provider", "deploy_services"}
 )
@@ -406,19 +402,18 @@ def test_app_default_panel_is_one_of_its_panels(app: str) -> None:
 
 
 @pytest.mark.parametrize("app", APP_NAMES)
-def test_app_brief_template_ships(app: str) -> None:
-    from osprey.agent_runner.build_artifacts.catalog import BuildArtifactCatalog
+def test_app_brief_piece_ships(app: str) -> None:
+    """Each app's brief is its login's role piece: a bundled source placed by that login."""
+    from osprey.agent_runner.build_artifacts.catalog import instruction_pieces, piece_readers
 
-    template = _load_app(app)["claude_md_template"]
-    assert template == f"CLAUDE.{app}.md.j2"
-    shipped = Path(__file__).resolve().parents[2] / "src/osprey/templates/claude_code" / template
-    assert shipped.is_file(), f"tiers/{app}.yml names a brief that does not ship: {template}"
-    names = {
-        a.canonical_name
-        for a in BuildArtifactCatalog.default()._by_name.values()
-        if a.template_path == template
-    }
-    assert names == {f"claude-md-{app}"}
+    piece = instruction_pieces().get(f"{app}-assistant")
+    assert piece is not None, f"the {app} brief has no role piece"
+    shipped = (
+        Path(__file__).resolve().parents[2] / "src/osprey/templates/claude_code" / piece.source
+    )
+    assert shipped.is_file(), f"the {app} brief does not ship: {piece.source}"
+    assert piece.condition == f"{app}-login"
+    assert piece.readers == piece_readers("main", "always", ("claude-md",))
 
 
 @pytest.mark.parametrize("app", APP_NAMES)
@@ -451,11 +446,6 @@ def test_app_pins_every_write_key_off_and_lists_no_write_hooks(app: str) -> None
     assert _stated_writes(document["config"]) == "never"
     assert not ({"writes-check", "limits"} & set(document["hooks"]))
     assert not ({"events", "bluesky"} & set(document["web_panels"]))
-
-
-@pytest.mark.parametrize("app", APP_NAMES)
-def test_app_keeps_the_safety_rule(app: str) -> None:
-    assert "safety" in _load_app(app)["rules"]
 
 
 def test_logbook_app_keeps_the_graph_and_the_logbook_surface() -> None:
@@ -502,7 +492,6 @@ def test_app_selections_name_shipped_artifacts(app: str) -> None:
     document = _load_app(app)
     selections = (
         ("hooks", "hooks"),
-        ("rules", "rules"),
         ("skills", "skills"),
         ("agents", "agents"),
         ("output_styles", "output-styles"),
@@ -1293,7 +1282,6 @@ class TestDemoTiersAndApps:
             layers[f"tiers/{n}"] for n in ("readonly", "readwrite", "admin")
         )
         for tier in (readonly, readwrite, admin):
-            assert tier.rules == base.rules
             assert tier.hooks == base.hooks
             assert tier.agents == base.agents
             assert tier.output_styles == base.output_styles
@@ -1569,7 +1557,7 @@ class TestDemoTiersAndApps:
         the graph server render. So the store's bolt address is projected into
         this render beside its own corpus key, the server is in ``.mcp.json``
         and its read tools are allowed, the graph subagent and the ``safety``
-        rule come with the app, and nothing that reaches the machine does: no
+        rule piece (composed into ``CLAUDE.md``) come with the app, and nothing that reaches the machine does: no
         controls, python, bluesky or health server, no JUPYTER tab, no
         control-target picker, and every write switch off.
         """
@@ -1589,8 +1577,15 @@ class TestDemoTiersAndApps:
 
         agents = sorted(p.stem for p in (project / ".claude" / "agents").glob("*.md"))
         assert "facility-knowledge-graph" in agents
-        rules = sorted(p.stem for p in (project / ".claude" / "rules").glob("*.md"))
-        assert "safety" in rules
+        record = read_pieces_record(project)
+        assert record is not None
+        composed = {
+            row["name"]: row["body"]
+            for row in record["pieces"]
+            if row["present"] and any(r["home"] == "claude-md" for r in row["readers"])
+        }
+        assert "safety" in composed
+        assert composed["safety"].strip() in (project / "CLAUDE.md").read_text(encoding="utf-8")
 
         assert "jupyter" not in config["web"]["panels"]
         assert config["web"]["control_target_picker"] is False
@@ -1914,22 +1909,14 @@ class TestControlTargetPicker:
 
 
 class TestWebTerminalContextShipped:
-    """Every built project — not just the ``demo`` bundle —
-    carries the ``docker/web-terminal-context/base.md`` that seeding
-    requires. The framework ships a generic FALLBACK from its template root:
-    ``modules.web_terminals.enabled`` is a config key any profile can turn
-    on, so any bundle may end up seeding a user, and without a baseline
-    ``osprey up`` brings up the whole stack and then aborts at the seed step.
-    A profile's own ``web-terminal-context/base.md`` overrides the fallback.
+    """The shared web-terminal base text ships as a bundled instruction piece,
+    ``web-terminal-base``, placed into every web-terminal login's ``CLAUDE.md``
+    at build time. No built project carries a ``docker/web-terminal-context/``
+    copy of it, and seeding a running container needs none: it only clears
+    what earlier seeds left there."""
 
-    The path is PROJECT-relative (``seeding._CONTEXT_RELPATH``), and in a
-    deployment repo the rendered project is the ``build/`` zone — which is why
-    the seeding test below places the render there rather than treating it as
-    the repo root."""
-
-    def test_built_project_ships_base_md(self, tmp_path: Path) -> None:
+    def test_built_project_carries_no_context_tree(self, tmp_path: Path) -> None:
         from osprey.cli.templates.manager import TemplateManager
-        from osprey.deployment.web_terminals import seeding
 
         project_dir = create_project_as_built(
             TemplateManager(),
@@ -1938,70 +1925,39 @@ class TestWebTerminalContextShipped:
             data_bundle="demo",
             context={"channel_finder_mode": "hierarchical"},
         )
-        base_md = project_dir / seeding._CONTEXT_RELPATH / "base.md"
-        assert base_md.is_file()
-        assert base_md.read_text(encoding="utf-8").strip() != ""
+        assert not (project_dir / "docker" / "web-terminal-context").exists()
 
     def test_base_md_is_package_data(self) -> None:
         """The template source is reachable through ``importlib.resources``, so
         it is packaged rather than only present in a source checkout — a build
-        from an installed wheel has nothing to copy otherwise."""
+        from an installed wheel has no text to place otherwise."""
         from importlib.resources import files
 
         base_md = files("osprey.templates").joinpath("claude_code/web-terminal-context/base.md")
         assert base_md.is_file()
         assert base_md.read_text(encoding="utf-8").strip() != ""
 
-    def test_non_demo_bundle_ships_base_md(self, tmp_path: Path) -> None:
-        """A bundle that ships no render content of its own still gets the
-        framework baseline."""
-        from osprey.cli.templates.manager import TemplateManager
-        from osprey.deployment.web_terminals import seeding
+    def test_the_shared_base_is_a_bundled_piece(self) -> None:
+        """Every bundle's web-terminal logins read the same bundled piece."""
+        from osprey.agent_runner.build_artifacts.catalog import instruction_pieces, piece_readers
 
-        project_dir = create_project_as_built(
-            TemplateManager(),
-            project_name="ctx-ship-hello",
-            output_dir=tmp_path,
-            data_bundle="hello_world",
-        )
-        base_md = project_dir / seeding._CONTEXT_RELPATH / "base.md"
-        assert base_md.is_file()
-        assert base_md.read_text(encoding="utf-8").strip() != ""
+        piece = instruction_pieces().get("web-terminal-base")
+        assert piece is not None
+        assert piece.source == "web-terminal-context/base.md"
+        assert piece.readers == piece_readers("everyone", "always", ("claude-md",))
 
     def test_non_demo_bundle_seeds_successfully(self, tmp_path: Path, monkeypatch) -> None:
-        """A seeded roster on a non-demo bundle reaches the
-        CLAUDE.md write instead of aborting on a missing base.md — the
-        pre-flight ``RuntimeError`` such a project hit before base.md became
-        framework-layer.
-
-        The render is placed where a deployment repo keeps it — as the repo's
-        ``build/`` zone — because that is where seeding resolves the overlay
-        tree. Seeding from the repo root is the deploy verbs' working
-        directory, so this exercises the real pairing rather than a bare
-        project directory no deployment has.
-        """
-        import shutil
+        """A seeded roster on a non-demo bundle reconciles its container with no
+        overlay tree at all: it removes the retired context rule and writes
+        no context of its own."""
         import subprocess
 
-        from osprey.cli.templates.manager import TemplateManager
         from osprey.deployment.web_terminals import seeding
 
-        rendered = create_project_as_built(
-            TemplateManager(),
-            project_name="ctx-seed-hello",
-            output_dir=tmp_path,
-            data_bundle="hello_world",
-        )
         repo = tmp_path / "repo"
         repo.mkdir()
-        project_dir = repo / "build"
-        shutil.move(str(rendered), str(project_dir))
-        base_content = (project_dir / seeding._CONTEXT_RELPATH / "base.md").read_text(
-            encoding="utf-8"
-        )
-
         container = web_container_name("ctx-seed-hello", "alice")
-        seeded: list[bytes | None] = []
+        scripts: list[str] = []
 
         def _fake_run(argv, capture_output=True, text=False, env=None, check=False, input=None):  # noqa: ARG001 - the keywords subprocess.run is called with
             if argv[1] == "inspect":
@@ -2011,8 +1967,8 @@ class TestWebTerminalContextShipped:
                 return subprocess.CompletedProcess(
                     argv, returncode=0, stdout="1000:1000\n", stderr=""
                 )
-            if len(argv) >= 9 and "cat >" in argv[8]:
-                seeded.append(input)
+            if len(argv) >= 9:
+                scripts.append(argv[8])
             return subprocess.CompletedProcess(argv, returncode=0, stdout=b"", stderr=b"")
 
         scoped(monkeypatch, seeding, "subprocess", run=_fake_run)
@@ -2038,4 +1994,6 @@ class TestWebTerminalContextShipped:
             }
         )
 
-        assert seeded == [base_content.encode("utf-8")]
+        (script,) = scripts
+        assert 'rm -f "$2"' in script
+        assert "cat >" not in script
