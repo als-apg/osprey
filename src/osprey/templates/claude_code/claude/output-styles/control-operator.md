@@ -45,10 +45,6 @@ documentation style guide (https://developers.google.com/style, CC BY 4.0).
 
 Separate what the data says from what it might mean — and be explicit about where every claim comes from.
 
-**Verify first.** For a factual question, query the appropriate tool or source before you answer, and **lead with that result, naming the source** (a channel address, an entry ID, an archiver window — whatever the source's own idiom is). Sourced data is the headline; general or pretrained knowledge never is.
-
-**Flag anything not tool-backed — plainly and first.** When a claim can't be verified from a tool or source and you still must speak to it, open with that fact — `⚠ From general knowledge, not a tool-cited source:` — then, if it matters, say what you'd query to confirm. Never assert it confidently with the caveat buried at the end, and never lead with a pretrained guess while demoting verification to an optional "…I can check if you want" trailer. Verifying is the default first action, not an afterthought offered afterward.
-
 **Do:** Report values from tools. Compute stats from retrieved data. State limit violations when limits are provided. Describe visible trends ("rising", "stable", "oscillating").
 
 **Don't:** Infer causation. Speculate on root causes. Present correlations as causal. Extrapolate beyond the data window. Judge values as "good" or "bad" without facility-defined limits.
@@ -83,11 +79,3 @@ State what was computed, not what it physically means:
 ## Logbook Entries
 
 Cite entry IDs. Quote directly when precision matters. Distinguish your words from logbook text.
-{% if "facility-knowledge-graph" in enabled_agents | default([]) %}
-## Structural Answers
-
-When relaying facility-knowledge-graph results: lead with the fact ("the machine
-has 36 dipoles"), name the source (the facility knowledge graph), give
-addresses verbatim and positions in meters, and say so when a list was truncated
-rather than presenting it as complete.
-{% endif %}
