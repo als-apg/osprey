@@ -25,6 +25,7 @@ from osprey.services.virtual_accelerator.serving.runner_config import (
     server_health_addresses,
     setting_records,
 )
+from osprey.services.virtual_accelerator.serving.step_clock import StepClock
 from osprey_connectors.simulation.composite import Composite
 from osprey_connectors.simulation.view import PERIODIC_SERVER_HEALTH, SCHEMAS, SimulatorView
 from tests._simulator_view import view_channel
@@ -234,6 +235,7 @@ def test_two_periodic_passes_publish_an_advanced_heartbeat(
     )
     monkeypatch.setattr(Runner, "_post_outputs", lambda _self, values, _ts: posted.append(values))
     runner = object.__new__(ModelRunner)
+    runner._step_clock = StepClock()
     runner.model = composite
     runner.queue = queue.Queue()
     runner._cycle_requested_names = ()
@@ -276,11 +278,13 @@ def test_a_text_health_address_is_a_ca_string_and_the_rest_keep_their_spec(
         made = object.__new__(cls)
         made.pvdb = {}
         made.ca_pvs = {}
+        made.providers = {}
         made.supports_ca = True
         made.supports_pva = False
         made._pv_meta = {}
         made.pv_handlers = {}
         made._server_health = frozenset({ENGINEER, HEARTBEAT})
+        made._view = view
         return made
 
     served, plain = runner(ModelRunner), runner(Runner)
@@ -292,4 +296,46 @@ def test_a_text_health_address_is_a_ca_string_and_the_rest_keep_their_spec(
 
     assert served.pvdb[ENGINEER] == {"type": "string", "asyn": True}
     assert served.pvdb[HEARTBEAT] == plain.pvdb[HEARTBEAT]
+    # A model's status is no channel of the view: it keeps the base class's form.
+    assert served.pvdb[STATUS] == plain.pvdb[STATUS]
     assert served.pvdb[STATUS]["type"] == "char"
+
+
+def test_a_text_channel_is_served_in_the_form_the_view_states() -> None:
+    """Short text is a CA string; text with a stated length is a char array of it."""
+    pytest.importorskip("lume_pva_apg")
+    from types import SimpleNamespace
+
+    from lume.variables import StrVariable
+    from lume_pva_apg.runner import Runner
+    from lume_pva_apg.variables import find_variable_handler
+
+    from osprey.services.virtual_accelerator.serving.runner import ModelRunner
+
+    shapes: dict[str, tuple[int, ...] | None] = {"T:SHORT": None, "T:LONG": (120,)}
+    made = object.__new__(ModelRunner)
+    made._step_clock = StepClock()
+    made.pvdb = {}
+    made.ca_pvs = {}
+    made.providers = {}
+    made.supports_ca = True
+    made.supports_pva = False
+    made._pv_meta = {}
+    made.pv_handlers = {}
+    made._server_health = frozenset()
+    made._view = SimpleNamespace(channel=lambda name: SimpleNamespace(shape=shapes[name]))
+    plain = object.__new__(Runner)
+    plain.__dict__.update(
+        {**made.__dict__, "pvdb": {}, "ca_pvs": {}, "providers": {}, "pv_handlers": {}}
+    )
+
+    for address in (*shapes, "T:NOT:IN:THE:VIEW"):
+        var = StrVariable(name=address, default_value="", read_only=False)
+        handler = find_variable_handler(type(var))
+        ModelRunner._add_pv(made, address, var, False, "", handler)
+        Runner._add_pv(plain, address, var, False, "", handler)
+
+    assert made.pvdb["T:SHORT"] == {"type": "string", "asyn": True}
+    assert made.pvdb["T:LONG"] == {**plain.pvdb["T:LONG"], "count": 120}
+    assert made.pvdb["T:LONG"]["type"] == "char"
+    assert made.pvdb["T:NOT:IN:THE:VIEW"] == plain.pvdb["T:NOT:IN:THE:VIEW"]

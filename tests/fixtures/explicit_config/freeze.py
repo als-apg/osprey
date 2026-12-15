@@ -14,7 +14,7 @@ A **cell** is one ``(preset, channel_finder_mode)`` pair. For each cell the
 script runs, in a scratch directory::
 
     python -m osprey init <PROJECT_NAME> --preset <preset> --no-git \\
-        [--set channel_finder_mode=<mode>]
+        --set 'apps={}' [--set channel_finder_mode=<mode>]
     python -m osprey build
 
 and stores ``yaml.safe_load`` of every ``config.yml`` the build emits, one file
@@ -158,6 +158,12 @@ PRESETS: tuple[str, ...] = (
 #: name becomes ``project_name`` and reaches the render in container names and
 #: paths — a per-cell name would make the fixtures depend on the scratch layout.
 PROJECT_NAME = "osprey-freeze"
+
+#: The ``--set`` edit every cell is initialised with: no application. A preset
+#: may list one (``demo`` lists ``panel-builder``), and what an application
+#: projects into a render is pinned by ``tests/apps/test_projection_goldens.py``.
+#: These fixtures hold the render of the preset's own ``config:``.
+NO_APPLICATION_EDIT = "apps={}"
 
 #: Directory name for a cell of a preset that runs no channel finder, and so
 #: admits no ``channel_finder_mode``. Not a mode name: no ``--set`` is passed.
@@ -630,7 +636,9 @@ def verify_capture_is_complete(project: Path, masked: Mapping[str, dict[str, Any
     compose network that drives the target is compared with the captures
     readdressed as the build readdresses it
     (:func:`osprey.deployment.compose_generator.in_network_gateways`), and only
-    with those.
+    with those. The copy of a container that answers for the logins it serves is
+    compared with the captures at the tier the build stages it at
+    (:func:`osprey.deployment.compose_generator.with_shared_container_tier`).
 
     Args:
         project: The deployment repo.
@@ -642,7 +650,11 @@ def verify_capture_is_complete(project: Path, masked: Mapping[str, dict[str, Any
     Raises:
         RuntimeError: If some ``config.yml`` matches no captured document.
     """
-    from osprey.deployment.compose_generator import in_network_gateways
+    from osprey.deployment.compose_generator import (
+        answers_for_logins,
+        in_network_gateways,
+        with_shared_container_tier,
+    )
 
     build = project / "build"
     root_path = build / "config.yml"
@@ -657,9 +669,13 @@ def verify_capture_is_complete(project: Path, masked: Mapping[str, dict[str, Any
         document = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         candidates = list(masked.values())
         if _is_service_copy(path.relative_to(build)):
-            document, _ = split_login_tiers(document)
+            document, login_tiers = split_login_tiers(document)
             if _is_bridged_target_driver(root, path.parent):
                 candidates = readdressed
+            if login_tiers is not None and answers_for_logins(root, path.parent.name):
+                candidates = [
+                    with_shared_container_tier(captured, login_tiers) for captured in candidates
+                ]
         document = mask_document(document)
         relative = str(path.relative_to(build))
         if any(document == captured for captured in candidates):
@@ -703,6 +719,7 @@ def freeze_cell(
     record: dict[str, Any] = {"preset": preset, "mode": mode, "directory": f"{preset}/{mode_dir}"}
 
     init_args = ["init", PROJECT_NAME, "--preset", preset, "--no-git"]
+    init_args += ["--set", NO_APPLICATION_EDIT]
     if mode is not None:
         init_args += ["--set", f"channel_finder_mode={mode}"]
 

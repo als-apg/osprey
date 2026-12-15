@@ -38,10 +38,30 @@ EXTENSION_POINTS: Mapping[str, str] = {
     "osprey_connectors.archiver.ArchiverMetadata": (
         "an archiver's get_metadata answers in this type"
     ),
+    "osprey_connectors.command.CommandAct": "a caller describes the command it fires in this type",
+    "osprey_connectors.command.CommandBusyError": (
+        "a caller tells a command refused while its status is not idle from the others"
+    ),
+    "osprey_connectors.command.CommandNoEffectError": (
+        "a caller tells a command whose status never left idle from the others"
+    ),
+    "osprey_connectors.command.CommandStatusError": (
+        "a caller tells a status that cannot be watched from the others"
+    ),
+    "osprey_connectors.command.CommandTimeoutError": (
+        "a caller tells a command that did not finish in its bound from the others"
+    ),
+    "osprey_connectors.command.fire": "a caller fires a command channel and waits for its status",
     "osprey_connectors.connection.ConnectionSettings": "a connector author declares its settings",
     "osprey_connectors.connection.Credential": "a connector author declares its credentials",
     "osprey_connectors.connection.Login": "a connector author declares how it logs in",
     "osprey_connectors.connection.LoginKind": "a connector author names its login kind",
+    "osprey_connectors.control_context.record_path_under": (
+        "a test fixture places the control-context record under an agent-data root it holds"
+    ),
+    "osprey_connectors.control_system.clear_long_lived_session_mark": (
+        "a test process starts each test unmarked by an earlier test's session"
+    ),
     "osprey_connectors.control_system.raise_for_write_result": (
         "a caller holding one write result raises for a write that did not go through"
     ),
@@ -78,6 +98,9 @@ EXTENSION_POINTS: Mapping[str, str] = {
         "the pool hands every caller its connector in this type"
     ),
     "osprey_connectors.ipc.READONLY": "a caller asks the pool for a readonly child by this value",
+    "osprey_connectors.logger.QUIET_THIRD_PARTY_LOGGERS": (
+        "a test guard saves and restores the levels configure_logging() raises"
+    ),
     "osprey_connectors.put_log.PutLog": "an out-of-tree put-log backend subclasses it",
     "osprey_connectors.recovery.Recovery": "a recovery answers what it did in this type",
     "osprey_connectors.recovery.Supervised": "a supervisor's target meets this protocol",
@@ -89,6 +112,65 @@ EXTENSION_POINTS: Mapping[str, str] = {
     ),
     "osprey_connectors.simulation.composite.WriteRefusedError": (
         "a caller reads which channel a refused write names"
+    ),
+    "osprey_connectors.simulation.engine_runtime.EngineEntry": (
+        "a caller of EngineInventory builds it from entries of this type"
+    ),
+    "osprey_connectors.simulation.engines.Calibration": (
+        "an engine names a wiring record's curve in this type"
+    ),
+    "osprey_connectors.simulation.engines.EnginePlugin": (
+        "an out-of-tree engine implements this protocol"
+    ),
+    "osprey_connectors.simulation.engines.FacilityDefectError": (
+        "an engine raises it for a request its facility file cannot answer"
+    ),
+    "osprey_connectors.simulation.engines.Linear": (
+        "an engine reads a straight-line curve in this type"
+    ),
+    "osprey_connectors.simulation.engines.NoInverse": (
+        "an engine catches a curve with no way back by this type"
+    ),
+    "osprey_connectors.simulation.engines.OPTIONAL_NAMES": (
+        "an out-of-tree engine reads the optional names it may add"
+    ),
+    "osprey_connectors.simulation.engines.PreparedFacts": (
+        "prepared_facts returns this type; a caller reads its solve and length"
+    ),
+    "osprey_connectors.simulation.engines.REST_MASS_GEV": (
+        "an out-of-tree engine reads the electron rest mass it computes rigidity with"
+    ),
+    "osprey_connectors.simulation.engines.RIGIDITY_PER_MOMENTUM": (
+        "an out-of-tree engine converts momentum to rigidity with this factor"
+    ),
+    "osprey_connectors.simulation.engines.TIME_CONTRACT": (
+        "an out-of-tree evolving engine reads the time contract it meets"
+    ),
+    "osprey_connectors.simulation.engines.Table": ("an engine reads a sampled curve in this type"),
+    "osprey_connectors.simulation.engines.brho": (
+        "an out-of-tree engine computes a beam's rigidity with it"
+    ),
+    "osprey_connectors.simulation.engines.check_inverse": (
+        "an engine checks a record's way back with it at build"
+    ),
+    "osprey_connectors.simulation.engines.curve_from_record": (
+        "an engine reads a wiring record's curve with it"
+    ),
+    "osprey_connectors.simulation.engines.energy_factor": (
+        "an engine scales a physics value to another energy with it"
+    ),
+    "osprey_connectors.simulation.engines.evaluate": ("an engine applies a curve with it"),
+    "osprey_connectors.simulation.engines.field": (
+        "an engine reads a record's field by attribute or by key with it"
+    ),
+    "osprey_connectors.simulation.engines.shifted": (
+        "an engine moves a curve along its hardware axis with it"
+    ),
+    "osprey_connectors.simulation.engines.to_hardware": (
+        "an engine converts a physics value back to hardware units with it"
+    ),
+    "osprey_connectors.simulation.engines.to_physics": (
+        "an engine converts a hardware value to physics units with it"
     ),
     "osprey_connectors.simulation.logbook.PlotSeries": "a plot spec lists its series in this type",
     "osprey_connectors.simulation.series.BURST_WINDOW_TAUS": (
@@ -121,6 +203,9 @@ EXTENSION_POINTS: Mapping[str, str] = {
         "a word of the limits-mode vocabulary a config states"
     ),
     "osprey_connectors.types.SERVED": "a word of the serving vocabulary a config states",
+    "osprey_connectors.types.reset_second_real_block_warnings": (
+        "a test process forgets the once-per-shape warning between tests"
+    ),
     "osprey_connectors.write_authorization.Approver": "a grant says who approved it in this type",
     "osprey_connectors.write_authorization.ChannelRange": (
         "a grant and a request bound each channel in this type"
@@ -297,6 +382,16 @@ CHECKS: tuple[Check, ...] = (
         scope=("packages/*/src/**.py", "src/**.py", OWN_FILE),
         builtin=_check_public_names,
     ),
+    # The V1 freeze: the package's public API against the V1 contract release
+    # tag, read with griffe (so in the framework's environment, with history).
+    Check(
+        "connectors-v1-freeze",
+        "static",
+        BOTH,
+        (*kit.UV_RUN, "python", "scripts/check_connectors_v1_freeze.py"),
+        scope=("packages/osprey-connectors/src/**.py", "scripts/check_connectors_v1_freeze.py"),
+        needs=("uv", "history"),
+    ),
 )
 
 LANES: tuple[Lane, ...] = (
@@ -308,15 +403,28 @@ LANES: tuple[Lane, ...] = (
     Lane(
         "connectors-compat-plan",
         "reads the release tags",
-        ("scripts/ci/connectors_compat_matrix.py", "pyproject.toml"),
+        (
+            "scripts/ci/compat_matrix.py",
+            "pyproject.toml",
+        ),
     ),
     Lane(
         "connectors-compat",
         "installs released frameworks",
         (
             "packages/osprey-connectors/**",
-            "scripts/ci/connectors_compat_lane.py",
-            "scripts/ci/connectors_compat_matrix.py",
+            "scripts/ci/compat_lane.py",
+            "scripts/ci/compat_matrix.py",
+        ),
+    ),
+    Lane(
+        "connectors-v1-contract",
+        "installs the V1 contract release's tests",
+        (
+            "packages/osprey-connectors/**",
+            "scripts/ci/compat_lane.py",
+            "scripts/ci/pytest_plugins/connectors_compat_guard.py",
+            "scripts/check_connectors_v1_freeze.py",
         ),
     ),
 )

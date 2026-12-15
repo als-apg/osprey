@@ -204,9 +204,13 @@ def repo_with_logins(repo: Path) -> Path:
         "        index: 1\n"
     )
     (repo / "profile.yml").write_text(
-        "env:\n  defaults:\n    OSPREY_AUTH_PW_ALICE: alice\n    OSPREY_AUTH_PW_BOB: bob\n"
+        "name: demo\n"
+        "config:\n"
+        "  modules.web_terminals:\n"
+        "    users:\n"
+        "      - {name: alice, index: 0, password: alice}\n"
+        "      - {name: bob, index: 1, password: bob}\n"
     )
-    (repo / ".env").write_text("OSPREY_AUTH_PW_ALICE=alice\nOSPREY_AUTH_PW_BOB=bob\n")
     return repo
 
 
@@ -776,9 +780,7 @@ class TestClosingCallToAction:
     def test_a_password_the_operator_changed_is_not_shown(
         self, repo_with_logins: Path, recorder: Recorded
     ) -> None:
-        (repo_with_logins / ".env").write_text(
-            "OSPREY_AUTH_PW_ALICE=chosen-by-the-operator\nOSPREY_AUTH_PW_BOB=bob\n"
-        )
+        (repo_with_logins / ".env").write_text("OSPREY_AUTH_PW_ALICE=chosen-by-the-operator\n")
 
         print_summary_card(repo_with_logins, "running")
 
@@ -976,7 +978,7 @@ class TestStaleSeededLogins:
 
         printed = "\n".join(recorder.lines)
         assert "alice / alice · bob / bob" in printed
-        assert "passwd" not in printed
+        assert "Reset with" not in printed
 
 
 class TestNextStepCopy:

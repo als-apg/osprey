@@ -2,7 +2,7 @@
 
 A deployment whose profile mounts a machine root reads the machine facts from
 that root and its own ``knowledge/``, ``ariel/`` and ``benchmarks/`` from the
-content root, ``<data>/facility``. The pipeline takes the content root as the
+content root, ``facility/``. The pipeline takes the content root as the
 keyword-only ``content_dir``; left out, the one tree plays both roles, as
 before. Version-control metadata is never a fact of either root.
 """
@@ -16,19 +16,21 @@ from typing import Any
 
 import pytest
 
-from osprey.facility.build import build_facility_with_warnings
 from osprey.facility.bundled import classify
-from osprey.facility.errors import FacilityBuildError
-from osprey.facility.records import FacilityRecords
-from osprey.facility.render import facility_digest, render_facility_outputs
-from osprey.facility.roots import DEPLOYMENT_CONTENT_DIRS
 from osprey.facility.settings import (
     BENCHMARK_DATASET_PATH,
     VOCABULARY_ENABLED_KEY,
     fill_facility_settings,
 )
 from osprey.facility.views.benchmarks import BENCHMARK_DATASET_KEY
+from osprey.facility.views.outputs import render_facility_outputs
 from osprey.simulation import DEFAULT_SCENARIOS_KEY
+from osprey_facility.build import build_facility_with_warnings
+from osprey_facility.errors import FacilityBuildError
+from osprey_facility.records import FacilityRecords
+from osprey_facility.render import facility_digest
+from osprey_facility.roots import DEPLOYMENT_CONTENT_DIRS
+from tests._builds import FRAMEWORK_CHECKS
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE = REPO_ROOT / "src/osprey/templates/facilities/example"
@@ -112,7 +114,7 @@ def test_a_nested_git_edit_leaves_the_digest_unchanged(tmp_path: Path) -> None:
     nested = _git(tree, "records")
     (top / "HEAD").write_text("ref: refs/heads/other\n")
     (nested / "objects" / "ab").write_bytes(b"\x00blob")
-    (tree / "decks" / ".git").write_text("gitdir: ../../.git/modules/decks\n")
+    (tree / "simulation" / "decks" / ".git").write_text("gitdir: ../../.git/modules/decks\n")
 
     assert facility_digest(tree) == before
 
@@ -177,9 +179,11 @@ def built_both_ways(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     (machine / "knowledge").mkdir()
     (machine / "knowledge" / "stale.md").write_text(_STALE)
 
-    one_doc, one_warnings = build_facility_with_warnings(tree, project_name="site")
+    one_doc, one_warnings = build_facility_with_warnings(
+        tree, project_name="site", extra_checks=FRAMEWORK_CHECKS
+    )
     split_doc, split_warnings = build_facility_with_warnings(
-        machine, project_name="site", content_dir=content
+        machine, project_name="site", content_dir=content, extra_checks=FRAMEWORK_CHECKS
     )
     one_render = root / "render-one"
     split_render = root / "render-split"
@@ -314,6 +318,6 @@ def test_classify_skips_version_control_metadata(tmp_path: Path) -> None:
     before = classify(tree, TEMPLATE_ROOT)
     _git(tree)
     _git(tree, "records")
-    (tree / "decks" / ".git").write_text("gitdir: ../../.git/modules/decks\n")
+    (tree / "simulation" / "decks" / ".git").write_text("gitdir: ../../.git/modules/decks\n")
 
     assert classify(tree, TEMPLATE_ROOT) == before

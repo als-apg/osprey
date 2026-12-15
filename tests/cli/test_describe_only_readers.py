@@ -157,19 +157,10 @@ def test_a_silent_layer_inherits_the_host_tier() -> None:
     assert _write_rights(_card_profile({}), {}, "plain") == []
 
 
-def test_a_retired_layer_is_read_as_its_rewrite_over_a_normalized_host() -> None:
-    # The layer is a raw parse: its flat `false` is `never`, and it overrides the
-    # host's `allowed` — a merge of the raw section would answer `allowed`.
+def test_a_layer_word_overrides_the_host_word() -> None:
     profile = _card_profile({"control_system.writes": "allowed"})
-    readonly = {"ro": {"config": {"control_system.writes_enabled": False}}}
-    va_write = {
-        "va": {
-            "config": {
-                "control_system.writes_enabled": False,
-                "control_system.connector.virtual_accelerator.writes_enabled": True,
-            }
-        }
-    }
+    readonly = {"ro": {"config": {"control_system.writes": "never"}}}
+    va_write = {"va": {"config": {"control_system.writes": "allowed"}}}
 
     assert _write_rights(profile, readonly, "ro") == []
     assert _write_rights(_card_profile({}), va_write, "va") == ["rights allowed"]
@@ -231,12 +222,10 @@ def test_a_never_tier_reaching_live_is_not_a_live_writer(tmp_path) -> None:
     assert _live_writers(lint_profile_config(config, profile_root=tmp_path)) == []
 
 
-def test_a_retired_false_tier_over_an_allowed_profile_is_not_a_live_writer(tmp_path) -> None:
-    # Each layer is read as the build rewrites it, so the tier's flat `false`
-    # is `never` and overrides the profile's `allowed`.
+def test_a_never_tier_over_an_allowed_profile_is_not_a_live_writer(tmp_path) -> None:
     config = _walled_config(
         tmp_path,
-        {"control_system.writes_enabled": False},
+        {"control_system.writes": "never"},
         **{"control_system.type": "epics", "control_system.writes": "allowed"},
     )
 

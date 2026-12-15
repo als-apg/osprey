@@ -12,7 +12,7 @@ and :meth:`ConnectorFactory.create_service`.
 from __future__ import annotations
 
 import importlib
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, TypeVar
 
@@ -237,7 +237,11 @@ class ConnectorFactory:
 
     @classmethod
     def build_control_system_connector(
-        cls, config: Mapping[str, object] | None = None, *, control_target: str | None = None
+        cls,
+        config: Mapping[str, object] | None = None,
+        *,
+        control_target: str | None = None,
+        per_type_limits: bool = True,
     ) -> tuple[ControlSystemConnector, dict[str, object]]:
         """
         Build a control system connector and its type config, without connecting.
@@ -255,12 +259,28 @@ class ConnectorFactory:
                 - connector: Dict with connector-specific configs
             control_target: The control target this connector is being built
                 for — ``live``, ``va`` or ``standin``. Stamped on the instance
-                as ``_control_target`` and used to index the per-target
+                (read back as :attr:`ControlSystemConnector.control_target`)
+                and used to index the per-target
                 narrowing in the control-context record, and nothing else: the
                 deployment half of the write posture stays keyed on the
                 connector *type*. Callers
                 that have no target to name leave it ``None``, which is the
                 behaviour every caller had before the stamp existed.
+            per_type_limits: Which limits posture ``connect()`` loads. ``True``
+                (the default) stamps the type on the instance, so ``connect()``
+                loads the type's ``control_system.connector.<type>.limits_checking``
+                block, or the deployment-wide one when the type has none.
+                ``False`` leaves the instance with no type stamp, so
+                ``connect()`` loads the deployment-wide
+                ``control_system.limits_checking`` posture and its refusals
+                name those deployment-wide keys: for a caller that builds a
+                type only as a vehicle for a machine this config never tied to
+                that type (a worker lane that fell back to the deployment's
+                baseline type, say), whose limits block therefore does not
+                describe it. Nothing else moves: the transport and target
+                stamps and the type config returned are the same either way,
+                and so is everything ``connect()`` reads from that config,
+                gateways included.
 
         Returns:
             ``(connector, type_config)`` — the stamped but *unconnected*
@@ -330,7 +350,9 @@ class ConnectorFactory:
         # The one seam between construction and connect(): the write posture and
         # the limits posture are both per connector type, and connect() itself
         # already consults the stamp to load them.
-        connector._connector_type = connector_type
+        # A caller that asked for no type posture keeps the instance unstamped,
+        # which is exactly what connect() reads as "no per-type block".
+        connector._connector_type = connector_type if per_type_limits else None
         # On the same seam, the wire this instance speaks: computed once from the
         # type and the serving leaf, and echoed by a host child so its parent can
         # refuse a child that built the other venue.
@@ -358,7 +380,11 @@ class ConnectorFactory:
 
     @classmethod
     async def create_control_system_connector(
-        cls, config: Mapping[str, object] | None = None, *, control_target: str | None = None
+        cls,
+        config: Mapping[str, object] | None = None,
+        *,
+        control_target: str | None = None,
+        per_type_limits: bool = True,
     ) -> ControlSystemConnector:
         """
         Create, configure and connect a control system connector.
@@ -373,6 +399,8 @@ class ConnectorFactory:
                 :meth:`build_control_system_connector` documents it.
             control_target: The control target this connector is being built
                 for, stamped on the instance as
+                :meth:`build_control_system_connector` documents it.
+            per_type_limits: Whether the instance takes its type's posture, as
                 :meth:`build_control_system_connector` documents it.
 
         Returns:
@@ -395,7 +423,7 @@ class ConnectorFactory:
             >>> connector = await ConnectorFactory.create_control_system_connector(config)
         """
         connector, type_config = cls.build_control_system_connector(
-            config, control_target=control_target
+            config, control_target=control_target, per_type_limits=per_type_limits
         )
         await connector.connect(type_config)
         logger.debug(f"Created control system connector: {connector._connector_type}")
@@ -536,6 +564,46 @@ class ConnectorFactory:
         """List available archiver connector types."""
         return list(cls._archiver_connectors.keys())
 
+    @classmethod
+    def registered_control_system_paths(cls, names: Iterable[str]) -> dict[str, str]:
+        """Those of *names* this process registered beyond the built-ins, by dotted class path.
+
+        Built-in names are left out, whatever class holds them here, and so are
+        dotted names and names not registered here: any process resolves those
+        itself, or fails on them alike.
+
+        A connector-host child registers only the built-ins, so its parent
+        hands it the name it is to build this way in the init frame
+        (see :mod:`osprey_connectors.ipc._host`). Only that name: another
+        registration of the parent's may not import in the child.
+        """
+        registered = cls._control_system_connectors
+        return {
+            name: f"{registered[name].__module__}.{registered[name].__name__}"
+            for name in names
+            if name in registered and "." not in name and name not in _BUILTIN_CONTROL_SYSTEMS
+        }
+
+    @classmethod
+    def register_control_system_paths(cls, paths: Mapping[str, str]) -> None:
+        """Register each control-system name in *paths* to the class its dotted path names.
+
+        The inverse of :meth:`registered_control_system_paths`, run by a
+        connector-host child. A name already registered is replaced.
+
+        Raises:
+            ValueError: An entry is not a short name and a dotted path, or the
+                path names no ``ControlSystemConnector`` subclass.
+        """
+        for name, path in paths.items():
+            if not name or "." in name:
+                raise ValueError(f"registered control system name {name!r} is not a short name")
+            if "." not in path:
+                raise ValueError(
+                    f"registered control system {name!r}: {path!r} is not a dotted path"
+                )
+            cls.register_control_system(name, _dotted_class(path, _control_system_class))
+
 
 @dataclass(frozen=True)
 class BuiltinConnector:
@@ -594,6 +662,13 @@ BUILTIN_CONNECTORS: tuple[BuiltinConnector, ...] = (
         "osprey_connectors.control_system._tango_connector",
         "TangoConnector",
         "TANGO Controls control system connector (requires PyTango)",
+    ),
+    BuiltinConnector(
+        types.OPCUA,
+        "control_system",
+        "osprey_connectors.control_system._opcua_connector",
+        "OPCUAConnector",
+        "OPC UA control system connector (requires asyncua)",
     ),
     # The live stand-in is a soft IOC, so the EPICS connector is what reaches
     # it — but it registers under its own name rather than sharing 'epics'.

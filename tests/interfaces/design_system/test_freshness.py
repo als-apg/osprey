@@ -560,7 +560,7 @@ def test_canopy_host_declares_every_contract_name_and_the_marker() -> None:
     declared = _host_base_block()
     expected = {_HOST_PREFIX + name for name in HOST_CONTRACT_NAMES} | {_HOST_MARKER}
 
-    assert len(HOST_CONTRACT_NAMES) == 35
+    assert len(HOST_CONTRACT_NAMES) == 41
     assert set(declared) == expected, (
         f"missing={sorted(expected - set(declared))}, "
         f"not in the contract={sorted(set(declared) - expected)}"
@@ -570,13 +570,15 @@ def test_canopy_host_declares_every_contract_name_and_the_marker() -> None:
 
 
 #: The host names whose value is a shared token, each with that token: the
-#: pane header's height and the three scale tokens the CANOPY bar reads. Each
-#: must be exactly ``var(--<token>)``, never a copy of the token's value.
+#: pane header's height, the three scale tokens the CANOPY bar reads and the
+#: six chart series colours. Each must be exactly ``var(--<token>)``, never a
+#: copy of the token's value.
 _TOKEN_SOURCED_HOST_NAMES: dict[str, str] = {
     "bar-h": "wt-pane-head-height",
     "weight-medium": "weight-medium",
     "shadow-dropdown": "shadow-dropdown",
     "z-dropdown": "z-dropdown",
+    **{f"series-{n}": f"chart-series-{n}" for n in range(1, 7)},
 }
 
 #: The bar names appended to host contract v1, in the contract's order.
@@ -591,10 +593,15 @@ _BAR_HOST_NAMES: tuple[str, ...] = (
     "z-dropdown",
 )
 
+#: The series names that close host contract v1, in the contract's order.
+_SERIES_HOST_NAMES: tuple[str, ...] = tuple(f"series-{n}" for n in range(1, 7))
 
-def test_canopy_host_bar_names_close_the_contract_in_order() -> None:
-    """The eight bar names are the contract's last eight, in the contract's order."""
-    assert HOST_CONTRACT_NAMES[-len(_BAR_HOST_NAMES) :] == _BAR_HOST_NAMES
+
+def test_canopy_host_bar_names_precede_the_series_names_that_close_the_contract() -> None:
+    """The eight bar names come just before the six series names, which close the contract."""
+    assert HOST_CONTRACT_NAMES[-len(_SERIES_HOST_NAMES) :] == _SERIES_HOST_NAMES
+    bar_end = len(HOST_CONTRACT_NAMES) - len(_SERIES_HOST_NAMES)
+    assert HOST_CONTRACT_NAMES[bar_end - len(_BAR_HOST_NAMES) : bar_end] == _BAR_HOST_NAMES
 
 
 def test_canopy_host_token_sourced_names_are_plain_references_to_root_tokens() -> None:

@@ -56,8 +56,12 @@ let cardSeq = 0;
 
 /**
  * The approval card for a tool call the operator must allow or deny, or — for
- * kind `plan` — the plan the agent wants to carry out. Enter allows and Escape
- * denies while the card has focus. Where the request offers it, "Allow for this
+ * kind `plan` — the plan the agent wants to carry out. The card never takes
+ * focus on its own, and none of its buttons is focused for the operator. Only
+ * the allow button allows: by a click, or by Enter or Space while that button
+ * has focus. Enter anywhere else on the card answers nothing, so a key meant
+ * for another field cannot let a call through; Escape denies once the operator
+ * has moved focus to the card. Where the request offers it, "Allow for this
  * session" also lets the tool run without asking until the session ends. A card
  * filed under its tool row leaves the log once answered, and the row shows the
  * answer; any other card folds to one line stating the outcome.
@@ -124,8 +128,10 @@ export function createApprovalCard(request, hooks) {
   error.hidden = true;
   const deny = button('op-btn', isPlan ? 'Keep planning' : 'Deny');
   const allow = button('op-btn op-btn-primary', isPlan ? 'Approve plan' : 'Allow');
-  const session =
-    request.can_allow_session && !isPlan ? button('op-btn', 'Allow for this session') : null;
+  const sessionText = request.session_allow_label
+    ? `Allow ${request.session_allow_label} for this session`
+    : 'Allow for this session';
+  const session = request.can_allow_session && !isPlan ? button('op-btn', sessionText) : null;
   const actions = elem('div', 'op-card-actions');
   actions.append(deny, ...(session ? [session] : []), allow);
   body.append(error, actions);
@@ -230,16 +236,11 @@ export function createApprovalCard(request, hooks) {
   allow.addEventListener('click', () => void decide(true));
   deny.addEventListener('click', () => void decide(false));
   session?.addEventListener('click', () => void decide(true, true));
+  // No key allows from the card: Enter and Space belong to the focused button alone.
   el.addEventListener('keydown', (event) => {
-    if (state !== 'pending') return;
-    // Enter on a focused button is that button's: Deny must not allow, and Details must not decide.
-    if (event.key === 'Enter' && !(event.target instanceof HTMLButtonElement)) {
-      event.preventDefault();
-      void decide(true);
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      void decide(false);
-    }
+    if (state !== 'pending' || event.key !== 'Escape') return;
+    event.preventDefault();
+    void decide(false);
   });
 
   return {
@@ -248,7 +249,6 @@ export function createApprovalCard(request, hooks) {
       return isPending();
     },
     cancel,
-    focus: () => allow.focus(),
     resolved(answer) {
       // Answered in another tab, or declined by the server's deadline; an
       // answer of this tab's own still in flight folds the card itself.

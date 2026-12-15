@@ -90,6 +90,22 @@ describe('renderPreview: empty state', () => {
     expect(byId('preview-content').classList.contains('hidden')).toBe(true);
   });
 
+  test('before the first list is in, a pane with no selection is loading, not empty', () => {
+    let listed = false;
+    const renderer = createPreviewRenderer({ ...makeCallbacks(), isListed: () => listed });
+    renderer.renderPreview();
+
+    const state = qs(byId('preview-empty'), '.osprey-state');
+    expect(qs(state, '.osprey-state-message').textContent).toBe('Loading artifacts');
+    expect(state.querySelector('.osprey-loading-bar')).not.toBeNull();
+
+    listed = true;
+    renderer.renderPreview();
+    expect(qs(byId('preview-empty'), '.osprey-state-message').textContent).toBe(
+      'No artifact selected'
+    );
+  });
+
   test('the empty pane is the centred state: no artifact selected, pick one in the sidebar', () => {
     createPreviewRenderer(makeCallbacks()).renderPreview();
 

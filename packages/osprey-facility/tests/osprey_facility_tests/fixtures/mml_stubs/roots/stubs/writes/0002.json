@@ -1,0 +1,217 @@
+{
+ "record": "osprey-mml-record/1",
+ "value": {
+  "class": "struct",
+  "elements": [
+   [
+    {
+     "class": "double",
+     "data": [
+      "4000000000000000"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "lcaPut"
+     ],
+     "size": [
+      1,
+      6
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "SYN02:SP"
+     ],
+     "size": [
+      1,
+      8
+     ]
+    },
+    {
+     "class": "double",
+     "data": [
+      "4004000000000000"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "double"
+     ],
+     "size": [
+      1,
+      6
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "wait"
+     ],
+     "size": [
+      1,
+      4
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "<copy>/machine/stb_write.m:3"
+     ],
+     "size": [
+      1,
+      28
+     ]
+    },
+    {
+     "class": "cell",
+     "data": [
+      {
+       "class": "char",
+       "rows": [
+        "<copy>/generic/link/stb_setpvonline.m:6"
+       ],
+       "size": [
+        1,
+        39
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "<copy>/generic/stb_setpv.m:6"
+       ],
+       "size": [
+        1,
+        28
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "<copy>/generic/stb_setsp.m:4"
+       ],
+       "size": [
+        1,
+        28
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "<copy>/machine/stb_write.m:3"
+       ],
+       "size": [
+        1,
+        28
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "<copy>/machine/stb_roots.m:11"
+       ],
+       "size": [
+        1,
+        29
+       ]
+      }
+     ],
+     "size": [
+      1,
+      5
+     ]
+    },
+    {
+     "class": "struct",
+     "elements": [
+      [
+       {
+        "class": "double",
+        "data": [
+         "0000000000000000"
+        ],
+        "size": [
+         1,
+         1
+        ]
+       },
+       {
+        "class": "char",
+        "rows": [],
+        "size": [
+         0,
+         0
+        ]
+       },
+       {
+        "class": "char",
+        "rows": [],
+        "size": [
+         0,
+         0
+        ]
+       },
+       {
+        "class": "char",
+        "rows": [],
+        "size": [
+         0,
+         0
+        ]
+       },
+       {
+        "class": "struct",
+        "elements": [
+         []
+        ],
+        "fields": [],
+        "size": [
+         1,
+         1
+        ]
+       }
+      ]
+     ],
+     "fields": [
+      "n",
+      "breakpoint",
+      "site",
+      "source",
+      "inputs"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    }
+   ]
+  ],
+  "fields": [
+   "n",
+   "link",
+   "channel",
+   "value",
+   "type",
+   "wait",
+   "site",
+   "stack",
+   "entry"
+  ],
+  "size": [
+   1,
+   1
+  ]
+ }
+}

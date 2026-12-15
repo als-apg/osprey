@@ -19,6 +19,7 @@
  */
 
 import { el as _el } from '/design-system/js/dom.js';
+import { renderState } from '/design-system/js/panel-state.js';
 import { fetchJSON } from './api.js';
 import { openDrawerTab } from './settings.js';
 import {
@@ -192,7 +193,7 @@ class ArtifactGallery {
 
     // Loading state
     this.loadingEl = _el('div', 'prompts-loading');
-    this.loadingEl.textContent = 'Loading artifacts...';
+    renderState(this.loadingEl, { loading: true, message: 'Loading artifacts' });
     this.loadingEl.style.display = 'none';
     this.container.appendChild(this.loadingEl);
 

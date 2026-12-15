@@ -129,7 +129,9 @@ class Served:
         self.wiring: dict[str, dict[str, Any]] = {
             record["address"]: record
             for model in yaml.safe_load(
-                (build_dir / "data" / "facility" / "models.yaml").read_text(encoding="utf-8")
+                (build_dir / "data" / "facility" / "simulation" / "models.yaml").read_text(
+                    encoding="utf-8"
+                )
             )
             for record in model.get("wiring") or ()
         }
@@ -154,7 +156,7 @@ class Served:
 
     def one_mrad(self, setpoint: str) -> float:
         """The current ``setpoint`` reads after a 1 mrad kick, by its wiring calibration."""
-        from osprey.simulation.engines.calibration import (
+        from osprey_connectors.simulation.engines import (
             curve_from_record,
             to_hardware,
             to_physics,

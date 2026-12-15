@@ -20,6 +20,8 @@ making the calls, and prove six things:
 (f) a session allow rule for the tool, installed as "Allow for this session" would,
     does not skip the hook's ask: the CLI ranks the ask above the rule, and suggests
     no such rule for a hook ask in the first place.
+(m) a session-approvable group of tools is carded once, with one allow for the group
+    offered; answered for the session, the later calls of every tool in it run with no card.
 (h) the write switch's position decides a governed call: at ``asked`` a write is carded on
     a human's record; at ``allowed`` it runs with no card on a ``write_switch`` record the
     server accepts, with an audit entry naming the switch and the position; moving back to
@@ -468,13 +470,14 @@ async def test_an_approved_write_that_fails_in_the_tool_still_tells_the_model(
 
 
 def _session_rule(tool_name: str) -> PermissionUpdate:
-    """The rule "Allow for this session" would install for *tool_name*, were it offered."""
-    return PermissionUpdate(
-        type="addRules",
-        rules=[PermissionRuleValue(tool_name=tool_name)],
-        behavior="allow",
-        destination="session",
-    )
+    """The rule "Allow for this session" would install for *tool_name*, were it offered.
+
+    Built as the chat builds it: the SDK's own serialisation of a whole-tool rule is one
+    the CLI drops, which would make this proof pass for the wrong reason.
+    """
+    from osprey.interfaces.web_terminal.operator_session import _session_allow_update
+
+    return _session_allow_update([PermissionRuleValue(tool_name=tool_name)])
 
 
 async def test_a_session_allow_rule_does_not_skip_the_hooks_ask(
@@ -495,7 +498,7 @@ async def test_a_session_allow_rule_does_not_skip_the_hooks_ask(
 
     suggested: dict[str, list[Any]] = {}
 
-    def hand_back_a_session_rule(tool_name, suggestions, _surface):
+    def hand_back_a_session_rule(tool_name, suggestions, _surface, _session_tools=()):
         suggested.setdefault(tool_name, []).extend(suggestions)
         kept = [
             replace(s, destination="session")
@@ -548,6 +551,86 @@ async def test_a_session_allow_rule_does_not_skip_the_hooks_ask(
         assert run.was_carded(call), f"a session rule skipped the hook's ask: {run.describe(call)}"
         assert not run.results[call["tool_use_id"]]["is_error"], run.describe(call)
     assert len(run.cards) == 3, [c["tool_name_raw"] for c in run.cards]
+
+
+# ---------------------------------------------------------------------------
+# (m) a session-approvable group: one answer covers the calls after it
+# ---------------------------------------------------------------------------
+
+#: Two approval-only tools of the demo render, made one session group for (m).
+RAIL_ADD = "mcp__osprey_workspace__add_panel_to_rail"
+RAIL_REMOVE = "mcp__osprey_workspace__remove_panel_from_rail"
+
+
+@contextlib.contextmanager
+def _session_group(repo, label: str, tools: list[str]):
+    """The render as a build with a session-approvable group of *tools* writes it.
+
+    The two edits the build makes for such a group: its tools leave the static
+    ``ask`` list, and ``hook_config.json`` names them. A group holds only tools
+    with no stated policy, so the policies the demo states for *tools* are
+    dropped from the render's config as well. All three files are restored.
+    """
+    claude_dir = render_dir(repo) / ".claude"
+    settings_path = claude_dir / "settings.json"
+    hook_config_path = claude_dir / "hooks" / "hook_config.json"
+    config_path = render_dir(repo) / "config.yml"
+    saved = {
+        path: path.read_text("utf-8") for path in (settings_path, hook_config_path, config_path)
+    }
+    try:
+        config = yaml.safe_load(saved[config_path])
+        for tool in tools:
+            config["approval"]["tools"].pop(tool.rsplit("__", 1)[-1], None)
+        config_path.write_text(yaml.safe_dump(config), "utf-8")
+        settings = json.loads(saved[settings_path])
+        ask = settings["permissions"]["ask"]
+        assert set(tools) <= set(ask), f"{tools} are not all ask tools of this render: {ask}"
+        settings["permissions"]["ask"] = [tool for tool in ask if tool not in tools]
+        settings_path.write_text(json.dumps(settings, indent=2), "utf-8")
+        hook_config = json.loads(saved[hook_config_path])
+        hook_config["session_ask_groups"] = [{"label": label, "tools": tools}]
+        hook_config_path.write_text(json.dumps(hook_config, indent=2), "utf-8")
+        yield
+    finally:
+        for path, text in saved.items():
+            path.write_text(text, "utf-8")
+
+
+async def test_one_session_allow_covers_a_declared_group(safety_project, scripted_model):
+    """(m): the first call of a session-approvable tool is carded with the group's allow
+    offered; answered for the session, a second call of it and a call of the group's other
+    tool run with no card. The approval hook steps aside for each, so the rule the chat
+    installs is what answers them, and no static ``ask`` outranks it."""
+    panel = {"panel_id": "no-such-panel"}
+    with _session_group(safety_project, "rail changes", [RAIL_ADD, RAIL_REMOVE]):
+        first_card: list[dict[str, Any]] = []
+
+        def allows_the_group_for_the_session(card: dict[str, Any]) -> Answer:
+            first_card.append(card)
+            return Answer(allow=True, for_session=True)
+
+        _model, run = await drive_chat(
+            safety_project,
+            scripted_model,
+            [
+                [ScriptedCall(RAIL_ADD, panel)],
+                [ScriptedCall(RAIL_ADD, panel)],
+                [ScriptedCall(RAIL_REMOVE, panel)],
+            ],
+            operator=allows_the_group_for_the_session,
+        )
+    calls = [c for c in run.calls if c["tool_name_raw"] in (RAIL_ADD, RAIL_REMOVE)]
+    print(f"chat-gates (m) calls={[run.describe(c) for c in calls]}")
+    assert [c["tool_name_raw"] for c in calls] == [RAIL_ADD, RAIL_ADD, RAIL_REMOVE]
+
+    assert len(run.cards) == 1, [c["tool_name_raw"] for c in run.cards]
+    assert run.was_carded(calls[0]), run.describe(calls[0])
+    assert first_card[0]["can_allow_session"] is True
+    assert first_card[0]["session_allow_label"] == "rail changes"
+    for call in calls:
+        assert ("approval", "defer") in run.statuses(call), run.describe(call)
+        assert call["tool_use_id"] in run.results, f"the call did not run: {run.describe(call)}"
 
 
 # ---------------------------------------------------------------------------

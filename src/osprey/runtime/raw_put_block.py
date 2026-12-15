@@ -19,7 +19,10 @@ refused with their own texts when the caller asks, and left alone otherwise.
 A provider row answers per channel: pvaPy's ``Channel`` speaks Channel Access
 as well as PVAccess, so its constructor is wrapped to record the provider each
 channel was opened on, and a put is refused like any raw put unless the channel
-is a PVAccess one, which calls through untouched. Armed mode patches exactly
+is a PVAccess one, which calls through untouched. A request row answers per
+request: OPC UA sends every service call, reads included, through one funnel,
+so a funnel call is refused like a raw put when its request asks for a write
+service or cannot be identified, and calls through otherwise. Armed mode patches exactly
 the rows it is passed: no escape route, no process spawning and no ``ctypes``
 loader, all of which the readonly mode closes.
 
@@ -260,6 +263,8 @@ def _find_channel(dotted: str, attr: str, args: tuple, kwargs: dict) -> Any:
         target = args[1] if len(args) > 1 else kwargs.get("attr_name")
         attribute = target if isinstance(target, str) else getattr(target, "name", None)
         return f"{owner}/{attribute}" if isinstance(attribute, str) else owner
+    if root in ("asyncua", "opcua"):
+        return _opcua_target(dotted, attr, args, kwargs)
     # Module-level puts (pyepics caput, aioca, caproto's sync client, doocs4py)
     # take the channel first. Anything else: a bound object that names its
     # channel, else the first argument spelled like one.
@@ -276,6 +281,79 @@ def _find_channel(dotted: str, attr: str, args: tuple, kwargs: dict) -> Any:
         if keyword in kwargs:
             return kwargs[keyword]
     return None
+
+
+def _node_id_text(node: Any) -> Any:
+    """An OPC UA node, or its NodeId, spelled ``ns=2;s=...``; None otherwise."""
+    to_string = getattr(getattr(node, "nodeid", node), "to_string", None)
+    return to_string() if callable(to_string) else None
+
+
+def _opcua_target(dotted: str, attr: str, args: tuple, kwargs: dict) -> Any:
+    """The nodes a refused asyncua or python-opcua call names."""
+    if dotted.endswith(".Node"):
+        # A bound node method: the node is the channel.
+        return _node_id_text(args[0])
+    if dotted.endswith(".Client"):
+        # write_values(self, nodes, values)  # noqa: ERA001 -- a call signature
+        nodes = kwargs.get("nodes", args[1] if len(args) > 1 else ())
+        return [_node_id_text(node) for node in nodes]
+    # The session services: write(self, params), write_attributes(self, nodeids, ...)
+    if attr == "write_attributes":
+        nodeids = kwargs.get("nodeids", args[1] if len(args) > 1 else ())
+        return [_node_id_text(nodeid) for nodeid in nodeids]
+    if attr == "write":
+        params = kwargs.get("params", args[1] if len(args) > 1 else None)
+        return [_node_id_text(item.NodeId) for item in getattr(params, "NodesToWrite", ())]
+    if attr in ("send_request", "_send_request"):
+        # A request funnel: (self, request, ...); the nodes sit in the request's Parameters.
+        request = kwargs.get("request", args[1] if len(args) > 1 else None)
+        params = getattr(request, "Parameters", None)
+        for field in ("NodesToWrite", "NodesToDelete"):
+            items = getattr(params, field, None)
+            if items:
+                return [_node_id_text(item.NodeId) for item in items]
+    return None
+
+
+def _request_kind(
+    request: Any,
+    ua_module: str,
+    write_requests: Mapping[str, int],
+    call_requests: Mapping[str, int],
+) -> str:
+    """The service a request handed to an OPC UA funnel asks for.
+
+    ``"write"`` or ``"call"`` when its class, or any class it derives from, is
+    named in *write_requests* or *call_requests*, or when its ``TypeId`` carries
+    one of their encoding ids, which is what the server reads off the wire.
+    ``"other"`` only for a request of one of the client's own classes, found by
+    identity in *ua_module* (``asyncua.ua``), whose ``TypeId`` is a standard
+    numeric id in neither table. Anything else is ``"unreadable"``: a class
+    built in the script can answer this check one way and serialise another.
+    """
+    try:
+        cls = type(request)
+        names = {klass.__name__ for klass in cls.__mro__}
+        if any(name in write_requests for name in names):
+            return "write"
+        if any(name in call_requests for name in names):
+            return "call"
+        ua = sys.modules.get(ua_module)
+        if ua is None or getattr(ua, cls.__name__, None) is not cls:
+            return "unreadable"
+        type_id = request.TypeId
+        identifier = type_id.Identifier
+        namespace = type_id.NamespaceIndex
+    except Exception:
+        return "unreadable"
+    if type(identifier) is not int or type(namespace) is not int or namespace != 0:
+        return "unreadable"
+    if identifier in write_requests.values():
+        return "write"
+    if identifier in call_requests.values():
+        return "call"
+    return "other"
 
 
 def _derive_address(dotted: str, attr: str, args: tuple, kwargs: dict) -> str:
@@ -721,6 +799,9 @@ def _install_armed(
     marker: str,
     rpc_refusals: Mapping[str, str],
     ca_provider_targets: Rows = (),
+    request_targets: Rows = (),
+    write_requests: Mapping[str, int] | None = None,
+    call_requests: Mapping[str, int] | None = None,
 ) -> None:
     """Refuse raw client puts the door did not let through; optionally rpc."""
     if not isinstance(marker, str) or not marker:
@@ -737,6 +818,18 @@ def _install_armed(
             if text is None:
                 raise ValueError(f"armed mode has no rpc refusal text for {dotted}.{attr}")
             rpc_texts[(dotted, attr)] = text
+    # A request row answers a method call the way the rpc rows do, so it needs
+    # the same text, found the same way.
+    requests = tuple((dotted, tuple(attrs)) for dotted, attrs in request_targets)
+    write_request_ids = dict(write_requests or {})
+    call_request_ids = dict(call_requests or {})
+    request_texts: dict[tuple[str, str], str | None] = {}
+    for dotted, attrs in requests:
+        for attr in attrs:
+            text = _refusal_text(rpc_refusals, dotted, attr) if refuse_rpc else None
+            if refuse_rpc and text is None:
+                raise ValueError(f"armed mode has no rpc refusal text for {dotted}.{attr}")
+            request_texts[(dotted, attr)] = text
     # A provider row is patched with its constructor, which is what records the
     # provider each channel was opened on.
     provider = tuple((dotted, ("__init__", *attrs)) for dotted, attrs in ca_provider_targets)
@@ -805,6 +898,41 @@ def _install_armed(
 
         return _osprey_armed_put
 
+    def _request_gated(dotted: str, attr: str, original: Any) -> Any:
+        refuse = _blocked(dotted, attr, original)
+        call_text = request_texts[(dotted, attr)]
+        ua_module = dotted.split(".")[0] + ".ua"
+
+        def _answer(args: tuple, kwargs: dict) -> str:
+            """``"pass"``, ``"call"`` (refuse with the rpc text) or ``"block"``."""
+            request = kwargs.get("request", args[1] if len(args) > 1 else None)
+            kind = _request_kind(request, ua_module, write_request_ids, call_request_ids)
+            if kind == "other" or (kind == "call" and call_text is None):
+                return "pass"
+            return "call" if kind == "call" else "block"
+
+        if inspect.iscoroutinefunction(original):
+
+            async def _osprey_armed_request(*args: Any, **kwargs: Any) -> Any:
+                answer = _answer(args, kwargs)
+                if answer == "pass":
+                    return await original(*args, **kwargs)
+                if answer == "call":
+                    raise RuntimeError(call_text)
+                return await refuse(*args, **kwargs)
+
+        else:
+
+            def _osprey_armed_request(*args: Any, **kwargs: Any) -> Any:  # type: ignore[misc]
+                answer = _answer(args, kwargs)
+                if answer == "pass":
+                    return original(*args, **kwargs)
+                if answer == "call":
+                    raise RuntimeError(call_text)
+                return refuse(*args, **kwargs)
+
+        return _osprey_armed_request
+
     def _refused_rpc(text: str) -> Any:
         def _osprey_armed_rpc_refuse(*_args: Any, **_kwargs: Any) -> Any:
             raise RuntimeError(text)
@@ -813,11 +941,13 @@ def _install_armed(
 
     def _armed_replacement(dotted: str, attr: str, original: Any, owner: Any) -> Any:
         rpc_text = rpc_texts.get((dotted, attr))
+        by_request = (dotted, attr) in request_texts
         by_provider = dotted in provider_owners
         # The owner fallback is the pvaPy sweep's: its verbs are blocked with
         # the row that named the class.
         if (
             rpc_text is None
+            and not by_request
             and not by_provider
             and (dotted, attr) not in blocked_rows
             and dotted not in blocked_owners
@@ -827,6 +957,8 @@ def _install_armed(
         def marked(function: Any) -> Any:
             if rpc_text is not None:
                 new = _refused_rpc(rpc_text)
+            elif by_request:
+                new = _request_gated(dotted, attr, function)
             elif by_provider and attr == "__init__":
                 new = _recording_init(dotted, function)
             elif by_provider:
@@ -844,7 +976,7 @@ def _install_armed(
     # Every row is deferred: an armed script may import any client, so the
     # rows are replaced as their module finishes importing (or now, when it
     # already has), and a client the script never imports is never loaded.
-    _patch_rows("armed raw-put block", (), blocked + rpc + provider, _armed_replacement)
+    _patch_rows("armed raw-put block", (), blocked + rpc + provider + requests, _armed_replacement)
 
 
 def _install_no_client(
@@ -952,7 +1084,8 @@ def install(mode: str, **contract: Any) -> None:
     process itself).
 
     ``"armed"`` takes ``blocked_targets``, ``rpc_targets``, ``refuse_rpc``,
-    ``marker``, ``rpc_refusals`` and ``ca_provider_targets``. A blocked row
+    ``marker``, ``rpc_refusals``, ``ca_provider_targets``, ``request_targets``,
+    ``write_requests`` and ``call_requests``. A blocked row
     calls through while a connector holds the write door open; otherwise it
     logs a warning and raises ``ChannelWriteBlockedError`` with reason
     ``RAW_CLIENT_WRITE`` — or, where
@@ -961,8 +1094,12 @@ def install(mode: str, **contract: Any) -> None:
     text *rpc_refusals* keys under the longest dotted prefix of ``dotted.attr``;
     without it the rpc rows are left alone. An optional ``ca_provider_targets``
     names pvaPy-shaped classes whose puts are refused like a blocked row unless
-    the channel was constructed on PVAccess, which calls through. Nothing else
-    is touched.
+    the channel was constructed on PVAccess, which calls through. An optional
+    ``request_targets`` names OPC UA request funnels, answered per call by the
+    request they are handed (:func:`_request_kind`): a request for a service
+    in *write_requests* is refused like a blocked row, one in *call_requests*
+    like an rpc row, an unidentifiable one like a blocked row, and any other
+    calls through. Nothing else is touched.
 
     ``"no_client"`` takes ``denied_packages``, ``library_names``,
     ``library_symbols`` and ``loader_targets``. Importing a

@@ -16,14 +16,15 @@ view writer: what a kind is and how it behaves is what the build wrote.
 
 The checks:
 
-* ``kind`` is one of :func:`kinds`, the table's kinds;
+* ``kind`` is one of :func:`kinds`, the table's kinds; the tool advertises
+  only :func:`offered_kinds`, and each model's own (:func:`model_kinds`);
 * ``model`` names a model with a pyAML view; it may be omitted only when
   exactly one model has one;
 * the model's measurement file allows the kind; a kind whose instrument or
   group the model lacks is refused as
   ``<kind> needs <instrument or group>, which <model> does not have``, and a
   kind whose members exist but which ``kinds`` leaves out is refused as
-  ``<kind> is not a kind measurement/<model>.yaml allows``;
+  ``<kind> is not a kind simulation/measurement/<model>.yaml allows``;
 * ``by`` is one of :data:`BYS`, taken by the kinds the table marks
   ``takes_by`` alone, ``magnet`` when omitted;
 * ``modulation`` is one of :data:`MODULATIONS`; a group is stepped once from
@@ -61,6 +62,8 @@ __all__ = [
     "by_kinds",
     "corrector_kinds",
     "kinds",
+    "model_kinds",
+    "offered_kinds",
     "resolve_measure_args",
 ]
 
@@ -156,14 +159,34 @@ def _timeout(timeout: object) -> float:
 
 
 def _facts(render_root: Path) -> Mapping[str, Any]:
+    """The render's facts; a facility file the facts fall back to and cannot use is refused."""
     from osprey.facility.views.facts import read_facts
+    from osprey_facility.errors import FacilityFileError
 
-    return read_facts(render_root, "")
+    try:
+        return read_facts(render_root, "")
+    except FacilityFileError as exc:
+        _refuse(str(exc), "Run `osprey build`; the facility file is written by the build.")
 
 
 def kinds(facts: Mapping[str, Any]) -> tuple[str, ...]:
     """Every kind the render's ``measurement_kinds`` table names, in its order."""
     return tuple(str(kind) for kind in facts.get("measurement_kinds") or {})
+
+
+def model_kinds(facts: Mapping[str, Any]) -> dict[str, tuple[str, ...]]:
+    """Each measured model's kinds, those its measurement file lists, in the table's order."""
+    table = kinds(facts)
+    return {
+        model: tuple(kind for kind in table if kind in (record.get("kinds") or {}))
+        for model, record in _view_records(facts).items()
+    }
+
+
+def offered_kinds(facts: Mapping[str, Any]) -> tuple[str, ...]:
+    """The kinds some measured model lists, in the table's order; the kinds a call can run."""
+    listed = {kind for own in model_kinds(facts).values() for kind in own}
+    return tuple(kind for kind in kinds(facts) if kind in listed)
 
 
 def by_kinds(facts: Mapping[str, Any]) -> tuple[str, ...]:
@@ -246,8 +269,10 @@ def _refuse_lacking(
             f"{kind} needs {' and '.join(lacking)}, which {model} does not have",
             f"Measure a kind {model} allows: {', '.join(allowed) or 'none'}.",
         )
+    from osprey_facility import source_tree
+
     _refuse(
-        f"{kind} is not a kind measurement/{model}.yaml allows; it allows: "
+        f"{kind} is not a kind {source_tree.keyed_file('measurement', model)} allows; it allows: "
         f"{', '.join(allowed) or 'none'}",
         f"Measure a kind {model} allows, or add {kind} to `kinds` and rebuild.",
     )
@@ -338,7 +363,9 @@ def resolve_measure_args(
 
     Raises:
         fastmcp.exceptions.ToolError: A ``validation_error`` envelope naming the
-            argument, the model or the file at fault.
+            argument, the model or the file at fault; a facility file the facts
+            fall back to that cannot be read or carries a header this reader
+            does not read is refused with the rebuild named.
     """
     render_root = Path(config_path).parent
     facts = _facts(render_root)

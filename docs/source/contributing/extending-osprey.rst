@@ -22,7 +22,7 @@ Everything on this page assumes a development checkout --- see
 Each seam's registration lives in your deployment's own registry module. The
 framework finds that file through the ``registry_path`` key in its
 ``config.yml``. Set it in your profile's ``config:`` block, as
-``registry_path: project/registry.py``. ``application.registry_path`` is
+``registry_path: ops/project/registry.py``. ``application.registry_path`` is
 accepted as an alias, and the ``REGISTRY_PATH`` environment variable outranks
 both, as :doc:`/reference/configuration/environment-variables` records. Without
 one of them the framework loads only its own components, and nothing you
@@ -44,7 +44,11 @@ compare what you read back against what was sent. That way your connector
 confirms a write exactly as every other one does. Register it with
 ``ConnectorFactory.register_control_system``, or ship it as an
 ``osprey.registry.base.ConnectorRegistration`` passed to
-``osprey.registry.helpers.extend_framework_registry``. Pinning test:
+``osprey.registry.helpers.extend_framework_registry``. A deployment then
+selects it by that name in ``control_system.type``. The controls server loads
+the registry's connectors and passes their names to its connector-host child,
+which imports each class by its module path, so the module must be installed
+where the child runs. Pinning test:
 ``tests/connectors/test_connector_factory.py``. What every connector owes its
 callers is :doc:`/reference/contracts/connectors`; deployers point a project
 at yours in :doc:`/how-to/control-systems/use-connectors`.
@@ -114,7 +118,11 @@ it wrong is the one mistake that leaves a bridge looking healthy while losing
 answers. A bridge that can list who is in a conversation also implements the
 optional ``osprey.bridges.core.ports.RoomRoster``. The engine then tells the
 agent who is in the room. The bridge renders the agent's ``<@ID>`` mentions
-in its own chat system's syntax. Copy ``src/osprey/bridges/google_chat/``,
+in its own chat system's syntax. A bridge that can show what a run is doing
+while the person waits implements the optional
+``osprey.bridges.core.ports.ProgressReporter``, as the Google Chat bridge does;
+the engine hands it the run's step count, current tool, last line of text and
+checklist on every status poll. Copy ``src/osprey/bridges/google_chat/``,
 ``src/osprey/bridges/nextcloud_talk/``, ``src/osprey/bridges/teams/`` or
 ``src/osprey/bridges/slack/``, and
 expect to touch the build-profile
@@ -147,6 +155,11 @@ drop would each be a new one. To write a trigger source:
    ``osprey.dispatch.pool.QueueFullError`` when the queue is full. What happens
    then is the source's decision; every shipped source logs the event and
    drops it.
+#. If the source reads settings from the dispatcher's environment, name the
+   variables in a ``host_env`` class attribute, a tuple of names. A deployment
+   whose triggers use the source then has them handed to the dispatcher's
+   container from its env chain. The build reads the attribute, so this needs
+   the package installed where ``osprey build`` runs too.
 #. Declare the class as an entry point (below) and install the package where
    the dispatcher runs.
 
@@ -227,7 +240,7 @@ write a health plugin:
    file (``./health/facility_checks.py``).
 
 A relative file path is resolved against the project root, the same anchor
-``data/`` and ``plans/`` use. So a deployment can keep its checks beside its
+``facility/`` and ``plans/`` use. So a deployment can keep its checks beside its
 profile without packaging them or setting ``PYTHONPATH``. A file loaded that
 way is given a synthetic module name derived from its path. It is
 **re-executed** every time the health config is reloaded, so it must not keep
@@ -304,10 +317,12 @@ reference for one that reads no deck and is time-driven.
 What a plug-in is given and asked for:
 
 - **Registration.** A plug-in is a module registered under the
-  ``osprey.simulation.engines`` entry-point group in its package's own
-  ``pyproject.toml``, under the name a model record's ``engine`` gives. The
-  composite looks it up with ``metadata.entry_points(group="osprey.simulation.engines",
-  name=...)``; an engine no package registers fails that model.
+  ``osprey_connectors.simulation.engines`` entry-point group in its package's
+  own ``pyproject.toml``, under the name a model record's ``engine`` gives.
+  ``osprey_connectors.simulation.engines.ENGINE_GROUP`` holds that name. Every
+  reader looks it up through
+  ``osprey_connectors.simulation.engine_runtime.lookup_engine``; an engine no
+  package registers fails that model.
 - **Build-time contract.** ``osprey build`` calls four pure functions of the
   module, none of which builds a model:
 
@@ -340,7 +355,12 @@ What a plug-in is given and asked for:
     ``variables.json``.
   - ``deck`` is the path of the model's deck, ``decks/<model>.<its suffix>``,
     or ``None`` for a model that names none.
-  - ``settings`` is the model record's settings.
+  - ``settings`` is the model record's settings. Where they name a file
+    beside the deck, state ``served_settings(settings, carry)``: the build
+    calls it without a deck load, ``carry`` takes each path as stated and
+    returns the path the view serves the file under, relative to its copy
+    of the deck, and the function returns the settings naming those copies.
+    A plug-in without it gets its settings as authored and the deck alone.
   - ``active`` holds the active scenarios' setpoint values and fault seeds.
 
 - **Set and get.** The composite reaches the model only through its ``set()``
@@ -350,16 +370,26 @@ What a plug-in is given and asked for:
   Its ``<code>:SIM:<model>:STATUS`` channel carries the text the module's
   optional ``error_text(exc)`` gives, else the exception's own text. The
   rest of the namespace is still served.
-- **The contract in code.** ``osprey.simulation.engines.EnginePlugin`` names
-  those five functions, and ``isinstance(module, EnginePlugin)`` checks a
-  module states them. ``osprey.simulation.engines.OPTIONAL_NAMES`` lists
-  every optional name, and the protocol's docstring says what each gives and
-  what a model whose engine lacks it gets.
+- **Report a state with no solve.** A built model whose present settings
+  give some readings no value states it through the optional
+  ``undefined(model)``: ``None``, or a reason and the addresses that have no
+  value. The composite then serves those addresses with the ``udf``
+  condition and the reason on the status channel, and takes every write; an
+  engine without the name has no such state. A model that serves what it is
+  configured to serve in that state gives ``None`` for the reason: its
+  status stays its own and the addresses carry the condition.
+- **The contract in code.**
+  ``osprey_connectors.simulation.engines.EnginePlugin`` names those five
+  functions, and ``isinstance(module, EnginePlugin)`` checks a module states
+  them. ``osprey_connectors.simulation.engines.OPTIONAL_NAMES`` lists every
+  optional name, and the protocol's docstring says what each gives and what a
+  model whose engine lacks it gets.
   ``fault_variables`` is called as ``fault_variables(wiring, settings)``,
   with the model's ``settings`` second.
 - **The time contract.** A model that changes between solves, as an
   injection chain does during a shot, is *time-driven*: its engine states the
-  four optional functions ``osprey.simulation.engines.TIME_CONTRACT`` names.
+  four optional functions
+  ``osprey_connectors.simulation.engines.TIME_CONTRACT`` names.
   ``advance(model, t_s)`` applies every step due by epoch second ``t_s``;
   ``next_deadline(model)`` gives the next due step's epoch second, or
   ``None``; ``emitted(model)`` gives the ``event`` addresses fired since the
@@ -371,8 +401,9 @@ What a plug-in is given and asked for:
   ``client_write`` alone. ``build`` receives no clock, so the composite calls
   ``advance`` right after a build, a rebuild or a reset. Only the served
   venue drives the contract; in process the model serves its start values.
-- **Model inputs.** An engine whose models read other models' records states
-  two optional functions. ``describe_input(input_record)`` is called at
+- **Model inputs.** An engine whose models read channels they do not wire,
+  other models' records or channels no model wires, states two optional
+  functions. ``describe_input(input_record)`` is called at
   facility build with one input's ``{address, engine}`` record; raising
   ``ValueError`` refuses it, and the build stops ``engine-invalid`` with its
   text, naming the input. ``take_inputs(model, inputs, t_s, *, baseline)``
@@ -384,7 +415,9 @@ What a plug-in is given and asked for:
   how a model tells its inputs apart; ``build`` is unchanged. A model that
   declares inputs over an engine without ``take_inputs`` is refused at build.
   ``osprey.simulation.engines.pyat`` states both, and the time contract, for
-  a turn-by-turn ring (:ref:`va-turn-by-turn`).
+  a turn-by-turn ring (:ref:`va-turn-by-turn`);
+  ``osprey.simulation.engines.ladder`` states both for the channels that
+  refuse a device's commands (:ref:`va-state-ladder`).
 - **The response kind.** An optional ``response_matrix`` is called with the
   keyword ``kind``, ``"orbit"`` or ``"trajectory"``, and names each corrector
   without a column in ``unsolved`` with its text. One whose signature takes
@@ -430,15 +463,15 @@ refuses. How to deploy a plug-in is in :ref:`va-serving-your-own-model`.
 Measurement kind
 ----------------
 
-A measurement kind is an ``osprey.facility.kinds.KindDeclaration`` registered
-under the ``osprey.facility.kinds`` entry-point group in its package's
+A measurement kind is an ``osprey_facility.kinds.KindDeclaration`` registered
+under the ``osprey_facility.kinds`` entry-point group in its package's
 ``pyproject.toml``; OSPREY's shipped kinds are entry points of the same group.
 The package is installed where ``osprey build`` runs and in the project image,
 through the profile's ``dependencies``. Pinning test:
 ``tests/facility/test_fixture_kind_deployment.py``, whose package under
 ``tests/facility/fixtures/fixture_kind/`` registers a kind and an engine. The
 contract: :doc:`/reference/contracts/facility-kinds`; step by step:
-:doc:`/how-to/register-a-measurement-kind`.
+:doc:`/how-to/pyaml/register-a-measurement-kind`.
 
 .. _extending-agent-harness:
 

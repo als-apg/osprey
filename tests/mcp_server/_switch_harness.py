@@ -119,7 +119,6 @@ import asyncio
 import os
 
 from osprey_connectors.posture_env import is_readonly_run
-from osprey_connectors.control_system._base import ChannelWriteResult, WriteOutcome
 from osprey_connectors.control_system._va_in_process_connector import VAInProcessConnector
 from osprey_connectors.errors import ChannelUnreachableError
 from osprey_connectors.ipc._verification import _selected_role
@@ -165,16 +164,12 @@ class FixtureConnector(VAInProcessConnector):
             await asyncio.sleep(SLOW_SECONDS)
         return await super().read_channel(channel_address, timeout=timeout)
 
-    async def write_channel(self, channel_address, value, timeout=None, **kwargs):
+    def _put(self, values_by_address):
+        # Where a write is sent, one channel or a batch: a refusal here is the
+        # control system's own (CONTROL_SYSTEM_REFUSED).
         if self._gateway_role != WRITE_ROLE:
-            return ChannelWriteResult(
-                channel_address=channel_address,
-                value_written=value,
-                outcome=WriteOutcome.REFUSED,
-                refusal_reason="CONTROL_SYSTEM_REFUSED",
-                error_message="the read-only gateway refused the write",
-            )
-        return await super().write_channel(channel_address, value, timeout=timeout, **kwargs)
+            raise ValueError("the read-only gateway refused the write")
+        return super()._put(values_by_address)
 
 
 class VirtualAcceleratorFixtureConnector(FixtureConnector):

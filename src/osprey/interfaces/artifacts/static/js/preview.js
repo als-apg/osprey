@@ -26,6 +26,7 @@ import { artifactViewportHtml, mountArtifactViewport } from './artifact-viewport
 
 /**
  * @typedef {object} PreviewRenderCallbacks
+ * @property {() => boolean} [isListed] - whether the first list of artifacts is in (or failed to come); until then a pane with no selection is loading, not empty
  * @property {(container: HTMLElement, artifact: any) => void} onTimeseriesNeeded - forwarded to artifact-viewport.js's `mountArtifactViewport`; fired with the mounted `.ts-viewport-container` for a timeseries artifact, which the caller (gallery.js, via timeseries.js's renderTimeseriesView) renders the chart/table into
  */
 
@@ -47,7 +48,11 @@ export function createPreviewRenderer(callbacks) {
       previewEmpty.classList.remove('hidden');
       previewContent.classList.add('hidden');
       // The one centred state look (panel-state.js); the list to pick from is
-      // the hub's sidebar.
+      // the hub's sidebar. Before the first list is in, the pane is loading.
+      if (callbacks.isListed && !callbacks.isListed()) {
+        renderState(previewEmpty, { loading: true, message: 'Loading artifacts' });
+        return;
+      }
       renderState(previewEmpty, {
         icon: 'file-text',
         message: 'No artifact selected',

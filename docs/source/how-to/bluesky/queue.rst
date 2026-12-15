@@ -29,8 +29,8 @@ One queue, three ways to drive it
 
       The **PLAN** tab composes; the **BLUESKY** tab runs and watches. A
       status chip in BLUESKY's toolbar names the queue's state on every view —
-      *ready*, *running*, *stopped*, *stopping after current*. Click the chip
-      to read what each button does.
+      *ready*, *running*, *awaiting approval*, *stopped*, *stopping after
+      current*. Click the chip to read what each button does.
 
       - **Run** (PLAN) — on an armed queue, queues exactly the draft on your
         screen after a confirming click, and it runs now. On a stopped queue
@@ -44,9 +44,10 @@ One queue, three ways to drive it
         that follows the refusal immediately can meet it a second time.
       - **Stop** and **Abort** (BLUESKY) — never disabled. Stop lets the
         current plan finish; Abort stops it right now, after a second,
-        confirming click. Both leave the queue stopped. They sit on the Queue
-        view always, quiet while nothing moves, and appear on the other views
-        whenever a plan is moving or the state is in doubt.
+        confirming click. A device with a stop command is sent it; one
+        without keeps moving to its target. Both leave the queue stopped. They sit on the Queue view always,
+        quiet while nothing moves, and appear on the other views whenever a
+        plan is moving or the state is in doubt.
       - **Clear waiting plans** (BLUESKY, tile **⋯** menu) — drops every
         waiting plan. You confirm it at the top of the Queued card. The running
         plan is Abort's.
@@ -98,6 +99,10 @@ One queue, three ways to drive it
 
          POST   /queue/items        add the current draft revision (runs at once
                                     on an armed queue — then needs the launch token)
+         POST   /queue/plans        add one named plan with its arguments, without
+                                    the draft: {plan, args, confirmed} (on an armed
+                                    queue it needs the launch token and
+                                    confirmed: true)
          POST   /queue/start        arm the queue (needs the launch token; may name
                                     the queue it means — expected_plan_queue_uid)
          POST   /queue/stop         stop after the running item, and disarm
@@ -223,6 +228,18 @@ quirks worth knowing:
    The lane reads the person's tier from the login→tier map the build renders
    into its config; a name the map does not hold is refused.
 
+   At *asked*, a queued plan that writes moves nothing until its owner
+   approves its writes. It files one request for the setpoints and commands
+   it will send, and the chip reads *awaiting approval*; its note names who
+   must approve.
+   Approve it from the web terminal's write switch (**Programs → Review**) or
+   with ``osprey write-authorization approve``. A plan that needs more steps,
+   a wider range or more time asks again, at most three times per run. At
+   *allowed* the plan approves its own writes. Turning the switch to *off*
+   while it waits ends the plan and withdraws the request. A denial, or a
+   request nobody answers within 15 minutes, ends the plan; nothing is
+   restored on its behalf. Abort drops the plan and its request.
+
    Not every route in is a named one. The same panel served at an address of
    its own is a service door rather than a terminal, and a login there names
    nobody. The queue server, in turn, is the facility's rather than OSPREY's,
@@ -270,6 +287,23 @@ quirks worth knowing:
       serving the simulator in process. Composing still works; the refusal
       names the command that serves the simulator from its container.
 
+   ``invalid_item``
+      The staged arguments are not a valid set for the plan: a required
+      parameter is missing or two values contradict each other. Nothing was
+      queued. Correct the draft and add the new revision.
+
+   ``confirmation_required``
+      A plan was added by name (``POST /queue/plans``, the route a
+      :ref:`button of an operator screen <canopy-queue-plan>` uses) while the
+      queue was running or set to start by itself, and the request did not
+      say that a person confirmed it. Nothing was queued. Confirm the dialog
+      of the button, or add the plan while the queue waits.
+
+   ``plan_registry_unreadable``
+      The bridge could not read its plan registry, so it could not check the
+      arguments. Nothing was queued and the draft's revision is still unused,
+      so add the same revision again.
+
    ``session_plan_unvalidated``
       An agent-written plan must pass validation, byte for byte, before it
       runs — see :doc:`write-plans`.
@@ -289,6 +323,12 @@ quirks worth knowing:
    ``manager_unreachable``
       The queue server is not answering — often it is simply still starting.
       Wait a moment and retry.
+
+   ``enqueue_outcome_unknown``
+      The queue server did not answer an add, and the queue could not be read
+      after it, so the plan may already be queued. Do not retry. Look in the
+      queue and the history for the plan; if it is in neither, edit the draft
+      and add the new revision.
 
 .. dropdown:: After an emergency stop
    :color: info
@@ -370,7 +410,7 @@ quirks worth knowing:
    :doc:`../control-systems/use-virtual-accelerator`.
 
    One timing detail worth knowing: the channel limits a plan's writes are
-   checked against come from the records in ``data/facility/limits.yaml``,
+   checked against come from the records in ``facility/limits.yaml``,
    which ``osprey build`` renders into the limits database it stages for the
    plan lane. So widening or
    tightening a limit in your deployment repository reaches the queue server at

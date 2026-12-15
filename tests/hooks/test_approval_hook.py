@@ -470,6 +470,9 @@ def test_approval_notebook_failure_nonfatal(tmp_path, hook_runner, make_config):
     [
         # Tango write_attribute pattern.
         pytest.param("device.write_attribute('MOTOR:POS', 100)", id="tango-write"),
+        # OPC UA (asyncua) value write and method call.
+        pytest.param("await node.write_value(42.0)", id="opcua-write"),
+        pytest.param("await node.call_method('ns=2;s=Reset')", id="opcua-method"),
         # LabVIEW set_control pattern.
         pytest.param("labview.set_control('temperature', 350)", id="labview-write"),
         # EPICS .set_value() pattern.
@@ -861,6 +864,26 @@ def test_fallback_covers_pvaccess_write_idioms(hook_module):
         r"\bRpcClient\s*\(",
         r"\bpvaccess\b[\s\S]*?\.invoke\s*\(",
         r"\b(?:PvaServer|PvaMirrorServer|RpcServer|CaIoc)\b",
+    ):
+        assert pattern in fallback_patterns
+
+
+def test_fallback_covers_the_opcua_write_idioms(hook_module):
+    """The fallback list must carry the OPC UA write spellings.
+
+    Pinned for the same reason p4p is: parity alone would stay green if both
+    lists lost them together. ``write_attribute`` and ``set_value`` are matched
+    by the Tango and EPICS entries.
+    """
+    fallback_patterns = hook_module("osprey_approval")._FALLBACK_WRITE_PATTERNS
+
+    for pattern in (
+        r"\.write_values?\s*\(",
+        r"\.write_attributes\s*\(",
+        r"\.write_params\s*\(",
+        r"\.call_method\s*\(",
+        r"\.write_attribute\s*\(",
+        r"\.set_value\s*\(",
     ):
         assert pattern in fallback_patterns
 
@@ -3097,3 +3120,71 @@ def test_both_execute_prompts_thread_the_payload_session(
         "session_id", passed["args"][5] if len(passed["args"]) > 5 else None
     )
     assert session == _FOCUS_SESSION
+
+
+# ============================================================================
+# Session-approvable tools
+# ============================================================================
+
+_SESSION_HOOK_CONFIG = {
+    "server_prefixes": ["mcp__screens__"],
+    "approval_prefixes": ["mcp__screens__"],
+    "session_ask_groups": [{"label": "draft edits", "tools": ["mcp__screens__add_node"]}],
+}
+
+
+def _session_call(hook_runner, tmp_path, config, tool="mcp__screens__add_node", mode="default"):
+    return hook_runner(
+        "osprey_approval.py",
+        tool,
+        {"screen": "a", "node": {}},
+        config_path=config,
+        cwd=tmp_path,
+        hook_config=_SESSION_HOOK_CONFIG,
+        hook_input_extra={"permission_mode": mode},
+    )
+
+
+def test_a_session_tool_gets_no_decision_in_a_prompted_session(tmp_path, hook_runner, make_config):
+    """The permission flow asks, so a session allow rule can answer the next call."""
+    config = make_config({"approval": {"enabled": True, "default_policy": "always"}})
+    assert _session_call(hook_runner, tmp_path, config) is None
+
+
+@pytest.mark.parametrize("mode", ["acceptEdits", "bypassPermissions", "dontAsk", None])
+def test_a_session_tool_is_asked_about_where_nobody_is_prompted(
+    tmp_path, hook_runner, make_config, mode
+):
+    config = make_config({"approval": {"enabled": True, "default_policy": "always"}})
+    result = _session_call(hook_runner, tmp_path, config, mode=mode)
+    assert result["hookSpecificOutput"]["permissionDecision"] == "ask"
+
+
+def test_a_stated_policy_outranks_the_session_group(tmp_path, hook_runner, make_config):
+    config = make_config({"approval": {"enabled": True, "tools": {"add_node": "always"}}})
+    result = _session_call(hook_runner, tmp_path, config)
+    assert result["hookSpecificOutput"]["permissionDecision"] == "ask"
+
+    config = make_config({"approval": {"enabled": True, "tools": {"add_node": "skip"}}})
+    assert _is_allow(_session_call(hook_runner, tmp_path, config))
+
+
+def test_a_tool_outside_the_group_keeps_its_ask(tmp_path, hook_runner, make_config):
+    config = make_config({"approval": {"enabled": True, "default_policy": "always"}})
+    result = _session_call(hook_runner, tmp_path, config, tool="mcp__screens__delete_draft")
+    assert result["hookSpecificOutput"]["permissionDecision"] == "ask"
+
+
+@pytest.mark.parametrize("groups", ["add_node", [7], [{"tools": "mcp__screens__add_node"}]])
+def test_a_malformed_group_list_names_nothing(tmp_path, hook_runner, make_config, groups):
+    config = make_config({"approval": {"enabled": True, "default_policy": "always"}})
+    result = hook_runner(
+        "osprey_approval.py",
+        "mcp__screens__add_node",
+        {"screen": "a"},
+        config_path=config,
+        cwd=tmp_path,
+        hook_config={**_SESSION_HOOK_CONFIG, "session_ask_groups": groups},
+        hook_input_extra={"permission_mode": "default"},
+    )
+    assert result["hookSpecificOutput"]["permissionDecision"] == "ask"

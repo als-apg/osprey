@@ -68,6 +68,12 @@ into the facility file:
   ``event``, one that changes with each event the engine raises, such as a
   shot.
 
+A wiring record that states further addresses under ``also`` is still one
+record and one engine variable, named by its ``address``. The served composite
+answers a read, a write or a readout group under a further address as it
+answers the record's address, so every address of a record shows one value at
+one instant; no engine sees a further address.
+
 Each channel also names the node it is ``on``.
 
 The server publishes channel values in *passes*: one after each write, one at
@@ -86,7 +92,9 @@ start-up, the periodic passes, and the timed passes of a view holding a
 - **What the periodic pass does.** The start-up pass posts every channel. A
   periodic pass reads every channel and posts those whose value or undefined
   condition changed since their last post, and the channels of a write
-  refused since, which clears the alarm that write raised.
+  refused since, which clears the alarm that write raised. The next
+  periodic pass starts one tick (``simulation.tick_s``) after the last one
+  ended: the tick is a pause between passes, not a rate.
 - **What a timed pass does.** A timed pass runs at the earlier of the next
   fast period and the composite's next deadline, such as a shot's next step.
   It advances the composite and posts the ``event`` channels that fired and,
@@ -95,13 +103,23 @@ start-up, the periodic passes, and the timed passes of a view holding a
   ``disconnected`` fault holds it. A view with no ``fast`` or ``event``
   channel runs no timed pass.
 
-Timed passes take their turn with the others, so one waits while a write's or
-a periodic pass's solve runs: the fast period and a shot's step offsets hold
-between solves, not through one. A long post holds them back less: a pass
-posting more than 2000 channels posts them in slices and runs a due timed
-pass between two. The ``event`` channels one advance fired go together in the
-first slice, however many, so no timed pass posts a later step between two of
-them.
+**When a put is acknowledged.** A put with callback completes when the
+write's own pass has: the model holds the value and the pass has posted. It
+does not wait for a periodic pass to finish, however many channels the view
+serves. The server does one thing at a time, in the order it was asked, and a
+periodic pass stops after every 2000 channels to let whatever arrived
+meanwhile go first, so a write, a timed pass or a model RPC call waits for
+one such slice at most. On Channel Access the client is told within about
+10 ms of the write's pass. A put without callback returns at once and is
+served the same way.
+
+Timed passes take their turn with the others, so one waits while a write's
+solve runs: the fast period and a shot's step offsets hold between solves,
+not through one. A long post holds them back less: a start-up, reset or
+write pass posting more than 2000 channels posts them in slices and runs a
+due timed pass between two. The ``event`` channels one advance fired go
+together in the first slice, however many, so no timed pass posts a later
+step between two of them.
 
 A view an older OSPREY wrote is refused before the ready line, with a message
 asking for ``osprey build``. The one exception is a view of the previous
@@ -125,6 +143,15 @@ server (``EPICS_PVA_NAME_SERVERS=<host>:<port>``),
 which is TCP, so TCP is all that is published — there is no UDP search to
 answer. A stand-in instance publishes its Channel Access port alone: the model
 surface belongs to the ``virtual_accelerator`` instance.
+
+A process can serve Channel Access alone. ``VA_TRANSPORTS=ca`` in its
+environment creates no PVAccess server: the process opens no PVAccess socket,
+TCP or UDP, which matters where it must listen on one interface only, because
+the PVAccess server's search socket is bound to every interface. Channel
+Access still carries the whole namespace, and the health record is kept as
+before. What goes with PVAccess is the model surface: the model RPC is not
+served, so model-only variables cannot be reached. The default, ``ca,pva``,
+serves both; any other value refuses the boot.
 
 Physics is optional
 ===================
@@ -153,7 +180,13 @@ that reach it. Only a client write starts what a write triggers; a restore, a
 scenario's start state and a write a ``stuck`` or ``disconnected`` setpoint
 holds start nothing. A rebuild, which a scenario change makes, discards what
 a model had pending. In process nothing advances the model: it serves its
-start values and a write starts nothing.
+start values and a write starts nothing. A connector that states
+``evolve: true`` is the exception: its composite is built to evolve, advances
+on every read, write and tick, and wakes its tick at the next deadline.
+Connectors share the setpoints written and nothing a model reached in time,
+so that state is the one connector's, and a connector taking up another's
+writes restores them without a client write: a request among them starts
+nothing (:ref:`Shots in process <va-in-process-evolve>`).
 
 The shipped ``injection`` engine (``osprey.simulation.engines.injection``) is
 time-driven. A model naming it names no deck: its wiring
@@ -164,17 +197,34 @@ current refreshes ``fast``, and the setpoints and the stored current refresh
 ``pass``. It is the only source of shots. Declaring a chain is in
 :ref:`va-injection-chain`.
 
+The shipped ``ladder`` engine (``osprey.simulation.engines.ladder``) is the
+third, and deckless too. It holds a discrete device state: a client write of
+one of its commands takes the device to that command's rung, and its state
+bits, which refresh ``event``, show the rung. Nothing in it happens with
+time, so it has no deadline; it states the time contract because a press is
+a client write. It reads the channels that refuse its commands as model
+inputs. Declaring one is in :ref:`va-state-ladder`.
+
 A ``pyat`` ring whose settings state a ``turn_by_turn`` block is time-driven
 too. It reads a chain's shot counter, charge and stored current as model
 inputs; a rise of the counter outside a baseline is a shot, which the next
 advance tracks through the deck for the monitors a client write armed. The
-arrays and turns tracked are emitted in one advance and ``armed`` drops in a
-later one, so a client sees the arrays before ``armed`` reads ``0``. Its
+arrays and the shot's read-outs (the turns tracked, the turns survived, the
+monitors reached and the shot's status) are emitted in one advance and
+``armed`` drops in a later one, so a client sees the arrays before ``armed``
+reads ``0``. A shot that cannot be tracked completes the same handshake: its
+status says whether the bunch could not be set up or an unexpected error was
+raised, and the cause is logged. Its
 outputs refresh ``event`` and its settings ``pass``. Tracking runs inside the
 advance and holds the serving loop for its length, a read answering from the
-last post meanwhile. Such a ring without a closed orbit, as with its RF
-off, keeps serving with its orbit readings NaN, where any other periodic ring
-refuses the write. Wiring a ring is in :ref:`va-turn-by-turn`.
+last post meanwhile. Wiring a ring is in :ref:`va-turn-by-turn`.
+
+A periodic ring without a closed orbit, as with its RF off or in the middle
+of a load whose settings are stable only together, keeps serving: every write
+lands, the readings that have no value read NaN with the ``udf`` condition,
+and the model's status channel carries the solve's reason until a write
+brings the closed orbit back. A turn-by-turn ring is built to serve in that
+state, so its status stays ``ok`` and only the readings carry the condition.
 
 Model inputs
 ============
@@ -200,9 +250,10 @@ consumer's engine receives the producer's plain value through
 - **A failed producer.** Its inputs are left out of the delivery; when none
   remain, no call is made. A ``take_inputs`` that raises fails the consumer.
 
-Only the served Virtual Accelerator advances time. In process the composite
-does not evolve: it delivers at build, at reset and after every write, each
-delivery a baseline, so an input never starts anything there.
+The served Virtual Accelerator advances time. In process the composite does
+not evolve unless the connector states ``evolve: true``: it delivers at
+build, at reset and after every write, each delivery a baseline, so an input
+never starts anything there.
 
 The LUME stack and its pins
 ===========================
@@ -226,11 +277,11 @@ still settling:
        multi-variable writes, one solve per batch, rollback on a lost closed
        orbit.
    * - ``lume-pva-apg[ca,pva]``
-     - ``0.1.6``
+     - ``0.1.7``
      - The serving stack ``runner.py`` subclasses --- ``pcaspy`` for Channel
        Access, ``p4p`` for PVAccess.
 
-       Releases 0.1.3 to 0.1.6 add the features OSPREY relies on, listed
+       Releases 0.1.3 to 0.1.7 add the features OSPREY relies on, listed
        below the table.
 
 OSPREY relies on these ``lume-pva-apg`` features, by the release that added
@@ -252,6 +303,8 @@ them:
   runner narrow a pass's rollback snapshot; and raises the Channel Access
   events of a post at the cost of the channels posted, not of every channel
   served.
+- **0.1.7** creates the PVAccess server only when the configuration serves
+  PVAccess, which is what lets a process serve Channel Access alone.
 
 ``pcaspy`` publishes wheels for linux-x86_64 only, so the ``lume-pva-apg``
 entry that brings it is marked accordingly, and ``serving/runner.py`` alone is
@@ -272,8 +325,8 @@ Bringing your own model
 The runner serves one composite, and the composite builds one child per
 served physics model from the view's ``variables.json`` and the model's deck,
 ``decks/<model>.<its suffix>``, through the engine plug-in the model's record names:
-its ``engine``, looked up in the ``osprey.simulation.engines`` entry-point
-group. Nothing in the entrypoint, a profile or ``.env`` names an engine.
+its ``engine``, looked up in the ``osprey_connectors.simulation.engines``
+entry-point group. Nothing in the entrypoint, a profile or ``.env`` names an engine.
 
 **A pyAT deck is data.** Any facility's pyAT deck is served by the shipped
 ``pyat`` engine. The facility tree stages it beside the model record that names
@@ -283,9 +336,10 @@ copies it byte for byte into the view. How a tree comes to carry one is in
 
 **Any other backend is a plug-in.** A surrogate, Cheetah or Bmad is a different
 ``LUMEModel``, so it arrives as an engine module registered under that group,
-whose ``build(model, wiring, deck, settings, active=...)`` returns it. The image
-the facility builds installs the plug-in beside OSPREY; the entrypoint stays
-the shipped one.
+whose ``build(model, wiring, deck, settings, active=...)`` returns it. The
+machine declares the package that carries it in ``simulation/engines.yaml``
+(:ref:`machine-repository-engine-packages`), and ``osprey build`` installs it
+into the virtual accelerator's image; the entrypoint stays the shipped one.
 
 Either way the serving layer does not change. Each variable is named for the
 channel address its wiring record claims before the engine sees it, so a
@@ -350,11 +404,34 @@ The model-only roster is the wiring's own. Each fault is named
 a channel address. A monitor reading carries ``offset``, ``gain``, ``noise``
 and ``polarity`` on its own axis, and a monitor one ``roll``, on its x-axis
 reading or its only one. A setpoint on ``PolynomB`` or ``KickAngle`` carries
-``cal_factor`` and ``cal_offset``; a calibration is the supply's, so where one
-element is driven by two setpoints, each is miscalibrated alone. A monitor's
+``cal_factor``, ``cal_offset`` and ``polarity``; all three are the supply's, so
+where one element is driven by two setpoints, each is miscalibrated alone. The
+supply delivers ``(setpoint * cal_factor + cal_offset) * polarity``: a
+``polarity`` of -1 is a supply wired the wrong way, and ``cal_factor`` states
+no sign. A cavity
+setpoint carries the one field that names a real error of it: ``cal_offset``
+on ``Frequency`` and on ``TimeLag``, ``cal_factor`` on ``Voltage``
+(:ref:`va-rf-setpoints`). A monitor's
 roll turns the beam position in the deck's unit, before the monitor's
 conversion to the unit it publishes, and its offset, gain, noise and polarity
-then act on the published reading.
+then act on the published reading: the offset is subtracted, the polarity
+applied, the noise added and the gain multiplied in, in that order.
+
+A monitor's faults are the monitor's, not one record's. On a turn-by-turn
+ring (:ref:`va-turn-by-turn`) the faults stated on a monitor's orbit reading
+act on its ``turn_x`` and ``turn_y`` arrays through the same chain in the
+same order, sample by sample, so an offset stated once shifts the orbit
+reading and every turn alike. The ``offset`` and ``noise`` values stay in the
+unit the orbit reading publishes; the arrays show them in metres. The
+monitor's ``turn_sum`` record carries one fault of its own, ``gain``: the
+factor on the beam sum that monitor reads, so monitors read one charge
+differently. It acts on the sum array alone, before the sum's noise and
+floor, and the position faults never reach the sum. Where the ring's settings
+state a button pickup for the monitor, the same record also carries one gain
+per button, ``button_1`` to ``button_<N>``: the factor on that button's
+signal, before the sum and the positions are formed from the buttons, so
+uneven buttons show as a position offset. The position faults then act on
+what the buttons read.
 
 Four read-only arrays sit beside them: ``tunes``, ``chromaticity``,
 ``beta_at_monitors`` and ``orbit_at_monitors``, the last two one row per
@@ -364,8 +441,8 @@ and served from memory until the next solve, so a setpoint write never pays
 for them.
 
 The imperfections a machine starts from are scenario faults. A scenario under
-``data/facility/scenarios/`` names them in its ``faults`` block, keyed by model
-and then by address, each a value or a map of fault fields to values; the
+``facility/simulation/scenarios/`` names them in its ``faults`` block,
+keyed by model and then by address, each a value or a map of fault fields to values; the
 composite seeds them into its models when the scenario is active. Channel
 faults, named in the scenario's ``channel_faults`` block, are faults of the
 composite's channel layer rather than of a model, and act on wired and
@@ -423,6 +500,24 @@ written. Systematic multipoles are facts of the deck, written into the lattice
 file, not scenario faults. A scenario whose errors leave no closed orbit does
 not boot quietly wrong: its model fails with the solve error, which names the
 elements seeded, and the model's status names the scenario.
+
+One fault is the lattice's own: ``lattice/circumference_error``, the length
+by which the ring as built differs from its design, in metres and bounded to
+10 cm. A scenario writes it under ``faults.<model>`` as
+``{lattice/circumference_error: 2.0e-4}`` or as
+``{lattice: {circumference_error: 2.0e-4}}``. It is seeded once, when the
+model is built, by scaling every drift of the model's copy of the deck by one
+factor; the magnets keep their lengths. The beam still makes its harmonic
+number of RF periods per turn, so a ring longer by ``dC`` is the design ring
+driven at a frequency higher by ``f * dC / C``: the closed orbit moves to the
+energy whose path has the design length, and the RF frequency that centres
+the beam is lower than the design one by that much. A ``single_pass`` model
+declares no such fault.
+
+Radiation is not a fault but a statement about the deck: ``pyat.radiation:
+true`` in a model's settings gives the magnets of the model's copy their
+radiating pass methods before any error is seeded, for the build and for the
+response matrix alike (:ref:`va-radiation`).
 
 A readout fault never moves the orbit; it changes what a monitor reports.
 ``diff`` is where it becomes visible, as a served reading that has parted from

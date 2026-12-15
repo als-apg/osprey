@@ -1,0 +1,266 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:canopy:screen-ir:1.1",
+  "title": "Canopy Screen IR",
+  "description": "Canonical Canopy screen Intermediate Representation, owned by canopy-spec. This file is the structural part of the contract; the cross-field rules it can't express (macro defaults, formula:// resolution, the version a ColorRole needs) are the semantic rules in the canopy-spec README.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "kind", "id", "metadata", "macros", "root"],
+  "properties": {
+    "schemaVersion": { "enum": ["1.0", "1.1"] },
+    "kind": { "enum": ["screen", "template"] },
+    "id": { "type": "string" },
+    "metadata": { "$ref": "#/$defs/ScreenMetadata" },
+    "macros": { "type": "array", "items": { "$ref": "#/$defs/MacroDeclaration" } },
+    "formulas": { "type": "array", "items": { "$ref": "#/$defs/FormulaDeclaration" } },
+    "root": { "$ref": "#/$defs/WidgetNode" }
+  },
+  "$defs": {
+    "ScreenMetadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "source", "size"],
+      "properties": {
+        "title": { "type": "string" },
+        "source": { "$ref": "#/$defs/ScreenSource" },
+        "size": { "$ref": "#/$defs/ScreenSize" },
+        "description": { "type": "string" },
+        "author": { "type": "string" }
+      }
+    },
+    "ScreenSize": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width", "height"],
+      "properties": {
+        "width": { "type": "number" },
+        "height": { "type": "number" }
+      }
+    },
+    "ScreenSource": {
+      "description": "Open by design: `type` is any string so the editor reads converter-stamped source types (e.g. 'edl-converter') forever. The named variants are documentation, not an exhaustive list.",
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": { "type": "string" },
+        "savedAt": { "type": "string" },
+        "sourceFile": { "type": "string" },
+        "convertedAt": { "type": "string" }
+      }
+    },
+    "MacroDeclaration": {
+      "description": "default required on a screen, forbidden on a template — the semantic rules macro-default-required and macro-default-forbidden, not expressible here.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]*$" },
+        "default": { "type": "string" },
+        "description": { "type": "string" }
+      }
+    },
+    "FormulaDeclaration": {
+      "description": "Screen-level formula, referenced by name via formula://<name>.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "expression"],
+      "properties": {
+        "name": { "type": "string" },
+        "kind": { "enum": ["scalar", "timeseries", "waveform"] },
+        "expression": { "type": "string" },
+        "bindings": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        }
+      }
+    },
+    "Geometry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y", "width", "height"],
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "width": { "type": "number" },
+        "height": { "type": "number" }
+      }
+    },
+    "WidgetMeta": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "comment": { "type": "string" }
+      }
+    },
+    "WidgetNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "props", "geometry"],
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "type": "string" },
+        "props": {
+          "description": "JSON literals and ColorRoles, at any depth (for example curves[].color); a viewer applies a role where it expects a color. Open by design: per-widget prop sets are not enumerated here; only the props every widget accepts are. formula:// references live in designated channel props; the semantic rule formula-ref-unresolved checks that they resolve.",
+          "type": "object",
+          "properties": {
+            "hoverLabel": {
+              "description": "Text shown at hoverLabelPlacement while the pointer is on the widget. A widget shows it when its actions run on a click (a non-empty props.actions list, actionsOn click) or when hoverLabelAlways is true.",
+              "type": "string"
+            },
+            "hoverLabelAlways": {
+              "description": "true: the hoverLabel shows on hover even in a viewer whose hover labels are switched off, for a label that is the only place its text or value appears. Default false.",
+              "type": "boolean"
+            },
+            "hoverLabelPlacement": {
+              "description": "Where the hoverLabel sits, or a macro string that expands to one: inside the widget's box at a corner or the center, or outside it (above, below, left-of, right-of), drawn over the widget's neighbours so the widget itself stays in view. Default bottom-left; a viewer uses bottom-left for a value it doesn't recognize.",
+              "anyOf": [
+                { "enum": ["bottom-left", "bottom-right", "top-left", "top-right", "center", "above", "below", "left-of", "right-of"] },
+                { "$ref": "#/$defs/MacroString" }
+              ]
+            },
+            "outlineColor": {
+              "description": "A resting outline drawn just inside the widget's box: a CSS color or a ColorRole. A rule targeting outlineColor binds it to live data.",
+              "anyOf": [{ "type": "string" }, { "$ref": "#/$defs/ColorRole" }]
+            },
+            "outlineWidth": {
+              "description": "Width of the resting outline in authored px (default 2; 0 draws none), or a macro string that expands to one.",
+              "anyOf": [{ "type": "number", "minimum": 0 }, { "$ref": "#/$defs/MacroString" }]
+            },
+            "actionsOn": {
+              "description": "Where the widget offers its props.actions list. click (the default): a click runs the list. menu: each action is a row at the top of the widget's right-click menu, and a click runs nothing.",
+              "enum": ["click", "menu"]
+            },
+            "actionsAsMenu": {
+              "description": "true: with actionsOn click and two or more actions, a click opens a menu of the actions and only the one picked runs. Default false: a click runs every action in order.",
+              "type": "boolean"
+            },
+            "alarmBorder": {
+              "description": "true: the widget draws a border in the alarm severity of its channel, and the disconnected cue while the channel is missing. A viewer picks the default for a widget that doesn't set it.",
+              "type": "boolean"
+            },
+            "confirmWrites": {
+              "description": "true: the widget asks for confirmation before each write it makes, its own widget's and its actions', or a macro string that expands to a boolean. Default false.",
+              "anyOf": [{ "type": "boolean" }, { "$ref": "#/$defs/MacroString" }]
+            },
+            "confirmText": {
+              "description": "The sentence the write confirmation shows. It opens no confirmation by itself.",
+              "type": "string"
+            },
+            "enabled": {
+              "description": "false disables the widget: it writes nothing, its actions don't run, and it is drawn faded. A macro string is expanded first. Default true.",
+              "anyOf": [{ "type": "boolean" }, { "$ref": "#/$defs/MacroString" }]
+            },
+            "writePasswordHash": {
+              "description": "A password the viewer asks for before each write and each action of the widget, given as a salted hash; the password itself never appears in a screen. A speed bump, as in Phoebus, not access control.",
+              "$ref": "#/$defs/WritePasswordHash"
+            },
+            "visible": {
+              "description": "false hides the widget and everything in it: it isn't drawn and takes no input. A string, after macro expansion, is read as Phoebus reads a boolean: false, no (either case) and 0 hide, after trimming spaces; any other text, the empty one included, shows. Default true. A rule targeting visible binds it to live data.",
+              "type": ["boolean", "string"]
+            },
+            "opacity": {
+              "description": "How transparent the widget is drawn, in percent: 0 (the default) is opaque, 100 invisible (an EDM object's invisible). A value outside 0 to 100 is clamped.",
+              "type": "number"
+            }
+          },
+          "additionalProperties": { "$ref": "#/$defs/PropertyValue" }
+        },
+        "geometry": { "$ref": "#/$defs/Geometry" },
+        "children": { "type": "array", "items": { "$ref": "#/$defs/WidgetNode" } },
+        "rules": { "type": "array", "items": { "$ref": "#/$defs/Rule" } },
+        "meta": { "$ref": "#/$defs/WidgetMeta" },
+        "warnings": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "WritePasswordHash": {
+      "description": "A password as a salted hash. algorithm names how digest is computed; sha-256 is the lowercase hex SHA-256 of the UTF-8 bytes of salt followed by the password. A viewer that does not know the algorithm writes nothing from the widget.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["algorithm", "salt", "digest"],
+      "properties": {
+        "algorithm": { "type": "string", "minLength": 1 },
+        "salt": { "type": "string", "minLength": 1 },
+        "digest": { "type": "string", "pattern": "^[0-9a-f]+$" }
+      }
+    },
+    "RulePvBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "trigger"],
+      "properties": {
+        "name": { "type": "string" },
+        "trigger": { "type": "boolean" }
+      }
+    },
+    "RuleCondition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["expression", "value"],
+      "properties": {
+        "expression": { "type": "string" },
+        "value": { "anyOf": [{ "$ref": "#/$defs/RuleScalar" }, { "$ref": "#/$defs/ColorRole" }] }
+      }
+    },
+    "RuleScalar": { "type": ["string", "number", "boolean", "null"] },
+    "MacroString": {
+      "description": "A string holding a macro reference, $(NAME) or ${NAME}, which a viewer expands before using the value. Lets a typed prop take a value from a macro.",
+      "type": "string",
+      "pattern": "\\$[({]"
+    },
+    "PropertyValue": {
+      "description": "A widget property value: a JSON literal or a ColorRole. An object that carries $role is a ColorRole and must be well-formed; every other object and every array is checked member by member.",
+      "if": { "type": "object", "required": ["$role"] },
+      "then": { "$ref": "#/$defs/ColorRole" },
+      "else": {
+        "additionalProperties": { "$ref": "#/$defs/PropertyValue" },
+        "items": { "$ref": "#/$defs/PropertyValue" }
+      }
+    },
+    "ColorRole": {
+      "description": "Themeable color reference, allowed as a property value and at a rule position: a theme role name with hex fallbacks for light and (optionally) dark themes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["$role", "fallback"],
+      "properties": {
+        "$role": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "fallback": { "type": "string", "pattern": "^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$" },
+        "fallbackDark": { "type": "string", "pattern": "^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$" }
+      }
+    },
+    "Rule": {
+      "description": "Discriminated union: conditional arm (pvs + conditions, what the converter emits) or formula arm (formula). The oneOf below enforces exactly one arm.",
+      "type": "object",
+      "required": ["id", "name", "targetProperty", "default"],
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "required": ["id", "name", "targetProperty", "default", "pvs", "conditions"],
+          "properties": {
+            "id": { "type": "string" },
+            "name": { "type": "string" },
+            "targetProperty": { "type": "string" },
+            "default": {
+              "anyOf": [{ "$ref": "#/$defs/RuleScalar" }, { "$ref": "#/$defs/ColorRole" }]
+            },
+            "pvs": { "type": "array", "items": { "$ref": "#/$defs/RulePvBinding" } },
+            "conditions": { "type": "array", "items": { "$ref": "#/$defs/RuleCondition" } }
+          }
+        },
+        {
+          "additionalProperties": false,
+          "required": ["id", "name", "targetProperty", "default", "formula"],
+          "properties": {
+            "id": { "type": "string" },
+            "name": { "type": "string" },
+            "targetProperty": { "type": "string" },
+            "default": {
+              "description": "The value before the formula yields one. A formula yields a scalar, so its default is one too; a ColorRole isn't allowed here.",
+              "$ref": "#/$defs/RuleScalar"
+            },
+            "formula": { "type": "string" }
+          }
+        }
+      ]
+    }
+  }
+}

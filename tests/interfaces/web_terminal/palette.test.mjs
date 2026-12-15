@@ -575,7 +575,7 @@ describe('CANOPY group', () => {
 
   /** @returns {string[]} the row labels under the CANOPY heading. */
   function canopyLabels() {
-    return [...document.querySelectorAll('.command-palette-item--canopy')].map(
+    return [...document.querySelectorAll('.command-palette-item--screens')].map(
       (r) => r.querySelector('.command-palette-item-label')?.textContent ?? ''
     );
   }
@@ -586,11 +586,11 @@ describe('CANOPY group', () => {
     openPalette(deps);
     await flushMicro();
     typeQuery('restart');
-    expect(headings()).toEqual(['Actions', 'CANOPY']);
+    expect(headings()).toEqual(['Actions', 'Screens']);
     typeQuery('e');
     const order = headings();
-    expect(order[order.length - 1]).toBe('CANOPY');
-    const registry = order.filter((h) => h !== 'CANOPY');
+    expect(order[order.length - 1]).toBe('Screens');
+    const registry = order.filter((h) => h !== 'Screens');
     const expected = ['Settings', 'Panels', 'Layouts', 'Actions'].filter((g) =>
       registry.includes(g)
     );
@@ -610,7 +610,7 @@ describe('CANOPY group', () => {
     // "Zzz unrelated label" does not fuzzy-match "gtl", yet it renders, first.
     expect(canopyLabels()).toEqual(['Zzz unrelated label', 'Open screen GTLView']);
     const marks = [
-      ...document.querySelectorAll('.command-palette-item--canopy .command-palette-match'),
+      ...document.querySelectorAll('.command-palette-item--screens .command-palette-match'),
     ];
     expect(marks).toEqual([]);
   });
@@ -620,9 +620,9 @@ describe('CANOPY group', () => {
     openPalette(deps);
     await flushMicro();
     typeQuery('');
-    expect(headings()).not.toContain('CANOPY');
+    expect(headings()).not.toContain('Screens');
     typeQuery('   ');
-    expect(headings()).not.toContain('CANOPY');
+    expect(headings()).not.toContain('Screens');
     expect(searchCanopy).not.toHaveBeenCalled();
   });
 
@@ -643,7 +643,7 @@ describe('CANOPY group', () => {
     openPalette(deps);
     await flushMicro();
     typeQuery('zzzq');
-    expect(headings()).toEqual(['CANOPY']);
+    expect(headings()).toEqual(['Screens']);
     const status = [...document.querySelectorAll('.command-palette-status')].map(
       (s) => s.textContent
     );

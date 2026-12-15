@@ -61,6 +61,7 @@ import pytest
 import yaml
 
 from osprey.cli.build_cmd import _profile_data_bundle
+from osprey.cli.build_persistence import _apply_config_overrides
 from osprey.cli.build_profile import BuildProfile, resolve_build_profile
 from osprey.cli.build_profile_document import retired_write_answer
 from osprey.cli.build_profile_load import _KNOWN_PROFILE_KEYS, load_profile
@@ -86,6 +87,7 @@ from osprey.utils.config_writer import config_update_fields
 from osprey_connectors.types import configured_targets, tier_writes
 from tests._preset_data import create_project_as_built
 from tests._renders import tier_render
+from tests._scoped_stdlib import scoped
 from tests.cli._lifecycle_build import invoke_build, rendered_config
 from tests.cli._template_projects import graph_permission_entries
 from tests.fixtures.lifecycle_repo import build_exemplar_repo
@@ -97,7 +99,6 @@ TIER_NAMES = ("readonly", "readwrite", "admin")
 _ROOT_ONLY_KEYS = frozenset(
     {
         "extends",
-        "data",
         "project_name",
         "deploy",
         "deploy_services",
@@ -305,7 +306,7 @@ APP_REQUIRED_KEYS = frozenset(
 )
 _APP_LIST_KEYS = ("hooks", "rules", "skills", "agents", "output_styles", "web_panels")
 _APP_FORBIDDEN_KEYS = frozenset(
-    {"extends", "exclude", "services", "deployed_services", "provider", "data", "deploy_services"}
+    {"extends", "exclude", "services", "deployed_services", "provider", "deploy_services"}
 )
 
 # The tool servers the flagship host runs. A shared login's render starts from
@@ -544,14 +545,16 @@ REMOVE_DENY_KEY = "claude_code.permissions.remove_deny"
 # deployment's configuration, and writing to the shared prompt/skill gallery.
 CONFIG_PANEL_KEY = "web.config_panel.enabled"
 GALLERY_WRITE_KEY = "web.scaffold_gallery.write_enabled"
-# The two browser-side floor keys, which the deployment pins false and the
+# The raw terminal: a shell on the deployment's host, so the same privilege.
+TERMINAL_KEY = "web.terminal"
+# The three browser-side floor keys, which the deployment pins false and the
 # admin tier flips true. They differ from the tool axis in HOW they differ:
 # every tier carries these keys (they are inherited), so the admin delta is a
 # value, not a presence. `REMOVE_DENY_KEY` is the opposite — no other tier
 # declares it at all — and `DENY_KEY` is neither: the deployment's deny reaches
 # every tier verbatim, admin included, which is exactly why the admin tier has
 # to subtract it.
-ADMIN_LIFTED_FLOOR_KEYS = (CONFIG_PANEL_KEY, GALLERY_WRITE_KEY)
+ADMIN_LIFTED_FLOOR_KEYS = (CONFIG_PANEL_KEY, GALLERY_WRITE_KEY, TERMINAL_KEY)
 # The skill that drives those surfaces from the agent side.
 ADMIN_ONLY_SKILL = "setup-mode"
 # The write-oriented panels: added by every write-armed tier's `web_panels`
@@ -653,8 +656,8 @@ def _render_config_overrides(
     tmp_path: Path, seed: dict, preset: str = "demo", *, config: dict | None = None
 ) -> dict:
     """Render a ``config:`` layer onto ``seed`` exactly as the build pipeline
-    does — via :func:`config_update_fields`, the same dot-notation writer
-    ``_apply_config_overrides`` calls — and reload the result as a plain dict.
+    does, through ``_apply_config_overrides``, and reload the result as a plain
+    dict.
 
     Args:
         tmp_path: Per-test temp directory (pytest fixture).
@@ -670,7 +673,7 @@ def _render_config_overrides(
     with config_path.open("w", encoding="utf-8") as fh:
         yaml.safe_dump(seed, fh)
     overrides = resolve_preset(preset).config if config is None else config
-    config_update_fields(config_path, overrides)
+    _apply_config_overrides(tmp_path, overrides)
     return yaml.safe_load(config_path.read_text(encoding="utf-8"))
 
 
@@ -1113,22 +1116,27 @@ class TestDemoTiersAndApps:
         )
         assert sorted(wt["shared"]) == list(SHARED_LOGIN_NAMES)
 
-    def test_readonly_disables_writes(self, layers: dict[str, BuildProfile]) -> None:
-        profile = layers["tiers/readonly"]
-        assert profile.name == "OSPREY Demo (Read-Only)"
+    @pytest.mark.parametrize(
+        ("layer", "name", "writes"),
+        [
+            pytest.param(
+                "readonly", "OSPREY Demo (Read-Only)", "never", id="readonly-disables-writes"
+            ),
+            pytest.param(
+                "readwrite", "OSPREY Demo (Read-Write)", "asked", id="readwrite-arms-the-simulator"
+            ),
+        ],
+    )
+    def test_a_person_tier_sets_only_the_write_posture(
+        self, layers: dict[str, BuildProfile], layer: str, name: str, writes: str
+    ) -> None:
+        profile = layers[f"tiers/{layer}"]
+        assert profile.name == name
         assert _profile_data_bundle(profile) == "demo"
-        assert profile.config.get(WRITES_KEY) == "never"
+        assert profile.config.get(WRITES_KEY) == writes
         assert not _posture_keys(profile.config) - {WRITES_KEY}
         # Flat dotted key, never nested YAML under config:.
-        assert "control_system" not in _own_config("tiers", "readonly")
-
-    def test_readwrite_arms_the_simulator(self, layers: dict[str, BuildProfile]) -> None:
-        profile = layers["tiers/readwrite"]
-        assert profile.name == "OSPREY Demo (Read-Write)"
-        assert _profile_data_bundle(profile) == "demo"
-        assert profile.config.get(WRITES_KEY) == "asked"
-        assert not _posture_keys(profile.config) - {WRITES_KEY}
-        assert "control_system" not in _own_config("tiers", "readwrite")
+        assert "control_system" not in _own_config("tiers", layer)
 
     def test_admin_lifts_the_deployment_floor(self, layers: dict[str, BuildProfile]) -> None:
         """The admin tier is readwrite plus deployment editing at the ceiling
@@ -2009,7 +2017,7 @@ class TestWebTerminalContextShipped:
                 seeded.append(input)
             return subprocess.CompletedProcess(argv, returncode=0, stdout=b"", stderr=b"")
 
-        monkeypatch.setattr(seeding.subprocess, "run", _fake_run)
+        scoped(monkeypatch, seeding, "subprocess", run=_fake_run)
         monkeypatch.setattr(seeding, "get_runtime_command", lambda config=None: ["docker"])
         monkeypatch.setattr(seeding, "runtime_env", lambda config, base_env=None, **kw: {})
         monkeypatch.chdir(repo)

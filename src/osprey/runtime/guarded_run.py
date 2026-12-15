@@ -768,31 +768,37 @@ def lock(
 def _facility_commands() -> frozenset[str]:
     """The command channels of the rendered facility definition.
 
-    ``facility.json`` of the render this process reads its config from: every
-    channel the build marked ``command: true`` (a setpoint whose vocabulary
-    signal is a command word, or one a model's engine marks ``command``).
+    ``facility.json`` of the render this process reads its config from, read
+    through :func:`osprey_facility.reading.load_facility`: every channel the
+    build marked ``command: true`` (a setpoint whose vocabulary signal is a
+    command word, or one a model's engine marks ``command``). A channel list
+    that is empty holds no command, so each write is then refused as no command.
 
     Raises:
-        OspreyWriteRefused: There is no rendered facility definition, or it
-            cannot be read.
+        OspreyWriteRefused: There is no rendered facility definition, it cannot
+            be read, is not a JSON object, carries a header this reader does not
+            read, or holds no channel list. Each refusal names the rebuild.
     """
     from osprey.channel_roster.sources import facility_file_path
     from osprey_connectors.workspace import load_osprey_config
+    from osprey_facility.errors import FacilityFileError
+    from osprey_facility.reading import REBUILD, load_facility
 
     path = facility_file_path(load_osprey_config())
     try:
-        document = json.loads(path.read_text(encoding="utf-8"))
+        document = load_facility(path)
     except FileNotFoundError:
         raise OspreyWriteRefused(
-            f"no command fires without the rendered facility definition ({path} is missing)"
+            f"no command fires without the rendered facility definition ({path} is missing) "
+            f"{REBUILD}"
         ) from None
-    except (OSError, UnicodeDecodeError, ValueError) as exc:
-        raise OspreyWriteRefused(
-            f"the rendered facility definition {path} cannot be read: {exc}"
-        ) from None
-    channels = document.get("channels") if isinstance(document, dict) else None
+    except FacilityFileError as exc:
+        raise OspreyWriteRefused(str(exc)) from None
+    channels = document.get("channels")
+    if not isinstance(channels, list):
+        raise OspreyWriteRefused(f"{path} holds no channel list {REBUILD}")
     commands: set[str] = set()
-    for channel in channels if isinstance(channels, list) else ():
+    for channel in channels:
         if isinstance(channel, dict) and channel.get("command") is True:
             commands.add(str(channel.get("id")))
     return frozenset(commands)
@@ -825,7 +831,10 @@ def _admit(connector: Any, batch: list[str], value: Any, context: ActionContext 
         raise OspreyWriteRefused(
             f"a command write acts for {named}, not for the run's owner {runs_for}"
         )
-    stamped = getattr(connector, "_control_target", None)
+    # Read by its public name, so any object that states a `control_target` is
+    # trusted as a connector stating its stamp, as it was before under the
+    # private name; the connector's own write verdict still applies after.
+    stamped = getattr(connector, "control_target", None)
     if stamped is None:
         raise OspreyWriteRefused("the connector names no control target")
     try:
@@ -840,7 +849,7 @@ def _admit(connector: Any, batch: list[str], value: Any, context: ActionContext 
         raise OspreyWriteRefused(
             f"the run's limits_off is not what {target}'s limits posture says now"
         )
-    validator = getattr(connector, "_limits_validator", None)
+    validator = getattr(connector, "limits_validator", None)
     if validator is None and not context.limits_off:
         raise OspreyWriteRefused(
             "the connector carries no enforcing limits validator and limits checking "

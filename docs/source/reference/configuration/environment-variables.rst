@@ -51,17 +51,23 @@ deployment, which is why none of them is a config key.
      - The two image axes for one build, outranking ``images.registry`` /
        ``images.tag`` — see :ref:`the two image axes <deployment-image-overrides>`.
    * - ``OSPREY_SITE_CA``, ``PIP_NO_PROXY``, ``PIP_INDEX_URL``,
-       ``PIP_EXTRA_INDEX_URL``, ``OSPREY_BASE_REGISTRY``
+       ``PIP_EXTRA_INDEX_URL``, ``OSPREY_BASE_REGISTRY``,
+       ``PLAYWRIGHT_DOWNLOAD_HOST``
      - The site's build settings — a CA bundle for a TLS-intercepting proxy, a
-       proxy bypass list, the package indexes pip resolves from, and the
-       registry standing in for docker.io — for one build,
+       proxy bypass list, the package indexes pip resolves from, the
+       registry standing in for docker.io, and the host the headless browser
+       is downloaded from — for one build,
        outranking ``images.site_ca`` / ``images.pip_no_proxy`` /
        ``images.pip_index_url`` / ``images.pip_extra_index_url`` /
-       ``images.base_registry`` exactly as the two image axes outrank
+       ``images.base_registry`` / ``images.playwright_download_host`` exactly as the two image axes outrank
        ``images.registry`` / ``images.tag``. Whichever layer wins is handed to
        every image ``osprey up`` builds, service images included; the registry
        also moves every Docker Hub image it pulls — see
        :doc:`/how-to/deploy-project/project-image`.
+   * - ``OSPREY_SKIP_BROWSER``
+     - ``1`` builds without the headless browser, outranking
+       ``images.skip_browser``. It is passed to every image ``osprey up``
+       builds; only the project image declares it.
    * - ``OSPREY_OFFLINE``
      - ``1`` switches the web interfaces from CDN-hosted libraries to the local
        bundles ``osprey vendor fetch`` downloads. The equivalent config key is
@@ -164,7 +170,7 @@ CANOPY payload (:doc:`/how-to/web-terminal/canopy`). Two variables steer the
      - The payload directory the canopy repository's
        ``scripts/build-payload.sh`` wrote. Read from the shell first, then
        from the deployment's ``.env.shared`` and ``.env``. ``osprey build``
-       copies it into the deployment as ``canopy_payload/``; a directory that
+       copies it into the render as ``build/canopy_payload/``; a directory that
        is missing or not a finished payload stops the build. The payload must
        be built at the CANOPY and PyDMConverter commits this OSPREY is proven
        against; a payload built at any other commit stops the build.
@@ -199,9 +205,9 @@ points it reads.
        ``<VA_DATA_DIR>/simulator/``. Default ``/data``, where the compose file
        mounts the render's ``build/data`` read-only.
    * - ``VA_POLL_INTERVAL_S``
-     - The period of the served model's passes, in seconds, greater than
-       zero. Set by ``simulation.tick_s``; a project ``.env`` value is not
-       read.
+     - The pause between the served model's periodic passes, in seconds,
+       greater than zero. Set by ``simulation.tick_s``; a project ``.env``
+       value is not read.
    * - ``VA_FAST_INTERVAL_S``
      - The fast period, at which the served model publishes its ``fast``
        channels, in seconds, greater than zero. Set by
@@ -214,6 +220,21 @@ points it reads.
      - The secret a model RPC write must present, passed through from the
        project ``.env`` to the virtual accelerator instance only. Unset or
        empty refuses every model write.
+   * - ``VA_TRANSPORTS``
+     - The transports the process serves: ``ca,pva``, the default when
+       unset, or ``ca`` for Channel Access alone. With ``ca`` no PVAccess
+       server is created, so the process opens no PVAccess socket and the
+       model RPC is not served. Any other value refuses the boot. Not passed
+       by the compose file: a process started outside it sets it.
+   * - ``VA_PUT_RECORD``
+     - A file every Channel Access put is recorded in, on its arrival and
+       again with its verdict. A PVAccess put is not recorded. Unset, the
+       default, records nothing. Not
+       passed by the compose file: a test harness that starts the container
+       process itself sets it.
+   * - ``VA_PUT_RECORD_MARKER``
+     - The address whose puts set the marker state the put record carries.
+       Read only when ``VA_PUT_RECORD`` is set.
 
 The Phoebus server's overrides
 ==============================

@@ -189,16 +189,6 @@ def test_a_tier_value_outside_the_three_words_prints_no_right(value: object) -> 
     assert _write_rights(SimpleNamespace(config={_TIER_KEY: value}), {}, "plain") == []
 
 
-def test_a_retired_spelling_that_armed_prints_allowed_never_asked() -> None:
-    """The rewrite of a retired armed leaf is ``allowed``; only the tier key says ``asked``."""
-    from types import SimpleNamespace
-
-    from osprey.cli.profile_card import _write_rights
-
-    host = SimpleNamespace(config={"control_system.writes_enabled": True})
-    assert _write_rights(host, {}, "plain") == ["rights allowed"]
-
-
 def test_the_roster_row_prints_each_tier_word() -> None:
     profile = BuildProfile(
         name="three-tiers",
@@ -235,10 +225,9 @@ def test_a_switch_capable_render_answers_once_for_its_tier(exemplar_lines: list[
     assert "read-only" not in bob
 
 
-def test_a_render_arming_one_block_is_allowed_on_every_machine() -> None:
-    # A retired spelling that armed only the simulator's block is rewritten to
-    # `control_system.writes: allowed` (PR-3), and the tier allows writes for
-    # every machine — so the card no longer splits the login by target.
+def test_an_allowed_tier_on_a_two_machine_render_is_allowed_on_every_machine() -> None:
+    # The tier allows writes for every machine the render reaches, so the card
+    # does not split the login by target.
     profile = BuildProfile(
         name="mixed",
         config={
@@ -252,8 +241,7 @@ def test_a_render_arming_one_block_is_allowed_on_every_machine() -> None:
     deltas = {
         "va-write": {
             "config": {
-                "control_system.writes_enabled": False,
-                "control_system.connector.virtual_accelerator.writes_enabled": True,
+                "control_system.writes": "allowed",
             }
         }
     }
@@ -368,9 +356,11 @@ def test_the_panels_row_is_the_union_across_renders(exemplar_lines: list[str]) -
     # The order is declaration order: the host profile's `web_panels` first, in
     # the order it lists them, then whatever the layers add. JUPYTER
     # follows Health because the profile lists `jupyter` after `system-health`,
-    # and CANOPY follows JUPYTER because the profile lists `canopy` next.
+    # and SCREENS (panel `canopy`) follows JUPYTER, listed next.
     panels = line_with(exemplar_lines, "panels")
-    assert "LOGBOOK · CHANNELS · KNOWLEDGE · Health · JUPYTER · CANOPY · EVENTS · BLUESKY" in panels
+    assert (
+        "LOGBOOK · CHANNELS · KNOWLEDGE · Health · JUPYTER · SCREENS · EVENTS · BLUESKY" in panels
+    )
 
 
 def test_the_agent_group_names_servers_and_counts_its_toolkit(

@@ -297,6 +297,58 @@ Pick a control system
          ``mismatch``, and the quality rides on the result's alarm fields for
          the operator to interpret.
 
+   .. tab-item:: OPC UA
+      :sync: opcua
+
+      OPC UA, the protocol PLCs and industrial controllers speak. A channel
+      address is a NodeId: ``ns=2;s=Magnet.Q1.Current``, or with the
+      namespace named by its URI, ``nsu=urn:plant:magnets;s=Magnet.Q1.Current``.
+      A namespace index can change when the server restarts and its URI
+      cannot, so the URI form is the one to write into a limits database; both
+      name the same channel. The block names the one ``opc.tcp://`` server
+      the connector speaks to and how the session is secured:
+
+      .. literalinclude:: examples/control-system-opcua.yml
+         :language: yaml
+
+
+      ``security.policy`` is required: ``none``, ``basic256sha256``,
+      ``aes128_sha256_rsaoaep`` or ``aes256_sha256_rsapss``. Any policy but
+      ``none`` takes a ``mode``, the client's ``certificate`` and
+      ``private_key``, and the ``server_certificate`` the session is held
+      to. Passwords are not written into the config: ``auth`` and
+      ``private_key_password_env`` name the environment variables that hold
+      them. A script or notebook run starts from a scrubbed environment, so
+      list those variables under ``python_executor.child_env_passthrough``
+      for such a run to open a session; without them it reports the connector
+      unavailable.
+
+      A read that does not answer within ``timeout_s`` raises
+      ``TimeoutError``, and a write that runs out is reported ``unconfirmed``,
+      as for DOOCS and TANGO. A session the server drops is not rebuilt in
+      place: every later call reports the connector unavailable until it is
+      replaced.
+
+      Only the Value attribute of **Variable** nodes is exposed. OPC UA
+      *methods* (the Call service) carry arbitrary payloads the limits
+      database cannot bound, so they have no seam in the connector contract --
+      the same reason TANGO exposes no commands.
+
+      A write is sent as the node's own data type, because a server refuses
+      any other: a whole-numbered float becomes an integer for an integer
+      node, and a state written as its label becomes its index on a node that
+      reports its states. Reads report the status code as the channel's alarm
+      state (Uncertain as a minor alarm, Bad as a major one).
+
+      The connector requires ``asyncua``. The import is deferred to
+      ``connect()``, so the name registers everywhere and only fails -- with a
+      clear ``ImportError`` -- where ``asyncua`` is not installed.
+
+      .. note::
+
+         OPC UA confirms a write the way every connector does: one fresh read
+         of the node, compared exactly against the value that was sent.
+
    .. tab-item:: Virtual Accelerator
       :sync: va
 
@@ -360,11 +412,31 @@ independently of the control system:
       on a bare appliance; when a proxy in front of the appliance publishes that
       servlet under a different prefix, name the prefix with ``retrieval_path``.
 
+      The retrieval servlet returns samples and nothing else. Whether the
+      appliance archives a channel, whether it still reaches that channel and
+      which channels it holds are answers of its management interface, which
+      listens on a port of its own. Name it with ``management_url``, the
+      ``mgmtURL`` the appliance reports (``http://<host>:17665/mgmt/bpl`` on a
+      bare appliance, or the address a proxy publishes it at). With the key
+      set, ``archiver_read`` can say that an empty channel was never
+      recorded, and the channel directory shows the archive's facts beside each
+      channel and fills its Archive view (:ref:`channel-finder-directory`).
+      Without it OSPREY reads samples as before and reports those facts as
+      unknown. The connector sends ``GET`` requests only, to the routes
+      ``getPVStatus``, ``getAllPVs`` and ``getInstanceMetrics``. ``getAllPVs``
+      returns every channel name in one reply, so its size grows with the
+      appliance; each process of the channel directory keeps the answer for
+      30 s. With the key set, ``osprey health`` also asks the appliance how
+      its instances are doing, in the ``archiver_management`` category
+      (:ref:`config-health`).
+
       ``auth:`` takes ``token_env`` (sent as a bearer token), or ``username``
       and ``password_env`` (sent as HTTP Basic). Each ``*_env`` names an
       environment variable that is read when the connector connects; the
       connector refuses to start while it is unset. The login goes only to the
-      host ``url`` names, never to a host a redirect names. ``tls.ca_bundle`` is
+      host ``url`` names, never to a host a redirect names; the management
+      interface receives it when a proxy serves it under that same host and
+      port, and not otherwise. ``tls.ca_bundle`` is
       an absolute path to the CA file the appliance's certificate is checked
       against; a ``~`` path is refused, because each process would expand it
       against its own home. It replaces the trust store for this appliance. When

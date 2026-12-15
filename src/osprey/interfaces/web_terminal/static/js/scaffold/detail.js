@@ -28,6 +28,7 @@
  */
 
 import { escapeHtml } from '/design-system/js/dom.js';
+import { renderState } from '/design-system/js/panel-state.js';
 import { apiRequest } from '../api.js';
 import { resetFetchCache } from './data.js';
 import { createScaffoldGalleryDetailContent } from './detail-content.js';
@@ -350,7 +351,7 @@ export function createScaffoldGalleryDetail(gallery) {
     if (!gallery.detailContentEl || !gallery.selectedArtifact) return;
 
     const render = (gallery.detailRenderSeq = (gallery.detailRenderSeq || 0) + 1);
-    gallery.detailContentEl.innerHTML = '<div class="prompts-loading-inline">Loading...</div>';
+    renderState(gallery.detailContentEl, { loading: true, message: 'Loading the artifact' });
 
     try {
       if (gallery.detailMode === 'preview') {

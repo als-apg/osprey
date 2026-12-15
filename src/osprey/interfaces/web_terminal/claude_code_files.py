@@ -7,6 +7,7 @@ from pathlib import Path
 
 import yaml
 
+from osprey.apps.agents import agent_frontmatter_refusal
 from osprey.audit.envelope import POSTURE_SOURCE_APP
 from osprey.audit.protected import SURFACE_CLAUDE_SETUP, record_protected_refusal
 from osprey.interfaces.web_terminal.ownership import reserved_write_channel
@@ -159,7 +160,8 @@ class ClaudeCodeFileService:
             PermissionError: the resolved path escapes the project root.
             FileNotFoundError: the file does not exist (this route edits, it
                 does not create).
-            ValueError: the content is not valid JSON/YAML for the suffix.
+            ValueError: the content is not valid JSON/YAML for the suffix, or
+                an agent file's frontmatter holds a key no agent may carry.
         """
         _refuse_if_reserved(self.project_dir, rel_path)
 
@@ -168,7 +170,7 @@ class ClaudeCodeFileService:
         if not resolved.exists():
             raise FileNotFoundError(f"File not found: {rel_path}")
 
-        self._validate_content(resolved, content)
+        self._validate_content(resolved, content, rel_path)
 
         resolved.write_text(content, encoding="utf-8")
         logger.info("Claude Code file updated: %s", rel_path)
@@ -199,7 +201,8 @@ class ClaudeCodeFileService:
                 the path is outside the allowed ``.claude/`` subdirectories.
             FileExistsError: the file already exists (this route creates, it
                 does not overwrite).
-            ValueError: the content is not valid JSON/YAML for the suffix.
+            ValueError: the content is not valid JSON/YAML for the suffix, or
+                an agent file's frontmatter holds a key no agent may carry.
         """
         _refuse_if_reserved(self.project_dir, rel_path)
 
@@ -211,7 +214,7 @@ class ClaudeCodeFileService:
         if resolved.exists():
             raise FileExistsError(f"File already exists: {rel_path}")
 
-        self._validate_content(resolved, content)
+        self._validate_content(resolved, content, rel_path)
 
         resolved.parent.mkdir(parents=True, exist_ok=True)
         resolved.write_text(content, encoding="utf-8")
@@ -252,8 +255,12 @@ class ClaudeCodeFileService:
     # Content validation
     # ------------------------------------------------------------------
 
-    def _validate_content(self, path: Path, content: str) -> None:
-        """Syntax-check JSON and YAML files before writing."""
+    def _validate_content(self, path: Path, content: str, rel_path: str) -> None:
+        """Syntax-check JSON and YAML files, and an agent file's frontmatter, before writing."""
+        refusal = agent_frontmatter_refusal(rel_path, content, self.project_dir)
+        if refusal is not None:
+            raise ValueError(refusal)
+
         suffix = path.suffix.lower()
 
         if suffix == ".json":

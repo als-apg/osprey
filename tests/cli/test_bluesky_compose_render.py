@@ -98,6 +98,27 @@ DEVICES_FILE_TARGET = "/app/project/data/bluesky_devices.yml"
 DEVICES_MOUNT = f"./build/services/bluesky/bluesky_devices.yml:{DEVICES_FILE_TARGET}:ro"
 
 
+def _write_ledger_context() -> dict[str, str]:
+    """The write-ledger and write-request keys the generator injects into every render."""
+    from osprey.deployment.compose_generator import (
+        WRITE_LEDGER_CONTAINER_DIR,
+        WRITE_REQUESTS_CONTAINER_DIR,
+        repo_relative_mount_source,
+        write_ledger_relpath,
+        write_requests_relpath,
+    )
+    from osprey_connectors.write_authorization import LEDGER_DIR_ENV_VAR, REQUESTS_DIR_ENV_VAR
+
+    return {
+        "write_ledger_mount_source": repo_relative_mount_source(write_ledger_relpath()),
+        "write_ledger_container_dir": WRITE_LEDGER_CONTAINER_DIR,
+        "write_ledger_env": LEDGER_DIR_ENV_VAR,
+        "write_requests_mount_source": repo_relative_mount_source(write_requests_relpath()),
+        "write_requests_container_dir": WRITE_REQUESTS_CONTAINER_DIR,
+        "write_requests_env": REQUESTS_DIR_ENV_VAR,
+    }
+
+
 def _render(
     *,
     tiled_enabled: bool = False,
@@ -175,6 +196,7 @@ def _render(
         # this table is not a render any deploy produces.
         "osprey_ports": layout_ports(DEFAULT_PORT_BASE),
         **_control_identity_context(),
+        **_write_ledger_context(),
     }
     if limits_mount is not None:
         context["limits_mount"] = limits_mount
@@ -242,16 +264,22 @@ def test_startup_code_is_loaded_as_a_script_never_as_a_module(
     assert "--startup-module" not in argv
 
 
-def test_startup_script_path_is_resolved_from_the_installed_package(
+def test_startup_script_is_staged_from_the_installed_package(
     rendered: dict[str, Any],
 ) -> None:
-    """Hardcoding a site-packages path would break on any interpreter bump and
-    would miss the `--dev` wheel overlay. `$$` is compose's escape for a
-    literal `$`, so the subshell runs in the container, not at render time."""
+    """The manager loads a copy of the installed script, staged in a directory
+    of its own at container start: upstream drops every module loaded from the
+    script's directory once the script has run, and the installed script's
+    directory is the bridge package. Hardcoding a site-packages path would break
+    on any interpreter bump and would miss the `--dev` wheel overlay. `$$` is
+    compose's escape for a literal `$`, so the subshell runs in the container,
+    not at render time."""
     argv = _manager_argv(rendered)
-    assert "$$(python -c" in argv
-    assert "osprey.services.bluesky_bridge.qserver_startup" in argv
-    assert "m.__file__" in argv
+    assert (
+        '--startup-script "$$(python -c '
+        "'from osprey.services.bluesky_bridge.qserver_startup import stage_startup_script; "
+        "print(stage_startup_script())')\""
+    ) in argv
 
 
 def test_queueserver_points_at_the_internal_redis(rendered: dict[str, Any]) -> None:
@@ -409,8 +437,8 @@ def test_document_plane_secrets_do_not_cross_containers(rendered: dict[str, Any]
     bridge = rendered["services"]["bluesky-bridge"]
     queueserver = rendered["services"]["queueserver"]
 
-    assert "./data/.runtime/bluesky_curve/bridge:/app/curve:ro" in bridge["volumes"]
-    assert "./data/.runtime/bluesky_curve/queueserver:/app/curve:ro" in queueserver["volumes"]
+    assert "./var/runtime/bluesky_curve/bridge:/app/curve:ro" in bridge["volumes"]
+    assert "./var/runtime/bluesky_curve/queueserver:/app/curve:ro" in queueserver["volumes"]
     # Neither container can even see the other's certificate directory.
     assert not any("bluesky_curve/queueserver" in str(v) for v in bridge["volumes"])
     assert not any("bluesky_curve/bridge" in str(v) for v in queueserver["volumes"])
@@ -553,33 +581,43 @@ def test_shipped_permissions_pass_upstream_and_admit_catalog_plans() -> None:
     assert sorted(allowed_devices["primary"]) == ["bpm1", "corr1"]
 
 
-def test_shipped_permissions_allow_only_preview_plan() -> None:
+def test_shipped_permissions_allow_only_preview_plan_and_describe_devices() -> None:
     """`function_execute` runs arbitrary callables in the worker namespace,
     outside the plan path and outside the connector's reference monitor, so
-    this must stay closed except for one deliberate, read-only exception.
+    this must stay closed except for two deliberate, read-only exceptions.
 
     Proved with queueserver's own `check_if_function_allowed` rather than by
     reading the YAML shape, so the assertion tracks upstream's actual
     resolution (root-as-preliminary-filter, allow/forbid pattern matching)
-    instead of our assumptions about it. `preview_plan_in_namespace` and
-    `collect_channel_moves` are sibling worker-namespace callables that share
-    `preview_plan`'s prefix; both must stay denied, which also pins that the
-    entry is an exact-match literal, not an unanchored substring or regex."""
+    instead of our assumptions about it. `preview_plan_in_namespace`,
+    `describe_devices_in_namespace` and `walk_launch` are sibling
+    worker-namespace callables that share the allowed names' prefixes; all
+    must stay denied, which also pins that each entry is an exact-match
+    literal, not an unanchored substring or regex."""
     from bluesky_queueserver.manager.profile_ops import (
         check_if_function_allowed,
         load_user_group_permissions,
     )
 
+    from osprey.services.bluesky_bridge import qserver_startup
+
     permissions = load_user_group_permissions(
         str(TEMPLATE_DIR / "bluesky" / "user_group_permissions.yaml")
     )
+    allowed = (qserver_startup.preview_plan, qserver_startup.describe_devices)
+    denied = (
+        qserver_startup.preview_plan_in_namespace,
+        qserver_startup.describe_devices_in_namespace,
+        qserver_startup.walk_launch,
+    )
     for group in ("root", "primary"):
-        assert check_if_function_allowed(
-            "preview_plan", group_name=group, user_group_permissions=permissions
-        )
-        for other in ("preview_plan_in_namespace", "collect_channel_moves"):
+        for function in allowed:
+            assert check_if_function_allowed(
+                function.__name__, group_name=group, user_group_permissions=permissions
+            )
+        for function in denied:
             assert not check_if_function_allowed(
-                other, group_name=group, user_group_permissions=permissions
+                function.__name__, group_name=group, user_group_permissions=permissions
             )
 
 

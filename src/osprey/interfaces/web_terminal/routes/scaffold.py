@@ -164,6 +164,9 @@ async def register_untracked_scaffold(body: UntrackedRegisterRequest, request: R
         raise HTTPException(status_code=404, detail=str(e)) from e
     except FileExistsError as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
+    except ValueError as e:
+        # An agent file whose frontmatter holds a key no agent may carry.
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
 
 @router.delete("/api/scaffold/untracked/{name:path}")

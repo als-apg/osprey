@@ -60,11 +60,21 @@ from typing import Any
 from osprey_connectors.posture_store import bind_owner, current_owner
 
 from .plan_fields import declared_channels
-from .plan_validation import hash_plan_body
-from .preflight import available_devices_phrase, probe_before_motion, warn_if_write_refused
+from .plan_validation import declares_writes, hash_plan_body
+from .preflight import (
+    PositionerStopError,
+    available_devices_phrase,
+    cancel_unfinished_triggers,
+    probe_before_motion,
+    refuse_colliding_data_keys,
+    refuse_misdeclared_triggers,
+    stopping_unfinished_moves,
+    warn_if_write_refused,
+)
 from .queue_backend import REASON_SESSION_PLAN_NOT_IN_NAMESPACE, REASON_SESSION_PLAN_UNVALIDATED
 from .session_dir import resolve_session_plan_dir
 from .validation_record import ValidationRecordStore, validation_records
+from .write_grant import run_under_grant
 
 logger = logging.getLogger("osprey.services.bluesky_bridge.session_upload")
 
@@ -177,15 +187,18 @@ def install_session_plan(
     ``qserver_startup._make_plan_function``: queueserver's namespace scan
     recognizes generator functions and nothing else, and the queue item's
     ``kwargs`` are the plan's ``PARAMS`` fields, so the plan's own pydantic
-    model stays the single validation authority. As there, that validation
-    therefore happens on first iteration — when the RunEngine starts the item
-    — not at enqueue time.
+    model stays the single validation authority. As there, the worker's
+    validation happens on first iteration — when the RunEngine starts the
+    item. An item the bridge queued states every parameter
+    (`plan_fields.resolve_plan_args`), so validation here fills no default and
+    calls no factory.
 
     Devices are resolved from ``namespace`` with queueserver's own
     ``is_device`` predicate, so the wrapper closes over exactly the device set
     the manager itself considers available in this worker. What one run may
     reach is narrower still: ``build_plan`` receives only the channels the
-    validated params declare movable or readable (:func:`_declared_devices`),
+    validated params declare movable, triggered or readable
+    (:func:`_declared_devices`),
     and a device referenced through a parameter carrying no role declaration is
     absent from that mapping — a legible ``KeyError`` naming both the reason and
     the worker's devices, not a silent resolution.
@@ -209,6 +222,27 @@ def install_session_plan(
     channel and the refusal — written by ``preflight.warn_if_write_refused``,
     the same seam the catalog wrapper calls — and then travels on unchanged so
     the manager reports the monitor's own wording as the item's failure.
+
+    A launch writes only what its plan declares: the plan runs through
+    ``plan_writes.held_to_declaration``, the guard the catalog wrapper shares,
+    with the declaration read by ``plan_validation.declares_writes`` — the
+    validator's own reading, so only a literal ``"writes": True`` in the body's
+    ``PLAN_METADATA`` lets the launch write. Any other body is refused at its
+    first write, before that write is sent. The run's write authorization is
+    surveyed from the same statements, after the declaration check
+    (``write_grant.run_under_grant``), so a launch refused for a write asks
+    nobody.
+
+    A device the plan triggers is held to its declaration and its unfinished
+    trigger is cancelled on every exit but the plan's own return, through the
+    same two seams the catalog wrapper calls
+    (``preflight.refuse_misdeclared_triggers``,
+    ``preflight.cancel_unfinished_triggers``), and two declared devices that
+    record one data key refuse the run before anything is written
+    (``preflight.refuse_colliding_data_keys``). Every unfinished positioner move
+    is stopped inside the run's write authorization, and a stop that was
+    refused or failed ends the run naming the positioner, through the seam the
+    catalog wrapper calls (``preflight.stopping_unfinished_moves``).
 
     Args:
         namespace: The worker namespace (``globals()`` inside the script).
@@ -255,11 +289,14 @@ def install_session_plan(
         )
 
     devices = collect_devices(namespace)
+    declares = declares_writes(source)
 
     def plan_function(**kwargs: Any) -> Generator[Any, Any, Any]:
         with bind_owner(kwargs) as clean:
             params = params_model.model_validate(clean)
             declared = _declared_devices(params_model, params, devices)
+            refuse_misdeclared_triggers(name, params_model, params, declared)
+            refuse_colliding_data_keys(name, declared)
             yield from probe_before_motion(name, declared)
             try:
                 plan = build_plan(declared, params)
@@ -268,8 +305,8 @@ def install_session_plan(
                 if missing in devices:
                     raise KeyError(
                         f"session plan {name!r} referenced device {missing!r}, which its "
-                        f"parameters do not declare as a movable or readable channel — a plan "
-                        f"resolves only the channels it declares; available devices: "
+                        f"parameters do not declare as a movable, triggered or readable channel "
+                        f"— a plan resolves only the channels it declares; available devices: "
                         f"{available_devices_phrase(devices)}"
                     ) from exc
                 raise KeyError(
@@ -277,15 +314,31 @@ def install_session_plan(
                     f"did not build; available devices: {available_devices_phrase(devices)}"
                 ) from exc
             try:
-                return (yield from plan)
-            except Exception as exc:
-                # Everything, and nothing handled: the shared seam decides
-                # whether what a run raised is a refusal, because a refusal out
-                # of a device's `set()` reaches a plan as the RunEngine's own
-                # failure rather than as itself.
-                # `qserver_startup._make_plan_function` does the same thing the
-                # same way, for the same reason.
-                warn_if_write_refused(logger, name, current_owner(), exc)
+                try:
+                    return (
+                        yield from run_under_grant(
+                            name,
+                            declares,
+                            lambda: build_plan(declared, params),
+                            stopping_unfinished_moves(name, declared, plan),
+                        )
+                    )
+                except Exception as exc:
+                    # Everything, and nothing handled: the shared seam decides
+                    # whether what a run raised is a refusal, because a refusal out
+                    # of a device's `set()` reaches a plan as the RunEngine's own
+                    # failure rather than as itself.
+                    # `qserver_startup._make_plan_function` does the same thing the
+                    # same way, for the same reason.
+                    cause = exc.__cause__
+                    stopped = isinstance(exc, PositionerStopError) and cause is not None
+                    refusal = cause if stopped and cause is not None else exc
+                    warn_if_write_refused(logger, name, current_owner(), refusal)
+                    raise
+            except BaseException:
+                # Every end of the run but the plan's own return; the catalog
+                # wrapper cancels the same way.
+                cancel_unfinished_triggers(declared)
                 raise
 
     plan_function.__name__ = name

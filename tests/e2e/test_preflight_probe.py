@@ -95,7 +95,7 @@ from tests.e2e import _facility_select, _orm_stack, _queue_drive
 from tests.e2e._deploy_diagnostics import queue_stack_logs
 from tests.e2e._deploy_support import format_failure, wait_for_health
 from tests.e2e._volumes import remove_project_volumes
-from tests.e2e.sdk_helpers import arm_deployed_queue_owner
+from tests.e2e.sdk_helpers import approving_write_requests, arm_deployed_queue_owner
 
 pytestmark = [
     pytest.mark.slow,
@@ -359,6 +359,8 @@ def preflight_stack(
     _orm_stack.seed_repo_env(repo)
     # The plans write, and the worker's writes follow the add's owner's switch:
     # this login's switch on in the deployment's record, before `up`.
+    # At `asked` each plan's worker asks for its write authorization; the
+    # approver around the yield below answers it the way a person would.
     arm_deployed_queue_owner(repo)
 
     osprey_bin = _orm_stack.find_osprey_console_script()
@@ -391,13 +393,14 @@ def preflight_stack(
         except AssertionError as exc:
             pytest.fail(f"{exc}\n{queue_stack_logs(_orm_stack.project_prefix(PROJECT_NAME))}")
         setpoint, readback = next(iter(correctors.values()))
-        yield DeployedPreflightStack(
-            repo=repo,
-            corrector_setpoint=setpoint,
-            corrector_readback=readback,
-            bpm_name=next(iter(bpms)),
-            dead_address=dead_address,
-        )
+        with approving_write_requests(repo):
+            yield DeployedPreflightStack(
+                repo=repo,
+                corrector_setpoint=setpoint,
+                corrector_readback=readback,
+                bpm_name=next(iter(bpms)),
+                dead_address=dead_address,
+            )
     finally:
         down = subprocess.run(
             [str(osprey_bin), "down"],
@@ -426,14 +429,14 @@ def test_a_plan_naming_an_unserved_channel_is_refused_before_motion(
 ) -> None:
     dead = preflight_stack.dead_address
 
-    # The authored file won: the entry this suite added by hand is in the file
-    # the worker mounts, not a roster-derived set that would never contain it.
+    # The entry this suite added by hand is in the file the worker mounts: the
+    # build's own view of the facility file would never contain it.
     staged = (
         preflight_stack.repo / "build" / "services" / "bluesky" / "bluesky_devices.yml"
     ).read_text(encoding="utf-8")
     assert dead in staged, (
-        f"the staged device file does not name {dead} -- the authored "
-        f"<repo>/data/bluesky_devices.yml did not reach the build zone, so this proof would "
+        f"the staged device file does not name {dead} -- the readable this suite "
+        f"appends to it after the build is gone, so this proof would "
         f"be testing a device the worker never had rather than a channel no IOC serves"
     )
 

@@ -63,7 +63,9 @@ REMEDY_NO_CONFIG_FILE = "set CONFIG_FILE to this deployment's config.yml, then r
 #: is searched after ``CONFIG_FILE`` so an explicitly declared config always
 #: wins over one somebody left mounted.
 _CONTAINER_CONFIG_PATH = Path("/app/config.yml")
-REMEDY_NAMED_KEY = "fix the named key in config.yml and restart"
+REMEDY_NAMED_KEY = (
+    "fix the named key under `config:` in profile.yml, run `osprey build` and restart"
+)
 
 #: ``/health`` messages. Fixed sentences: the page answers without a
 #: credential, so it never carries a driver's error text, which can name the
@@ -257,7 +259,7 @@ class _ConfigState:
     errors: list[str]
     status: str
     remedy: str | None
-    config_panel_enabled: bool = True
+    config_panel_enabled: bool = False
     config_unreadable_path: Path | None = None
 
 

@@ -27,7 +27,7 @@ import logging
 import os
 
 # Module level so tests can scope a stand-in to this module without patching the
-# stdlib for every thread in the worker (see tests/cli/_scoped_subprocess.py).
+# stdlib for every thread in the worker (see tests/_scoped_stdlib.py).
 import subprocess
 from pathlib import Path
 
@@ -620,7 +620,8 @@ def _run_agent(args: list[str], build_dir: Path) -> int:
     # Mark the render trusted in the state file the agent reads, as the host web
     # terminal does at startup: an untrusted render has the CLI drop its
     # permissions.allow list, so a --print run is refused every read the render
-    # allows. Only this render's path, and no other first-run key.
+    # allows. Only the directory the CLI reads this render's trust from, and no
+    # other first-run key.
     from osprey.agent_runner.claude_state import seed_workspace_trust
 
     try:

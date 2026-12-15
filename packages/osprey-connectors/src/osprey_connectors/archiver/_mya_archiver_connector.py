@@ -52,13 +52,14 @@ Example:
     ... )
 """
 
+from __future__ import annotations
+
 import asyncio
 from collections.abc import Mapping
 from datetime import datetime, timedelta
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 from zoneinfo import ZoneInfo
 
-import pandas as pd
 from typing_extensions import override
 
 from osprey_connectors._contract_types import ContractAny
@@ -77,6 +78,9 @@ from osprey_connectors.config import get_facility_timezone
 from osprey_connectors.connection import read_connection_settings
 from osprey_connectors.errors import ConnectorUnavailableError
 from osprey_connectors.logger import get_logger
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 logger = get_logger("mya_archiver_connector")
 
@@ -154,7 +158,7 @@ class _QueryModule(Protocol):
 class _Interval(Protocol):
     """An ``interval`` request; ``data`` is set by ``run()``."""
 
-    data: "SampleSeries | None"
+    data: SampleSeries | None
 
     def run(self) -> None: ...
 
@@ -168,7 +172,7 @@ class _IntervalModule(Protocol):
 class _MyStats(Protocol):
     """A ``mystats`` request; ``data`` is set by ``run()``."""
 
-    data: "pd.DataFrame | None"
+    data: pd.DataFrame | None
 
     def run(self) -> None: ...
 
@@ -449,6 +453,8 @@ class MYAArchiverConnector(ArchiverConnector):
 
     def _empty(self, channel: str) -> SampleSeries:
         """The no-samples answer for one channel: no rows, right index type."""
+        import pandas as pd
+
         return pd.Series(dtype="float64", index=pd.DatetimeIndex([], tz="UTC"), name=channel)
 
     def _fetch_events(
@@ -499,6 +505,8 @@ class MYAArchiverConnector(ArchiverConnector):
         shipped archiver returns here. Truncating instead would drop real data
         inside the window the caller asked for.
         """
+        import pandas as pd
+
         width = resolved.precision_ms
         span_ms = (end_utc - start_utc) // timedelta(milliseconds=1)
         whole = span_ms // width
@@ -557,7 +565,7 @@ class MYAArchiverConnector(ArchiverConnector):
             for channel in channels
         }
 
-    def _localize(self, data: "SampleSeries | None", channel: str) -> SampleSeries:
+    def _localize(self, data: SampleSeries | None, channel: str) -> SampleSeries:
         """Read one channel's epoch-millisecond timestamps as UTC instants.
 
         A bin that MYA had no samples for comes back as NaN; an empty bin is not
@@ -568,6 +576,8 @@ class MYAArchiverConnector(ArchiverConnector):
                 library ignored ``unix_timestamps_ms`` and has already parsed
                 the timestamps -- as nanoseconds, dating everything to 1970.
         """
+        import pandas as pd
+
         if data is None or len(data) == 0:
             return self._empty(channel)
 

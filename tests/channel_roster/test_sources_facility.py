@@ -29,7 +29,13 @@ from osprey.channel_roster.sources import (
     facility_file_path,
     read_facility_roster,
 )
-from tests._facility_file import channel_tree, write_facility_file
+from tests._facility_file import (
+    FACILITY_V4,
+    channel_tree,
+    write_facility_document,
+    write_facility_file,
+    write_facility_v4,
+)
 from tests.facility._synthetic_trees import deck_tree, plain_tree
 
 
@@ -170,6 +176,48 @@ class TestTheRecords:
         assert records["HALL:TEMP"].on == ("place", "HALL")
         assert records["LOOSE"].on is None
 
+    def test_a_waveform_record_carries_its_shape(self, tmp_path: Path) -> None:
+        tree = plain_tree()
+        tree["records/channels.yaml"].append(
+            {
+                "id": "BPM1:TRACE",
+                "on": {"device": "SR/BPM1"},
+                "value_type": "waveform",
+                "shape": [500],
+            }
+        )
+        write_facility_file(tmp_path, tree)
+
+        records = {r.address: r for r in registered_channels(_config(tmp_path)).records}
+
+        assert records["BPM1:TRACE"].shape == (500,)
+
+    def test_a_record_that_states_no_shape_carries_none(self, tmp_path: Path) -> None:
+        write_facility_file(tmp_path, plain_tree())
+
+        records = {r.address: r for r in registered_channels(_config(tmp_path)).records}
+
+        assert records["BPM1:X"].shape is None
+
+    def test_a_record_carries_its_unit_and_tolerance(self, tmp_path: Path) -> None:
+        tree = plain_tree()
+        setpoint, readback, _bpm = tree["records/channels.yaml"]
+        setpoint.update(unit="A", tolerance={"absolute": 0.01})
+        readback.update(unit="A")
+        write_facility_file(tmp_path, tree)
+
+        records = {r.address: r for r in registered_channels(_config(tmp_path)).records}
+
+        assert (records["Q1:SP"].unit, records["Q1:SP"].tolerance) == ("A", {"absolute": 0.01})
+        assert (records["Q1:RB"].unit, records["Q1:RB"].tolerance) == ("A", None)
+
+    def test_a_record_that_states_neither_carries_none(self, tmp_path: Path) -> None:
+        write_facility_file(tmp_path, plain_tree())
+
+        records = {r.address: r for r in registered_channels(_config(tmp_path)).records}
+
+        assert (records["Q1:SP"].unit, records["Q1:SP"].tolerance) == (None, None)
+
     def test_the_role_states_the_direction(self, tmp_path: Path) -> None:
         write_facility_file(
             tmp_path, channel_tree(setpoints=["A:SP"], readbacks=["A:RB"], unpaired=["A:NOTE"])
@@ -196,6 +244,54 @@ class TestTheRecords:
         # N:RB is enumerated and readable, and the file pairs N:SP with itself.
         assert records["N:RB"].direction == "read"
         assert records["N:SP"].readback is None
+
+    def test_a_command_record_carries_command_bound_and_status(self, tmp_path: Path) -> None:
+        switch = {"value_type": "bool", "options": ["OFF", "ON"], "on": {"device": "SR/Q1"}}
+        tree = plain_tree()
+        tree["records/channels.yaml"] += [
+            {
+                "id": "Q1:ON",
+                "role": "setpoint",
+                "signal": "power_on_command",
+                "timeout_s": 5.0,
+                "start_window_s": 1.0,
+                **switch,
+            },
+            {"id": "Q1:STATE", "signal": "power_on_status", "idle": "OFF", **switch},
+        ]
+        write_facility_file(tmp_path, tree)
+
+        roster = registered_channels(_config(tmp_path))
+        records = {r.address: r for r in roster.records}
+
+        command, status = records["Q1:ON"], records["Q1:STATE"]
+        assert (command.command, command.readback, command.timeout_s) == (True, "Q1:STATE", 5.0)
+        assert command.start_s == 1.0
+        assert (status.command, status.idle) == (False, "OFF")
+        assert records["Q1:SP"].command is False
+        assert records["Q1:SP"].start_s is None
+        assert roster.completion("Q1:ON") == ("Q1:ON", "Q1:STATE", "OFF", 5.0, 1.0)
+
+    def test_a_setpoint_carries_the_command_that_starts_it(self, tmp_path: Path) -> None:
+        from tests.facility.test_positioner_rules import GO, POSITION
+        from tests.facility.test_positioner_rules import _tree as positioner_tree
+
+        write_facility_file(tmp_path, positioner_tree())
+
+        records = {r.address: r for r in registered_channels(_config(tmp_path)).records}
+
+        assert records[POSITION].started_by == GO
+        assert records[GO].started_by is None
+
+    def test_a_positioner_carries_its_stop_channel(self, tmp_path: Path) -> None:
+        from tests.facility.test_positioner_rules import GO, POSITION, STOP, _stopping
+
+        write_facility_file(tmp_path, _stopping())
+
+        records = {r.address: r for r in registered_channels(_config(tmp_path)).records}
+
+        assert (records[POSITION].started_by, records[POSITION].stopped_by) == (GO, STOP)
+        assert records[STOP].stopped_by is None
 
     def test_a_models_status_channels_are_never_listed(self, tmp_path: Path) -> None:
         tree = deck_tree()
@@ -247,7 +343,7 @@ class TestAbsence:
         assert roster.absence.reason is RosterAbsenceReason.FACILITY_EMPTY
         assert roster.absence.message() == (
             "The facility file facility.json declares no channels: the project's "
-            "data/facility tree holds no channel records."
+            "facility tree holds no channel records."
         )
 
     def test_an_empty_facility_is_logged_as_information(
@@ -266,11 +362,14 @@ class TestAbsence:
         ("payload", "detail"),
         [
             ("{not json", "Expecting property name"),
-            (json.dumps({"schema": "x"}), "'channels'"),
-            (json.dumps({"channels": [{"role": "readback"}]}), "'id'"),
-            (json.dumps({"channels": [{"id": "A"}]}), "'role'"),
-            (json.dumps({"channels": [{"id": "A", "role": "both"}]}), "'both'"),
-            (json.dumps({"channels": ["A"]}), "str"),
+            (json.dumps({"schema": FACILITY_V4}), "'channels'"),
+            (json.dumps({"schema": FACILITY_V4, "channels": [{"role": "readback"}]}), "'id'"),
+            (json.dumps({"schema": FACILITY_V4, "channels": [{"id": "A"}]}), "'role'"),
+            (
+                json.dumps({"schema": FACILITY_V4, "channels": [{"id": "A", "role": "both"}]}),
+                "'both'",
+            ),
+            (json.dumps({"schema": FACILITY_V4, "channels": ["A"]}), "str"),
             (json.dumps([1, 2]), "list"),
         ],
         ids=["not-json", "no-channels", "no-id", "no-role", "bad-role", "bare-string", "a-list"],
@@ -299,3 +398,151 @@ class TestAbsence:
 
         assert roster.absence is not None
         assert roster.absence.reason is RosterAbsenceReason.CORRUPT_SOURCE
+
+
+class TestTheHeader:
+    """The reader reads only a document whose ``schema`` header it declares."""
+
+    _CHANNELS = {"channels": [{"id": "A:SP", "role": "setpoint"}]}
+
+    @pytest.mark.foreign_header
+    def test_a_v3_document_is_a_corrupt_source_naming_the_rebuild(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        path = write_facility_document(
+            tmp_path, self._CHANNELS, schema="osprey.facility.facility/3"
+        )
+
+        with caplog.at_level(logging.WARNING, logger="osprey.channel_roster.sources"):
+            roster = registered_channels(_config(tmp_path))
+
+        assert roster.records == ()
+        assert roster.absence is not None
+        assert roster.absence.reason is RosterAbsenceReason.CORRUPT_SOURCE
+        assert roster.absence.detail == (
+            f"{path} is osprey.facility.facility/3; this reader reads {FACILITY_V4} "
+            "-- rebuild with osprey build"
+        )
+        assert roster.absence.message().startswith(
+            "The channel roster source at facility.json could not be read: "
+        )
+        assert any("rebuild with osprey build" in r.getMessage() for r in caplog.records)
+
+    @pytest.mark.foreign_header
+    def test_a_header_less_document_is_a_corrupt_source(self, tmp_path: Path) -> None:
+        write_facility_document(tmp_path, self._CHANNELS, schema=None)
+
+        roster = registered_channels(_config(tmp_path))
+
+        assert roster.absence is not None
+        assert roster.absence.reason is RosterAbsenceReason.CORRUPT_SOURCE
+        assert "rebuild with osprey build" in (roster.absence.detail or "")
+
+    def test_a_v4_document_reads_as_before(self, tmp_path: Path) -> None:
+        write_facility_v4(tmp_path, self._CHANNELS)
+
+        roster = registered_channels(_config(tmp_path))
+
+        assert roster.absence is None
+        assert roster.addresses == ("A:SP",)
+
+
+#: The measured tree's QD setpoint, the further address its wiring record states, and its pair.
+SETPOINT, FURTHER, PAIRED = "QD:SP", "RACK3:UNIT2:SP", "QD:RB"
+
+
+def _further_roster(tmp_path: Path, tree: dict[str, Any], pair: str) -> dict[str, Any]:
+    """The roster of ``tree`` with ``SETPOINT`` paired with ``pair``, by address."""
+    from tests.facility._pyaml_trees import built_document
+
+    (setpoint,) = [c for c in tree["records/channels.yaml"] if c["id"] == SETPOINT]
+    setpoint["pair"] = pair
+    document, _ = built_document(tmp_path / "project", tree)
+    (tmp_path / "facility.json").write_text(json.dumps(document), encoding="utf-8")
+    source = resolve_roster_source(_config(tmp_path)).source
+    assert source is not None
+    roster = read_facility_roster(source)
+    assert roster.absence is None
+    return {"roster": roster, **{r.address: r for r in roster.records}}
+
+
+class TestFurtherAddresses:
+    def test_a_command_under_a_further_address_answers_its_records_completion(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from tests.facility.test_command_completion import _marking
+        from tests.facility.test_wiring_also import _tree
+
+        _marking(monkeypatch, SETPOINT)
+        tree = _tree()
+        (setpoint,) = [c for c in tree["records/channels.yaml"] if c["id"] == SETPOINT]
+        setpoint.update(timeout_s=2.0, start_window_s=0.5)
+        tree["records/channels.yaml"].append(
+            {"id": "QD:BUSY", "value_type": "int", "idle": 0, "on": {"device": "SR/QD"}}
+        )
+
+        records = _further_roster(tmp_path, tree, "QD:BUSY")
+        roster = records["roster"]
+
+        assert records[SETPOINT].start_s == records[FURTHER].start_s == 0.5
+        assert roster.completion(SETPOINT) == (SETPOINT, "QD:BUSY", 0, 2.0, 0.5)
+        assert roster.completion(FURTHER) == (FURTHER, "QD:BUSY", 0, 2.0, 0.5)
+
+    def test_a_further_address_carries_its_records_start_command(self, tmp_path: Path) -> None:
+        from tests.facility.test_wiring_also import _tree
+
+        switch = {"value_type": "bool", "options": ["OFF", "ON"], "on": {"device": "SR/QD"}}
+        tree = _tree()
+        tree["records/channels.yaml"] += [
+            {"id": PAIRED, "on": {"device": "SR/QD"}},
+            {
+                "id": "QD:ON",
+                "role": "setpoint",
+                "signal": "power_on_command",
+                "pair": "QD:STATE",
+                "timeout_s": 5.0,
+                **switch,
+            },
+            {"id": "QD:STATE", "signal": "power_on_status", "idle": "OFF", **switch},
+        ]
+        (setpoint,) = [c for c in tree["records/channels.yaml"] if c["id"] == SETPOINT]
+        setpoint["started_by"] = "QD:ON"
+
+        records = _further_roster(tmp_path, tree, PAIRED)
+
+        assert records[SETPOINT].started_by == records[FURTHER].started_by == "QD:ON"
+
+    def test_a_further_setpoint_reads_back_its_records_pair(self, tmp_path: Path) -> None:
+        from tests.facility.test_wiring_also import _tree
+
+        tree = _tree()
+        tree["records/channels.yaml"].append({"id": PAIRED, "on": {"device": "SR/QD"}})
+
+        records = _further_roster(tmp_path, tree, PAIRED)
+
+        assert records[SETPOINT].readback == records[FURTHER].readback == PAIRED
+        assert records[FURTHER].command is False
+        assert records["roster"].completion(FURTHER) is None
+
+    def test_a_further_address_carries_its_records_unit_and_tolerance(self, tmp_path: Path) -> None:
+        from tests.facility.test_wiring_also import _tree
+
+        tree = _tree()
+        tree["records/channels.yaml"].append({"id": PAIRED, "unit": "A", "on": {"device": "SR/QD"}})
+        (setpoint,) = [c for c in tree["records/channels.yaml"] if c["id"] == SETPOINT]
+        setpoint.update(unit="A", tolerance={"absolute": 0.05})
+
+        records = _further_roster(tmp_path, tree, PAIRED)
+
+        assert records[SETPOINT].unit == records[FURTHER].unit == "A"
+        assert records[SETPOINT].tolerance == records[FURTHER].tolerance == {"absolute": 0.05}
+
+    def test_a_further_address_of_a_self_paired_record_names_no_readback(
+        self, tmp_path: Path
+    ) -> None:
+        from tests.facility.test_wiring_also import _tree
+
+        records = _further_roster(tmp_path, _tree(), SETPOINT)
+
+        assert records[SETPOINT].readback is None
+        assert records[FURTHER].readback is None

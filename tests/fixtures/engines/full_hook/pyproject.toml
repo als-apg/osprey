@@ -1,0 +1,19 @@
+[build-system]
+build-backend = "hatchling.build"
+requires = ["hatchling"]
+
+[project]
+name = "full-hook-engine"
+version = "1.0.0"
+description = "A fixture engine stating every name of the OSPREY engine contract, over the bundled pyat engine."
+requires-python = ">=3.10"
+# The framework packages the engine imports (osprey-connectors, osprey-facility
+# and the bundled pyat engine it reaches through its entry point) are carried by
+# the engine image, so the engine depends on nothing else.
+dependencies = []
+
+[project.entry-points."osprey_connectors.simulation.engines"]
+full_hook = "full_hook_engine"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/full_hook_engine"]

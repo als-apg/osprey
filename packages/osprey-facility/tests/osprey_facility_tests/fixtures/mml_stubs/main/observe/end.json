@@ -1,0 +1,161 @@
+{
+ "record": "osprey-mml-record/1",
+ "value": {
+  "class": "struct",
+  "elements": [
+   [
+    {
+     "class": "char",
+     "rows": [
+      "ok"
+     ],
+     "size": [
+      1,
+      2
+     ]
+    },
+    {
+     "class": "struct",
+     "elements": [
+      [
+       {
+        "class": "char",
+        "rows": [],
+        "size": [
+         0,
+         0
+        ]
+       },
+       {
+        "class": "char",
+        "rows": [],
+        "size": [
+         0,
+         0
+        ]
+       },
+       {
+        "class": "char",
+        "rows": [],
+        "size": [
+         0,
+         0
+        ]
+       },
+       {
+        "class": "cell",
+        "data": [],
+        "size": [
+         1,
+         0
+        ]
+       }
+      ]
+     ],
+     "fields": [
+      "site",
+      "identifier",
+      "message",
+      "stack"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    },
+    {
+     "class": "double",
+     "data": [
+      "402a000000000000"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    },
+    {
+     "class": "cell",
+     "data": [
+      {
+       "class": "char",
+       "rows": [
+        "generic_entry:generic/stb_setpv.m"
+       ],
+       "size": [
+        1,
+        33
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "generic_entry:generic/stb_setsp.m"
+       ],
+       "size": [
+        1,
+        33
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "record_point:machine/stb_main.m:5"
+       ],
+       "size": [
+        1,
+        33
+       ]
+      }
+     ],
+     "size": [
+      1,
+      3
+     ]
+    },
+    {
+     "class": "double",
+     "data": [
+      "4020000000000000",
+      "3ff0000000000000",
+      "3ff0000000000000"
+     ],
+     "size": [
+      1,
+      3
+     ]
+    },
+    {
+     "class": "cell",
+     "data": [],
+     "size": [
+      1,
+      0
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "26.1.0.3276743 (R2026a) Update 3"
+     ],
+     "size": [
+      1,
+      32
+     ]
+    }
+   ]
+  ],
+  "fields": [
+   "status",
+   "uncaught",
+   "hits",
+   "fired",
+   "fired_count",
+   "missing",
+   "matlab"
+  ],
+  "size": [
+   1,
+   1
+  ]
+ }
+}

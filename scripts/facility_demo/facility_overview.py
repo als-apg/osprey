@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Generate the demo facility overview, booster and sector screens from the records.
 
-The ``write`` mode renders ``facility/overview``, ``br/overview``, the storage-ring
-sectors ``sr/sector-NN`` and their vacuum and absorber sub-screens from the example
-facility's channel records (and the device records beside them, which place each
-peripheral in its sector) into a CANOPY screen library; ``check`` renders them in
-memory and exits 1 when a committed file differs. Every bound channel comes from the
+The ``write`` mode renders ``facility/overview``, ``injector/booster/booster``, the
+storage-ring sectors ``storage-ring/sectors/sector-NN`` and their vacuum and absorber
+sub-screens from the example facility's channel records (and the device records beside
+them, which place each peripheral in its sector) into a CANOPY screen library; ``check``
+renders them in memory and exits 1 when a committed file differs. Every bound channel comes from the
 records, sorted by device number, and the plan draws as many symbols and dots as the
 records hold. A missing record, a count the drawing cannot hold, or a section with no
 bound status stops the run with a named error and writes nothing.
@@ -56,9 +56,9 @@ NAVIGATION_TARGET = "tab"
 LABELLED_INPUT_FORM = "index"
 
 OVERVIEW_ID = "facility/overview"
-BOOSTER_ID = "br/overview"
-GTL_ID = "gtl/GTL"
-BTS_ID = "bts/BTS"
+BOOSTER_ID = "injector/booster/booster"
+GTL_ID = "injector/gtl/gtl"
+BTS_ID = "injector/bts/bts"
 
 # Stored beam above this current (mA) is beam; at or below it the ring has no beam.
 STORED_BEAM_MA = 1.0
@@ -70,10 +70,10 @@ ENERGY_TEXT = "2.0 GeV"
 FORMULA_LIMIT = 2048
 
 SR_CELLS = 12
-# The storage-ring sector screens, one per cell: ``sr/sector-NN``. The records number
-# a family's devices ring-wide (QF 01..24, HCM 01..72), so a sector's channel names
+# The storage-ring sector screens, one per cell: ``storage-ring/sectors/sector-NN``. The
+# records number a family's devices ring-wide (QF 01..24, HCM 01..72), so a sector's channel names
 # are not its number substituted into one parameterised screen.
-SECTOR_PREFIX = "sr/sector-"
+SECTOR_PREFIX = "storage-ring/sectors/sector-"
 # The straights that hold devices of the records, and the part of a sector screen's
 # strip that is straight.
 INJECTION_STRAIGHT = 1
@@ -113,6 +113,12 @@ HOVER_LABEL = "hoverLabel"
 # pinned runtime does not show it yet (it hovers only clickable nodes); the name is
 # in the screen as data so a runtime that reads it needs no regeneration.
 TOOLTIP = "tooltip"
+# The props of a hover a sector screen offers beyond a click's: the nodes of one group
+# highlight together, and the label can carry lines with a channel's live value. The
+# label shows where the user has switched hover details on.
+HOVER_GROUPS = "hoverGroups"
+HOVER_LINES = "hoverLabelLines"
+HOVER_PLACEMENT = "hoverLabelPlacement"
 
 # Text sizes of the overview, px at authored size.
 TEXT_SECTION = 18
@@ -208,19 +214,36 @@ class Records:
         found = [(int(m.group(1)), name) for name in self.by_id if (m := pattern.match(name))]
         return [name for _, name in sorted(found)]
 
+    def _channelless(self, prefix: str) -> dict[int, str]:
+        """The devices ``<SEC>/<FAMILY><NN>`` of ``<SEC>:<SYS>:<FAMILY>``, by number.
+
+        A magnet fed by a supply it shares has no channel named after it; its
+        device record is all that counts it.
+        """
+        section, _, family = prefix.split(":")
+        pattern = re.compile(rf"^{re.escape(section)}/{re.escape(family)}(\d+)$")
+        return {int(m.group(1)): name for name in self.device_records if (m := pattern.match(name))}
+
     def device_numbers(self, prefix: str) -> list[int]:
-        """The distinct device numbers of every ``<prefix>:<NN>:...`` record."""
+        """The distinct device numbers of ``<prefix>``: of every ``<prefix>:<NN>:...``
+        record, or of the family's device records where no record is named after it."""
         pattern = re.compile(rf"^{re.escape(prefix)}:(\d+):")
-        return sorted({int(m.group(1)) for name in self.by_id if (m := pattern.match(name))})
+        named = {int(m.group(1)) for name in self.by_id if (m := pattern.match(name))}
+        return sorted(named or self._channelless(prefix))
 
     def device_name(self, prefix: str, number: int) -> str:
-        """The records' device name (``on.device``) of ``<prefix>:<NN>:...``."""
+        """The records' device name of ``<prefix>:<NN>``: the ``on.device`` of its
+        channels, else its device record."""
         head = f"{prefix}:{number:02d}:"
         for name in sorted(self.by_id):
             if name.startswith(head):
                 device = (self.by_id[name].get("on") or {}).get("device")
                 if device:
                     return device
+        if not any(name.startswith(f"{prefix}:") for name in self.by_id):
+            devices = self._channelless(prefix)
+            if number in devices:
+                return devices[number]
         raise MissingRecordError(f"no device name for {prefix}:{number:02d}")
 
     def option_index(self, name: str, option: str) -> int:
@@ -969,7 +992,7 @@ def facility_overview(records: Records) -> Screen:
         records,
         "BR",
         booster,
-        {"dipole": (16, 10), "quadrupole": (5, 15)},
+        {"dipole": (7, 8), "quadrupole": (2.5, 12)},
         8,
         12,
     )
@@ -980,7 +1003,7 @@ def facility_overview(records: Records) -> Screen:
     screen.field(bx - 62, by - 12, 124, br_current, precision=2, h=28, size=TEXT)
     areas["BR"] = Area.round(bx, by, br_out)
 
-    # GTL: one line, as gtl/GTL draws it. Gun and linac run straight; the LTB
+    # GTL: one line, as injector/gtl/gtl draws it. Gun and linac run straight; the LTB
     # steps down in a dogleg and runs on into the booster's top straight.
     straight_half = math.pi / BR_CELLS * 0.55 / 2
     y2 = by - br_r * math.cos(straight_half)
@@ -1503,7 +1526,7 @@ def booster_overview(records: Records) -> Screen:
         records,
         "BR",
         ring,
-        {"dipole": (18, 10), "quadrupole": (5, 15)},
+        {"dipole": (9, 10), "quadrupole": (3, 15)},
         10,
         16,
         tooltips=True,
@@ -1570,6 +1593,11 @@ def straight_devices(records: Records, sector: int) -> tuple[str, list[tuple[str
     return "", []
 
 
+def magnet_group(device: str) -> str:
+    """The hover group of a magnet's nodes on a sector screen: its symbol, name and supply row."""
+    return f"magnet:{device}"
+
+
 def short(device: str) -> str:
     """A device's short name on the sector screen: ``SR/QF05`` reads ``QF 05``."""
     name = device.split("/", 1)[-1]
@@ -1594,7 +1622,7 @@ NEUTRON = "SR:DIAG:NEUTRON"
 # The screen at the end of the BTS line, inside straight 1: its records belong to the
 # line, its paddle to the injection straight.
 INJECTION_SCREEN = "BTS:DIAG:TV:07"
-TV_EMBED = "common/embedded/_tv"
+TV_EMBED = "injector/_tv"
 
 # Pressure bands in Torr: below the first reads good, below the second high.
 PRESSURE_BANDS_TORR = (2e-9, 1e-8)
@@ -1631,7 +1659,7 @@ UM_PER_ORBIT_UNIT = 1e3
 # beyond.
 ORBIT_FULL_SCALE = 0.05
 ORBIT_BANDS = (0.05, 0.1)
-ORBIT_SCREEN = "sr/orbit-feedback"
+ORBIT_SCREEN = "storage-ring/orbit-feedback"
 # The orbit band under the strip: its top below the beam, a bar's half height, its height.
 ORBIT_BAND_TOP = 172
 ORBIT_BAR_HALF = 18
@@ -1938,7 +1966,19 @@ class SectorDrawing:
             else:
                 self.id_icon(name, device, cx)
                 self.id_x[name] = cx
-            s.label(cx - w / 2, ty, w, 16, text, size=size, align="center")
+            caption = s.label(cx - w / 2, ty, w, 16, text, size=size, align="center")
+            if kind == "id":
+                # The strip cuts the name at its period length; the hover gives the
+                # whole name and the gap the magnet rows are drawn at.
+                gap_rb = r.need(f"{INSERTION_DEVICE}:{name}:GAP:RB")
+                caption["props"].update(
+                    {
+                        HOVER_GROUPS: [f"id:{name}"],
+                        HOVER_LABEL: record_label(r, device),
+                        HOVER_LINES: [{"label": "Gap", "pv": gap_rb, "precision": 2}],
+                        HOVER_PLACEMENT: "below",
+                    }
+                )
         if self.parts.tcs:
             self.heat_strip(self.x0 + 124, self.xs - 40)
 
@@ -1988,11 +2028,25 @@ class SectorDrawing:
                 r.device_records.get(device, {}).get("names") or []
             )
             if superbend:
-                self.superbend_icon(cx, device)
+                symbol = self.superbend_icon(cx, device)
             else:
-                s.bar(cx, y, 0.0, length, thick, KIND_ROLE[SYMBOL_KIND[family]], tooltip=device)
+                symbol = s.bar(
+                    cx, y, 0.0, length, thick, KIND_ROLE[SYMBOL_KIND[family]], tooltip=device
+                )
             ty = y + 20 + (i % 2) * 16
-            s.label(cx - 30, ty, 60, 16, short(device), size=11, align="center")
+            caption = s.label(cx - 30, ty, 60, 16, short(device), size=11, align="center")
+            if family == "DIPOLE":
+                # A bend hovers as one thing with its row under Magnet supplies, and
+                # its symbol reads the supply's current.
+                current = r.need(f"SR:MAG:{family}:{number:02d}:CURRENT:RB")
+                symbol["props"].update(
+                    {
+                        HOVER_GROUPS: [magnet_group(device)],
+                        HOVER_LINES: [{"label": "Current", "pv": current, "precision": 2}],
+                        HOVER_PLACEMENT: "above",
+                    }
+                )
+                caption["props"][HOVER_GROUPS] = [magnet_group(device)]
 
         self.hcm = sector_numbers(r, "SR:MAG:HCM", sector, "HCM correctors")
         self.vcm = sector_numbers(r, "SR:MAG:VCM", sector, "VCM correctors")
@@ -2134,8 +2188,8 @@ class SectorDrawing:
                 ]
                 s.add("rectangle", cx - bar / 2, zero, bar, 1, props, rules=rules)
 
-    def superbend_icon(self, cx: float, device: str) -> None:
-        """A superconducting bend: the dipole bar inside a cryostat outline."""
+    def superbend_icon(self, cx: float, device: str) -> dict[str, Any]:
+        """A superconducting bend: the dipole bar inside a cryostat outline. Returns the bar."""
         s, y = self.screen, self.y
         s.add(
             "rectangle",
@@ -2145,7 +2199,7 @@ class SectorDrawing:
             32,
             {"lineColor": DIPOLE, "lineWidth": 2, "fill": False, TOOLTIP: device},
         )
-        s.bar(cx, y, 0.0, 34, 14, DIPOLE, tooltip=device)
+        return s.bar(cx, y, 0.0, 34, 14, DIPOLE, tooltip=device)
 
     def vacuum_strip(self) -> None:
         y = self.y
@@ -2457,7 +2511,9 @@ class SectorDrawing:
             prefix = f"SR:MAG:{family}:{number:02d}"
             ry = y + PITCH * i
             device = r.device_name(f"SR:MAG:{family}", number)
-            s.label(mx + 14, ry, 120, ROW_H, short(device), size=TEXT_SMALL, parent=mag)
+            row = s.label(mx + 14, ry, 120, ROW_H, short(device), size=TEXT_SMALL, parent=mag)
+            if family == "DIPOLE":
+                row["props"][HOVER_GROUPS] = [magnet_group(device)]
             s.led(mx + 173, ry + 4, LED, r.need(f"{prefix}:STATUS:ON"), parent=mag)
             s.led(mx + 243, ry + 4, LED, r.need(f"{prefix}:STATUS:READY"), parent=mag)
             s.field(mx + 300, ry, 160, r.need(f"{prefix}:CURRENT:RB"), parent=mag)

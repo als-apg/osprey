@@ -17,12 +17,12 @@ from typing import Any
 import pytest
 from fastmcp.exceptions import ToolError
 
-from osprey.facility.kinds import registered
-from osprey.facility.render import render_facility_outputs
+from osprey.facility.views.outputs import render_facility_outputs
 from osprey.mcp_server.python_executor.tools._pyaml_measure_args import (
     MeasureArgs,
     resolve_measure_args,
 )
+from osprey_facility.kinds import registered
 from tests.facility._pyaml_trees import built_document, measured_tree, with_correctors, with_rf
 from tests.mcp_server.conftest import assert_error
 
@@ -32,8 +32,8 @@ SR_KINDS = ["orm", "dispersion", "trm"]
 
 def _tree() -> dict[str, Any]:
     tree = with_correctors(with_rf(measured_tree()))
-    tree["measurement/SR.yaml"]["kinds"] = list(SR_KINDS)
-    tree["measurement/SR.yaml"] |= {"corrector_delta": 1.0e-5, "frequency_delta": 100.0}
+    tree["simulation/measurement/SR.yaml"]["kinds"] = list(SR_KINDS)
+    tree["simulation/measurement/SR.yaml"] |= {"corrector_delta": 1.0e-5, "frequency_delta": 100.0}
     return tree
 
 
@@ -210,7 +210,7 @@ def test_a_kind_the_model_lacks_is_refused_naming_what_it_needs(
 def test_a_kind_the_file_does_not_allow_is_refused_naming_the_allowed(config_path: Path):
     """SR has the tune and the RF, but its measurement file leaves the monitor out."""
     assert _refusal(config_path, kind="chromaticity_monitor") == (
-        "chromaticity_monitor is not a kind measurement/SR.yaml allows; it allows: "
+        "chromaticity_monitor is not a kind simulation/measurement/SR.yaml allows; it allows: "
         "dispersion, orm, trm"
     )
 

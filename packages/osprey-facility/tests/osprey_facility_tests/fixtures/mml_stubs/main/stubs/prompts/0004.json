@@ -1,0 +1,99 @@
+{
+ "record": "osprey-mml-record/1",
+ "value": {
+  "class": "struct",
+  "elements": [
+   [
+    {
+     "class": "double",
+     "data": [
+      "4010000000000000"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "inputdlg"
+     ],
+     "size": [
+      1,
+      8
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "<copy>/machine/stb_ask.m:6"
+     ],
+     "size": [
+      1,
+      26
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "first"
+     ],
+     "size": [
+      1,
+      5
+     ]
+    },
+    {
+     "class": "cell",
+     "data": [
+      {
+       "class": "cell",
+       "data": [
+        {
+         "class": "char",
+         "rows": [
+          "2"
+         ],
+         "size": [
+          1,
+          1
+         ]
+        },
+        {
+         "class": "char",
+         "rows": [
+          "3"
+         ],
+         "size": [
+          1,
+          1
+         ]
+        }
+       ],
+       "size": [
+        1,
+        2
+       ]
+      }
+     ],
+     "size": [
+      1,
+      1
+     ]
+    }
+   ]
+  ],
+  "fields": [
+   "n",
+   "name",
+   "site",
+   "answer",
+   "value"
+  ],
+  "size": [
+   1,
+   1
+  ]
+ }
+}

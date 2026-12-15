@@ -51,12 +51,13 @@ the dotted form; the reason is under "Configuration overrides" in
      - What it does
    * - ``simulation.models``
      - The models the simulator serves, by name from the facility file's
-       ``models.yaml``. ``null`` or absent serves every model; ``[texture]``
+       ``simulation/models.yaml``. ``null`` or absent serves every model; ``[texture]``
        and ``[]`` serve no physics. Every shipped preset sets ``null``.
    * - ``simulation.tick_s``
-     - Seconds between the simulator's ticks. Absent means ``1.0``; every
-       shipped preset sets ``1.0``. A value of ``0`` or less stops the build
-       with a ``profile-invalid`` line naming the key.
+     - Seconds between the simulator's ticks; the served simulator counts a
+       tick from the end of one periodic pass to the start of the next. Absent
+       means ``1.0``; every shipped preset sets ``1.0``. A value of ``0`` or
+       less stops the build with a ``profile-invalid`` line naming the key.
    * - ``simulation.fast_tick_s``
      - The served simulator's fast period: seconds between publications of
        the readings a model serves faster than the tick, such as an
@@ -70,11 +71,15 @@ the dotted form; the reason is under "Configuration overrides" in
        logbook, and only while no set has been chosen. Absent, the build
        derives it from the scenarios marked ``start: true``; with no mark,
        absent, ``null`` or ``[]`` starts in
-       ``nominal`` alone, which is the default. The demo preset sets
+       ``nominal`` alone, which is the default. A list is the start set of
+       every simulator instance. A mapping, ``{va: [...], standin: [...]}``,
+       gives the simulator and the live stand-in each its own; an instance
+       it leaves out starts in ``nominal`` alone. The build derives the
+       mapping when a scenario is marked ``start_on``. The demo preset sets
        ``[rf-thermal, demo-history]`` (an existing deployment gets
        ``demo-history``'s sessions only from a fresh ``osprey init``); the other
-       presets leave it out. A value that is not a list of non-empty
-       names, or a name that is not a scenario the facility serves (its own or
+       presets leave it out. A value that is neither a list of non-empty
+       names nor such a mapping, or a name that is not a scenario the facility serves (its own or
        the built-in ``still``), stops the
        build with a ``profile-invalid`` line naming the key (see
        :ref:`architecture-facility-settings`).
@@ -256,6 +261,17 @@ configured or deployed, so a minimal build shows no empty tiles.
   cannot, and ``skip`` when it has no source on this target.
   ``channel_directory_alarm_feed`` (``--full``) starts the alarm feed, waits up to
   its deadline for catch-up and reports what the feed has read.
+- ``archiver_management`` — appears when the archiver is an EPICS Archiver
+  Appliance and ``management_url`` under ``archiver.settings`` names its
+  management interface (:doc:`/how-to/control-systems/use-connectors`). One row from one
+  request, ``getInstanceMetrics``: ``ok`` while every instance of the
+  appliance reports ``Working``, with each instance's status and how many of
+  its channels it is connected to; ``warning`` when an instance reports another
+  status or the interface does not answer within 5 s, with the reason. The
+  number of disconnected channels is shown and never graded, because a machine
+  that is off disconnects most of them. Whether samples still arrive is a
+  different question, answered by an ``archiver_freshness`` check
+  (:doc:`/how-to/health-and-monitoring/configure-health-checks`).
 - ``reach`` — appears when this render has a client switched on for a shared
   service: hybrid logbook search and the OKF panel (the qmd sidecar), the
   graph MCP server (the graph store), the Logbook panel and ARIEL MCP server
@@ -572,7 +588,7 @@ Documentation and feedback keys
    * - ``web.sidecar_ready_timeout_s``
      - ``60``
      - Seconds the terminal waits for a panel that runs its own server (the
-       **JUPYTER** and **CANOPY** tabs) to answer before it greys that tab. The terminal starts
+       **JUPYTER** and **SCREENS** tabs) to answer before it greys that tab. The terminal starts
        serving once the panel answers or the wait passes, so a larger value also
        lengthens a start in which the panel fails. A value that is not a
        positive number is refused with a warning, and 60 applies.
@@ -735,8 +751,9 @@ screen. ``web.tour`` decides who is offered it, and how often:
    * - Value
      - What the visitor sees
    * - ``once``
-     - The default. The invite card appears until this browser dismisses it —
-       "Don't show this again", or finishing the tour — and then stops.
+     - The default. The invite card appears on each page load until it is
+       answered in this browser, with **Skip** or by taking the tour, and then
+       stops. Starting a new session does not bring it back.
    * - ``always``
      - The invite appears on every load and offers no permanent dismissal.
        This is the shared-screen posture: a wall display nobody owns should
@@ -780,12 +797,15 @@ reported in the log and ``true`` is used.
 Offering the terminal
 ~~~~~~~~~~~~~~~~~~~~~
 
-``web.terminal: false`` removes **Open terminal** from the Agent pane's session
-switcher on every login the render serves, and ``/ws/terminal`` closes with code
-``4403`` before any process starts. The default is ``true``. A value that is
-not a boolean is reported in the log and ``true`` is used; a config file that
-cannot be read closes it. ``osprey build`` refuses a profile that still states
-``expert_view``, the key this one replaced.
+A shell beside the agent reaches everything the container can, so the terminal
+counts as a deployment-editing surface, like the Config panel
+(:doc:`/how-to/web-terminal/multi-user/tiers`). ``web.terminal: true``
+puts **Open terminal** in the Agent pane's session switcher; the ``admin`` tier
+and the ``hello-world`` preset set it. The default is ``false``: the entry is
+gone and ``/ws/terminal`` closes with code ``4403`` before any process starts.
+A value that is not a boolean is reported in the log and the terminal stays
+off, as it does when the config file cannot be read. ``osprey build`` refuses a
+profile that still states ``expert_view``, the key this one replaced.
 
 .. _config-file-watch-reconcile:
 
@@ -824,8 +844,9 @@ watcher that can go blind without saying so.
 ``web.panels.canopy`` — the CANOPY panel
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The CANOPY tab is a built-in panel that each web terminal serves from two
-processes of its own, one CANOPY per user (:doc:`/how-to/web-terminal/canopy`).
+The SCREENS tab is the built-in CANOPY panel that each web terminal serves from
+two processes of its own, one CANOPY per user
+(:doc:`/how-to/web-terminal/canopy`).
 Besides the ``enabled`` switch every built-in panel has, its block carries the
 settings the terminal hands to those processes. The terminal reads them each
 time it starts the panel's processes, so an edit takes effect at the next
@@ -856,16 +877,35 @@ restart of a terminal.
      - ``""``
      - The view the waveform page opens with when its URL carries none
        (``pv=…``). Empty opens the page with no channel.
+   * - ``web.panels.canopy.pv_details_url``
+     - ``""``
+     - The page about one channel, opened from a channel's right-click menu
+       on a screen: an http(s) or panel-relative URL in which ``{pv}`` stands
+       for the channel name. Empty leaves the entry out of the menu.
    * - ``web.panels.canopy.home_screen``
      - ``""``
      - The screen CANOPY opens first, by its id in the deployment's library:
        its path under ``screens/`` without ``.screen.json``, such as
        ``facility/overview``. Empty opens CANOPY's first screen. ``osprey
        build`` and ``osprey validate`` refuse an id the library does not hold.
+       An id inside a screen set's folder is held to that set's directory.
+   * - ``web.panels.canopy.screen_sets``
+     - ``{}``
+     - Screens the host holds outside the repository: a map from a folder
+       name to a directory, relative to the repository root or absolute. Each
+       directory is served read-only as ``screens/<folder>/`` of the library
+       in every web terminal that shows CANOPY
+       (:ref:`canopy-library-screen-sets`).
    * - ``web.panels.canopy.vole_bytes_max``
      - ``268435456``
      - Ceiling in bytes on the live-value buffers one user's CANOPY keeps in
        memory (256 MiB). A value that is not an integer keeps the default.
+   * - ``web.panels.canopy.max_array_elements``
+     - ``100000``
+     - The longest waveform, in elements, that CANOPY passes on to a screen.
+       A longer one is shown cut to this length, with a note on the value.
+       Raise it where the facility serves longer waveforms. A value that is
+       not a positive integer keeps the default.
    * - ``web.panels.canopy.theme_file``
      - unset
      - A colour theme for the panel. A relative path is read from the project
@@ -949,6 +989,11 @@ Each entry has a ``type`` and an optional ``label``:
 
 Left out, the page shows ``[{type: users}, {type: shared}]``. A section with no
 cards shows no heading.
+
+``modules.web_terminals.landing.visibility`` is ``public`` (the default) or ``signed_in``. Under
+``signed_in`` only a signed-in browser sees the page, with the cards its
+sign-in did not open grayed out; it needs ``auth.method`` ``password`` or
+``oidc`` (:ref:`multi-user-landing-signed-in`).
 
 ``modules.web_terminals.renders`` is the render catalog: one entry per file in
 ``tiers/``, keyed by that file's name, with its ``kind`` (``tier``, or
@@ -1294,8 +1339,12 @@ IOC at an EPICS facility (:ref:`channel-directory-words`).
        CSV export. Default ``5000``.
    * - ``channel_directory.display.server_health_suffixes``
      - The name suffix of the channel that holds each health role of a server
-       (``heartbeat``, ``uptime``, ``engineer``). Default
-       ``{heartbeat: HEARTBEAT, uptime: UPTIME}``.
+       (``heartbeat``, ``uptime``, ``engineer``). A channel holds a role when
+       its name ends with the suffix, so a separator such as ``:`` is part of
+       the suffix. Default ``{heartbeat: HEARTBEAT, uptime: UPTIME}``. The
+       roles listed lay over the default: ``{heartbeat: ":HB"}`` changes the
+       heartbeat and keeps ``uptime``. A role set to ``null`` has no suffix,
+       and no channel is looked up for it.
    * - ``channel_directory.display.engineer_property``
      - The directory property that names the engineer of a server. Default
        ``Engineer``.
@@ -1330,6 +1379,10 @@ IOC at an EPICS facility (:ref:`channel-directory-words`).
      - The control targets refreshed, a list of ``live``, ``va`` and
        ``standin``; each must be configured. Default: the deployment's own
        target. A virtual accelerator served in process is never refreshed.
+       Each target is read through its own connector block and probe
+       channel, whatever ``control_system.type`` is: ``live`` on a
+       deployment that runs on the stand-in or the simulator reads the
+       facility's machine through its gateways.
    * - ``channel_directory.fleet.period_s``
      - Seconds between refreshes. At least ``5`` and at least twice the
        longest ``timeout_s`` of a refreshed target's connector, or the build
@@ -1347,6 +1400,10 @@ IOC at an EPICS facility (:ref:`channel-directory-words`).
    * - ``channel_directory.fleet.roster_sources``
      - ``module:attribute`` references to roster sources, read on ``live``
        only. Default none.
+   * - ``services.server_fleet.mounts``
+     - Host paths bound read-only into the fleet service's container, for
+       what its roster sources read: a list of ``{source, target}``, under
+       the rules of an application container's ``mounts``. Default none.
 
 **Reading the alarm feed without write access.** A Kafka broker with no
 access control lets every client that reaches it produce, so opening its port
@@ -1370,7 +1427,8 @@ requirement (:doc:`/how-to/deploy-project/project-image`).
 and which channels show its health. A server that no roster source assigns a
 class has the default class: its liveness channel is the ``heartbeat`` of
 ``channel_directory.display.server_health_suffixes``, judged as a counter, and
-it has no health channel, so it is never degraded. A named class gives
+it has no health channel, so it is never degraded. With ``heartbeat: null``
+there the default class has no liveness channel. A named class gives
 ``liveness`` with a ``kind`` (``counter``: alive when it moves; ``status``:
 alive when it answers) and a list of ``health`` channels, each with a
 ``good`` range ``[low, high]`` where one side may be ``null``. Each channel is
@@ -1424,7 +1482,8 @@ An EPICS facility with ChannelFinder, the Phoebus alarm services and caPutLog:
      display:
        # Shown first on the page of a channel.
        detail_properties: [recordDesc, iocName, hostName]
-       server_health_suffixes: {heartbeat: HEARTBEAT, uptime: UPTIME}
+       # The heartbeat of a server is <name>:HB here; uptime keeps its default.
+       server_health_suffixes: {heartbeat: ":HB"}
      alarm_log:
        type: phoebus_alarm_logger
        settings:
@@ -1582,6 +1641,10 @@ default. One row per image:
      - ``OSPREY_VA_IMAGE``
      - ``services.virtual_accelerator.image``
      - ``<project>-va``
+   * - model_solver
+     - ``OSPREY_VA_IMAGE``
+     - ``services.virtual_accelerator.image``
+     - ``<project>-va``
    * - qmd
      - ``OSPREY_QMD_IMAGE``
      - ``services.qmd.image``
@@ -1615,6 +1678,30 @@ the history page's origin, a second server of the web tier on its own port:
 default), or ``modules.web_terminals.history_origin``, the address stated
 verbatim beside ``modules.web_terminals.external_origin`` when a load balancer
 is what browsers reach. The two must share a host.
+
+.. _config-model-solver:
+
+``model_solver`` runs the virtual accelerator's image and has no image key of
+its own: it answers model requests on the engine packages a machine declares
+in ``simulation/engines.yaml`` (:ref:`machine-repository-engine-packages`),
+which are installed in that image only. The build writes its block when the
+deployment declares engine packages and deploys the virtual accelerator.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 32 68
+
+   * - Key
+     - Meaning
+   * - ``services.model_solver``
+     - Written by the build; never declared in a profile.
+   * - ``services.model_solver.path``
+     - The service directory, ``./services/model_solver``. Written by the
+       build.
+   * - ``services.model_solver.port``
+     - The port the solver listens on, published on the host's loopback only.
+       Default: the ``model_solver`` slot of the port layout
+       (:ref:`reference-ports`); a value you set under ``config:`` is kept.
 
 .. _deployment-image-axes:
 
@@ -1685,6 +1772,12 @@ Two things about *when* and *where* this applies are worth having straight:
   is what it always was — ``<project>:local`` and its siblings — so a
   deployment that never heard of them is unaffected.
 
+The web tier's images follow the same two axes: the build fills
+``registry.url`` and ``modules.web_terminals.image_tag`` from the config keys
+wherever the profile leaves them unstated
+(:ref:`deployment-one-registry-one-tag`). The two environment variables do not reach
+them.
+
 The axes never touch an upstream pin. Prefixing ``mongo:7`` with your
 registry would name an image that exists in no registry.
 ``images.base_registry`` moves the Docker Hub ones onto a mirror; a ``services.<name>.image`` pin moves one.
@@ -1730,7 +1823,12 @@ agent, whichever surface the write arrives through: the rendered
 safety hooks, rules and skills, the limits and plan-device tables — and, inside
 ``config.yml``,
 the key families that gate writes and approval (``control_system.*``,
-``approval.*``, ``hooks.*``, ``claude_code.*``, among others). These artifacts
+``approval.*``, ``hooks.*``, ``claude_code.*``, among others), and the keys
+that decide who gets a shell, where the terminal listens and who reaches the
+deployment-editing surfaces (``web_terminal.*`` except its port,
+``deployment.bind_address``, ``web.terminal``, ``web.config_panel.enabled``,
+``web.scaffold_gallery.write_enabled``, ``web.allow_runtime_panels`` and each
+panel's ``access``, ``agent_routes`` and ``confirm_routes``). These artifacts
 are owned by the build profile: edit them in the profile and run
 ``osprey build``. Every refused attempt names the owning channel and is
 recorded in :ref:`the audit trail <reference-audit-trail>`, under

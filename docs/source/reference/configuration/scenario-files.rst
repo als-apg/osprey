@@ -4,7 +4,7 @@
 Scenario files
 ==============
 
-A scenario file is one YAML file under ``data/facility/scenarios/``; the file
+A scenario file is one YAML file under ``facility/simulation/scenarios/``; the file
 name is the scenario name. This page lists what the file may hold. Applying
 and writing scenarios is in :ref:`how-to-run-scenarios`.
 
@@ -33,6 +33,10 @@ Every key is optional.
      - ``{<address>: stuck | frozen | disconnected}``, faults of the channel
        itself. They work on any simulated channel, wired to a model or not.
        `Channel faults`_ says what each does.
+   * - ``stopped_servers``
+     - ``[sim-<model>, ...]``, the simulated servers stopped while the
+       scenario is active. ``sim-texture`` serves every channel no served
+       model wires. No channel of a stopped server answers a read or a write.
    * - ``archiver``
      - ``[{channel, events}]``, the history each channel's archive shows.
        `Archive events`_ describes the events.
@@ -42,12 +46,23 @@ Every key is optional.
        optionally ``tags``, ``categories``, ``loto_tag``, ``extra`` and
        ``attachments``. ``attachments`` lists the entry's pictures, each
        ``{path: <picture file>}`` or ``{plot: <plot spec .json>}``, relative
-       to the folder ``data/facility/scenarios/<name>/``.
+       to the folder ``facility/simulation/scenarios/<name>/``.
+   * - ``requests``
+     - Requests and notices people filed before the scenario was applied,
+       ``[{kind, title, text, sender, when}]``, and optionally ``facts``,
+       ``origin``, ``thread`` and ``outcome``. ``kind`` is ``publish``,
+       ``access``, ``machine_data``, ``environment``, ``problem``, ``agent``
+       or ``notice``, and ``sender`` is a login. A ``thread`` item is
+       ``{author, when, text}``. ``outcome`` is ``{state, by}`` with an
+       optional ``when`` and ``reason``; ``state`` is ``accepted``, ``live``,
+       ``declined`` (which states a ``reason``) or ``withdrawn``, and a
+       ``notice`` can only be ``withdrawn``. Every ``when`` is
+       ``{days_ago, time}`` and none lies before the request's own.
    * - ``drivers``, ``couple``
      - Slow shared signals, and the channels that follow them.
    * - ``noise``
      - Per-channel noise while the scenario is active, replacing the noise
-       the channel's record in ``seeds.yaml`` states.
+       the channel's record in ``simulation/seeds.yaml`` states.
        Write ``{<address>: {absolute: <sigma>}}`` for a sigma in the
        channel's unit. Write ``{<address>: {relative: <fraction>}}`` for a
        sigma that is a fraction of the reading.
@@ -56,6 +71,30 @@ Every key is optional.
        `Select readings to still`_). While the scenario is active, those
        readings serve without drift, couplings or noise; readout faults
        still apply.
+   * - ``clock``
+     - ``wall`` (the default) or ``passes``. On ``passes`` the motion of the
+       readings and the time stamps of the posts follow a counted step
+       instead of the wall clock, from zero at every change of the active
+       scenarios. The step advances once per periodic pass unless
+       ``writes_per_step`` is stated.
+   * - ``writes_per_step``
+     - A whole number of one or more, stated beside ``clock: passes``: one
+       step is that many client writes that reached the server's run loop
+       since the count last started at zero. A write the model refuses
+       counts; a write the server refuses before it queues it (a read-only
+       or unknown name, a malformed value) does not. Where several active
+       scenarios state it, the smallest number serves. A step change reads
+       every served name, so choose a number that makes it rare against the
+       client's write rate.
+   * - ``start``
+     - ``true`` puts the scenario in the start set of every simulator
+       instance the deployment runs: the set an instance that has never
+       been given one starts in.
+   * - ``start_on``
+     - The simulator instances whose start set holds the scenario, a list of
+       ``va`` and ``standin``: ``start_on: [standin]`` starts it on the live
+       stand-in alone. A scenario states ``start`` or ``start_on``, not both.
+       An instance the deployment does not run is no error.
    * - ``sessions``
      - Past agent sessions, ``[{slug, title, when, parts}]``. Each part has
        a ``title`` and ``turns``; a ``/clear`` starts the next part. A turn
@@ -105,7 +144,8 @@ The ``shape`` is one of these:
 
 - ``step``, with ``to``.
 - ``ramp``, with ``to``.
-- ``spike``, with ``amplitude`` and ``width``, a Gaussian sigma in seconds.
+- ``spike``, with ``amplitude`` and ``width``, a Gaussian sigma in seconds,
+  or a window fraction for a spike placed by ``at``.
 - ``burst``, with ``amplitude``, reached at the event and then decaying
   exponentially over ``decay_s``. An optional slower tail ``tail_decay_s``
   carries ``tail_share`` of it.
@@ -114,6 +154,8 @@ The ``shape`` is one of these:
 
 The position is one of these:
 
+- ``at``: a fraction from 0 to 1 of the time window read, the same relative
+  place in every window. A ramp ends at ``until``, also a fraction.
 - ``at_offset``: seconds from the apply-time anchor. A ramp ends at
   ``until_offset``.
 - ``at_time``: a daily ``HH:MM:SS`` in the facility time zone.
@@ -174,3 +216,61 @@ On an injection chain (:ref:`va-injection-chain`) a ``stuck`` or
 ``disconnected`` request starts no shot, and a ``frozen`` reading raises no
 monitor event while the fault is active. Applying a scenario mid-shot
 abandons the shot: the chain restarts at the new scenario's start state.
+
+.. _reference-scenario-vocabulary:
+
+Vocabulary
+==========
+
+The words of the scenario feature, one meaning each. The middle column is the
+name the next version of the scenario engine (``v2`` of ``osprey-connectors``,
+with the scenario file keys and the ``osprey sim`` command) uses; the right
+column is what the current version calls the same thing. Until that version,
+the keys and names on this page and in :ref:`how-to-run-scenarios` are the
+current ones.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 18 46 36
+
+   * - Term
+     - Meaning
+     - Current names
+   * - scenario
+     - A named set of changes to the simulated machine, one file.
+     - scenario
+   * - model
+     - One simulated machine. A variable belongs to its model alone: two
+       models may each hold a variable of one name.
+     - model, served model, physics model
+   * - errors
+     - What is wrong inside a machine, stated per model: a misalignment, a
+       field error, a wrong polarity.
+     - ``faults``, fault write, fault seed, engine variable, ``writes``
+   * - channel fault
+     - A channel that is stuck, frozen or disconnected. The only meaning of
+       "fault".
+     - ``channel_faults``
+   * - active set
+     - The scenarios switched on in one simulator.
+     - active set, active scenarios, scenario set, scenario state
+   * - start set
+     - The set a simulator starts with when none was ever applied to it.
+     - start set, ``simulation.default_scenarios``, default set, start marks
+   * - base machine
+     - The simulated machine with no scenario active.
+     - the scenario ``nominal``, baseline scenario, clean model
+   * - conflict
+     - Two scenarios of one active set change the same thing: one channel, or
+       one variable of one model. Such a set is refused. A conflict names the
+       channel, or the variable and its model.
+     - overlap, collision, "does not compose", "touch", ``Overlap``
+   * - target
+     - The control target only, the machine a session talks to: ``live``,
+       ``va``, ``standin``. A simulator is called by its control target.
+     - control target; also "simulator target", instance,
+       ``virtual_accelerator`` / ``live_standin``; also what a scenario writes
+   * - apply time
+     - The instant an active set was applied; stored history is placed
+       against it.
+     - anchor, T0, activation anchor, ``--now``

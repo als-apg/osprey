@@ -35,7 +35,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
 
-from osprey_connectors.write_authorization import Grant, WriteRequest
+from osprey_connectors.write_authorization import Grant, WriteRequest, list_grants
 
 __all__ = [
     "LIMITS_COST_SENTENCE",
@@ -43,6 +43,8 @@ __all__ = [
     "ChannelCheck",
     "card",
     "check_channels",
+    "declined_by",
+    "grant_by_id",
     "grant_summary",
     "load_limits",
     "refusal",
@@ -276,3 +278,31 @@ def grant_summary(
         if grant.revoked is None
         else {"by": grant.revoked.by, "at": _clock(grant.revoked.at_ns)},
     }
+
+
+def grant_by_id(directory: Path, authorization: str) -> Grant | None:
+    """The grant *authorization* among those readable in *directory*; ``None`` for any other case.
+
+    For a surface that names how a request was answered. A grant that is
+    absent or unreadable, a directory that cannot be listed and a name that is
+    not an id all answer ``None``.
+    """
+    try:
+        grants, _unreadable = list_grants(directory)
+    except OSError:
+        return None
+    return next((grant for grant in grants if grant.id == authorization), None)
+
+
+def declined_by(grant: Grant | None) -> str | None:
+    """Who declined the request *grant* answers; ``None`` for any other grant.
+
+    A decline writes the grant already revoked, at its issue time
+    (:func:`osprey_connectors.write_authorization.decline_request`); a stop
+    marks a grant later. So a declined grant is a revoked grant whose
+    ``revoked.at_ns`` equals its ``issued_at_ns``. It is a refusal, not an
+    approval that ended.
+    """
+    if grant is None or grant.revoked is None or grant.revoked.at_ns != grant.issued_at_ns:
+        return None
+    return grant.revoked.by

@@ -10,6 +10,7 @@
   "models",
   "models[].engine",
   "models[].name",
+  "models[].periodic",
   "models[].served",
   "models[].solve",
   "views"

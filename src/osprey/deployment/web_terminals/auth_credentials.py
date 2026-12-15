@@ -21,6 +21,12 @@ project ``.env`` as a convenience input and is hashed on the way in, while
 Only the latter is ever handed to a container, so a plaintext password set for
 convenience never ships.
 
+A third source is not a variable at all: the starting password a roster entry
+publishes under ``password:`` in ``profile.yml`` (:func:`published_passwords`).
+It is hashed in when neither of the above exists for that user, and it is the
+only password this module ever calls *published*: the profile is a tracked
+file, so everyone who can read the repo knows it.
+
 One further per-user secret lives here without living in ``.env.auth``: the
 web-terminal handshake secret (:func:`ensure_terminal_secrets`), keyed
 ``OSPREY_TERMINAL_SECRET_<USER>`` and minted into the deploy ``.env``. It is
@@ -46,8 +52,6 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-
-import yaml
 
 # The service-token recipes are imported rather than restated so the signing
 # secrets below are minted and validated exactly like every other deploy-time
@@ -75,6 +79,7 @@ from osprey.deployment.service_tokens import (
 # deploy-time gate and the other two drift apart.
 from osprey.deployment.web_terminals.roster import (
     USERNAME_CHARSET_RE,
+    published_roster_passwords,
 )
 from osprey.interfaces.web_auth import ROSTER_SECRET_ENV_PREFIX
 from osprey.services.auth_sidecar.passwords import (
@@ -180,6 +185,8 @@ class AuthCredentialsResult:
     hashed_from_plaintext: tuple[str, ...]
     preexisting: tuple[str, ...]
     missing: tuple[str, ...]
+    #: Users whose hash was made from the password their roster entry publishes.
+    hashed_from_roster: tuple[str, ...] = ()
 
 
 #: What :func:`_validate_usernames` calls the thing it was about to provision,
@@ -365,11 +372,20 @@ def ensure_auth_credentials(
        operator will actually type at the login prompt; a password whose real
        content is only whitespace is treated as absent. The plaintext stays in
        ``.env`` (which no container receives on the auth path) and is never
-       echoed: the operator already knows it.
-    3. Otherwise a random password is minted, hashed, and printed **once**.
+       echoed: the operator already knows it. This is how an operator sets a
+       real password without committing it, and it outranks the next step.
+    3. Otherwise the starting password the user's roster entry publishes under
+       ``password:`` in ``profile.yml`` is hashed in (see
+       :func:`published_passwords`). It is not echoed here; the deploy's
+       closing card prints it.
+    4. Otherwise a random password is minted, hashed, and printed **once**.
        That print is the only moment the password exists in cleartext output;
        it is never logged, and only its hash is persisted, so it cannot be
        recovered afterwards.
+
+    Rules 2 and 3 run only for a user with no stored hash, so adding, changing
+    or removing either source never changes a login that already exists;
+    ``osprey users passwd`` is what does.
 
     Neither the process environment nor ``.env`` is consulted for a *hash*: the
     sidecar reads its credentials solely from ``.env.auth`` via compose
@@ -413,9 +429,11 @@ def ensure_auth_credentials(
 
     stored = parse_dotenv_file(env_auth_path) if env_auth_path.is_file() else {}
     project_env = parse_dotenv_file(dotenv_path) if dotenv_path.is_file() else {}
+    published = published_passwords(root)
 
     preexisting: list[str] = []
     hashed_from_plaintext: list[str] = []
+    hashed_from_roster: list[str] = []
     minted: list[str] = []
     pending: dict[str, str] = {}
     minted_passwords: dict[str, str] = {}
@@ -443,6 +461,10 @@ def ensure_auth_credentials(
             pending[hash_var] = hash_password(plaintext)
             hashed_from_plaintext.append(name)
             continue
+        if name in published:
+            pending[hash_var] = hash_password(published[name])
+            hashed_from_roster.append(name)
+            continue
         password = _mint_password()
         pending[hash_var] = hash_password(password)
         minted_passwords[name] = password
@@ -457,7 +479,7 @@ def ensure_auth_credentials(
             # Fail-closed, but not from here: the deploy gate owns the abort so
             # it can name the deploy context. Say so loudly meanwhile — never
             # naming a password, minted or supplied.
-            missing = hashed_from_plaintext + minted
+            missing = hashed_from_plaintext + hashed_from_roster + minted
             logger.error(
                 "Could not write web-terminal auth credentials to %s (%s). "
                 "No password hash could be established for: %s",
@@ -466,6 +488,7 @@ def ensure_auth_credentials(
                 ", ".join(sorted(missing)),
             )
             hashed_from_plaintext = []
+            hashed_from_roster = []
             minted = []
         else:
             changed = True
@@ -496,55 +519,58 @@ def ensure_auth_credentials(
         hashed_from_plaintext=tuple(hashed_from_plaintext),
         preexisting=tuple(preexisting),
         missing=tuple(missing),
+        hashed_from_roster=tuple(hashed_from_roster),
     )
 
 
-def seeded_logins(project_root: str | Path, usernames: Iterable[str]) -> list[tuple[str, str]]:
-    """The roster logins whose password is still the one the PROFILE shipped.
+def published_passwords(project_root: str | Path) -> dict[str, str]:
+    """The starting password each roster entry of this deployment publishes.
 
-    :func:`ensure_auth_credentials` documents why a plaintext password is never
-    echoed: the operator typed it into ``.env``, so they already know it. That
-    reasoning holds for a password an operator chose and fails for one a profile
-    seeded — ``demo.yml`` declares ``OSPREY_AUTH_PW_ALICE: alice``
-    under ``env.defaults`` and ``osprey init`` writes it into ``.env``, so the
-    login exists and nobody was ever told what it is. This function names that
-    narrow case, and only it.
+    ``{username: password}`` for every person whose ``modules.web_terminals.users``
+    entry carries ``password:``. The roster entry is the one place a login's
+    published password is declared, so a deployment that replaces the roster
+    publishes nothing it did not write there.
 
-    A password qualifies when the value in the project ``.env`` is still
-    IDENTICAL to the one ``profile.yml`` declares for that variable. Such a
-    value is published in the profile — in this repo and, for a preset, in the
-    OSPREY source tree — so printing it discloses nothing that reading two
-    tracked files would not. The moment an operator edits either file the values
-    stop matching and the login drops out of the result, which is what keeps a
-    real facility's credential out of a terminal and out of any transcript.
+    Read from the profile as this host builds it (``profile.yml`` under the
+    variant ``.env.variant`` selects), never from ``build/``: the build leaves
+    the key out of every rendered ``config.yml``, because those are mounted
+    into containers. No ``extends:`` chain is followed, as for every deploy-time
+    question asked of the profile.
 
-    Advisory throughout: an unreadable, absent or malformed ``profile.yml`` or
-    ``.env`` yields no logins rather than an error. Nothing here is load-bearing
-    for a deployment that has already started.
+    Tolerant: a profile that is absent, unreadable or unparseable publishes
+    nothing, and a user it would have named falls through to a minted password.
+    A start of the built stack must not fail on a profile someone is editing.
 
-    :param project_root: The deployment repo — the directory holding
-        ``profile.yml`` and ``.env``.
-    :param usernames: Roster usernames that sit behind the login wall, in the
-        order they should be shown.
-    :return: ``(username, password)`` pairs, in ``usernames`` order, holding
-        only the users whose password is still the profile's declared default.
+    Args:
+        project_root: The deployment repo, holding ``profile.yml``.
+
+    Returns:
+        The published passwords, trimmed, by username.
     """
-    return list(seeded_logins_report(project_root, usernames).printable)
+    try:
+        from osprey.cli.build_profile_emit import effective_web_terminals
+        from osprey.deployment.container_lifecycle import _profile_document
+
+        config = _profile_document(project_root).get("config")
+        if not isinstance(config, dict):
+            return {}
+        return published_roster_passwords(effective_web_terminals(config))
+    except Exception as exc:  # a profile that cannot be read publishes nothing
+        logger.debug(f"Published roster passwords not read: {exc}")
+        return {}
 
 
 @dataclass(frozen=True)
 class SeededLoginsReport:
     """What :func:`seeded_logins_report` found for a roster.
 
-    :param printable: ``(username, password)`` pairs safe to print — profile
-        defaults that nothing deployed contradicts.
-    :param stale: Usernames whose ``.env`` value still IS the profile default
-        but whose stored ``.env.auth`` hash was minted from something else, so
-        printing the default would name a password the login wall refuses.
-        These exist: a hash survives redeploys untouched by design
-        (:func:`ensure_auth_credentials` rule 1), so one minted before the
-        profile gained its default — or minted at random when ``.env`` lacked
-        the plaintext — contradicts the default forever after.
+    :param printable: ``(username, password)`` pairs safe to print: published
+        passwords that nothing deployed contradicts.
+    :param stale: Usernames whose roster entry publishes a password the stored
+        ``.env.auth`` hash refuses. A stored hash always wins
+        (:func:`ensure_auth_credentials` rule 1), so this is every login whose
+        password was rotated with ``osprey users passwd``, or whose hash was
+        made before the entry published anything.
     """
 
     printable: tuple[tuple[str, str], ...] = ()
@@ -552,54 +578,50 @@ class SeededLoginsReport:
 
 
 def seeded_logins_report(project_root: str | Path, usernames: Iterable[str]) -> SeededLoginsReport:
-    """:func:`seeded_logins`, plus the defaults the deployed hash contradicts.
+    """The roster logins whose published password can be printed, and those it fails.
 
-    Verification is three-state per candidate, and only a contradiction
-    demotes:
+    :func:`ensure_auth_credentials` never echoes a password an operator typed
+    into ``.env``. A password a roster entry publishes is different: it is in
+    ``profile.yml``, a tracked file, and for a preset in the OSPREY source
+    tree, so printing it discloses nothing. Nobody was told it either, which is
+    why the closing card of a deploy prints it.
 
-    * No stored hash — printable. Nothing deployed disagrees, and the next
-      deploy's :func:`ensure_auth_credentials` will hash exactly this value.
-    * The stored hash verifies against the default — printable.
-    * The stored hash exists and does NOT verify, or cannot be evaluated at
-      all — ``stale``. The card must not print a password the sidecar will
-      refuse.
+    Per user whose roster entry publishes a password (:func:`published_passwords`;
+    the rules are :func:`_accepted_known`'s):
 
-    Advisory like :func:`seeded_logins` itself: an unreadable ``.env.auth``
-    verifies nothing and demotes nothing, so a closing card can never be the
-    thing that fails a deploy that already started.
+    * A stored hash that verifies it: printable.
+    * A stored hash that does not, or that cannot be evaluated: ``stale``. The
+      card must not print a password the login refuses.
+    * No stored hash: printable, unless the project ``.env`` sets a different
+      ``OSPREY_AUTH_PW_<USER>``. That one outranks the published password at
+      the next deploy and is the operator's own, so the login is left out.
+
+    Advisory: an unreadable ``.env`` or ``.env.auth`` reads as empty, so a
+    closing card can never fail a deploy that already started.
+
+    :param project_root: The deployment repo holding ``profile.yml``, ``.env``
+        and ``.env.auth``.
+    :param usernames: Roster usernames behind the login wall, in display order.
     """
     root = Path(project_root)
-    try:
-        declared = _profile_env_defaults(root)
-    except Exception as exc:  # pragma: no cover - advisory read
-        logger.debug(f"Seeded logins skipped: {exc}")
-        return SeededLoginsReport()
-    if not declared:
+    published = published_passwords(root)
+    if not published:
         return SeededLoginsReport()
 
-    project_env = _advisory_dotenv(root / ENV_LOCAL_FILENAME, "Seeded logins skipped")
-    # No plaintext in `.env` means no candidate: an empty or unreadable `.env` is the empty report.
-    if not project_env:
-        return SeededLoginsReport()
-    # An unreadable `.env.auth` verifies nothing and demotes nothing.
+    project_env = _advisory_dotenv(root / ENV_LOCAL_FILENAME, "Seeded logins: .env unreadable")
     stored = _advisory_dotenv(root / AUTH_ENV_FILENAME, "Seeded-login verification skipped")
 
     printable: list[tuple[str, str]] = []
     stale: list[str] = []
     for name in usernames:
-        variable = f"{PW_PLAINTEXT_VAR_PREFIX}{env_var_suffix(name)}"
-        # Trimmed on both sides, because that is what `ensure_auth_credentials`
-        # hashed: comparing the raw values would drop a login whose `.env` entry
-        # an editor padded, even though the padded value produced exactly the
-        # profile default's hash.
-        current = project_env.get(variable, "").strip()
-        if not current or current != str(declared.get(variable, "")).strip():
+        password = published.get(name)
+        if password is None:
             continue
-        stored_hash = stored.get(f"{PW_HASH_VAR_PREFIX}{env_var_suffix(name)}", "").strip()
-        if stored_hash and not verify_password(current, stored_hash):
+        accepted, has_hash = _accepted_known(name, password, (), stored, project_env)
+        if accepted is not None:
+            printable.append((name, accepted))
+        elif has_hash:
             stale.append(name)
-        else:
-            printable.append((name, current))
     return SeededLoginsReport(printable=tuple(printable), stale=tuple(stale))
 
 
@@ -609,30 +631,29 @@ def seeded_password_users(
     *,
     shared: frozenset[str] = frozenset(),
 ) -> tuple[str, ...]:
-    """The roster logins that would accept the password ``profile.yml`` publishes.
+    """The roster logins that accept a password anyone could know.
 
-    :func:`seeded_logins_report` decides what may be printed, so it requires the
-    ``.env`` value to still be the profile default. This function decides what
-    the login wall accepts, which is a stricter question: a stored hash outlives
-    its ``.env`` line (:func:`ensure_auth_credentials` rule 1), and a hash of
-    the published value keeps accepting it after that line is gone.
-
-    Per user whose ``OSPREY_AUTH_PW_<USER>`` ``profile.yml`` publishes under
-    ``env.defaults``:
+    The question the login wall answers, not the one the closing card asks.
+    Two passwords are known without being told: the one the login's roster
+    entry publishes under ``password:`` in ``profile.yml``, and the login's own
+    username. The second is the pair every OSPREY demo shipped (``alice`` /
+    ``alice``); a deployment made from one keeps accepting it for as long as
+    its stored hash does, whatever its profile says today, and a start of an
+    existing ``build/`` validates no profile. Per user:
 
     * A stored ``OSPREY_AUTH_PW_HASH_<USER>`` in ``.env.auth`` decides alone:
-      the login is seeded when that hash verifies the published value. A hash
-      that cannot be evaluated verifies nothing, and such a login refuses every
+      the login is seeded when that hash verifies either password. A hash that
+      cannot be evaluated verifies nothing, and such a login refuses every
       password.
     * With no stored hash, the login is seeded when it is not in ``shared`` and
-      the project ``.env`` value equals the published one, which is exactly
-      what the next :func:`ensure_auth_credentials` would hash. A shared card is
-      never handed to that function, so only a stored hash can seed it.
+      the next :func:`ensure_auth_credentials` will hash one of the two: the
+      project ``.env`` sets ``OSPREY_AUTH_PW_<USER>`` to either, or sets none
+      and the roster entry publishes one. A shared card is never handed to
+      that function, so only a stored hash can seed it.
 
-    An absent or unparseable ``profile.yml`` publishes nothing, and the result
-    is empty. An unreadable ``.env.auth`` is read as holding no hashes, which
-    leans toward naming a login rather than clearing it. No password is ever
-    returned or logged.
+    A profile that cannot be read publishes nothing. An unreadable
+    ``.env.auth`` is read as holding no hashes, which leans toward naming a
+    login rather than clearing it. No password is ever returned or logged.
 
     :param project_root: The deployment repo holding ``profile.yml``, ``.env``
         and ``.env.auth``.
@@ -641,13 +662,7 @@ def seeded_password_users(
     :return: The seeded usernames, in ``usernames`` order.
     """
     root = Path(project_root)
-    try:
-        declared = _profile_env_defaults(root)
-    except Exception as exc:  # an unreadable profile publishes nothing
-        logger.debug(f"Seeded-password check skipped: {exc}")
-        return ()
-    if not declared:
-        return ()
+    published = published_passwords(root)
 
     # An unreadable `.env.auth` is read as holding no hashes.
     stored = _advisory_dotenv(root / AUTH_ENV_FILENAME, "Seeded-password hashes unreadable")
@@ -657,18 +672,102 @@ def seeded_password_users(
     for name in usernames:
         if name in seeded:
             continue
-        suffix = env_var_suffix(name)
-        variable = f"{PW_PLAINTEXT_VAR_PREFIX}{suffix}"
-        published = str(declared.get(variable, "")).strip()
-        if not published:
-            continue
-        stored_hash = stored.get(f"{PW_HASH_VAR_PREFIX}{suffix}", "").strip()
-        if stored_hash:
-            if verify_password(published, stored_hash):
-                seeded.append(name)
-        elif name not in shared and project_env.get(variable, "").strip() == published:
+        accepted, _ = _accepted_known(
+            name,
+            published.get(name),
+            (name,),
+            stored,
+            project_env,
+            provisioned=name not in shared,
+        )
+        if accepted is not None:
             seeded.append(name)
     return tuple(seeded)
+
+
+def _accepted_known(
+    name: str,
+    published: str | None,
+    also_known: tuple[str, ...],
+    stored: dict[str, str],
+    project_env: dict[str, str],
+    *,
+    provisioned: bool = True,
+) -> tuple[str | None, bool]:
+    """The known password ``name``'s login accepts, and whether a hash is stored.
+
+    The known passwords are ``published``, the one the login's roster entry
+    publishes, and ``also_known``.
+
+    * A stored ``OSPREY_AUTH_PW_HASH_<USER>`` decides alone: the first known
+      password it verifies is the answer, and a hash that verifies none (or
+      cannot be evaluated) accepts no known password.
+    * With no stored hash the answer is what the next
+      :func:`ensure_auth_credentials` will hash, for a login it provisions: the
+      ``OSPREY_AUTH_PW_<USER>`` in ``.env`` when that is itself a known
+      password, the published one when ``.env`` sets none, and nothing
+      otherwise. A ``.env`` value nobody knows is the operator's own.
+
+    :param provisioned: Whether :func:`ensure_auth_credentials` is handed this
+        login. A shared card is not, so only a stored hash can answer for it.
+    """
+    known = tuple(dict.fromkeys(value for value in (published, *also_known) if value))
+    suffix = env_var_suffix(name)
+    stored_hash = stored.get(f"{PW_HASH_VAR_PREFIX}{suffix}", "").strip()
+    if stored_hash:
+        for value in known:
+            if verify_password(value, stored_hash):
+                return value, True
+        return None, True
+    if not provisioned:
+        return None, False
+    override = _private_override(project_env, suffix)
+    if override:
+        return (override if override in known else None), False
+    return (published or None), False
+
+
+def _private_override(project_env: dict[str, str], suffix: str) -> str:
+    """The ``OSPREY_AUTH_PW_<suffix>`` the project ``.env`` sets, trimmed, or ``""``.
+
+    Trimmed because that is what :func:`ensure_auth_credentials` hashes.
+    """
+    return project_env.get(f"{PW_PLAINTEXT_VAR_PREFIX}{suffix}", "").strip()
+
+
+def retired_password_default_errors(env_defaults: Any) -> list[str]:
+    """One refusal when a profile's ``env.defaults`` declares a login password.
+
+    ``env.defaults.OSPREY_AUTH_PW_<USER>`` is where a preset used to publish a
+    demo password. A published password is declared on the login's roster
+    entry, and nothing reads it from ``env.defaults``: left there, it would
+    still reach ``.env`` at ``osprey init`` and be hashed in as if an operator
+    had chosen it. The message names the keys and never a value.
+
+    Args:
+        env_defaults: The profile's ``env.defaults`` mapping.
+
+    Returns:
+        The refusal, or nothing when no such default is declared.
+    """
+    if not isinstance(env_defaults, dict):
+        return []
+    names = sorted(
+        str(key)
+        for key in env_defaults
+        if str(key).startswith(PW_PLAINTEXT_VAR_PREFIX)
+        and not str(key).startswith(PW_HASH_VAR_PREFIX)
+    )
+    if not names:
+        return []
+    return [
+        f"env.defaults declares {', '.join(names)}. A web-terminal login's password is not "
+        "an env default: a published starting password is `password:` on the login's entry "
+        "under modules.web_terminals.users, and a private one is a line in .env. Run "
+        "`osprey init . --revalidate`, which deletes the defaults a preset wrote, or delete "
+        "them yourself; then run `osprey users passwd <user>` for every login that still "
+        "has the old password"
+    ]
 
 
 def _advisory_dotenv(path: Path, unreadable: str) -> dict[str, str]:
@@ -685,29 +784,6 @@ def _advisory_dotenv(path: Path, unreadable: str) -> dict[str, str]:
     except Exception as exc:  # advisory read
         logger.debug(f"{unreadable}: {exc}")
         return {}
-
-
-def _profile_env_defaults(root: Path) -> dict[str, Any]:
-    """``env.defaults`` as ``profile.yml`` declares it, or an empty mapping.
-
-    Read from the repo's own ``profile.yml`` rather than from the preset it was
-    materialized from: the profile is what an operator edits, so it is the only
-    file whose values can honestly be called "what this deployment declared".
-    """
-    from osprey.cli.repo_resolver import PROFILE_FILENAME
-
-    profile_path = root / PROFILE_FILENAME
-    if not profile_path.is_file():
-        return {}
-    with profile_path.open(encoding="utf-8") as handle:
-        profile = yaml.safe_load(handle)
-    if not isinstance(profile, dict):
-        return {}
-    env_section = profile.get("env")
-    if not isinstance(env_section, dict):
-        return {}
-    defaults = env_section.get("defaults")
-    return defaults if isinstance(defaults, dict) else {}
 
 
 @dataclass(frozen=True)

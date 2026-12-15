@@ -31,13 +31,20 @@ from osprey.registry.web import (
 from osprey_connectors.workspace import load_osprey_config
 
 if TYPE_CHECKING:
+    import uvicorn
     from starlette.types import ASGIApp
 
 logger = logging.getLogger("osprey.infrastructure.server_launcher")
 
-#: How long a launched server that missed the launch window's three probes is
-#: still watched for its first /health answer, and how often it is asked. Its
-#: own thread does the asking, so neither number holds up the caller.
+#: The waits between the launch window's looks at a server it has just started.
+#: The window ends at the first look that finds the server serving, so a server
+#: that is up at once costs the caller the first entry and no more; the entries
+#: sum to the 1.5 s the window has always been bounded by.
+_LAUNCH_WINDOW_WAITS = (0.02, 0.03, 0.05, 0.1, 0.1, 0.2, 0.25, 0.25, 0.5)
+
+#: How long a launched server that missed the launch window is still watched
+#: for its first /health answer, and how often it is asked. Its own thread does
+#: the asking, so neither number holds up the caller.
 _LATE_HEALTH_WINDOW_S = 30.0
 _LATE_HEALTH_POLL_S = 1.0
 
@@ -217,6 +224,11 @@ class ServerLauncher:
         # a per-save caller reads one line and not one per save. Never reset:
         # the shape it describes does not change while the process lives.
         self._declined_without_identity = False
+        # Whether a held port's grace window and verdict are being settled on
+        # a thread of their own, for a caller that did not wait for them (see
+        # ensure_running). One at a time: a caller that finds one in flight
+        # starts no second.
+        self._settling_off_caller = False
         self._lock = threading.Lock()
 
     def _port_is_bindable(self, host: str, port: int) -> bool:
@@ -569,6 +581,10 @@ class ServerLauncher:
 
     def _launch_in_thread(self, host: str, port: int) -> None:
         """Start uvicorn in a daemon thread."""
+        # The server object, once the thread has built it. uvicorn sets its
+        # ``started`` flag after its own bind succeeded, which is the one
+        # statement about *this* launch that nothing else on the port can make.
+        servers: list[uvicorn.Server] = []
 
         def _run() -> None:
             try:
@@ -590,7 +606,11 @@ class ServerLauncher:
                     app = self._app_factory(workspace_root=resolve_shared_data_root())
                 else:
                     app = self._app_factory()
-                uvicorn.run(app, host=host, port=port, log_level="warning")
+                server = uvicorn.Server(
+                    uvicorn.Config(app, host=host, port=port, log_level="warning")
+                )
+                servers.append(server)
+                server.run()
             except Exception:
                 logger.exception("%s thread crashed", self._name)
                 self._launched = False
@@ -610,17 +630,20 @@ class ServerLauncher:
         launched_at = time.monotonic()
         logger.info("%s launched at http://%s:%s", self._name, host, port)
 
-        # Brief health-check to verify *our* server came up. Liveness is checked
-        # first: if the thread has exited (e.g. the bind failed in a TOCTOU race
-        # with another process), a /health 200 would be a foreign responder, not
-        # ours — and a foreign responder never counts as this launcher's server.
-        for _attempt in range(3):
-            _sleep(0.5)
+        # Brief health-check to verify *our* server came up, ended by the first
+        # look that finds it serving. Liveness is checked first: if the thread
+        # has exited (e.g. the bind failed in a TOCTOU race with another
+        # process), a /health 200 would be a foreign responder, not ours — and a
+        # foreign responder never counts as this launcher's server. For the same
+        # reason /health is asked only once our own server reports its bind
+        # done: until then, whatever answers on the port is not this launch.
+        for wait in _LAUNCH_WINDOW_WAITS:
+            _sleep(wait)
             if not t.is_alive():
                 logger.warning("%s thread exited before health check passed", self._name)
                 self._launched = False
                 return
-            if self._is_running(host, port):
+            if servers and servers[0].started and self._is_running(host, port):
                 logger.info("%s health check passed", self._name)
                 self._launched = True
                 return
@@ -675,7 +698,51 @@ class ServerLauncher:
             port,
         )
 
-    def ensure_running(self, *, share_panel_token: bool = False) -> None:
+    def _settle_held_port(self, host: str, port: int) -> None:
+        """Wait out a port that could not be bound, then launch on it or give the verdict.
+
+        Called with ``self._lock`` held. A shutting-down predecessor gets a
+        bounded grace period to release the port so we can bind it ourselves.
+        Nothing the holder says shortens that period: a departing server
+        answers every probe exactly as one that is staying does, so the only
+        signal that ends the wait early is the port becoming bindable. The
+        wait is offered once per held-port episode: once we have refused this
+        port, the holder is established rather than departing, and a per-save
+        caller must not pay the whole window again on every call. A port that
+        has since been freed still launches, via the bindable check that every
+        ``ensure_running`` call makes first.
+        """
+        if not self._refused_once:
+            for _attempt in range(self._release_grace_attempts):
+                _sleep(self._release_grace_interval)
+                if self._port_is_bindable(host, port):
+                    self._launch_in_thread(host, port)
+                    return
+
+        # Still unbindable after the grace window: something holds this port
+        # for good. Whether we stand down for it is a question about WHOSE
+        # server it is, and only a credential can answer that — see
+        # _adopt_or_refuse. Credentialed probes are paid only here, on this
+        # already-degraded path; a clean start never reaches them.
+        self._adopt_or_refuse(host, port)
+
+    def _settle_held_port_off_the_caller(self, host: str, port: int) -> None:
+        """Run :meth:`_settle_held_port` for a caller that did not wait for it."""
+        try:
+            with self._lock:
+                # A waiting caller may have taken the lock first and settled
+                # the same port; its launch or its refusal stands.
+                if self._launched or self._refused_once:
+                    return
+                self._settle_held_port(host, port)
+        except Exception:
+            logger.exception("%s: settling the held port %s:%s failed", self._name, host, port)
+        finally:
+            self._settling_off_caller = False
+
+    def ensure_running(
+        self, *, share_panel_token: bool = False, wait_for_release: bool = True
+    ) -> None:
         """Ensure the server is running; launch if needed.
 
         Safe to call multiple times — no-op after first launch.
@@ -687,6 +754,16 @@ class ServerLauncher:
                 processes are admitted. For a caller that cannot hand the
                 token on itself; see
                 :func:`osprey.interfaces.web_auth.share_panel_token_with_project`.
+            wait_for_release: What the call does about a port it cannot bind.
+                True (the default) waits out the grace window and returns with
+                the verdict reached, for a caller that goes on to announce the
+                server: the terminal at startup, ``osprey chat``. False
+                returns at once and leaves the same window and the same verdict
+                to a thread of their own, for a caller with no use for the
+                answer: an artifact save is complete without the gallery, and
+                where the terminal already serves the gallery every agent-side
+                process finds this port held. Such a call also returns at once
+                while another call is deciding.
 
         Ownership is decided by whether we can actually bind the port, not by
         a bare ``/health`` 200 and not by whether something answers a connect.
@@ -722,7 +799,9 @@ class ServerLauncher:
         if self._launched:
             return
 
-        with self._lock:
+        if not self._lock.acquire(blocking=wait_for_release):
+            return
+        try:
             if self._launched:
                 return
 
@@ -755,27 +834,23 @@ class ServerLauncher:
                 self._launch_in_thread(host, port)
                 return
 
-            # Unbindable on first check. Give a shutting-down predecessor a
-            # bounded grace period to release the port so we can bind it
-            # ourselves. Only a genuinely unbindable port waits here — and only
-            # the first time: once we have refused this port, the holder is
-            # established rather than departing, and a per-save caller must not
-            # pay the whole window (holding self._lock) again on every call. A
-            # port that has since been freed still launches, via the bindable
-            # check above that every call makes first.
-            if not self._refused_once:
-                for _attempt in range(self._release_grace_attempts):
-                    _sleep(self._release_grace_interval)
-                    if self._port_is_bindable(host, port):
-                        self._launch_in_thread(host, port)
-                        return
-
-            # Still unbindable after the grace window: something holds this port
-            # for good. Whether we stand down for it is a question about WHOSE
-            # server it is, and only a credential can answer that — see
-            # _adopt_or_refuse. Credentialed probes are paid only here, on this
-            # already-degraded path; a clean start never reaches them.
-            self._adopt_or_refuse(host, port)
+            # Unbindable on first check: the grace window, then the verdict.
+            # A caller that waits gets both before this returns. One that does
+            # not leaves them to a thread of their own and returns now.
+            if wait_for_release:
+                self._settle_held_port(host, port)
+                return
+            if self._settling_off_caller:
+                return
+            self._settling_off_caller = True
+            threading.Thread(
+                target=self._settle_held_port_off_the_caller,
+                args=(host, port),
+                daemon=True,
+                name=f"{self._name.lower().replace(' ', '-')}-held-port",
+            ).start()
+        finally:
+            self._lock.release()
 
 
 # ---------------------------------------------------------------------------
@@ -865,14 +940,19 @@ _launchers: dict[str, ServerLauncher] = {
 }
 
 
-def ensure_web_server(key: str, *, share_panel_token: bool = False) -> None:
+def ensure_web_server(
+    key: str, *, share_panel_token: bool = False, wait_for_release: bool = True
+) -> None:
     """Ensure the web server identified by *key* is running.
 
     Args:
         key: The server's registry key.
         share_panel_token: See :meth:`ServerLauncher.ensure_running`.
+        wait_for_release: See :meth:`ServerLauncher.ensure_running`.
     """
-    _launchers[key].ensure_running(share_panel_token=share_panel_token)
+    _launchers[key].ensure_running(
+        share_panel_token=share_panel_token, wait_for_release=wait_for_release
+    )
 
 
 def is_auto_launch_enabled(key: str) -> bool:

@@ -75,14 +75,15 @@ def _view(tmp_path: Path, case: str) -> TerminalConfigView:
 
 # ---- the semantics table, one row per case and method ----
 
-#: case -> (flag(KEY, True), tier, unreadable is the path, gates)
+#: case -> (flag(KEY, True), tier, unreadable is the path, gates). Both gates stay
+#: closed unless the config opens them, whatever else the file says.
 SEMANTICS = {
-    "no-file": (True, TIER_UNKNOWN, False, PrivilegeGates(True, True)),
+    "no-file": (True, TIER_UNKNOWN, False, PrivilegeGates(False, False)),
     "broken-yaml": (False, TIER_UNKNOWN, True, None),
     "not-a-mapping": (False, TIER_UNKNOWN, True, None),
     "gone": (False, TIER_UNKNOWN, True, None),
-    "absent-key": (True, "never", False, PrivilegeGates(True, True)),
-    "uninterpretable": (True, "never", False, PrivilegeGates(True, True)),
+    "absent-key": (True, "never", False, PrivilegeGates(False, False)),
+    "uninterpretable": (True, "never", False, PrivilegeGates(False, False)),
     "closed": (False, TIER_UNKNOWN, False, PrivilegeGates(False, False)),
 }
 

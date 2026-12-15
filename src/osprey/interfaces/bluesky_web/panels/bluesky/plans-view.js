@@ -16,17 +16,17 @@
  * under a two-tab strip:
  *   - Parameters: a 2-D GUI generated from the plan's JSON Schema
  *     (schema-form.js): chip editors for device lists, an editable table for
- *     grid axes, typed inputs for scalars — arranged by a per-plan layout and
- *     carrying a per-plan live readout that recomputes on every edit, e.g.
- *     "2 correctors × 7 points = 14 sweep points" (both from
- *     plan-presentation.js).
+ *     grid axes, typed inputs for scalars — arranged in the rows the plan's
+ *     metadata `layout` states and carrying a live readout that recomputes on
+ *     every edit, e.g. "2 correctors · ±5 · 2 × 7 = 14 sweep points"
+ *     (plan-presentation.js).
  *   - Source: the plan's source code.
  * plus the local Reset icon and the deterministic Add-to-queue action in the
  * footer; what an add does next is that button's tooltip.
  *
- * Plans absent from the two registries still render fully — the schema-driven
- * form auto-flows their fields — so facility/session plans need no panel-side
- * code to be usable.
+ * A plan whose metadata states no layout still renders fully — the
+ * schema-driven form auto-flows its fields — so no plan needs panel-side code
+ * to be usable.
  *
  * Every fetch is issued through the shell's prefix-relative `api()` (the
  * web-terminal proxy does not rewrite plain "/plans"-style absolute paths), so
@@ -67,11 +67,12 @@
 import { h } from './hyperscript.js';
 import { enqueuePresentation } from './queue-client.js';
 import { groupByProvenance, renderPlanTree as renderPlanTreeInto } from './plan-browser.js';
-import { planLayout, summarizePlanArgs } from './plan-presentation.js';
+import { summarizePlanArgs } from './plan-presentation.js';
 import { planDetailState, planListState, queueReach } from './plan-states.js';
 import { renderSchemaForm } from './schema-form.js';
 import { icon } from '/design-system/js/icons.js';
 import { openInfoPopover } from '/design-system/js/info-popover.js';
+import { createLatestRequest } from '/design-system/js/latest-request.js';
 import { initPanelSidebar } from '/design-system/js/panel-sidebar.js';
 import { renderState } from '/design-system/js/panel-state.js';
 import { writeTitle } from '/design-system/js/tooltip.js';
@@ -459,7 +460,8 @@ export function createPlansView({
       paramSummaryEl.hidden = true;
       return;
     }
-    const text = summarizePlanArgs(selectedName, collectPlanArgs());
+    const plan = plans.find((candidate) => candidate.name === selectedName);
+    const text = summarizePlanArgs(plan, collectPlanArgs());
     paramSummaryEl.textContent = text;
     paramSummaryEl.hidden = !text;
   }
@@ -505,7 +507,7 @@ export function createPlansView({
     detailSourceEl.textContent = source.source;
     highlightSource(detailSourceEl);
 
-    renderParamForm(plan, source);
+    renderParamForm(plan);
 
     // A freshly-selected plan always opens on Parameters — the operator's
     // primary task — and resets both transient confirm gates + the banner.
@@ -528,11 +530,10 @@ export function createPlansView({
    * Reset local.
    *
    * @param {PlanSummary|undefined} plan
-   * @param {PlanSource} source
    */
-  function renderParamForm(plan, source) {
+  function renderParamForm(plan) {
     collectPlanArgs = renderSchemaForm(paramFormEl, plan && plan.schema ? plan.schema : undefined, {
-      layout: planLayout(source.name),
+      layout: plan?.metadata?.layout ?? undefined,
     });
   }
 
@@ -662,9 +663,20 @@ export function createPlansView({
   }
 
   /**
+   * The newest `selectPlan` call. A call that is no longer the newest after
+   * one of its `await`s returns without touching the view: a slow source
+   * answer for an earlier selection must not repaint the form under a later
+   * one, because the enqueue names the selected plan and sends the form's
+   * values.
+   */
+  const selections = createLatestRequest();
+
+  /**
    * @param {string} name
    */
   async function selectPlan(name) {
+    const selection = selections.begin();
+    const superseded = () => !selection.isCurrent();
     selectedName = name;
     // Reset the transient launch gate synchronously, before the await below,
     // so a still-in-flight source fetch for a newly-selected plan can never
@@ -681,8 +693,10 @@ export function createPlansView({
       // the operator read the WHOLE plan. The sidecar proxy forwards the query
       // param verbatim; the bridge clamps it server-side.
       const response = await fetch(
-        api(`/plans/${encodeURIComponent(name)}/source?max_chars=200000`)
+        api(`/plans/${encodeURIComponent(name)}/source?max_chars=200000`),
+        { signal: selection.signal }
       );
+      if (superseded()) return;
       if (!response.ok) {
         selectedSource = null;
         detailEmptyEl.hidden = true;
@@ -700,7 +714,7 @@ export function createPlansView({
       }
       /** @type {PlanSource} */
       const source = await response.json();
-      selectedSource = source;
+      if (superseded()) return;
       const plan = plans.find((candidate) => candidate.name === name);
       // Channel-tagged fields read the catalog synchronously as they are built
       // and are never retrofitted once it lands (schema-form.js), so a form
@@ -710,12 +724,17 @@ export function createPlansView({
       // what makes "all but always" into "always". It is deadline-bounded and
       // never rejects, so a missing or hanging /channels still renders a form.
       await channelCatalogReady;
+      if (superseded()) return;
+      // Set only now, with the form it describes: until then the enqueue
+      // stays off rather than send this plan with no form behind it.
+      selectedSource = source;
       renderDetail(plan, source);
       // Draft-binding check: only ever a consequence of this explicit
       // selection (or the affordance click below) — never of a frame alone
       // (selection/binding precedence).
       await draftClient.onPlanSelected(name);
     } catch {
+      if (superseded()) return;
       selectedSource = null;
       detailEmptyEl.hidden = true;
       detailBodyEl.hidden = false;
@@ -739,10 +758,7 @@ export function createPlansView({
   function resetForm() {
     if (!selectedSource) return;
     const source = selectedSource;
-    renderParamForm(
-      plans.find((candidate) => candidate.name === source.name),
-      source
-    );
+    renderParamForm(plans.find((candidate) => candidate.name === source.name));
     formResetSincePatch = true;
     updateSummary();
     updateQueueButton();
@@ -819,6 +835,10 @@ export function createPlansView({
     // last-applied frame/hello baseline when nothing was pending (the launch
     // revision gate).
     const flushResult = await draftClient.flushNow();
+    // An edit the bridge refused is still on screen, and the draft holds the
+    // value from before it: no revision pinned now would run what is shown.
+    const refused = draftClient.getRefusedEdit();
+    if (refused !== null) return { error: refused };
     return { revision: resolvePinnedRevision(flushResult, draftClient.getLastAppliedRevision()) };
   }
 
@@ -829,6 +849,24 @@ export function createPlansView({
     // went stale between the last refresh and this click comes back as a
     // `cannot_execute` refusal below, which republishes the record.
     if (!capability.canExecute) return;
+    // The form is built from `selectedSource`; the enqueue names
+    // `selectedName`. Were they ever two plans, the add would send one plan
+    // with the other's values, so it stops instead.
+    if (selectedSource.name !== selectedName) {
+      showQueueOutcome('err', `the form shows ${selectedSource.name}, not ${selectedName}`);
+      return;
+    }
+    // A typed value the form cannot read is left out of what it sends, and the
+    // plan would run its default for that field. schema-form.js marks such an
+    // input: show its message on the field, name the field here, and stop.
+    const unreadable = paramFormEl.querySelector('input[aria-invalid="true"]');
+    if (unreadable instanceof HTMLInputElement) {
+      const fields = collectPlanArgs ? Object.entries(collectPlanArgs.fields) : [];
+      const field = fields.find(([, registered]) => registered.el.contains(unreadable));
+      unreadable.reportValidity();
+      showQueueOutcome('err', `${field ? field[0] : 'a field'}: ${unreadable.validationMessage}`);
+      return;
+    }
     // Captured now (a `const`, never reassigned) rather than read again after
     // the `await`s below — `selectedName` is a module-level `let` that another
     // concurrent selection could reassign, and re-reading it would both risk

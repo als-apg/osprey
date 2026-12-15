@@ -151,6 +151,7 @@ from osprey_connectors.types import (
     TARGET_VA,
 )
 from osprey_connectors.types import baseline_target as types_baseline_target
+from osprey_connectors.types import configured_targets as types_configured_targets
 from osprey_connectors.types import switch_capable as types_switch_capable
 from osprey_connectors.write_target import KIND_BANNERS
 
@@ -441,6 +442,14 @@ def baseline_target(config: Any) -> str:
     section.
     """
     return types_baseline_target(_control_system_section(config))
+
+
+def configured_targets(config: Any) -> list[str]:
+    """The targets a session on this deployment can be pointed at.
+
+    The whole-config spelling of :func:`osprey_connectors.types.configured_targets`.
+    """
+    return list(types_configured_targets(_control_system_section(config)))
 
 
 def switch_capable(config: Any) -> bool:
@@ -1985,6 +1994,15 @@ class ConnectorHostManager:
             # payload; its own write verdict is the only thing that ever
             # allows them.
             kwargs["execution_mode"] = "readonly"
+        # The type to build, when the application registry added it here: the
+        # child loads no registry. An osprey-connectors without the export
+        # hands on nothing, and such a name stays unknown in the child.
+        from osprey_connectors.factory import ConnectorFactory
+
+        export = getattr(ConnectorFactory, "registered_control_system_paths", None)
+        registered = export([connector_type]) if export is not None else {}
+        if registered:
+            kwargs["connectors"] = registered
         return kwargs
 
     # -- retirement --------------------------------------------------------

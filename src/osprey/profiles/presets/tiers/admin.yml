@@ -10,9 +10,9 @@
 # The other tiers differ on what they may do to the MACHINE. This one differs
 # on what it may do to the DEPLOYMENT: it is the single tier that can change
 # the configuration the other tiers run under. The deployment's profile takes
-# three privileges away from every tier: the `setup_patch` tool, the web
-# Config panel, and writes to the scaffold gallery. This file is the one place
-# they are lifted back, by name.
+# four privileges away from every tier: the `setup_patch` tool, the web
+# Config panel, writes to the scaffold gallery and the raw terminal. This file
+# is the one place they are lifted back, by name.
 #
 # Lifting the deny does not make the tool unsupervised. `setup_patch` sits in
 # the rendered settings.json `ask` list and is matched by the osprey_approval
@@ -53,7 +53,7 @@ config:
   # What makes this the admin tier is the deployment-editing block below, not a
   # wider write surface.
   control_system.writes: allowed
-  # The axis this tier is defined by: the three privileges the deployment
+  # The axis this tier is defined by: the four privileges the deployment
   # floors, all lifted here and nowhere else.
   #
   # The deployment-editing tool. `remove_deny` subtracts the deployment's deny
@@ -69,3 +69,6 @@ config:
   # delete surfaces back on. Its contents are shared deployment state, which is
   # exactly what this tier is for.
   web.scaffold_gallery.write_enabled: true
+  # The raw terminal beside the chat: a shell next to the agent, so a
+  # privilege like the three above and lifted here alone.
+  web.terminal: true

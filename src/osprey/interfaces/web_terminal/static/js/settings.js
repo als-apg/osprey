@@ -357,11 +357,21 @@ function renderFields(container, obj, prefix, depth = 0, sectionProtected = fals
  * @returns {HTMLElement}
  */
 function createInputForValue(fullKey, value) {
+  if (Array.isArray(value) && !isSimpleList(value)) return readOnlyValue(fullKey, value);
+
   const options = enumOptionsFor(fullKey);
   if (options) {
     const select = document.createElement('select');
     select.className = 'settings-select';
     select.dataset.key = fullKey;
+    if (!options.includes(value)) {
+      // No value set: show an empty choice rather than claiming the first option.
+      const blank = document.createElement('option');
+      blank.value = '';
+      blank.textContent = '';
+      blank.selected = true;
+      select.appendChild(blank);
+    }
     for (const opt of options) {
       const option = document.createElement('option');
       option.value = opt;
@@ -405,6 +415,9 @@ function createInputForValue(fullKey, value) {
     input.value = value.join(', ');
     input.dataset.key = fullKey;
     input.dataset.type = 'array';
+    if (value.length > 0 && value.every((item) => typeof item === 'number')) {
+      input.dataset.items = 'number';
+    }
     input.addEventListener('input', markDirty);
     return input;
   }
@@ -418,7 +431,40 @@ function createInputForValue(fullKey, value) {
   return input;
 }
 
-function markDirty() {
+/**
+ * A list the comma-separated text field can edit and give back unchanged:
+ * every item a string without a comma, or every item a finite number.
+ * @param {any[]} value
+ * @returns {boolean}
+ */
+function isSimpleList(value) {
+  return (
+    value.every((item) => typeof item === 'string' && !item.includes(',')) ||
+    value.every((item) => typeof item === 'number' && Number.isFinite(item))
+  );
+}
+
+/**
+ * A value the form cannot edit (a list of objects or of lists): shown as
+ * formatted JSON, never collected for Apply.
+ * @param {string} fullKey
+ * @param {any} value
+ * @returns {HTMLElement}
+ */
+function readOnlyValue(fullKey, value) {
+  const pre = document.createElement('pre');
+  pre.className = 'settings-readonly-value';
+  pre.textContent = JSON.stringify(value, null, 2);
+  pre.dataset.key = fullKey;
+  pre.dataset.readonly = '1';
+  pre.title = 'Edit this value in the YAML view.';
+  return pre;
+}
+
+/** @param {Event} event */
+function markDirty(event) {
+  const control = /** @type {HTMLElement|null} */ (event?.target ?? null);
+  if (control?.dataset) control.dataset.touched = '1';
   isDirty = true;
   updateSaveBar();
 }
@@ -429,8 +475,11 @@ function updateSaveBar() {
 }
 
 /**
- * Collect all form field values that differ from the original config into a
- * dot-keyed updates object suitable for PATCH /api/config.
+ * Collect the fields the operator changed into a dot-keyed updates object
+ * suitable for PATCH /api/config. A control the operator never touched is not
+ * read, so a value the form only approximates (an unset field shown empty or
+ * off) is never written back; a touched control is sent only when its value
+ * differs from the original.
  */
 /** @returns {SettingsFormUpdates} */
 function collectFormUpdates() {
@@ -443,6 +492,7 @@ function collectFormUpdates() {
   for (const input of inputs) {
     const key = /** @type {string} */ (input.dataset.key);
     if (protectedKeys.has(key)) continue;
+    if (input.dataset.readonly === '1' || input.dataset.touched !== '1') continue;
     let newValue;
 
     if (input.type === 'checkbox') {
@@ -450,10 +500,14 @@ function collectFormUpdates() {
     } else if (input.type === 'number') {
       newValue = Number(input.value);
     } else if (input.dataset.type === 'array') {
-      newValue = input.value
+      const items = input.value
         .split(',')
         .map((s) => s.trim())
         .filter(Boolean);
+      newValue =
+        input.dataset.items === 'number'
+          ? items.map((s) => (Number.isFinite(Number(s)) ? Number(s) : s))
+          : items;
     } else {
       newValue = input.value;
     }

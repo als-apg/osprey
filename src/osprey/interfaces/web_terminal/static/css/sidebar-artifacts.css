@@ -113,6 +113,13 @@
   animation: osprey-tree-pulse 1.1s ease-in-out infinite; /* hygiene-allow-scale: decorative animation timing, not interaction-transition scale */
 }
 
+/* The deployment was rebuilt since the session's last turn. */
+.osprey-tree-rebuilt {
+  flex: none;
+  font-size: var(--text-sm);
+  color: var(--color-warning);
+}
+
 /* The session the agent works in: its bar breathes. Reduced motion keeps it still. */
 .osprey-tree-session.is-busy::before {
   animation: osprey-tree-pulse 1.1s ease-in-out infinite; /* hygiene-allow-scale: decorative animation timing, not interaction-transition scale */

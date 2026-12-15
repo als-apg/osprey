@@ -798,7 +798,7 @@ async def _spawn_pooled_pty(
 
 
 #: Close code of a ``/ws/terminal`` refused because the deployment offers no
-#: terminal (``web.terminal: false``). In the 4000-4999 application
+#: terminal (``web.terminal`` not on). In the 4000-4999 application
 #: range beside the hand-off's 4409; 4403 reads as "forbidden" the way HTTP's
 #: 403 does.
 WS_CLOSE_TERMINAL_OFF = 4403
@@ -852,7 +852,7 @@ async def terminal_ws(websocket: WebSocket):
     with the exit ``code``, replaces ``exit`` when a ``--resume`` child prints
     that it found no such conversation and quits.
 
-    A deployment with ``web.terminal: false`` offers no terminal, and this
+    A deployment without ``web.terminal: true`` offers no terminal, and this
     socket is its PTY session: it is refused before anything is looked up or
     spawned, with an ``error`` frame naming the key and close code
     :data:`WS_CLOSE_TERMINAL_OFF`. The page never opens it
@@ -861,8 +861,8 @@ async def terminal_ws(websocket: WebSocket):
     await websocket.accept()
 
     app = websocket.app
-    if not getattr(app.state, "web_terminal_offered", True):
-        logger.info("Refusing /ws/terminal: web.terminal is false")
+    if not getattr(app.state, "web_terminal_offered", False):
+        logger.info("Refusing /ws/terminal: web.terminal is not on")
         with suppress(Exception):
             await websocket.send_text(json.dumps({"type": "error", "message": TERMINAL_REFUSAL}))
             await websocket.close(code=WS_CLOSE_TERMINAL_OFF)
@@ -2829,8 +2829,10 @@ def _switch_state(record: Any, status: str, target: str) -> str | None:
     return None if status == "unreadable" else control_context.switch_position(record, target)
 
 
-def _program_holds(record: Any) -> dict[str, list[dict[str, Any]]]:
-    """This login's program authorizations still in force, by machine. BLOCKING; never raises.
+def _programs(record: Any) -> tuple[dict[str, list[dict[str, Any]]], int]:
+    """This login's program authorizations in force by machine, and the requests waiting on it.
+
+    BLOCKING; never raises.
 
     Read from the ``authorizations`` directory beside the login's record, and
     the self-issued grants naming this login from the holders' ledger
@@ -2846,7 +2848,14 @@ def _program_holds(record: Any) -> dict[str, list[dict[str, Any]]]:
     A self-issued row is in force only while the switch stands at ``allowed``,
     and ends by moving it off ``allowed`` (the row's off control), not by a
     revoke this terminal could write.
+
+    The count is the approve card's listing's
+    (:func:`~osprey.interfaces.web_terminal.routes.write_authorizations.waiting_requests`):
+    the requests naming this login that no grant of it answers (approved or
+    declined) and that have not expired. Requests that cannot be read count
+    none; the listing names them.
     """
+    from osprey.interfaces.web_terminal.routes.write_authorizations import waiting_requests
     from osprey_connectors import write_authorization
 
     login = acting_identity()
@@ -2855,9 +2864,8 @@ def _program_holds(record: Any) -> dict[str, list[dict[str, Any]]]:
     now = time.time_ns()
     holds: dict[str, list[dict[str, Any]]] = {}
     found, _unreadable = write_authorization.listed_grants([] if own is None else [own], ledgers)
-    for grant, _directory in found:
-        if grant.owner != login:
-            continue
+    mine = [grant for grant, _directory in found if grant.owner == login]
+    for grant in mine:
         standing = write_authorization.grant_standing(grant, record, ledgers, now_ns=now)
         if not standing.in_force:
             continue
@@ -2872,7 +2880,12 @@ def _program_holds(record: Any) -> dict[str, list[dict[str, Any]]]:
                 "self_issued": grant.approver.surface == write_authorization.SELF_ISSUE_SURFACE,
             }
         )
-    return holds
+    try:
+        waiting, _broken = waiting_requests(login, (grant.id for grant in mine), now_ns=now)
+    except Exception:  # an uncounted request still shows in the listing
+        logger.warning("Could not count the write requests waiting on %s", login, exc_info=True)
+        waiting = []
+    return holds, len(waiting)
 
 
 def _session_held(app: Any, session_id: str | None) -> bool:
@@ -2942,7 +2955,7 @@ def _posture_view(
     control_target = record.target if record is not None else baseline
 
     configured = list(_configured_target_names(section))
-    programs = _program_holds(record)
+    programs, requests_waiting = _programs(record)
     # Resolved BEFORE the render, and exactly once. The display metadata names
     # one gateway per target, and WHICH gateway depends on the same verdict the
     # rows below publish.
@@ -3012,6 +3025,9 @@ def _posture_view(
         # read-only when a record simply failed to resolve.
         "readonly_run": readonly_run,
         "switch_epoch": None if record is None else wire_epoch(record.switch_epoch),
+        # The programs' requests that wait on this login's approval: the
+        # sidebar's count, and what the approve card lists.
+        "write_requests_waiting": requests_waiting,
         # What enables "Turn all off": any machine armed in this login's record,
         # configured here or not — a machine a later render dropped is still armed —
         # or a program's authorization in force, which the stop revokes.
@@ -3104,6 +3120,10 @@ async def get_terminal_posture(request: Request, session_id: str | None = None):
     * ``switch_epoch`` — the record's epoch as a decimal string, which the chip
       sends back unchanged with a turn-on (C-POST); ``null`` for no record or an
       epoch-less one.
+    * ``write_requests_waiting`` — how many programs' write-authorization
+      requests wait on this login's approval: named its owner, not approved
+      or declined, not expired. The sidebar shows the count; the requests are
+      read from ``GET /api/terminal/write-authorizations``.
     * ``any_armed`` — whether any machine is armed in this login's record,
       configured here or not, or a program's authorization is in force; it
       enables "Turn all off".

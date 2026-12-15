@@ -179,14 +179,31 @@ class TestLogbookCompose:
         assert "beam" in data["tags"]
         assert entry.id in data["artifact_ids"]
 
-    def test_compose_markdown_fenced_json(self, app_client):
-        """LLM wrapping JSON in ```json fences must not cause a 503."""
+    @pytest.mark.parametrize(
+        ("title", "llm_text", "subject"),
+        [
+            # LLM wrapping JSON in ```json fences
+            pytest.param(
+                "Beam Current Plot",
+                '```json\n{"subject": "Beam analysis", "details": "Stable beam.", "tags": ["beam"]}\n```',
+                "Beam analysis",
+                id="markdown_fenced_json",
+            ),
+            # LLM adding conversational preamble before the JSON
+            pytest.param(
+                "Test Plot",
+                'Here is the logbook entry:\n{"subject": "Test", "details": "Details.", "tags": ["test"]}',
+                "Test",
+                id="json_with_preamble",
+            ),
+        ],
+    )
+    def test_compose_reads_json_the_llm_wrapped(self, app_client, title, llm_text, subject):
+        """JSON the LLM wrapped in fences or a preamble must not cause a 503."""
         store = app_client.app.state.artifact_store
-        entry = _make_artifact(store, title="Beam Current Plot")
+        entry = _make_artifact(store, title=title)
 
-        # Simulate LLM returning JSON wrapped in markdown code fences
-        fenced_response = '```json\n{"subject": "Beam analysis", "details": "Stable beam.", "tags": ["beam"]}\n```'
-        mock_llm = AsyncMock(return_value=fenced_response)
+        mock_llm = AsyncMock(return_value=llm_text)
 
         p1, p2 = _patch_model_resolution()
         with p1, p2, patch("osprey.models.completion.aget_chat_completion", mock_llm):
@@ -197,27 +214,7 @@ class TestLogbookCompose:
 
         assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.json()}"
         data = resp.json()
-        assert data["subject"] == "Beam analysis"
-
-    def test_compose_json_with_preamble(self, app_client):
-        """LLM adding preamble text before JSON must not cause a 503."""
-        store = app_client.app.state.artifact_store
-        entry = _make_artifact(store, title="Test Plot")
-
-        # Simulate LLM adding conversational preamble before JSON
-        preamble_response = 'Here is the logbook entry:\n{"subject": "Test", "details": "Details.", "tags": ["test"]}'
-        mock_llm = AsyncMock(return_value=preamble_response)
-
-        p1, p2 = _patch_model_resolution()
-        with p1, p2, patch("osprey.models.completion.aget_chat_completion", mock_llm):
-            resp = app_client.post(
-                "/api/logbook/compose",
-                json={"artifact_id": entry.id},
-            )
-
-        assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.json()}"
-        data = resp.json()
-        assert data["subject"] == "Test"
+        assert data["subject"] == subject
 
 
 class TestLogbookSubmit:
@@ -315,6 +312,34 @@ class TestLogbookSubmit:
         assert any(
             path.endswith(f"{draft_id}-metadata.json") for path in draft_data["attachment_paths"]
         ), "metadata.json not in attachment_paths"
+
+    def test_submit_reports_a_missing_browser_with_the_install_command(self, app_client, tmp_path):
+        """An artifact that needs the absent browser answers 503 with the converter's sentence."""
+        from osprey.mcp_server.export.converter import (
+            BROWSER_MISSING_MESSAGE,
+            PlaywrightNotInstalledError,
+        )
+
+        with (
+            patch(f"{_MODULE}.resolve_shared_data_root", return_value=tmp_path),
+            patch(
+                "osprey.agent_runner.artifact_resolve.resolve_artifact_paths",
+                AsyncMock(side_effect=PlaywrightNotInstalledError(BROWSER_MISSING_MESSAGE)),
+            ),
+        ):
+            resp = app_client.post(
+                "/api/logbook/submit",
+                json={"subject": "Test", "details": "Details.", "artifact_ids": ["plot"]},
+            )
+
+        assert resp.status_code == 503
+        assert resp.json()["detail"] == BROWSER_MISSING_MESSAGE
+        drafts = [
+            f
+            for f in (tmp_path / "drafts").glob("draft-*.json")
+            if not f.name.endswith("-metadata.json")
+        ]
+        assert drafts == []
 
 
 class TestAssemblePrompt:
@@ -901,12 +926,19 @@ class TestTranscriptDirIsResolvedOnce:
     def _get_user_prompt(self, mock_llm) -> str:
         return mock_llm.call_args.kwargs["chat_request"].messages[1].content
 
-    def test_create_app_resolves_the_agent_project_dir_up_front(self, tmp_path):
+    def test_create_app_resolves_the_agent_project_dir_up_front(self, tmp_path, monkeypatch):
         from osprey.interfaces.artifacts.app import create_app
 
-        app = create_app(workspace_root=tmp_path)
+        # The agent's project dir is the rendered config's directory, wherever
+        # the gallery itself was launched from.
+        monkeypatch.setenv("CONFIG_FILE", str(tmp_path / "render" / "config.yml"))
+        elsewhere = tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        monkeypatch.chdir(elsewhere)
 
-        assert getattr(app.state, "agent_project_dir", None) is not None
+        app = create_app(workspace_root=tmp_path / "workspace")
+
+        assert app.state.agent_project_dir == tmp_path / "render"
 
     def test_compose_reads_the_session_of_app_state_not_cwd(
         self, tmp_path, monkeypatch, session_record
@@ -957,3 +989,95 @@ class TestTranscriptDirIsResolvedOnce:
         # The session resolved from the state-held directory rather than the cwd.
         assert [Path(d) for d in session_record.dirs] == [agent_project_dir]
         assert "channel_read" in self._get_user_prompt(mock_llm)
+
+
+class TestFacilityInThePrompts:
+    """The compose prompts name the deployment's facility and no domain of their own."""
+
+    FACILITY = "Example Research Facility"
+    ABOUT = "A test stand with two cooling loops."
+    SENTENCE = f"The facility is {FACILITY}: {ABOUT}"
+
+    def _facility(self, app_client, tmp_path, identity):
+        from osprey_facility.validate import FACILITY_HEADER
+
+        render = tmp_path / "render"
+        render.mkdir()
+        if identity is not None:
+            document = {"schema": FACILITY_HEADER, "identity": identity}
+            (render / "facility.json").write_text(json.dumps(document), encoding="utf-8")
+        app_client.app.state.agent_project_dir = render
+
+    def _composed_system_message(self, app_client, body):
+        entry = _make_artifact(app_client.app.state.artifact_store)
+        mock_llm = AsyncMock(return_value=_llm_json_response())
+        p1, p2 = _patch_model_resolution()
+        with p1, p2, patch("osprey.models.completion.aget_chat_completion", mock_llm):
+            resp = app_client.post("/api/logbook/compose", json={"artifact_id": entry.id, **body})
+        assert resp.status_code == 200
+        return mock_llm.call_args.kwargs["chat_request"].messages[0].content
+
+    def test_the_framework_prompts_name_no_domain(self):
+        from osprey.interfaces.artifacts.logbook import BASE_PREAMBLE, SYSTEM_PROMPT
+
+        for prompt in (SYSTEM_PROMPT, BASE_PREAMBLE):
+            assert "accelerator" not in prompt.lower()
+            assert prompt.startswith("You are a logbook entry composer for a control room. Write ")
+
+    @pytest.mark.parametrize("body", [{}, {"purpose": "anomaly", "detail_level": "brief"}])
+    def test_compose_says_the_authored_facility(self, app_client, tmp_path, body):
+        self._facility(
+            app_client, tmp_path, {"code": "ex", "name": self.FACILITY, "description": self.ABOUT}
+        )
+
+        system = self._composed_system_message(app_client, body)
+
+        assert "accelerator" not in system.lower()
+        assert system.startswith(
+            f"You are a logbook entry composer for a control room. {self.SENTENCE} Write "
+        )
+
+    def test_compose_says_the_name_alone_without_a_description(self, app_client, tmp_path):
+        self._facility(app_client, tmp_path, {"code": "ex", "name": self.FACILITY})
+
+        system = self._composed_system_message(app_client, {})
+
+        assert f"control room. The facility is {self.FACILITY}. Write " in system
+
+    def test_compose_without_an_identity_sends_the_framework_prompt(self, app_client, tmp_path):
+        from osprey.interfaces.artifacts.logbook import SYSTEM_PROMPT
+
+        self._facility(app_client, tmp_path, None)
+
+        assert self._composed_system_message(app_client, {}) == SYSTEM_PROMPT
+
+    def test_compose_with_an_unreadable_facility_file_sends_the_framework_prompt(
+        self, app_client, tmp_path, caplog
+    ):
+        from osprey.interfaces.artifacts.logbook import SYSTEM_PROMPT
+
+        self._facility(app_client, tmp_path, None)
+        (tmp_path / "render" / "facility.json").write_text("{not json", encoding="utf-8")
+
+        assert self._composed_system_message(app_client, {}) == SYSTEM_PROMPT
+        assert "facility.json" in caplog.text
+
+    def test_the_assembled_prompt_the_panel_shows_says_the_facility(self, app_client, tmp_path):
+        self._facility(
+            app_client, tmp_path, {"code": "ex", "name": self.FACILITY, "description": self.ABOUT}
+        )
+
+        resp = app_client.post("/api/logbook/assemble-prompt", json={})
+
+        assert resp.status_code == 200
+        assert self.SENTENCE in resp.json()["prompt"]
+        assert "accelerator" not in resp.json()["prompt"].lower()
+
+    def test_a_custom_prompt_is_sent_as_written(self, app_client, tmp_path):
+        self._facility(
+            app_client, tmp_path, {"code": "ex", "name": self.FACILITY, "description": self.ABOUT}
+        )
+
+        system = self._composed_system_message(app_client, {"custom_prompt": "Write a haiku."})
+
+        assert system == "Write a haiku."

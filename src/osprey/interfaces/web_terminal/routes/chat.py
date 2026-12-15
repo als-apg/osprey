@@ -42,16 +42,19 @@ from pydantic import BaseModel
 
 from osprey.agent_runner import HAS_SDK, AgentRunError
 from osprey.audit.envelope import POSTURE_SOURCE_PROCESS
-from osprey.interfaces.web_terminal import session_meta, transcript_map
+from osprey.interfaces.web_terminal import chat_queue_store, session_meta, transcript_map
 from osprey.interfaces.web_terminal.chat_session_pool import ChatSessionTerminatedError
 from osprey.interfaces.web_terminal.operator_session import (
     POSTURE_SOURCE_LIVE,
+    QUEUE_HELD,
     OperatorSession,
     TurnInProgressError,
     TurnSilenceTimeout,
     build_operator_child_env,
+    chat_models,
     default_chat_model,
     is_terminal_event,
+    mark_turn_end,
 )
 from osprey.interfaces.web_terminal.routes.chat_attachments import mark_sent
 from osprey.interfaces.web_terminal.session_handoff import (
@@ -106,6 +109,37 @@ class ChatRequest(BaseModel):
 
     prompt: str
     chat_id: str
+    #: Queue the prompt behind the running turn, or refuse it: never start a turn.
+    queue_only: bool = False
+
+
+class InterruptRequest(BaseModel):
+    """Body of ``POST /api/chat/{chat_id}/interrupt``; optional.
+
+    ``send_queued`` leaves the queued messages with the agent, which answers
+    them once the interrupted turn has ended. Without it they are held back.
+    """
+
+    send_queued: bool = False
+
+
+class _TurnRunning(Exception):
+    """The chat's agent is in a turn: the prompt joins the queue behind it."""
+
+    def __init__(self, session: OperatorSession) -> None:
+        super().__init__("a turn is running for this chat")
+        self.session = session
+
+
+class ModelChoice(BaseModel):
+    """Body of ``POST /api/chat/{chat_id}/model``: one of ``GET /api/chat/models``."""
+
+    model: str
+
+
+#: How many chats with no agent yet can hold a model choice. The ids are the
+#: client's own, so the oldest choice goes when a new one would pass this.
+_PENDING_MODELS_MAX = 256
 
 
 class PermissionAnswer(BaseModel):
@@ -199,9 +233,17 @@ def _strip_for_chat(event: dict[str, Any]) -> dict[str, Any]:
     - every other type (``text``, ``thinking``, ``error``, ``session_reset``,
       the ``watchdog_*`` change notices, …) passes through unchanged.
 
+    A frame that ends the turn leaves marked ``ends_turn: true``
+    (:func:`mark_turn_end`); no other frame carries the field.
+
     The input event is never mutated; a new dict is returned whenever a change
     applies (and the same object may be returned for pass-through types).
     """
+    return mark_turn_end(_bounded(event))
+
+
+def _bounded(event: dict[str, Any]) -> dict[str, Any]:
+    """Return *event* with its payloads bounded as :func:`_strip_for_chat` describes."""
     etype = event.get("type")
 
     if etype in ("tool_use", "permission_request") and "input" in event:
@@ -242,11 +284,14 @@ async def _acquire_chat_turn(request: Request, chat_id: str) -> tuple[OperatorSe
     in the body: 409 when another surface or connection is consuming the key,
     when a terminal turn can only be ended by an interrupt
     (``handoff_needs_interrupt`` — the client offers to stop it and ask
-    again), when the chat was torn down as it started
-    (:class:`ChatSessionTerminatedError`), or when a turn is already in flight
-    (:class:`TurnInProgressError`); 429 when the chat pool is full; 503 when
-    the hand-off's premise vanished under it. :class:`ChannelClosed` is left
-    to the caller — the client that asked for this turn is already gone.
+    again), or when the chat was torn down as it started
+    (:class:`ChatSessionTerminatedError`); 429 when the chat pool is full; 503
+    when the hand-off's premise vanished under it. :class:`ChannelClosed` is
+    left to the caller — the client that asked for this turn is already gone.
+
+    Raises:
+        _TurnRunning: When a turn is already in flight; the caller queues the
+            prompt behind it.
     """
     cwd: str = request.app.state.project_cwd
     registry = request.app.state.operator_registry
@@ -337,15 +382,25 @@ async def _acquire_chat_turn(request: Request, chat_id: str) -> tuple[OperatorSe
     try:
         token = session.acquire_turn()
     except TurnInProgressError:
-        # The backstop behind the hand-off's own wait: a turn that started
-        # between that wait ending and this guard being taken.
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "error": "turn_in_progress",
-                "message": "A turn is already in flight for this chat.",
-            },
-        ) from None
+        # A turn started between the hand-off's own wait ending and this guard
+        # being taken.
+        raise _TurnRunning(session) from None
+
+    pending = _pending_models(request).pop(chat_id, None)
+    if pending is not None and pending != session.model:
+        # Chosen before the chat had an agent: it answers from this first prompt.
+        try:
+            await session.set_model(pending, turn_token=token)
+        except Exception:
+            session.release_turn(token)
+            logger.warning("Could not switch chat %s to %s", chat_id, pending, exc_info=True)
+            raise HTTPException(
+                status_code=502,
+                detail={
+                    "error": "model_switch_failed",
+                    "message": f"The agent could not switch to {pending}.",
+                },
+            ) from None
 
     return session, token, result.spawned and result.resume_id is None
 
@@ -353,6 +408,14 @@ async def _acquire_chat_turn(request: Request, chat_id: str) -> tuple[OperatorSe
 @router.post("/api/chat")
 async def chat(request: Request, body: ChatRequest, stream: bool = True):
     """Send a prompt to Claude and receive the response.
+
+    While the chat's agent is in a turn the prompt is queued behind it instead:
+    the answer is 202 with ``{"queued": {"id", "text", "state"}}`` and no
+    stream, and the queue goes out to every feed. The agent takes a queued
+    prompt in after its running tool calls (see
+    :meth:`OperatorSession.enqueue`). A slash command is not queued: 409
+    ``command_needs_idle``. With ``queue_only`` a prompt that finds no turn
+    running is refused, 409 ``no_turn_running``, rather than starting one.
 
     Query params:
         stream  If true (default), return an SSE event stream.
@@ -382,8 +445,19 @@ async def chat(request: Request, body: ChatRequest, stream: bool = True):
             },
         )
 
+    live = request.app.state.operator_registry.get_chat_session(body.chat_id)
+    if live is not None and live.is_active and (live.in_flight or live.turn_running):
+        return await _queue_prompt(request, body.chat_id, live, prompt)
+    if body.queue_only:
+        raise HTTPException(
+            status_code=409,
+            detail={"error": "no_turn_running", "message": "No turn is running for this chat."},
+        )
+
     try:
         session, token, fresh_conversation = await _acquire_chat_turn(request, body.chat_id)
+    except _TurnRunning as running:
+        return await _queue_prompt(request, body.chat_id, running.session, prompt)
     except ChannelClosed:
         # The client hung up while the session key was being handed over.
         # Nothing is left holding anything; there is simply nobody to answer.
@@ -419,6 +493,39 @@ async def chat(request: Request, body: ChatRequest, stream: bool = True):
         ),
         media_type="text/event-stream",
     )
+
+
+async def _queue_prompt(
+    request: Request, chat_id: str, session: OperatorSession, prompt: str
+) -> JSONResponse:
+    """Queue *prompt* behind the turn *session* is in; the 202 names the queued entry.
+
+    A slash command is refused: what it does depends on the state the turn
+    leaves, and the CLI runs a command between turns only.
+    """
+    if prompt.startswith("/"):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "command_needs_idle",
+                "message": "A slash command runs between turns, not while the agent works.",
+            },
+        )
+    try:
+        item = await session.enqueue(prompt)
+    except RuntimeError:
+        # The agent ended between the busy check and the hand-over.
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "chat_terminated",
+                "message": "This chat's agent ended; send the prompt again.",
+            },
+        ) from None
+    # Accepted: the files it carries are the conversation's, as for a sent prompt.
+    upload_ids = await asyncio.to_thread(mark_sent, request.app, chat_id, prompt)
+    _record_transcript(request.app, chat_id, session, upload_ids)
+    return JSONResponse(content={"queued": item}, status_code=202)
 
 
 def _record_transcript(
@@ -610,8 +717,13 @@ async def _buffered_response(
 
 
 @router.post("/api/chat/{chat_id}/interrupt", status_code=204)
-async def interrupt_chat(chat_id: str, request: Request) -> Response:
+async def interrupt_chat(
+    chat_id: str, request: Request, body: InterruptRequest | None = None
+) -> Response:
     """Signal-only interrupt of whatever the chat's agent is doing.
+
+    Queued messages are held back, shown as not sent, unless the body asks for
+    ``send_queued``: then the agent answers them once the turn has ended.
 
     A turn in flight, or a response the CLI started on its own — either can be
     stopped from any tab. It never releases the turn guard; the turn's owner
@@ -623,10 +735,51 @@ async def interrupt_chat(chat_id: str, request: Request) -> Response:
     session = registry.get_chat_session(chat_id)
     if session is not None:
         try:
-            await session.interrupt()
+            await session.interrupt(send_queued=body is not None and body.send_queued)
         except Exception:
             logger.debug("Interrupt signal failed for chat %s", chat_id, exc_info=True)
     return Response(status_code=204)
+
+
+@router.get("/api/chat/{chat_id}/queue")
+async def chat_queue(chat_id: str, request: Request) -> dict[str, Any]:
+    """The chat's queued messages, oldest first.
+
+    Each is ``{"id", "text", "state"}``: ``queued`` while it waits for the
+    agent, ``held`` when the agent stopped or ended before taking it in. With
+    no agent running the stored queue answers, all of it held, so a message
+    that was never sent still shows after the agent or this server restarted.
+    """
+    session = request.app.state.operator_registry.get_chat_session(chat_id)
+    if session is not None:
+        return {"items": session.queued}
+    stored = await asyncio.to_thread(chat_queue_store.read, chat_id)
+    return {"items": [{**item, "state": QUEUE_HELD} for item in stored]}
+
+
+@router.delete("/api/chat/{chat_id}/queue/{message_id}")
+async def take_back_queued(chat_id: str, message_id: str, request: Request) -> dict[str, Any]:
+    """Take a queued message back before the agent has it; answers the message.
+
+    404 ``not_queued`` when nothing waits under ``message_id``: the agent has
+    taken it in, or another tab took it back.
+    """
+    session = request.app.state.operator_registry.get_chat_session(chat_id)
+    item: dict[str, str] | None
+    if session is not None:
+        item = await session.take_back(message_id)
+    else:
+        stored = chat_queue_store.read(chat_id)
+        item = next((entry for entry in stored if entry["id"] == message_id), None)
+        if item is not None:
+            chat_queue_store.write(chat_id, [entry for entry in stored if entry is not item])
+            item = {**item, "state": QUEUE_HELD}
+    if item is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"error": "not_queued", "message": "No message is queued under that id."},
+        )
+    return {"item": item}
 
 
 @router.post("/api/chat/{chat_id}/permission", status_code=204)
@@ -670,6 +823,80 @@ async def _default_model(request: Request) -> str | None:
     return cast("str | None", state.chat_default_model)
 
 
+def _pending_models(request: Request) -> dict[str, str]:
+    """Model choices made for chats that have no agent yet, by chat id."""
+    state = request.app.state
+    if not hasattr(state, "chat_pending_models"):
+        state.chat_pending_models = {}
+    return cast("dict[str, str]", state.chat_pending_models)
+
+
+async def _chat_models(request: Request) -> list[str]:
+    """The models a chat can switch to, resolved once per app, off the event loop."""
+    state = request.app.state
+    if not hasattr(state, "chat_models"):
+        state.chat_models = await asyncio.to_thread(chat_models, state.project_cwd)
+    return cast("list[str]", state.chat_models)
+
+
+@router.get("/api/chat/models")
+async def list_chat_models(request: Request) -> dict[str, Any]:
+    """The models a chat can switch to, and the deployment's default."""
+    return {"models": await _chat_models(request), "default": await _default_model(request)}
+
+
+@router.post("/api/chat/{chat_id}/model")
+async def choose_chat_model(chat_id: str, body: ModelChoice, request: Request) -> dict[str, str]:
+    """Switch the model that answers in the chat, from its next prompt on.
+
+    A chat with an agent switches at once and every tab is told with a
+    ``model`` frame. A chat with none yet keeps the choice, and its first
+    prompt starts the agent on it. A new conversation, or a new agent for the
+    chat (a trip to the terminal and back), starts on the deployment's model.
+
+    400 ``unknown_model`` for a model the provider does not serve; 409
+    ``turn_in_progress`` while the agent is answering; 502
+    ``model_switch_failed`` when the agent does not take the switch.
+    """
+    models = await _chat_models(request)
+    if body.model not in models:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error": "unknown_model",
+                "message": f"{body.model} is not a model this deployment serves.",
+            },
+        )
+    session = request.app.state.operator_registry.get_chat_session(chat_id)
+    if session is None or not session.is_active:
+        pending = _pending_models(request)
+        pending.pop(chat_id, None)
+        if len(pending) >= _PENDING_MODELS_MAX:
+            pending.pop(next(iter(pending)))
+        pending[chat_id] = body.model
+        return {"model": body.model}
+    try:
+        await session.set_model(body.model)
+    except TurnInProgressError:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "turn_in_progress",
+                "message": "The model can be switched once the agent has answered.",
+            },
+        ) from None
+    except Exception:
+        logger.warning("Could not switch chat %s to %s", chat_id, body.model, exc_info=True)
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "error": "model_switch_failed",
+                "message": f"The agent could not switch to {body.model}.",
+            },
+        ) from None
+    return {"model": body.model}
+
+
 @router.get("/api/chat/{chat_id}/events")
 async def chat_events(chat_id: str, request: Request) -> Response:
     """A live feed of everything the chat's agent does, for any tab bound to it.
@@ -687,7 +914,7 @@ async def chat_events(chat_id: str, request: Request) -> Response:
     registry = request.app.state.operator_registry
     session = registry.get_chat_session(chat_id)
     if session is None or not session.is_active:
-        model = await _default_model(request)
+        model = _pending_models(request).get(chat_id) or await _default_model(request)
         return Response(status_code=204, headers={CHAT_MODEL_HEADER: model} if model else None)
     feed, hello = session.subscribe()
 
@@ -724,6 +951,7 @@ async def delete_chat(chat_id: str, request: Request) -> Response:
     hard-torn-down regardless. An unknown ``chat_id`` is a no-op. Always 204.
     """
     registry = request.app.state.operator_registry
+    _pending_models(request).pop(chat_id, None)
     await registry.terminate_chat_session(chat_id)
     return Response(status_code=204)
 

@@ -40,21 +40,15 @@ Profile YAML reference
        first sets its own value in a variant overlay (see
        :ref:`profile-host-variants`). Changing it renames the deployment, and
        the volumes follow the new name.
-   * - ``data``
-     - string
-     - *required*
-     - Facility data tree, relative to the profile directory (``data`` in a
-       materialized profile). It is the only source of the project's ``data/``
-       tree, so a profile that names none is refused. Must resolve inside the
-       repository; a path outside it is refused (see :ref:`profile-self-contained`).
    * - ``machine``
      - string
      - ``None``
      - The facility directory of a mounted machine repository, relative to the
-       profile directory (e.g. ``vendor/example-machine/data/facility``). The
-       machine facts then come from there, and the deployment's ``data/facility/``
-       keeps only ``knowledge/``, ``ariel/`` and ``benchmarks/``. Resolved and
-       folded into the profile hash like ``data``; only the root profile may
+       profile directory (e.g. ``vendor/example-machine/facility``). The
+       machine facts then come from there, and the deployment's ``facility/``
+       keeps only ``knowledge/``, ``ariel/`` and ``benchmarks/``. Must resolve
+       inside the repository (see :ref:`profile-self-contained`) and is folded
+       into the profile hash; only the root profile may
        state it (see :doc:`/how-to/control-systems/machine-repository`).
    * - ``extends``
      - string
@@ -128,7 +122,7 @@ Profile YAML reference
      - The bundled ``templates/claude_code/`` template rendered as the
        project's ``CLAUDE.md``, for a preset that ships an alternate render. A
        name that is not a bundled render is refused. The project copy is the
-       build's, so a hand-written ``CLAUDE.md`` in the ``project/`` mirror is
+       build's, so a hand-written ``CLAUDE.md`` in the ``ops/project/`` mirror is
        refused.
    * - ``config``
      - mapping
@@ -237,7 +231,7 @@ Profile YAML reference
      - mapping
      - ``{}``
      - The deployment's watchdogs, by name; each one's files live in
-       ``watchdogs/<name>/`` beside the profile
+       ``agent/watchdogs/<name>/`` in the repository
        (see :ref:`profile-watchdogs-block`).
    * - ``apps``
      - mapping
@@ -562,7 +556,7 @@ Code review
      - ``block``
      - ``flag`` or ``block``
    * - ``code_review.prompt``
-     - ``data/code_review/reviewer.md``
+     - ``agent/code_review/reviewer.md``
      - The reviewer's prompt file; a relative path is anchored at the repository root
    * - ``code_review.modes``
      - ``[readwrite]``
@@ -718,22 +712,22 @@ Each entry under ``mcp_servers:`` takes these keys:
    * - ``hooks``
      - ``{}``
      - ``{pre_tool_use: [<preset>, ...]}``: hook presets (``approval``,
-       ``writes_check``, ``limits``) attached to every tool of the server.
-       ``pre_tool_use`` is the only event; any other is refused, as is a value
-       that is not a list of names. An unknown preset name, and
-       ``writes_check`` on a whole server (declare ``writes`` instead), are
-       read with a warning that names the release that refuses them.
+       ``limits``) attached to every tool of the server. ``pre_tool_use`` is
+       the only event; any other is refused, as is a value that is not a list
+       of names. An unknown preset name is refused, and so is ``writes_check``:
+       declare ``writes`` instead.
    * - ``writes``
      - absent
      - The server's write tools, as bare names: no ``mcp__`` prefix, no
        wildcard or pattern, each listed once. The build gates each one with the
-       writes-check and approval hooks. An unlisted tool is gated the same way
-       when it is in ``permissions.ask``, or in ``permissions.allow`` with a
-       destructive marker in its name. ``[]`` declares that no tool writes;
-       absent leaves gating to the server's ``hooks`` and ``permissions``.
-       A list beside the ``writes_check`` preset is refused. The build never
-       asks the server for its tool list, so a name it does not serve is not
-       caught.
+       writes-check and approval hooks. A tool missing from the list that is
+       in ``permissions.ask``, or in ``permissions.allow`` with a destructive
+       marker in its name, fails the build until it is listed. ``[]`` declares
+       that no tool writes; absent leaves gating to the server's ``hooks`` and
+       ``permissions``. A write tool named like a framework tool the write
+       hooks recognise by name (``execute``, ``execute_file``, ``pyaml_measure``,
+       ``channel_write``, ``queue_*``) is refused. The build never asks the
+       server for its tool list, so a name it does not serve is not caught.
    * - ``condition``
      - absent
      - A render-context key that must be truthy for the server to render. A
@@ -743,25 +737,32 @@ Each entry under ``mcp_servers:`` takes these keys:
      - absent
      - The application the server is projected for, by name (``[a-z0-9-]+``);
        absent for any other server.
+   * - ``confirms``
+     - absent
+     - The server's tools that act outside the control system, as bare tool
+       names: each call is put to the person at the terminal whatever the
+       write tier. Written by the projection of an application's
+       ``tools.confirm``, and refused on a server that names no ``app``.
 
-A key the entry does not define is ignored with a warning that names the release
-from which it is refused.
+A key the entry does not define is refused; the error lists the keys an entry
+takes.
 
 Shipping the server's code
 --------------------------
 
-Put the package in the profile's ``mcp_servers/`` directory — one directory per
-server. The build copies it to ``build/_mcp_servers/`` in the project, so the
+Put the package in the profile's ``agent/mcp_servers/`` directory — one directory
+per server. The build copies it to ``build/_mcp_servers/`` in the project, so the
 launch command finds it:
 
 .. code-block:: text
 
    my-facility/
-     mcp_servers/
-       my_server/
-         __init__.py
-         __main__.py
-         server.py
+     agent/
+       mcp_servers/
+         my_server/
+           __init__.py
+           __main__.py
+           server.py
 
 .. code-block:: yaml
 
@@ -807,7 +808,8 @@ are overridable per facility from ``config:``, using dotted keys:
    * - ``remove_deny``
      - Remove entries from the deny list. Matches an entry **exactly** — the
        string has to be the one being denied, character for character.
-       Removing a write-capable tool that nothing else gates fails the build —
+       Removing a write-capable tool that nothing else gates fails the build,
+       and removing ``Edit`` wires the framework's edit guard —
        see below
    * - ``deny``
      - Add facility-specific deny entries
@@ -836,7 +838,9 @@ are overridable per facility from ``config:``, using dotted keys:
    ``remove_deny: ["Bash"]`` with nothing put in its place is therefore a build
    failure, not a silent widening. (The shipped presets gate ``Write`` and
    ``NotebookEdit`` with the ``memory-guard`` hook rather than denying them, so
-   ordinary memory and notebook writes still work.)
+   ordinary memory and notebook writes still work.) ``Edit`` is the exception:
+   lifting it needs no hook of yours, because the build wires its own (see
+   :ref:`profile-edit-guard`).
 
    The build checks that a covering rule *exists*, not that the hook behind it
    refuses anything: a ``PreToolUse`` hook that exits 0 without a
@@ -845,6 +849,101 @@ are overridable per facility from ``config:``, using dotted keys:
    really denies. Matchers are read the way the agent runtime reads them: the
    bare tool name, a ``|`` alternation, any regex that matches the name
    (unanchored), or ``*``/``.*``/empty for every tool.
+
+.. _profile-edit-guard:
+
+Lifting ``Edit``
+----------------
+
+``remove_deny: ["Edit"]`` gives the agent the file-patch tool. The build then
+wires the framework's ``edit-guard`` hook on ``Edit`` in that render. The lift
+selects it, not the ``hooks:`` list: a profile cannot lift ``Edit`` and leave
+the guard out, and a render whose configuration does not lift it carries no
+guard. The profile
+declares no hook of its own for this.
+
+.. code-block:: yaml
+
+   config:
+     claude_code.permissions.remove_deny: ["Edit"]
+
+The guard refuses an edit to any of these, and records the refusal on the
+``hook_edit_guard`` surface of the :doc:`agent record </reference/contracts/audit-trail>`:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 38 62
+
+   * - Path
+     - Why
+   * - Any path with a ``.claude`` component, in the render, in a
+       subdirectory, in the home directory or anywhere else; everything under
+       ``$CLAUDE_CONFIG_DIR`` and the managed-settings directories
+     - Settings, hooks, rules, skills, agents and commands: what Claude Code
+       reads to decide what the agent may do
+   * - Any file named ``.mcp.json``, ``.claude.json``, ``CLAUDE.md`` or
+       ``CLAUDE.local.md``
+     - The servers the agent reaches, Claude Code's own state, and its
+       standing instructions
+   * - The rendered ``config.yml``
+     - The control target, the write switch, the limits and the approval
+       policy are read from it
+   * - Everything the python executor refuses executed code (the render zone
+       ``build/``, ``profile.yml`` and the profile's source directories, the
+       agent record and its spool, the state zone, runtime-minted material,
+       and every path under ``protected_paths``)
+     - One list for both writers, so a file agent code may not write is not
+       one the agent can patch instead --- see
+       :ref:`python-executor-protected-paths`
+   * - ``control_target/`` under the agent-data root
+     - The per-session control context: the write switch lives there
+   * - Any file named ``.env`` or ``.env.*``
+     - The deployment's secrets and settings
+
+Every other path gets no opinion from the guard and goes on to the ordinary
+permission flow, where ``Edit`` is asked of a person unless the profile allows
+it. The agent-data root (``var/agent_data``) is the zone meant for the agent's
+own files.
+
+The guard reads the path the way the filesystem will. A relative path is
+anchored on the session's working directory, ``..`` is collapsed, and the path
+is judged both as written and with every symbolic link followed, so a link in a
+writable directory that points at a protected file is refused and so is a
+protected name that is itself a link. Names are compared without regard to
+case or Unicode form. An edit the guard cannot place is refused: an unreadable
+hook payload, a call with no path, a path that cannot be resolved, a link loop,
+and a deployment whose ``config.yml`` lacks the protected-path list (run
+``osprey build``).
+
+.. admonition:: What the guard does not do
+   :class: warning
+
+   It is a path check on one tool, not a sandbox.
+
+   - It does not see a **hard link** to a protected file, and it cannot stop a
+     file being swapped for a link between its check and the edit.
+   - It has no opinion on files outside the table whose content is code: a
+     script the deployment runs, a package in the interpreter's environment, a
+     shell start-up file. Those reach the permission flow. Keep ``Edit`` under
+     ``ask`` unless every such file is out of the agent's reach.
+   - Claude Code treats a hook that cannot start or that times out as a
+     non-blocking error, and the call goes on to the permission flow. The guard
+     fails closed on everything it decides itself, not on an interpreter that
+     is missing.
+   - It gates ``Edit`` only. ``Write`` and ``NotebookEdit`` stay with the
+     ``memory-guard`` hook, and executed Python with the executor's own layer.
+
+   The boundary that holds against an agent set on crossing it is the operating
+   system's: run the agent as a user that does not own the render or the
+   profile sources.
+
+``Bash`` gets no such guard, and lifting it still needs a hook the profile
+declares, which builds with a warning. A shell writes a file by a hundred
+routes no path check can enumerate (a redirect, ``sed -i``, ``python -c``, a
+variable that holds the path), so a framework hook that inspected commands for
+protected paths would refuse the obvious spelling and pass the rest. That
+would be assurance the build cannot back. A render with a reachable shell is
+bounded by the operating system or a container, not by a hook.
 
 .. _profile-deny-assembly:
 
@@ -871,10 +970,7 @@ built from three sources, in this order:
 The third source is the one to know about. A profile whose tier is
 ``control_system.writes: never`` does not merely stop the write path at run
 time; it also puts the framework servers' write tools into the rendered deny list. Those entries are
-generated, not authored, and no ``remove_deny`` reaches them. (Tools a profile
-lists under ``control_system.write_tools`` are a different mechanism: they
-never reach ``permissions.deny``, in any render, and are refused by the
-writes-check hook instead.) A ``never`` profile that also writes
+generated, not authored, and no ``remove_deny`` reaches them. A ``never`` profile that also writes
 ``remove_deny: ["mcp__controls__channel_write"]`` still renders that deny —
 which is the point. A read-only posture that a later edit could quietly lift
 would not be a posture at all.
@@ -933,7 +1029,7 @@ alongside OSPREY's built-in ones.
 
    services:
      typesense:
-       template: services/typesense     # relative to the profile directory
+       template: ops/services/typesense  # relative to the profile directory
        config:
          port: 8108
          api_key: "${TYPESENSE_API_KEY}"
@@ -944,7 +1040,7 @@ refused, see :ref:`profile-self-contained`), and its contents are folded into th
 profile hash. It is copied into the project's ``services/`` tree, and the
 service is registered in ``config.yml``. Optional ``config`` values land under ``services.<name>``.
 
-A service directory placed in the profile's ``services/`` convention directory is
+A service directory placed in the profile's ``ops/services/`` convention directory is
 carried across the same way and marked as yours — that is what
 ``osprey scaffold claim services/<name>`` produces.
 
@@ -967,13 +1063,17 @@ write them.
 
    services:
      typesense:
-       template: services/typesense
+       template: ops/services/typesense
        config:
-         env: [TYPESENSE_TELEMETRY, HTTPS_PROXY]
+         env: [TYPESENSE_TELEMETRY, TYPESENSE_LOG_LEVEL]
 
 Names only, never values — each becomes a ``NAME: ${NAME}`` the deploy env
 chain fills in, so rotating a value is an edit to ``.env`` and a restart. A name
 nothing sets arrives as an empty variable rather than an absent one.
+
+The site proxy is not something to list here. ``HTTP_PROXY``, ``HTTPS_PROXY``
+and ``NO_PROXY`` reach every container from the env chain on their own; see
+:ref:`deployment-site-proxy`.
 
 The event dispatcher and its workers take the same axis as ``dispatch.env``,
 one list for both halves, because the build writes both of their service blocks
@@ -983,10 +1083,13 @@ itself:
 
    dispatch:
      triggers: my_triggers.yml
-     env: [EPICS_CA_ADDR_LIST, EPICS_CA_NAME_SERVERS]
+     env: [EPICS_CA_MAX_ARRAY_BYTES]
 
 Writing ``env:`` on either half's own service block is refused for the same
-reason ``network:`` there is: the build would overwrite it.
+reason ``network:`` there is: the build would overwrite it. The Channel Access
+search variables need no entry here: the build hands them to the dispatcher
+whenever a trigger uses ``source: epics_ca``
+(:ref:`Reaching the Machine <dispatch-reaching-the-machine>`).
 
 A third ``config`` key the build reads is ``http``, default false: it says the
 service answers HTTP on the port it publishes, and the deploy summary prints
@@ -1149,7 +1252,6 @@ keys and the ``graphdb`` entry in ``deployed_services`` into the profile's
    name: control-room
    provider: anthropic
    channel_finder_mode: graph
-   data: data
    config:
      services.graphdb.path: ./services/graphdb
      services.graphdb.image: neo4j:5.26-community
@@ -1295,6 +1397,11 @@ block (see :ref:`va-two-venues`):
      - ``10``
      - Milliseconds the simulator in process waits before it answers. Read in
        process only.
+   * - ``control_system.connector.virtual_accelerator.evolve``
+     - ``false``
+     - ``true`` runs the time-driven models of the simulator in process, so a
+       request there takes a shot; see
+       :ref:`Shots in process <va-in-process-evolve>`. Read in process only.
 
 The live stand-in
 -----------------
@@ -1302,7 +1409,8 @@ The live stand-in
 ``live_standin`` deploys a second simulator container on its own Channel Access
 port and gives the deployment a third control target, ``standin``, dialled
 through its own ``control_system.connector.live_standin`` block. Both containers
-run one image over the same simulator view and the same active scenarios. The
+run one image over the same simulator view, and each holds an active scenario
+set of its own (``osprey sim apply --target``). The
 two machines are told apart by a write to the sandbox not showing on the
 stand-in and by the model RPC status naming its instance.
 
@@ -1453,6 +1561,12 @@ presence is the decision, not its contents.
      - ``zstd``
      - Block compressor for the collection: ``zstd``, ``snappy``, ``zlib`` or
        ``none``.
+   * - ``memory``
+     - ``2g``
+     - Memory limit of the store's container, as compose's ``mem_limit`` takes
+       it (``2g``, ``512m`` or a byte count). The store sizes its cache from
+       this limit; without one it would grow toward half the host's memory
+       during a base seed.
    * - ``username`` / ``auth_database``
      - ``osprey`` / ``admin``
      - The database user the deployment creates and the agent connects as, and
@@ -1588,10 +1702,15 @@ match ``^[A-Z_][A-Z0-9_]*$``.
 the profile starts with them in force. Seeding is append-only: a value already
 in the file — set by the operator, or minted by a deploy — always wins, and
 later ``init`` runs never rewrite one. Declare a default only for a value the
-profile's author can honestly choose for every deployment (the
-``demo`` preset's login passwords, say); values a *site*
+profile's author can honestly choose for every deployment; values a *site*
 should share across hosts belong in ``.env.shared``, which is committed with
 the repository and read by every host (see :ref:`deployment-env-chain`).
+
+A login password is not such a default. A web-terminal login's published
+starting password is declared as ``password:`` on its roster entry (see
+:doc:`/how-to/web-terminal/multi-user/login`), and ``osprey build`` and
+``osprey validate`` refuse a profile that declares an ``OSPREY_AUTH_PW_<USER>``
+here.
 
 
 Dependencies
@@ -1736,10 +1855,10 @@ build** and prints the valid set:
      - How many runs' live data the bridge keeps in memory, oldest dropped
        first (default 50). This is what decides how long a finished run stays
        readable in the web panel.
-   * - ``live_max_rows_per_run``
-     - How many rows of one run the bridge stores (default 10000). Rows past
-       the cap are still counted, so a long run reports its true length over a
-       truncated buffer.
+   * - ``live_max_bytes_per_run``
+     - How many bytes of one run's values the bridge holds in memory (default
+       20000000), each number counted at 32 bytes. Rows past the cap are still
+       counted, so a long run reports its true length over a truncated buffer.
    * - ``external``
      - An externally-run RE Manager this deployment's bridge fronts, as a
        block of ``zmq_control_addr`` (required, the manager's 0MQ control

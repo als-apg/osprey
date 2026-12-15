@@ -558,13 +558,15 @@ export function initChatAttachments(ctx) {
   );
 
   // The prompt the controller sends carries the block. The bubble it has just
-  // drawn gets the names, so the log and the prompt the agent read agree.
-  ctx.onBeforeSend((prompt) => {
+  // drawn gets the names, so the log and the prompt the agent read agree. A
+  // queued prompt has no bubble yet: it is drawn with its names when the agent
+  // takes it in.
+  ctx.onBeforeSend((prompt, queued = false) => {
     const ready = chips.filter((chip) => chip.state === 'ready');
     if (ready.length === 0) return prompt;
     sentChips = ready;
     chips = chips.filter((chip) => !ready.includes(chip));
-    lastOperatorBubble(messages)?.append(chipRow(ready.map((chip) => chip.name)));
+    if (!queued) lastOperatorBubble(messages)?.append(chipRow(ready.map((chip) => chip.name)));
     batch = null;
     awaiting = true;
     notice = '';

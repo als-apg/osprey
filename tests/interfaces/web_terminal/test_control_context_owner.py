@@ -265,12 +265,17 @@ async def test_a_claim_may_create_the_record_from_nothing():
 
 
 @pytest.mark.parametrize(
-    ("generation", "expected"),
-    [(0, "va"), (3, "live")],
-    ids=["unswitched-follows", "switched-kept"],
+    ("generation", "targets", "expected"),
+    [
+        (0, ("live", "va"), ("va", 0)),
+        (3, ("live", "va"), ("live", 3)),
+        # The deployment was rebuilt without the target the record was switched to.
+        (3, ("va",), ("va", 4)),
+    ],
+    ids=["unswitched-follows", "switched-kept", "switched-to-a-target-now-gone"],
 )
 async def test_web_terminal_claim_follows_baseline_at_generation_zero(
-    record_file, generation, expected
+    record_file, generation, targets, expected
 ):
     """The terminal's claim applies the same rule as the controls server's."""
     control_context.write_record(
@@ -279,6 +284,7 @@ async def test_web_terminal_claim_follows_baseline_at_generation_zero(
     )
     task = owner_module.ControlContextOwnerTask(SimpleNamespace(state=SimpleNamespace()))
     task._baseline = lambda: "va"  # type: ignore[method-assign]
+    task._targets = lambda: list(targets)  # type: ignore[method-assign]
 
     follows = await task.owner.mutate_record(task._claim_or_follow, verify_owner=False)
 
@@ -286,7 +292,7 @@ async def test_web_terminal_claim_follows_baseline_at_generation_zero(
     stored = read(record_file)
     assert stored is not None
     assert stored.owner == task.identity
-    assert (stored.target, stored.generation) == (expected, generation)
+    assert (stored.target, stored.generation) == expected
     assert stored.last_switch == MARK
 
 

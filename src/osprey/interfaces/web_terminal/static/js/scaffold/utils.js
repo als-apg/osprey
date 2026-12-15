@@ -44,7 +44,7 @@ export const CATEGORY_HELP = {
   skills:
     'Folders under .claude/skills/, each with a SKILL.md. Only the name and description load at session start; the body loads when the skill runs — invoked by you with /name, or by the agent when the description matches the task. Companion files in the folder are read on demand.',
   'output-styles':
-    'Markdown files in .claude/output-styles/. An output style is appended to the system prompt itself. Exactly one is active at a time, selected by the outputStyle setting, and a change takes effect in the next session. Unless the file sets keep-coding-instructions: true, it replaces the built-in software-engineering instructions. Output styles do not reach subagents.',
+    'Markdown files in .claude/output-styles/. An output style is appended to the system prompt itself. Exactly one is active at a time: the outputStyle setting names it by the name in its frontmatter, not by its path. The build sets it to the style it renders, and a change takes effect in the next session. Unless the file sets keep-coding-instructions: true, it replaces the built-in software-engineering instructions. Output styles do not reach subagents.',
   hooks:
     "Programs wired to session lifecycle events in settings.json. The runtime runs them itself, not the agent, so a PreToolUse hook can block a tool call before it executes, independent of the agent's decision. This is the only layer in this drawer that enforces rather than advises.",
   config:

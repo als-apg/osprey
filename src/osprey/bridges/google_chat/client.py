@@ -55,6 +55,10 @@ its one lock, is what every post goes through:
 The wait holds the lock on purpose: a second thread posting meanwhile would only
 spend the same quota.
 
+:meth:`ChatClient.update_cards` is spaced like a create but never waits a ``429``
+out: it redraws a progress card, the next redraw replaces it anyway, and a wait
+here would hold the lock an answer is queued behind.
+
 Threading
 ---------
 Every message is created with
@@ -246,7 +250,7 @@ class ChatClient:
         self._lock = threading.Lock()
         self._last_write: float | None = None
 
-    def _execute(self, request: Any, *, write: bool = False) -> Any:
+    def _execute(self, request: Any, *, write: bool = False, patient: bool = True) -> Any:
         """Run one built request's HTTP leg under the shared lock.
 
         A ``429`` is waited out and retried (see the module's `Rate limits`_); every
@@ -255,8 +259,9 @@ class ChatClient:
         Args:
             request: A ``googleapiclient`` request object, already built off the
                 service (building is local model lookup and needs no lock).
-            write: The request creates a message, so it is spaced at least
+            write: The request writes a message, so it is spaced at least
                 :data:`WRITE_INTERVAL` after the previous one.
+            patient: Whether a ``429`` is waited out. ``False`` raises it at once.
 
         Returns:
             Whatever the API answered, undecoded by us.
@@ -277,7 +282,7 @@ class ChatClient:
                 try:
                     return request.execute()
                 except Exception as exc:
-                    if _rate_limited(exc) and attempt < RATE_LIMIT_RETRIES:
+                    if patient and _rate_limited(exc) and attempt < RATE_LIMIT_RETRIES:
                         delay = RATE_LIMIT_BACKOFF * 2**attempt
                         logger.warning("chat rate limit hit; retrying in %.0fs", delay)
                         _sleep(delay)
@@ -338,6 +343,28 @@ class ChatClient:
             write=True,
         )
         return response if isinstance(response, dict) else {}
+
+    def update_cards(self, name: str, cards: list[dict[str, Any]]) -> None:
+        """Replace the ``cardsV2`` of the message ``name``, leaving its text as posted.
+
+        A patch with ``updateMask=cardsV2``, which the app may make on a message it
+        posted itself under the ``chat.bot`` authentication every other call uses.
+
+        Args:
+            name: Message resource name (``spaces/AAAA/messages/BBBB``).
+            cards: The ``cardsV2`` entries the message carries from now on.
+
+        Raises:
+            Exception: Whatever the Chat transport raises, a ``429`` included, on the
+                first attempt. Never swallowed: the caller owns the policy.
+        """
+        self._execute(
+            self._service.spaces()
+            .messages()
+            .patch(name=name, updateMask="cardsV2", body={"cardsV2": list(cards)}),
+            write=True,
+            patient=False,
+        )
 
     def get_message(self, name: str) -> dict[str, Any] | None:
         """Fetch one ``Message`` resource by name, or ``None`` on any failure.

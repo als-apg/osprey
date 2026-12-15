@@ -31,9 +31,11 @@ __all__ = [
     "GateRecord",
     "LinearTerm",
     "ModelEntry",
+    "MomentaryRecord",
     "NoiseRecord",
     "PulseRecord",
     "ResolvedCoupling",
+    "RespondsRecord",
     "ScenarioRecord",
     "ScenariosDocument",
     "SeedRecord",
@@ -115,6 +117,20 @@ class GateRecord(TypedDict):
     gated: float | str
 
 
+class RespondsRecord(TypedDict):
+    """A ``responds`` seed: the value a channel reads for ``for_s`` seconds after each write to ``to``."""
+
+    to: str
+    for_s: float
+    value: str | int
+
+
+class MomentaryRecord(TypedDict):
+    """A ``momentary`` seed: the seconds a command reads a written value before its nominal."""
+
+    for_s: float
+
+
 class SeedRecord(TypedDict, total=False):
     """One channel's seed in ``seeds.json``."""
 
@@ -127,13 +143,17 @@ class SeedRecord(TypedDict, total=False):
     pulse: PulseRecord
     topoff: TopoffRecord
     topoff_lifetime: _LifetimeRecord
+    responds: RespondsRecord
+    momentary: MomentaryRecord
 
 
 class ChannelRecord(TypedDict):
     """One channel entry of ``variables.json``.
 
     ``value_range`` is ``[min, max]`` when the channel's limits record states
-    both, else ``None``.
+    both, else ``None``. ``started_by`` names the command whose write moves a
+    setpoint's readback to the setpoint's held value; only a setpoint the
+    texture serves states it.
     """
 
     address: str
@@ -149,6 +169,7 @@ class ChannelRecord(TypedDict):
     options: NotRequired[Sequence[str]]
     shape: NotRequired[Sequence[int]]
     precision: NotRequired[int]
+    started_by: NotRequired[str]
 
 
 class WiringRecord(TypedDict, total=False):
@@ -156,6 +177,7 @@ class WiringRecord(TypedDict, total=False):
 
     id: str
     address: Required[str]
+    also: Sequence[str]
     element: str
     direction: str
     default: object
@@ -193,7 +215,7 @@ class ArchiverEvent(TypedDict, total=False):
 
     The facility schema leaves a scenario's ``archiver`` block free-form;
     ``osprey build`` checks each event with
-    :func:`osprey.facility.scenarios.check_scenario_events` and writes it to
+    :func:`osprey_facility.scenarios.check_scenario_events` and writes it to
     ``scenarios.json`` as stated, so an event of the view has this shape:
 
     * ``shape`` is one of the five shapes, and the event states exactly one

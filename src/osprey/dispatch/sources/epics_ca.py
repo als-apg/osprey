@@ -6,9 +6,10 @@ and hands each threshold crossing to the dispatcher's fire callback on the
 asyncio serving loop.
 
 The connector is an ``epics`` one with no gateway of its own: it runs Channel
-Access with the ``EPICS_CA_*`` environment the dispatcher was started with (a
-deployment hands it over through ``dispatch.env``), on the process's one CA
-loop. Going through the connector rather than aioca directly is what keeps a
+Access with the ``EPICS_CA_*`` environment the dispatcher was started with, on
+the process's one CA loop. A deployment hands that environment over from its
+env chain: the build passes the names in :attr:`EpicsCaSource.host_env` to the
+dispatcher's container whenever a trigger uses this source. Going through the connector rather than aioca directly is what keeps a
 trigger armed across a repoint of that loop: the connector re-opens its
 monitors on the new context.
 """
@@ -52,8 +53,8 @@ async def _connect() -> ControlSystemConnector:
     Built by the connector factory as type ``epics`` with an empty settings
     block, rather than from the deployment's ``control_system`` section. The
     dispatcher is not a session and never switches target, and its gateway is
-    the one the deployment hands it in ``EPICS_CA_*`` through ``dispatch.env``:
-    a gateway block from the section would rewrite that environment, and could
+    the one the deployment's env chain names in ``EPICS_CA_*``
+    (:attr:`EpicsCaSource.host_env`): a gateway block from the section would rewrite that environment, and could
     name an address only the agent's own network reaches. With no gateway
     configured, ``connect()`` leaves the environment as it stands.
     """
@@ -243,6 +244,17 @@ class EpicsCaSource:
     """
 
     source_type: ClassVar[str] = "epics_ca"
+
+    #: Where Channel Access searches: the three variables this source's
+    #: connector reads from the dispatcher's environment. The build hands them
+    #: to the dispatcher's container from the deployment's env chain, the same
+    #: values a dispatched run sees. One the chain does not set arrives empty,
+    #: which Channel Access reads as unset.
+    host_env: ClassVar[tuple[str, ...]] = (
+        "EPICS_CA_ADDR_LIST",
+        "EPICS_CA_AUTO_ADDR_LIST",
+        "EPICS_CA_NAME_SERVERS",
+    )
 
     def __init__(self) -> None:
         self._watchers: list[_PvWatcher] = []

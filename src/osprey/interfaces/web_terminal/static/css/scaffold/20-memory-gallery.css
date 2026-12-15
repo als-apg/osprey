@@ -22,13 +22,6 @@
   color: var(--color-error);
 }
 
-.memory-loading-inline {
-  padding: var(--space-4);
-  font-family: var(--font-mono);
-  font-size: var(--text-base);
-  color: var(--text-muted);
-}
-
 /* ---- Gallery View ---- */
 
 .memory-gallery-view {

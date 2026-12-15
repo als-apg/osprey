@@ -448,3 +448,153 @@ describe('form mode: protected keys', () => {
     expect(document.querySelectorAll('.settings-field-protected')).toHaveLength(0);
   });
 });
+
+/**
+ * Apply sends what the operator changed and nothing else. A value the form
+ * cannot show as an editable field (an object inside a list, a list of lists)
+ * is shown read-only and never written back, and an untouched field whose value
+ * is null is not turned into '' / false / the first option of a select.
+ */
+describe('form mode: Apply writes only what the operator changed', () => {
+  /** @param {Record<string, any>} sections */
+  function stubForPatch(sections) {
+    const fetchMock = vi.fn((/** @type {string} */ _url, /** @type {any} */ opts) =>
+      Promise.resolve(
+        !opts || !opts.method || opts.method === 'GET'
+          ? { ok: true, status: 200, json: () => Promise.resolve({ sections, raw: '' }) }
+          : notOkResponse()
+      )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+
+  /** @param {string} key */
+  async function openFormAt(key) {
+    /** @type {HTMLElement} */ (document.getElementById('tab-config')).dispatchEvent(
+      new Event('drawer:tab-activate')
+    );
+    await vi.waitFor(() => expect(document.querySelector(`[data-key="${key}"]`)).not.toBeNull());
+  }
+
+  /** @param {string} key */
+  const control = (key) =>
+    /** @type {HTMLInputElement} */ (document.querySelector(`[data-key="${key}"]`));
+
+  /** @param {string} key @param {string} value */
+  function type(key, value) {
+    const input = control(key);
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
+  }
+
+  /**
+   * Click Apply's confirm and return the PATCH's updates, or null when the
+   * form had nothing to send.
+   * @param {ReturnType<typeof vi.fn>} fetchMock
+   */
+  async function applyAndReadUpdates(fetchMock) {
+    /** @type {HTMLElement} */ (document.querySelector('.settings-confirm-btn')).click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const patch = fetchMock.mock.calls.find(
+      (/** @type {any[]} */ [, opts]) => opts && opts.method === 'PATCH'
+    );
+    return patch ? JSON.parse(/** @type {any} */ (patch[1]).body).updates : null;
+  }
+
+  const MODELS = [
+    { name: 'nomic-embed-text', dimension: 768 },
+    { name: 'mxbai-embed-large', dimension: 1024 },
+  ];
+
+  test('a list of objects is shown read-only and in a readable form', async () => {
+    stubForPatch({ ariel: { text_embedding: { models: MODELS }, enabled: true } });
+    await openFormAt('ariel.text_embedding.models');
+
+    const shown = control('ariel.text_embedding.models');
+    expect(shown.tagName).not.toBe('INPUT');
+    expect(shown.textContent).not.toContain('[object Object]');
+    expect(shown.textContent).toContain('nomic-embed-text');
+    expect(shown.textContent).toContain('1024');
+  });
+
+  test('a list of objects is never written back by Apply', async () => {
+    const fetchMock = stubForPatch({
+      ariel: { text_embedding: { models: MODELS, provider: 'ollama' } },
+    });
+    await openFormAt('ariel.text_embedding.provider');
+
+    type('ariel.text_embedding.provider', 'openai');
+    const updates = await applyAndReadUpdates(fetchMock);
+
+    expect(updates).toEqual({ 'ariel.text_embedding.provider': 'openai' });
+  });
+
+  test('a list of lists is shown read-only too', async () => {
+    stubForPatch({
+      facility: {
+        ranges: [
+          [0, 1],
+          [2, 3],
+        ],
+      },
+    });
+    await openFormAt('facility.ranges');
+
+    expect(control('facility.ranges').tagName).not.toBe('INPUT');
+    expect(control('facility.ranges').textContent).toContain('2');
+  });
+
+  test('untouched null fields are not sent', async () => {
+    const fetchMock = stubForPatch({
+      approval: { enabled: null, default_policy: null },
+      claude_code: { default_model: null, effort: null, note: 'keep' },
+    });
+    await openFormAt('claude_code.note');
+
+    type('claude_code.note', 'changed');
+    const updates = await applyAndReadUpdates(fetchMock);
+
+    expect(updates).toEqual({ 'claude_code.note': 'changed' });
+  });
+
+  test('a simple list still edits and sends as a list', async () => {
+    const fetchMock = stubForPatch({ facility: { hosts: ['a', 'b'], ports: [5064, 5065] } });
+    await openFormAt('facility.hosts');
+
+    expect(control('facility.hosts').value).toBe('a, b');
+    type('facility.hosts', 'a, b, c');
+    type('facility.ports', '5064, 5066');
+    const updates = await applyAndReadUpdates(fetchMock);
+
+    expect(updates).toEqual({ 'facility.hosts': ['a', 'b', 'c'], 'facility.ports': [5064, 5066] });
+  });
+
+  test('a scalar edited back to its original value is not sent', async () => {
+    const fetchMock = stubForPatch({ claude_code: { default_model: 'sonnet', note: 'x' } });
+    await openFormAt('claude_code.default_model');
+
+    type('claude_code.default_model', 'opus');
+    type('claude_code.default_model', 'sonnet');
+    type('claude_code.note', 'y');
+    const updates = await applyAndReadUpdates(fetchMock);
+
+    expect(updates).toEqual({ 'claude_code.note': 'y' });
+  });
+
+  test('a null field the operator fills in is sent', async () => {
+    const fetchMock = stubForPatch({ claude_code: { default_model: null, effort: null } });
+    await openFormAt('claude_code.default_model');
+
+    type('claude_code.default_model', 'opus');
+    const effort = /** @type {HTMLSelectElement} */ (
+      /** @type {unknown} */ (control('claude_code.effort'))
+    );
+    effort.value = 'high';
+    effort.dispatchEvent(new Event('change'));
+    const updates = await applyAndReadUpdates(fetchMock);
+
+    expect(updates).toEqual({ 'claude_code.default_model': 'opus', 'claude_code.effort': 'high' });
+  });
+});

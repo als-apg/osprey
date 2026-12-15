@@ -16,14 +16,15 @@ from pathlib import Path
 import pytest
 from packaging.version import Version
 
+from osprey import repo_layout
 from osprey.cli.build_profile_load import _PROFILE_SCHEMA_MIN_OSPREY
 from osprey.deployment import staleness
 from osprey.deployment.staleness import DriftState
+from osprey_facility import source_tree
 
 PROFILE_YAML = """\
 name: Exemplar
 provider: anthropic
-data: data
 """
 
 PRE_VOCABULARY = "2026.6.2"
@@ -62,7 +63,7 @@ def repo(tmp_path):
     root = tmp_path / "exemplar"
     _write(root / "profile.yml", PROFILE_YAML)
     _write(root / "data" / "channel_databases" / "als.json", '{"channels": []}\n')
-    _write(root / "build" / "config.yml", "project: exemplar\n")
+    _write(root / "build" / "config.yml", "project: exemplar\nprotected_paths: []\n")
     _write_manifest(root)
     return root
 
@@ -153,6 +154,23 @@ def test_an_uncomparable_stamp_is_not_judged_too_old(repo, stamp):
     assert report.state is DriftState.CLEAN
 
 
+def test_a_knowledge_page_written_after_the_build_is_drift_until_the_next_build(repo):
+    """The facility tree is a build input whatever the profile states, its
+    knowledge bundle included: a page written there after the render is a
+    refusal that names the tree, and the next build's stamp clears it."""
+    facility = repo_layout.entry("facility").path
+    _write(repo / facility / source_tree.path("knowledge") / "draft.md", "# Draft\n")
+
+    report = staleness.check_drift(repo)
+
+    assert report.state is DriftState.DRIFT
+    assert report.changed_keys == (f"{facility}/",)
+
+    _write_manifest(repo)
+
+    assert staleness.check_drift(repo).state is DriftState.CLEAN
+
+
 def test_no_build_still_reads_as_no_build(tmp_path):
     assert staleness.check_drift(tmp_path).state is DriftState.NO_BUILD
 
@@ -194,3 +212,101 @@ def test_every_folded_input_has_its_own_digest(tmp_path):
         for entry in profile_inputs(document)
         if entry.role is not ProfileInputRole.DOCUMENT
     }
+
+
+# ── The engine declaration ───────────────────────────────────────────
+
+
+def _declare(repo: Path) -> Path:
+    """Declare a path package and a wheel in *repo*'s facility tree; the tree."""
+    facility = repo / repo_layout.entry("facility").path
+    _write(
+        facility / "simulation" / "engines.yaml",
+        "packages:\n  - path: engines/foo\n  - wheel: wheels/bar-0.1.0-py3-none-any.whl\n",
+    )
+    _write(facility / "engines" / "foo" / "pyproject.toml", "[project]\nname = 'foo'\n")
+    _write(facility / "engines" / "foo" / "foo.py", "X = 1\n")
+    _write(facility / "wheels" / "bar-0.1.0-py3-none-any.whl", "wheel\n")
+    return facility
+
+
+def test_an_unchanged_declaration_is_clean(repo):
+    _declare(repo)
+    _write_manifest(repo)
+
+    assert staleness.check_drift(repo).state is DriftState.CLEAN
+
+
+def test_editing_a_declared_source_names_only_that_engine_package(repo):
+    facility = _declare(repo)
+    _write_manifest(repo)
+
+    _write(facility / "engines" / "foo" / "foo.py", "X = 2\n")
+    report = staleness.check_drift(repo)
+
+    assert report.state is DriftState.DRIFT
+    assert report.changed_keys == ("engine package engines/foo",)
+
+
+def test_editing_the_declaration_names_the_engine_declaration(repo):
+    facility = _declare(repo)
+    _write_manifest(repo)
+
+    _write(
+        facility / "simulation" / "engines.yaml",
+        "packages:\n  - path: engines/foo\n  - wheel: wheels/bar-0.1.0-py3-none-any.whl\n"
+        "  - requirement: baz==1.0\n",
+    )
+    report = staleness.check_drift(repo)
+
+    assert report.state is DriftState.DRIFT
+    assert report.changed_keys == ("the engine declaration (simulation/engines.yaml)",)
+
+
+def test_adding_a_declaration_names_it_and_the_packages_it_brings(repo):
+    _write_manifest(repo)
+    facility = repo_layout.entry("facility").path
+
+    _declare(repo)
+    report = staleness.check_drift(repo)
+
+    assert report.state is DriftState.DRIFT
+    assert set(report.changed_keys) == {
+        f"{facility}/",
+        "engine package engines/foo",
+        "engine package wheels/bar-0.1.0-py3-none-any.whl",
+        "the engine declaration (simulation/engines.yaml)",
+    }
+
+
+def test_engine_inputs_are_digested_under_their_labels(repo):
+    """Every other input keeps its key; an engine input's label names what it is."""
+    from osprey.cli.build_profile_document import _read_profile_document
+    from osprey.cli.build_profile_merge import (
+        ProfileInputRole,
+        profile_inputs,
+        resolve_profile_document,
+    )
+
+    _declare(repo)
+    profile = repo / "profile.yml"
+    fingerprint = staleness.profile_fingerprint(profile)
+    document = resolve_profile_document(_read_profile_document(profile), profile, warn=False)
+
+    assert fingerprint is not None
+    named = {
+        key
+        for key in fingerprint.key_digests
+        if key.startswith(staleness.MATERIAL_PREFIX) and key != staleness.MATERIAL_KEY
+    }
+    assert named == {
+        staleness.MATERIAL_PREFIX
+        + (entry.label if entry.role is ProfileInputRole.ENGINE else entry.key)
+        for entry in profile_inputs(document)
+        if entry.role is not ProfileInputRole.DOCUMENT
+    }
+    assert {
+        staleness.MATERIAL_PREFIX + "engine-declaration",
+        staleness.MATERIAL_PREFIX + "engine:engines/foo",
+        staleness.MATERIAL_PREFIX + "engine:wheels/bar-0.1.0-py3-none-any.whl",
+    } <= named

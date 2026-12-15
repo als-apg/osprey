@@ -100,9 +100,38 @@ def test_lint_clean_config_reports_no_error_findings() -> None:
         pytest.param(
             ["Bad_User", "bob"], "web_terminals.invalid_username_charset", id="bad-charset"
         ),
+        # Object-form users.
+        # Two object-form users sharing an index would collide on every port family.
+        pytest.param(
+            [{"name": "alice", "index": 0}, {"name": "bob", "index": 0}],
+            "web_terminals.duplicate_index",
+            id="duplicate-explicit-index",
+        ),
+        # Object-form users must still be caught by the pre-existing duplicate-name
+        # check (a dict is unhashable, so this exercises the name-based comparison).
+        pytest.param(
+            [{"name": "alice", "index": 0}, {"name": "alice", "index": 1}],
+            "web_terminals.duplicate_user",
+            id="duplicate-object-form-name",
+        ),
+        # A string index (e.g. from a hand-edited YAML) is not a valid port offset.
+        pytest.param(
+            [{"name": "alice", "index": "0"}], "web_terminals.invalid_index", id="non-integer-index"
+        ),
+        # `bool` is an `int` subclass in Python, but `index: true`/`false` is invalid.
+        pytest.param(
+            [{"name": "alice", "index": True}], "web_terminals.invalid_index", id="boolean-index"
+        ),
+        # Object-form entries must be held to the same charset rule as bare
+        # strings — usernames still become nginx location keys either way.
+        pytest.param(
+            [{"name": "Bad_User", "index": 0}],
+            "web_terminals.invalid_username_charset",
+            id="object-form-bad-charset",
+        ),
     ],
 )
-def test_lint_an_unusable_roster_name_is_an_error(users: list[str], code: str) -> None:
+def test_lint_an_unusable_roster_entry_is_an_error(users: list, code: str) -> None:
     # Arrange
     config = copy.deepcopy(_CLEAN_CONFIG)
     config["modules"]["web_terminals"]["users"] = users
@@ -442,37 +471,8 @@ def test_lint_tls_disabled_does_not_add_443_to_port_overlap_set() -> None:
 
 
 # --- index-related findings for object-form users ---------------------------
-
-
-@pytest.mark.parametrize(
-    ("users", "code"),
-    [
-        # Two object-form users sharing an index would collide on every port family.
-        pytest.param(
-            [{"name": "alice", "index": 0}, {"name": "bob", "index": 0}],
-            "web_terminals.duplicate_index",
-            id="explicit-index",
-        ),
-        # Object-form users must still be caught by the pre-existing duplicate-name
-        # check (a dict is unhashable, so this exercises the name-based comparison).
-        pytest.param(
-            [{"name": "alice", "index": 0}, {"name": "alice", "index": 1}],
-            "web_terminals.duplicate_user",
-            id="object-form-name",
-        ),
-    ],
-)
-def test_lint_a_duplicate_object_form_user_is_an_error(users: list[dict], code: str) -> None:
-    # Arrange
-    config = copy.deepcopy(_CLEAN_CONFIG)
-    config["modules"]["web_terminals"]["users"] = users
-
-    # Act
-    findings = lint_web_terminals(config)
-
-    # Assert
-    errors = _errors(findings)
-    assert any(f.code == code for f in errors)
+# (the duplicate, non-integer and boolean index errors are rows of
+# `test_lint_an_unusable_roster_entry_is_an_error` above)
 
 
 @pytest.mark.parametrize(
@@ -512,39 +512,6 @@ def test_lint_missing_index_on_object_form_user_is_an_error() -> None:
     # Assert
     errors = _errors(findings)
     assert any(f.code == "web_terminals.invalid_index" for f in errors)
-
-
-@pytest.mark.parametrize(
-    ("users", "code"),
-    [
-        # A string index (e.g. from a hand-edited YAML) is not a valid port offset.
-        pytest.param(
-            [{"name": "alice", "index": "0"}], "web_terminals.invalid_index", id="non-integer-index"
-        ),
-        # `bool` is an `int` subclass in Python, but `index: true`/`false` is invalid.
-        pytest.param(
-            [{"name": "alice", "index": True}], "web_terminals.invalid_index", id="boolean-index"
-        ),
-        # Object-form entries must be held to the same charset rule as bare
-        # strings — usernames still become nginx location keys either way.
-        pytest.param(
-            [{"name": "Bad_User", "index": 0}],
-            "web_terminals.invalid_username_charset",
-            id="object-form-bad-charset",
-        ),
-    ],
-)
-def test_lint_an_unusable_object_form_user_is_an_error(users: list[dict], code: str) -> None:
-    # Arrange
-    config = copy.deepcopy(_CLEAN_CONFIG)
-    config["modules"]["web_terminals"]["users"] = users
-
-    # Act
-    findings = lint_web_terminals(config)
-
-    # Assert
-    errors = _errors(findings)
-    assert any(f.code == code for f in errors)
 
 
 def test_lint_negative_index_is_an_error() -> None:
@@ -834,11 +801,26 @@ def test_lint_empty_access_list_is_an_error() -> None:
         # all is the slip a reader of the shorthands makes, so the refusal says
         # which members carry a prefix rather than only that this one is wrong.
         pytest.param("everyone", "names no principal kind", id="bare-word"),
+        # `user:` members that name no usable identity.
+        # No identity claim holds a value with a space in it, and the member is
+        # compared byte-exact — so a pasted display name never matches anybody, and
+        # saying so at lint time is the only place it is caught.
+        pytest.param(
+            "user:alice smith@example.com",
+            "no usable identity after 'user:'",
+            id="user-whitespace",
+        ),
+        # The member is written into the deployment's compose file, where docker
+        # compose substitutes `$NAME` before the sidecar reads it — so a card would
+        # admit something other than what the roster says. Lint says it at author
+        # time, in the resolver's own words.
+        pytest.param("user:$ALICE@example.com", "'$'", id="user-dollar"),
     ],
 )
-def test_lint_access_member_outside_the_vocabulary_is_an_error(member: str, reason: str) -> None:
-    """A member outside the vocabulary is refused with its reason, quoting the
-    member so the operator knows which line to edit."""
+def test_lint_an_unusable_access_member_is_an_error(member: str, reason: str) -> None:
+    """A member outside the vocabulary, or a `user:` member naming no usable
+    identity, is refused with its reason, quoting the member so the operator
+    knows which line to edit."""
     # Arrange
     config = copy.deepcopy(_CLEAN_CONFIG)
     config["modules"]["web_terminals"]["users"] = [
@@ -872,41 +854,6 @@ def test_lint_non_string_access_member_is_an_error() -> None:
     assert len(offenders) == 1
     assert "'alice'" in offenders[0].message
     assert "not a string" in offenders[0].message
-
-
-@pytest.mark.parametrize(
-    ("member", "reason"),
-    [
-        # No identity claim holds a value with a space in it, and the member is
-        # compared byte-exact — so a pasted display name never matches anybody, and
-        # saying so at lint time is the only place it is caught.
-        pytest.param(
-            "user:alice smith@example.com",
-            "no usable identity after 'user:'",
-            id="whitespace",
-        ),
-        # The member is written into the deployment's compose file, where docker
-        # compose substitutes `$NAME` before the sidecar reads it — so a card would
-        # admit something other than what the roster says. Lint says it at author
-        # time, in the resolver's own words.
-        pytest.param("user:$ALICE@example.com", "'$'", id="dollar"),
-    ],
-)
-def test_lint_an_unusable_user_access_member_is_an_error(member: str, reason: str) -> None:
-    # Arrange
-    config = copy.deepcopy(_CLEAN_CONFIG)
-    config["modules"]["web_terminals"]["users"] = [
-        {"name": "alice", "index": 0, "access": [member]}
-    ]
-
-    # Act
-    findings = lint_web_terminals(config)
-
-    # Assert
-    offenders = [f for f in _errors(findings) if f.code == "web_terminals.invalid_user_access"]
-    assert len(offenders) == 1
-    assert f"'{member}'" in offenders[0].message
-    assert reason in offenders[0].message
 
 
 def test_lint_domain_access_member_holding_an_address_is_an_error() -> None:
@@ -1761,6 +1708,13 @@ def test_lint_local_mode_missing_project_path_with_build_profile_is_a_warning(
             },
         }
     )
+    # A root that floors nothing, so no tier can rise above it and the unread
+    # render holds no privilege the deployment does not already grant.
+    config["web"] = {
+        "terminal": True,
+        "config_panel": {"enabled": True},
+        "scaffold_gallery": {"write_enabled": True},
+    }
 
     # Act
     findings = lint_web_terminals(config)
@@ -2445,7 +2399,9 @@ def test_lint_an_omitted_optional_key_reports_nothing(key: str) -> None:
     [
         # A non-empty string image reference is accepted silently.
         pytest.param(
-            "nginx_image", "registry.example.com:5050/mirrors/nginx:1.31.9-alpine", id="nginx-image"
+            "nginx_image",
+            "registry.example.com:5050/mirrors/nginx:1.31.10-alpine",
+            id="nginx-image",
         ),
         # scheme://host[:port] is exactly what a browser sends as `Origin`.
         pytest.param("external_origin", "https://terminals.example.org", id="external-origin"),
@@ -2873,8 +2829,9 @@ def test_lint_empty_session_lifetime_reports_no_auth_findings() -> None:
     assert _errors(findings) == []
 
 
-def test_lint_session_lifetime_on_a_non_mapping_auth_stanza_is_not_reported_twice() -> None:
-    """A scalar `auth` has no keys to read; the stanza ERROR is the whole story."""
+def test_lint_auth_keys_on_a_non_mapping_auth_stanza_are_not_reported_twice() -> None:
+    """A scalar `auth` has no keys to read (neither `session_lifetime` nor
+    `throttle`); the stanza ERROR is the whole story."""
     # Arrange
     config = _auth_config("password")
 
@@ -2964,18 +2921,6 @@ def test_lint_absent_auth_throttle_reports_no_auth_findings(auth: dict) -> None:
     # Assert
     assert not any(f.code == "web_terminals.invalid_auth_throttle" for f in findings)
     assert _errors(findings) == []
-
-
-def test_lint_auth_throttle_on_a_non_mapping_auth_stanza_is_not_reported_twice() -> None:
-    """A scalar `auth` has no keys to read; the stanza ERROR is the whole story."""
-    # Arrange
-    config = _auth_config("password")
-
-    # Act
-    findings = lint_web_terminals(config)
-
-    # Assert
-    assert [f.code for f in _auth_findings(findings)] == ["web_terminals.invalid_auth_stanza"]
 
 
 def test_lint_auth_port_joins_the_port_overlap_set() -> None:
@@ -3298,11 +3243,14 @@ _SEEDED_CODE = "web_terminals.auth_seeded_password"
 
 
 def _seeded_config(tmp_path: Path, *, fqdn: str | None, **auth: object) -> dict:
-    """Password auth whose repo publishes alice's password and still sets it in `.env`."""
+    """Password auth whose roster publishes alice's password in `profile.yml`."""
     (tmp_path / "profile.yml").write_text(
-        "name: demo\nenv:\n  defaults:\n    OSPREY_AUTH_PW_ALICE: demo-pw-alice\n"
+        "name: demo\n"
+        "config:\n"
+        "  modules.web_terminals:\n"
+        "    users:\n"
+        "      - {name: alice, index: 0, password: demo-pw-alice}\n"
     )
-    (tmp_path / ".env").write_text("OSPREY_AUTH_PW_ALICE=demo-pw-alice\n")
     return _auth_config({"method": "password", **auth}, fqdn=fqdn)
 
 
@@ -3406,9 +3354,12 @@ def test_lint_seeded_shared_card_names_the_hash_retirement(tmp_path: Path) -> No
         {"name": "ops", "index": 1, "access": "any"},
     ]
     (tmp_path / "profile.yml").write_text(
-        "name: demo\nenv:\n  defaults:\n"
-        "    OSPREY_AUTH_PW_ALICE: demo-pw-alice\n"
-        "    OSPREY_AUTH_PW_OPS: demo-pw-ops\n"
+        "name: demo\n"
+        "config:\n"
+        "  modules.web_terminals:\n"
+        "    users:\n"
+        "      - {name: alice, index: 0, password: demo-pw-alice}\n"
+        "      - {name: ops, index: 1, access: any, password: demo-pw-ops}\n"
     )
     (tmp_path / ".env.auth").write_text(f"OSPREY_AUTH_PW_HASH_OPS={hash_password('demo-pw-ops')}\n")
 
@@ -4468,8 +4419,11 @@ def test_lint_profile_config_skips_the_checks_a_profile_cannot_answer() -> None:
 
     # Assert
     assert profile_findings == []
+    # The root says nothing about the switch doors, so it floors them and the
+    # unread default_tier might lift them: the deploy-time pass cannot tell.
     assert {f.code for f in _errors(rendered_findings)} == {
-        "web_terminals.render_build_profile_not_a_delta"
+        "web_terminals.render_build_profile_not_a_delta",
+        "web_terminals.render_privileges_unknown",
     }
 
 
@@ -4760,9 +4714,6 @@ def test_lint_write_hole_skips_an_authored_word_that_is_not_never(tmp_path, monk
         pytest.param(({WRITES_KEY: "asked"}, {}), True, id="silent-layer-inherits"),
         pytest.param(({WRITES_KEY: True},), False, id="raw-non-string-is-never"),
         pytest.param(({WRITES_KEY: "on"},), False, id="retired-word-is-never"),
-        pytest.param(
-            ({"control_system.writes_enabled": True},), True, id="retired-leaf-reads-allowed"
-        ),
     ],
 )
 def test_layers_allow_writes_reads_the_resolved_word(layers, expected) -> None:
@@ -4890,11 +4841,9 @@ def test_lint_preset_render_over_an_armed_parent_is_closed_by_construction(
             }
         )
     )
-    # `data:` is required of every profile EXCEPT a bundled preset, and the
-    # exemption is "the profile directory IS the presets directory". This one
-    # patch covers it: the model asks `is_bundled_preset_dir`, which reads the
-    # directory from here, so these two are exempt rather than validating as
-    # ordinary profiles with no data tree.
+    # A bundled preset is "the profile directory IS the presets directory":
+    # `is_bundled_preset_dir` reads the directory from here, so these two
+    # resolve as bundled presets rather than as ordinary profiles.
     monkeypatch.setattr(build_profile_presets, "_presets_dir", lambda: presets_dir)
     config = _profile_config(
         default_tier="tier",
@@ -5804,10 +5753,10 @@ def test_lint_control_identity_shipped_preset_reports_nothing() -> None:
 _LIVE_WRITER_CODE = "web_terminals.live_writer_without_control_identity"
 
 # A render that writes to the facility's real machine: `live` is the baseline
-# and its own block arms writes.
+# and the tier arms writes.
 _LIVE_WRITER_DELTA = {
     "control_system.type": "epics",
-    "control_system.connector.epics.writes_enabled": True,
+    "control_system.writes": "allowed",
 }
 
 
@@ -5847,11 +5796,11 @@ def test_lint_live_writer_without_control_identity_is_a_warn(tmp_path) -> None:
     assert "control_identity" in findings[0].message
 
 
-def test_lint_live_writer_inheriting_the_global_flag_is_a_warn(tmp_path) -> None:
-    """A live type with no per-type block inherits the flat key, and is armed."""
+def test_lint_live_writer_armed_by_a_nested_tier_key_is_a_warn(tmp_path) -> None:
+    """The tier key spelled inside a ``control_system:`` block arms `live` too."""
     # Arrange
     config = _live_writer_config(
-        tmp_path, {"control_system.type": "epics", "control_system.writes_enabled": True}
+        tmp_path, {"control_system": {"type": "epics", "writes": "allowed"}}
     )
 
     # Act
@@ -5913,9 +5862,7 @@ def test_lint_live_writer_rule_reads_a_rendered_render(tmp_path) -> None:
     render_dir = tmp_path / "build" / "ca-tier"
     render_dir.mkdir(parents=True)
     (render_dir / "config.yml").write_text(
-        yaml.safe_dump(
-            {"control_system": {"type": "epics", "connector": {"epics": {"writes_enabled": True}}}}
-        )
+        yaml.safe_dump({"control_system": {"type": "epics", "writes": "allowed"}})
     )
     config = _auth_config({"method": "password"})
     web_terminals = config["modules"]["web_terminals"]
@@ -5941,7 +5888,7 @@ def test_lint_walled_mock_deployment_armed_for_writes_reports_nothing(tmp_path) 
         {
             "control_system.type": "virtual_accelerator",
             "control_system.connector.virtual_accelerator.serving": "in_process",
-            "control_system.writes_enabled": True,
+            "control_system.writes": "allowed",
         },
     )
 
@@ -5950,26 +5897,6 @@ def test_lint_walled_mock_deployment_armed_for_writes_reports_nothing(tmp_path) 
 
     # Assert
     assert _live_writer_findings(findings) == []
-
-
-def test_lint_live_type_pinned_off_under_an_armed_flat_key_is_a_live_writer(tmp_path) -> None:
-    """The tier is target-blind (PR-3): any literal `true` rewrites to `allowed`,
-    and an `allowed` tier may write to `live` whatever its type's retired leaf says."""
-    # Arrange
-    config = _live_writer_config(
-        tmp_path,
-        {
-            "control_system.type": "epics",
-            "control_system.writes_enabled": True,
-            "control_system.connector.epics.writes_enabled": False,
-        },
-    )
-
-    # Act
-    findings = lint_profile_config(config, profile_root=tmp_path)
-
-    # Assert
-    assert [f.severity for f in _live_writer_findings(findings)] == ["warn"], findings
 
 
 @pytest.mark.parametrize("auth", [{"method": "none"}, {"method": "token"}])
@@ -6402,3 +6329,164 @@ def test_lint_username_matching_a_deployed_apps_audit_identity_is_an_error() -> 
 
     assert len(findings) == 1
     assert "'knob'" in findings[0].message and "application 'knob'" in findings[0].message
+
+
+_PASSWORD_INVALID = "web_terminals.invalid_user_password"
+_PASSWORD_UNUSED = "web_terminals.user_password_unused"
+
+
+def _password_roster(method: str, *users: object) -> dict:
+    """A profile-altitude config under ``method`` whose roster is ``users``."""
+    config = _auth_config({"method": method})
+    config["modules"]["web_terminals"]["users"] = list(users)
+    return config
+
+
+def _with_code(findings: list[Finding], code: str) -> list[Finding]:
+    return [f for f in findings if f.code == code]
+
+
+@pytest.mark.parametrize("value", [1234, True, None, ["a"], {"a": "b"}, 1.5])
+def test_lint_a_non_string_roster_password_is_an_error(value: object) -> None:
+    """YAML reads an unquoted `1234` as a number; a password nobody typed is a lockout."""
+    config = _password_roster("password", {"name": "alice", "index": 0, "password": value})
+
+    findings = _with_code(lint_web_terminals(config), _PASSWORD_INVALID)
+
+    assert [f.severity for f in findings] == ["error"]
+    assert "'alice'" in findings[0].message
+    assert "must be a string" in findings[0].message
+
+
+@pytest.mark.parametrize("value", ["", "   ", "\t"])
+def test_lint_an_empty_roster_password_is_an_error(value: str) -> None:
+    config = _password_roster("password", {"name": "alice", "index": 0, "password": value})
+
+    findings = _with_code(lint_web_terminals(config), _PASSWORD_INVALID)
+
+    assert [f.severity for f in findings] == ["error"]
+    assert "is empty" in findings[0].message
+
+
+def test_lint_an_invalid_roster_password_never_echoes_the_value() -> None:
+    config = _password_roster(
+        "password", {"name": "alice", "index": 0, "password": ["hunter2-in-a-list"]}
+    )
+
+    findings = lint_web_terminals(config)
+
+    assert all("hunter2-in-a-list" not in f.message for f in findings)
+
+
+def test_lint_a_roster_password_under_password_auth_is_silent() -> None:
+    config = _password_roster(
+        "password",
+        {"name": "alice", "index": 0, "password": "alice"},
+        {"name": "bob", "index": 1},
+    )
+
+    findings = lint_web_terminals(config)
+
+    assert _with_code(findings, _PASSWORD_INVALID) == []
+    assert _with_code(findings, _PASSWORD_UNUSED) == []
+
+
+@pytest.mark.parametrize("method", ["token", "none", "oidc"])
+def test_lint_a_roster_password_outside_password_auth_is_named_as_ignored(method: str) -> None:
+    """No hash is provisioned under these methods, so the key must not read as live."""
+    config = _password_roster(method, {"name": "alice", "index": 0, "password": "alice"})
+
+    findings = _with_code(lint_web_terminals(config), _PASSWORD_UNUSED)
+
+    assert [f.severity for f in findings] == ["warn"]
+    message = findings[0].message
+    assert "'alice'" in message
+    assert repr(method) in message
+    assert "ignored" in message
+
+
+def test_lint_a_roster_password_with_no_auth_stanza_is_named_as_ignored() -> None:
+    """An open deployment checks no password either."""
+    config = copy.deepcopy(_CLEAN_CONFIG)
+    config["modules"]["web_terminals"]["users"] = [
+        {"name": "alice", "index": 0, "password": "alice"}
+    ]
+
+    findings = _with_code(lint_web_terminals(config), _PASSWORD_UNUSED)
+
+    assert [f.severity for f in findings] == ["warn"]
+
+
+def test_lint_a_shared_card_publishing_a_password_is_named_as_ignored() -> None:
+    """A shared card is opened with the opener's own login."""
+    config = _password_roster(
+        "password",
+        {"name": "alice", "index": 0, "password": "alice"},
+        {"name": "ops", "index": 1, "access": "any", "password": "ops"},
+    )
+
+    findings = _with_code(lint_web_terminals(config), _PASSWORD_UNUSED)
+
+    assert [f.severity for f in findings] == ["warn"]
+    assert "'ops'" in findings[0].message
+    assert "'alice'" not in findings[0].message
+
+
+def _older_demo_config(tmp_path: Path) -> dict:
+    """A networked deployment made from an older demo: its profile still declares
+    the password under `env.defaults`, which nothing reads, and no roster entry
+    publishes one."""
+    (tmp_path / "profile.yml").write_text(
+        "name: demo\nenv:\n  defaults:\n    OSPREY_AUTH_PW_ALICE: alice\n"
+    )
+    return _auth_config({"method": "password"}, fqdn="ops.example.org")
+
+
+def test_lint_a_hash_of_the_demo_pair_is_refused_whatever_the_profile_says(
+    tmp_path: Path,
+) -> None:
+    """The migration case: the `.env` line is gone and the stored hash is the
+    username's. The login accepts a password anyone would try first."""
+    config = _older_demo_config(tmp_path)
+    (tmp_path / ".env.auth").write_text(f"OSPREY_AUTH_PW_HASH_ALICE={hash_password('alice')}\n")
+
+    findings = _seeded(lint_web_terminals(config, project_root=tmp_path))
+
+    assert [f.severity for f in findings] == ["error"]
+    assert "'alice'" in findings[0].message
+    assert "their own username" in findings[0].message
+    assert "osprey users passwd alice" in findings[0].message
+
+
+def test_lint_the_demo_pair_still_in_env_is_refused_before_the_first_start(
+    tmp_path: Path,
+) -> None:
+    """No hash yet, and `.env` still holds the line an older `osprey init` wrote."""
+    config = _older_demo_config(tmp_path)
+    (tmp_path / ".env").write_text("OSPREY_AUTH_PW_ALICE=alice\n")
+
+    assert len(_seeded(lint_web_terminals(config, project_root=tmp_path))) == 1
+
+
+def test_lint_an_older_demo_whose_login_was_rotated_is_not_refused(tmp_path: Path) -> None:
+    config = _older_demo_config(tmp_path)
+    (tmp_path / ".env").write_text("OSPREY_AUTH_PW_ALICE=alice\n")
+    (tmp_path / ".env.auth").write_text(f"OSPREY_AUTH_PW_HASH_ALICE={hash_password('chosen')}\n")
+
+    assert _seeded(lint_web_terminals(config, project_root=tmp_path)) == []
+
+
+def test_lint_nothing_reads_a_password_from_env_defaults(tmp_path: Path) -> None:
+    """A default that reached neither `.env` nor a hash seeds nothing; the
+    profile declaring it is refused where profiles are validated."""
+    config = _older_demo_config(tmp_path)
+
+    assert _seeded(lint_web_terminals(config, project_root=tmp_path)) == []
+
+
+def test_lint_the_demo_pair_on_a_loopback_origin_is_not_refused(tmp_path: Path) -> None:
+    config = _older_demo_config(tmp_path)
+    config["deploy"] = {"fqdn": "127.0.0.1"}
+    (tmp_path / ".env").write_text("OSPREY_AUTH_PW_ALICE=alice\n")
+
+    assert _seeded(lint_web_terminals(config, project_root=tmp_path)) == []

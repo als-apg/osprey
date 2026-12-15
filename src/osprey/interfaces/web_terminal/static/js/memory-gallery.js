@@ -19,6 +19,8 @@
 import { fetchJSON, apiRequest } from './api.js';
 import { formatBytes } from './activity-log-format.js';
 import { escapeHtml, el as _el, debounce } from '/design-system/js/dom.js';
+import { createLatestRequest } from '/design-system/js/latest-request.js';
+import { renderState } from '/design-system/js/panel-state.js';
 
 // ---- Shared Fetch Cache ---- //
 
@@ -59,8 +61,10 @@ class MemoryGallery {
     this.currentView = 'gallery';
     this.editDirty = false;
     this.loaded = false;
-    // Bumped by reset(); a listing that lands under an older generation is dropped.
-    this.generation = 0;
+    // The gallery's lives: reset() retires this one, and a listing that lands
+    // under a retired life is dropped.
+    this.lives = createLatestRequest();
+    this.life = this.lives.begin();
     this.searchQuery = '';
     // Set from the list response; gauges are drawn only after it arrives.
     /** @type {number} */
@@ -91,7 +95,7 @@ class MemoryGallery {
 
     // Loading
     this.loadingEl = _el('div', 'memory-loading');
-    this.loadingEl.textContent = 'Loading memory files...';
+    renderState(this.loadingEl, { loading: true, message: 'Loading memory files' });
     this.loadingEl.style.display = 'none';
     this.container.appendChild(this.loadingEl);
 
@@ -150,15 +154,19 @@ class MemoryGallery {
   // ---- Data Loading ---- //
 
   async load() {
-    const generation = this.generation;
+    const mine = this.life;
     /** @type {HTMLElement} */ (this.loadingEl).style.display = 'flex';
     /** @type {HTMLElement} */ (this.errorEl).style.display = 'none';
+    // The first listing has nothing to search yet: the loading state stands
+    // alone, and the search bar does not jump up when it goes.
+    const first = !this.loaded && this.currentView !== 'detail';
+    if (first && this.galleryView) this.galleryView.style.display = 'none';
 
     try {
       const data = await fetchMemoryFilesShared();
       // A reset while the listing was in flight discarded it: the next
       // activation lists afresh.
-      if (generation !== this.generation) {
+      if (!mine.isCurrent()) {
         /** @type {HTMLElement} */ (this.loadingEl).style.display = 'none';
         return;
       }
@@ -170,7 +178,8 @@ class MemoryGallery {
       this.loaded = true;
     } catch (e) {
       /** @type {HTMLElement} */ (this.loadingEl).style.display = 'none';
-      if (generation !== this.generation) return;
+      if (!mine.isCurrent()) return;
+      if (first && this.galleryView) this.galleryView.style.display = '';
       /** @type {HTMLElement} */ (this.errorEl).style.display = 'flex';
       /** @type {HTMLElement} */ (this.errorEl).textContent =
         `Failed to load memory files: ${/** @type {Error} */ (e).message}`;
@@ -401,7 +410,7 @@ class MemoryGallery {
 
   async renderDetailContent() {
     if (!this.detailContentEl || !this.selectedFile) return;
-    this.detailContentEl.innerHTML = '<div class="memory-loading-inline">Loading...</div>';
+    renderState(this.detailContentEl, { loading: true, message: 'Loading the file' });
 
     try {
       const data = await fetchJSON(
@@ -545,7 +554,7 @@ class MemoryGallery {
   // ---- State Reset ---- //
 
   reset() {
-    this.generation += 1;
+    this.life = this.lives.begin();
     this.files = [];
     this.selectedFile = null;
     this.currentView = 'gallery';

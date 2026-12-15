@@ -354,6 +354,64 @@ def test_config_validation_warnings_unknown_type(tmp_path, monkeypatch, caplog):
     assert "Unknown archiver.type: unknown_archiver" in caplog.text
 
 
+#: A connector an application registry registers under a short name.
+_REGISTERED_NAME = "site_controls"
+_REGISTERED_CLASS = "osprey_connectors.control_system._va_in_process_connector.VAInProcessConnector"
+
+_REGISTRY_MODULE = f"""
+from osprey.registry import RegistryConfigProvider, extend_framework_registry
+from osprey.registry.base import ConnectorRegistration
+
+
+class SiteRegistry(RegistryConfigProvider):
+    def get_registry_config(self):
+        return extend_framework_registry(
+            connectors=[
+                ConnectorRegistration(
+                    name="{_REGISTERED_NAME}",
+                    connector_type="control_system",
+                    module_path="{_REGISTERED_CLASS.rsplit(".", 1)[0]}",
+                    class_name="{_REGISTERED_CLASS.rsplit(".", 1)[1]}",
+                    description="A site control system",
+                )
+            ]
+        )
+"""
+
+
+def test_a_connector_the_registry_names_is_known_to_the_server_and_its_child(
+    tmp_path, monkeypatch, caplog
+):
+    """The controls server loads the application registry's connectors, and hands
+    each one it registered beyond the built-ins to its connector-host child."""
+    from osprey_connectors.factory import ConnectorFactory
+
+    monkeypatch.setattr(
+        ConnectorFactory,
+        "_control_system_connectors",
+        dict(ConnectorFactory._control_system_connectors),
+    )
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "registry.py").write_text(_REGISTRY_MODULE)
+    _write_config(
+        tmp_path,
+        {
+            "registry_path": "app/registry.py",
+            "control_system": {"type": _REGISTERED_NAME, "connector": {_REGISTERED_NAME: {}}},
+            "archiver": {"type": "mock_archiver"},
+        },
+    )
+
+    with caplog.at_level(logging.WARNING, logger="osprey.mcp_server.control_system.server_context"):
+        context = initialize_server_context()
+
+    assert _REGISTERED_NAME in ConnectorFactory.list_control_systems()
+    assert "Unknown control_system.type" not in caplog.text
+    init = context.connector_hosts._init_kwargs("live", _REGISTERED_NAME)
+    assert init["connectors"] == {_REGISTERED_NAME: _REGISTERED_CLASS}
+
+
 def test_config_validation_warnings_missing_sections(tmp_path, monkeypatch, caplog):
     """Missing config sections emit warnings."""
     monkeypatch.chdir(tmp_path)

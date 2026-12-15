@@ -1,0 +1,1 @@
+A turn-by-turn ring states `samples`, the length of its turn arrays, apart from the turns it tracks: a long machine buffer is served at its length, and the samples after the last tracked turn read the beam as that turn left it.

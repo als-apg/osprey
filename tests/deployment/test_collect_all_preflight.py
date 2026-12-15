@@ -29,6 +29,7 @@ from osprey.deployment import container_lifecycle
 from osprey.deployment.errors import DeploymentPreconditionError, UnmetPreconditionsError
 from osprey.deployment.runtime_helper import ComposeProvider
 from osprey.deployment.web_terminals import provision
+from tests._scoped_stdlib import scoped
 
 # ---------------------------------------------------------------------------
 # The frame
@@ -727,10 +728,11 @@ def stubbed_start(monkeypatch):
         "_build_project_image",
         lambda *a, **k: reached.append("build_image"),
     )
-    monkeypatch.setattr(
-        container_lifecycle.subprocess,
-        "run",
-        lambda *a, **k: subprocess.CompletedProcess(args=[], returncode=0),
+    scoped(
+        monkeypatch,
+        container_lifecycle,
+        "subprocess",
+        run=lambda *a, **k: subprocess.CompletedProcess(args=[], returncode=0),
     )
     # The render-render probe has its own suite; kept inert so these tests are
     # about placement rather than about any repo's rendered state.
@@ -744,11 +746,20 @@ def stubbed_start(monkeypatch):
 
 
 def _mint_dependent_config() -> dict:
-    """A deployment whose only unmet precondition is one the mint resolves."""
+    """A deployment whose only unmet precondition is one the mint resolves.
+
+    Its root opens every switch door and denies no tool, so it floors nothing a
+    tier could lift and the unrendered ``ops`` tier is not a privilege question.
+    """
     return {
         "deployed_services": ["osprey-mcp"],
         "facility": {"prefix": "test"},
         "claude_code": {},
+        "web": {
+            "terminal": True,
+            "config_panel": {"enabled": True},
+            "scaffold_gallery": {"write_enabled": True},
+        },
         "modules": {
             "web_terminals": {
                 "enabled": True,

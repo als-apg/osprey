@@ -240,7 +240,7 @@
  * Rows from the CANOPY provider (screens and collections). The detail is the
  * screen's category/id path or the collection's source; a long path gives way
  * to the label rather than pushing it out. */
-.command-palette-item--canopy .command-palette-item-detail {
+.command-palette-item--screens .command-palette-item-detail {
   flex-shrink: 1;
   min-width: 0;
   max-width: 45%;

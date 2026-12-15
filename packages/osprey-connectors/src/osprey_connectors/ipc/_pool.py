@@ -1096,6 +1096,13 @@ class ConnectorHostPool:
             init["config_file"] = self._config_file
         if readonly:
             init["execution_mode"] = READONLY
+        # The type to build, when this process's registry added it: the child
+        # loads no registry.
+        from osprey_connectors.factory import ConnectorFactory
+
+        registered = ConnectorFactory.registered_control_system_paths([connector_type])
+        if registered:
+            init["connectors"] = registered
 
         def failure(stage: str, detail: str) -> ConnectorHostStartError:
             phases = marks.read(spawned_at) if stage == STAGE_INIT else ()

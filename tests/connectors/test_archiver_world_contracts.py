@@ -88,7 +88,11 @@ from tests._simulator_view import write_scenarios_view, write_texture_view
 
 
 @pytest.fixture(autouse=True)
-def _close_archives(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+def _close_archives(
+    monkeypatch: pytest.MonkeyPatch, archive_jobs_in_process: object
+) -> Iterator[None]:
+    """Close every composite a test builds; a scenario apply's archive job runs in process."""
+    del archive_jobs_in_process
     with archives_closed(monkeypatch, sys.modules[__name__]):
         yield
 
@@ -319,11 +323,11 @@ class World:
 
     def seed(self, t0: datetime, knobs: SeedKnobs | None = None):
         """Build the base archive, exactly as the deploy step builds it."""
-        from osprey.deployment.container_lifecycle import _archiver_seed_inputs
+        from tests._archive_job import base_seed_archive
 
         return seed_base(
             self.collection,
-            _archiver_seed_inputs(self.config(), self.root),
+            base_seed_archive(self.config(), self.root),
             knobs or self.knobs(),
             t0=t0,
             compression=COMPRESSION,

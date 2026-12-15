@@ -1,6 +1,6 @@
 """The mml layer's wiring pass: each imported model's deck and wiring records.
 
-Each case imports a fixture tree's exports into a fresh ``data/facility/``
+Each case imports a fixture tree's exports into a fresh ``facility/``
 under the tree's layer mapping. The cases that only read a clean import of a
 whole tree share the run's one import of it (``mml_imported``), and the parse
 of its records.
@@ -19,13 +19,14 @@ from typing import Any
 import pytest
 import yaml
 
-from osprey.facility.layers.mml import decks
-from osprey.facility.layers.mml.importer import LAYER_DIR, import_mml
-from osprey.facility.layers.mml.mapping import MAPPING_FILE, ImportStop, read_mapping
-from osprey.facility.layers.mml.wiring import _Derived, _kept, _one_way
-from osprey.simulation.engines.calibration import Linear, Table
+from osprey_connectors.simulation.engines import Linear, Table
+from osprey_facility.errors import ImportStop
+from osprey_facility.layers.mml import decks
+from osprey_facility.layers.mml.importer import LAYER_DIR, import_mml
+from osprey_facility.layers.mml.mapping import MAPPING_FILE, read_mapping
+from osprey_facility.layers.mml.wiring import _Derived, _kept, _one_way
+from osprey_facility_tests._mml_trees import SUPPORTED
 from tests.facility._mml_built import MmlImport, load_yaml, read_yaml
-from tests.fixtures.mml._trees import SUPPORTED
 
 #: The module's transfer-line fixture is made once per module, which only holds on one worker.
 pytestmark = pytest.mark.xdist_group("layer_mml_wiring")
@@ -50,7 +51,7 @@ Edit = Callable[[dict[str, Any]], None]
 
 
 def _facility(root: Path, tree: str, edit: Edit | None = None) -> Path:
-    facility = root / "data" / "facility"
+    facility = root / "facility"
     target = facility / MAPPING_FILE
     target.parent.mkdir(parents=True)
     document = load_yaml(FIXTURES / tree / MAPPING_FILE)
@@ -171,8 +172,8 @@ def test_every_entry_names_its_deck_between_engine_and_settings(imported: _Impor
 def test_every_written_deck_is_the_served_deck_of_its_export(
     tree: str, imported: _Imported
 ) -> None:
-    from osprey.facility.layers.mml.importer import read_exports
-    from osprey.facility.layers.mml.loaders.mat import load_lattice
+    from osprey_facility.layers.mml.importer import read_exports
+    from osprey_facility.layers.mml.loaders.mat import load_lattice
 
     mapping = read_mapping(FIXTURES / tree / MAPPING_FILE)
     for stem in TREES[tree]:
@@ -189,7 +190,7 @@ def test_every_written_deck_is_the_served_deck_of_its_export(
 def test_the_spear3_energy_knob_drives_the_deck_energy_through_its_energy_table(
     imports: Callable[[str], _Imported],
 ) -> None:
-    from osprey.simulation.engines.calibration import curve_from_record, to_hardware
+    from osprey_connectors.simulation.engines import curve_from_record, to_hardware
 
     wiring = _spear3_wiring(imports)
     knob = wiring["MS1-BD:CurrSetpt"]
@@ -224,7 +225,7 @@ def _spear3_wiring(imports: Callable[[str], _Imported]) -> dict[str, dict[str, A
 def test_a_series_member_follows_its_own_row_from_its_own_nominal(
     imports: Callable[[str], _Imported],
 ) -> None:
-    from osprey.simulation.engines.calibration import curve_from_record, evaluate, to_hardware
+    from osprey_connectors.simulation.engines import curve_from_record, evaluate, to_hardware
 
     record = _spear3_wiring(imports)["MS1-QDZ:CurrSetpt"]
     va = json.loads((FIXTURES / "spear3" / "spear3.storagering.va.json").read_text("utf-8"))
@@ -316,7 +317,7 @@ def test_a_deck_of_a_model_the_import_does_not_carry_is_removed(
     tmp_path: Path, imports: Callable[[str], _Imported]
 ) -> None:
     # A copy of the shared import is the facility a first import leaves behind.
-    facility = tmp_path / "data" / "facility"
+    facility = tmp_path / "facility"
     shutil.copytree(imports("spear3").facility, facility)
     exports = [FIXTURES / "spear3" / f"{stem}.ao.json" for stem in TREES["spear3"]]
     stale = facility / decks.DECKS_DIR / "Other.json"

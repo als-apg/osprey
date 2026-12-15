@@ -582,6 +582,119 @@ async def test_the_posture_is_entered_before_the_connector_is_built(tmp_path):
     assert order == ["posture", "build"]
 
 
+#: A stand-in baseline beside the facility's own block, as a deployment rehearsing on it has.
+STANDIN_BASELINE = {
+    "type": "live_standin",
+    "connector": {
+        "epics": {"timeout_s": 2.0, "probe_channel": "SR:LIVE"},
+        "live_standin": {"timeout_s": 2.0, "probe_channel": "SR:STANDIN"},
+    },
+}
+
+
+class BuiltFrom:
+    """A connector builder that records the section it was handed and stops there."""
+
+    def __init__(self) -> None:
+        self.sections: list[dict] = []
+
+    async def __call__(self, config=None, *, control_target=None, **_):
+        self.sections.append({"type": config["type"], "target": control_target})
+        raise ConnectionError("stop here")
+
+
+@pytest.mark.parametrize(
+    ("target", "connector_type"), [("live", "epics"), ("standin", "live_standin")]
+)
+async def test_the_connector_built_is_the_named_targets_not_the_baselines(
+    tmp_path, monkeypatch, target, connector_type
+):
+    from osprey_connectors.factory import ConnectorFactory
+
+    built = BuiltFrom()
+    monkeypatch.setattr(ConnectorFactory, "create_control_system_connector", built)
+    config = {
+        "control_system": STANDIN_BASELINE,
+        "channel_directory": {"type": "channelfinder", "fleet": {"targets": [target]}},
+    }
+
+    status = await run_target(config, target, tmp_path, prepare=lambda: None)
+
+    assert status == EXIT_CANNOT_BUILD
+    assert built.sections == [{"type": connector_type, "target": target}]
+
+
+#: A served simulator baseline beside the facility's own block.
+VA_BASELINE = {
+    "type": "virtual_accelerator",
+    "connector": {
+        "epics": {"timeout_s": 2.0, "probe_channel": "SR:LIVE"},
+        "virtual_accelerator": {"port": 5064, "probe_channel": "SR:SIM"},
+    },
+}
+
+
+@pytest.mark.parametrize(
+    ("baseline", "targets", "target", "connector_type", "probe"),
+    [
+        (STANDIN_BASELINE, ["live"], "live", "epics", "SR:LIVE"),
+        (STANDIN_BASELINE, ["live", "standin"], "standin", "live_standin", "SR:STANDIN"),
+        (VA_BASELINE, ["live", "va"], "live", "epics", "SR:LIVE"),
+        (VA_BASELINE, ["live", "va"], "va", "virtual_accelerator", "SR:SIM"),
+    ],
+)
+async def test_the_snapshot_names_the_read_path_of_the_connector_built(
+    tmp_path, monkeypatch, baseline, targets, target, connector_type, probe
+):
+    """The probe read and the read path remembered are the built connector's own."""
+    from osprey_connectors.factory import ConnectorFactory
+
+    probes = {block["probe_channel"] for block in baseline["connector"].values()}
+    built: list[tuple[str, str, FakeConnector]] = []
+
+    async def build(config=None, *, control_target=None, **_):
+        # Only the built type's probe answers: a probe taken from another block is down.
+        connector = FakeConnector(
+            {**fleet_values(["ioc-a"]), config["connector"][config["type"]]["probe_channel"]: 1.0},
+            unreachable=probes - {config["connector"][config["type"]]["probe_channel"]},
+        )
+        built.append((config["type"], control_target, connector))
+        return connector
+
+    async def directory(_config, _target, _project_dir):
+        return FakeDirectory(["ioc-a"]), "channelfinder", None, None
+
+    monkeypatch.setattr(ConnectorFactory, "create_control_system_connector", build)
+    config = {
+        "control_system": baseline,
+        "channel_directory": {"type": "channelfinder", "fleet": {"targets": targets}},
+    }
+    clock = Clock()
+
+    status = await run_target(
+        config,
+        target,
+        tmp_path,
+        prepare=lambda: None,
+        build_directory=directory,
+        clock=clock,
+        sleep=clock.sleep,
+        max_cycles=1,
+    )
+
+    assert status == EXIT_DONE
+    ((built_type, stamped, connector),) = built
+    assert (built_type, stamped) == (connector_type, target)
+    assert connector.reads[0] == probe
+    snapshot = read_snapshot(tmp_path, target)
+    assert snapshot.read_path.status is ReadPath.OK
+    assert snapshot.read_path.channel == probe
+    memory = FleetMemory.load(tmp_path, retention=86_400.0)
+    assert memory.last_cycle_time(target, connector_type) is not None
+    for other in set(baseline["connector"]) - {connector_type}:
+        assert memory.last_cycle_time(target, other) is None
+
+
 @pytest.fixture
 def writes_enabled_deployment(monkeypatch, tmp_path):
     """A write tier that allows and the switch on: only the refresher's posture refuses."""

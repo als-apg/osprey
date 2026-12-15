@@ -38,9 +38,14 @@ from dataclasses import dataclass
 #: The canopy-contract check runs against exactly these; a payload and the shipped
 #: library's report must name them.
 PROVEN_COMMITS: dict[str, str] = {
-    "canopy": "8752ab771341e22460f39a0f8d2a3691aa3137bc",  # osprey:not-a-port (a sha)
-    "PyDMConverter": "4b8183f39d0ff5c1c87a33f50fc438f9fd63e97f",
+    "canopy": "d23339408d0143e9eeaf3a85f104489527c703b5",  # osprey:not-a-port (a sha)
+    "PyDMConverter": "77b2c3ae6c5f956d14fd3ce20502d942033e1747",
 }
+
+#: The Screen-IR version the proven PyDMConverter's schema describes, and the
+#: one the panels write (``osprey_panels.screen_ir.SCREEN_IR_VERSION``); the
+#: contract holds the two equal, so moving the PyDMConverter pin moves this too.
+SCREEN_IR_VERSION = "1.1"
 
 #: The public mirror each repository of the proven payload is cloned from.
 _MIRROR = "https://github.com/als-apg/canopy-osprey-mirror-"
@@ -50,10 +55,10 @@ _MIRROR = "https://github.com/als-apg/canopy-osprey-mirror-"
 #: it. Recorded so the payload can be rebuilt, never judged: the stage check
 #: reads :data:`PROVEN_COMMITS` alone.
 PAYLOAD_COMMITS: dict[str, str] = {
-    "canopy-screen-runtime": "4038c445193e241fc28c92716247b81a31ec6334",
-    "react-trace": "cb9d19b5cb4b4ecab9fe290d059481debf1dfc7c",
-    "canopy-sdk-js": "d07d7f4c23ce52347cca312268b8078cdd87282f",
-    "builder": "7a6c250cdf344016cf09bd65c66e241a12097b08",
+    "canopy-screen-runtime": "68d3b76be5a791097f9a2674477d4bdce0edb795",
+    "react-trace": "0d1e5b4d4550c67498099a41912ca0e95e93c896",
+    "canopy-sdk-js": "943f5481710a8c8da69d58563f38a040b5bbcd7c",
+    "builder": "d23339408d0143e9eeaf3a85f104489527c703b5",
 }
 
 #: Where each repository of :data:`PROVEN_COMMITS` and :data:`PAYLOAD_COMMITS` is public.
@@ -72,11 +77,11 @@ MIRRORS: dict[str, str] = {
 #: give the two wheels (``canopy_version`` and ``pydm_version`` in the payload's
 #: ``STAGED.json``), for a reader to check against.
 PAYLOAD_BUILD: dict[str, str] = {
-    "builder.branch": "als/payload-sdk-release",
-    "SDK_PACKS": _MIRROR + "sdk-js/releases/download/v0.3.1-als.2",
+    "builder.branch": "osprey",
+    "SDK_PACKS": _MIRROR + "sdk-js/releases/download/v0.3.1-als.11",
     "pnpm": "11.1.1",
-    "canopy.version": "0.0.2.dev315+g8752ab771",
-    "PyDMConverter.version": "1.0.9.dev10+g4b8183f39",
+    "canopy.version": "0.0.2.dev603+gd23339408",
+    "PyDMConverter.version": "1.1.2.dev140+g77b2c3ae6",
 }
 
 #: The ``STAGED.json`` key that names each distribution's commit.

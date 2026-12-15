@@ -40,6 +40,7 @@ from osprey_connectors.errors import (
     ConnectorInternalError,
     ConnectorUnavailableError,
 )
+from osprey_connectors.factory import ConnectorFactory
 from osprey_connectors.ipc import _pool as pool_module
 from osprey_connectors.ipc._host import START_PHASES
 from osprey_connectors.ipc._pool import (
@@ -60,7 +61,11 @@ from osprey_connectors.recovery import RecoveryAction, Timing
 from osprey_connectors.refusals import refusal_phrase
 from osprey_connectors_tests._harness._control_context_fixtures import write_control_context
 from osprey_connectors_tests._write_fakes import arm_switch
-from osprey_connectors_tests.ipc._pool_connectors import BRIEF_S, WRITE_LOG_ENV
+from osprey_connectors_tests.ipc._pool_connectors import (
+    BRIEF_S,
+    WRITE_LOG_ENV,
+    SlowInProcessConnector,
+)
 from tests._child_stubs import CHILD_STUBS
 from tests._live import async_wait_until, wait_until
 from tests._processes import pid_alive
@@ -269,6 +274,23 @@ async def test_a_child_starts_on_first_use_and_is_shared_by_its_key(pools, spawn
     assert len(pool.pids()) == 1
     assert len({handle.pid for handle in handles}) == 1
     assert (await handles[0].read_channel("SR:DCCT", timeout=OK_TIMEOUT_S)).value is not None
+
+
+@pytest.mark.skipif(
+    not hasattr(ConnectorFactory, "registered_control_system_paths"),
+    reason="connectors floor hands its children no registrations",
+)
+async def test_a_type_registered_by_name_in_this_process_is_served_by_its_child(pools, monkeypatch):
+    """A child knows the short names its parent's factory holds beyond the built-ins."""
+    registered = dict(ConnectorFactory._control_system_connectors)
+    registered["site_controls"] = SlowInProcessConnector
+    monkeypatch.setattr(ConnectorFactory, "_control_system_connectors", registered)
+    pool = pools(_section("site_controls"))
+
+    live = await pool.connector("live")
+
+    assert live.report["connector_type"] == "site_controls"
+    assert (await live.read_channel("SR:DCCT", timeout=OK_TIMEOUT_S)).value is not None
 
 
 async def test_two_keys_start_side_by_side(pools, spawns):

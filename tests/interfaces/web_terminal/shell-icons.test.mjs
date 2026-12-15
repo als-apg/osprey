@@ -98,4 +98,18 @@ describe('paintChords', () => {
 
     expect(kbd.textContent).toBe('Ctrl+K');
   });
+
+  test.each([
+    ['MacIntel', '⌘⇧L'],
+    ['Linux x86_64', 'Ctrl+Shift+L'],
+  ])('on %s a [data-binding] hint reads as its binding: %s', (platform, text) => {
+    stubPlatform(platform);
+    const kbd = document.createElement('kbd');
+    kbd.dataset.binding = 'theme-toggle';
+    document.body.appendChild(kbd);
+
+    paintChords(document);
+
+    expect(kbd.textContent).toBe(text);
+  });
 });

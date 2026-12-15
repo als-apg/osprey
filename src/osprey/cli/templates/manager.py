@@ -3,24 +3,28 @@
 import logging
 import os
 import shutil
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from jinja2 import Environment, FileSystemLoader, TemplateRuntimeError, select_autoescape
 
+from osprey import repo_layout
 from osprey.agent_runner.tool_names import DENY_DEFAULTS
 from osprey.build.modes import VALID_CHANNEL_FINDER_MODES
 from osprey.cli.templates import claude_code, manifest, scaffolding
 from osprey.cli.templates._rendering import render_template as _render_template
+from osprey.facility.views.channel_finder import ABSENT
 from osprey.port_layout import DEFAULT_PORT_BASE, layout_ports
 from osprey.profiles.web_panels import BUILTIN_PANELS
 from osprey_connectors import yaml_loader
 from osprey_connectors.config import resolve_env_vars
 from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.workspace import repo_root_for_config
+from osprey_facility import source_tree
 
 if TYPE_CHECKING:
-    from osprey.facility.roots import FacilityRoots
+    from osprey_facility.roots import FacilityRoots
 
 logger = logging.getLogger("osprey.cli.templates")
 
@@ -57,6 +61,96 @@ def _fail(message: str) -> None:
     raise TemplateRuntimeError(message)
 
 
+#: What the build README says of each facility source it finds, by
+#: ``osprey_facility.source_tree`` slot name, in the order it lists them. A
+#: slot the tree does not hold is not listed.
+_FACILITY_TREE_NOTES: Mapping[str, str] = {
+    "identity": "The facility's code and display name",
+    "records": "places, devices, channels, groups, relations",
+    "limits": "Write limits, one record per channel",
+    "classes": "Device classes, their parents and aliases",
+    "signals": "The signals and roles channels use",
+    "documents": "The facility's documents and the system holding each",
+    "policy": "Which document kind wins for each relation",
+    "models": "Each simulated model, its engine and wiring",
+    "decks": "The deck each model runs",
+    "measurement": "The measurement kinds each model offers",
+    "seeds": "Simulated channels' nominal values and noise",
+    "scenarios": "Simulation scenarios, one YAML file each",
+    "knowledge": "Markdown knowledge bundle",
+    "benchmark_queries": "Benchmark query sources, one per channel-finder pipeline",
+    "ariel_vocabulary": "Logbook shorthand -> the words entries use",
+}
+
+
+def _facility_tree_entries() -> list[tuple[str, str]]:
+    """The tree's entries as ``(path, note)``, a directory with a trailing slash.
+
+    Each noted slot is preceded by the directories it sits in, unnoted when
+    no slot names them.
+    """
+    entries: list[tuple[str, str]] = []
+    for name, note in _FACILITY_TREE_NOTES.items():
+        where = source_tree.path(name)
+        parts = where.split("/")
+        for depth in range(1, len(parts)):
+            group = "/".join(parts[:depth]) + "/"
+            if all(path != group for path, _ in entries):
+                entries.append((group, ""))
+        is_file = source_tree.slot(name).kind == source_tree.FILE
+        entries.append((where if is_file else f"{where}/", note))
+    return entries
+
+
+#: The column the tree's ``#`` notes start at.
+_TREE_NOTE_COLUMN = 38
+
+
+def _tree_line(text: str, note: str) -> str:
+    return f"{text.ljust(_TREE_NOTE_COLUMN)}# {note}" if note else text
+
+
+def facility_tree(facility_dir: Path) -> str:
+    """The build README's drawing of the facility sources *facility_dir* holds.
+
+    Only the slots of :data:`_FACILITY_TREE_NOTES` present on disk are
+    drawn, so a deployment whose facility ships four files is shown four.
+
+    Args:
+        facility_dir: The deployment's ``facility/`` directory.
+
+    Returns:
+        The tree, one line per entry, headed by ``facility/``; empty when the
+        directory does not exist.
+    """
+    if not facility_dir.is_dir():
+        return ""
+    present = [
+        (path, note)
+        for path, note in _facility_tree_entries()
+        if (facility_dir / path.rstrip("/")).exists()
+    ]
+    lines = [_tree_line("facility/", "The facility's authored sources")]
+
+    def draw(parent: str, prefix: str) -> None:
+        children = [
+            (path, note)
+            for path, note in present
+            if path != parent
+            and path.startswith(parent)
+            and "/" not in path[len(parent) :].rstrip("/")
+        ]
+        for index, (path, note) in enumerate(children):
+            last = index == len(children) - 1
+            name = path[len(parent) :]
+            lines.append(_tree_line(f"{prefix}{'└── ' if last else '├── '}{name}", note))
+            if path.endswith("/"):
+                draw(path, prefix + ("    " if last else "│   "))
+
+    draw("", "")
+    return "\n".join(lines)
+
+
 class TemplateManager:
     """Manages project templates and scaffolding.
 
@@ -82,6 +176,7 @@ class TemplateManager:
             keep_trailing_newline=True,
         )
         self.jinja_env.globals["fail"] = _fail
+        self.jinja_env.globals["absent_node"] = ABSENT
 
     def _get_template_root(self) -> Path:
         """Get path to osprey templates directory.
@@ -157,7 +252,7 @@ class TemplateManager:
         self,
         project_name: str,
         output_dir: Path,
-        data_root: Path,
+        repo_root: Path,
         data_bundle: str,
         context: dict[str, Any] | None = None,
         force: bool = False,
@@ -176,18 +271,17 @@ class TemplateManager:
         Args:
             project_name: Name of the project (e.g., "my-assistant")
             output_dir: Parent directory where project will be created
-            data_root: Facility data tree to copy, already resolved by
-                ``BuildProfile.resolved_data_root``. Copied verbatim, with no
-                Jinja rendering. Required: every profile declares ``data:``
-                and there is no packaged tree to fall back to, so a render
-                without one would produce a project with no data at all.
+            repo_root: The deployment root. Every source the layout declares
+                a render path for is copied from here into the project, with
+                no Jinja rendering; a declared source absent on disk renders
+                nothing.
             data_bundle: Data bundle — the ``apps/`` directory this render
                 takes its artifact defaults from, along with the optional
                 ``services/`` and ``machine_data/`` trees a bundle may ship.
                 Required, with no fallback: which bundle a build renders is
                 settled once, from the profile's preset lineage, by
                 ``_render_project``. Not the source of the project's ``data/``:
-                that is *data_root*.
+                that is the declared sources under *repo_root*.
             context: Additional template context variables
             force: If True, skip existence check (used when caller already handled deletion)
             artifacts: Profile-driven artifact selection (hooks, rules, skills, agents, etc.)
@@ -195,8 +289,8 @@ class TemplateManager:
                 are mounted, the machine root's facts are copied into the
                 project's ``data/facility`` beside the deployment's own content,
                 so the render holds one facility tree as a single-tree
-                deployment does. ``None`` (or a single tree) copies *data_root*
-                alone.
+                deployment does. ``None`` (or a single tree) copies the declared
+                sources alone.
 
         Returns:
             Path to created project directory
@@ -237,6 +331,16 @@ class TemplateManager:
         # effective selection the context was built from.
         artifacts = self._effective_artifacts(data_bundle, artifacts)
         ctx = self._project_context(project_name, project_dir, context, artifacts)
+        # What the README says of the web content follows what the deployment
+        # holds: a section on a tree it does not ship would send its reader to
+        # files that are not there.
+        web_dir = repo_root / repo_layout.entry("web").path
+        library_dir = repo_layout.child_path(web_dir, "web", "canopy-library")
+        ctx.setdefault("ships_web", web_dir.is_dir())
+        ctx.setdefault("ships_canopy_library", library_dir.is_dir())
+        ctx.setdefault(
+            "facility_tree", facility_tree(repo_root / repo_layout.entry("facility").path)
+        )
 
         # 4. Create project structure
         scaffolding.create_project_structure(
@@ -255,7 +359,7 @@ class TemplateManager:
         #    own — it connects to a stack another OSPREY project deployed on
         #    the same host.
         if ctx.get("deploy_services", True):
-            bundle_services_dir = bundle_dir / "services"
+            bundle_services_dir = bundle_dir / repo_layout.entry("services").path
             if bundle_services_dir.is_dir():
                 service_names = [d.name for d in bundle_services_dir.iterdir() if d.is_dir()]
                 if service_names:
@@ -263,8 +367,7 @@ class TemplateManager:
                         self.template_root, project_dir, service_names
                     )
 
-        # 6. Copy data files from template (no src/ package), or from the
-        # profile's own data tree when one was resolved. Either way this lands
+        # 6. Assemble data/ from the deployment's declared sources. This lands
         # before step 6b's benchmark queries and the Claude Code render in
         # step 7, which reads the rendered config.yml.
         scaffolding.copy_template_data(
@@ -274,7 +377,7 @@ class TemplateManager:
             data_bundle,
             ctx,
             jinja_env=self.jinja_env,
-            data_root=data_root,
+            repo_root=repo_root,
             facility_roots=facility_roots,
         )
 
@@ -288,7 +391,7 @@ class TemplateManager:
         # 6a'. Install the web-terminal context baseline. This base.md is the
         # framework FALLBACK: seeding hard-requires one for any project that
         # seeds a user, so every bundle gets a generic copy — and a profile
-        # that ships its own `web-terminal-context/base.md` overrides it when
+        # that ships its own `agent/context/base.md` overrides it when
         # the convention copies apply after this render. Per-user
         # extra.md/skills stay user-authored under the same tree.
         context_src = self.template_root / "claude_code" / "web-terminal-context"

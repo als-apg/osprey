@@ -1,0 +1,25 @@
+# The stage-writer self-test. Written by mml_generated_selftest.m; do not edit.
+matlab: 26.1.0.3276743 (R2026a) Update 3
+pass round trip v7_classes
+pass round trip v6_classes
+pass round trip v73_classes
+pass round trip v4_matrix
+pass round trip global
+pass round trip old_object
+pass round trip ascii
+pass a partial record writes only the variables it holds
+pass a value that is not a data-file record is refused
+pass install writes every data file and stage file, sorted
+pass an installed MAT file is the recorded one
+pass an installed ASCII file is the recorded one
+pass a stage file holds the table
+pass install refuses to overwrite a file
+pass the path step puts install/ first
+pass the path step puts mmlgen/ on the path
+pass a function and its local function read in both forms
+pass a script reads in both forms
+pass the site-read log is complete
+pass an unknown site is refused
+pass an unknown stem is refused
+checks: 21
+failed: 0

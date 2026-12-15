@@ -1,7 +1,7 @@
 """The ``osprey validate`` verb — check a deployment's source without building.
 
 Validation is the cheap half of a build: resolve the ``extends:`` chain, check
-the convention directories, the ``data:`` tree, service templates, lifecycle
+the convention directories, the facility tree, service templates, lifecycle
 steps and env vars, then lint the web stack against the config a build would
 render. Nothing is written and nothing is started, which is what makes this the
 verb a CI pipeline runs first and an operator runs after every profile edit.
@@ -57,6 +57,26 @@ def profile_file_at(target: Path) -> Path:
     return target.resolve()
 
 
+def _refuse_engine_declaration(build_profile: Any, machine: Path, root: Path) -> None:
+    """Refuse what is statically wrong with the machine's engine declaration.
+
+    Nothing is refused when the machine declares no engine package.
+
+    Raises:
+        FacilityBuildError: A malformed declaration or entry, or an unfit wheel.
+        click.UsageError: A local ``dependencies`` entry registers an engine.
+    """
+    from osprey_facility.engine_packages import read_declaration
+
+    from .build_environment import refuse_declared_engine_inputs
+
+    declaration = read_declaration(machine)
+    try:
+        refuse_declared_engine_inputs(build_profile, declaration, root)
+    except BuildProfileError as e:
+        raise click.UsageError(str(e)) from e
+
+
 def _reject_unknown_layer_keys(profile_file: Path) -> None:
     """Refuse a login file spelling a key not legal in its kind.
 
@@ -96,6 +116,23 @@ def _inner_call_key_warnings(build_profile: Any, repo_root: Path) -> list[str]:
     )
 
 
+def _refuse_retired_layout_around(profile_file: Path) -> None:
+    """Refuse the deployment *profile_file* belongs to if it holds a retired root layout.
+
+    Raises:
+        RetiredRootRefused: When the deployment holds anything at a retired
+            root path.
+    """
+    from osprey.repo_retired import refuse_retired_layout
+    from osprey.utils.workspace import LAYER_DIR_KINDS, RETIRED_LAYER_DIRS
+
+    parent = profile_file.resolve().parent
+    in_layer_dir = parent.name in LAYER_DIR_KINDS or parent.name in RETIRED_LAYER_DIRS
+    root_dir = parent.parent if in_layer_dir else parent
+    if (root_dir / PROFILE_FILENAME).is_file():
+        refuse_retired_layout(root_dir)
+
+
 def check_profile_file(profile_file: Path) -> None:
     """Validate the profile at *profile_file* and print the verdict.
 
@@ -120,15 +157,29 @@ def check_profile_file(profile_file: Path) -> None:
         click.UsageError: With every accumulated problem, so the caller exits 2.
         FacilityBuildError: When ``machine:`` names no usable machine root, the
             same stop ``osprey build`` raises.
+        RetiredRootRefused: When the deployment the file belongs to holds
+            anything at a retired root path, the same stop ``osprey build``
+            raises, before the profile is read.
+        RetiredLayoutRefused: When the facility tree holds a source at a
+            retired path, the same stop ``osprey build`` raises.
     """
+    from osprey.deployment.web_terminals.auth_credentials import retired_password_default_errors
+    from osprey.repo_retired import refuse_retired_layout
+
     from .build_profile import resolve_build_profile
-    from .build_profile_canopy import profile_home_screen_errors, repo_home_screen_errors
+    from .build_profile_canopy import (
+        profile_home_screen_errors,
+        profile_screen_set_warnings,
+        repo_home_screen_errors,
+        repo_screen_set_warnings,
+    )
     from .build_profile_deploy import (
         deploy_aware_config_errors,
         deploy_aware_config_warnings,
         limits_block_errors,
         profile_dispatch_tier,
     )
+    from .build_profile_document import refuse_layer_file_spellings
     from .build_profile_presets import bundled_layer_file_refusal
     from .build_profile_timezone import system_timezone_errors, system_timezone_reminders
     from .build_profile_updates import preset_update_note
@@ -139,16 +190,31 @@ def check_profile_file(profile_file: Path) -> None:
     if layer_refusal is not None:
         raise click.UsageError(layer_refusal)
 
+    try:
+        root_dir, kind = resolve_profile_root(profile_file)
+    except BuildProfileError as e:
+        # A deployment at a retired root layout gets that refusal first, as
+        # every other command gives it: it is the wider stop.
+        _refuse_retired_layout_around(profile_file)
+        raise click.UsageError(str(e)) from e
+    # The file belongs to a deployment when its profile root holds the
+    # deployment's profile; a deployment holding anything at a retired path
+    # stops here, before any of its profiles is read.
+    deployment = (root_dir / PROFILE_FILENAME).is_file()
+    if deployment:
+        refuse_retired_layout(root_dir)
+
     variant = VariantSelection(name=None, path=None)
     try:
         # Only a deployment has a host variant, and it overlays the deployment's
         # profile.yml: a login file named directly is judged over the root its
         # render merges over, so the setting is read off that root, never off
         # the `tiers/` or `apps/` directory.
-        root_dir, kind = resolve_profile_root(profile_file)
         if kind.is_layer or profile_file.name == PROFILE_FILENAME:
             variant = resolve_variant_selection(root_dir)
         _reject_unknown_layer_keys(profile_file)
+        if deployment and not kind.is_layer:
+            refuse_layer_file_spellings(root_dir)
         overlays = (variant.path,) if variant.path is not None else ()
         build_profile, profile_dir = resolve_build_profile(profile_file, None, overlays)
         # Named explicitly rather than left to resolution's internals: this
@@ -159,9 +225,22 @@ def check_profile_file(profile_file: Path) -> None:
         raise click.UsageError(str(e)) from e
 
     # Where the deployment reads its facility, checked exactly as the build
-    # checks it: a `machine:` naming an empty submodule or overlapping `data:`
-    # stops here with the same facility stop the build would raise.
-    build_profile.resolved_facility_roots(profile_dir)
+    # checks it: a `machine:` naming an empty submodule or overlapping the
+    # facility tree, or a facility tree holding sources at retired paths, stops
+    # here with the same facility stop the build would raise.
+    facility_roots = build_profile.resolved_facility_roots(profile_dir)
+    if deployment:
+        refuse_retired_layout(root_dir, facility_roots)
+    else:
+        from osprey_facility.retired import refuse_retired
+
+        refuse_retired(facility_roots.machine, facility_roots.content)
+
+    # The engine packages the machine declares, judged as the build judges them
+    # before it runs any engine: the declaration's own refusals, a declared wheel
+    # the VA image cannot install, and a local dependency smuggling an engine into
+    # the project image. Static only — no engine is called and no container started.
+    _refuse_engine_declaration(build_profile, facility_roots.machine, root_dir)
 
     # The multi-user web stack the profile declares, judged on the config the
     # build would render — the `config:` block with the `deploy:` block's
@@ -183,6 +262,7 @@ def check_profile_file(profile_file: Path) -> None:
         project_name=build_profile.project_name,
         dispatch_tier=dispatch_tier,
         agent_record=build_profile.agent_record,
+        mcp_servers=build_profile.mcp_servers,
     )
     # A sibling call, not a line inside `deploy_aware_config_errors`: that
     # function judges the multi-user web stack against the deploy block, and
@@ -195,15 +275,18 @@ def check_profile_file(profile_file: Path) -> None:
         *web_errors,
         *limits_block_errors(build_profile.config),
         *system_timezone_errors(build_profile.config),
+        *retired_password_default_errors(build_profile.env.defaults),
     ]
     # The CANOPY home screen, as `osprey build` judges it: a repo's profile
     # together with every login file the build renders, a file named
-    # directly on its own, against the library under the profile's data root.
+    # directly on its own, against the library under the deployment's `web/`.
     try:
         if profile_file.name == PROFILE_FILENAME:
             web_errors.extend(repo_home_screen_errors(build_profile, profile_root, overlays))
+            screen_set_warnings = repo_screen_set_warnings(build_profile, profile_root, overlays)
         else:
             web_errors.extend(profile_home_screen_errors(build_profile, profile_dir))
+            screen_set_warnings = profile_screen_set_warnings(build_profile, profile_dir)
     except BuildProfileError as e:
         raise click.UsageError(str(e)) from e
     if web_errors:
@@ -227,6 +310,8 @@ def check_profile_file(profile_file: Path) -> None:
         ),
         # The same UTC reminder `osprey build` prints.
         *system_timezone_reminders(build_profile.config),
+        # A declared screen set this machine does not hold, as the build says it.
+        *screen_set_warnings,
         # The features that call a model themselves and have no API key: the
         # same sentences `osprey build` and `osprey web` print.
         *_inner_call_key_warnings(build_profile, root_dir),

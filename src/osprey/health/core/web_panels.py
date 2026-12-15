@@ -32,6 +32,12 @@ nothing reads has no address to probe at all; it gets a row saying so, naming th
 key and the depth it belongs at, instead of being probed at a port the operator
 never chose.
 
+One more row describes the web terminal itself, and only when the suite runs
+inside it: how often its event loop was held in the last hour and for how long
+at most, as counted by :mod:`osprey.interfaces._loop_delay`. A held loop is a
+page that froze for every request of that login. ``osprey health`` and the MCP
+surface run in other processes, where nothing is counted, and show no such row.
+
 Rows are advisory (``ok``/``warning``), matching the ``ariel`` and ``containers``
 categories: a panel that is configured but down is a warning, never a suite
 error, and an unreachable probe never propagates an exception. With no ``web``
@@ -49,6 +55,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 import httpx
 
 from osprey.health.models import CheckResult, Status
+from osprey.interfaces._loop_delay import DEFAULT_WINDOW_S, recent_stalls
 from osprey.interfaces.web_terminal.sidecar_status import (
     SidecarStatus,
     read_status,
@@ -125,6 +132,7 @@ def web_panels(
 
     async def _run() -> list[CheckResult]:
         targets, config_rows = _resolve_targets(cfg, shared_root)
+        config_rows = config_rows + _event_loop_rows()
         if not targets:
             return config_rows
         # Probe concurrently: a facility can enable half a dozen panels, and
@@ -134,6 +142,43 @@ def web_panels(
         return sorted(probed + config_rows, key=lambda row: row.name)
 
     return _run
+
+
+def _event_loop_rows() -> list[CheckResult]:
+    """The web terminal's stall row, when this process is a web terminal."""
+    stalls = recent_stalls()
+    if stalls is None:
+        return []
+    name = f"{CATEGORY}.event_loop"
+    window = f"the last {DEFAULT_WINDOW_S / 60:.0f} min"
+    if not stalls.total:
+        return [
+            CheckResult(
+                name,
+                CATEGORY,
+                Status.OK,
+                f"Web terminal: event loop not held in {window}",
+                value="no stalls",
+                probed=True,
+            )
+        ]
+    times = "1 stall" if stalls.total == 1 else f"{stalls.total} stalls"
+    longest = f"{stalls.longest_s:.1f} s"
+    return [
+        CheckResult(
+            name,
+            CATEGORY,
+            Status.WARNING,
+            f"Web terminal: {times} in {window}, longest {longest}",
+            value=f"{times}, longest {longest}",
+            details=(
+                "The web terminal's event loop was held, and every request of this "
+                "login waited that long. Panel applications run in the same process; "
+                "the terminal's log has one line per stall with its time and length."
+            ),
+            probed=True,
+        )
+    ]
 
 
 def _resolve_targets(

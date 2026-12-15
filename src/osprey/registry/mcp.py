@@ -139,6 +139,14 @@ class ServerDefinition:
     # exactly one of side-effecting (refused in plan mode unless
     # ``plan_mode_allowed``) or an audited read.
     audited_reads: list[str] = field(default_factory=list)
+    # Approval-gated tools whose approval may stand for the rest of a chat
+    # session, by short tool name, and the words the approval card names them
+    # by. A subset of ``permissions_ask``, so every side-effect consumer still
+    # counts them; the settings render leaves them out of the static ``ask``
+    # list and the approval hook steps aside for them, which is what lets a
+    # session allow rule take effect (see :func:`session_ask_groups`).
+    session_ask: list[str] = field(default_factory=list)
+    session_ask_label: str = ""
     # The tools a custom server declares as writes (``mcp_servers.<n>.writes``),
     # bare names in declared order. ``None`` is a server with no list (it keeps
     # its whole-server hook rule); ``()`` is one that declares nothing writes.
@@ -149,6 +157,11 @@ class ServerDefinition:
     # ``None`` for every other server. Its declared writes get the preflight
     # approval budget and reach the session's control target, not ``live``.
     app: str | None = None
+    # An application server's confirm tools (``mcp_servers.<n>.confirms``),
+    # bare names: each acts outside the control system, so no write hook gates
+    # it, and the approval hook puts every call of it to a person. ``()`` for
+    # every other server.
+    confirms: tuple[str, ...] = ()
 
     def withheld_optional_tools(self, ctx: Mapping) -> frozenset[str]:
         """The optional tools ``ctx`` withholds: those whose key, or its default, is falsy."""
@@ -214,7 +227,6 @@ _CF_FEEDBACK = HookEntry(
 
 HOOK_PRESETS: dict[str, HookEntry] = {
     "approval": _APPROVAL,
-    "writes_check": _WRITES_CHECK,
     "limits": _LIMITS,
 }
 
@@ -941,6 +953,23 @@ def derive_panel_servers(
                 f"Sidecar panel {panel_id!r} names {stray} in mcp_writes but not in mcp_ask; "
                 "a tool that writes the machine is one the operator is asked about."
             )
+        stray = sorted(set(panel.mcp_session) - set(panel.mcp_ask))
+        if stray:
+            raise ValueError(
+                f"Sidecar panel {panel_id!r} names {stray} in mcp_session but not in mcp_ask; "
+                "a session approval is an answer to a tool the operator is asked about."
+            )
+        governed = sorted(set(panel.mcp_session) & set(panel.mcp_writes))
+        if governed:
+            raise ValueError(
+                f"Sidecar panel {panel_id!r} names {governed} in both mcp_session and "
+                "mcp_writes; a tool that writes the machine is never approved for a session."
+            )
+        if panel.mcp_session and not panel.mcp_session_label.strip():
+            raise ValueError(
+                f"Sidecar panel {panel_id!r} declares mcp_session without mcp_session_label; "
+                "the approval card names what a session approval covers."
+            )
         derived[panel_id] = ServerDefinition(
             name=panel_id,
             module="",
@@ -952,6 +981,8 @@ def derive_panel_servers(
             condition=f"{PANEL_DECLARED_CONDITION_PREFIX}{panel_id}",
             permissions_allow=list(panel.mcp_allow),
             permissions_ask=list(panel.mcp_ask),
+            session_ask=list(panel.mcp_session),
+            session_ask_label=panel.mcp_session_label,
             hooks_pre=[
                 HookRule(
                     matcher=f"mcp__{panel_id}__{tool}",
@@ -1209,11 +1240,10 @@ def facility_write_tools(servers: list[dict]) -> list[str]:
     ``_WRITES_CHECK``-gated rules, so it is exactly what the hooks gate:
 
     - a server that declares ``writes:`` contributes one exact
-      ``mcp__<srv>__<tool>`` per declared tool, plus its warning-window tools
-      (undeclared tools in ``permissions.ask`` or with a destructive-marker
+      ``mcp__<srv>__<tool>`` per declared tool, plus its undeclared
+      write-looking tools (in ``permissions.ask`` or with a destructive-marker
       name);
-    - a server with no list contributes its whole-server matcher
-      ``mcp__<srv>__.*`` when that rule carries the writes-check preset.
+    - a server with no list contributes nothing.
 
     Args:
         servers: Output of :func:`resolve_servers`. Disabled servers and
@@ -1250,8 +1280,7 @@ def governed_write_tools(servers: list[dict]) -> list[str]:
 
     Returns:
         Deduplicated, in resolved-server then hook order, so every render's
-        diff stays quiet. A whole-server rule contributes its ``mcp__<srv>__.*``
-        matcher, which readers honour as a wildcard.
+        diff stays quiet.
     """
     tools: list[str] = []
     for server in servers:
@@ -1286,8 +1315,13 @@ def rule_carries_both_write_hooks(hooks: list[dict]) -> bool:
     it. The approval entry counts in either budget (:data:`_APPROVAL`,
     :data:`_APPROVAL_PREFLIGHT`); the commands differ by ``--budget``.
     """
+    return rule_carries_writes_check(hooks) and rule_carries_approval(hooks)
+
+
+def rule_carries_approval(hooks: list[dict]) -> bool:
+    """Whether a resolved hook rule's ``hooks`` run an approval hook, in either budget."""
     approval = {_APPROVAL.command, _APPROVAL_PREFLIGHT.command}
-    return rule_carries_writes_check(hooks) and any(h.get("command") in approval for h in hooks)
+    return any(h.get("command") in approval for h in hooks)
 
 
 # ---------------------------------------------------------------------------
@@ -1366,8 +1400,8 @@ def plan_mode_denied_tools(servers: list[dict], extra_write_tools: list[str]) ->
     ``plan_mode_denied`` list of each enabled server, in resolved order, then
     each of *extra_write_tools* (the project's ``control_system.write_tools``)
     not already present. A custom server's tool is in it when the server lists
-    it under ``permissions.ask`` or gates itself with ``writes_check``; a tool
-    in neither ``allow`` nor ``ask`` is not.
+    it under ``permissions.ask`` or declares it in ``writes``; a tool in
+    neither is not.
 
     Args:
         servers: Output of :func:`resolve_servers`.
@@ -2251,50 +2285,33 @@ def _custom_server_from_spec(name: str, spec: dict) -> ServerDefinition | None:
     # Resolve pre-tool-use hook presets
     hooks_pre: list[HookRule] = []
     pre_presets = spec.get("hooks", {}).get("pre_tool_use", [])
+    refusal = hook_preset_refusal(name, pre_presets)
+    if refusal is not None:
+        raise ValueError(refusal)
     writes = _spec_writes(spec)
-    if writes is not None and "writes_check" in pre_presets:
-        # Two answers to "which tools write": the list names them, the preset
-        # says all of them. Picking either silently gates the wrong set.
-        raise ValueError(
-            f"MCP server '{name}' declares `writes:` and also attaches the "
-            "'writes_check' hook preset. The list already gates each declared "
-            "tool with writes-check and approval; drop 'writes_check' from "
-            "hooks.pre_tool_use."
-        )
     app = spec.get("app")
     # An application's approval may read the panel's state before it asks, so
     # its writes carry the preflight budget; a prompt that fetches nothing
     # answers well inside it.
     approval = _APPROVAL_PREFLIGHT if app else _APPROVAL
     if writes is not None:
+        refusal = reserved_write_tool_refusal(name, writes, perms)
+        if refusal is not None:
+            raise ValueError(refusal)
         hooks_pre.extend(
             HookRule(matcher=f"mcp__{name}__{tool}", hooks=[_WRITES_CHECK, approval])
             for tool in _declared_write_rule_tools(name, writes, spec.get("permissions", {}))
         )
+    # A confirm tool acts outside the control system: the approval hook alone
+    # decides it, and its declaration (``apps.<app>.confirm``) makes that a
+    # person's answer on every call. It is asked for like every approval-only
+    # tool, so the headless and plan-mode floors read it as side-effecting.
+    confirms = _spec_confirms(name, spec, writes)
+    hooks_pre.extend(
+        HookRule(matcher=f"mcp__{name}__{tool}", hooks=[_APPROVAL_PREFLIGHT]) for tool in confirms
+    )
     if pre_presets:
-        sunset = _write_keys_sunset()
-        if "writes_check" in pre_presets:
-            logger.warning(
-                "Server %r attaches the 'writes_check' hook preset to every tool; "
-                "declare `writes:` with the tools that write instead. The "
-                "whole-server preset is refused in %s",
-                name,
-                sunset,
-            )
-        resolved = []
-        for preset in pre_presets:
-            hook = HOOK_PRESETS.get(preset)
-            if hook:
-                resolved.append(hook)
-            else:
-                logger.warning(
-                    "Unknown hook preset %r for server %r — skipping; refused in %s. "
-                    "Known presets: %s",
-                    preset,
-                    name,
-                    sunset,
-                    ", ".join(HOOK_PRESETS),
-                )
+        resolved = [HOOK_PRESETS[preset] for preset in pre_presets]
         if "limits" in pre_presets:
             # The rule below matches every tool on the server, but the limits
             # hook only knows one input shape: a `channel_write`-shaped call
@@ -2325,7 +2342,7 @@ def _custom_server_from_spec(name: str, spec: dict) -> ServerDefinition | None:
         headers=headers,
         port=spec.get("port"),
         permissions_allow=perms.get("allow", []),
-        permissions_ask=perms.get("ask", []),
+        permissions_ask=[*perms.get("ask", []), *confirms],
         hooks_pre=hooks_pre,
         hooks_post=[_post_error(f"mcp__{name}__.*")]
         if perms.get("allow") or perms.get("ask") or app
@@ -2333,26 +2350,45 @@ def _custom_server_from_spec(name: str, spec: dict) -> ServerDefinition | None:
         writes=writes,
         condition=spec.get("condition"),
         app=app,
+        confirms=confirms,
     )
 
 
-def _write_keys_sunset() -> str:
-    """C-SUNSET: the release in which the retired write spellings are refused.
+#: The hook preset a server may no longer attach to every tool: only the
+#: author knows which of its tools write, and ``writes:`` names and gates each.
+_WHOLE_SERVER_WRITES_PRESET = "writes_check"
 
-    Imported lazily: the registry is loaded by the running servers and hooks'
-    render side, and the build-profile loader is a CLI module it should not
-    pull in just to name a release in a warning.
+
+def hook_preset_refusal(name: str, presets: list[str]) -> str | None:
+    """Why a server's ``hooks.pre_tool_use`` presets cannot render, or ``None`` when they can.
+
+    The whole-server ``writes_check`` preset and an unknown preset are
+    refused. The registry and the profile loader both refuse with this text.
+
+    Args:
+        name: The server's name.
+        presets: The preset names, as spelled.
     """
-    from osprey.cli.build_profile_load import RETIRED_WRITE_KEYS_REFUSED_FROM
-
-    return RETIRED_WRITE_KEYS_REFUSED_FROM
+    for preset in presets:
+        if preset == _WHOLE_SERVER_WRITES_PRESET:
+            return (
+                f"MCP server '{name}' attaches the 'writes_check' hook preset to every "
+                "tool, which is retired. Change it by hand: declare `writes:` with the "
+                "tools that write, and drop 'writes_check' from hooks.pre_tool_use."
+            )
+        if preset not in HOOK_PRESETS:
+            return (
+                f"MCP server '{name}' names the unknown hook preset {preset!r}. Known "
+                f"presets: {', '.join(HOOK_PRESETS)}."
+            )
+    return None
 
 
 def _spec_writes(spec: dict) -> tuple[str, ...] | None:
     """A custom spec's ``writes:`` list, deduplicated, or ``None`` when absent.
 
-    Absent and empty differ: no list keeps the whole-server behavior, an empty
-    one declares that nothing writes. The profile loader has already refused a
+    Absent and empty differ: no list leaves gating to the server's ``hooks``
+    and ``permissions``, an empty one declares that nothing writes. The profile loader has already refused a
     malformed list (CC-5), so only the shape a hand-written config could still
     carry is guarded here.
     """
@@ -2364,16 +2400,89 @@ def _spec_writes(spec: dict) -> tuple[str, ...] | None:
     return tuple(dict.fromkeys(str(tool) for tool in raw))
 
 
+def _spec_confirms(name: str, spec: dict, writes: tuple[str, ...] | None) -> tuple[str, ...]:
+    """A custom spec's ``confirms:`` list, deduplicated; ``()`` when absent.
+
+    Only an application's server carries one: the render's
+    ``apps.<app>.confirm.<tool>`` declaration is what makes each call a
+    person's to answer, and a server that names no application has none. A
+    tool is a write or a confirm tool, never both, and takes no name the
+    framework reserves or the permission lists already hold.
+
+    Raises:
+        ValueError: The list is malformed, sits on a server that names no
+            application, or names a tool another list of the spec names.
+    """
+    raw = spec.get("confirms")
+    if raw is None:
+        return ()
+    if not spec.get("app"):
+        raise ValueError(
+            f"MCP server '{name}' declares `confirms:` and names no application; the key "
+            "is projected from an application's tools.confirm"
+        )
+    if not isinstance(raw, (list, tuple)) or not all(
+        isinstance(tool, str) and tool and not _TOOL_PATTERN_CHARS & set(tool) for tool in raw
+    ):
+        raise ValueError(f"MCP server '{name}' `confirms:` must be a list of bare tool names")
+    confirms = tuple(dict.fromkeys(raw))
+    perms = spec.get("permissions") or {}
+    prefix = f"mcp__{name}__"
+    listed = {
+        str(entry).removeprefix(prefix)
+        for key in ("allow", "ask")
+        for entry in perms.get(key) or []
+    }
+    from osprey.apps.rules import reserved_tool_name
+
+    for tool in confirms:
+        taken = reserved_tool_name(tool)
+        if taken is not None:
+            raise ValueError(
+                f"MCP server '{name}' confirms entry {tool!r} takes a name the framework "
+                f"reserves: {taken[1]}. Rename the tool on the server."
+            )
+        if tool in (writes or ()) or tool in listed:
+            raise ValueError(
+                f"MCP server '{name}' names {tool!r} in `confirms:` and in another list; a "
+                "confirm tool is named there alone"
+            )
+    return confirms
+
+
 def _declared_write_rule_tools(name: str, writes: tuple[str, ...], perms: dict) -> list[str]:
     """Bare tool names that get a per-tool writes-check rule on a declaring server.
 
-    The declared tools first, then the warning window (BX-1,
-    :func:`write_window_tools`): an undeclared tool that asks for permission,
-    or whose name carries a destructive marker, is gated the same way rather
-    than left open because the list forgot it. The facility-write lint warns
-    about those; the gate does not wait for it.
+    The declared tools first, then :func:`undeclared_write_tools`: an
+    undeclared tool that asks for permission, or whose name carries a
+    destructive marker, is gated the same way rather than left open because the
+    list forgot it. The facility-write lint refuses such a profile; the gate
+    does not depend on it.
     """
-    return [*writes, *(tool for tool, _asked in write_window_tools(name, writes, perms))]
+    return [*writes, *(tool for tool, _asked in undeclared_write_tools(name, writes, perms))]
+
+
+def reserved_write_tool_refusal(name: str, writes: tuple[str, ...], perms: dict) -> str | None:
+    """Why a declaring server's write tools cannot be gated, or ``None`` when they can.
+
+    A write tool, declared or undeclared but write-looking, may not take a name the
+    framework reserves for its own tools (:func:`osprey.apps.rules.reserved_tool_name`),
+    the rule applications follow. The registry and the profile loader both
+    refuse with this text.
+    """
+    # Imported lazily: the application rules load the application manifest
+    # model, which only a server that declares writes needs here.
+    from osprey.apps.rules import reserved_tool_name
+
+    for tool in _declared_write_rule_tools(name, writes, perms):
+        taken = reserved_tool_name(tool)
+        if taken is not None:
+            entry = "writes entry" if tool in writes else "permissions entry"
+            return (
+                f"MCP server '{name}' {entry} {tool!r} takes a name the framework "
+                f"reserves: {taken[1]}. Rename the tool on the server."
+            )
+    return None
 
 
 #: Characters that make a permission entry a pattern rather than one tool name.
@@ -2381,15 +2490,17 @@ def _declared_write_rule_tools(name: str, writes: tuple[str, ...], perms: dict) 
 _TOOL_PATTERN_CHARS = frozenset("*.|()[]")
 
 
-def write_window_tools(name: str, writes: tuple[str, ...], perms: dict) -> list[tuple[str, bool]]:
-    """The warning window of a declaring server: write-looking tools ``writes`` leaves out.
+def undeclared_write_tools(
+    name: str, writes: tuple[str, ...], perms: dict
+) -> list[tuple[str, bool]]:
+    """The write-looking tools a declaring server's ``writes`` leaves out.
 
     One ``(bare tool, asked)`` per undeclared tool in ``permissions.ask``
     (``asked`` true) or in ``permissions.allow`` with a destructive-marker name
     (``asked`` false), in ask-then-allow order, each once. Entries spelled with
     the ``mcp__<name>__`` prefix are read bare; non-strings and patterns are
     skipped. The one classifier both the gate (:func:`_declared_write_rule_tools`)
-    and the facility-write lint read, so the lint warns about exactly what the
+    and the facility-write lint read, so the lint refuses exactly what the
     gate catches.
     """
     prefix = f"mcp__{name}__"
@@ -2485,6 +2596,8 @@ def _server_to_dict(sdef: ServerDefinition, ctx: dict) -> dict:
         "permissions_ask": permissions_ask,
         "fixed_allow": list(sdef.fixed_allow),
         "fixed_ask": fixed_ask,
+        "session_ask": list(sdef.session_ask),
+        "session_ask_label": sdef.session_ask_label,
         "hooks_pre": hooks_pre,
         "hooks_post": hooks_post,
         "is_custom": sdef.is_external and sdef.name not in FRAMEWORK_SERVERS,

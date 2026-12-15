@@ -18,7 +18,7 @@ up to date.
    - Overriding service images, and mirroring every image into one registry
    - Where the deeper reference lives: compose templates, networking, and the ``.env`` chain each have their own subpage
 
-   **Prerequisites:** Docker or Podman installed locally.
+   **Prerequisites:** Docker Engine 20.10 or newer (Docker Desktop 4.0 or newer on macOS and Windows) or Podman 4.1 or newer, and a supported compose provider (see :ref:`compose-provider-compatibility`).
 
 .. tip::
 
@@ -257,12 +257,18 @@ Docker Compose v2 is handed the rendered files where they sit:
    docker compose --project-directory <repo>
        -f <repo>/build/services/<service>/docker-compose.yml   (one -f per rendered file)
        -f <repo>/build/osprey-labels.override.yml
+       -f <repo>/build/osprey-proxy.<digest>.override.yml      (only when the chain declares a proxy)
        --env-file <repo>/.env.shared --env-file <repo>/.env
 
 The render writes ``build/osprey-labels.override.yml`` with the project,
 checkout, project-path and config-digest labels for every service it rendered.
-It comes last, so its values win. A service template therefore does not have to
-spell those labels.
+It comes after the rendered files, so its values win. A service template
+therefore does not have to spell those labels.
+
+When the env chain gives ``HTTP_PROXY``, ``HTTPS_PROXY`` or ``NO_PROXY`` a
+value, one more file hands the site proxy to every service of the command (see
+:ref:`deployment-site-proxy`). podman-compose gets both overrides merged into
+its one document.
 
 podman-compose is handed one document and one env file:
 
@@ -334,7 +340,7 @@ networks. The ``optimizer`` service does the same with the optimizer and its
 Redis job store. So these containers must resolve each other by name. On
 Podman, that depends on which networking backend the host runs:
 
-* **netavark** (Podman 4.0+ default) — ships aardvark-dns, which serves
+* **netavark** — ships aardvark-dns, which serves
   container-name DNS on every network a container is attached to. **Required.**
 * **cni** (the legacy backend, still configured on some RHEL 8 hosts) — has no
   aardvark-dns. A dual-homed container receives only its *first* network's
@@ -378,7 +384,7 @@ steps yourself. ``osprey build`` does steps 1–9, and ``osprey up`` does step
 5. If ``copy_src: true``, copy ``src/`` into the build as ``repo_src/``, plus ``requirements.txt`` and ``pyproject.toml`` (renamed ``pyproject_user.toml``).
 6. With ``--dev``, build a wheel from the local Osprey checkout and drop it into the build dir.
 7. Copy any ``additional_dirs`` into the build.
-8. Auto-create the ``_agent_data/`` subdirectories the deploy step sweeps (``registry_exports_dir``, the one subdirectory declared under ``file_paths``).
+8. Create the agent-data root (``var/agent_data/`` by default) and its ``registry_exports_dir`` subdirectory, the scenario state directories on a Virtual Accelerator deployment, and the control-context tree, so every bind mount has a source.
 9. Write a flattened ``config.yml`` per service. ``${VAR}`` placeholders are preserved (secrets stay out of the rendered output and are resolved at container start).
 10. Shell out to ``docker compose`` / ``podman compose``.
 
@@ -454,7 +460,7 @@ Every build wipes and re-renders ``build/``, and preserves what you own:
 
 ``data/`` in the *build zone* (``build/``) is re-materialized from the profile.
 A build never touches the *source zone*: the files you author, such as
-``profile.yml`` and ``data/`` at the repository root.
+``profile.yml``, ``facility/`` and ``agent/`` at the repository root.
 
 Three guards keep ``osprey up`` from starting something you did not mean to:
 
@@ -473,10 +479,15 @@ Three guards keep ``osprey up`` from starting something you did not mean to:
   the profile now describes. Rebuild with ``--build``, or start the old render
   knowingly with ``--as-built``.
 
-  The fingerprint covers ``profile.yml``, the profile's data tree and its
-  convention directories (see :doc:`/how-to/build-profiles`). So regenerating
+  The fingerprint covers ``profile.yml``, ``facility/``, the ``web/`` content
+  and the convention directories (see :doc:`/how-to/build-profiles`). So regenerating
   a channel database or adding a rule trips it too. ``osprey status`` reports
   the same comparison without acting on it.
+
+  A build without the python executor's protected-path list, such as one made
+  before the list existed, is refused the same way: rebuild after an upgrade.
+  Started with ``--as-built``, the executor runs no agent code until the next
+  build (:ref:`python-executor-protected-paths`).
 * **Endpoint summary** — every ``osprey up`` ends with a summary of the
   published service endpoints. When the config declares no web tier, it
   includes an explicit ``web terminal (not configured in this project)`` line.
@@ -569,13 +580,15 @@ an already-running container.
    uv pip install build   # or: pip install build
 
 It also needs the checkout's release tags. Each wheel takes its version from
-git tags: the framework from ``v*``, and ``osprey-connectors`` from its own
-``osprey-connectors-v*``. A checkout with no connectors tag reachable builds
-that package as ``0.0.postN``. The framework's requirement on it refuses that
-version, so ``--dev`` stops before staging and says so.
+git tags: the framework from ``v*``, and ``osprey-connectors`` and
+``osprey-facility`` each from their own
+``<package>-v*``. A checkout with no tag of a package reachable builds that
+package as ``0.0.postN``. Where the framework's requirement on it refuses that
+version, ``--dev`` stops before staging and says so.
 
 To fix it, run ``git fetch --tags``. A fork or an internal mirror must sync the
-``osprey-connectors-v*`` tags as well as the ``v*`` ones.
+``osprey-connectors-v*`` and ``osprey-facility-v*`` tags
+as well as the ``v*`` ones.
 
 A dev build installs third-party packages at the versions the checkout's
 ``uv.lock`` holds, not the newest the index has that day. So the images run
@@ -629,6 +642,10 @@ failure lists what was still pending. It also shows the last log lines of each
 container that exited or is unhealthy; that log is usually the cause. If the
 start is only slow (images pulled over a slow link, a loaded host), raise the
 limit (:ref:`deployment-start-waits`).
+
+**A start reported services with no running container:** compose said it
+succeeded, but the named services were not running afterwards. ``osprey logs
+<service>`` shows why.
 
 **"Unsupported compose provider":** OSPREY cannot drive the host's compose
 implementation correctly, so it stopped before starting anything. The message

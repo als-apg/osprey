@@ -32,10 +32,14 @@ from osprey.simulation.response import (
     RESULT_TAG,
     solve_and_print,
 )
+from tests._facility_file import write_facility_document, write_facility_v4
 from tests.apps.test_sdk_model import RING, _ring_render
 from tests.mcp_server.conftest import assert_raises_error
 
 CORRECTOR = "COR_1:X:SP"
+
+#: How a reader's refusal of a facility file it cannot read ends.
+REBUILD = "-- rebuild with osprey build"
 
 
 @pytest.fixture
@@ -309,3 +313,241 @@ class TestTool:
         envelope = raised["envelope"]
         assert envelope["error_type"] == "validation_error"
         assert "answers only the orbit response" in envelope["error_message"]
+
+
+# ---------------------------------------------------------------------------
+# The facility file the step is read from
+# ---------------------------------------------------------------------------
+
+
+def _ring_document(ring: Path) -> dict[str, Any]:
+    document: dict[str, Any] = json.loads((ring / "facility.json").read_text(encoding="utf-8"))
+    document.pop("schema", None)
+    return document
+
+
+class TestFacilityFile:
+    @pytest.mark.foreign_header
+    def test_a_v3_facility_file_is_refused_naming_the_rebuild(self, ring):
+        path = write_facility_document(
+            ring, _ring_document(ring), schema="osprey.facility.facility/3"
+        )
+
+        with pytest.raises(model_request.ModelRequestRefused) as raised:
+            model_request.resolve_model_request(RING, None, render_root=ring)
+
+        assert raised.value.message == (
+            f"{path} is osprey.facility.facility/3; this reader reads "
+            f"osprey.facility.facility/4 {REBUILD}"
+        )
+        assert raised.value.message.count(str(path)) == 1
+        assert "osprey build" in raised.value.suggestion
+
+    @pytest.mark.foreign_header
+    def test_a_header_less_facility_file_is_refused(self, ring):
+        write_facility_document(ring, _ring_document(ring), schema=None)
+
+        with pytest.raises(model_request.ModelRequestRefused) as raised:
+            model_request.resolve_model_request(RING, None, render_root=ring)
+
+        assert "a document without a schema header" in raised.value.message
+        assert raised.value.message.endswith(REBUILD)
+
+    def test_a_v4_facility_file_reads_the_step_as_before(self, ring):
+        before = model_request.resolve_model_request(RING, None, render_root=ring)
+        write_facility_v4(ring, _ring_document(ring))
+
+        after = model_request.resolve_model_request(RING, None, render_root=ring)
+
+        assert after.corrector_delta == before.corrector_delta
+        assert after.steps == before.steps
+
+    @pytest.mark.foreign_header
+    def test_the_tool_answers_a_v3_facility_file_with_a_validation_error(self, ring, monkeypatch):
+        write_facility_document(ring, _ring_document(ring), schema="osprey.facility.facility/3")
+
+        async def execute_code(**_: Any) -> executor.ExecutionResult:
+            raise AssertionError("no child may start")
+
+        monkeypatch.setattr("osprey.utils.config_paths.resolve_config_dir", lambda: ring)
+        monkeypatch.setattr(executor, "execute_code", execute_code)
+
+        with assert_raises_error(error_type="validation_error") as raised:
+            asyncio.run(tool.model_response_matrix(model=RING))
+
+        assert raised["envelope"]["error_message"].endswith(REBUILD)
+
+
+@pytest.mark.parametrize("error_type", ["defect", "build"])
+def test_cause_classifies_any_facility_defect_as_facility(error_type: str) -> None:
+    """A contract FacilityDefectError, raised by any engine, is a facility cause."""
+    from osprey.simulation.response import _cause
+    from osprey_connectors.simulation.engines import FacilityDefectError
+    from osprey_facility.errors import FacilityBuildError
+
+    exc = (
+        FacilityDefectError("x")
+        if error_type == "defect"
+        else FacilityBuildError("source-invalid", "x", [], "fix x", record_kind="path", detail="x")
+    )
+    assert _cause(exc, types.SimpleNamespace()) == "facility"
+
+
+# ---------------------------------------------------------------------------
+# A kind the engine does not serve: the engine decides, the answer is a refusal
+# ---------------------------------------------------------------------------
+
+#: The kinds a pyorbit model does not serve: one the request resolver knows,
+#: and one it does not (the child is handed it as a payload states it).
+UNSERVED_KINDS = ("trajectory", "tune")
+
+
+class TestAKindTheLocalEngineDoesNotServe:
+    """The pyorbit engine, in the child, refuses before its simulator is imported."""
+
+    @pytest.mark.parametrize("kind", UNSERVED_KINDS)
+    def test_a_kind_the_pyorbit_engine_does_not_serve_is_a_request_refusal(self, ring, kind):
+        pytest.importorskip("osprey_pyorbit.engine")
+
+        line = _printed(_payload(ring, "osprey_pyorbit.engine", kind=kind))
+
+        assert line["cause"] == "request"
+        assert repr(kind) in line["refused"]
+        assert "orbit" in line["refused"]
+
+    def test_an_unknown_kind_for_an_engine_taking_none_is_a_request_refusal(
+        self, ring, monkeypatch
+    ):
+        calls = _fake_engine(monkeypatch, "plain_engine", takes_kind=False)
+
+        line = _printed(_payload(ring, "plain_engine", kind="tune"))
+
+        assert calls == []
+        assert line["cause"] == "request"
+        assert "tune" in line["refused"]
+
+
+# ---------------------------------------------------------------------------
+# A routed engine: its functions take any arguments here, the engine decides there
+# ---------------------------------------------------------------------------
+
+
+class _InProcessHost:
+    """A route's host session served in this process.
+
+    Each call runs the plug-in's function here; an error it raises crosses
+    the same error body the engine host writes, so the caller sees exactly
+    the class the proxy rebuilds.
+    """
+
+    def __init__(self, plugin: types.ModuleType) -> None:
+        self.plugin = plugin
+
+    def call(self, engine: str, fn: str, args: Any, kwargs: Any) -> Any:
+        from osprey_connectors.simulation._engine_host import error_body
+        from osprey_connectors.simulation.engine_proxy import _rebuild_error
+
+        try:
+            return getattr(self.plugin, fn)(*args, **kwargs)
+        except Exception as exc:
+            raise _rebuild_error(
+                error_body(exc, self.plugin, fn=fn), engine=engine, fn=fn
+            ) from None
+
+
+class _Refused(ValueError):
+    """The routed stub engine's refusal."""
+
+
+def _routed_engine(
+    monkeypatch: pytest.MonkeyPatch, name: str, *, takes_kind: bool
+) -> list[dict[str, Any]]:
+    """Install, as module *name*, a routed engine whose host runs a stub plug-in."""
+    from osprey_connectors.simulation.engine_proxy import RemoteEngine
+
+    calls = _fake_engine(monkeypatch, f"{name}_plugin", takes_kind=takes_kind)
+    plugin = sys.modules[f"{name}_plugin"]
+    if takes_kind:
+        inner = plugin.response_matrix
+
+        def response_matrix(deck, wiring, settings, correctors, step, *, kind="orbit"):
+            if kind != "orbit":
+                raise _Refused(f"response kind {kind!r} is not one this engine answers")
+            return inner(deck, wiring, settings, correctors, step, kind=kind)
+
+        plugin.response_matrix = response_matrix  # type: ignore[attr-defined]
+    plugin.REFUSAL_ERRORS = (_Refused,)  # type: ignore[attr-defined]
+    route = types.SimpleNamespace(
+        image="stub@sha256:1",
+        inventory=types.SimpleNamespace(
+            engines={name: types.SimpleNamespace(module=name)},
+            names={name: ("response_matrix", "REFUSAL_ERRORS")},
+            values={},
+        ),
+    )
+    engine = RemoteEngine(route, name, _InProcessHost(plugin))  # type: ignore[arg-type]
+    monkeypatch.setitem(sys.modules, name, engine)
+    return calls
+
+
+class TestARoutedEngine:
+    def test_a_routed_engine_takes_any_kind_keyword_as_far_as_the_caller_can_see(self, monkeypatch):
+        from osprey.simulation.response import _FORWARDED, _kind_taking
+
+        _routed_engine(monkeypatch, "routed_plain", takes_kind=False)
+
+        assert _kind_taking(sys.modules["routed_plain"].response_matrix) == _FORWARDED
+
+    @pytest.mark.parametrize("kind", UNSERVED_KINDS)
+    def test_a_routed_engine_taking_no_kind_refuses_another_kind_as_a_request(
+        self, ring, monkeypatch, kind
+    ):
+        calls = _routed_engine(monkeypatch, "routed_plain", takes_kind=False)
+
+        line = _printed(_payload(ring, "routed_plain", kind=kind))
+
+        assert calls == []
+        assert line["cause"] == "request"
+        assert "routed_plain" in line["refused"]
+        assert kind in line["refused"]
+        assert "TypeError" not in line["refused"]
+
+    def test_a_routed_engine_taking_no_kind_answers_the_orbit_kind(self, ring, monkeypatch):
+        calls = _routed_engine(monkeypatch, "routed_plain", takes_kind=False)
+
+        line = _printed(_payload(ring, "routed_plain", kind="orbit"))
+
+        assert calls == [{"correctors": [CORRECTOR], "step": {CORRECTOR: 0.1}}]
+        assert line["columns"] == [CORRECTOR]
+
+    @pytest.mark.parametrize("kind", UNSERVED_KINDS)
+    def test_a_routed_engine_taking_a_kind_decides_and_its_refusal_is_a_request(
+        self, ring, monkeypatch, kind
+    ):
+        calls = _routed_engine(monkeypatch, "routed_kind", takes_kind=True)
+
+        line = _printed(_payload(ring, "routed_kind", kind=kind))
+
+        assert calls == []
+        assert line["cause"] == "request"
+        assert repr(kind) in line["refused"]
+
+    def test_a_routed_engine_taking_a_kind_is_passed_the_orbit_kind(self, ring, monkeypatch):
+        calls = _routed_engine(monkeypatch, "routed_kind", takes_kind=True)
+
+        line = _printed(_payload(ring, "routed_kind", kind="orbit"))
+
+        assert calls == [{"correctors": [CORRECTOR], "step": {CORRECTOR: 0.1}, "kind": "orbit"}]
+        assert line["columns"] == [CORRECTOR]
+
+    def test_a_type_error_inside_a_routed_engine_stays_loud(self, ring, monkeypatch):
+        _routed_engine(monkeypatch, "routed_broken", takes_kind=True)
+        plugin = sys.modules["routed_broken_plugin"]
+
+        def response_matrix(*_args, kind="orbit"):  # noqa: ARG001 -- a kind-taking signature
+            raise TypeError("unsupported operand type(s) for +: 'int' and 'str'")
+
+        plugin.response_matrix = response_matrix  # type: ignore[attr-defined]
+
+        with pytest.raises(Exception, match="unsupported operand"):
+            _printed(_payload(ring, "routed_broken", kind="orbit"))

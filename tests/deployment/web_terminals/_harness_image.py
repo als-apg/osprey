@@ -46,6 +46,11 @@ PACKAGES = (
     "pyyaml",
     "click",
     "rich",
+    # No sidecar imports it: fastapi brings it. It is named so that the image
+    # takes the one release the distribution excludes out of its resolution, as
+    # an install of the distribution does. See the comment at this requirement
+    # in the root pyproject.toml; this line goes when that one does.
+    "opentelemetry-api",
 )
 """The sidecars' import closure, by distribution name.
 

@@ -46,6 +46,7 @@ _CANONICAL_NAMES = (
     "ariel_modules",
     "channel_directory",
     "channel_directory_alarm_feed",
+    "archiver_management",
 )
 
 
@@ -79,7 +80,7 @@ class TestCoreRegistry:
     def test_canonical_names_present_without_import(self):
         assert set(CORE_CATEGORY_NAMES) == set(_CANONICAL_NAMES)
         assert set(CORE_CATEGORIES) == set(_CANONICAL_NAMES)
-        assert len(CORE_CATEGORIES) == 27
+        assert len(CORE_CATEGORIES) == 28
 
     def test_contains(self):
         assert "configuration" in CORE_CATEGORIES
@@ -196,11 +197,6 @@ class TestStructure:
         assert "python_code_generator" in results["recommended_models"].message
         assert "model_configs" not in results
 
-    def test_recommended_model_present(self):
-        config = {"models": {"python_code_generator": {"provider": "p", "model_id": "m"}}}
-        results = _by_name(_run(_loaded_state(config)))
-        assert results["recommended_models"].status == Status.OK
-
     def test_invalid_model_config_missing_fields(self):
         config = {
             "models": {
@@ -214,10 +210,17 @@ class TestStructure:
         assert "missing model_id" in msg
         assert "bad" in msg
 
-    def test_valid_model_configs(self):
+    @pytest.mark.parametrize(
+        "row",
+        [
+            pytest.param("recommended_models", id="recommended_model_present"),
+            pytest.param("model_configs_valid", id="valid_model_configs"),
+        ],
+    )
+    def test_a_complete_recommended_model_is_ok(self, row):
         config = {"models": {"python_code_generator": {"provider": "p", "model_id": "m"}}}
         results = _by_name(_run(_loaded_state(config)))
-        assert results["model_configs_valid"].status == Status.OK
+        assert results[row].status == Status.OK
 
     def test_no_deployed_services(self):
         results = _by_name(_run(_loaded_state({})))

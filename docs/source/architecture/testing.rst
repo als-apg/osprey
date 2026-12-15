@@ -199,7 +199,7 @@ training sessions on the :doc:`Virtual Accelerator <virtual-accelerator>`.
    :file: ../_diagrams/testing-scenario-pipeline.html
 
 **The scenario file.** A scenario is one YAML file,
-``data/facility/scenarios/<name>.yaml``, and says how the machine departs from
+``facility/simulation/scenarios/<name>.yaml``, and says how the machine departs from
 its baseline: ``overrides`` set live values, ``faults`` write a fault into a
 physics model, ``channel_faults`` make a channel stuck, frozen or disconnected,
 ``archiver`` events shape a channel's history, ``drivers`` and ``couple`` give
@@ -211,7 +211,9 @@ simulator view under ``build/data/simulator/``. Every key is in
 **Composition and one clock.** ``osprey sim apply <names>`` makes the names the
 active set; ``nominal`` is always in it. Two scenarios compose only when no two
 of them write the same target, a channel or a model's fault, and a set that
-breaks the rule is refused before anything is written. Archive events are not a
+breaks the rule is refused before anything is written. A fault write is a
+target of its model: two models that each hold a variable of one name are two
+machines, and a scenario of each composes with the other. Archive events are not a
 target, so ``vacuum-burst`` and ``rf-thermal``, which both script the beam
 current, compose. Apply fixes one anchor time and resolves everything against
 it: an archive event placed with ``at_when`` and the logbook entry that narrates
@@ -219,10 +221,13 @@ it land on the same instant. ``--now`` freezes the anchor, so a seeded run is
 reproducible.
 
 **What apply writes.** The active set goes into
-``var/agent_data/simulation/active_scenarios``. The ARIEL logbook is purged and
-reseeded from the active scenarios' own entries, and the affected windows of the
-stored archive are rewritten from their archive events, so live values, history
-and narrative tell one story.
+``var/agent_data/simulation/active_scenarios`` for the ``va`` instance, or
+``var/agent_data/simulation/standin/active_scenarios`` for ``--target
+standin``. For the ``va`` set, the ARIEL logbook is purged and reseeded from
+the active scenarios' own entries, and the affected windows of the stored
+archive are rewritten from their archive events, so live values, history and
+narrative tell one story. A set applied to the stand-in changes nothing
+stored.
 
 **Two venues, one simulator.** The simulator serves the same view in process and
 from its container over Channel Access (:ref:`va-two-venues`). Either re-reads
@@ -336,7 +341,7 @@ nobody runs under a green check.
        measures the workers.
      - the parallel sweep deselects it; the ``pytest-wallclock-unit`` check
        times the image-free budgets alone, and ``qmd-sidecar-e2e`` the ones
-       under ``tests/integration/``
+       also marked ``dockerbuild``
    * - ``canopy``
      - Needs CANOPY and PyDMConverter at the pinned commits, and refuses to
        skip without them.

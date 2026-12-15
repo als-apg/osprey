@@ -13,30 +13,34 @@ from osprey.apps.manifest import AppManifest, launch_token_env, parse_manifest
 from osprey.apps.projection import project_login
 from osprey.apps.rules import AppSelection, LoginSelection
 
+from ._contract import with_contract
+
 PORT = 18950
 
-DIAL: dict[str, Any] = {
-    "name": "dial-demo",
-    "containers": {
-        "dial-demo": {
-            "runtime": "osprey",
-            "health": "/health",
-            "drives_target": True,
+DIAL: dict[str, Any] = with_contract(
+    {
+        "name": "dial-demo",
+        "containers": {
+            "dial-demo": {
+                "runtime": "osprey",
+                "health": "/health",
+                "drives_target": True,
+            },
         },
-    },
-    "panel": {
-        "label": "Dial",
-        "container": "dial-demo",
-        "entry": "/ui/",
-        "launch_token": True,
-        "agent_routes": [
-            ["GET", "/api/state"],
-            {"method": "HEAD", "path": "/api/ping"},
-            ["POST", "/api/setpoint"],
-            ["DELETE", "/api/setpoint"],
-        ],
-    },
-}
+        "panel": {
+            "label": "Dial",
+            "container": "dial-demo",
+            "entry": "/ui/",
+            "launch_token": True,
+            "agent_routes": [
+                ["GET", "/api/state"],
+                {"method": "HEAD", "path": "/api/ping"},
+                ["POST", "/api/setpoint"],
+                ["DELETE", "/api/setpoint"],
+            ],
+        },
+    }
+)
 
 SAFE_ROUTES = [
     {"method": "GET", "path": "/api/state"},
@@ -97,6 +101,44 @@ def test_the_block_is_hidden_only_when_the_login_keeps_the_panel_off_the_sidebar
     kept_off = project_login([_manifest()], CONFIG, _login(panel_hidden=True))
     assert _block(kept_off)["hidden"] is True
     assert kept_off["web_panels"] == ["dial-demo"]
+
+
+SECTIONS = [{"id": "dials", "label": "Dials", "path": "/sections/dials"}]
+
+
+def test_a_door_only_panel_is_projected_as_one_and_is_still_selected() -> None:
+    assert "door_only" not in _block(project_login([_manifest()], CONFIG, _login()))
+    result = project_login([_manifest(door_only=True)], CONFIG, _login(panel_hidden=True))
+    block = _block(result)
+    assert block["door_only"] is True
+    assert "hidden" not in block
+    assert block["agent_routes"] == ALL_ROUTES
+    assert result["web_panels"] == ["dial-demo"]
+
+
+def test_the_block_carries_the_screens_sections_the_manifest_declares() -> None:
+    assert "screens_sections" not in _block(project_login([_manifest()], CONFIG, _login()))
+    for tier in ("never", "allowed"):
+        block = _block(project_login([_manifest(screens_sections=SECTIONS)], CONFIG, _login(tier)))
+        assert block["screens_sections"] == SECTIONS
+
+
+def test_an_annotating_section_is_projected_with_what_it_annotates() -> None:
+    annotating = [
+        {"id": "dials", "label": "Dials", "path": "/sections/drafts", "annotates": "drafts"}
+    ]
+    block = _block(project_login([_manifest(screens_sections=annotating)], CONFIG, _login()))
+    assert block["screens_sections"] == annotating
+
+
+@pytest.mark.parametrize(
+    "selection", [_login(shown=False), _login(app="another-app")], ids=["hidden", "not-in-apps"]
+)
+def test_a_login_that_does_not_show_the_application_carries_no_section(
+    selection: LoginSelection,
+) -> None:
+    manifest = _manifest(door_only=True, screens_sections=SECTIONS)
+    assert project_login([manifest], CONFIG, selection)["web"]["panels"] == {}
 
 
 def test_a_shown_panel_is_projected_with_its_address_entry_and_application() -> None:
@@ -193,10 +235,12 @@ def test_read_timeout_is_projected_only_when_the_manifest_sets_it() -> None:
     assert "read_timeout_s" in unbounded and unbounded["read_timeout_s"] is None
 
 
-TOOLS_ONLY: dict[str, Any] = {
-    "name": "dial-tools",
-    "tools": {"module": "dial_tools.tools", "read": ["read_dial"]},
-}
+TOOLS_ONLY: dict[str, Any] = with_contract(
+    {
+        "name": "dial-tools",
+        "tools": {"module": "dial_tools.tools", "read": ["read_dial"]},
+    }
+)
 
 
 def test_an_application_with_no_container_still_projects_its_tool_server() -> None:

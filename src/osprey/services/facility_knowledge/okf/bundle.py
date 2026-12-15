@@ -30,19 +30,13 @@ Example usage::
     doc = bundle.read_concept("tables/users")
     results = bundle.search("synchrotron")
 
-Wiring the ranked backend takes the two resolvers its inputs already have::
+Every reader of a deployment's bundle wires the ranked backend the same way,
+from the loaded project config::
 
-    from osprey.deployment.qmd_service import OKF_CORPUS, resolve_qmd_corpus_config
-    from osprey.services.qmd import QMDClient
+    bundle = OKFBundle(bundle_root, **ranked_search_kwargs(config))
 
-    bundle = OKFBundle(
-        bundle_root,
-        qmd_client=QMDClient(resolve_qmd_corpus_config(config, OKF_CORPUS)),
-        search_settings=OKFSearchSettings.from_config(config),
-    )
-
-``QMDClient(None)`` — what an unconfigured deployment resolves to — never opens
-a socket, so passing the client unconditionally is correct.
+A bundle built without them searches by substring only, silently, even while
+the qmd sidecar answers.
 """
 
 from __future__ import annotations
@@ -507,6 +501,38 @@ class OKFBundle:
 # ------------------------------------------------------------------
 # Internal helpers
 # ------------------------------------------------------------------
+
+
+def ranked_search_kwargs(config: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Resolve the ranked-search backend for :class:`OKFBundle`, or nothing.
+
+    Reads the two inputs ranked search needs from a loaded project config: the
+    sidecar endpoint (``services.qmd``) and the query knobs
+    (``facility_knowledge.search``). Both are optional. A deployment with no
+    sidecar resolves to ``QMDClient(None)``, which never opens a socket, so the
+    unconfigured case costs nothing and says nothing.
+
+    Args:
+        config: A loaded project config mapping, or ``None``.
+
+    Returns:
+        Keyword arguments for the :class:`OKFBundle` constructor. Empty, with
+        one warning, when the config names a malformed value: search then
+        degrades to the substring backend instead of taking the bundle down.
+    """
+    from osprey.deployment.qmd_service import OKF_CORPUS, resolve_qmd_corpus_config
+
+    try:
+        return {
+            "qmd_client": QMDClient(resolve_qmd_corpus_config(config, OKF_CORPUS)),
+            "search_settings": OKFSearchSettings.from_config(config),
+        }
+    except Exception:  # nothing here is worth more than substring search.
+        logger.warning(
+            "OKF ranked search is misconfigured; serving substring search only.",
+            exc_info=True,
+        )
+        return {}
 
 
 def _path_to_concept_id(root: Path, path: Path) -> str:

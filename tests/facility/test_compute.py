@@ -11,15 +11,17 @@ import at
 import pytest
 import yaml
 
-from osprey.facility import compute
-from osprey.facility.build import (
+from osprey.cli.facility_report import validate_facility
+from osprey_facility import compute
+from osprey_facility.build import (
     LATER_STAGES,
     build_facility,
     build_facility_with_warnings,
 )
-from osprey.facility.errors import FacilityBuildError
-from osprey.facility.validate import StageReport, run_stages, validate
-from osprey.facility.views.simulator import server_health_addresses
+from osprey_facility.errors import FacilityBuildError
+from osprey_facility.simulated import server_health_addresses
+from osprey_facility.validate import StageReport, run_stages
+from tests._builds import FRAMEWORK_CHECKS
 
 QUAD = "Quadrupole"
 BPM = "BeamPositionMonitor"
@@ -102,11 +104,11 @@ def _tree() -> dict[str, Any]:
             _setpoint("LQ:SP", "LINE/Q1"),
         ],
         "records/groups.yaml": [{"id": "SR/QUADS", "members": ["SR/QF", "SR/QD"]}],
-        "models.yaml": [
+        "simulation/models.yaml": [
             {
                 "name": "SR",
                 "engine": "pyat",
-                "deck": "decks/sr.json",
+                "deck": "simulation/decks/sr.json",
                 "wiring": [
                     {
                         "address": "QF:SP",
@@ -120,7 +122,7 @@ def _tree() -> dict[str, Any]:
             {
                 "name": "LINE",
                 "engine": "pyat",
-                "deck": "decks/line.json",
+                "deck": "simulation/decks/line.json",
                 "settings": {
                     "pyat": {
                         "solve": "single_pass",
@@ -138,13 +140,18 @@ def _write(root: Path, files: dict[str, Any]) -> Path:
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
-    _sr_deck(root / "decks" / "sr.json")
-    _line_deck(root / "decks" / "line.json")
+    _sr_deck(root / "simulation" / "decks" / "sr.json")
+    _line_deck(root / "simulation" / "decks" / "line.json")
     return root
 
 
 def _run(tmp_path: Path, files: dict[str, Any]) -> StageReport:
-    return run_stages(_write(tmp_path / "facility", files), project_name="p", later=LATER_STAGES)
+    return run_stages(
+        _write(tmp_path / "facility", files),
+        project_name="p",
+        later=LATER_STAGES,
+        extra_checks=FRAMEWORK_CHECKS,
+    )
 
 
 def _lines(result: StageReport) -> list[str]:
@@ -176,7 +183,7 @@ def _stops(tmp_path: Path, files: dict[str, Any]) -> list[tuple[str, str, str]]:
 
 
 def _model(files: dict[str, Any], name: str) -> dict[str, Any]:
-    return next(model for model in files["models.yaml"] if model["name"] == name)
+    return next(model for model in files["simulation/models.yaml"] if model["name"] == name)
 
 
 @pytest.fixture
@@ -257,7 +264,7 @@ class TestSpans:
 
     def test_a_span_on_a_deckless_model_stops(self, tmp_path):
         files = _tree()
-        files["models.yaml"].append({"name": "PLAIN", "engine": "pyat", "wiring": []})
+        files["simulation/models.yaml"].append({"name": "PLAIN", "engine": "pyat", "wiring": []})
         files["records/places.yaml"].append(
             {"id": "OTHER", "span": {"model": "PLAIN", "from_marker": "M0"}}
         )
@@ -276,7 +283,12 @@ class TestSpans:
         files = _tree()
         files["records/places.yaml"][1]["span"]["to_marker"] = "NOPE"
         stream = io.StringIO()
-        code = validate(_write(tmp_path / "facility", files), project_name="p", file=stream)
+        code = validate_facility(
+            _write(tmp_path / "facility", files),
+            project_name="p",
+            file=stream,
+            extra_checks=FRAMEWORK_CHECKS,
+        )
         assert code == 1
         assert stream.getvalue().splitlines() == [
             "facility: span-invalid: place SR/A — `span.to_marker`: element NOPE is not in "
@@ -333,7 +345,7 @@ class TestPlaces:
     def test_a_fix_keeps_an_imported_place(self, tmp_path):
         files = _tree()
         files["imported/mml/devices.yaml"] = [{"id": "SR/QD", "place": "SR/B"}]
-        files["fixes.yaml"] = {
+        files["provenance/fixes.yaml"] = {
             "schema": "osprey.facility.fixes/1",
             "fixes": [
                 {
@@ -488,11 +500,16 @@ class TestStatedPositions:
         files = _tree()
         files["records/devices.yaml"][4].update(model="SR", s=-0.5)
         root = _write(tmp_path / "facility", files)
-        document, warnings = build_facility_with_warnings(root, project_name="p")
-        assert document == build_facility(root, project_name="p")
+        document, warnings = build_facility_with_warnings(
+            root, project_name="p", extra_checks=FRAMEWORK_CHECKS
+        )
+        assert document == build_facility(root, project_name="p", extra_checks=FRAMEWORK_CHECKS)
         assert [w.record_id for w in warnings] == ["SR/SPARE"]
         stream = io.StringIO()
-        assert validate(root, project_name="p", file=stream) == 0
+        assert (
+            validate_facility(root, project_name="p", file=stream, extra_checks=FRAMEWORK_CHECKS)
+            == 0
+        )
         assert stream.getvalue().splitlines() == [w.line for w in warnings]
 
 
@@ -599,11 +616,13 @@ class TestEngineStops:
     def test_the_locate_stop_names_the_wiring_record_not_the_deck(self, tmp_path):
         files = _tree()
         sr = _model(files, "SR")
-        sr["deck"] = "decks/lattice_v2.json"
+        sr["deck"] = "simulation/decks/lattice_v2.json"
         sr["wiring"][0]["slices"].append({"element": "GHOST"})
         root = _write(tmp_path / "facility", files)
-        _sr_deck(root / "decks" / "lattice_v2.json")
-        result = run_stages(root, project_name="p", later=LATER_STAGES)
+        _sr_deck(root / "simulation" / "decks" / "lattice_v2.json")
+        result = run_stages(
+            root, project_name="p", later=LATER_STAGES, extra_checks=FRAMEWORK_CHECKS
+        )
         assert _lines(result) == [
             "facility: engine-invalid: wiring SR/QF:SP — element GHOST is not in the deck "
             "of model SR; fix: name an element the deck holds"
@@ -619,7 +638,9 @@ class TestEngineStops:
 class TestModelConflicts:
     def test_a_declared_texture_model(self, tmp_path):
         files = _tree()
-        files["models.yaml"].append({"name": "texture", "engine": "texture", "wiring": []})
+        files["simulation/models.yaml"].append(
+            {"name": "texture", "engine": "texture", "wiring": []}
+        )
         assert _stops(tmp_path, files) == [("model-conflict", "model", "texture")]
 
     def test_a_channel_on_a_status_address(self, tmp_path):
@@ -679,7 +700,7 @@ class TestModelPaths:
 
     def test_a_model_without_a_deck_may_state_its_path(self, tmp_path):
         files = _tree()
-        files["models.yaml"].append(
+        files["simulation/models.yaml"].append(
             {"name": "LIST", "engine": "pyat", "length": 12.5, "periodic": False, "wiring": []}
         )
         listed = next(m for m in _ok(tmp_path, files)["models"] if m["name"] == "LIST")
@@ -750,11 +771,11 @@ def _ab_tree(root: Path, **extra: Any) -> Path:
             {"id": "Q1:SP", "role": "setpoint", "pair": "Q1:RB", "on": {"device": "SR/Q1"}},
             {"id": "Q1:RB", "on": {"device": "SR/Q1"}},
         ],
-        "models.yaml": [
+        "simulation/models.yaml": [
             {
                 "name": "SR",
                 "engine": "pyat",
-                "deck": "decks/ab.json",
+                "deck": "simulation/decks/ab.json",
                 "settings": {"pyat": {"solve": "single_pass", "twiss_in": TWISS_IN}},
                 "wiring": [
                     {
@@ -773,7 +794,7 @@ def _ab_tree(root: Path, **extra: Any) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
     _save(
-        root / "decks" / "ab.json",
+        root / "simulation" / "decks" / "ab.json",
         [
             at.Drift("D0", 1.0),
             at.Quadrupole("A", 0.2, K_A),
@@ -796,7 +817,9 @@ def _with_readback_nominal(root: Path, nominal: float) -> Path:
 
 class TestBuildFacility:
     def test_the_wiring_default_is_the_inverted_first_slice(self, tmp_path):
-        document = build_facility(_ab_tree(tmp_path / "facility"), project_name="p")
+        document = build_facility(
+            _ab_tree(tmp_path / "facility"), project_name="p", extra_checks=FRAMEWORK_CHECKS
+        )
         record = document["models"][0]["wiring"][0]
         assert record["default"] == pytest.approx(INVERTED, abs=1e-12)
         device = document["devices"][0]
@@ -806,16 +829,18 @@ class TestBuildFacility:
         band = {"records": [{"address": "Q1:RB", "min_value": INVERTED + 1, "max_value": 9}]}
         root = _ab_tree(tmp_path / "facility", **{"limits.yaml": band})
         with pytest.raises(FacilityBuildError) as caught:
-            build_facility(root, project_name="p")
+            build_facility(root, project_name="p", extra_checks=FRAMEWORK_CHECKS)
         assert (caught.value.kind, caught.value.record_id) == ("seed-invalid", "Q1:RB")
 
     def test_an_unwired_readback_at_its_setpoint_default_builds(self, tmp_path):
         root = _with_readback_nominal(tmp_path / "facility", INVERTED)
-        build_facility(root, project_name="p")
+        build_facility(root, project_name="p", extra_checks=FRAMEWORK_CHECKS)
 
     def test_an_unwired_readback_off_its_setpoint_default_stops(self, tmp_path):
         root = _with_readback_nominal(tmp_path / "facility", 0.5)
-        report = run_stages(root, project_name="p", later=LATER_STAGES)
+        report = run_stages(
+            root, project_name="p", later=LATER_STAGES, extra_checks=FRAMEWORK_CHECKS
+        )
         assert _lines(report) == [
             f"facility: seed-invalid: channel Q1:RB — `nominal` 0.5 differs from its setpoint "
             f"Q1:SP's {INVERTED}; fix: remove `nominal` from Q1:RB; a paired readback starts "
@@ -823,7 +848,9 @@ class TestBuildFacility:
         ]
 
     def test_a_missing_directory_is_the_zero_source_file(self, tmp_path):
-        document = build_facility(tmp_path / "absent", project_name="my proj")
+        document = build_facility(
+            tmp_path / "absent", project_name="my proj", extra_checks=FRAMEWORK_CHECKS
+        )
         assert document["identity"] == {"code": "my_proj", "name": "my proj"}
         assert document["models"] == [{"name": "texture", "engine": "texture"}]
         assert document["devices"] == document["channels"] == document["places"] == []
@@ -832,4 +859,8 @@ class TestBuildFacility:
         files = _tree()
         files["records/places.yaml"][1]["span"]["to_marker"] = "NOPE"
         with pytest.raises(FacilityBuildError, match="span-invalid: place SR/A"):
-            build_facility(_write(tmp_path / "facility", copy.deepcopy(files)), project_name="p")
+            build_facility(
+                _write(tmp_path / "facility", copy.deepcopy(files)),
+                project_name="p",
+                extra_checks=FRAMEWORK_CHECKS,
+            )

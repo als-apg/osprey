@@ -42,11 +42,12 @@ import yaml
 from click.testing import CliRunner, Result
 
 from osprey.cli.main import cli
-from osprey.facility import DEFAULT_ROLE
-from osprey.facility.records import FacilityRecords
 from osprey_connectors import yaml_loader
+from osprey_facility import DEFAULT_ROLE
+from osprey_facility.records import FacilityRecords
+from osprey_facility_tests._mml_trees import names
 from tests.cli._lifecycle_build import rendered_config
-from tests.fixtures.mml._trees import names
+from tests.facility._limits_render import without_limits_findings
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = _REPO_ROOT / "tests" / "fixtures" / "mml"
@@ -87,7 +88,7 @@ SERVED_MODELS_FILE = "served_models.json"
 
 #: The facility description of a deployment, and the limits file an import
 #: seeds into it, both relative to the repo.
-FACILITY_DIR = "data/facility"
+FACILITY_DIR = "facility"
 FACILITY_LIMITS = f"{FACILITY_DIR}/limits.yaml"
 
 #: The line a build stage prints for a setpoint that starts outside its band:
@@ -132,7 +133,7 @@ def stage_export(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 def facility_mapping(fixture: Path) -> Path:
     """The reviewed mapping ``facility import mml`` reads, committed beside a tree."""
-    from osprey.facility.layers.mml.mapping import MAPPING_FILE
+    from osprey_facility.layers.mml.mapping import MAPPING_FILE
 
     return fixture / MAPPING_FILE
 
@@ -142,7 +143,7 @@ def import_facility(runner: CliRunner, repo: Path, exports: Sequence[str], mappi
 
     Every export of a facility goes in one call, as the verb takes them.
     """
-    from osprey.facility.layers.mml.mapping import MAPPING_FILE
+    from osprey_facility.layers.mml.mapping import MAPPING_FILE
 
     target = repo / FACILITY_DIR / MAPPING_FILE
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -190,7 +191,7 @@ def apply_seed_invalid_remedies(
 
     ``osprey facility validate`` runs the build's own stages and writes nothing,
     so its stderr is where the stops are read. Each line names one address, and
-    exactly that record of the deployment's ``data/facility/limits.yaml`` is
+    exactly that record of the deployment's ``facility/limits.yaml`` is
     widened to hold the nominal the line states. After a widening the verb runs
     once more, render included; a run with no stop is already the clean run. The
     clean run must print the tree's build warnings and response-check
@@ -218,7 +219,11 @@ def apply_seed_invalid_remedies(
 
     clean = runner.invoke(cli, where, catch_exceptions=False) if stops else stopped
     assert clean.exit_code == 0, clean.output
-    printed = [line for line in clean.stderr.splitlines() if not line.startswith(VIEW_NOTE)]
+    printed = [
+        line
+        for line in without_limits_findings(clean.stderr).splitlines()
+        if not line.startswith(VIEW_NOTE)
+    ]
     if responses is None:
         assert all(line.startswith(RESPONSE_CHECK) for line in printed), clean.stderr
     else:
@@ -249,11 +254,49 @@ def expected_response_lines(tree: str) -> tuple[str, ...]:
         SYNTHETIC_LINE,
     )
 
-    return {
+    checks = {
         "nsls2": (NSLS2_LINES[0], NSLS2_LINES[1]),
         "spear3": (*SPEAR3_WRAPPED_LINES, SPEAR3_LINE),
         "synthetic": (SYNTHETIC_LINE,),
     }[tree]
+    return (*checks, *unnameable_lines(tree))
+
+
+def unnameable_lines(tree: str) -> tuple[str, ...]:
+    """The build warning naming each channel of a fixture tree's exports a run cannot record.
+
+    The addresses are read from the tree's ``*.ao.json`` exports, in export
+    order, which is the roster order the warning names them in; a tree with no
+    such channel prints no warning.
+    """
+    from osprey_facility.plan_names import is_plan_name
+
+    addresses: dict[str, None] = {}
+
+    def collect(node: Any) -> None:
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key == "ChannelNames":
+                    names = value if isinstance(value, list) else [value]
+                    addresses.update(
+                        dict.fromkeys(
+                            name
+                            for name in names
+                            if isinstance(name, str) and name and not is_plan_name(name)
+                        )
+                    )
+                else:
+                    collect(value)
+        elif isinstance(node, list):
+            for value in node:
+                collect(value)
+
+    for export in sorted((FIXTURES / tree).glob("*.ao.json")):
+        collect(json.loads(export.read_text(encoding="utf-8")))
+    if not addresses:
+        return ()
+    summary = f"⚠ {len(addresses)} channel(s) whose address holds `.` or `/` are no plan device"
+    return (summary, *(f"  {address}" for address in addresses))
 
 
 def build_past_the_seed_stops(
@@ -517,7 +560,7 @@ class TestTheFacilityImportOfATwoZeroExport:
     ) -> None:
         """One line, and the preset's records are gone.
 
-        The preset's ``classes.yaml`` goes with the rest of the bundled
+        The preset's ``vocabulary/classes.yaml`` goes with the rest of the bundled
         facility, and the import seeds the tree's own classes in its place, so
         the build reaches the limits records rather than stopping on a class
         nothing declares.
@@ -537,9 +580,9 @@ class TestTheFacilityImportOfATwoZeroExport:
             lines[0] == f"import mml: replaced the bundled example facility ({len(packaged)} files)"
         )
         assert not (facility / "records").exists()
-        assert (PACKAGED_FACILITY / "classes.yaml").is_file()
-        assert (facility / "classes.yaml").read_text(encoding="utf-8") != (
-            PACKAGED_FACILITY / "classes.yaml"
+        assert (PACKAGED_FACILITY / "vocabulary" / "classes.yaml").is_file()
+        assert (facility / "vocabulary" / "classes.yaml").read_text(encoding="utf-8") != (
+            PACKAGED_FACILITY / "vocabulary" / "classes.yaml"
         ).read_text(encoding="utf-8")
         assert (facility / "imported" / "mml" / "channels.yaml").is_file()
 
@@ -605,9 +648,9 @@ class TestTheFacilityImportOfATwoZeroExport:
         self, served_repo: dict, tmp_path: Path
     ) -> None:
         """A fresh import of the same exports differs only in the widened edges."""
-        from osprey.facility.layers import HEADER
-        from osprey.facility.layers.mml.importer import import_mml
-        from osprey.facility.layers.mml.mapping import MAPPING_FILE
+        from osprey_facility.layers import HEADER
+        from osprey_facility.layers.mml.importer import import_mml
+        from osprey_facility.layers.mml.mapping import MAPPING_FILE
 
         fixture = FIXTURES / served_repo["fixture"]
         fresh = tmp_path / FACILITY_DIR
@@ -636,7 +679,7 @@ class TestTheBandsOfAHarvestedTree:
     def test_the_served_bands_are_the_facility_limits_records(self, served_repo: dict) -> None:
         """What the container reads is the limits view of the facility description.
 
-        The build writes ``channel_limits.json`` from ``data/facility/limits.yaml``,
+        The build writes ``channel_limits.json`` from ``facility/limits.yaml``,
         so the bands are the records the import seeded and the remedy widened: one entry per
         record, with that record's bounds, and no entry the records do not hold.
         """

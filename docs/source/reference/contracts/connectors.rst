@@ -182,12 +182,38 @@ channel with no entry, has confirmation on. The database holds no ``defaults``
 block: a top-level ``defaults`` key, or an entry without ``writable``, fails the
 load. Switch it off for the channels a re-read cannot answer
 for -- a command channel that resets itself, a register that cannot be read back
--- so those writes report ``unrequested`` rather than ``unconfirmed``. A call
+-- so those writes report ``unrequested`` rather than ``unconfirmed``. A
+command whose status reports when what it started is over needs no re-read
+when it is fired: ``fire`` (below) writes it with confirmation off and
+confirms it by waiting for the status. A call
 site may pass ``confirm=True`` or ``confirm=False`` to decide for one call;
 passing nothing means "no opinion" and leaves the choice to the configuration.
 ``write_multiple_channels()`` confirms each channel exactly as a single write
 would, which is why ``osprey.runtime.write_channels`` behaves like
 ``osprey.runtime.write_channel``.
+
+Firing a command
+~~~~~~~~~~~~~~~~
+
+A command is a channel written to start something, such as a reset; what it
+starts is its act, and a status channel reports when the act is over.
+``osprey_connectors.command.fire(connector, act, value)`` writes a command
+channel once and returns when its status says the act is over. A
+``CommandAct`` names the command, the status, the value the status reads when
+``idle`` and the longest one act may take (``timeout_s``). ``fire`` subscribes
+to the status before it writes, so no update the write causes is missed, and
+reads it; a status that is not idle refuses the act with ``CommandBusyError``
+and nothing is written. It then
+writes the command with ``confirm=False``, because the wait confirms the write
+more strongly than a re-read, and waits for a status update that is not idle
+followed by one that is. The status is compared with ``values_match``, the rule
+a write's confirmation uses. A status that does not leave idle within
+``start_s`` seconds of the write (a keyword of ``fire``; at most, and by
+default, ``timeout_s``) raises ``CommandNoEffectError``; one that leaves and does not come back within
+``timeout_s`` raises ``CommandTimeoutError``; a status that cannot be
+subscribed, read or compared, or whose connection drops, raises
+``CommandStatusError``. Every other write of the command is confirmed as its
+limits entry says.
 
 What a batch means
 ~~~~~~~~~~~~~~~~~~
@@ -216,8 +242,9 @@ is asked again right before the send: a switch turned off, a hold or a stop
 that arrived during the checks refuses every write not yet sent.
 
 A batch does not raise ``ChannelLimitsViolationError``; a limits refusal is a
-``refused`` row with reason ``LIMITS``. The EPICS connector sends the puts of a
-batch together; the other connectors send them in the order given.
+``refused`` row with reason ``LIMITS``. The EPICS connector and the simulator
+served in process send the writes of a batch together; the other connectors
+send them in the order given.
 
 A caller that must not proceed on a batch passes its results to
 ``raise_for_write_results()``, which raises for a refused write before the
@@ -504,13 +531,12 @@ Earlier releases armed writes per connector type, with
 ``control_system.connector.<type>.writes_enabled``. Those keys are retired.
 
 - **Run** ``osprey init --revalidate``. It rewrites every layer to the tier
-  key in place.
-- **Until you do**, each retired key builds with one warning naming the new
-  key. A layer with a literal ``true`` in its flat or any per-type key reads
-  ``writes: allowed`` --- for every machine, not only the type it named; any
-  other value reads ``never``. A shared login always reads ``never``. A file that
-  spells both the retired and the new key is refused. The retired keys are
-  refused in the next stable release.
+  key in place: a layer with a literal ``true`` in its flat or any per-type key
+  becomes ``writes: allowed`` --- for every machine, not only the type it
+  named; any other value becomes ``never``. A shared login always becomes
+  ``never``.
+- **Until you do**, ``osprey build`` and ``osprey validate`` refuse the profile,
+  naming the retired key and the command that rewrites it.
 - **A render built before this release** is not reread with the old rule: at
   run time it has no tier key and reads ``never`` until it is rebuilt.
 - **Every machine starts at off.** After the rebuild, nothing writes until a
@@ -520,14 +546,12 @@ Earlier releases armed writes per connector type, with
   ``claude_code.permissions.remove_deny`` that lifts ``Bash`` or ``Monitor``
   fails the build: a shell reaches the switch and the connectors around every
   gate. On a ``never`` render it stays a warning.
-- **Two countdowns, warn now, refused in the next stable release.** A facility
-  tool that
-  a server lists under ``permissions.ask``, or whose name carries a
-  destructive marker, and that is missing from that server's
-  ``mcp_servers.<server>.writes`` list, is a build warning.
-  ``control_system.write_tools`` still gates its entries per call, now on the
-  real machine's switch, and warns; move them to
-  ``mcp_servers.<server>.writes``.
+- **Two edits by hand.** A facility tool that a server lists under
+  ``permissions.ask``, or whose name carries a destructive marker, and that is
+  missing from that server's ``mcp_servers.<server>.writes`` list, fails the
+  build: add it to the list. A non-empty ``control_system.write_tools`` fails
+  the build too: move each entry to its server's
+  ``mcp_servers.<server>.writes`` and delete the key.
 - **Shared containers read a login→tier map.** The Bluesky queue and dispatch
   workers carry every login's job, so the build renders
   ``control_system.login_tiers`` (``{login: never | asked | allowed}``) into their
@@ -535,6 +559,16 @@ Earlier releases armed writes per connector type, with
   owner's mapped tier and the owner's switch; an owner the map does not name
   is refused ``owner_unknown``. Nothing at run time writes the map: rebuild
   after a roster change.
+- **A shared container's tier is its logins'.** A container that answers for
+  the logins it serves (a Bluesky lane, the optimizer, an application backend
+  that sets ``drives_target``) is staged at the highest tier a login in the map
+  holds, not at the root render's ``control_system.writes``. The root's tier is
+  the ceiling of the root agent alone, so a root at ``never`` no longer stops a
+  login at ``asked`` or ``allowed`` from writing through such a container, and
+  a root at ``allowed`` arms none whose logins are all ``never``. Each write is
+  still held to its owner's own tier and switch. The dispatch worker is not
+  one of them: it runs an agent of one render and keeps that render's tier. A
+  map that names nobody leaves the container at the root's tier.
 
 .. _connector-write-door:
 
@@ -621,7 +655,7 @@ block:
   setting: the deployment mounts one limits file, and every target is checked
   against it. A profile that states it is refused by ``osprey build``,
   ``osprey validate`` and ``osprey facility validate``: ``osprey build`` writes
-  ``data/channel_limits.json`` from ``data/facility/limits.yaml`` and sets
+  ``data/channel_limits.json`` from ``facility/limits.yaml`` and sets
   ``control_system.limits_checking.database_path`` to it in the rendered config.
 - **Only explicit values decide.** ``mode`` is ``exclusive``, ``optional``, or
   unstated. With limits checking enabled, a ``mode`` that no key states refuses

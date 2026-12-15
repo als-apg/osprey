@@ -306,6 +306,39 @@ export function queueArmed(status) {
   return Boolean(status) && status?.available === true && status?.queue_autostart_enabled === true;
 }
 
+/**
+ * The write request the running plan waits on, from the bridge's
+ * `awaiting_approval` summary key, or `null` when there is none or it is not
+ * the shape the bridge publishes.
+ *
+ * @param {QueueStatus|null} status
+ * @returns {{owner: string, target: string, steps: number, label: string}|null}
+ */
+export function awaitingApproval(status) {
+  const value = status ? status.awaiting_approval : null;
+  if (!value || typeof value !== 'object') return null;
+  const { owner, target, steps, label } = /** @type {Record<string, unknown>} */ (value);
+  if (typeof owner !== 'string' || typeof target !== 'string' || typeof steps !== 'number') {
+    return null;
+  }
+  return { owner, target, steps, label: typeof label === 'string' ? label : '' };
+}
+
+/**
+ * The running plan's progress line while it waits for an approval: who must
+ * approve how many writes, and where.
+ *
+ * @param {{owner: string, target: string, steps: number}} awaiting
+ * @returns {string}
+ */
+export function awaitingApprovalLine(awaiting) {
+  const writes = awaiting.steps === 1 ? '1 write' : `${awaiting.steps} writes`;
+  return (
+    `Waiting for ${awaiting.owner} to approve ${writes} on ${awaiting.target} — ` +
+    'web terminal: write switch → Programs → Review'
+  );
+}
+
 /** @typedef {'ok'|'info'|'warn'|'err'|'neutral'} BadgeTone */
 
 /**
@@ -356,6 +389,24 @@ export function describeQueueStatus(status) {
   }
   /** @param {string} sentence */
   const hint = (sentence) => `${sentence} (manager: ${raw})`;
+  const awaiting = awaitingApproval(status);
+  if (awaiting !== null && raw !== 'idle') {
+    // The manager calls this plan executing; it has moved nothing and waits
+    // for a person. Said first, because it is the one thing to do next.
+    const writes = awaiting.steps === 1 ? '1 write' : `${awaiting.steps} writes`;
+    return {
+      label: 'awaiting approval',
+      tone: 'warn',
+      note:
+        `The running plan waits for ${awaiting.owner} to approve ${writes} on ` +
+        `${awaiting.target}. Nothing has moved yet.`,
+      raw,
+      hint: hint(
+        'Approve it in the web terminal: the write switch, then Programs → Review. ' +
+          'Abort drops the plan and the request.'
+      ),
+    };
+  }
   if (status.queue_stop_pending === true) {
     return {
       label: 'stopping after current',
@@ -635,7 +686,8 @@ export function abortControl(state) {
   }
   return {
     note: running
-      ? 'Click again to abort: the rest of the running plan is dropped, and hardware stays where it is.'
+      ? 'Click again to abort: the rest of the running plan is dropped. ' +
+        'A device with a stop command is sent it; one without keeps moving to its target.'
       : 'No plan is running in the last frame seen; the abort is still sent and the bridge answers.',
     running,
   };
@@ -841,8 +893,8 @@ export function abortButtonClass(confirmArmed) {
  *
  * `writeOutcomeTone` reserves green for outcomes that cannot move hardware,
  * which an abort technically satisfies — and green would still be wrong. A
- * successful abort means a plan was destroyed and the machine is sitting at
- * whatever position it stopped at; that is a moment to register, not to
+ * successful abort means a plan was destroyed and a device without a stop
+ * command may still be moving; that is a moment to register, not to
  * celebrate.
  *
  * @returns {'warn'}
@@ -859,20 +911,23 @@ export function abortOutcomeTone() {
  * did, and substituting a local sentence for it is how a panel ends up
  * describing an event differently from the agent.
  *
- * `abort_pending` is reported as still unwinding, never as a failure: the
- * bridge only sets it on a body whose `aborted` is true.
+ * `abort_pending` means the bridge waited for the run to end after the abort
+ * and did not see it end, so the message never claims the plan was dropped:
+ * it may still be running.
  *
  * @param {any} body
  * @returns {string}
  */
 export function abortSuccessMessage(body) {
+  const pending = body && typeof body === 'object' && body.abort_pending === true;
   const parts = [
-    'Abort sent — the running plan was stopped where it was. Hardware is left ' +
-      'wherever the plan stopped; check positions before anything else runs.',
+    pending
+      ? 'Abort sent, but the plan had not ended when the bridge stopped waiting: ' +
+        'it may still be running. Check the queue.'
+      : 'Abort sent — the rest of the running plan was dropped.',
+    'A device with a stop command is sent it; one without keeps moving to its ' +
+      'target. Check positions before anything else runs.',
   ];
-  if (body && typeof body === 'object' && body.abort_pending === true) {
-    parts.push('The manager is still unwinding the run.');
-  }
   const msg = body && typeof body === 'object' ? body.msg : null;
   if (typeof msg === 'string' && msg.trim() !== '') parts.push(`Manager: ${msg}`);
   return parts.join(' ');

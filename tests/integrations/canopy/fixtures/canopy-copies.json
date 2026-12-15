@@ -1,10 +1,10 @@
 {
-  "canopy": "8752ab771341e22460f39a0f8d2a3691aa3137bc",
+  "canopy": "d23339408d0143e9eeaf3a85f104489527c703b5",
   "copies": [
     {
       "canopy_path": "tests/canopy_mcp/fixtures/ir-map.json",
       "osprey_path": "tests/integrations/canopy/fixtures/ir-map.json",
-      "blob": "c4622daded7a18e287a00fee9e2a69c63a11e9e5"
+      "blob": "a657596d90f8bae814408141b2abb4caca24347a"
     },
     {
       "canopy_path": "tests/canopy_mcp/fixtures/grammar-vectors.json",
@@ -14,7 +14,7 @@
     {
       "canopy_path": "tests/canopy_mcp/fixtures/listing-vectors.json",
       "osprey_path": "tests/integrations/canopy/fixtures/listing-vectors.json",
-      "blob": "95318eb3f99305d25ccb1a7156f3fadcee5811c0"
+      "blob": "63d53ee2c0b4077ba7fe78a1e5d7db8f4f013e69"
     },
     {
       "canopy_path": "tests/canopy_mcp/fixtures/collections/match-vectors.json",
@@ -24,7 +24,7 @@
     {
       "canopy_path": "src/canopy_mcp/skill/SKILL.md",
       "osprey_path": "src/osprey/templates/claude_code/claude/skills/canopy-panel-builder/SKILL.md",
-      "blob": "9e42d5fbd9eca5a2e7df682987d8ef83aa7c78cb"
+      "blob": "50677f98efff8da8e8c512a90859b9844bb6b3e0"
     },
     {
       "canopy_path": "src/canopy_mcp/skill/operator/SKILL.md",

@@ -1,0 +1,1 @@
+A wiring slice takes a `factor`, what one magnet gives of its design at the same setpoint, apart from its `weight`: a write lands times both, and the setpoint's start value is the deck's design value whatever the factors.

@@ -25,8 +25,8 @@ from osprey.cli.build_profile import resolve_build_profile
 from osprey.cli.templates import claude_code
 from osprey.cli.templates.claude_code import build_claude_code_context
 from osprey.cli.templates.manager import TemplateManager
-from osprey.facility.errors import FacilityBuildError
 from osprey.registry.mcp import governed_write_tools, resolve_servers
+from osprey_facility.errors import FacilityBuildError
 
 #: The presets the project ships.
 PRESETS = ("hello-world", "demo")
@@ -119,20 +119,10 @@ class TestFacilityTools:
         servers = resolve_servers({"servers": {"plc": _facility(writes=["set_output"])}}, {})
         assert "mcp__plc__set_output" in governed_write_tools(servers)
 
-    def test_writes_check_alone_is_not_governed(self) -> None:
-        spec = _facility(hooks={"pre_tool_use": ["writes_check"]})
-        servers = resolve_servers({"servers": {"plc": spec}}, {})
-        assert not any("plc" in tool for tool in governed_write_tools(servers))
-
     def test_approval_alone_is_not_governed(self) -> None:
         spec = _facility(hooks={"pre_tool_use": ["approval"]})
         servers = resolve_servers({"servers": {"plc": spec}}, {})
         assert not any("plc" in tool for tool in governed_write_tools(servers))
-
-    def test_a_whole_server_pair_yields_the_wildcard(self) -> None:
-        spec = _facility(hooks={"pre_tool_use": ["writes_check", "approval"]})
-        servers = resolve_servers({"servers": {"plc": spec}}, {})
-        assert "mcp__plc__.*" in governed_write_tools(servers)
 
 
 class TestRender:
@@ -287,18 +277,9 @@ class TestFloor:
         message = self._stop(_rendered(**NO_DEFAULT_GOVERNED, plc=_facility(writes=["go"])))
         assert "governed tool `mcp__plc__go`" in message
 
-    def test_a_whole_server_pair_is_named_by_its_matcher(self) -> None:
-        spec = _facility(hooks={"pre_tool_use": ["writes_check", "approval"]})
-        message = self._stop(_rendered(**NO_DEFAULT_GOVERNED, plc=spec))
-        assert "governed tool `mcp__plc__.*`" in message
-
     def test_a_clones_tool_on_a_disabled_template_is_named(self) -> None:
         rendered = _rendered(**NO_DEFAULT_GOVERNED, pybis={"extends": "python"})
         assert "governed tool `execute`" in self._stop(rendered)
-
-    def test_a_writes_check_only_tool_asks_nobody_here(self) -> None:
-        spec = _facility(hooks={"pre_tool_use": ["writes_check"]})
-        check_approval_hook_selected(_rendered(**NO_DEFAULT_GOVERNED, plc=spec), ["error-guidance"])
 
     def test_a_render_with_the_hook_passes(self) -> None:
         check_approval_hook_selected(_rendered(), ["approval"])

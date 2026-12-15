@@ -32,7 +32,7 @@ def _init_repo(tmp_path: Path, *config_lines: str) -> Path:
 
 def _site_helper(repo: Path, model: str) -> None:
     """Ship the deployment's own agent file ``agents/site-helper.md``."""
-    agents = repo / "agents"
+    agents = repo / "agent" / "agents"
     agents.mkdir(exist_ok=True)
     (agents / "site-helper.md").write_text(
         "---\n"
@@ -79,7 +79,7 @@ def test_a_pin_the_profile_agent_file_overrides_is_refused(tmp_path, caplog):
         result = invoke_build(repo)
 
     assert result.exit_code != 0
-    assert "claude-haiku-4-5 is not what agents/site-helper.md runs (claude-sonnet-5)" in (
+    assert "claude-haiku-4-5 is not what agent/agents/site-helper.md runs (claude-sonnet-5)" in (
         caplog.text
     )
     assert "so set model: there or remove the pin" in caplog.text

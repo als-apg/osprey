@@ -18,12 +18,18 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
 from osprey.deployment.host_binding import HostBinding, host_binding_of, osprey_owns_binding
 from osprey.dispatch_pool_defaults import DEFAULT_MAX_CONCURRENT_RUNS, DEFAULT_MAX_QUEUE_DEPTH
-from osprey.port_layout import DEFAULT_PORT_BASE, SLOTS_BY_NAME, default_port, layout_ports
+from osprey.port_layout import (
+    DEFAULT_PORT_BASE,
+    SLOTS_BY_NAME,
+    layout_port_field,
+    layout_ports,
+)
+from osprey.repo_layout import entry as root_entry
 from osprey.utils.workspace import LAYER_DIRNAMES, TIERS_DIRNAME, layer_dir_kind
 from osprey_connectors.connection import ENV_NAME_RE
 
@@ -33,6 +39,14 @@ WatchdogsBlock = dict[str, dict[str, Any]]
 The rules, and the parsed definitions, are :mod:`osprey.services.watchdog.config`'s:
 one parser serves profile validation and the runtime, and a render writes the
 block back out, so the profile keeps the map itself rather than a parsed copy."""
+
+MOUNT_KEYS: tuple[str, ...] = ("source", "target")
+"""The keys of one ``mounts:`` entry. There is no mode key: every mount is read-only."""
+
+RESERVED_MOUNT_TARGETS: tuple[str, ...] = ("/app", "/osprey")
+"""Container directories a ``mounts:`` target may not be, be inside or hold:
+the project image's own files, and where the application runtime binds the
+container's config, state, spool and control tree."""
 
 NetworkMode = Literal["bridge", "host"]
 """How a deployed service attaches to the network."""
@@ -83,6 +97,89 @@ def network_mode_errors(value: Any, key: str) -> list[str]:
         # re-read the same line looking for a typo that is not there.
         message += ". A bare yes/no/on/off in YAML parses as a boolean — quote the value."
     return [message]
+
+
+def mounts_errors(value: Any, key: str) -> list[str]:
+    """Return the problems with one ``mounts:`` list (empty when valid).
+
+    The ``mounts:`` axis binds host paths read-only into an application's
+    ``runtime: osprey`` container: a lattice repository on a network share, a
+    physics code's binaries the project image does not carry. Each entry is a
+    mapping of exactly ``source``, an absolute host path spelled literally, and
+    ``target``, an absolute container path outside
+    :data:`RESERVED_MOUNT_TARGETS`. Accumulates rather than raises, like
+    :func:`network_mode_errors`. Whether a source exposes a path the deployment
+    protects is the render's check, which knows those paths.
+
+    Args:
+        value: The declared list, exactly as it came out of the YAML.
+        key: Dotted path of the declaration, used verbatim in the messages.
+
+    Returns:
+        Human-readable error messages; empty when every entry is well-formed.
+    """
+    if not isinstance(value, list):
+        return [f"{key} must be a list of {{source, target}} mappings (got {type(value).__name__})"]
+    errors: list[str] = []
+    targets: dict[str, int] = {}
+    for index, entry in enumerate(value):
+        where = f"{key}[{index}]"
+        if not isinstance(entry, dict):
+            errors.append(
+                f"{where} must be a mapping of source and target (got {type(entry).__name__})"
+            )
+            continue
+        errors.extend(
+            f"{where}.{extra} is not a key of a mount ({', '.join(MOUNT_KEYS)}): every "
+            "mount is read-only"
+            for extra in sorted(str(name) for name in entry if name not in MOUNT_KEYS)
+        )
+        if missing := [name for name in MOUNT_KEYS if name not in entry]:
+            errors.append(f"{where} lacks {' and '.join(missing)}")
+            continue
+        source, target = entry["source"], entry["target"]
+        if isinstance(source, str) and "$" in source:
+            errors.append(
+                f"{where}.source may not carry a variable (got {source!r}): its value is "
+                "unknown when the deployment is rendered"
+            )
+        elif not isinstance(source, str) or not source.startswith("/"):
+            errors.append(f"{where}.source must be an absolute host path (got {source!r})")
+        if not isinstance(target, str) or not target.startswith("/"):
+            errors.append(f"{where}.target must be an absolute container path (got {target!r})")
+            continue
+        if "$" in target:
+            errors.append(f"{where}.target may not carry a variable (got {target!r})")
+            continue
+        parts = PurePosixPath(target).parts
+        if ".." in parts:
+            errors.append(f"{where}.target may not carry `..` (got {target!r})")
+            continue
+        normal = PurePosixPath(target).as_posix()
+        if normal == "/":
+            errors.append(f"{where}.target is the container's root")
+            continue
+        reserved = next(
+            (
+                root
+                for root in RESERVED_MOUNT_TARGETS
+                if normal == root or normal.startswith(f"{root}/")
+            ),
+            None,
+        )
+        if reserved is not None:
+            errors.append(
+                f"{where}.target is inside {reserved}, which the container's own files and "
+                f"binds use (got {target!r})"
+            )
+            continue
+        if normal in targets:
+            errors.append(
+                f"{where}.target {normal} is already the target of {key}[{targets[normal]}]"
+            )
+            continue
+        targets[normal] = index
+    return errors
 
 
 def env_names_errors(value: Any, key: str) -> list[str]:
@@ -195,6 +292,10 @@ class McpServerDef:
     condition: str | None = None
     # The application this server is projected for; None for any other server.
     app: str | None = None
+    # An application server's confirm tools as bare names: each acts outside
+    # the control system and is put to a person on every call. Projected from
+    # the application's ``tools.confirm``; None for any other server.
+    confirms: list[str] | None = None
 
 
 ListsMode = Literal["own", "add"]
@@ -223,6 +324,10 @@ class AppServiceAxes:
     so every bad spelling is reported at once."""
     env: Any = None
     """Host variable names passed through to the container; ``None`` adds none."""
+    mounts: Any = None
+    """Host directories or files a ``runtime: osprey`` container is bound
+    read-only (``[{source, target}]``, checked by :func:`mounts_errors`);
+    ``None`` binds none."""
 
 
 @dataclass
@@ -552,7 +657,7 @@ def osprey_declares_binding(
     return osprey_owns_binding(
         name,
         template=entry.template if entry is not None else None,
-        claimed=(profile_dir / "services" / name).is_dir(),
+        claimed=(profile_dir / root_entry("services").path / name).is_dir(),
     )
 
 
@@ -571,7 +676,7 @@ class DispatchConfig:
     workspace_mode: Literal["isolated", "shared"] = "isolated"
     max_concurrent_runs: int = DEFAULT_MAX_CONCURRENT_RUNS
     max_queue_depth: int = DEFAULT_MAX_QUEUE_DEPTH
-    dispatcher_port: int = default_port("dispatcher")
+    dispatcher_port: int = layout_port_field("dispatcher")
     """Host port the event dispatcher publishes, at the layout's ``dispatcher``
     slot.
 
@@ -582,7 +687,7 @@ class DispatchConfig:
     base the profile resolved, so the rendered config and the compose
     templates' ``osprey_ports`` defaults name the same port."""
 
-    worker_port_base: int = default_port("worker", 1)
+    worker_port_base: int = layout_port_field("worker", 1)
     """Host port dispatch worker 1 publishes, at the first index of the layout's
     ``worker`` band. Worker *i* is at ``worker_port_base + (i - 1) *
     worker_port_stride``, and only in host-network mode: bridge-mode workers
@@ -613,7 +718,7 @@ class DispatchConfig:
     bridges then read runs through the dispatcher's ``/worker`` facade. Keys
     are minted per container by ``osprey up``."""
 
-    bus_port: int = default_port("dispatch_bus")
+    bus_port: int = layout_port_field("dispatch_bus")
     """Port the dispatcher binds its bus on, at the layout's ``dispatch_bus``
     slot. Read only when :attr:`transport` is ``bus``, and spent on the host only
     in host-network mode: on the compose bridge the workers reach it by the
@@ -965,7 +1070,7 @@ class BlueskyConfig:
     is derived and validated by :meth:`second_lane_port`.
     """
 
-    port: int = default_port("bluesky")
+    port: int = layout_port_field("bluesky")
     """Host port lane 1's bridge publishes, at the layout's ``bluesky`` slot.
 
     The default is that slot at the layout's own base; a profile that leaves the
@@ -973,7 +1078,7 @@ class BlueskyConfig:
 
     tiled_enabled: bool = False
 
-    tiled_port: int = default_port("tiled")
+    tiled_port: int = layout_port_field("tiled")
     """Host port the tiled data server publishes, at the layout's ``tiled``
     slot, filled from the profile's resolved base when left unspelled. Tiled is
     shared, so it stays on lane 1 even in a two-lane deploy."""
@@ -1079,12 +1184,13 @@ class BlueskyConfig:
     the bridge falls back to the same default when the env var is absent.
     """
 
-    live_max_rows_per_run: int = 10_000
-    """How many rows one run's buffer stores before it stops growing.
+    live_max_bytes_per_run: int = 20_000_000
+    """How many bytes of one run's values the bridge holds in memory before
+    the run's buffer stops growing, each number counted at 32 bytes.
 
-    A safety valve against a runaway or never-ending plan, not a normal-case
-    limit: rows past the cap are still COUNTED, so the run-data route keeps
-    reporting the true total over a truncated buffer.
+    A safety valve against a runaway plan or a wide array reading, not a
+    normal-case limit: rows past the cap are still COUNTED, so the run-data
+    route keeps reporting the true total over a truncated buffer.
 
     At the default value this key renders NOTHING into the compose file, and
     the bridge falls back to the same default when the env var is absent.
@@ -1203,7 +1309,7 @@ class BlueskyWebConfig:
     by :meth:`BuildProfile.validate`.
     """
 
-    port: int = default_port("bluesky_web")
+    port: int = layout_port_field("bluesky_web")
     """Host/container port the sidecar's uvicorn process binds and publishes
     (see ``templates/services/bluesky_web/docker-compose.yml.j2``), at the
     layout's ``bluesky_web`` slot — filled from the profile's resolved base when
@@ -1221,7 +1327,7 @@ class OptimizerConfig:
     :meth:`BuildProfile.validate`.
     """
 
-    port: int = default_port("optimizer")
+    port: int = layout_port_field("optimizer")
     """Host/container port the optimizer API's uvicorn process binds and
     publishes, at the layout's ``optimizer`` slot — filled from the profile's
     resolved base when the key is left unspelled."""
@@ -1245,7 +1351,7 @@ class OptimizerWebConfig:
     run an agent drafted. Validated by :meth:`BuildProfile.validate`.
     """
 
-    port: int = default_port("optimizer_web")
+    port: int = layout_port_field("optimizer_web")
     """Host/container port the sidecar's uvicorn process binds and publishes,
     at the layout's ``optimizer_web`` slot — filled from the profile's resolved
     base when the key is left unspelled."""
@@ -1328,6 +1434,13 @@ class GChatBridgeProfileConfig:
     """Whether the bridge turns the agent's ``<@ID>`` into a real @mention of a
     space member, rendered as ``GCHAT_MENTIONS`` in the service's compose
     template. This default is the one place the build-side default lives.
+    """
+
+    progress_card: bool = True
+    """Whether the bridge's ack becomes a card that shows what the run is doing
+    until the answer arrives, rendered as ``GCHAT_PROGRESS_CARD`` in the
+    service's compose template. This default is the one place the build-side
+    default lives.
     """
 
 

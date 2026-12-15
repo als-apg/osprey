@@ -1,0 +1,26 @@
+# One deckless ladder: off, standby, ready, run, lowest first. Off has a
+# command and no bit, so its press clears every bit; ready has a bit and no
+# command, so only a press of run sets it.
+- name: DEVICE
+  engine: ladder
+  settings:
+    ladder:
+      rungs: ["off", standby, ready, run]
+      bits: cumulative
+      start: standby
+  inputs:
+    - {address: DEV:MODE, engine: {refused_while: Local}}
+    - {address: DEV:PERMIT, engine: {refused_while: 0}}
+  wiring:
+    - address: DEV:OFF:CMD
+      engine: {rung: "off", signal: command}
+    - address: DEV:STANDBY:CMD
+      engine: {rung: standby, signal: command}
+    - address: DEV:STANDBY:ON
+      engine: {rung: standby, signal: state}
+    - address: DEV:READY:ON
+      engine: {rung: ready, signal: state}
+    - address: DEV:RUN:CMD
+      engine: {rung: run, signal: command}
+    - address: DEV:RUN:ON
+      engine: {rung: run, signal: state}

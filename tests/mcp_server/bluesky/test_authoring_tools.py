@@ -196,6 +196,32 @@ async def test_validate_plan_posts_name_and_sample_args(tmp_path, monkeypatch):
     assert data["passed"] is True
 
 
+async def test_validate_plan_relays_the_stand_ins_it_rehearsed_against(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    initialize_server_context()
+
+    body = {"passed": True, "reasons": [], "content_hash": "deadbeef", "stand_ins": ["ES1-MCA01"]}
+    with patch(f"{_MOD}._http_post_json", return_value=(200, body)):
+        result = await _validate_fn()(name="tiny", sample_args={"detector": "ES1-MCA01"})
+
+    data = extract_response_dict(result)
+    assert data["stand_ins"] == ["ES1-MCA01"]
+    assert (
+        data["note"] == "Rehearsed against a stand-in for ES1-MCA01; its columns are not the run's."
+    )
+
+
+async def test_validate_plan_with_no_stand_in_adds_no_note(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    initialize_server_context()
+
+    body = {"passed": True, "reasons": [], "content_hash": "deadbeef", "stand_ins": []}
+    with patch(f"{_MOD}._http_post_json", return_value=(200, body)):
+        result = await _validate_fn()(name="tiny")
+
+    assert "note" not in extract_response_dict(result)
+
+
 @pytest.mark.parametrize("dry_run_timeout", [30.0, 90.0])
 async def test_validate_plan_waits_for_the_dry_run_it_asked_for(
     tmp_path, monkeypatch, dry_run_timeout
@@ -370,7 +396,7 @@ def test_generated_metadata_block_is_exactly_the_three_declared_fields(
         "writes": False,
     }
     parsed = parse_plan_metadata_dict(metadata, source="three_field_plan.py")
-    assert parsed.model_dump() == metadata
+    assert parsed.model_dump(exclude_none=True) == metadata
 
 
 def test_write_session_plan_overwrite_changes_the_hash(client: TestClient):

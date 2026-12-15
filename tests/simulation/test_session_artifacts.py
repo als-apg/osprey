@@ -17,7 +17,6 @@ from typing import Any
 import pytest
 import yaml
 
-from osprey.facility.records import FacilityRecords
 from osprey.simulation.session_artifacts import (
     PLOT_DIV_ID,
     PLOT_STEP_S,
@@ -25,7 +24,10 @@ from osprey.simulation.session_artifacts import (
     render_artifact,
     render_session_artifacts,
 )
-from osprey.simulation.sessions import (
+from osprey_connectors.config import get_facility_timezone
+from osprey_connectors.simulation.series import anchored_instant
+from osprey_facility.records import FacilityRecords
+from osprey_facility.sessions import (
     AnswerStep,
     ArtifactSpec,
     ResolvedTurn,
@@ -34,29 +36,30 @@ from osprey.simulation.sessions import (
     parse_sessions,
     resolve,
 )
-from osprey_connectors.config import get_facility_timezone
-from osprey_connectors.simulation.series import anchored_instant
+from tests._archive_job import seeded_session_artifacts
+from tests._builds import FRAMEWORK_CHECKS
 
 TEMPLATE_FACILITY = Path(__file__).resolve().parents[2] / "src/osprey/templates/facilities/example"
-SCENARIO_FILE = TEMPLATE_FACILITY / "scenarios" / "demo-history.yaml"
+SCENARIO_FILE = TEMPLATE_FACILITY / "simulation" / "scenarios" / "demo-history.yaml"
 VIEW_CONFIG: dict[str, Any] = {"control_system": {"type": "virtual_accelerator"}}
 
 DCCT = "SR:DIAG:DCCT:01:CURRENT:RB"
 SR07 = "SR:VAC:GAUGE:SR07:PRESSURE:RB"
 ANCHOR = datetime(2026, 11, 5, 12, 0, 0, tzinfo=UTC)
 NAMES = ["demo-history"]
+SCENARIO = "demo-history"
 
 
 @pytest.fixture(scope="module")
 def project(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """A project whose render holds the example facility's simulator view, as a build writes it."""
-    from osprey.facility.build import build_facility
-    from osprey.facility.served import resolve_served
     from osprey.facility.views import ViewInputs
     from osprey.facility.views.simulator import write_simulator_view
+    from osprey_facility.build import build_facility
+    from osprey_facility.served import resolve_served
 
     root = tmp_path_factory.mktemp("project")
-    doc = build_facility(TEMPLATE_FACILITY, project_name="example")
+    doc = build_facility(TEMPLATE_FACILITY, project_name="example", extra_checks=FRAMEWORK_CHECKS)
     write_simulator_view(
         root / "data" / "simulator",
         ViewInputs(
@@ -78,7 +81,7 @@ def _sessions(anchor: datetime = ANCHOR):
 
 @pytest.fixture(scope="module")
 def payloads(project: Path) -> dict[tuple[str, str], ArtifactPayload]:
-    return render_session_artifacts(project, NAMES, _sessions(), ANCHOR)
+    return seeded_session_artifacts(project, NAMES, SCENARIO, _sessions(), ANCHOR)
 
 
 def _figure_traces(html: str) -> list[dict[str, Any]]:
@@ -269,7 +272,7 @@ def test_the_plot_samples_are_the_archive_samples(project: Path, payloads) -> No
 
 
 def test_the_same_anchor_renders_identical_bytes(project: Path, payloads) -> None:
-    again = render_session_artifacts(project, NAMES, _sessions(), ANCHOR)
+    again = seeded_session_artifacts(project, NAMES, SCENARIO, _sessions(), ANCHOR)
 
     assert again == payloads
     assert {key: p.fields() for key, p in again.items()} == {
@@ -279,7 +282,7 @@ def test_the_same_anchor_renders_identical_bytes(project: Path, payloads) -> Non
 
 def test_another_anchor_moves_the_plot(project: Path, payloads) -> None:
     later = datetime(2026, 11, 6, 12, 0, 0, tzinfo=UTC)
-    moved = render_session_artifacts(project, NAMES, _sessions(later), later)
+    moved = seeded_session_artifacts(project, NAMES, SCENARIO, _sessions(later), later)
 
     key = ("sector-7-beam-loss", "loss-plot")
     assert moved[key].content != payloads[key].content

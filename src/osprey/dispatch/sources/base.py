@@ -36,6 +36,13 @@ class TriggerSource(Protocol):
       1. register_routes(mcp_app)  -- factory time, synchronous, before app build
       2. await start(triggers, fire_callback)  -- lifespan startup, running loop
       3. await stop()  -- lifespan shutdown
+
+    A source that reads settings from the dispatcher's own environment may
+    name them in an optional class attribute ``host_env``, a tuple of
+    variable names. A deployment that uses the source in a trigger then has
+    those variables handed to the dispatcher's container from its env chain,
+    with nothing to declare in the profile. It is read with ``getattr``, so a
+    source without it is still a source.
     """
 
     source_type: ClassVar[str]

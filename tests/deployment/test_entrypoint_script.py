@@ -14,7 +14,7 @@ in it before ``exec gosu``. The set of directories is named by the render
 (``OSPREY_SPOOL_DIR``, ``OSPREY_CONTROL_CONTEXT_DIR``,
 ``OSPREY_CONTROL_CONTEXT_TREE``, ``OSPREY_FACILITY_BUNDLE_DIR``,
 ``OSPREY_ARIEL_MIRROR_DIR``, ``OSPREY_SIMULATOR_LOG_DIR``,
-``OSPREY_GUARDED_RUN_DIR``)
+``OSPREY_GUARDED_RUN_DIR``, ``OSPREY_CANOPY_VALUE_SETS_DIR``)
 and the gid is stat'd off the mount, never passed in. Root and system gids are refused, because a mount
 that presents one must not hand the agent's user a privileged group. The join
 grants membership and says only that. Whether a directory actually grants the
@@ -70,6 +70,9 @@ SIMULATOR_LOG_VAR = "OSPREY_SIMULATOR_LOG_DIR"
 #: Guarded runs' per-target locks, shared by every container that
 #: runs the agent, each under its own uid.
 GUARDED_RUN_VAR = "OSPREY_GUARDED_RUN_DIR"
+#: The screen viewer's saved value sets, read and replaced by every web
+#: terminal, each under its own uid.
+VALUE_SETS_VAR = "OSPREY_CANOPY_VALUE_SETS_DIR"
 #: Programs' write-authorization requests, bound READ-ONLY into every web
 #: terminal, which shows them on the approve card. Outside ``var/``.
 WRITE_REQUESTS_VAR = "OSPREY_WRITE_REQUESTS_DIR"
@@ -101,6 +104,7 @@ RENDER_NAMED_VARS = frozenset(
         MIRROR_VAR,
         SIMULATOR_LOG_VAR,
         GUARDED_RUN_VAR,
+        VALUE_SETS_VAR,
         WRITE_REQUESTS_VAR,
         WRITE_LEDGER_VIEW_VAR,
         AGENT_RECORD_SPOOL_VAR,
@@ -326,6 +330,7 @@ class TestScriptShape:
             CONTROL_TREE_VAR,
             SIMULATOR_LOG_VAR,
             GUARDED_RUN_VAR,
+            VALUE_SETS_VAR,
             AGENT_RECORD_SPOOL_VAR,
             AGENT_RECORD_DIR_VAR,
             AGENT_RECORD_ARCHIVE_VAR,
@@ -353,6 +358,7 @@ class TestScriptShape:
             CONTROL_TREE_VAR,
             SIMULATOR_LOG_VAR,
             GUARDED_RUN_VAR,
+            VALUE_SETS_VAR,
             AGENT_RECORD_SPOOL_VAR,
             AGENT_RECORD_DIR_VAR,
             AGENT_RECORD_ARCHIVE_VAR,
@@ -1363,27 +1369,23 @@ class TestTheSelinuxHint:
 
         assert self.HINT not in run.stderr, run.stderr
 
-    def test_a_super_privileged_container_adds_no_hint(self, sandbox: Sandbox):
+    @pytest.mark.parametrize(
+        "proc_attr",
+        [
+            # A super-privileged container.
+            pytest.param("system_u:system_r:spc_t:s0\0", id="spc_t"),
+            # An unconfined label.
+            pytest.param("unconfined_u:unconfined_r:unconfined_t:s0\0", id="unconfined"),
+        ],
+    )
+    def test_an_unconfining_label_adds_no_hint(self, sandbox: Sandbox, proc_attr: str):
         spool = sandbox.spool_mount(gid=3000)
 
         run = sandbox.run(
             spool_dir=spool,
             probe_rc=1,
             selinux_enforce=None,
-            proc_attr="system_u:system_r:spc_t:s0\0",
-        )
-
-        assert "cannot write" in run.stderr, run.stderr
-        assert "SELinux" not in run.stderr, run.stderr
-
-    def test_an_unconfined_label_adds_no_hint(self, sandbox: Sandbox):
-        spool = sandbox.spool_mount(gid=3000)
-
-        run = sandbox.run(
-            spool_dir=spool,
-            probe_rc=1,
-            selinux_enforce=None,
-            proc_attr="unconfined_u:unconfined_r:unconfined_t:s0\0",
+            proc_attr=proc_attr,
         )
 
         assert "cannot write" in run.stderr, run.stderr
@@ -1651,7 +1653,7 @@ class TestTheFloorInARootlessContainer:
             f"probe osprey -w {spool}",
             f"probe osprey -x {spool}",
         ]
-        assert "joined osprey to group root (gid 0)" in run.stderr
+        assert "joined osprey to group root (gid 0" in run.stderr
 
     def test_the_log_says_why_the_floor_was_lifted(self, sandbox: Sandbox):
         spool = sandbox.spool_mount(gid=0)
@@ -1660,8 +1662,27 @@ class TestTheFloorInARootlessContainer:
 
         lifted = [line for line in run.stderr.splitlines() if "rootless container" in line]
         assert len(lifted) == 1, run.stderr
+        assert "joined osprey to group root" in lifted[0]
         assert SPOOL_VAR in lifted[0]
         assert str(spool) in lifted[0]
+
+    def test_the_rootless_join_is_said_once_for_binds_sharing_gid_0(self, sandbox: Sandbox):
+        """Every bind the host user provisioned presents as gid 0, so the
+        rootless fact belongs to the one join, not to each bind: a start log
+        that repeats it per bind reads as a fault where there is none."""
+        spool = sandbox.spool_mount(gid=0)
+        bundle = sandbox.bundle_mount(gid=0)
+        mirror = sandbox.mirror_mount(gid=0)
+
+        run = sandbox.run(
+            spool_dir=spool, bundle_dir=bundle, mirror_dir=mirror, uid_map=ROOTLESS_UID_MAP
+        )
+
+        lifted = [line for line in run.stderr.splitlines() if "rootless container" in line]
+        assert len(lifted) == 1, run.stderr
+        assert "joined osprey to group root" in lifted[0]
+        assert _usermods(run) == ["usermod root osprey"]
+        assert _warnings(run) == [], run.stderr
 
     def test_gid_0_stays_refused_under_the_identity_map(self, sandbox: Sandbox):
         """A rootful daemon — Docker Desktop's remap included — runs under the

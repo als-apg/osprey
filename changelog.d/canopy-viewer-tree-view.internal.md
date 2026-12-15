@@ -1,0 +1,1 @@
+Record the payload's screen viewer at c1856258. The viewer renders only the tree rows in view, builds the tree from the server's compact tree view of the manifest, shows a loading bar while the listing, a screen or the page itself loads, and tells its host page when it is ready.

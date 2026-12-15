@@ -78,7 +78,8 @@ def _view(path: Path) -> Path:
             ]
         },
     }
-    view = path / "simulator"
+    # At ``data/simulator``, as in a render: a connector over it keeps its state under ``path``.
+    view = path / "data" / "simulator"
     view.mkdir(parents=True, exist_ok=True)
     for name, document in documents.items():
         (view / name).write_text(
@@ -166,9 +167,10 @@ async def test_a_stopped_channels_subscription_stays_quiet(connected: Any) -> No
     connector, state_dir = connected
     seen: list[Any] = []
     await connector.subscribe(HEARTBEAT, seen.append)
+    assert len(seen) == 1, "the current value, sent on subscribing"
     _activate(state_dir, STOP_M)
     await connector._notify()
-    assert seen == []
+    assert len(seen) == 1
 
 
 async def test_a_subscription_made_while_stopped_waits_and_is_told_disconnected(

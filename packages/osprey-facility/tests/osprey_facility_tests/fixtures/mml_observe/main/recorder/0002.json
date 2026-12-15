@@ -1,0 +1,137 @@
+{
+ "record": "osprey-mml-record/1",
+ "value": {
+  "class": "struct",
+  "elements": [
+   [
+    {
+     "class": "char",
+     "rows": [
+      "generic_entry:generic/obs_gen_set.m"
+     ],
+     "size": [
+      1,
+      35
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "generic_entry"
+     ],
+     "size": [
+      1,
+      13
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "<copy>/generic/obs_gen_set.m:3"
+     ],
+     "size": [
+      1,
+      30
+     ]
+    },
+    {
+     "class": "cell",
+     "data": [
+      {
+       "class": "char",
+       "rows": [
+        "a"
+       ],
+       "size": [
+        1,
+        1
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "b"
+       ],
+       "size": [
+        1,
+        1
+       ]
+      }
+     ],
+     "size": [
+      1,
+      2
+     ]
+    },
+    {
+     "class": "struct",
+     "elements": [
+      [
+       {
+        "class": "char",
+        "rows": [
+         "mml_record:class"
+        ],
+        "size": [
+         1,
+         16
+        ]
+       },
+       {
+        "class": "char",
+        "rows": [
+         "class matlab.ui.Figure at .outputs{1}('<credential:observe-selftest-site>') is not a class of the typed record"
+        ],
+        "size": [
+         1,
+         110
+        ]
+       },
+       {
+        "class": "char",
+        "rows": [
+         "matlab.ui.Figure"
+        ],
+        "size": [
+         1,
+         16
+        ]
+       },
+       {
+        "class": "char",
+        "rows": [
+         ".outputs{1}('<credential:observe-selftest-site>')"
+        ],
+        "size": [
+         1,
+         49
+        ]
+       }
+      ]
+     ],
+     "fields": [
+      "identifier",
+      "message",
+      "class",
+      "path"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    }
+   ]
+  ],
+  "fields": [
+   "breakpoint",
+   "kind",
+   "site",
+   "workspace",
+   "error"
+  ],
+  "size": [
+   1,
+   1
+  ]
+ }
+}

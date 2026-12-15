@@ -1,6 +1,6 @@
 """Stepped measurements pyAML's shipped tools cannot express, run as one method call.
 
-pyAML 0.3.2's tools step bipolar, one magnet at a time and with one scalar delta.
+pyAML 0.4.0's tools step bipolar, one magnet at a time and with one scalar delta.
 :class:`StepMeasurement` runs the other steppings: a unipolar orbit response with a
 delta per corrector, a unipolar dispersion, and tune or chromaticity responses that
 step a whole group of magnets as one knob.
@@ -317,6 +317,11 @@ class StepMeasurement(MeasurementTool):
         interface.set_wait_time = self.set_wait_time
         return interface
 
+    def _report(self, action: Action, data: dict[str, Any]) -> None:
+        """Send the callback ``action`` with ``data``; a callback returning False stops the run."""
+        self._callback_data = data
+        self.send_callback(action)
+
     def _drain(self, generator: Any) -> Any:
         """Run a pySC generator to its end, reporting each code; the last measurement."""
         measurement = None
@@ -325,14 +330,14 @@ class StepMeasurement(MeasurementTool):
                 measurement = current
                 action = _ACTIONS.get(code.name)
                 if action is not None:
-                    self.send_callback(action, {"idx": idx, "code": code.name})
+                    self._report(action, {"idx": idx, "code": code.name})
         finally:
             generator.close()
         return measurement
 
     def _orbit_observables(self) -> list[str]:
         """The orbit observables in pySC's order: every BPM's x, then every BPM's y."""
-        names = list(self._holder.diagnostic.bpms.get(self._bpm_array).names())
+        names = list(self._holder.diagnostic.bpm.get_array(self._bpm_array).names())
         return [f"{name}.x" for name in names] + [f"{name}.y" for name in names]
 
     def _measure_orm(self) -> dict[str, Any]:
@@ -382,7 +387,7 @@ class StepMeasurement(MeasurementTool):
             for avg in range(self.n_avg_meas):
                 tune = np.asarray(monitor.tune.get(), dtype=float)
                 total += tune
-                self.send_callback(
+                self._report(
                     Action.MEASURE, {"idx": idx, "group": group, "avg_step": avg, "tune": tune}
                 )
                 if avg < self.n_avg_meas - 1:
@@ -392,25 +397,23 @@ class StepMeasurement(MeasurementTool):
         if not monitor.measure(callback=self._callback):
             raise KeyboardInterrupt
         chromaticity = np.asarray(monitor.chromaticity.get(), dtype=float)
-        self.send_callback(
-            Action.MEASURE, {"idx": idx, "group": group, "chromaticity": chromaticity}
-        )
+        self._report(Action.MEASURE, {"idx": idx, "group": group, "chromaticity": chromaticity})
         return chromaticity
 
     def _measure_groups(self) -> dict[str, Any]:
         """Each group stepped once by the delta as one knob, read before and after."""
         observables = np.zeros((2, len(self._groups)))
         for idx, group in enumerate(self._groups):
-            strengths = self._holder.magnets.get(group).strengths
+            strengths = self._holder.magnet.get_array(group).strength
             start = np.asarray(strengths.get(), dtype=float)
             before = self._read(group, idx)
             strengths.set(start + self._delta)
-            self.send_callback(Action.APPLY, {"idx": idx, "group": group})
+            self._report(Action.APPLY, {"idx": idx, "group": group})
             _sleep(self.set_wait_time)
             after = self._read(group, idx)
             strengths.set(start)
             observables[:, idx] = (after - before) / self._delta
-            self.send_callback(Action.RESTORE, {"idx": idx, "group": group})
+            self._report(Action.RESTORE, {"idx": idx, "group": group})
             _sleep(self.set_wait_time)
         name = self._tune_monitor if self.kind == "trm" else self._chromaticity_monitor
         return {

@@ -2,9 +2,12 @@
 
 The tool is registered on the ``python`` server when the render records a
 pyAML view, through :func:`register`; importing this module registers nothing.
-The ``kind`` the tool advertises lists the kinds the render's facts table
-``measurement_kinds`` names, read once at server start, so a kind a deployment
-package registers is callable by name like a built-in one.
+The ``kind`` the tool advertises lists the kinds of the render's facts table
+``measurement_kinds`` that some measured model's measurement file lists, read
+once at server start, so a kind a deployment package registers is callable by
+name like a built-in one. That literal is deployment-wide, so the tool's
+description lists each model's own kinds; a kind asked of a model whose file
+does not list it is refused naming the model.
 
 One call:
 
@@ -47,6 +50,7 @@ from osprey.mcp_server.errors import make_error
 from osprey.mcp_server.http import notify_agent_activity_async
 from osprey.mcp_server.python_executor.tools._execution_gates import (
     enforce_posture_clamp,
+    require_protected_paths,
     run_gated_execution,
 )
 from osprey.mcp_server.python_executor.tools._pyaml_measure_args import (
@@ -101,13 +105,26 @@ def register(server: Any, render_root: Path) -> None:
 def advertised(render_root: Path) -> Any:
     """:func:`pyaml_measure` with its ``kind`` annotated by the render's kinds.
 
-    A render whose facts name no kind advertises ``kind`` as a string; the
-    resolver refuses every value it is given.
+    ``kind`` lists the kinds some measured model lists
+    (:func:`~._pyaml_measure_args.offered_kinds`), and the description adds
+    each model's own (:func:`~._pyaml_measure_args.model_kinds`), so no model
+    is offered a kind its measurement file leaves out. A render where no model
+    lists a kind advertises ``kind`` as a string; the resolver refuses every
+    value it is given.
+
+    Raises:
+        FacilityFileError: The render has no usable facts file and its facility
+            file cannot be read or carries a header this reader does not read;
+            registration refuses, and the message names the rebuild.
     """
     from osprey.facility.views.facts import read_facts
-    from osprey.mcp_server.python_executor.tools._pyaml_measure_args import kinds
+    from osprey.mcp_server.python_executor.tools._pyaml_measure_args import (
+        model_kinds,
+        offered_kinds,
+    )
 
-    named = kinds(read_facts(Path(render_root), ""))
+    facts = read_facts(Path(render_root), "")
+    named = offered_kinds(facts)
 
     @functools.wraps(pyaml_measure)
     async def measure(*args: Any, **kwargs: Any) -> str:
@@ -121,7 +138,28 @@ def advertised(render_root: Path) -> Any:
     ]
     measure.__signature__ = signature.replace(parameters=parameters)  # type: ignore[attr-defined]
     measure.__annotations__ = {**pyaml_measure.__annotations__, "kind": annotation}
+    measure.__doc__ = _described(model_kinds(facts))
     return measure
+
+
+#: The sentence of :func:`pyaml_measure`'s docstring the per-model kinds follow.
+_KINDS_ANCHOR = "the pyaml-tools skill.\n"
+
+
+def _described(per_model: dict[str, tuple[str, ...]]) -> str:
+    """:func:`pyaml_measure`'s docstring with each measured model's own kinds listed."""
+    doc = pyaml_measure.__doc__ or ""
+    lines = [
+        "",
+        "    Each model measures only the kinds its measurement file lists; a kind",
+        "    asked of any other model is refused:",
+        "",
+        *(f"    - {model}: {', '.join(own) or 'none'}" for model, own in per_model.items()),
+    ]
+    head, anchor, tail = doc.partition(_KINDS_ANCHOR)
+    if not anchor:
+        return doc + "\n".join(lines) + "\n"
+    return head + anchor + "\n".join(lines) + "\n" + tail
 
 
 def _refuse(message: str, suggestion: str) -> NoReturn:
@@ -142,16 +180,25 @@ def _timeout(config: dict[str, Any]) -> object:
 
 
 def _facility(render_root: Path) -> dict[str, Any]:
-    from osprey.facility import FACILITY_FILE
+    """The render's facility document, refused before any write when it cannot be read."""
+    from osprey_facility import FACILITY_FILE
+    from osprey_facility.errors import FacilityFileError
+    from osprey_facility.reading import load_facility
 
-    document: dict[str, Any] = json.loads((render_root / FACILITY_FILE).read_text(encoding="utf-8"))
-    return document
+    path = render_root / FACILITY_FILE
+    remedy = "Run `osprey build`; the facility file is written by the build."
+    try:
+        return load_facility(path)
+    except FileNotFoundError:
+        _refuse(f"{path} does not exist", remedy)
+    except FacilityFileError as exc:
+        _refuse(str(exc), remedy)
 
 
 def _script(args: MeasureArgs, approved_view_sha256: str | None) -> MeasureScript:
     """The script inputs: the request plus the names and waits the render states."""
-    from osprey.facility.records import FacilityRecords
     from osprey.facility.views.pyaml import view_names
+    from osprey_facility.records import FacilityRecords
     from pyaml_cs_osprey.names import UnmappedName
 
     document = _facility(args.render_root)
@@ -321,7 +368,7 @@ async def pyaml_measure(
     the pyaml-tools skill.
 
     Args:
-        kind: The measurement kind; one of the kinds this deployment registers.
+        kind: The measurement kind; one of the kinds the measured model lists.
         model: The model measured; omit when exactly one model has a pyAML view.
         correctors: Corrector setpoint addresses to step, for a kind that steps
             correctors; omit for every corrector.
@@ -354,6 +401,9 @@ async def pyaml_measure(
     from osprey_connectors.workspace import load_osprey_config
 
     enforce_posture_clamp(_EXECUTION_MODE, tool=TOOL_NAME)
+    protected_entries = await require_protected_paths(
+        tool=TOOL_NAME, execution_mode=_EXECUTION_MODE
+    )
 
     config_dir = resolve_config_dir()
     if config_dir is None:
@@ -379,6 +429,7 @@ async def pyaml_measure(
         approved_target=approved_target,
         approved_view_sha256=approved_view_sha256,
         code_review=False,
+        protected_entries=protected_entries,
     )
     _note_writes(exec_result)
 

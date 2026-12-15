@@ -30,9 +30,15 @@ from osprey.agent_runner.build_artifacts.ownership import (
     update_manifest_add_user_owned,
     update_manifest_remove_user_owned,
 )
+from osprey.apps.agents import agent_frontmatter_refusal, is_agent_target
 from osprey.audit.envelope import POSTURE_SOURCE_APP
 from osprey.audit.protected import SURFACE_SCAFFOLD_GALLERY, record_protected_refusal
-from osprey.cli.profile_conventions import NOT_PROJECT_RELATIVE_CHANNEL
+from osprey.cli.profile_conventions import (
+    CONTEXT_BASELINE_FILENAME,
+    CONTEXT_RULE_PATH,
+    NOT_PROJECT_RELATIVE_CHANNEL,
+    PER_USER_CONTEXT_DIRNAME,
+)
 from osprey.cli.templates.manager import TemplateManager
 from osprey.cli.templates.manifest import load_project_manifest, recorded_claude_md_template
 from osprey.interfaces.web_terminal.ownership import (
@@ -48,6 +54,7 @@ from osprey.interfaces.web_terminal.ownership import (
     reserved_write_channel,
     resolve_ownership,
 )
+from osprey.repo_layout import display_path
 from osprey_connectors.config import resolve_env_vars
 
 if TYPE_CHECKING:  # pragma: no cover - import cycle at runtime, annotation only
@@ -118,6 +125,21 @@ def restore_scaffold_bodies(project_dir: Path) -> list[str]:
             ", ".join(sorted(restored)),
         )
     return restored
+
+
+def _refuse_agent_frontmatter(project_dir: Path, output_path: str, content: str) -> None:
+    """Refuse an agent body whose frontmatter holds a key no agent may carry.
+
+    Asked by every gallery writer and claim before either surface is touched,
+    with the same check the Claude-setup panel and the restore ask
+    (:func:`~osprey.apps.agents.agent_frontmatter_refusal`).
+
+    Raises:
+        ValueError: The refusal, naming the keys to remove.
+    """
+    refusal = agent_frontmatter_refusal(output_path, content, project_dir)
+    if refusal is not None:
+        raise ValueError(refusal)
 
 
 # Language inference from file extension
@@ -538,6 +560,11 @@ class ScaffoldGalleryService:
                         "language": self._infer_language(art.output_path),
                     }
                 )
+            elif rel_path == CONTEXT_RULE_PATH:
+                # The user's context, written here by web-terminal seeding:
+                # neither a template nor the user's file, and read-only
+                # because the profile's context files are where it changes.
+                result.append(self._seeded_context_entry())
             else:
                 # Not in registry — check if it's a registered custom artifact
                 canonical = self._path_to_canonical(rel_path)
@@ -590,11 +617,35 @@ class ScaffoldGalleryService:
 
         return result
 
+    def _seeded_context_entry(self) -> dict[str, Any]:
+        """The gallery card for the context web-terminal seeding wrote."""
+        baseline = display_path(PER_USER_CONTEXT_DIRNAME, CONTEXT_BASELINE_FILENAME)
+        extra = display_path(PER_USER_CONTEXT_DIRNAME, "<user>", "extra.md")
+        return {
+            "name": self._path_to_canonical(CONTEXT_RULE_PATH),
+            "category": "rules",
+            "summary": "This terminal's user context, seeded from the profile",
+            "description": (
+                f"Written by web-terminal seeding from the profile's `{baseline}` and "
+                f"`{extra}`; edit those files to change it."
+            ),
+            "output_path": CONTEXT_RULE_PATH,
+            "status": "framework",
+            "custom": False,
+            "read_only": True,
+            "language": "markdown",
+        }
+
     # ── Content retrieval ─────────────────────────────────────────────
 
     def get_content(self, name: str) -> dict[str, Any]:
         """Get the active content for an artifact (always reads from disk)."""
         art = self._registry.get(name)
+        if art is None and name == self._path_to_canonical(CONTEXT_RULE_PATH):
+            content = self._safe_read(self.project_dir / CONTEXT_RULE_PATH)
+            if content is None:
+                raise FileNotFoundError(f"Seeded context not found: {CONTEXT_RULE_PATH}")
+            return {"content": content, "source": "seeded", "language": "markdown"}
         if art is None:
             return self._get_custom_content(name)
 
@@ -682,6 +733,10 @@ class ScaffoldGalleryService:
 
         if name in self._user_owned:
             raise FileExistsError(f"'{name}' is already user-owned")
+
+        # A claim makes the body on disk durable on either path, so it answers
+        # to the same frontmatter check as a save.
+        self._refuse_agent_body_on_disk(art.output_path)
 
         if self._delegates_claims:
             return self._claim_into_profile(name)
@@ -796,6 +851,7 @@ class ScaffoldGalleryService:
 
         if not content:
             content = self._starter_content(category, name)
+        _refuse_agent_frontmatter(self.project_dir, output_path, content)
 
         if self._delegates_claims:
             return self._create_in_profile(target, output_path, content)
@@ -911,6 +967,7 @@ class ScaffoldGalleryService:
 
         if name not in self._user_owned:
             raise FileNotFoundError(f"'{name}' is not user-owned — claim first")
+        _refuse_agent_frontmatter(self.project_dir, out, content)
 
         # The write happened either way; ``applies_on_restart`` says whether it
         # reached the tree the agent reads or only the volume that outlives the
@@ -1085,6 +1142,9 @@ class ScaffoldGalleryService:
         full_path = self.project_dir / output_path
         if not full_path.exists():
             raise FileNotFoundError(f"File not found on disk: {output_path}")
+        # Before either branch: both make this body durable.
+        self._refuse_agent_body_on_disk(output_path)
+        body = self._safe_read(full_path)
 
         if self._delegates_claims:
             # The file's durable home is the profile, exactly as for a claim.
@@ -1102,13 +1162,29 @@ class ScaffoldGalleryService:
         # Carry the body into the store too: registering an untracked file in a
         # container that never persists it would lose the very file being
         # registered on the next container recreation.
-        self._record_claim(
-            canonical_name,
-            self._safe_read(full_path),
-            output_path=output_path,
-        )
+        self._record_claim(canonical_name, body, output_path=output_path)
 
         return {"status": "registered", "canonical_name": canonical_name}
+
+    def _refuse_agent_body_on_disk(self, output_path: str) -> None:
+        """Refuse a claim of an agent file whose body on disk fails the frontmatter check.
+
+        A body that cannot be read as text is refused too: its frontmatter
+        cannot be checked, and a claim would make it durable unchecked. A file
+        that is not there yet has nothing to check.
+        """
+        full_path = self.project_dir / output_path
+        if not full_path.exists():
+            return
+        body = self._safe_read(full_path)
+        if body is None:
+            if is_agent_target(output_path, self.project_dir):
+                raise ValueError(
+                    f"Refused: nothing was claimed. {output_path} cannot be read as UTF-8 "
+                    f"text, so its frontmatter cannot be checked."
+                )
+            return
+        _refuse_agent_frontmatter(self.project_dir, output_path, body)
 
     @staticmethod
     def _safe_read(fpath: Path) -> str | None:

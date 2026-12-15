@@ -94,8 +94,9 @@ config:
   # No graph: this login is file-based, so it never dials the deployment's graph
   # store even when one runs.
   claude_code.servers.graph.enabled: false
-  # Kept on: `osprey_workspace` (the Workspace tab) and `channel-finder` (the
-  # point of this login). The event dispatcher renders only with the EVENTS
+  # Kept on: `osprey_workspace` (the Workspace tab), `channel-finder` (the
+  # point of this login) and `channel-directory` (channel records, alarms and
+  # the server fleet, read-only). The event dispatcher renders only with the EVENTS
   # panel, which no shared login carries.
   #
   # The write boundary: `never`, the only value a shared login may spell.

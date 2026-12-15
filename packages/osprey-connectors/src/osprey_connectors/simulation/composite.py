@@ -4,8 +4,9 @@
 ``data/simulator/`` and serves its channels through two kinds of child:
 
 * one **physics child** per served model whose engine is not ``texture``,
-  built by the engine plug-in the ``osprey.simulation.engines`` entry-point
-  group names, through ``build(model, wiring, deck, settings, active=...)``;
+  built by the engine plug-in the
+  :data:`~osprey_connectors.simulation.engines.ENGINE_GROUP` entry-point group
+  names, through ``build(model, wiring, deck, settings, active=...)``;
 * the **texture**, a :class:`~osprey_connectors.simulation.texture.TextureModel`
   holding every other channel and the motion of all of them.
 
@@ -14,6 +15,14 @@ status addresses, ``<code>:SIM:<model>:STATUS``, one per physics child. Each
 child's own variables that no channel names (faults, optics) are reached as
 ``<model>/<name>`` through :meth:`Composite.model_get` and
 :meth:`Composite.model_set` only.
+
+**Several addresses of one record.** A wiring record of a physics child may
+state further addresses under ``also``. Each is a channel of the view, and the
+composite serves it as the record's ``address``: a read of it is that
+address's read at the same instant, motion, readout and channel fault
+included; a write to it is a write to that address; and it is emitted and
+moving when that address is. No child and no texture channel is keyed by a
+further address.
 
 **Server health.** ``supported_variables`` also holds the view's server health
 addresses, ``<code>:SIM:<model>:<signal>``, read-only and served for every model
@@ -64,6 +73,19 @@ output its last good value or its type's zero, and
 leaves a child as it was. A failed child is rebuilt on :meth:`Composite.reset`
 and on a change of the active scenarios.
 
+**A child with no solve.** A built child whose engine states ``undefined``
+may hold a state that has no solve: a write took it there and the child kept
+it, as a supply keeps its set point whatever the beam does. It is not failed
+and takes every further write. While the state lasts its status is the
+engine's reason (capped as a failed child's is) and
+:meth:`Composite.output_severity` names each reading the engine says has no
+value with the ``udf`` condition, so a client sees an alarm and not a bare
+NaN. A reading under a channel fault keeps that fault's own condition. The
+first write that brings a solve back ends it: the status is ``ok`` again and
+the readings carry no condition. An engine that gives no reason says the
+child serves what it is configured to serve all the same: the readings carry
+the condition and the status stays the child's own.
+
 **Scenarios.** The active set is the ``active_scenarios`` file of the state
 directory, re-read when its modification time changes. A change rebuilds every
 physics child with the active scenarios' writes and fault seeds as its start
@@ -88,7 +110,8 @@ rebuild discards what a child had pending. Built without it, the default, the
 composite calls none of the four names.
 
 **Inputs.** A model may declare inputs, each an ``{address, engine}`` record
-naming a channel another model produces. The children are ordered so every
+naming a channel another model produces or one no model wires, which the
+texture produces. The children are ordered so every
 producer precedes its consumers, ties in name order, so a view without inputs
 keeps name order and makes no delivery call. A consumer whose engine exports
 ``take_inputs(model, inputs, t_s, *, baseline)`` gets one ``(record, value)``
@@ -115,9 +138,9 @@ import os
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from importlib import metadata
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol, overload
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Protocol, cast, overload
 
 import numpy as np
 import numpy.typing as npt
@@ -130,6 +153,8 @@ from osprey_connectors.config import default_config_path
 from osprey_connectors.logger import get_logger
 from osprey_connectors.simulation import values
 from osprey_connectors.simulation.channel_faults import CHANNEL_FAULTS, ChannelFault
+from osprey_connectors.simulation.engine_runtime import lookup_engine
+from osprey_connectors.simulation.engines import ENGINE_GROUP
 from osprey_connectors.simulation.servers import server_addresses
 from osprey_connectors.simulation.state import (
     ACTIVE_SCENARIOS_FILENAME,
@@ -178,9 +203,6 @@ __all__ = [
 ]
 
 logger = get_logger("simulation_composite")
-
-#: The entry-point group every engine plug-in registers under.
-_ENGINE_GROUP = "osprey.simulation.engines"
 
 #: The serving instances a model log record names.
 _INSTANCES = ("virtual_accelerator", "live_standin", "inprocess")
@@ -302,7 +324,7 @@ def _producers_first(children: Mapping[str, _Child]) -> list[str]:
 
 
 class _Engine(Protocol):
-    """An engine plug-in, as the ``osprey.simulation.engines`` group names it.
+    """An engine plug-in, as the :data:`ENGINE_GROUP` entry-point group names it.
 
     Its optional functions (``error_text``, ``readout``, ``take_inputs`` and
     the time contract) are looked up by name.
@@ -381,6 +403,11 @@ class Composite(LUMEModel):
             :func:`log_dir` when ``model_log`` is set.
         evolve: Drive the children's time contract with ``clock``; ``False``
             never calls it, so every channel holds its start state until written.
+        read_clock: Returns the instant the keyed motion of a read (drift,
+            couplings, noise, the tooth of a top-off and a pulse's trace) is
+            taken at, in epoch seconds; ``None`` takes it at ``clock``'s.
+            Writes, the time contract of the children, deadlines and the
+            server health stay on ``clock``.
 
     Raises:
         ValueError: ``instance`` is not one of :data:`_INSTANCES`.
@@ -398,6 +425,7 @@ class Composite(LUMEModel):
         model_log: bool = True,
         log_dir: Path | str | None = None,
         evolve: bool = False,
+        read_clock: Callable[[], float] | None = None,
     ) -> None:
         if instance not in _INSTANCES:
             raise ValueError(f"instance is {instance!r}; use one of {list(_INSTANCES)}")
@@ -405,6 +433,7 @@ class Composite(LUMEModel):
             view = SimulatorView.open(view)
         self._instance = instance
         self._clock = clock
+        self._read_clock = read_clock
         self._started_s = float(clock())
         self._evolve = evolve
         self._state_path = (
@@ -433,9 +462,21 @@ class Composite(LUMEModel):
         physics = sorted(models)
 
         self._texture = TextureModel(variables, view.document(SEEDS_FILE), clock=clock)
+        if read_clock is not None:
+            self._texture._read_motion_at(read_clock)
+        #: Each further address a served record states, mapped to the record's
+        #: address, and each such record's further addresses.
+        self._record_of: dict[str, str] = {}
+        self._further: dict[str, tuple[str, ...]] = {}
+        for name in physics:
+            for binding in models[name].bindings:
+                if binding.also:
+                    self._further[binding.address] = binding.also
+                    self._record_of.update(dict.fromkeys(binding.also, binding.address))
         self._owner: dict[str, str] = {
             address: (owner if (owner := str(record.get("owner"))) in physics else TEXTURE_OWNER)
             for address, record in self._channels.items()
+            if address not in self._record_of
         }
         children = {name: self._child(models[name]) for name in physics}
         for child in children.values():
@@ -466,12 +507,13 @@ class Composite(LUMEModel):
 
         self._variables: dict[str, Variable] = {}
         for address in view.channels():
-            if self._owner[address] == TEXTURE_OWNER:
+            own = self._record_of.get(address, address)
+            if self._owner[own] == TEXTURE_OWNER:
                 self._variables[address] = self._texture.supported_variables[address]
             else:
-                child = self._children[self._owner[address]]
+                child = self._children[self._owner[own]]
                 self._variables[address] = channel_variable(
-                    self._channels[address], self._start_value(child, address)
+                    self._channels[address], self._start_value(child, own)
                 )
         for address in self._status:
             self._variables[address] = StrVariable(
@@ -537,16 +579,15 @@ class Composite(LUMEModel):
 
     @staticmethod
     def _engine(name: str) -> _Engine:
-        """The plug-in module registered for engine ``name``.
+        """The plug-in registered for engine ``name``, through the one engine lookup.
 
         Raises:
             LookupError: No plug-in is registered under that name.
         """
-        found = metadata.entry_points(group=_ENGINE_GROUP, name=name)
-        for entry in found:
-            engine: _Engine = entry.load()
-            return engine
-        raise LookupError(f"no simulation engine {name!r} is registered in {_ENGINE_GROUP}")
+        engine = lookup_engine(name)
+        if engine is not None:
+            return cast("_Engine", engine)
+        raise LookupError(f"no simulation engine {name!r} is registered in {ENGINE_GROUP}")
 
     def _build(self, child: _Child) -> None:
         """Build a child at its active state; a raise leaves it failed with the engine's text.
@@ -602,6 +643,42 @@ class Composite(LUMEModel):
         child.model = None
         child.status = _cap_status(text)
         self._log(child.name, {"event": "failed", "error": text})
+
+    def _undefined(self, child: _Child) -> tuple[str | None, frozenset[str]] | None:
+        """What a built child's engine says has no value now: the reason and the readings.
+
+        ``None`` for a child that is not built, whose engine states no
+        ``undefined``, or whose solve stands; a raise fails the child. The
+        reason is ``None`` when the engine gives none.
+        """
+        if child.model is None:
+            return None
+        stated = getattr(child.engine, "undefined", None)
+        if not callable(stated):
+            return None
+        try:
+            answer = stated(child.model)
+        except Exception as exc:
+            self._fail(child, exc)
+            return None
+        if answer is None:
+            return None
+        reason, names = answer
+        return (
+            None if reason is None else str(reason),
+            frozenset(str(name) for name in names),
+        )
+
+    def _status_of(self, child: _Child) -> str:
+        """A child's status: its own, or the engine's reason while it has no solve.
+
+        An engine that names readings with no value and gives no reason leaves
+        the status the child's own.
+        """
+        undefined = self._undefined(child)
+        if undefined is None or undefined[0] is None:
+            return child.status
+        return _cap_status(undefined[0] or "no solve")
 
     # -- the time contract ---------------------------------------------------
 
@@ -684,9 +761,17 @@ class Composite(LUMEModel):
             return
         child.baseline = False
 
+    def _read_instant(self, t_s: float) -> float:
+        """The instant a read's motion is taken at: the read clock's, else ``t_s``."""
+        return float(t_s) if self._read_clock is None else float(self._read_clock())
+
     def _advance(self, t_s: float) -> None:
         for child in self._children.values():
             self._advance_child(child, t_s)
+
+    def now(self) -> float:
+        """The clock's reading, in epoch seconds: the instant deadlines are measured from."""
+        return float(self._clock())
 
     def advance(self) -> None:
         """Advance every time-driven child to the clock; nothing unless built to evolve."""
@@ -726,7 +811,20 @@ class Composite(LUMEModel):
                 fired.update(str(address) for address in addresses)
             except Exception as exc:
                 self._fail(child, exc)
-        return frozenset(fired)
+        return self._with_further(fired)
+
+    def _own(self, names: Sequence[str]) -> list[str]:
+        """The addresses ``names`` are served as, each once, in first-named order."""
+        if not self._record_of:
+            return list(names)
+        return list(dict.fromkeys(self._record_of.get(name, name) for name in names))
+
+    def _with_further(self, addresses: Iterable[str]) -> frozenset[str]:
+        """``addresses`` and every further address their records state."""
+        named = frozenset(addresses)
+        if not self._further:
+            return named
+        return named.union(*(self._further.get(address, ()) for address in named))
 
     def _client_write(self, forwarded: Mapping[str, Mapping[str, object]], t_s: float) -> None:
         """Hand each child the client writes that reached its model."""
@@ -896,6 +994,7 @@ class Composite(LUMEModel):
             if fault.write:
                 held.add(str(address))
             pair = str(channel.get("pair") or address)
+            pair = self._record_of.get(pair, pair)
             if fault.read is None:
                 continue
             if pair != address and pair in self._channels:
@@ -910,7 +1009,7 @@ class Composite(LUMEModel):
         self._faulted = dict(sorted(faulted.items()))
         self._fault_severity = severity
         self._moving = self._moving - frozenset(faulted)
-        self._snapshot = self._served(list(self._faulted), float(self._clock()))
+        self._snapshot = self._served(list(self._faulted), self._read_instant(self._clock()))
         self._texture_demands = {}
 
     # -- the LUME contract ---------------------------------------------------
@@ -927,6 +1026,15 @@ class Composite(LUMEModel):
         return sorted(self._children)
 
     @property
+    def faulted(self) -> Mapping[str, ChannelFault]:
+        """The active channel faults by served address, read-only.
+
+        As the composite last applied its scenarios: reading it does not reload
+        them. A fault with a ``read`` changes what its address reads.
+        """
+        return MappingProxyType(self._faulted)
+
+    @property
     def active(self) -> list[str]:
         """The scenarios served: the active set, or ``nominal`` alone when its scenarios overlap."""
         self._refresh()
@@ -941,7 +1049,7 @@ class Composite(LUMEModel):
         term moves it.
         """
         self._refresh()
-        return self._moving
+        return self._with_further(self._moving)
 
     def stopped(self) -> frozenset[str]:
         """The addresses of the simulated servers the active scenarios stop.
@@ -1006,7 +1114,7 @@ class Composite(LUMEModel):
         physics: dict[str, list[str]] = {}
         for name in names:
             if name in self._status:
-                statuses[name] = self._children[self._status[name]].status
+                statuses[name] = self._status_of(self._children[self._status[name]])
             elif name in self._server_health:
                 statuses[name] = self._server_health_value(self._server_health[name])
             elif self._owner[name] == TEXTURE_OWNER:
@@ -1027,15 +1135,16 @@ class Composite(LUMEModel):
         self._refresh()
         t_s = float(self._clock())
         self._advance(t_s)
-        outputs = self._served(names, t_s)
-        outputs.update(self._held_demands(names))
-        for name in names:
+        own = self._own(names)
+        outputs = self._served(own, self._read_instant(t_s))
+        outputs.update(self._held_demands(own))
+        for name in own:
             fault = self._faulted.get(name)
             if fault is not None and fault.read is not None:
                 outputs[name] = fault.read(
                     channel_value_type(self._channels[name]), self._snapshot.get(name)
                 )
-        return {name: outputs[name] for name in names}
+        return {name: outputs[self._record_of.get(name, name)] for name in names}
 
     def _served(self, names: list[str], t_s: float) -> dict[str, object]:
         """The channels as served at ``t_s`` without the channel faults."""
@@ -1166,16 +1275,19 @@ class Composite(LUMEModel):
         """The channels a read of ``address`` reads with it, ``address`` among them.
 
         A monitor plane of a physics child is read with its partner planes;
-        any other channel alone.
+        any other channel alone. A further address of a record stands in its
+        group where the record's address does.
 
         Raises:
             ValueError: ``address`` is not a channel of the view.
         """
         self._require([address])
-        owner = self._owner[address]
-        if owner == TEXTURE_OWNER or not self._is_moving_readback(address):
+        own = self._record_of.get(address, address)
+        owner = self._owner[own]
+        if owner == TEXTURE_OWNER or not self._is_moving_readback(own):
             return (address,)
-        return self._children[owner].partners.get(address, (address,))
+        group = self._children[owner].partners.get(own, (own,))
+        return tuple(address if name == own else name for name in group)
 
     def readings(
         self, levels: Mapping[str, float | npt.NDArray[np.float64]], t_s: object
@@ -1200,12 +1312,18 @@ class Composite(LUMEModel):
             ValueError: A name is not a float channel of the view, or a
                 monitor plane's partner has no level.
         """
-        names = sorted(levels)
-        self._require(names)
-        for name in names:
+        named = sorted(levels)
+        self._require(named)
+        for name in named:
             channel = self._channels.get(name)
             if channel is None or not is_float_channel(channel):
                 raise ValueError(f"{name} is not a float channel of the view")
+        # A further address reads as its record's address does on the level
+        # given for it; the level of the record's own address stands over it.
+        given = dict(levels)
+        levels = {self._record_of.get(name, name): given[name] for name in reversed(named)}
+        levels.update({name: given[name] for name in named if name not in self._record_of})
+        names = sorted(levels)
         self._refresh()
         times = np.asarray(t_s, dtype=np.float64).reshape(-1)
         out: dict[str, npt.NDArray[np.float64]] = {}
@@ -1229,7 +1347,7 @@ class Composite(LUMEModel):
                 out.update({name: np.full(times.shape, math.nan) for name in owned})
             else:
                 out.update(self._moving_readbacks(child, owned, times))
-        return {name: out[name] for name in names}
+        return {name: out[self._record_of.get(name, name)] for name in named}
 
     def held(self, names: Sequence[str]) -> dict[str, object]:
         """Each channel's held value: no motion, no readout, no clamp.
@@ -1248,8 +1366,9 @@ class Composite(LUMEModel):
         Raises:
             ValueError: A name is not a channel or status address of the view.
         """
-        wanted = list(names)
-        self._require(wanted)
+        named = list(names)
+        self._require(named)
+        wanted = self._own(named)
         self._refresh()
         self._advance(float(self._clock()))
         outputs, texture, physics = self._partition(wanted)
@@ -1262,7 +1381,7 @@ class Composite(LUMEModel):
             else:
                 outputs.update(read)
         outputs.update(self._held_demands(wanted))
-        return {name: outputs[name] for name in wanted}
+        return {name: outputs[self._record_of.get(name, name)] for name in named}
 
     def output_severity(self, names: Sequence[str]) -> dict[str, dict[str, str]]:
         """The condition of each named channel whose child failed or whose fault reports one.
@@ -1273,20 +1392,35 @@ class Composite(LUMEModel):
         Returns:
             ``{name: {"condition": "udf"}}`` for each name a failed child
             owns, else ``{name: {"condition": <condition>}}`` for each name
-            whose channel fault reports one; any other name is absent.
+            whose channel fault reports one, else ``{name: {"condition":
+            "udf"}}`` for each reading a built child's engine says has no
+            value as the child stands and no channel fault holds; any other
+            name is absent.
         """
         self._refresh()
         severities: dict[str, dict[str, str]] = {}
+        without_value: dict[str, frozenset[str]] = {}
         for name in names:
-            child = self._children.get(self._owner.get(name, TEXTURE_OWNER))
+            own = self._record_of.get(name, name)
+            child = self._children.get(self._owner.get(own, TEXTURE_OWNER))
             if child is not None and child.model is None:
                 severities[name] = {"condition": _UDF}
-            elif name in self._fault_severity:
-                severities[name] = {"condition": self._fault_severity[name]}
+            elif own in self._fault_severity:
+                severities[name] = {"condition": self._fault_severity[own]}
+            elif child is not None and own not in self._faulted:
+                if child.name not in without_value:
+                    undefined = self._undefined(child)
+                    without_value[child.name] = frozenset() if undefined is None else undefined[1]
+                # A child the engine's own answer failed has no model any more.
+                if child.model is None or own in without_value[child.name]:
+                    severities[name] = {"condition": _UDF}
         return severities
 
     def status(self, model: str) -> str:
-        """A served physics model's status: ``ok`` or its engine's capped error text.
+        """A served physics model's status: ``ok`` or its engine's capped text.
+
+        The text is a failed model's error, or a built model's reason while
+        it holds a state with no solve.
 
         Raises:
             ValueError: ``model`` is not a served physics model; the message
@@ -1295,7 +1429,7 @@ class Composite(LUMEModel):
         if model not in self._children:
             raise ValueError(f"model {model!r} is not served; served: {self.models}")
         self._refresh()
-        return self._children[model].status
+        return self._status_of(self._children[model])
 
     @override
     def set(self, values_by_name: Mapping[str, object]) -> None:
@@ -1303,7 +1437,8 @@ class Composite(LUMEModel):
 
         Args:
             values_by_name: Values by channel address; a waveform as a flat or
-                nested list.
+                nested list. A further address of a record writes the record's
+                address; of two values for one record the later stands.
 
         Raises:
             WriteRefusedError: (a ``ValueError``) A name is not a channel of the
@@ -1312,13 +1447,31 @@ class Composite(LUMEModel):
                 ``address`` names the channel when one channel was refused.
             ReadOnlyError: A name is not a settable channel.
         """
-        self._write(values_by_name, client=True)
+        self.write(values_by_name)
+
+    def write(self, values_by_name: Mapping[str, object]) -> float:
+        """Write channels as :meth:`set` does; returns the instant of the write.
+
+        The instant is read once from the composite's clock. The texture is
+        told of the write at it, whichever model serves each channel: every
+        response a command fires runs from it, and a journal of the write
+        records it. A write a channel fault holds fires nothing.
+
+        Returns:
+            The instant of the write, in epoch seconds.
+
+        Raises:
+            WriteRefusedError: As :meth:`set`.
+            ReadOnlyError: As :meth:`set`.
+        """
+        return self._write(values_by_name, client=True)
 
     def restore(self, values_by_name: Mapping[str, object]) -> None:
         """Put channels back as :meth:`set` writes them, without a client write.
 
-        For a rollback or a replay: the children's models take the values, and
-        no engine is told a client wrote them.
+        For a rollback: the children's models take the values, no engine is
+        told a client wrote them, and no response fires. A journal is put back
+        by :meth:`replay`.
 
         Raises:
             WriteRefusedError: As :meth:`set`.
@@ -1326,33 +1479,88 @@ class Composite(LUMEModel):
         """
         self._write(values_by_name, client=False)
 
-    def _write(self, values_by_name: Mapping[str, object], *, client: bool) -> None:
+    def replay(self, entries: Sequence[tuple[str, object, float | None]]) -> None:
+        """Put journalled writes back, without a client write.
+
+        Each entry is ``(address, value, t_s)``, in the order it was written,
+        with the instant it was written at or ``None``. A physics child takes
+        each of its channels' last value, as :meth:`restore` puts it; the
+        texture is told of every entry in order, whichever model serves it,
+        and fires each command's responses at the entry's instant
+        (:meth:`TextureModel.replay`). An entry a channel fault holds is put
+        back as a held write and fires nothing.
+
+        Raises:
+            WriteRefusedError: As :meth:`set`.
+            ReadOnlyError: As :meth:`set`.
+        """
         self._refresh()
+        latest: dict[str, values.StoredValue] = {}
+        told: list[tuple[str, values.StoredValue, float | None]] = []
+        for name, value, t_s in entries:
+            own, stored = self._coerced(name, value)
+            if own not in self._held_writes:
+                told.append((own, stored, t_s))
+            if own in self._held_writes or self._owner[own] != TEXTURE_OWNER:
+                latest[own] = stored
+        if latest or told:
+            self._apply(latest, float(self._clock()), client=False, told=told)
+
+    def _coerced(self, name: str, value: object) -> tuple[str, values.StoredValue]:
+        """The address ``name`` is served as and ``value`` stored for its channel.
+
+        Raises:
+            WriteRefusedError: As :meth:`set`.
+            ReadOnlyError: As :meth:`set`.
+        """
+        variable = self._variables.get(name)
+        if variable is None:
+            raise WriteRefusedError(
+                f"Variable '{name}' is not supported by the model.", address=name
+            )
+        if variable.read_only:
+            raise ReadOnlyError(f"Variable '{name}' is read-only. Cannot be set.")
+        channel = self._channels[name]
+        try:
+            stored = values.coerce(
+                value.tolist() if isinstance(value, np.ndarray) else value,
+                channel.get("value_type"),
+                channel.get("options"),
+                channel.get("shape"),
+            )
+            variable.validate_value(_for_variable(variable, stored))
+        except ValueError as exc:
+            raise WriteRefusedError(str(exc), address=name) from exc
+        return self._record_of.get(name, name), stored
+
+    def _write(self, values_by_name: Mapping[str, object], *, client: bool) -> float:
+        """Write channels at one reading of the clock; returns that reading.
+
+        A client write is told to the texture at the reading, a restore with
+        no instant.
+        """
+        self._refresh()
+        t_s = float(self._clock())
         if not values_by_name:
-            return
+            return t_s
         coerced: dict[str, values.StoredValue] = {}
         for name, value in values_by_name.items():
-            variable = self._variables.get(name)
-            if variable is None:
-                raise WriteRefusedError(
-                    f"Variable '{name}' is not supported by the model.", address=name
-                )
-            if variable.read_only:
-                raise ReadOnlyError(f"Variable '{name}' is read-only. Cannot be set.")
-            channel = self._channels[name]
-            try:
-                coerced[name] = values.coerce(
-                    value.tolist() if isinstance(value, np.ndarray) else value,
-                    channel.get("value_type"),
-                    channel.get("options"),
-                    channel.get("shape"),
-                )
-                variable.validate_value(_for_variable(variable, coerced[name]))
-            except ValueError as exc:
-                raise WriteRefusedError(str(exc), address=name) from exc
-        t_s = float(self._clock())
+            own, coerced[own] = self._coerced(name, value)
+        self._apply(coerced, t_s, client=client, at=t_s if client else None)
+        return t_s
+
+    def _apply(
+        self,
+        coerced: Mapping[str, values.StoredValue],
+        t_s: float,
+        *,
+        client: bool,
+        at: float | None = None,
+        told: Sequence[tuple[str, values.StoredValue, float | None]] | None = None,
+    ) -> None:
+        """Advance to ``t_s``, write the coerced values, then deliver and report."""
         self._advance(t_s)
-        forwarded = self._forward(coerced)
+        forwarded = self._forward(coerced, at=at, told=told)
         if not self._evolve:
             for child in self._children.values():
                 self._deliver(child, t_s)
@@ -1361,35 +1569,60 @@ class Composite(LUMEModel):
 
     @override
     def _set(self, values_by_name: dict[str, values.StoredValue]) -> None:
-        self._forward(values_by_name)
+        self._forward(
+            {self._record_of.get(name, name): value for name, value in values_by_name.items()},
+            at=float(self._clock()),
+        )
 
     def _forward(
-        self, values_by_name: Mapping[str, values.StoredValue]
+        self,
+        values_by_name: Mapping[str, values.StoredValue],
+        *,
+        at: float | None,
+        told: Sequence[tuple[str, values.StoredValue, float | None]] | None = None,
     ) -> dict[str, dict[str, values.StoredValue]]:
-        """Write the children, then the texture; returns what reached each child's model."""
+        """Write the children, then tell the texture; returns what reached each child's model.
+
+        The texture holds its channels' values and takes every write no
+        channel fault holds as an act, whichever model serves it: the write of
+        ``values_by_name`` made at ``at``, or, for a replay, the ``told``
+        entries in order at their instants.
+        """
         batches: dict[str, dict[str, values.StoredValue]] = {}
         for name, value in values_by_name.items():
             batches.setdefault(self._owner[name], {})[name] = value
         restores: list[Callable[[], None]] = []
         forwarded: dict[str, dict[str, values.StoredValue]] = {}
-        texture = batches.get(TEXTURE_OWNER) or {}
-        demands = {name: value for name, value in texture.items() if name in self._held_writes}
-        writing: Mapping[str, values.StoredValue] = {}
+        demands = {
+            name: value
+            for name, value in (batches.get(TEXTURE_OWNER) or {}).items()
+            if name in self._held_writes
+        }
+        writing: Mapping[str, object] = {}
         try:
             for model, child in self._children.items():
                 if model in batches:
                     writing = batches[model]
                     restore, forwarded[model] = self._set_child(child, writing)
                     restores.append(restore)
-            forward = {name: value for name, value in texture.items() if name not in demands}
-            if forward:
-                writing = forward
-                self._texture.set(
-                    {
-                        name: _for_variable(self._texture.supported_variables[name], value)
-                        for name, value in forward.items()
-                    }
+            if told is not None:
+                writing = {name: value for name, value, _t_s in told}
+                self._texture.replay(
+                    [(name, self._for_texture(name, value), t_s) for name, value, t_s in told]
                 )
+            else:
+                acts = {
+                    name: self._for_texture(name, value)
+                    for name, value in values_by_name.items()
+                    if name not in self._held_writes
+                }
+                if acts:
+                    writing = {
+                        name: value
+                        for name, value in acts.items()
+                        if self._owner[name] == TEXTURE_OWNER
+                    } or acts
+                    self._texture.write(acts, at=at)
         except Exception as exc:
             for restore in reversed(restores):
                 restore()
@@ -1399,6 +1632,11 @@ class Composite(LUMEModel):
             raise WriteRefusedError(str(exc) or type(exc).__name__, address=address) from exc
         self._texture_demands.update(demands)
         return forwarded
+
+    def _for_texture(self, name: str, value: values.StoredValue) -> object:
+        """``value`` as the texture takes it: a texture channel's in its variable's form."""
+        variable = self._texture.supported_variables.get(name)
+        return value if variable is None else _for_variable(variable, value)
 
     def _set_child(
         self, child: _Child, batch: Mapping[str, values.StoredValue]

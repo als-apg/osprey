@@ -28,11 +28,11 @@ below is pinned in both states.
 from __future__ import annotations
 
 import ast
+import json
 import logging
 import re
 import subprocess
 from collections.abc import Iterator
-from contextlib import nullcontext
 from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -54,9 +54,12 @@ from osprey.deployment.web_terminals import (
     render_images,
     seeding,
 )
+from osprey.repo_layout import entry
 from osprey.simulation import apply
+from tests._archive_job import deploy_archive_jobs_in_process
 from tests._preset_data import create_project_as_built
 from tests._renders import tier_render
+from tests._scoped_stdlib import scoped
 from tests.cli._lifecycle_build import invoke_build_in
 from tests.cli._reporters import ConsoleReporter, installed
 from tests.cli.conftest import TerminalProbe
@@ -387,6 +390,29 @@ class TestDestructiveActionsAreReported:
         assert_promoted(default_altitude, printed, "stopping the 2 container(s) labelled")
         assert "volumes and the compose network are kept" in printed.flowed
 
+    def test_a_stop_of_recorded_services_says_how_many_containers_it_stops(
+        self, default_altitude, printed, tmp_path, monkeypatch
+    ):
+        rows = [
+            {
+                "Names": [name],
+                "Labels": {
+                    "com.docker.compose.project": "demo",
+                    "com.docker.compose.service": "qmd",
+                },
+            }
+            for name in ("demo-qmd-1", "demo-qmd-2")
+        ]
+        _stub_label_sweep(monkeypatch, container_ids=[], rows=rows)
+
+        container_lifecycle._down_recorded_services(tmp_path, "docker", "demo", ["qmd"])
+
+        assert_promoted(
+            default_altitude,
+            printed,
+            "stopping the 2 container(s) of the services the last start recorded",
+        )
+
     def test_finding_nothing_to_stop_states_the_limit_of_the_sweep(
         self, default_altitude, printed, tmp_path, monkeypatch
     ):
@@ -445,7 +471,7 @@ class TestSubStepRows:
         _stub_reapply(monkeypatch, active=("nominal", "bpm_dropout"), archiver_describe="rewrote 3")
         printed.open_phase()
 
-        container_lifecycle._reapply_active_scenarios({}, tmp_path)
+        container_lifecycle._reapply_active_scenarios({}, tmp_path, object())
 
         assert_sub_step(printed, "scenarios re-applied: nominal, bpm_dropout")
         assert "(rewrote 3)" in printed.flowed
@@ -462,7 +488,7 @@ class TestSubStepRows:
         _stub_reapply(monkeypatch, active=("nominal",), archiver_describe=None)
         printed.open_phase()
 
-        container_lifecycle._reapply_active_scenarios({}, tmp_path)
+        container_lifecycle._reapply_active_scenarios({}, tmp_path, object())
 
         assert_sub_step(printed, "scenarios re-applied: nominal")
         assert "(" not in printed.flowed.split("scenarios re-applied")[-1]
@@ -472,7 +498,7 @@ class TestSubStepRows:
         _stub_reapply(monkeypatch, active=("nominal",), archiver=None)
         printed.open_phase()
 
-        container_lifecycle._reapply_active_scenarios({}, tmp_path)
+        container_lifecycle._reapply_active_scenarios({}, tmp_path, object())
 
         assert_sub_step(printed, "scenarios re-applied: nominal")
         assert "(" not in printed.flowed.split("scenarios re-applied")[-1]
@@ -505,7 +531,7 @@ class TestDemotedRows:
 
     def test_having_no_simulator_view_to_reseed_is_a_debug_line(self, tmp_path, caplog):
         with caplog.at_level(logging.DEBUG):
-            container_lifecycle._reapply_active_scenarios({}, tmp_path)
+            container_lifecycle._reapply_active_scenarios({}, tmp_path, object())
 
         assert _levels_for(caplog, "no scenarios to re-apply") == {logging.DEBUG}
 
@@ -629,17 +655,21 @@ def _stub_start_stack_preflights(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(container_lifecycle, "_build_project_image", _stop)
 
 
-def _stub_label_sweep(monkeypatch: pytest.MonkeyPatch, *, container_ids: list[str]) -> None:
-    """Answer the label sweep's ``ps`` with ``container_ids`` and nothing else."""
+def _stub_label_sweep(
+    monkeypatch: pytest.MonkeyPatch, *, container_ids: list[str], rows: list[dict] | None = None
+) -> None:
+    """Answer ``ps`` with ``container_ids``, or with ``rows`` as JSON under ``--format json``."""
     monkeypatch.setattr(
         container_lifecycle, "get_runtime_command", lambda config: ["docker", "compose"]
     )
 
     def _run(cmd, **kwargs):
+        if "--format" in cmd and rows is not None:
+            return subprocess.CompletedProcess(list(cmd), 0, stdout=json.dumps(rows), stderr="")
         stdout = "\n".join(container_ids) + ("\n" if container_ids else "")
         return subprocess.CompletedProcess(list(cmd), 0, stdout=stdout, stderr="")
 
-    monkeypatch.setattr(container_lifecycle.subprocess, "run", _run)
+    scoped(monkeypatch, container_lifecycle, "subprocess", run=_run)
 
 
 def _seed_state(name: str):
@@ -681,22 +711,15 @@ def archiver_stubs(monkeypatch: pytest.MonkeyPatch) -> dict:
     monkeypatch.setattr(container_lifecycle, "compose_base_cmd", lambda *a, **k: ["docker"])
     monkeypatch.setattr(container_lifecycle, "_env_file_args", lambda *a, **k: [])
     monkeypatch.setattr(container_lifecycle, "run_captured", lambda *a, **k: None)
-    monkeypatch.setattr(
-        container_lifecycle,
-        "_archiver_seed_inputs",
-        lambda config, project_dir: nullcontext(
-            SimpleNamespace(addresses=["SR:BPM1:X", "SR:BPM2:X"])
-        ),
-    )
+    deploy_archive_jobs_in_process(monkeypatch, addresses=["SR:BPM1:X", "SR:BPM2:X"])
     monkeypatch.setattr(container_lifecycle, "_wait_for_archiver_store", lambda *a, **k: None)
     monkeypatch.setattr(container_lifecycle, "_reapply_active_scenarios", lambda *a, **k: None)
 
-    knobs = SimpleNamespace(
+    # Real knobs: they cross to the archive job in its request.
+    knobs = seed_mod.SeedKnobs(
         retention_days=7, hot_span_hours=6, hot_cadence_sec=1, tail_cadence_sec=60
     )
-    monkeypatch.setattr(
-        seed_mod, "SeedKnobs", SimpleNamespace(from_config=staticmethod(lambda config: knobs))
-    )
+    monkeypatch.setattr(seed_mod.SeedKnobs, "from_config", classmethod(lambda cls, config: knobs))
     monkeypatch.setattr(seed_mod, "seed_fingerprint", lambda *a, **k: "fp")
     # The real comparison object, not a stand-in: the knob diff is rendered from
     # its `differences` and recorded from its `describe()`, so a fake carrying
@@ -709,12 +732,15 @@ def archiver_stubs(monkeypatch: pytest.MonkeyPatch) -> dict:
         ),
     )
     monkeypatch.setattr(
-        seed_mod,
-        "seed_base",
-        lambda *a, **k: SimpleNamespace(describe=lambda: "seeded 10 documents x 2 channels"),
+        seed_mod, "seed_base", lambda *a, **k: seed_mod.SeedReport(documents=10, channels=2)
     )
 
     class _Collection:
+        # The path the archive job checks the store on before it writes.
+        database = SimpleNamespace(
+            client=SimpleNamespace(admin=SimpleNamespace(command=lambda name: {"ok": 1}))
+        )
+
         def drop(self) -> None:
             pass
 
@@ -846,8 +872,9 @@ class TestSubStepRowsOnTheMiscDeployPath:
         printed.open_phase("Rendering the configuration")
         project_path = _rendered_project(tmp_path, "mirror-step")
         profile_dir = tmp_path / "profile"
-        (profile_dir / PROJECT_MIRROR_DIR).mkdir(parents=True)
-        (profile_dir / PROJECT_MIRROR_DIR / "runbook.md").write_text("# ops\n", encoding="utf-8")
+        mirror_dir = profile_dir.joinpath(*entry(PROJECT_MIRROR_DIR).path.split("/"))
+        mirror_dir.mkdir(parents=True)
+        (mirror_dir / "runbook.md").write_text("# ops\n", encoding="utf-8")
 
         _apply_conventions(profile_dir, project_path, None)
 
@@ -1007,8 +1034,8 @@ class TestDemotedRowsOnTheMiscDeployPath:
         framework_rule.parent.mkdir(parents=True, exist_ok=True)
         framework_rule.write_text("# shipped\n", encoding="utf-8")
         profile_dir = tmp_path / "profile"
-        (profile_dir / "rules").mkdir(parents=True)
-        (profile_dir / "rules" / "safety.md").write_text("# facility\n", encoding="utf-8")
+        (profile_dir / "agent" / "rules").mkdir(parents=True)
+        (profile_dir / "agent" / "rules" / "safety.md").write_text("# facility\n", encoding="utf-8")
 
         with caplog.at_level(logging.DEBUG):
             _apply_conventions(profile_dir, project_path, None)
@@ -1189,7 +1216,7 @@ def _stub_a_successful_wheel_build(monkeypatch: pytest.MonkeyPatch) -> None:
         (outdir / "osprey-0.0.0-py3-none-any.whl").write_bytes(b"")
         return subprocess.CompletedProcess(list(argv), 0, stdout="", stderr="")
 
-    monkeypatch.setattr(subprocess, "run", _fake_build)
+    scoped(monkeypatch, "osprey.deployment.wheel_build", "subprocess", run=_fake_build)
     monkeypatch.setattr(wheel_build, "_wheel_base_requirements", lambda path: [])
     # The lock export is uv's, not the build's; the stub above answers only
     # `python -m build`.
@@ -1726,7 +1753,7 @@ _LOCAL_SIDECAR_CONFIG = {
 def _stub_linger(monkeypatch: pytest.MonkeyPatch, *, enable_returncode: int) -> None:
     """Reduce ``enable_linger`` to its narration: podman, ``loginctl`` present."""
     monkeypatch.setattr(postup_hooks, "get_runtime_command", lambda config: ["podman", "compose"])
-    monkeypatch.setattr(postup_hooks.shutil, "which", lambda name: "/usr/bin/loginctl")
+    scoped(monkeypatch, postup_hooks, "shutil", which=lambda name: "/usr/bin/loginctl")
     monkeypatch.setattr(postup_hooks.getpass, "getuser", lambda: "deployuser")
 
     def _run(argv, **kwargs):
@@ -1734,7 +1761,7 @@ def _stub_linger(monkeypatch: pytest.MonkeyPatch, *, enable_returncode: int) -> 
         returncode = 0 if argv[1] == "show-user" else enable_returncode
         return SimpleNamespace(returncode=returncode, stdout="Linger=no", stderr="")
 
-    monkeypatch.setattr(postup_hooks.subprocess, "run", _run)
+    scoped(monkeypatch, postup_hooks, "subprocess", run=_run)
 
 
 def _stub_the_host_port_bounce(
@@ -1767,7 +1794,7 @@ def _stub_the_sidecar_build(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
 
 def _write_a_verify_script(project_root: Path) -> None:
     """The scaffolded post-up smoke check, exiting 0 as its convention says."""
-    scripts = project_root / "scripts"
+    scripts = project_root / "ops" / "scripts"
     scripts.mkdir(parents=True, exist_ok=True)
     (scripts / "verify.sh").write_text("#!/usr/bin/env bash\necho ok\n", encoding="utf-8")
 
@@ -1812,7 +1839,7 @@ def _stub_one_users_seed(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(seeding, "_container_exists", lambda *a, **k: True)
     monkeypatch.setattr(seeding, "_container_seed_owner", lambda *a, **k: "1000:1000")
     monkeypatch.setattr(seeding, "_resolve_extra_md", lambda user, context_dir: "")
-    monkeypatch.setattr(seeding, "_seed_claude_md", lambda *a, **k: None)
+    monkeypatch.setattr(seeding, "_seed_context", lambda *a, **k: None)
     monkeypatch.setattr(seeding, "_seed_skills", lambda *a, **k: None)
 
 
@@ -1973,6 +2000,12 @@ def _stub_one_port_conflict(monkeypatch: pytest.MonkeyPatch, *, host_network: bo
 
 class TestTheHostPortConflictReport:
     """The preflight's refusal, in the shape every other refusal wears."""
+
+    @pytest.fixture(autouse=True)
+    def _repo_root_in_tmp(self, monkeypatch, tmp_path):
+        """An empty config resolves the repo root to the working directory, where
+        the preflight reads and writes its host-network ports file."""
+        monkeypatch.chdir(tmp_path)
 
     @pytest.mark.usefixtures("default_altitude")
     def test_the_report_lands_on_stderr_as_a_failure(self, printed_err, monkeypatch):

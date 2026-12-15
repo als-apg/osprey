@@ -210,9 +210,15 @@ def test_verify_checks_the_dispatch_tier_render(tmp_path) -> None:
 class _Builds:
     def __init__(self) -> None:
         self.tags: list[str] = []
+        #: The deployment image's builds, which every render's is built FROM.
+        self.deployments = 0
 
     def __call__(self, cmd, **kwargs) -> None:
         self.tags.append(cmd[-1])
+
+    def deployment(self, *args, **kwargs) -> str:
+        self.deployments += 1
+        return "demo:local"
 
 
 @pytest.fixture
@@ -226,6 +232,7 @@ def builds(monkeypatch, tmp_path):
         lambda runtime, context, tag, *rest: ["docker", "build", tag],
     )
     monkeypatch.setattr(render_images, "run_captured", recorder)
+    monkeypatch.setattr(container_lifecycle, "build_deployment_image", recorder.deployment)
     return recorder
 
 
@@ -252,6 +259,7 @@ def test_without_web_terminals_only_the_dispatch_tier_is_built(builds) -> None:
 def test_registry_mode_builds_nothing(builds) -> None:
     render_images.build_render_images(_config(image_source="registry"), [], False, {})
     assert builds.tags == []
+    assert builds.deployments == 0
 
 
 def test_one_session_builds_each_render_once(builds) -> None:
@@ -262,6 +270,7 @@ def test_one_session_builds_each_render_once(builds) -> None:
         render_images.build_render_images(config, roster, False, {})
         render_images.build_render_images(config, roster, False, {})
     assert builds.tags == ["demo-readwrite:local", "demo-readonly:local"]
+    assert builds.deployments == 1
 
 
 def test_outside_a_session_each_call_builds(builds) -> None:
@@ -269,6 +278,7 @@ def test_outside_a_session_each_call_builds(builds) -> None:
     render_images.build_render_images(config, [], False, {})
     render_images.build_render_images(config, [], False, {})
     assert builds.tags == ["demo-readwrite:local", "demo-readonly:local"] * 2
+    assert builds.deployments == 2
 
 
 # ── the worker image and its env override ───────────────────────────────────

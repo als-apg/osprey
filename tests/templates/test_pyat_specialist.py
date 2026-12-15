@@ -1,15 +1,18 @@
 """The pyat-specialist reads the simulator view and exists only beside a served deck.
 
 ``config_derived_context`` names the render's served decks as ``served_decks``:
-one ``{model, path}`` for each model the agent facts list as served, engine
-other than ``texture``, whose facility-file record names a deck, ``path`` being
-the file the simulator view writes for it. The agent's registry entry is
-conditioned on that list, so a render serving none of them renders no agent
-file and a CLAUDE.md that never names the agent. On a render that serves one,
-the agent loads each such deck by that path and reads channel wiring from the
-simulator view's variables file. Every path the agent file names is relative to
-the deployment repo root, the directory ``mcp__python__execute`` runs its child
-in.
+one ``{model, path, periodic}`` for each model the agent facts list as served
+with engine ``pyat`` whose facility-file record names a deck, ``path`` being
+the file the simulator view writes for it and ``periodic`` the facts' word on
+whether its path closes. A single-pass entry also carries ``twiss_in`` exactly
+as the engine's ``prepare`` normalises it. A model of any other engine, such as
+a ``pyorbit`` line, is never listed: the agent loads decks with pyAT. The
+agent's registry entry is conditioned on that list, so a render serving none of
+them renders no agent file and a CLAUDE.md that never names the agent. On a
+render that serves one, the agent loads each such deck by that path and reads
+channel wiring from the simulator view's variables file. Every path the agent
+file names is relative to the deployment repo root, the directory
+``mcp__python__execute`` runs its child in.
 """
 
 from __future__ import annotations
@@ -22,18 +25,44 @@ from typing import NamedTuple
 
 import pytest
 from tests._builds import BuiltProject
-from tests._facility_file import write_facility_views
-from tests._preset_data import bundle_data_root
+from tests._facility_file import write_facility_v4, write_facility_views
+from tests._preset_data import bundle_source_root
 
+import osprey
 from osprey.cli.templates.claude_code import config_derived_context
-from osprey.facility import FACILITY_FILE, TEXTURE
 from osprey.facility.views.facts import FACTS_FILE, zero_source_facts
+from osprey_facility import TEXTURE
 
 AGENT = Path(".claude") / "agents" / "pyat-specialist.md"
 
 
-def _model(name: str, engine: str, served: bool) -> dict:
-    return {"name": name, "engine": engine, "served": served, "solve": None}
+#: The example facility's decks, the files its facility record names.
+EXAMPLE_DECKS = (
+    Path(osprey.__file__).parent / "templates" / "facilities" / "example" / "simulation" / "decks"
+)
+
+#: A single-pass ``twiss_in`` that states no ``closed_orbit``.
+SHORT_TWISS = {
+    "beta": [0.63, 9.6],
+    "alpha": [-0.32, 2.42],
+    "dispersion": [0.074, 0.018, 0.0, 0.0],
+}
+
+
+def _model(name: str, engine: str, served: bool, periodic: bool | None = True) -> dict:
+    return {"name": name, "engine": engine, "served": served, "solve": None, "periodic": periodic}
+
+
+def _write_render(root: Path, models: list[dict], facility_models: list[dict]) -> None:
+    facts = zero_source_facts({"code": "demo", "name": "demo", "description": None})
+    facts["models"] = models
+    (root / "data").mkdir()
+    (root / "data" / FACTS_FILE).write_text(json.dumps(facts), encoding="utf-8")
+    write_facility_v4(root, {"models": facility_models})
+
+
+def _single_pass_settings(twiss: dict) -> dict:
+    return {"pyat": {"solve": "single_pass", "twiss_in": twiss}}
 
 
 def test_served_decks_are_the_served_physics_models_with_a_deck(tmp_path: Path) -> None:
@@ -42,25 +71,191 @@ def test_served_decks_are_the_served_physics_models_with_a_deck(tmp_path: Path) 
         _model("SR", "pyat", True),
         _model("BTS", "pyat", True),
         _model("LTB", "pyat", False),
-        _model("AR", "pyat", True),
+        _model("RING2", "pyat", True),
         _model(TEXTURE, TEXTURE, True),
     ]
     (tmp_path / "data").mkdir()
     (tmp_path / "data" / FACTS_FILE).write_text(json.dumps(facts), encoding="utf-8")
     facility = {
         "models": [
-            {"name": "AR", "engine": "pyat", "deck": "decks/ar_lattice.mat"},
+            {"name": "RING2", "engine": "pyat", "deck": "simulation/decks/ring2_lattice.mat"},
             {"name": "BTS", "engine": "pyat"},
-            {"name": "LTB", "engine": "pyat", "deck": "decks/LTB.json"},
-            {"name": "SR", "engine": "pyat", "deck": "decks/SR.json"},
+            {"name": "LTB", "engine": "pyat", "deck": "simulation/decks/LTB.json"},
+            {"name": "SR", "engine": "pyat", "deck": "simulation/decks/SR.json"},
         ]
     }
-    (tmp_path / FACILITY_FILE).write_text(json.dumps(facility), encoding="utf-8")
+    write_facility_v4(tmp_path, facility)
 
     assert config_derived_context({}, tmp_path)["served_decks"] == [
-        {"model": "AR", "path": "build/data/simulator/decks/AR.mat"},
-        {"model": "SR", "path": "build/data/simulator/decks/SR.json"},
+        {"model": "RING2", "path": "build/data/simulator/decks/RING2.mat", "periodic": True},
+        {"model": "SR", "path": "build/data/simulator/decks/SR.json", "periodic": True},
     ]
+
+
+def test_a_single_pass_entry_carries_twiss_in_as_prepare_normalises_it(tmp_path: Path) -> None:
+    from osprey.simulation.engines.pyat import TWISS_LENGTHS, prepare
+
+    settings = _single_pass_settings(SHORT_TWISS)
+    _write_render(
+        tmp_path,
+        [_model("BTS", "pyat", True, periodic=False)],
+        [
+            {
+                "name": "BTS",
+                "engine": "pyat",
+                "deck": "simulation/decks/BTS.json",
+                "settings": settings,
+            }
+        ],
+    )
+
+    (entry,) = config_derived_context({}, tmp_path)["served_decks"]
+
+    assert entry["model"] == "BTS"
+    assert entry["path"] == "build/data/simulator/decks/BTS.json"
+    assert entry["periodic"] is False
+    prepared = prepare(EXAMPLE_DECKS / "BTS.json", settings, model="BTS").twiss_in
+    assert prepared is not None
+    assert set(entry["twiss_in"]) == set(TWISS_LENGTHS) == set(prepared)
+    for key, values in prepared.items():
+        assert entry["twiss_in"][key] == values.tolist(), key
+        assert len(entry["twiss_in"][key]) == TWISS_LENGTHS[key][0], key
+    assert entry["twiss_in"]["closed_orbit"] == [0.0] * 6
+    json.dumps(entry)
+
+
+def test_a_periodic_entry_carries_no_twiss_in(tmp_path: Path) -> None:
+    _write_render(
+        tmp_path,
+        [_model("SR", "pyat", True)],
+        [{"name": "SR", "engine": "pyat", "deck": "simulation/decks/SR.json"}],
+    )
+
+    (entry,) = config_derived_context({}, tmp_path)["served_decks"]
+
+    assert "twiss_in" not in entry
+
+
+def test_a_pyorbit_only_render_serves_no_deck(tmp_path: Path) -> None:
+    _write_render(
+        tmp_path,
+        [_model("LINAC", "pyorbit", True, periodic=False)],
+        [{"name": "LINAC", "engine": "pyorbit", "deck": "simulation/decks/linac.xdxf"}],
+    )
+
+    assert config_derived_context({}, tmp_path)["served_decks"] == []
+
+
+def _render_agent(context: dict) -> str:
+    from osprey.cli.templates.manager import TemplateManager
+
+    return (
+        TemplateManager()
+        .jinja_env.get_template("claude_code/claude/agents/pyat-specialist.md.j2")
+        .render(**context)
+    )
+
+
+def test_a_pyorbit_line_beside_a_ring_lists_only_the_ring_deck(tmp_path: Path) -> None:
+    from osprey.cli.templates.manager import TemplateManager
+
+    _write_render(
+        tmp_path,
+        [
+            _model("LINAC", "pyorbit", True, periodic=False),
+            _model("SR", "pyat", True),
+        ],
+        [
+            {"name": "LINAC", "engine": "pyorbit", "deck": "simulation/decks/linac.xdxf"},
+            {"name": "SR", "engine": "pyat", "deck": "simulation/decks/SR.json"},
+        ],
+    )
+    context = config_derived_context({}, tmp_path)
+    context["enabled_agents"] = {"pyat-specialist"}
+
+    assert context["served_decks"] == [
+        {"model": "SR", "path": "build/data/simulator/decks/SR.json", "periodic": True}
+    ]
+    text = (
+        TemplateManager()
+        .jinja_env.get_template("claude_code/claude/agents/pyat-specialist.md.j2")
+        .render(**context)
+    )
+    assert 'at.load_lattice("build/data/simulator/decks/SR.json")' in text
+    assert ".xdxf" not in text
+    assert 'at.load_lattice("build/data/simulator/decks/LINAC' not in text
+    models = text.split("## The Models You Load")[1].split("## Import Surface")[0]
+    assert "`LINAC` is served too, by an engine pyAT cannot load" in models
+    assert "`data/facility_facts.md`" in models
+    assert "outside what this deployment simulates" in models
+    assert "- `LINAC`" not in models
+
+
+#: Ring-only instructions a single-pass line must never be given.
+RING_ONLY_INSTRUCTIONS = (
+    "find_orbit4",
+    "find_m44",
+    "get_chrom",
+    "latticedata.tune",
+    "Report tunes as computed",
+    "Dynamic-aperture (DA) tracking",
+    "local-momentum-aperture (LMA)",
+    "## The 4D Recipe",
+    "## Inline Stability Guards",
+    "## Optics and Orbit Recipes",
+)
+
+
+def test_a_line_only_render_gives_no_ring_recipe_and_propagates_from_twiss_in(
+    tmp_path: Path,
+) -> None:
+    _write_render(
+        tmp_path,
+        [_model("BTS", "pyat", True, periodic=False)],
+        [
+            {
+                "name": "BTS",
+                "engine": "pyat",
+                "deck": "simulation/decks/BTS.json",
+                "settings": _single_pass_settings(SHORT_TWISS),
+            }
+        ],
+    )
+    context = config_derived_context({}, tmp_path)
+    context["enabled_agents"] = {"pyat-specialist"}
+
+    text = _render_agent(context)
+
+    for instruction in RING_ONLY_INSTRUCTIONS:
+        assert instruction not in text, instruction
+    for line in text.splitlines():
+        if "lattice4d" in line:
+            pytest.fail(f"a line-only render names lattice4d: {line!r}")
+    assert "- `BTS`: `build/data/simulator/decks/BTS.json` (single-pass)" in text
+    assert "## Single-Pass Recipe" in text
+    assert 'lattice = at.load_lattice("build/data/simulator/decks/BTS.json")' in text
+    assert "twiss_in=twiss_in" in text
+    assert "at.lattice_track(" in text
+    for key in ("beta", "alpha", "dispersion"):
+        assert str(SHORT_TWISS[key]) in text, key
+    assert str([0.0] * 6) in text
+    assert "no closed orbit, no tunes, no chromaticity" in text
+
+
+def test_a_ring_render_carries_no_single_pass_recipe(tmp_path: Path) -> None:
+    _write_render(
+        tmp_path,
+        [_model("SR", "pyat", True)],
+        [{"name": "SR", "engine": "pyat", "deck": "simulation/decks/SR.json"}],
+    )
+    context = config_derived_context({}, tmp_path)
+    context["enabled_agents"] = {"pyat-specialist"}
+
+    text = _render_agent(context)
+
+    assert "Single-Pass" not in text
+    assert "(periodic)" not in text
+    assert "served too" not in text
 
 
 def test_a_render_with_no_facts_serves_no_deck(tmp_path: Path) -> None:
@@ -74,8 +269,10 @@ def test_the_agent_loads_a_mat_deck_by_the_file_the_view_writes(tmp_path: Path) 
     facts["models"] = [_model("SR", "pyat", True)]
     (tmp_path / "data").mkdir()
     (tmp_path / "data" / FACTS_FILE).write_text(json.dumps(facts), encoding="utf-8")
-    facility = {"models": [{"name": "SR", "engine": "pyat", "deck": "decks/sr_lattice.mat"}]}
-    (tmp_path / FACILITY_FILE).write_text(json.dumps(facility), encoding="utf-8")
+    facility = {
+        "models": [{"name": "SR", "engine": "pyat", "deck": "simulation/decks/sr_lattice.mat"}]
+    }
+    write_facility_v4(tmp_path, facility)
     context = config_derived_context({}, tmp_path)
     context["enabled_agents"] = {"pyat-specialist"}
 
@@ -101,6 +298,26 @@ def test_the_demo_agent_loads_the_served_deck_and_reads_the_variables_file(
     assert "build/data/simulator/variables.json" in text
     assert "va_bindings.json" not in text
     assert "osprey.simulation" not in text
+
+
+def test_the_demo_agent_scopes_every_ring_recipe_to_the_periodic_decks_by_name(
+    built_demo: BuiltProject,
+) -> None:
+    text = (built_demo.build_dir / AGENT).read_text(encoding="utf-8")
+    models = text.split("## The Models You Load")[1].split("## Import Surface")[0]
+
+    assert "- `BR`: `build/data/simulator/decks/BR.json` (periodic)" in models
+    assert "- `SR`: `build/data/simulator/decks/SR.json` (periodic)" in models
+    assert "- `BTS`: `build/data/simulator/decks/BTS.json` (single-pass)" in models
+    assert "- `LTB`: `build/data/simulator/decks/LTB.json` (single-pass)" in models
+    scope = models.split("The ring recipes below")[1]
+    assert "apply to the periodic\ndecks `BR`, `SR` only.\n" in scope
+    assert "The single-pass decks `BTS`, `LTB` follow the Single-Pass Recipe." in scope
+    assert 'lattice = at.load_lattice("build/data/simulator/decks/BR.json")' in text
+    single_pass = text.split("## Single-Pass Recipe")[1].split("\n## ")[0]
+    for instruction in ("find_orbit4", "find_m44", "get_chrom", "lattice4d"):
+        assert instruction not in single_pass, instruction
+    assert "twiss_in=twiss_in" in single_pass
 
 
 #: A file path the agent file names in backticks or a quoted string literal.
@@ -164,7 +381,7 @@ def texture_only(tmp_path_factory: pytest.TempPathFactory) -> _TextureOnlyRender
         output_dir=tmp_path_factory.mktemp("texture-only"),
         data_bundle=bundle,
         context={"channel_finder_mode": "hierarchical"},
-        data_root=bundle_data_root(bundle),
+        repo_root=bundle_source_root(bundle),
     )
     profile, _profile_dir = resolve_build_profile(None, preset="demo")
     config_update_fields(project / "config.yml", profile.config)
@@ -203,7 +420,7 @@ def test_a_texture_only_render_lists_the_deck_model_as_not_served(
 ) -> None:
     facts = json.loads((texture_only_render / "data" / FACTS_FILE).read_text(encoding="utf-8"))
     served = {model["name"]: model["served"] for model in facts["models"]}
-    assert served == {"BTS": False, "LINE": False, "LTB": False, "SR": False, TEXTURE: True}
+    assert served == {"BR": False, "BTS": False, "LTB": False, "SR": False, TEXTURE: True}
 
 
 def test_a_texture_only_render_has_no_pyat_specialist(texture_only_render: Path) -> None:

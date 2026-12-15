@@ -18,6 +18,9 @@ Documentation: <https://als-apg.github.io/osprey/latest/how-to/control-systems/u
 pip install osprey-connectors
 ```
 
+Releases are cut from `osprey-connectors-vYYYY.M.P` tags by
+`.github/workflows/release-package.yml`.
+
 [Use the Connectors Without the Framework](https://als-apg.github.io/osprey/latest/how-to/control-systems/use-connectors-standalone.html)
 reads a control system and its archiver from a script of your own, and says
 what needs a deployment.
@@ -34,6 +37,7 @@ A connector is built by `ConnectorFactory` from its registered type name, after
 | control system | `live_standin` | The facility-shaped soft IOC a deployment runs for itself, over Channel Access |
 | control system | `doocs` | DOOCS servers (needs `doocs4py`) |
 | control system | `tango` | Tango device servers (needs `pytango`) |
+| control system | `opcua` | The Variable nodes of one OPC UA server (needs `asyncua`) |
 | archiver | `epics_archiver` | The EPICS Archiver Appliance |
 | archiver | `mongodb_archiver` | A deployment's own MongoDB time-series store |
 | archiver | `doocs_archiver` | DOOCS local history (needs `doocs4py`) |
@@ -75,7 +79,7 @@ Most modules are their own API, each imported by its own path:
 | Building connectors | `factory` (the factory and the built-in registry), `types` (the type names), `connection` (an outbound connection block's address, bound, login and CA), `call_timeout` (a connector call's bound) |
 | Configuration | `config`, `workspace` (where a process finds its config and agent data), `dotenv` (the deployment's env chain), `yaml_loader` |
 | Errors and logging | `errors`, `logger`, `log_filter` |
-| Writing safely | `posture_env` (the read-only run), `posture_store` (the write switch), `write_authorization` (a program's bounded write authorization), `refusals` (why a write was refused and who can lift it), `session_hold` (a session whose writes are held), `control_context`, `write_target` (which machine a write tool writes to), `settle` (waiting for a readback to settle) |
+| Writing safely | `posture_env` (the read-only run), `posture_store` (the write switch), `write_authorization` (a program's bounded write authorization), `refusals` (why a write was refused and who can lift it), `session_hold` (a session whose writes are held), `control_context`, `write_target` (which machine a write tool writes to), `settle` (waiting for a readback to settle), `command` (firing a command and waiting for its status) |
 | The deployment's machines | `simulator` (its virtual accelerator), `standin` (its stand-in soft IOC), `archive_targets` (which machines its archive serves), `honesty` (the one connector pairing a deployment may not have) |
 | Supervising connector processes | `process` (starting and stopping child processes), `recovery` (what to do about a failed connector call) |
 | Read-only services | `service_answers` (what every service backend answers), `service_targets` (which source answers each kind on each target) |
@@ -162,7 +166,7 @@ base `epicscorelibs` ships, so nothing else is needed to talk to real IOCs),
 simulated machine's models. `pymongo` is imported inside `connect()`, which
 keeps registration cheap; it is not optional.
 
-Three connectors need a client library this package does not declare, because
+Some connectors need a client library this package does not declare, because
 only a site that runs that control system or archiver wants it. Each is imported
 when the connector connects, never when the package is imported or the connector
 registered, so a machine without it finds out only when it uses that connector:
@@ -170,6 +174,7 @@ registered, so a machine without it finds out only when it uses that connector:
 - **`doocs4py`** — `doocs` and `doocs_archiver`. The DOOCS environment supplies
   it.
 - **`pytango`** — `tango`.
+- **`asyncua`** — `opcua`.
 - **`jlab-archiver-client`** — `mya_archiver`.
 
 ## Stability

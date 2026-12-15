@@ -38,15 +38,16 @@ Every ``osprey build`` renders a reference container recipe into ``build/``
 
 Both files are re-rendered from the framework on every build, so an edit made
 in ``build/`` lasts only until the next ``osprey build``. To customize them, put
-your version in the source zone's ``project/`` mirror instead. A
+your version in the source zone's ``ops/project/`` mirror instead. A
 ``.dockerignore`` placed there replaces OSPREY's list, so keep ``.env`` in it.
 The build also strips every ``.env`` file but ``.env.example`` from the image.
 
 .. code-block:: text
 
    my-facility/
-     project/
-       Dockerfile          # copied verbatim onto the render, every build
+     ops/
+       project/
+         Dockerfile        # copied verbatim onto the render, every build
 
 The mirror is applied after the framework render, so your copy wins each time.
 See :doc:`../build-profiles` for the profile's convention directories.
@@ -76,14 +77,14 @@ root:
    notebooks/
    *.h5
 
-Here ``*.h5`` drops ``x.h5`` at the root but not ``data/x.h5``. Write
+Here ``*.h5`` drops ``x.h5`` at the root but not ``scans/x.h5``. Write
 ``**/*.h5`` to match at every depth. Two rules hold whatever the file says:
 
 #. It cannot bring back what OSPREY excludes. ``.env`` files, ``.git``,
    ``build/``, ``var/`` and the repo's Claude Code files stay out.
 #. It cannot remove a file the build reads. Such a pattern fails the build,
-   and the error names it. The build reads ``profile.yml``, ``data/``,
-   ``tiers/``, ``apps/``, the convention directories and the trigger file. It
+   and the error names it. The build reads ``profile.yml``, ``facility/``,
+   the ``web/`` content, ``tiers/``, ``apps/``, the convention directories and the trigger file. It
    also reads a repo-local ``extends:`` base, the selected host-variant profile
    and an enabled watchdog's directory.
 
@@ -127,7 +128,9 @@ Build Arguments
 
 - the top-level ``offline`` key
 - the ``images.site_ca`` / ``images.pip_no_proxy`` / ``images.pip_index_url``
-  / ``images.pip_extra_index_url`` / ``images.base_registry`` block
+  / ``images.pip_extra_index_url`` / ``images.base_registry`` /
+  ``images.playwright_download_host`` block
+- ``images.skip_browser``
 
 It resolves them once and hands them to every image it builds: the project
 image, each web-terminal image, the login sidecar and each service image. Set
@@ -169,6 +172,17 @@ shell, the same way ``OSPREY_IMAGE_REGISTRY`` overrides ``images.registry``.
        ``${OSPREY_BASE_REGISTRY}/library/node:22-bookworm-slim``. The mirror must keep Docker
        Hub's paths; pull-through caches such as a Harbor proxy project, an
        Artifactory remote and a Nexus docker proxy do.
+   * - ``PLAYWRIGHT_DOWNLOAD_HOST``
+     - ``""``
+     - Host the headless browser is downloaded from, for a site that mirrors
+       ``cdn.playwright.dev``. The mirror must keep its paths. It is
+       Playwright's own environment name; left empty, Playwright downloads
+       from its CDN.
+   * - ``OSPREY_SKIP_BROWSER``
+     - ``""``
+     - ``"1"`` builds without the headless browser; ``artifact_export`` (an
+       HTML artifact saved as a PNG or JPEG) and CANOPY screenshots then
+       report it missing.
    * - ``OSPREY_OFFLINE``
      - ``"0"``
      - ``"1"`` vendors web assets (JS/CSS/fonts) into the image via
@@ -760,7 +774,7 @@ The file is yours — common edits:
   from the working directory); override it to run a process supervisor if you
   add sidecars.
 - **Carry the edit in the profile**: put your Dockerfile in the profile's
-  ``project/`` mirror (above) so every rebuild lands it again.
+  ``ops/project/`` mirror (above) so every rebuild lands it again.
 - **Template-level override**: an app bundle can ship its own
   ``apps/<bundle>/Dockerfile.j2``, which takes precedence over the framework
   template at build time. Use this when every project built from a bundle
@@ -769,7 +783,7 @@ The file is yours — common edits:
 .. warning::
 
    **A Dockerfile you forked keeps the recipe you forked.** A copy in your
-   deployment's ``project/`` mirror is laid over the render on every build,
+   deployment's ``ops/project/`` mirror is laid over the render on every build,
    and no regeneration ever rewrites it. That is what the mirror is for. It
    is also why your copy never picks up anything the framework's recipe
    gained afterwards.

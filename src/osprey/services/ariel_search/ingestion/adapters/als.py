@@ -37,6 +37,16 @@ logger = get_logger("ariel")
 # Default start date for full ALS logbook history
 ALS_LOGBOOK_START_DATE = datetime(2003, 1, 1, tzinfo=UTC)
 
+#: The shortest window the adapter still splits. A window no longer than this
+#: that the source cannot answer, while it answers the window beside it, is
+#: skipped and recorded in ``unreadable_ranges``.
+MIN_WINDOW_SECONDS = 60
+
+
+class WindowUnanswered(IngestionError):
+    """The source gave no answer for one time window after every retry."""
+
+
 #: The ``source_system`` value every row from this adapter carries.
 ALS_SOURCE_SYSTEM = "ALS eLog"
 
@@ -345,6 +355,12 @@ class ALSLogbookAdapter(FacilityAdapter):
         self.max_retries = config.ingestion.max_retries or 3
         self.retry_delay = config.ingestion.retry_delay_seconds or 5
 
+        #: Time ranges the current or most recent ``fetch_entries`` pass could
+        #: not read from the source, each no longer than ``MIN_WINDOW_SECONDS``.
+        #: Each also counts once in ``unreadable_entries``, so a run that
+        #: skipped one records a failure although it completes.
+        self.unreadable_ranges: list[tuple[datetime, datetime]] = []
+
     @property
     def source_system_name(self) -> str:
         """Return the source system identifier."""
@@ -392,6 +408,7 @@ class ALSLogbookAdapter(FacilityAdapter):
             EnhancedLogbookEntry objects
         """
         self.unreadable_entries = 0
+        self.unreadable_ranges = []
         if self.source_type == "http":
             async for entry in self._fetch_entries_http(since, until, limit):
                 yield entry
@@ -739,7 +756,7 @@ class ALSLogbookAdapter(FacilityAdapter):
         ) as session:
             for window_start, window_end in windows:
                 try:
-                    entries_data = await self._fetch_window_with_retry(
+                    entries_data = await self._fetch_window_around_unreadable(
                         session, window_start, window_end, ssl_context
                     )
                 except IngestionError:
@@ -842,10 +859,122 @@ class ALSLogbookAdapter(FacilityAdapter):
             )
             await asyncio.sleep(delay)
 
-        raise IngestionError(
+        raise WindowUnanswered(
             f"Max retries ({self.max_retries}) exceeded fetching ALS logbook: {last_error}",
             source_system=self.source_system_name,
         )
+
+    async def _fetch_window_around_unreadable(
+        self,
+        session: aiohttp.ClientSession,
+        window_start: datetime,
+        window_end: datetime,
+        ssl_context: ssl.SSLContext | bool,
+    ) -> list[dict[str, Any]]:
+        """Fetch a window, and read around the part of it the source cannot answer.
+
+        A source can fail on one stored entry: every window that holds it gets
+        no answer, however often it is asked, while every other window is
+        served. Failing the run on such a window would stop ingestion at that
+        entry for good. So a window that stays unanswered is halved until the
+        unanswered part is no longer than ``MIN_WINDOW_SECONDS``; that part is
+        skipped and recorded, everything around it is returned.
+
+        A source that is down answers no window at all. Before each split and
+        before each skip the adapter asks for a short window beside the failing
+        one; when that gets no answer either, the failure is raised unchanged
+        and nothing is skipped.
+
+        Raises:
+            IngestionError: On a 4xx answer, or when the source is not answering.
+        """
+        try:
+            return await self._fetch_window_with_retry(
+                session, window_start, window_end, ssl_context
+            )
+        except WindowUnanswered:
+            if not await self._source_answers(session, window_end, ssl_context):
+                raise
+        logger.warning(
+            f"Window {window_start.isoformat()}-{window_end.isoformat()} stays unanswered "
+            f"while the source answers beside it; splitting it"
+        )
+        return await self._split_window(session, window_start, window_end, ssl_context)
+
+    async def _split_window(
+        self,
+        session: aiohttp.ClientSession,
+        window_start: datetime,
+        window_end: datetime,
+        ssl_context: ssl.SSLContext | bool,
+    ) -> list[dict[str, Any]]:
+        """Return what the source serves of a window it does not answer whole."""
+        span = (window_end - window_start).total_seconds()
+        if span <= MIN_WINDOW_SECONDS:
+            # The smallest part is asked with every retry before it is given up.
+            try:
+                return await self._fetch_window_with_retry(
+                    session, window_start, window_end, ssl_context
+                )
+            except WindowUnanswered:
+                if not await self._source_answers(session, window_end, ssl_context):
+                    raise
+            self.unreadable_ranges.append((window_start, window_end))
+            self.unreadable_entries += 1
+            logger.error(
+                f"Skipped {window_start.isoformat()}-{window_end.isoformat()}: the source "
+                f"answers no request for this range. Entries in it are not ingested."
+            )
+            return []
+
+        middle = window_start + timedelta(seconds=int(span // 2))
+        entries: list[dict[str, Any]] = []
+        for part_start, part_end in ((window_start, middle), (middle, window_end)):
+            try:
+                entries.extend(await self._fetch_window(session, part_start, part_end, ssl_context))
+            except aiohttp.ClientResponseError as e:
+                if 400 <= e.status < 500:
+                    raise IngestionError(
+                        f"HTTP {e.status} error from ALS API: {e.message}",
+                        source_system=self.source_system_name,
+                    ) from e
+                entries.extend(
+                    await self._split_unanswered_part(session, part_start, part_end, ssl_context, e)
+                )
+            except (aiohttp.ClientError, TimeoutError) as e:
+                entries.extend(
+                    await self._split_unanswered_part(session, part_start, part_end, ssl_context, e)
+                )
+        return entries
+
+    async def _split_unanswered_part(
+        self,
+        session: aiohttp.ClientSession,
+        part_start: datetime,
+        part_end: datetime,
+        ssl_context: ssl.SSLContext | bool,
+        error: Exception,
+    ) -> list[dict[str, Any]]:
+        """Split one unanswered half further, unless the source has stopped answering."""
+        if not await self._source_answers(session, part_end, ssl_context):
+            raise WindowUnanswered(
+                f"The source stopped answering while a window was split: {error}",
+                source_system=self.source_system_name,
+            )
+        return await self._split_window(session, part_start, part_end, ssl_context)
+
+    async def _source_answers(
+        self,
+        session: aiohttp.ClientSession,
+        at: datetime,
+        ssl_context: ssl.SSLContext | bool,
+    ) -> bool:
+        """Whether the source answers a one-second window that starts at ``at``."""
+        try:
+            await self._fetch_window(session, at, at + timedelta(seconds=1), ssl_context)
+        except (aiohttp.ClientError, TimeoutError):
+            return False
+        return True
 
     async def _fetch_window(
         self,

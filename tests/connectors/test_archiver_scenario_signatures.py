@@ -39,18 +39,18 @@ import pytest
 import yaml
 
 import osprey
-from osprey.facility.sources import read_yaml
 from osprey_connectors.archiver._mock_archiver_connector import MockArchiverConnector
 from osprey_connectors.config import get_facility_timezone
 from osprey_connectors.control_system._va_in_process_connector import simulation_state_dir
 from osprey_connectors.relative_time import RelativeTimestamp, resolve_relative_timestamp
 from osprey_connectors.simulation import topoff
+from osprey_facility.sources import read_yaml
 from tests.facility.served_tree import in_process_config
 
 GAUGE = "SR:VAC:GAUGE:SR{:02d}:PRESSURE:RB"
 DCCT = "SR:DIAG:DCCT:01:CURRENT:RB"
 #: The example facility's seeds, whose ``topoff`` seed sets the DCCT baseline.
-EXAMPLE_SEEDS = Path(osprey.__file__).parent / "templates/facilities/example/seeds.yaml"
+EXAMPLE_SEEDS = Path(osprey.__file__).parent / "templates/facilities/example/simulation/seeds.yaml"
 
 
 def _held_current() -> float:
@@ -166,7 +166,7 @@ class TestRfThermal:
 
     @pytest.fixture(scope="class")
     def scenario(self, built_demo) -> dict:
-        path = built_demo.facility_dir / "scenarios" / "rf-thermal.yaml"
+        path = built_demo.facility_dir / "simulation" / "scenarios" / "rf-thermal.yaml"
         return yaml.safe_load(path.read_text(encoding="utf-8"))
 
     @pytest.fixture(scope="class")

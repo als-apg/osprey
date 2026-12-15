@@ -1,5 +1,9 @@
 """`osprey build` and `osprey validate` judge `web.panels.canopy.home_screen` against the library.
 
+A home screen below the folder of a declared screen set
+(`web.panels.canopy.screen_sets`) is held to the set's directory, and is a
+warning, not a refusal, on a machine that does not hold that directory.
+
 A build that names no CANOPY payload leaves the panel out of the render.
 """
 
@@ -11,16 +15,21 @@ import shutil
 from pathlib import Path
 
 import pytest
+import yaml
 from click.testing import CliRunner
 
 from osprey.cli.build_cmd import build
 from osprey.cli.build_profile_canopy import (
     HOME_SCREEN_KEY,
+    SCREEN_SETS_KEY,
     canopy_home_screen_errors,
+    canopy_screen_set_warnings,
     without_unstaged_panel,
 )
 from osprey.cli.init_cmd import init
 from osprey.cli.validate_cmd import validate
+from osprey.deployment.web_terminals.artifacts import resolve_render_inputs
+from osprey.deployment.web_terminals.render import render_web_terminals
 from osprey.integrations.canopy.library import find_home_screen
 
 PANELS = ["canopy"]
@@ -70,15 +79,16 @@ def test_a_missing_screen_names_key_id_path_fix_and_holdings(library: Path):
     assert "'facility/overview', 'sr/orbit-feedback'" in error
 
 
-def test_the_library_prefix_gets_a_fix_naming_the_plain_id(library: Path):
-    (error,) = _errors("library/facility/overview", library)
-    assert "`library/` prefix" in error
-    assert "Write it as 'facility/overview'." in error
-
-
-def test_the_screen_suffix_gets_a_fix_naming_the_plain_id(library: Path):
-    (error,) = _errors("facility/overview.screen.json", library)
-    assert "`.screen.json` suffix" in error
+@pytest.mark.parametrize(
+    ("spelling", "affix"),
+    [
+        pytest.param("library/facility/overview", "`library/` prefix", id="library-prefix"),
+        pytest.param("facility/overview.screen.json", "`.screen.json` suffix", id="screen-suffix"),
+    ],
+)
+def test_an_affix_gets_a_fix_naming_the_plain_id(library: Path, spelling: str, affix: str):
+    (error,) = _errors(spelling, library)
+    assert affix in error
     assert "Write it as 'facility/overview'." in error
 
 
@@ -235,11 +245,115 @@ def test_skipped_staging_keeps_the_panel(tmp_path: Path, monkeypatch: pytest.Mon
     assert without_unstaged_panel(profile, tmp_path) is profile
 
 
+def test_a_build_running_no_lifecycle_step_takes_the_panel_out_though_a_payload_is_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.delenv("OSPREY_CANOPY_PAYLOAD_CHECK", raising=False)
+    monkeypatch.setenv("OSPREY_CANOPY_PAYLOAD", str(tmp_path / "payload"))
+    kept = without_unstaged_panel(_canopy_profile(), tmp_path, staging_runs=False)
+    assert kept.web_panels == ["artifacts"]
+
+
+@pytest.mark.usefixtures("no_payload")
+def test_skipped_staging_keeps_the_panel_with_no_lifecycle_step_either(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("OSPREY_CANOPY_PAYLOAD_CHECK", "0")
+    profile = _canopy_profile()
+    assert without_unstaged_panel(profile, tmp_path, staging_runs=False) is profile
+
+
 @pytest.mark.usefixtures("no_payload")
 def test_a_profile_without_the_panel_is_returned_as_is(tmp_path: Path):
     profile = _Profile(web_panels=["artifacts"], default_panel="artifacts", skills=["logbook"])
 
     assert without_unstaged_panel(profile, tmp_path) is profile
+
+
+# --------------------------------------------------------------------------- #
+# Unit half — declared screen sets
+# --------------------------------------------------------------------------- #
+
+SET_HOME = "generated/home/home-facility"
+
+
+@pytest.fixture
+def set_repo(tmp_path: Path) -> Path:
+    """A repo whose committed library holds one screen and whose set directory is absent."""
+    _screen(tmp_path / "web" / "canopy" / "library", "facility/overview")
+    return tmp_path
+
+
+def _set_config(home=SET_HOME, sets=None) -> dict:
+    declared = {"generated": "var/canopy/generated"} if sets is None else sets
+    return {HOME_SCREEN_KEY: home, SCREEN_SETS_KEY: declared}
+
+
+def _set_errors(repo: Path, config: dict, panels=PANELS) -> list[str]:
+    return canopy_home_screen_errors(config, panels, repo / "web" / "canopy" / "library", repo)
+
+
+def _write_set_screen(repo: Path, screen_id: str) -> None:
+    path = repo / "var" / "canopy" / "generated" / f"{screen_id}.screen.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"kind": "screen", "widgets": []}))
+
+
+def test_a_home_screen_of_a_set_this_machine_lacks_is_a_warning_not_an_error(set_repo: Path):
+    assert _set_errors(set_repo, _set_config()) == []
+    (warning,) = canopy_screen_set_warnings(_set_config(), PANELS, set_repo)
+    assert (
+        f"`{SCREEN_SETS_KEY}`: the screen set 'generated' is at 'var/canopy/generated'" in warning
+    )
+    assert "not a directory on this machine" in warning
+    assert f"`{HOME_SCREEN_KEY}` ({SET_HOME!r}) is not judged here" in warning
+
+
+def test_a_set_this_machine_holds_is_judged_and_draws_no_warning(set_repo: Path):
+    _write_set_screen(set_repo, "home/other")
+    (error,) = _set_errors(set_repo, _set_config())
+    assert f"`{HOME_SCREEN_KEY}` to {SET_HOME!r}" in error
+    assert "the screen set 'generated' holds no such screen" in error
+    assert "var/canopy/generated/home/home-facility.screen.json" in error
+    assert "The library holds" not in error
+    _write_set_screen(set_repo, "home/home-facility")
+    assert _set_errors(set_repo, _set_config()) == []
+    assert canopy_screen_set_warnings(_set_config(), PANELS, set_repo) == []
+
+
+def test_an_absent_set_warns_without_a_home_screen_in_it(set_repo: Path):
+    (warning,) = canopy_screen_set_warnings(_set_config(home="facility/overview"), PANELS, set_repo)
+    assert "is not judged here" not in warning
+    assert "`osprey up` creates a missing directory empty" in warning
+
+
+def test_an_id_outside_the_set_is_still_held_to_the_library(set_repo: Path):
+    (error,) = _set_errors(set_repo, _set_config(home="facility/missing"))
+    assert "the library holds no such screen" in error
+
+
+def test_without_the_declaration_the_set_screen_is_refused(set_repo: Path):
+    (error,) = _set_errors(set_repo, {HOME_SCREEN_KEY: SET_HOME})
+    assert "the library holds no such screen" in error
+
+
+def test_a_malformed_declaration_is_refused_by_its_key(set_repo: Path):
+    errors = _set_errors(set_repo, _set_config(home=None, sets={"a/b": "var/x"}))
+    assert errors == [
+        f"The profile's config: block sets `{SCREEN_SETS_KEY}`, but 'a/b' is not one folder "
+        "name: a set is served directly below screens/."
+    ]
+
+
+def test_a_set_named_like_a_committed_folder_is_refused(set_repo: Path):
+    (error,) = _set_errors(set_repo, _set_config(home=None, sets={"facility": "var/facility"}))
+    assert "the committed library holds that folder (screen_set: screens/facility:" in error
+
+
+def test_the_declaration_is_inert_without_the_panel(set_repo: Path):
+    config = _set_config(sets={"a/b": "var/x"})
+    assert _set_errors(set_repo, config, panels=["artifacts"]) == []
+    assert canopy_screen_set_warnings(_set_config(), ["artifacts"], set_repo) == []
 
 
 # --------------------------------------------------------------------------- #
@@ -315,6 +429,48 @@ def test_validate_of_the_tier_itself_refuses_it(repo: Path):
     assert "ro/missing.screen.json" in result.output
 
 
+def _declare_set(repo: Path) -> None:
+    _insert(
+        repo / "profile.yml",
+        ANCHOR,
+        "  web.panels.canopy.screen_sets:\n    generated: var/canopy/generated",
+    )
+
+
+def test_validate_warns_about_a_home_screen_of_a_set_this_machine_lacks(repo: Path):
+    _declare_set(repo)
+    _set_home(repo, SET_HOME)
+    result = _validate("--repo", str(repo))
+    assert result.exit_code == 0, result.output
+    flat = " ".join(result.output.split())
+    assert "the screen set 'generated' is at 'var/canopy/generated'" in flat
+    assert flat.count("is not judged here") == 1  # the tiers inherit it; said once
+    assert "Profile is valid" in result.output
+
+
+def test_validate_holds_the_home_screen_to_a_set_this_machine_has(repo: Path):
+    _declare_set(repo)
+    _set_home(repo, SET_HOME)
+    _write_set_screen(repo, "home/other")
+    result = _validate("--repo", str(repo))
+    assert result.exit_code == 2, result.output
+    assert "the screen set 'generated' holds no such screen" in " ".join(result.output.split())
+    _write_set_screen(repo, "home/home-facility")
+    result = _validate("--repo", str(repo))
+    assert result.exit_code == 0, result.output
+    assert "is not judged here" not in result.output
+
+
+def test_build_refuses_a_home_screen_a_present_set_lacks(repo: Path):
+    _declare_set(repo)
+    _set_home(repo, SET_HOME)
+    _write_set_screen(repo, "home/other")
+    result = _build(repo)
+    assert result.exit_code == 2, result.output
+    assert "the screen set 'generated' holds no such screen" in " ".join(result.output.split())
+    assert not (repo / "build" / "config.yml").exists()
+
+
 def test_build_refuses_a_tier_overriding_to_a_missing_id(repo: Path):
     _set_tier_home(repo, "readwrite", "rw/missing")
     result = _build(repo)
@@ -335,6 +491,17 @@ def _canopy_enabled(config: Path) -> bool:
     return bool(panels.get("canopy", {}).get("enabled"))
 
 
+def _rendered_canopy_skills(repo: Path) -> list[Path]:
+    """The panel's own skills in any render; an application's skill is not one of them."""
+    from osprey.cli.build_profile_canopy import CANOPY_SKILLS
+
+    return [
+        path
+        for name in CANOPY_SKILLS
+        for path in (repo / "build").glob(f"**/.claude/skills/{name}")
+    ]
+
+
 def test_a_build_naming_no_payload_leaves_the_panel_out_and_says_so_once(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -346,14 +513,61 @@ def test_a_build_naming_no_payload_leaves_the_panel_out_and_says_so_once(
     configs = _rendered_configs(repo)
     assert len(configs) > 1
     assert [c for c in configs if _canopy_enabled(c)] == []
-    assert list((repo / "build").glob("**/.claude/skills/canopy-*")) == []
+    assert _rendered_canopy_skills(repo) == []
 
 
-def test_a_build_naming_a_payload_keeps_the_panel(repo: Path, monkeypatch: pytest.MonkeyPatch):
+def test_a_skip_lifecycle_build_leaves_the_panel_out_though_a_payload_is_named(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """``--skip-lifecycle`` runs no ``pre_build``, so nothing is staged for the panel."""
     monkeypatch.delenv("OSPREY_CANOPY_PAYLOAD_CHECK", raising=False)
     monkeypatch.setenv("OSPREY_CANOPY_PAYLOAD", str(repo.parent / "payload"))
+    result = _build(repo)
+    assert result.exit_code == 0, result.output
+    assert result.output.count("CANOPY panel off: --skip-lifecycle") == 1
+    assert [c for c in _rendered_configs(repo) if _canopy_enabled(c)] == []
+    assert _rendered_canopy_skills(repo) == []
+
+
+def test_a_skip_lifecycle_build_with_staging_switched_off_keeps_the_panel(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("OSPREY_CANOPY_PAYLOAD_CHECK", "0")
     result = _build(repo)
     assert result.exit_code == 0, result.output
     assert "CANOPY panel off" not in result.output
     assert _canopy_enabled(repo / "build" / "config.yml")
     assert (repo / "build" / ".claude" / "skills" / "canopy-operator").is_dir()
+
+
+def test_a_build_binds_a_declared_set_into_every_terminal_showing_the_panel(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("OSPREY_CANOPY_PAYLOAD_CHECK", "0")
+    _declare_set(repo)
+    _set_home(repo, SET_HOME)
+
+    result = _build(repo)
+
+    assert result.exit_code == 0, result.output
+    assert "is not judged here" in " ".join(result.output.split())
+    # The web stack's compose is rendered by the start verb, from the build's
+    # config and the renders it wrote.
+    config = yaml.safe_load((repo / "build" / "config.yml").read_text())
+    inputs = resolve_render_inputs(config, repo)
+    compose = yaml.safe_load(render_web_terminals(config, **inputs)["docker-compose.web.yml"])
+    binds = {
+        name: [
+            volume
+            for volume in service.get("volumes") or []
+            if isinstance(volume, str) and volume.startswith("./var/canopy/generated:")
+        ]
+        for name, service in compose["services"].items()
+    }
+    # The three tiers show the panel; the single-purpose cards do not.
+    assert binds["web-alice"] == [
+        "./var/canopy/generated:/app/demo-readwrite/web/canopy/library/screens/generated:ro"
+    ]
+    assert binds["web-bob"] and binds["web-carol"]
+    assert binds["web-logbook"] == []
+    assert binds["nginx"] == []

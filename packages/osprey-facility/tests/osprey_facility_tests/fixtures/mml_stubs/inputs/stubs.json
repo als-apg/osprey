@@ -1,0 +1,22 @@
+{
+ "link_kinds": {"lcaGet": "read", "lcaPut": "write", "lcaPutNoWait": "write_nowait"},
+ "prompts": [
+  {"name": "questdlg", "kind": "buttons"},
+  {"name": "inputdlg", "kind": "fields"},
+  {"name": "listdlg", "kind": "list"},
+  {"name": "menu", "kind": "choice"},
+  {"name": "input", "kind": "text"},
+  {"name": "uiwait", "kind": "wait"},
+  {"name": "keyboard", "kind": "wait"}
+ ],
+ "channel_rules": [{"channel": "*:Secret", "site": "stubs-selftest-rule"}],
+ "readings": [{"channel": "SYN:Lifetime", "value": 7.5}],
+ "answers": [
+  {"site": "machine/stb_ask.m:3", "answer": "first"},
+  {"site": "machine/stb_ask.m:4", "answer": {"value": 2}},
+  {"site": "machine/stb_ask.m:5", "answer": "cancel"},
+  {"site": "machine/stb_ask.m:6", "answer": "first"},
+  {"site": "machine/stb_unanswered.m:8", "answer": "not-reached"}
+ ],
+ "partners": [{"read": "Monitor", "from": "Setpoint"}]
+}

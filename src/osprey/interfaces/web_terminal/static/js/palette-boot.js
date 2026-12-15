@@ -45,6 +45,9 @@ import { startTour } from './tour.js';
 import { openPalette, closePalette, isOpen } from './palette.js';
 import { confirmSignOut } from './sign-out.js';
 import { isMacPlatform } from '/design-system/js/platform.js';
+import { getTheme, modeOf, toggleTheme } from '/design-system/js/theme-manager.js';
+import { hintFor, matcherFor } from './key-bindings.js';
+import { pickAppearance } from './more-menu.js';
 import { isFeedbackModalOpen } from './feedback-modal.js';
 import {
   ARTIFACTS_BASE,
@@ -213,6 +216,20 @@ function buildPaletteDeps() {
       openDrawerTab('tab-behavior');
     },
   });
+  // Appearance: the toggle the chord runs, and ☰ More's three choices.
+  const nextMode = modeOf(/** @type {string} */ (getTheme())) === 'dark' ? 'light' : 'dark';
+  actions.push({
+    label: `Switch to ${nextMode} theme`,
+    detail: hintFor('theme-toggle'),
+    run: () => toggleTheme(),
+  });
+  for (const [label, want] of [
+    ['Match system', 'auto'],
+    ['Light', 'light'],
+    ['Dark', 'dark'],
+  ]) {
+    actions.push({ label: `Appearance: ${label}`, run: () => pickAppearance(want) });
+  }
   // On-demand tour entry — works regardless of the web.tour invite policy.
   actions.push({ label: 'Take the tour', run: () => startTour() });
   // It opens on the session the card is on when picked.
@@ -307,6 +324,11 @@ function buildPaletteDeps() {
   return deps;
 }
 
+/** Open the command palette (the base menu's Search everything row). */
+export function showCommandPalette() {
+  openPalette(buildPaletteDeps());
+}
+
 /**
  * Wire the header trigger + Cmd/Ctrl+K hotkey for the command palette. Degrades
  * gracefully if the button is absent.
@@ -314,7 +336,7 @@ function buildPaletteDeps() {
 export function initCommandPalette() {
   const btn = document.getElementById('command-palette-btn');
   if (btn) {
-    btn.addEventListener('click', () => openPalette(buildPaletteDeps()));
+    btn.addEventListener('click', showCommandPalette);
   }
 
   const isMac = isMacPlatform();
@@ -325,28 +347,19 @@ export function initCommandPalette() {
   document.addEventListener(
     'keydown',
     (e) => {
-      if (e.key !== 'k' && e.key !== 'K') return;
+      if (!matcherFor('palette')(e)) return;
       // Keyboard arbitration with the feedback modal: while it is open, Cmd/Ctrl+K
       // is its territory (e.g. a text field inside it), not the palette's. Bail
       // without preventDefault/stopPropagation so nothing here is consumed.
       if (isFeedbackModalOpen()) return;
 
-      let match;
-      if (isMac) {
-        // macOS: Cmd+K from anywhere in the top document.
-        match = e.metaKey;
-      } else {
-        // Non-macOS: Ctrl+K, but only OUTSIDE the terminal — inside, Ctrl+K stays
-        // readline kill-line. The header button is the in-terminal fallback.
+      // macOS: Cmd+K from anywhere in the top document. Elsewhere Ctrl+K, but
+      // only OUTSIDE the terminal — inside, Ctrl+K stays readline kill-line.
+      // The header button is the in-terminal fallback.
+      if (!isMac) {
         const active = document.activeElement;
-        const inTerminal = !!(
-          termContainer &&
-          active instanceof Node &&
-          termContainer.contains(active)
-        );
-        match = e.ctrlKey && !inTerminal;
+        if (termContainer && active instanceof Node && termContainer.contains(active)) return;
       }
-      if (!match) return;
 
       e.preventDefault();
       e.stopPropagation();

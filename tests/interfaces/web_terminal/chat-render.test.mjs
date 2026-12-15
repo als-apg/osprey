@@ -37,6 +37,7 @@ import { test, expect, describe, vi, beforeEach, afterEach } from 'vitest';
 
 import { qs } from '../_support/dom.mjs';
 
+import { initChatAnnounce } from '../../../src/osprey/interfaces/web_terminal/static/js/chat-announce.js';
 import { renderMarkdownInto } from '../../../src/osprey/interfaces/web_terminal/static/js/chat-markdown.js';
 import { createChatRenderer } from '../../../src/osprey/interfaces/web_terminal/static/js/chat-render.js';
 import {
@@ -380,7 +381,7 @@ describe('createChatRenderer', () => {
   test('a result event ends the turn so the next text starts a fresh agent entry', () => {
     const r = createChatRenderer(container);
     r.handleEvent({ type: 'text', content: 'first' });
-    r.handleEvent({ type: 'result', is_error: false });
+    r.handleEvent({ type: 'result', ends_turn: true, is_error: false });
     r.handleEvent({ type: 'text', content: 'second' });
 
     const agents = container.querySelectorAll('.op-entry.assistant');
@@ -422,7 +423,7 @@ describe('createChatRenderer', () => {
       r.handleEvent({ type: 'delta', kind: 'text', content: 'Done.' });
       expect([pinned(), label()]).toEqual([true, 'Writing…']);
 
-      r.handleEvent({ type: 'result', is_error: false, duration_ms: 10 });
+      r.handleEvent({ type: 'result', ends_turn: true, is_error: false, duration_ms: 10 });
       expect(container.querySelector('.op-loader')).toBeNull();
     });
 
@@ -608,7 +609,7 @@ describe('createChatRenderer', () => {
       // Turn 1: a full exchange completes.
       r.addUserMessage('read the beam current');
       r.handleEvent({ type: 'text', content: 'The beam current is 500 mA.' });
-      r.handleEvent({ type: 'result', is_error: false });
+      r.handleEvent({ type: 'result', ends_turn: true, is_error: false });
       // Turn 2: new prompt, then the stream re-opens with a session_reset.
       r.addUserMessage('and the orbit?');
       r.handleEvent({ type: 'session_reset' });
@@ -626,7 +627,7 @@ describe('createChatRenderer', () => {
       expect(container.querySelector('.op-system')).toBeNull();
       // Complete an exchange, then a reset on the next turn is worth a divider.
       r.handleEvent({ type: 'text', content: 'hello' });
-      r.handleEvent({ type: 'result', is_error: false });
+      r.handleEvent({ type: 'result', ends_turn: true, is_error: false });
       r.addUserMessage('again');
       r.handleEvent({ type: 'session_reset' }); // shown
       expect(container.querySelectorAll('.op-system').length).toBe(1);
@@ -638,11 +639,11 @@ describe('createChatRenderer', () => {
       const r = createChatRenderer(container);
       r.addUserMessage('read the beam current');
       r.handleEvent({ type: 'text', content: 'The beam current is 500 mA.' });
-      r.handleEvent({ type: 'result', is_error: false });
+      r.handleEvent({ type: 'result', ends_turn: true, is_error: false });
       r.addUserMessage('/clear');
       r.handleEvent({ type: 'thinking' });
       r.handleEvent({ type: 'session_reset' });
-      r.handleEvent({ type: 'result', is_error: false });
+      r.handleEvent({ type: 'result', ends_turn: true, is_error: false });
 
       const dividers = container.querySelectorAll('.op-system');
       expect(dividers.length).toBe(1);
@@ -658,7 +659,7 @@ describe('createChatRenderer', () => {
   describe('error rendering', () => {
     test('an error event renders an error block with its message', () => {
       const r = createChatRenderer(container);
-      r.handleEvent({ type: 'error', message: 'API error: rate limited' });
+      r.handleEvent({ type: 'error', ends_turn: true, message: 'API error: rate limited' });
       const block = qs(container, '.op-error-block');
       expect(block.textContent).toBe('API error: rate limited');
       expect(r.messageCount()).toBe(1);
@@ -666,7 +667,7 @@ describe('createChatRenderer', () => {
 
     test('an error event without a message uses a default', () => {
       const r = createChatRenderer(container);
-      r.handleEvent({ type: 'error' });
+      r.handleEvent({ type: 'error', ends_turn: true });
       expect(qs(container, '.op-error-block').textContent).toBe('An error occurred.');
     });
   });
@@ -754,7 +755,7 @@ describe('createChatRenderer', () => {
       const r = createChatRenderer(container);
       r.replay(turns);
       r.handleEvent({ type: 'text', content: 'The orbit is flat.' });
-      r.handleEvent({ type: 'result', is_error: false });
+      r.handleEvent({ type: 'result', ends_turn: true, is_error: false });
       r.addUserMessage('thanks');
       r.handleEvent({ type: 'session_reset' });
       expect(container.querySelector('.op-system')).not.toBeNull();
@@ -782,7 +783,7 @@ describe('createChatRenderer', () => {
       // The feed joins the turn still running.
       r.beginTurn();
       r.handleEvent({ type: 'text', content: 'It is flat.' });
-      r.handleEvent({ type: 'result', is_error: false, duration_ms: 4000 });
+      r.handleEvent({ type: 'result', ends_turn: true, is_error: false, duration_ms: 4000 });
 
       const agents = container.querySelectorAll('.op-entry.assistant');
       expect(agents).toHaveLength(1);
@@ -802,7 +803,7 @@ describe('createChatRenderer', () => {
           content: 'Done.',
           events: [
             { type: 'text', content: 'Done.' },
-            { type: 'result', is_error: false },
+            { type: 'result', ends_turn: true, is_error: false },
           ],
         },
       ]);
@@ -858,7 +859,7 @@ describe('createChatRenderer', () => {
         { type: 'permission_resolved', request_id: 'req-w1', allow: true, answers: null },
         done('w1'),
         { type: 'text', content: 'Corrected.' },
-        { type: 'result', is_error: false, duration_ms: 53_000 },
+        { type: 'result', ends_turn: true, is_error: false, duration_ms: 53_000 },
       ];
 
       const live = createChatRenderer(container, { answerPermission: vi.fn() });
@@ -1107,17 +1108,6 @@ describe('createChatRenderer', () => {
         decision: 'denied',
         label: 'Denied by you',
       },
-      {
-        how: 'Enter on the waiting card allows the call',
-        sessionOffer: false,
-        act: () =>
-          qs(container, '.op-approval').dispatchEvent(
-            new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
-          ),
-        answer: { allow: true },
-        decision: 'allowed',
-        label: 'Allowed by you',
-      },
     ])(
       '$how on the row, and takes the card out of the log',
       async ({ sessionOffer, act, answer, decision, label }) => {
@@ -1136,17 +1126,66 @@ describe('createChatRenderer', () => {
       }
     );
 
-    test('a waiting approval takes focus on its primary control where it sits under the row', () => {
-      document.body.append(container);
-      try {
-        const r = createChatRenderer(container, { answerPermission: vi.fn() });
-        r.handleEvent(call('t1'));
-        r.handleEvent(ask('t1', 'req-1'));
-        expect(document.activeElement).toBe(qs(container, '.op-btn-primary'));
-      } finally {
-        container.remove();
+    test.each([
+      ['in a text field', () => document.createElement('input')],
+      ['on a panel iframe', () => document.createElement('iframe')],
+    ])(
+      'a new approval or question leaves the focus %s, is announced, and a Space or Enter there answers nothing',
+      async (_where, make) => {
+        const holder = make();
+        const host = document.createElement('div');
+        host.append(holder, container);
+        document.body.append(host);
+        const stopAnnounce = initChatAnnounce({ container: host });
+        try {
+          const region = qs(host, '.op-announce');
+          holder.focus();
+          expect(document.activeElement).toBe(holder);
+          const answerPermission = vi.fn(async () => {});
+          const r = createChatRenderer(container, { answerPermission });
+
+          r.handleEvent(call('t1'));
+          r.handleEvent(ask('t1', 'req-1'));
+          expect(document.activeElement).toBe(holder);
+          expect(region.textContent).toBe('Approval needed: Execute');
+
+          r.handleEvent({
+            type: 'permission_request',
+            request_id: 'q-1',
+            kind: 'question',
+            input: {
+              questions: [
+                {
+                  question: 'Which lattice?',
+                  header: 'Lattice',
+                  multiSelect: false,
+                  options: [
+                    { label: 'Top-off', description: '' },
+                    { label: 'Hybrid', description: '' },
+                  ],
+                },
+              ],
+            },
+          });
+          expect(document.activeElement).toBe(holder);
+          expect(region.textContent).toBe('Question from the agent');
+
+          for (const key of [' ', 'Enter']) {
+            for (const type of ['keydown', 'keyup']) {
+              holder.dispatchEvent(
+                new KeyboardEvent(type, { key, bubbles: true, cancelable: true })
+              );
+            }
+          }
+          await settle();
+          expect(answerPermission).not.toHaveBeenCalled();
+          expect(container.querySelectorAll('.op-card[data-state="pending"]')).toHaveLength(2);
+        } finally {
+          stopAnnounce();
+          host.remove();
+        }
       }
-    });
+    );
 
     test('a call allowed and then failed reads as one row: the decision, then the failure in its result', async () => {
       const r = createChatRenderer(container, { answerPermission: vi.fn(async () => {}) });
@@ -1304,7 +1343,7 @@ describe('createChatRenderer', () => {
             ask('t1', 'req-1'),
             resolved('req-1', true),
             result('t1', true),
-            { type: 'result', is_error: false },
+            { type: 'result', ends_turn: true, is_error: false },
           ],
         },
       ]);
@@ -1347,7 +1386,7 @@ describe('createChatRenderer', () => {
             events: [
               call('t1'),
               { ...result('t1', isError), decision },
-              { type: 'result', is_error: false },
+              { type: 'result', ends_turn: true, is_error: false },
             ],
           },
         ]);
@@ -1374,7 +1413,7 @@ describe('createChatRenderer', () => {
           content: '',
           events: [
             { ...result('q1', true), decision: 'denied' },
-            { type: 'result', is_error: false },
+            { type: 'result', ends_turn: true, is_error: false },
           ],
         },
       ]);
@@ -1491,7 +1530,7 @@ describe('createChatRenderer', () => {
                 'Your questions have been answered: "Which lattice?"="Hybrid, then "top-off"", ' +
                 '"Say "go" when ready?"="Go". You can now continue with these answers in mind.',
             },
-            { type: 'result', is_error: false },
+            { type: 'result', ends_turn: true, is_error: false },
           ],
         },
       ]);
@@ -1525,7 +1564,7 @@ describe('createChatRenderer', () => {
               is_error: true,
               preview: 'The user declined.',
             },
-            { type: 'result', is_error: false },
+            { type: 'result', ends_turn: true, is_error: false },
           ],
         },
       ]);

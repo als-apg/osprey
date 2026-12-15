@@ -7,7 +7,7 @@ and this package adheres to [Calendar Versioning](https://calver.org/).
 
 The package has its own calendar stream, released from its own
 `osprey-connectors-vYYYY.M.P` tags by
-`.github/workflows/release-connectors.yml`, independently of the framework's
+`.github/workflows/release-package.yml`, independently of the framework's
 `v*` tags. Releases are stable by default. Each release stays backward-compatible with every supported
 framework release. Changes from before this stream began are recorded in the
 repository's root `CHANGELOG.md`, under the framework releases that shipped
@@ -19,6 +19,179 @@ and folded into the `[Unreleased]` section below when a release is cut:
     python scripts/changelog_fragments.py apply --root packages/osprey-connectors
 
 ## [Unreleased]
+
+## [2026.12.3] - 2026-12-12
+
+### Added
+
+- `Composite` takes an optional `read_clock`: the instant the keyed motion of a
+  read is taken at. Without it a read takes its motion at `clock`, as before.
+  The argument is a stated exception to the V1 freeze: it is optional and
+  keyword-only, and no existing call changes.
+
+## [2026.12.2] - 2026-12-11
+
+### Added
+
+- An OPC UA control system connector, type `opcua`: it reads, writes and
+  subscribes to the Variable nodes of one server
+  (`control_system.connector.opcua.url`), addressed by NodeId (`ns=2;s=Name` or
+  `nsu=<namespace uri>;s=Name`). Its writes go through the same limits
+  validator and confirmation policy as the other connectors. `security` must be
+  stated, `policy: none` included. It needs `asyncua`, which the package does
+  not install.
+
+### Changed
+
+- Registering the archiver connectors no longer imports pandas; it is loaded
+  when a query returns data, which shortens the start of every process that
+  registers the built-in connectors.
+- The in-process simulator builds its model in a worker thread, so the process
+  that connects it keeps answering while the model stack loads.
+
+### Fixed
+
+- `control_context.claimed` takes an optional `targets`, the deployment's
+  configured targets, and moves a switched record on a target that is not among
+  them to the baseline at a new generation.
+
+## [2026.12.1] - 2026-12-05
+
+### Added
+
+- The EPICS Archiver Appliance connector has `instance_status()`, which reads
+  `getInstanceMetrics` from the management interface and returns each
+  instance's name, status and channel counts.
+- An owner can decline a program's write request with `decline_request()`, so
+  the program stops waiting at once instead of at the request's expiry. The grant
+  the holder waits for is written already revoked: `approved_grant()` raises
+  `auth_revoked` with the detail `Declined by <login>.`, a write named under it
+  is refused the same way, and the request can no longer be approved. A listing
+  keeps the declined grant until the request's expiry, so the request is not
+  shown as waiting again. A decline only reads the owner's control-context
+  record: it creates none and changes none. `approved_grant()` and
+  `start_lease()` now say who stopped a revoked grant (`Stopped by <login>.`).
+- Simulation engines can come from an installed package: the engine lookup finds an engine by name, an engine host runs it, and an engine's `prepare` step has a defined contract.
+- The EPICS Archiver Appliance connector asks the appliance what it holds when
+  `archiver.settings.management_url` names its management interface:
+  `get_metadata` and `check_availability` say whether a channel is archived and
+  whether the appliance still reaches it, and `store_extent` lists the channels
+  the appliance holds. Without the key every one of those answers stays unknown,
+  as before.
+- The simulator reads a command that states `momentary` at a written value for `for_s` seconds after each write, then at its nominal.
+- A simulation engine can state that a built model has readings with no value:
+  the optional `undefined(model)` returns `None`, or a reason and the addresses.
+  The composite serves those addresses with the `udf` condition, takes every
+  write, and puts the reason on the model's status until a write brings the
+  values back. A reason of `None` says the model serves what it is configured
+  to serve all the same: the addresses carry the condition and the status stays
+  the model's own. An engine without the name has no such state.
+
+### Changed
+
+- An EPICS connector built for one control target refuses to connect (`CaContextInUseError`) while a connector for another target is still connected in the same process: the connect used to repoint the process's one Channel Access context and move the first connector to the second machine. A gateway change within one target repoints as before.
+- A model input that names a channel no model wires is delivered the value the texture serves for it.
+- The simulator holds a `string` channel to its length: short text takes at
+  most 39 bytes, and a channel that states `shape: [<length>]` takes one byte
+  less than that length. A text that does not fit is refused whole. Before, a
+  text of any length was held.
+
+### Fixed
+
+- A process that holds every login's record and has none bound when it connects (an application backend, a lane's worker) chooses its Channel Access gateway by run mode, tier and target, so a write a later login is allowed is no longer refused `switching`; each write is still judged under the login bound for it. `posture_store.serves_any_owner` and `posture_store.unowned_verdict` state the two questions.
+- A connector-host child selects its gateway for the owner its pool key names, or as refused when the key names none. A child for no owner under a bound tree had selected the write gateway, and the pool refused it as disagreeing with its own verdict.
+- A connector-host child now builds a control-system connector its parent registered
+  under a short name, instead of failing with "Unknown control system type".
+- The in-process simulator sends the writes of a batch together instead of one
+  after the other, so a batch takes about as long as one write, and a write the
+  simulator refuses at the send is still refused alone.
+
+## [2026.12.0] - 2026-12-01
+
+### Added
+
+- Callers can read what used to take a private name through public ones: a
+  connector's `control_target` and `limits_validator`, a limits validator's
+  `database_version`, the simulator composite's `faulted` channel faults, and
+  `control_context.record_path_under()`.
+  `ConnectorFactory.build_control_system_connector()` and
+  `create_control_system_connector()` take `per_type_limits=False` to build a
+  connector with no type stamp, so `connect()` loads the deployment-wide
+  `control_system.limits_checking` posture instead of the type's limits block
+  and its refusals name the deployment-wide keys; the type config, gateways
+  included, is the same either way. A test process can reset the package's
+  process-wide memos with `control_system.clear_long_lived_session_mark()` and
+  `types.reset_second_real_block_warnings()`, and
+  `logger.QUIET_THIRD_PARTY_LOGGERS` names the loggers `configure_logging()`
+  quiets.
+
+## [2026.11.17] - 2026-11-30
+
+### Added
+
+- The engine plug-in protocol names an optional `served_settings(settings,
+  carry)`. An engine whose settings name files beside the model's deck states
+  it, and a facility build then carries those files into the simulator view
+  with the deck and lists the settings naming the copies.
+- `SimulatorView.warm` reads everything a view otherwise reads on first use: each
+  file that is there, the models, the channel records and the served addresses.
+  `SimulatorView.warm_project` is the call a process that answers requests from
+  the view makes once as it starts: it warms the view the process holds, and
+  waits once, two seconds at most, for a view written in the last two seconds,
+  which is not held before then. A view still being rewritten after that wait, or
+  dated ahead of the host's clock, is read again by its next caller.
+  `SimulatorView.open` holds one view per directory however the path is spelled,
+  gives the view the resolved path, and lets go of the view of a directory that a
+  moved link no longer names.
+
+### Changed
+
+- The Kafka alarm feed folds a large batch of messages in chunks and gives the event loop a turn between them, so reading a long topic history no longer holds the process's other tasks.
+- `SimulatorView.open`, `of_render`, `of_project` and `find` answer one view per
+  directory for the life of the process and read it again only when a view file
+  changed. A health run or a directory probe no longer parses the facility file
+  on every call, which held a server's event loop for seconds on a large
+  facility. `SimulatorView(path)` still reads afresh.
+
+## [2026.11.16] - 2026-11-23
+
+### Added
+
+- The simulator serves a status that reads a stated value for a stated time after a write to its command (`responds`), and moves a readback when its start command is written (`started_by`). The in-process journal records each write's time (#2892, #2893).
+- The simulator view reader refuses `started_by` on a setpoint a physics model serves; a setpoint the texture serves is moved by its start command (#2892).
+- `osprey_connectors.command.fire` fires a command channel and waits for its status to leave and return to its idle value (#2892, #2893).
+- The in-process simulator runs its time-driven models when its connector block
+  states `evolve: true`: a request write takes a shot, reads, writes and the
+  tick advance the models, and the tick wakes at the composite's next deadline
+  to fire the subscriptions of what was emitted. The default is unchanged.
+  `Composite.now()` reads the composite's clock.
+
+### Changed
+
+- A subscription to the in-process simulator receives the channel's current value as its first callback, as one to the served simulator does (#2892, #2893).
+- A replay of the in-process simulator's writes journal restores the journalled
+  values instead of writing them, so no model is told a client wrote them. On a
+  connector that evolves, a journalled request therefore starts no second shot.
+
+## [2026.11.15] - 2026-11-22
+
+### Added
+
+- `EPICSConnector` exposes `selected_gateway_role` and `write_gateway_configured`, read-only properties for the gateway role `connect()` selected and whether a write gateway is configured. (#2314)
+- The simulated composite serves each further address a wiring record states
+  under `also` as the record's `address`: one value at one instant for a read,
+  and a write to either writes the record. `Binding.also`, `Binding.addresses`
+  and `SimulatorView.record_address` name them.
+
+### Changed
+
+- **Breaking change:** simulation engines register under the entry-point group
+  `osprey_connectors.simulation.engines`, which replaces
+  `osprey.simulation.engines`; the old group is no longer read. Framework
+  2026.11.0 registers its engines only under the old group, so it moves from
+  the supported to the retired framework releases in the compatibility table,
+  with this break recorded as the reason. A framework patch release registers
+  the new group.
 
 ## [2026.11.14] - 2026-11-19
 

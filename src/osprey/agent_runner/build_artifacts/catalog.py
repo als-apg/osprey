@@ -85,6 +85,17 @@ INSTRUCTIONS_OUTPUT = "CLAUDE.md"
 DEFAULT_CLAUDE_MD_TEMPLATE = "CLAUDE.md.j2"
 
 
+def bundled_claude_md_templates() -> tuple[str, ...]:
+    """Return the template of every bundled CLAUDE.md render, sorted."""
+    return tuple(
+        sorted(
+            a.template_path
+            for a in _get_default_artifacts()
+            if a.output_path == INSTRUCTIONS_OUTPUT
+        )
+    )
+
+
 def _get_default_artifacts() -> list[BuildArtifact]:
     """Return the declarative list of all known build artifacts."""
     return [
@@ -203,7 +214,7 @@ def _get_default_artifacts() -> list[BuildArtifact]:
             canonical_name="rules/workflows",
             template_path="claude/rules/workflows.md",
             output_path=".claude/rules/workflows.md",
-            description="Task planning, agent delegation, and parallel execution",
+            description="Task list and parallel execution",
         ),
         BuildArtifact(
             canonical_name="rules/python-execution",
@@ -331,6 +342,17 @@ def _get_default_artifacts() -> list[BuildArtifact]:
                 "PreToolUse gate for the file-writing tools the deny floor leaves "
                 "reachable: Write is held to Claude memory files, NotebookEdit to the "
                 "agent-data artifacts and notebooks trees"
+            ),
+            requires=("hooks/hook-log",),
+        ),
+        BuildArtifact(
+            canonical_name="hooks/edit-guard",
+            template_path="claude/hooks/osprey_edit_guard.py",
+            output_path=".claude/hooks/osprey_edit_guard.py",
+            description=(
+                "PreToolUse gate for the Edit tool: refuses the agent's own configuration "
+                "and every path executed code may not write; ships whenever a profile "
+                "lifts Edit from the deny floor"
             ),
             requires=("hooks/hook-log",),
         ),
@@ -515,6 +537,14 @@ def _get_default_artifacts() -> list[BuildArtifact]:
             is_directory=True,
         ),
         BuildArtifact(
+            canonical_name="services/archive_job",
+            template_path="archive_job",
+            output_path="services/archive_job",
+            description="Archive job compose template (one-shot jobs on the VA image)",
+            template_root="services",
+            is_directory=True,
+        ),
+        BuildArtifact(
             canonical_name="services/mongodb",
             template_path="mongodb",
             output_path="services/mongodb",
@@ -663,6 +693,14 @@ def _get_default_artifacts() -> list[BuildArtifact]:
             template_path="virtual_accelerator",
             output_path="services/virtual_accelerator",
             description="Virtual Accelerator soft-IOC compose template + image context",
+            template_root="services",
+            is_directory=True,
+        ),
+        BuildArtifact(
+            canonical_name="services/model_solver",
+            template_path="model_solver",
+            output_path="services/model_solver",
+            description="Model solver compose template (solves on the virtual accelerator's image)",
             template_root="services",
             is_directory=True,
         ),

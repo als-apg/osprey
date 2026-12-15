@@ -5,7 +5,8 @@ response of a served model's wired monitors to its corrector setpoints on the
 model's own deck, through its engine plug-in's ``response_matrix()``: the
 orbit readbacks' response, or with ``kind="trajectory"`` the first-turn
 response of the monitors' turn-buffer records. Nothing is written to the machine or to
-the deck.
+the deck. The engine decides which kinds a model serves: a kind the model's engine
+does not answer is that engine's refusal of the request, naming the kind.
 
 Everything is read from the render the server runs against (the directory of
 the rendered ``config.yml``): the simulator view's ``decks/<model>.json``, the
@@ -19,7 +20,9 @@ column is exactly ``corrector_delta``.
 The engine solves in a child process launched by the executor's sandbox runner,
 so a solve holding the interpreter neither blocks the server nor outlives the
 executor's timeout: the child is killed at the timeout and the call is refused
-naming the model.
+naming the model. A model whose engine the deployment declares in
+``simulation/engines.yaml`` is solved by the deployment's ``model_solver``
+service; the child asks it, under the same timeout.
 """
 
 from __future__ import annotations
@@ -61,6 +64,9 @@ TOOL_NAME = "model_response_matrix"
 
 #: The solve reads the machine's model only.
 _EXECUTION_MODE = "readonly"
+
+#: The remedy for a model solver the child could not ask.
+_START_SOLVER = "Start the deployment with `osprey up` so model_solver runs."
 
 #: The unit statement every result carries.
 _UNIT = "each entry is a readback change in its hardware unit per setpoint change in its own"
@@ -169,23 +175,44 @@ async def model_response_matrix(
         When the engine refuses the request, the call is refused with the
         engine's text; when the facility file is defective, it is refused
         with the rebuild remedy; when the whole request has no solve, it
-        fails with the engine's text. Any other engine error is a failure
-        carrying its stderr.
+        fails with the engine's text; when the ``model_solver`` that solves a
+        declared engine's model cannot be asked, it fails naming the service
+        and ``osprey up``. Any other engine error is a failure carrying its
+        stderr.
     """
     from osprey.mcp_server.python_executor import executor
+    from osprey.mcp_server.python_executor.tools._execution_gates import (
+        require_protected_paths,
+    )
     from osprey.mcp_server.python_executor.tools._pyaml_measure_args import TIMEOUT_KEY
     from osprey.utils.config_paths import resolve_config_dir
 
+    protected_entries = await require_protected_paths(
+        tool=TOOL_NAME, execution_mode=_EXECUTION_MODE
+    )
     config_dir = resolve_config_dir()
     if config_dir is None:
         _refuse("no rendered config.yml to read the model from", "Run `osprey build`.")
     request = resolve_model_request(model, correctors, render_root=Path(config_dir), kind=kind)
 
+    try:
+        timeout_s = executor._read_config()["timeout"]
+    except ValueError as exc:
+        make_error(
+            "execution_error",
+            f"the solve of {request.model} could not start: {exc}",
+            [
+                "Fix the python_executor settings under `config:` in profile.yml "
+                "and run `osprey build`."
+            ],
+            details={"model": request.model},
+        )
     result = await executor.execute_code(
-        code=_child_script(request),
+        code=_child_script(request, timeout_s=timeout_s),
         execution_mode=_EXECUTION_MODE,
         description=f"{TOOL_NAME} {request.model}",
         tool=TOOL_NAME,
+        protected_entries=protected_entries,
     )
     if result.failure_kind == executor.FAILURE_KIND_TIMEOUT:
         make_error(
@@ -211,6 +238,13 @@ async def model_response_matrix(
             "execution_error",
             f"the response of {request.model} has no solve: {line['refused']}",
             [],
+            details={"model": request.model},
+        )
+    if line.get("cause") == "service":
+        make_error(
+            "execution_error",
+            f"the response of {request.model} was not solved: {line['refused']}",
+            [_START_SOLVER],
             details={"model": request.model},
         )
     if "refused" in line:

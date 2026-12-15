@@ -93,7 +93,8 @@ describe('container rendering', () => {
     const d = deferred();
     vi.mocked(entriesApi.get).mockReturnValueOnce(d.promise);
     const pending = showInReader(container, 'e-1');
-    expect(container.textContent).toContain('Loading entry...');
+    expect(container.querySelector('.osprey-state-message')?.textContent).toBe('Loading entry');
+    expect(container.querySelector('.osprey-loading-bar')).not.toBeNull();
     d.resolve(entry('e-1'));
     const shown = await pending;
     expect(shown.entry_id).toBe('e-1');

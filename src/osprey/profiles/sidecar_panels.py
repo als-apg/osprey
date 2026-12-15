@@ -64,7 +64,8 @@ class SidecarPanel:
         mcp_allow: The names of the tools on that transport the agent may call
             without being asked, bare (no ``mcp__<server>__`` prefix).
         mcp_ask: The names of the tools on that transport that need the
-            operator's approval for each call, bare. A tool in neither tuple
+            operator's approval, bare: for each call, unless the tool is also
+            in ``mcp_session``. A tool in neither tuple
             is not offered to the agent. On the hop, a call to one of these
             is refused while the calling session is held, like a job fired on
             the dispatcher hop.
@@ -73,6 +74,18 @@ class SidecarPanel:
             the approval prompt, so the write switch's position decides it.
             Every other ask tool keeps its approval policy and is never held
             back by the switch.
+        mcp_session: The subset of ``mcp_ask`` whose approval may stand for the
+            rest of a chat session: tools that change only the caller's own
+            working store, where the second call is the same decision as the
+            first. The operator is asked on the first call and offered one
+            allow that covers every tool named here. Never a tool in
+            ``mcp_writes``, and never one whose call reaches another person or
+            cannot be undone: those are asked about per call. A deployment that
+            states ``approval.tools.<tool>`` for one of them gets that policy
+            instead.
+        mcp_session_label: What the tools in ``mcp_session`` do, as the words
+            the approval card puts on that allow ("draft edits"). Required
+            with ``mcp_session``.
         storage_scope_attribute: The ``<html>`` attribute the proxy stamps the
             mount's storage scope under, when the panel reads another name than
             the hub's own. ``None`` stands for the hub's own.
@@ -121,6 +134,8 @@ class SidecarPanel:
     mcp_allow: tuple[str, ...] = ()
     mcp_ask: tuple[str, ...] = ()
     mcp_writes: tuple[str, ...] = ()
+    mcp_session: tuple[str, ...] = ()
+    mcp_session_label: str = ""
     storage_scope_attribute: str | None = None
     session_writes: bool = False
     entry_pages: tuple[str, ...] = ()
@@ -180,7 +195,7 @@ SIDECAR_PANELS: dict[str, SidecarPanel] = {
     CANOPY_PANEL_ID: SidecarPanel(
         "CANOPY, the operator GUI: machine screens and Trace",
         "osprey.integrations.canopy.sidecar:CanopySidecar",
-        label="CANOPY",
+        label="SCREENS",
         icon="layers",
         description="Machine screens and Trace, which the agent reads and authors",
         health_endpoint="/health",
@@ -225,6 +240,17 @@ SIDECAR_PANELS: dict[str, SidecarPanel] = {
             "delete_draft",
             "request_push",
         ),
+        # Building a screen is many calls to the same few tools on the user's
+        # own drafts, so one approval covers the build. Deleting a draft and
+        # asking for a review stay one decision each.
+        mcp_session=(
+            "new_screen",
+            "patch_node",
+            "add_node",
+            "remove_node",
+            "convert_legacy",
+        ),
+        mcp_session_label="draft edits",
         # CANOPY's own application documents: the viewer's shell, a screen
         # (``/s/<name>``), an embedded screen and Trace. A draft
         # (``/drafts/...``) is a page an agent may have written, and every other
@@ -261,6 +287,11 @@ class ApplicationPanel:
         app: The application serving the panel.
         agent_routes: The exact ``(method, path)`` pairs the application
             declares for the agent, ``path`` relative to the panel's mount.
+        confirm_routes: The exact ``(method, path)`` write routes the
+            application's confirm tools call. A person confirms each such call
+            at the terminal, so the agent reaches these on every login that
+            shows the application, whatever its write tier; nobody else does
+            on a login that does not arm the application.
         session_writes: Whether the panel's writes belong to the terminal's
             sessions, as :attr:`SidecarPanel.session_writes` says for a
             sidecar: a hold on any of them holds the panel's writes, the
@@ -271,6 +302,11 @@ class ApplicationPanel:
     app: str
     agent_routes: tuple[tuple[str, str], ...] = ()
     session_writes: bool = True
+    confirm_routes: tuple[tuple[str, str], ...] = ()
+
+    def confirms(self, method: str, path: str) -> bool:
+        """Whether ``method path`` is exactly one of the panel's confirm routes."""
+        return (method.upper(), path) in {(m.upper(), p) for m, p in self.confirm_routes}
 
 
 @dataclass(frozen=True)
@@ -294,8 +330,8 @@ class PanelRegistry:
 
         A sidecar that sets ``agent_hop`` opens exactly ``GET|POST|DELETE`` on
         its ``mcp_path``; declaring the path alone opens nothing. An
-        application panel opens each route it declares, the method
-        upper-cased. A path that does not start with ``/`` adds nothing:
+        application panel opens each route it declares, its confirm routes
+        among them, the method upper-cased. A path that does not start with ``/`` adds nothing:
         spliced onto the panel id it would name a route below some *other*
         panel id.
         """
@@ -308,7 +344,7 @@ class PanelRegistry:
         routes = {
             (method.upper(), f"/panel/{panel_id}{path}")
             for panel_id, panel in self.applications.items()
-            for method, path in panel.agent_routes
+            for method, path in (*panel.agent_routes, *panel.confirm_routes)
             if path.startswith("/")
         }
         return frozenset(hops | routes)

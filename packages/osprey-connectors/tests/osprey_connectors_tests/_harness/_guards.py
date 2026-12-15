@@ -23,7 +23,7 @@ from pathlib import Path
 import pytest
 from rich.logging import RichHandler
 
-from osprey_connectors.logger import _QUIET_THIRD_PARTY_LOGGERS
+from osprey_connectors.logger import QUIET_THIRD_PARTY_LOGGERS
 from osprey_connectors_tests._harness import (
     _env_scope_guard,
     _live_threads,
@@ -44,7 +44,7 @@ from osprey_connectors_tests._paths import REPO_ROOT as _REPO_ROOT
 _PRISTINE_LOGGING = {
     "root_level": logging.getLogger().level,
     "root_handlers": list(logging.getLogger().handlers),
-    "third_party": {name: logging.getLogger(name).level for name in _QUIET_THIRD_PARTY_LOGGERS},
+    "third_party": {name: logging.getLogger(name).level for name in QUIET_THIRD_PARTY_LOGGERS},
 }
 
 
@@ -80,6 +80,13 @@ os.environ.pop("FORCE_COLOR", None)
 os.environ.pop("CLICOLOR_FORCE", None)
 for _key in [key for key in os.environ if key.startswith("Malloc")]:
     os.environ.pop(_key)
+
+# Every Python child a test starts writes the stack of each of its threads to
+# its stderr when it dies of a fatal signal, so a crashed child names the frame
+# it died in. Only the fatal-signal handler is installed: a child that does not
+# crash prints nothing. Assigned, not defaulted: an empty host value would
+# disable the handler.
+os.environ["PYTHONFAULTHANDLER"] = "1"
 
 # Rich deliberately clamps ``TERM=dumb`` consoles to 80 columns and suppresses
 # cursor control even when a test explicitly requests ``force_terminal=True``.
@@ -731,11 +738,11 @@ def reset_second_real_block_warning():
     """
     from osprey_connectors import types as connector_types
 
-    connector_types._SECOND_REAL_BLOCK_WARNED.clear()
+    connector_types.reset_second_real_block_warnings()
 
     yield
 
-    connector_types._SECOND_REAL_BLOCK_WARNED.clear()
+    connector_types.reset_second_real_block_warnings()
 
 
 # ===================================================================
@@ -962,9 +969,9 @@ def long_lived_session_mark_per_test():
     sharing its worker, so the readonly-wording tests would pass or fail by
     xdist placement and file order.
     """
-    from osprey_connectors.control_system import _base as connector_base
+    from osprey_connectors.control_system import clear_long_lived_session_mark
 
-    connector_base._reset_long_lived_session_for_tests()
+    clear_long_lived_session_mark()
     yield
 
 

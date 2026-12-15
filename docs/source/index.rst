@@ -20,7 +20,7 @@ Osprey addresses challenges specific to control systems:
 
 - semantic addressing across large channel namespaces;
 - :doc:`protocol-agnostic integration with control stacks </how-to/control-systems/use-connectors>`:
-  EPICS, DOOCS, TANGO and the built-in simulator ship in-tree, and LabVIEW and
+  EPICS, DOOCS, TANGO, OPC UA and the built-in simulator ship in-tree, and LabVIEW and
   other stacks are supported via custom connectors;
 - :doc:`logbook search <how-to/ariel/index>` across facility electronic logbooks;
 - mandatory human oversight for safety-critical operations.

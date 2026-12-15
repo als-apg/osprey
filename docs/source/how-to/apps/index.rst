@@ -4,24 +4,26 @@
 Build Your Own OSPREY Apps
 ==========================
 
-An **app** is your deployment's own tool for one task on the machine — trim a
-corrector, show and set a channel, step a magnet through a table — used
-by the operator from a page in the web terminal and by the agent from its
-tools. It is how a facility extends OSPREY with its own workflows without
-changing OSPREY itself: the app lives in your deployment repository, is built
-and started with the rest of the deployment, and writes to the machine only
-through the same chain as every other write.
+An **app** is an application your deployment adds to OSPREY for a piece of
+work on the machine, used by the operator from a page in the web terminal and
+by the agent from its tools. It can be as small as one channel shown and set
+from a panel, or as large as a machine startup app that takes the operator
+through the whole sequence, tracks each step and its checks, and lets the
+agent run or resume it. It is how a facility extends OSPREY with its own
+workflows without changing OSPREY itself: the app lives in your deployment
+repository, is built and started with the rest of the deployment, and writes
+to the machine only through the same chain as every other write.
 
 An app is made of up to five parts, all described by one file,
 ``apps/<name>/app.yml``. None is required by itself; an app has at least one
-and carries only the parts its task needs:
+and carries only the parts it needs:
 
-- a **backend container** — a small web service, in Python, that holds the
+- a **backend container** — a web service, in Python, that holds the
   app's code and state, reads the machine and writes it;
 - a **panel** — the page the operator opens from the sidebar, served by the
   backend and shown inside the web terminal;
 - a **tool server** — an MCP server that gives the agent tools for the same
-  task;
+  work;
 - **skills** — instructions that tell the agent when and how to use the app;
 - **subagents** — agents of the app's own that the main agent hands a task
   to, each with the tools it needs.
@@ -45,7 +47,9 @@ what the agent reads back.
 them with the rest of the deployment. ``osprey app new`` copies a minimal
 working app — one channel, shown in a panel, read and set by two tools — as
 the starting point for your own. This section uses it as its example, under
-the name ``corrector-trim``.
+the name ``corrector-trim``; it is kept small on purpose, and an app of your
+own can be much larger. If you want one of the apps that ship with OSPREY
+instead, ``osprey app add <name>`` copies it into your deployment.
 
 .. dropdown:: What You'll Learn
    :color: primary
@@ -130,7 +134,7 @@ sentence you wrote for that case in ``app.yml`` (``errors.unreachable``,
 When to build an app
 ====================
 
-The full shape — backend, panel and tools — is right when a task needs **its
+The full shape — backend, panel and tools — is right when the work needs **its
 own state and its own view, for the operator and the agent alike, the same in
 every session**. Other shapes cover the rest:
 
@@ -210,9 +214,11 @@ and Markdown. What OSPREY supplies, so the app does not have to:
   login.
 
 App code imports OSPREY only through ``osprey.apps.sdk`` (plus
-``osprey.facility.kinds`` and the public ``osprey_connectors`` modules). Every
-name in the SDK keeps its meaning across releases; ``osprey app check`` reports
-any other import, so an app built today still builds on the next OSPREY.
+``osprey_facility.kinds`` and the public ``osprey_connectors`` modules);
+``osprey build`` and ``osprey app check`` refuse any other import. What an app
+relies on is numbered: ``app.yml`` declares the contract number the app is
+written for, and OSPREY refuses a different one, so an app a later OSPREY
+would break stops at the build.
 
 How writes stay safe
 ====================
@@ -267,9 +273,17 @@ Where to go next
 - :doc:`build-your-own-app` — from ``osprey app new`` to a running panel and
   tools on your deployment: the manifest, the backend, the tool server, the
   panel, writes and approvals, logins, skills and subagents.
+- :doc:`lattice` — the bundled lattice app: its decks, engines and tools.
+- :doc:`build-a-screen-by-chat` — ask the agent for a screen of your own.
+  With the bundled ``panel-builder`` app you can then propose it for the
+  screen library as a merge request or a pull request.
 - :ref:`osprey app <cli-osprey-app>` — the command reference.
+- :doc:`/reference/contracts/app-contract` — what the contract number covers
+  and what each number broke.
 
 .. toctree::
    :hidden:
 
    build-your-own-app
+   lattice
+   build-a-screen-by-chat

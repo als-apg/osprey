@@ -67,7 +67,8 @@ def _view(path: Path, health: tuple[str, ...] | None = (HEARTBEAT, UPTIME, ENGIN
         "seeds.json": {"seeds": {SETPOINT: {"nominal": 5.0}}},
         "scenarios.json": {"scenarios": [{"name": "nominal"}]},
     }
-    view = path / "simulator"
+    # At ``data/simulator``, as in a render: a connector over it keeps its state under ``path``.
+    view = path / "data" / "simulator"
     view.mkdir(parents=True, exist_ok=True)
     for name, document in documents.items():
         (view / name).write_text(

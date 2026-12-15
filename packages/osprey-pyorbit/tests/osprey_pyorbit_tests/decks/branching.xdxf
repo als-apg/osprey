@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+A small branching deck. SRC holds a long element of a type no engine models
+(SOL) and a zero-length one (CUR). LINE splits into two branches that start at
+the same s: TANK then FM, or BR. SPLIT is named on both branches.
+-->
+<xdxf date="01.01.2026" system="synthetic" ver="1">
+    <comboseq id="UPSTREAM">
+        <sequence id="SRC" />
+        <sequence id="LINE" />
+    </comboseq>
+    <comboseq id="MAIN">
+        <sequence id="LINE" />
+        <sequence id="TANK" />
+        <sequence id="FM" />
+    </comboseq>
+    <comboseq id="SIDE">
+        <sequence id="LINE" />
+        <sequence id="BR" />
+    </comboseq>
+    <comboseq id="BROKEN">
+        <sequence id="LINE" />
+        <sequence id="NOPE" />
+    </comboseq>
+    <sequence id="SRC" len="1.0" pos="0.0">
+        <node id="START" len="0.0" pos="0.0" type="marker" />
+        <node id="SOL" len="0.4" pos="0.5" type="SOL">
+            <attributes>
+                <fieldmap dimensions="1" fieldMapFile="maps/solenoid" fieldType="magnetic" />
+            </attributes>
+        </node>
+        <node id="CUR" len="0.0" pos="0.9" type="CUR" />
+    </sequence>
+    <sequence id="LINE" len="2.0" pos="1.0">
+        <attributes>
+            <sequence bpmFrequency="350000000.0" />
+        </attributes>
+        <node id="Q1" len="0.1" pos="0.3" s="9.9" type="Q">
+            <channelsuite>
+                <channel handle="fieldRB" settable="false" signal="Q1:FieldRB" />
+            </channelsuite>
+            <attributes>
+                <aperture pos="0.0" shape="1" x="0.02" y="0.018" />
+                <magnet dfltMagFld="-10.5" len="0.1" polarity="1.0" />
+            </attributes>
+            <ps main="Q1-PS" />
+        </node>
+        <node id="C1H" len="0.1" pos="0.3" type="DC">
+            <attributes>
+                <steerer dfltMagFld="0.001" len="0.1" orientation="horizontal" />
+            </attributes>
+        </node>
+        <node id="C1V" len="0.1" pos="0.3" type="DC">
+            <attributes>
+                <steerer dfltMagFld="-0.002" len="0.1" orientation="vertical" />
+            </attributes>
+        </node>
+        <node id="B1" len="0.0" pos="0.5" type="BPM">
+            <attributes>
+                <bpm frequency="3.5E8" length="1.0" orientation="1" />
+            </attributes>
+        </node>
+        <sequence id="BUN" len="0.0" pos="0.8" type="RF">
+            <attributes>
+                <rfcavity amp="0.1" ampFactor="1.0" freq="350.0" phase="-90.0" phaseOffset="0.0" />
+            </attributes>
+            <node id="BUN:G" len="0.0" pos="0.0" type="RG">
+                <attributes>
+                    <aperture pos="0.0" shape="1" x="0.015" y="0.015" />
+                    <rfgap TTF="1.0" ampFactor="1.0" length="0.05" phaseFactor="0.0" />
+                </attributes>
+            </node>
+        </sequence>
+        <node id="PM1" len="0.05" pos="1.2" type="PQ">
+            <attributes>
+                <magnet dfltMagFld="25.0" len="0.05" />
+            </attributes>
+        </node>
+        <node id="M1" len="0.0" pos="2.0" type="marker" />
+    </sequence>
+    <sequence id="TANK" len="1.0" pos="3.0">
+        <sequence id="T1" len="0.8" pos="0.1" type="DTLTank">
+            <attributes>
+                <rfcavity amp="2.5" ampFactor="1.0" freq="350.0" phase="-35.0" phaseOffset="0.0" />
+            </attributes>
+            <node id="TQ1" len="0.02" pos="0.05" type="PQ">
+                <attributes>
+                    <aperture pos="0.0" shape="1" x="0.01" y="0.01" />
+                    <magnet dfltMagFld="-40.0" len="0.02" />
+                </attributes>
+            </node>
+            <node id="TG1" len="0.0" pos="0.2" type="RG">
+                <attributes>
+                    <rfgap TTF="1.0" ampFactor="1.0" length="0.03" phaseFactor="0.0" ttfCoeffs="0.1,0.2,-0.3,-0.4" />
+                </attributes>
+            </node>
+            <node id="TG2" len="0.0" pos="0.5" type="RG">
+                <attributes>
+                    <rfgap TTF="1.0" ampFactor="0.98" length="0.035" phaseFactor="180.0" ttfCoeffs="0.11,0.21,-0.31,-0.41" />
+                </attributes>
+            </node>
+        </sequence>
+        <node id="SPLIT" len="0.0" pos="0.95" type="marker" />
+    </sequence>
+    <sequence id="FM" len="1.0" pos="4.0">
+        <sequence id="K1" len="0.6" pos="0.2" type="RF">
+            <attributes>
+                <rfcavity amp="7.5" ampFactor="1.0" freq="700.0" phase="-15.0" phaseOffset="0.0" />
+            </attributes>
+            <node id="K1:F" len="0.6" pos="0.3" type="RFM">
+                <attributes>
+                    <aperture pos="0.0" shape="1" x="0.03" y="0.03" />
+                    <fieldmap dimensions="1" dynamic="true" fieldMapFile="maps/cavity_a" fieldType="electric" />
+                    <rfgap TTF="0.0" ampFactor="1.0" length="0.0" phaseFactor="0.0" />
+                </attributes>
+            </node>
+        </sequence>
+    </sequence>
+    <sequence id="BR" len="1.0" pos="3.0">
+        <node id="BEND" len="0.8" pos="0.5" type="D">
+            <attributes>
+                <aperture pos="0.0" shape="1" x="0.05" y="0.05" />
+                <magnet bendAngle="-4.0" dfltMagFld="0.0" dipoleEntrRotAngle="-2.0" dipoleExitRotAngle="-2.0" len="0.8" orientation="vertical" pathLength="0.8" />
+            </attributes>
+        </node>
+        <node id="SPLIT" len="0.0" pos="0.95" type="marker" />
+    </sequence>
+    <powersupplies>
+        <ps id="Q1-PS" type="main" />
+    </powersupplies>
+</xdxf>

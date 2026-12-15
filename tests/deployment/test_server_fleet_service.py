@@ -27,6 +27,7 @@ from osprey.deployment.compose_generator import (
     service_role,
     setup_build_dir,
 )
+from osprey.deployment.errors import DeploymentPreconditionError
 from osprey.deployment.host_binding import BUNDLED_HOST_BINDINGS
 from osprey.deployment.reach import REACH_CONTRACTS, live_consumers, reach_dials, reach_errors
 from osprey.deployment.web_terminals.lint import lint_web_terminals
@@ -127,6 +128,43 @@ def test_it_runs_the_project_image_with_its_config_state_and_identity() -> None:
     assert f"localhost:{PORT}/health" in service["healthcheck"]["test"][-1]
 
 
+def test_without_mounts_the_host_is_not_bound() -> None:
+    volumes = _fleet(_config(fleet={}))["volumes"]
+    assert all(isinstance(volume, str) for volume in volumes)
+    assert len(volumes) == 3
+
+
+def test_a_declared_mount_is_bound_read_only() -> None:
+    mounts = [
+        {"source": "/nfs/controls/roster", "target": "/roster"},
+        {"source": "/home/boot", "target": "/boot-tree"},
+    ]
+    volumes = _fleet(_config(fleet={"mounts": mounts}))["volumes"]
+    # The service's own three binds stay, and each mount follows in the long
+    # form: a source that is not there fails the start.
+    assert volumes[3:] == [
+        {"type": "bind", "source": "/nfs/controls/roster", "target": "/roster", "read_only": True},
+        {"type": "bind", "source": "/home/boot", "target": "/boot-tree", "read_only": True},
+    ]
+
+
+def test_a_mount_cannot_be_made_writable() -> None:
+    # Whatever else an entry carries, the template writes `read_only: true`.
+    mount = {"source": "/nfs/controls/roster", "target": "/roster", "read_only": False}
+    assert _fleet(_config(fleet={"mounts": [mount]}))["volumes"][3]["read_only"] is True
+
+
+@pytest.mark.parametrize("where", ["{repo}/var/guarded_run", "{repo}", "/"])
+def test_a_mount_exposing_a_protected_path_is_refused(tmp_path: Path, where: str) -> None:
+    config = _config(fleet={"mounts": [{"source": where.format(repo=tmp_path), "target": "/r"}]})
+    config["project_root"] = str(tmp_path)
+    with pytest.raises(DeploymentPreconditionError) as excinfo:
+        _inject_project_metadata(config)
+    assert "services.server_fleet.mounts binds" in excinfo.value.reason
+    assert "into server_fleet, which exposes" in excinfo.value.reason
+    assert "services.server_fleet.mounts" in excinfo.value.remedy
+
+
 def test_an_unset_port_renders_the_layout_slot() -> None:
     config = _config(fleet={})
     del config["services"]["server_fleet"]["port"]
@@ -205,6 +243,23 @@ def test_an_authored_port_and_network_are_kept(tmp_path: Path) -> None:
     block = _read(project)["services"]["server_fleet"]
     assert block["port"] == 19999
     assert block["network"] == "host"
+
+
+def test_authored_mounts_are_kept(tmp_path: Path) -> None:
+    mounts = [{"source": "/nfs/controls/roster", "target": "/roster"}]
+    project = _project(
+        tmp_path,
+        {
+            "project_name": "p",
+            "channel_directory": {"fleet": {}},
+            "services": {"server_fleet": {"mounts": mounts}},
+        },
+    )
+    _inject_server_fleet(project)
+    assert _read(project)["services"]["server_fleet"]["mounts"] == mounts
+    # A second build keeps them too.
+    _inject_server_fleet(project)
+    assert _read(project)["services"]["server_fleet"]["mounts"] == mounts
 
 
 def test_on_the_host_network_it_declares_its_bind_variable(tmp_path: Path) -> None:

@@ -74,6 +74,15 @@ guides are the better starting point.
       What the facility graph stores, how its names are spelled, and what each
       of the four ``graph`` MCP tools returns.
 
+   .. grid-item-card:: The ``facility.json`` Contract
+      :link: facility-json
+      :link-type: doc
+      :shadow: md
+
+      The versioned document the build writes: its header, what counts as a
+      breaking change, which versions a reader accepts, and what is enforced
+      today.
+
    .. grid-item-card:: Facility Kinds Contract
       :link: facility-kinds
       :link-type: doc
@@ -82,6 +91,14 @@ guides are the better starting point.
       What a package declares to register a measurement kind, what the build
       judges and writes for it, and the signal roles, engine record words and
       scenario stops a kind leans on.
+
+   .. grid-item-card:: The Application Contract
+      :link: app-contract
+      :link-type: doc
+      :shadow: md
+
+      The number an app declares in ``app.yml``: what it covers, the rule for
+      raising it, the refusal, and the history of numbers.
 
    .. grid-item-card:: Bridge Dispatch Payload
       :link: bridge-dispatch
@@ -136,7 +153,9 @@ guides are the better starting point.
    ariel
    channel-finder
    facility-graph
+   facility-json
    facility-kinds
+   app-contract
    guarded-run
    audit-trail
    watchdog

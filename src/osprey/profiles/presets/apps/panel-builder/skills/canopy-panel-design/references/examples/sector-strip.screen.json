@@ -1,0 +1,1189 @@
+{
+ "schemaVersion": "1.1",
+ "kind": "screen",
+ "id": "sector-strip",
+ "metadata": {
+  "title": "AR sector 1",
+  "source": {
+   "type": "native"
+  },
+  "size": {
+   "width": 960,
+   "height": 246
+  },
+  "description": "AR sector 1 as a strip in beam order: each magnet a glyph in its family's colour, pale while its supply is off, red-edged on a fault; values in the hover; a press opens the supplies."
+ },
+ "macros": [],
+ "root": {
+  "id": "root",
+  "type": "absolute-canvas",
+  "props": {
+   "backgroundColor": {
+    "$role": "Display_Background",
+    "fallback": "#fafbfc",
+    "fallbackDark": "#181b1f"
+   }
+  },
+  "geometry": {
+   "x": 0,
+   "y": 0,
+   "width": 960,
+   "height": 246
+  },
+  "children": [
+   {
+    "id": "title",
+    "type": "text-label",
+    "props": {
+     "text": "AR sector 1",
+     "fontSize": 20,
+     "align": "left",
+     "foregroundColor": {
+      "$role": "Text",
+      "fallback": "#24292e",
+      "fallbackDark": "#ccccdc"
+     }
+    },
+    "geometry": {
+     "x": 24,
+     "y": 16,
+     "width": 300,
+     "height": 28
+    }
+   },
+   {
+    "id": "what",
+    "type": "text-label",
+    "props": {
+     "text": "the arc in beam order, not to scale · hover an element for its values, press it for its supplies",
+     "fontSize": 11,
+     "align": "left",
+     "foregroundColor": {
+      "$role": "Text_Muted",
+      "fallback": "#6e6e77",
+      "fallbackDark": "#8e8e9a"
+     }
+    },
+    "geometry": {
+     "x": 24,
+     "y": 46,
+     "width": 700,
+     "height": 18
+    }
+   },
+   {
+    "id": "cur-cap",
+    "type": "text-label",
+    "props": {
+     "text": "BEAM CURRENT",
+     "fontSize": 11,
+     "align": "right",
+     "foregroundColor": {
+      "$role": "Text_Muted",
+      "fallback": "#6e6e77",
+      "fallbackDark": "#8e8e9a"
+     }
+    },
+    "geometry": {
+     "x": 780,
+     "y": 16,
+     "width": 160,
+     "height": 14
+    }
+   },
+   {
+    "id": "cur",
+    "type": "pv-label",
+    "props": {
+     "pv": "AR:DCCT",
+     "precision": 1,
+     "showUnits": true,
+     "align": "right",
+     "fontSize": 20,
+     "alarmSensitive": true,
+     "foregroundColor": {
+      "$role": "Text",
+      "fallback": "#24292e",
+      "fallbackDark": "#ccccdc"
+     }
+    },
+    "geometry": {
+     "x": 780,
+     "y": 32,
+     "width": 160,
+     "height": 30
+    }
+   },
+   {
+    "id": "tile",
+    "type": "rectangle",
+    "props": {
+     "lineColor": {
+      "$role": "Grid",
+      "fallback": "#d8d9da",
+      "fallbackDark": "#2c3235"
+     },
+     "lineWidth": 1,
+     "fill": true,
+     "fillColor": {
+      "$role": "Tile_Background",
+      "fallback": "#ffffff",
+      "fallbackDark": "#22252b"
+     },
+     "cornerRadius": 4
+    },
+    "geometry": {
+     "x": 16,
+     "y": 80,
+     "width": 928,
+     "height": 150
+    }
+   },
+   {
+    "id": "beam",
+    "type": "line",
+    "props": {
+     "lineColor": {
+      "$role": "ActiveText",
+      "fallback": "#1f62c4",
+      "fallbackDark": "#6e9fff"
+     },
+     "lineWidth": 2,
+     "points": [
+      {
+       "x": 0,
+       "y": 3
+      },
+      {
+       "x": 880,
+       "y": 3
+      }
+     ],
+     "arrowEnd": true,
+     "arrowSize": 8
+    },
+    "geometry": {
+     "x": 40,
+     "y": 147,
+     "width": 880,
+     "height": 6
+    }
+   },
+   {
+    "id": "qf1",
+    "type": "rectangle",
+    "props": {
+     "lineColor": {
+      "$role": "Family_Quad",
+      "fallback": "#2f62c4",
+      "fallbackDark": "#7b9cff"
+     },
+     "lineWidth": 2,
+     "fill": true,
+     "fillColor": {
+      "$role": "DISCONNECTED",
+      "fallback": "#6f6f6f",
+      "fallbackDark": "#8d8d8d"
+     },
+     "cornerRadius": 1,
+     "hoverLabel": "QF 1",
+     "hoverLabelLines": [
+      {
+       "text": "focusing quadrupole"
+      },
+      {
+       "label": "set",
+       "pv": "AR01:QF1:Setpoint",
+       "precision": 3,
+       "showUnits": true
+      },
+      {
+       "label": "reads",
+       "pv": "AR01:QF1:Monitor",
+       "precision": 3,
+       "showUnits": true
+      }
+     ],
+     "actions": [
+      {
+       "type": "open_display",
+       "file": "supply-page.screen.json",
+       "target": "tab"
+      }
+     ]
+    },
+    "geometry": {
+     "x": 120,
+     "y": 133,
+     "width": 10,
+     "height": 34
+    },
+    "rules": [
+     {
+      "id": "qf1-fill",
+      "name": "QF 1: family colour while on",
+      "targetProperty": "fillColor",
+      "pvs": [
+       {
+        "name": "AR01:QF1:On",
+        "trigger": true
+       }
+      ],
+      "conditions": [
+       {
+        "expression": "{0} != 0",
+        "value": {
+         "$role": "Family_Quad",
+         "fallback": "#2f62c4",
+         "fallbackDark": "#7b9cff"
+        }
+       },
+       {
+        "expression": "{0} == 0",
+        "value": {
+         "$role": "Off",
+         "fallback": "#c6c7cc",
+         "fallbackDark": "#3a3f45"
+        }
+       }
+      ],
+      "default": {
+       "$role": "DISCONNECTED",
+       "fallback": "#6f6f6f",
+       "fallbackDark": "#8d8d8d"
+      }
+     },
+     {
+      "id": "qf1-edge",
+      "name": "QF 1: red outline on fault",
+      "targetProperty": "lineColor",
+      "pvs": [
+       {
+        "name": "AR01:QF1:Fault",
+        "trigger": true
+       }
+      ],
+      "conditions": [
+       {
+        "expression": "{0} != 0",
+        "value": {
+         "$role": "MAJOR",
+         "fallback": "#c4162a",
+         "fallbackDark": "#e05454"
+        }
+       }
+      ],
+      "default": {
+       "$role": "Family_Quad",
+       "fallback": "#2f62c4",
+       "fallbackDark": "#7b9cff"
+      }
+     }
+    ]
+   },
+   {
+    "id": "bpm1",
+    "type": "ellipse",
+    "props": {
+     "lineColor": {
+      "$role": "Text",
+      "fallback": "#24292e",
+      "fallbackDark": "#ccccdc"
+     },
+     "lineWidth": 1,
+     "fill": true,
+     "fillColor": {
+      "$role": "Family_Other",
+      "fallback": "#6e6e77",
+      "fallbackDark": "#8e8e9a"
+     },
+     "hoverLabel": "BPM 1",
+     "hoverLabelLines": [
+      {
+       "label": "x",
+       "pv": "AR01C:BPM1:SA:X",
+       "precision": 3,
+       "showUnits": true
+      },
+      {
+       "label": "y",
+       "pv": "AR01C:BPM1:SA:Y",
+       "precision": 3,
+       "showUnits": true
+      }
+     ],
+     "actions": [
+      {
+       "type": "open_display",
+       "file": "supply-page.screen.json",
+       "target": "tab"
+      }
+     ]
+    },
+    "geometry": {
+     "x": 170,
+     "y": 145,
+     "width": 10,
+     "height": 10
+    }
+   },
+   {
+    "id": "qd1",
+    "type": "rectangle",
+    "props": {
+     "lineColor": {
+      "$role": "Family_Quad",
+      "fallback": "#2f62c4",
+      "fallbackDark": "#7b9cff"
+     },
+     "lineWidth": 2,
+     "fill": true,
+     "fillColor": {
+      "$role": "DISCONNECTED",
+      "fallback": "#6f6f6f",
+      "fallbackDark": "#8d8d8d"
+     },
+     "cornerRadius": 1,
+     "hoverLabel": "QD 1",
+     "hoverLabelLines": [
+      {
+       "text": "defocusing quadrupole"
+      },
+      {
+       "label": "set",
+       "pv": "AR01:QD1:Setpoint",
+       "precision": 3,
+       "showUnits": true
+      },
+      {
+       "label": "reads",
+       "pv": "AR01:QD1:Monitor",
+       "precision": 3,
+       "showUnits": true
+      }
+     ],
+     "actions": [
+      {
+       "type": "open_display",
+       "file": "supply-page.screen.json",
+       "target": "tab"
+      }
+     ]
+    },
+    "geometry": {
+     "x": 220,
+     "y": 133,
+     "width": 10,
+     "height": 34
+    },
+    "rules": [
+     {
+      "id": "qd1-fill",
+      "name": "QD 1: family colour while on",
+      "targetProperty": "fillColor",
+      "pvs": [
+       {
+        "name": "AR01:QD1:On",
+        "trigger": true
+       }
+      ],
+      "conditions": [
+       {
+        "expression": "{0} != 0",
+        "value": {
+         "$role": "Family_Quad",
+         "fallback": "#2f62c4",
+         "fallbackDark": "#7b9cff"
+        }
+       },
+       {
+        "expression": "{0} == 0",
+        "value": {
+         "$role": "Off",
+         "fallback": "#c6c7cc",
+         "fallbackDark": "#3a3f45"
+        }
+       }
+      ],
+      "default": {
+       "$role": "DISCONNECTED",
+       "fallback": "#6f6f6f",
+       "fallbackDark": "#8d8d8d"
+      }
+     },
+     {
+      "id": "qd1-edge",
+      "name": "QD 1: red outline on fault",
+      "targetProperty": "lineColor",
+      "pvs": [
+       {
+        "name": "AR01:QD1:Fault",
+        "trigger": true
+       }
+      ],
+      "conditions": [
+       {
+        "expression": "{0} != 0",
+        "value": {
+         "$role": "MAJOR",
+         "fallback": "#c4162a",
+         "fallbackDark": "#e05454"
+        }
+       }
+      ],
+      "default": {
+       "$role": "Family_Quad",
+       "fallback": "#2f62c4",
+       "fallbackDark": "#7b9cff"
+      }
+     }
+    ]
+   },
+   {
+    "id": "bend1",
+    "type": "rectangle",
+    "props": {
+     "lineColor": {
+      "$role": "Family_Dipole",
+      "fallback": "#d9822b",
+      "fallbackDark": "#f0a252"
+     },
+     "lineWidth": 2,
+     "fill": true,
+     "fillColor": {
+      "$role": "DISCONNECTED",
+      "fallback": "#6f6f6f",
+      "fallbackDark": "#8d8d8d"
+     },
+     "cornerRadius": 1,
+     "hoverLabel": "Bend 1",
+     "hoverLabelLines": [
+      {
+       "text": "bending magnet"
+      },
+      {
+       "label": "set",
+       "pv": "AR01:BEND1:Setpoint",
+       "precision": 3,
+       "showUnits": true
+      },
+      {
+       "label": "reads",
+       "pv": "AR01:BEND1:Monitor",
+       "precision": 3,
+       "showUnits": true
+      }
+     ],
+     "actions": [
+      {
+       "type": "open_display",
+       "file": "supply-page.screen.json",
+       "target": "tab"
+      }
+     ]
+    },
+    "geometry": {
+     "x": 300,
+     "y": 139,
+     "width": 46,
+     "height": 22
+    },
+    "rules": [
+     {
+      "id": "bend1-fill",
+      "name": "Bend 1: family colour while on",
+      "targetProperty": "fillColor",
+      "pvs": [
+       {
+        "name": "AR01:BEND1:On",
+        "trigger": true
+       }
+      ],
+      "conditions": [
+       {
+        "expression": "{0} != 0",
+        "value": {
+         "$role": "Family_Dipole",
+         "fallback": "#d9822b",
+         "fallbackDark": "#f0a252"
+        }
+       },
+       {
+        "expression": "{0} == 0",
+        "value": {
+         "$role": "Off",
+         "fallback": "#c6c7cc",
+         "fallbackDark": "#3a3f45"
+        }
+       }
+      ],
+      "default": {
+       "$role": "DISCONNECTED",
+       "fallback": "#6f6f6f",
+       "fallbackDark": "#8d8d8d"
+      }
+     },
+     {
+      "id": "bend1-edge",
+      "name": "Bend 1: red outline on fault",
+      "targetProperty": "lineColor",
+      "pvs": [
+       {
+        "name": "AR01:BEND1:Fault",
+        "trigger": true
+       }
+      ],
+      "conditions": [
+       {
+        "expression": "{0} != 0",
+        "value": {
+         "$role": "MAJOR",
+         "fallback": "#c4162a",
+         "fallbackDark": "#e05454"
+        }
+       }
+      ],
+      "default": {
+       "$role": "Family_Dipole",
+       "fallback": "#d9822b",
+       "fallbackDark": "#f0a252"
+      }
+     }
+    ]
+   },
+   {
+    "id": "bpm2",
+    "type": "ellipse",
+    "props": {
+     "lineColor": {
+      "$role": "Text",
+      "fallback": "#24292e",
+      "fallbackDark": "#ccccdc"
+     },
+     "lineWidth": 1,
+     "fill": true,
+     "fillColor": {
+      "$role": "Family_Other",
+      "fallback": "#6e6e77",
+      "fallbackDark": "#8e8e9a"
+     },
+     "hoverLabel": "BPM 2",
+     "hoverLabelLines": [
+      {
+       "label": "x",
+       "pv": "AR01C:BPM2:SA:X",
+       "precision": 3,
+       "showUnits": true
+      },
+      {
+       "label": "y",
+       "pv": "AR01C:BPM2:SA:Y",
+       "precision": 3,
+       "showUnits": true
+      }
+     ],
+     "actions": [
+      {
+       "type": "open_display",
+       "file": "supply-page.screen.json",
+       "target": "tab"
+      }
+     ]
+    },
+    "geometry": {
+     "x": 390,
+     "y": 145,
+     "width": 10,
+     "height": 10
+    }
+   },
+   {
+    "id": "qfa1",
+    "type": "rectangle",
+    "props": {
+     "lineColor": {
+      "$role": "Family_Quad",
+      "fallback": "#2f62c4",
+      "fallbackDark": "#7b9cff"
+     },
+     "lineWidth": 2,
+     "fill": true,
+     "fillColor": {
+      "$role": "DISCONNECTED",
+      "fallback": "#6f6f6f",
+      "fallbackDark": "#8d8d8d"
+     },
+     "cornerRadius": 1,
+     "hoverLabel": "QFA 1",
+     "hoverLabelLines": [
+      {
+       "text": "focusing quadrupole"
+      },
+      {
+       "label": "set",
+       "pv": "AR01:QFA1:Setpoint",
+       "precision": 3,
+       "showUnits": true
+      },
+      {
+       "label": "reads",
+       "pv": "AR01:QFA1:Monitor",
+       "precision": 3,
+       "showUnits": true
+      }
+     ],
+     "actions": [
+      {
+       "type": "open_display",
+       "file": "supply-page.screen.json",
+       "target": "tab"
+      }
+     ]
+    },
+    "geometry": {
+     "x": 440,
+     "y": 133,
+     "width": 10,
+     "height": 34
+    },
+    "rules": [
+     {
+      "id": "qfa1-fill",
+      "name": "QFA 1: family colour while on",
+      "targetProperty": "fillColor",
+      "pvs": [
+       {
+        "name": "AR01:QFA1:On",
+        "trigger": true
+       }
+      ],
+      "conditions": [
+       {
+        "expression": "{0} != 0",
+        "value": {
+         "$role": "Family_Quad",
+         "fallback": "#2f62c4",
+         "fallbackDark": "#7b9cff"
+        }
+       },
+       {
+        "expression": "{0} == 0",
+        "value": {
+         "$role": "Off",
+         "fallback": "#c6c7cc",
+         "fallbackDark": "#3a3f45"
+        }
+       }
+      ],
+      "default": {
+       "$role": "DISCONNECTED",
+       "fallback": "#6f6f6f",
+       "fallbackDark": "#8d8d8d"
+      }
+     },
+     {
+      "id": "qfa1-edge",
+      "name": "QFA 1: red outline on fault",
+      "targetProperty": "lineColor",
+      "pvs": [
+       {
+        "name": "AR01:QFA1:Fault",
+        "trigger": true
+       }
+      ],
+      "conditions": [
+       {
+        "expression": "{0} != 0",
+        "value": {
+         "$role": "MAJOR",
+         "fallback": "#c4162a",
+         "fallbackDark": "#e05454"
+        }
+       }
+      ],
+      "default": {
+       "$role": "Family_Quad",
+       "fallback": "#2f62c4",
+       "fallbackDark": "#7b9cff"
+      }
+     }
+    ]
+   },
+   {
+    "id": "bpm3",
+    "type": "ellipse",
+    "props": {
+     "lineColor": {
+      "$role": "Text",
+      "fallback": "#24292e",
+      "fallbackDark": "#ccccdc"
+     },
+     "lineWidth": 1,
+     "fill": true,
+     "fillColor": {
+      "$role": "Family_Other",
+      "fallback": "#6e6e77",
+      "fallbackDark": "#8e8e9a"
+     },
+     "hoverLabel": "BPM 3",
+     "hoverLabelLines": [
+      {
+       "label": "x",
+       "pv": "AR01C:BPM3:SA:X",
+       "precision": 3,
+       "showUnits": true
+      },
+      {
+       "label": "y",
+       "pv": "AR01C:BPM3:SA:Y",
+       "precision": 3,
+       "showUnits": true
+      }
+     ],
+     "actions": [
+      {
+       "type": "open_display",
+       "file": "supply-page.screen.json",
+       "target": "tab"
+      }
+     ]
+    },
+    "geometry": {
+     "x": 500,
+     "y": 145,
+     "width": 10,
+     "height": 10
+    }
+   },
+   {
+    "id": "qd2",
+    "type": "rectangle",
+    "props": {
+     "lineColor": {
+      "$role": "Family_Quad",
+      "fallback": "#2f62c4",
+      "fallbackDark": "#7b9cff"
+     },
+     "lineWidth": 2,
+     "fill": true,
+     "fillColor": {
+      "$role": "DISCONNECTED",
+      "fallback": "#6f6f6f",
+      "fallbackDark": "#8d8d8d"
+     },
+     "cornerRadius": 1,
+     "hoverLabel": "QD 2",
+     "hoverLabelLines": [
+      {
+       "text": "defocusing quadrupole"
+      },
+      {
+       "label": "set",
+       "pv": "AR01:QD2:Setpoint",
+       "precision": 3,
+       "showUnits": true
+      },
+      {
+       "label": "reads",
+       "pv": "AR01:QD2:Monitor",
+       "precision": 3,
+       "showUnits": true
+      }
+     ],
+     "actions": [
+      {
+       "type": "open_display",
+       "file": "supply-page.screen.json",
+       "target": "tab"
+      }
+     ]
+    },
+    "geometry": {
+     "x": 560,
+     "y": 133,
+     "width": 10,
+     "height": 34
+    },
+    "rules": [
+     {
+      "id": "qd2-fill",
+      "name": "QD 2: family colour while on",
+      "targetProperty": "fillColor",
+      "pvs": [
+       {
+        "name": "AR01:QD2:On",
+        "trigger": true
+       }
+      ],
+      "conditions": [
+       {
+        "expression": "{0} != 0",
+        "value": {
+         "$role": "Family_Quad",
+         "fallback": "#2f62c4",
+         "fallbackDark": "#7b9cff"
+        }
+       },
+       {
+        "expression": "{0} == 0",
+        "value": {
+         "$role": "Off",
+         "fallback": "#c6c7cc",
+         "fallbackDark": "#3a3f45"
+        }
+       }
+      ],
+      "default": {
+       "$role": "DISCONNECTED",
+       "fallback": "#6f6f6f",
+       "fallbackDark": "#8d8d8d"
+      }
+     },
+     {
+      "id": "qd2-edge",
+      "name": "QD 2: red outline on fault",
+      "targetProperty": "lineColor",
+      "pvs": [
+       {
+        "name": "AR01:QD2:Fault",
+        "trigger": true
+       }
+      ],
+      "conditions": [
+       {
+        "expression": "{0} != 0",
+        "value": {
+         "$role": "MAJOR",
+         "fallback": "#c4162a",
+         "fallbackDark": "#e05454"
+        }
+       }
+      ],
+      "default": {
+       "$role": "Family_Quad",
+       "fallback": "#2f62c4",
+       "fallbackDark": "#7b9cff"
+      }
+     }
+    ]
+   },
+   {
+    "id": "qf2",
+    "type": "rectangle",
+    "props": {
+     "lineColor": {
+      "$role": "Family_Quad",
+      "fallback": "#2f62c4",
+      "fallbackDark": "#7b9cff"
+     },
+     "lineWidth": 2,
+     "fill": true,
+     "fillColor": {
+      "$role": "DISCONNECTED",
+      "fallback": "#6f6f6f",
+      "fallbackDark": "#8d8d8d"
+     },
+     "cornerRadius": 1,
+     "hoverLabel": "QF 2",
+     "hoverLabelLines": [
+      {
+       "text": "focusing quadrupole"
+      },
+      {
+       "label": "set",
+       "pv": "AR01:QF2:Setpoint",
+       "precision": 3,
+       "showUnits": true
+      },
+      {
+       "label": "reads",
+       "pv": "AR01:QF2:Monitor",
+       "precision": 3,
+       "showUnits": true
+      }
+     ],
+     "actions": [
+      {
+       "type": "open_display",
+       "file": "supply-page.screen.json",
+       "target": "tab"
+      }
+     ]
+    },
+    "geometry": {
+     "x": 660,
+     "y": 133,
+     "width": 10,
+     "height": 34
+    },
+    "rules": [
+     {
+      "id": "qf2-fill",
+      "name": "QF 2: family colour while on",
+      "targetProperty": "fillColor",
+      "pvs": [
+       {
+        "name": "AR01:QF2:On",
+        "trigger": true
+       }
+      ],
+      "conditions": [
+       {
+        "expression": "{0} != 0",
+        "value": {
+         "$role": "Family_Quad",
+         "fallback": "#2f62c4",
+         "fallbackDark": "#7b9cff"
+        }
+       },
+       {
+        "expression": "{0} == 0",
+        "value": {
+         "$role": "Off",
+         "fallback": "#c6c7cc",
+         "fallbackDark": "#3a3f45"
+        }
+       }
+      ],
+      "default": {
+       "$role": "DISCONNECTED",
+       "fallback": "#6f6f6f",
+       "fallbackDark": "#8d8d8d"
+      }
+     },
+     {
+      "id": "qf2-edge",
+      "name": "QF 2: red outline on fault",
+      "targetProperty": "lineColor",
+      "pvs": [
+       {
+        "name": "AR01:QF2:Fault",
+        "trigger": true
+       }
+      ],
+      "conditions": [
+       {
+        "expression": "{0} != 0",
+        "value": {
+         "$role": "MAJOR",
+         "fallback": "#c4162a",
+         "fallbackDark": "#e05454"
+        }
+       }
+      ],
+      "default": {
+       "$role": "Family_Quad",
+       "fallback": "#2f62c4",
+       "fallbackDark": "#7b9cff"
+      }
+     }
+    ]
+   },
+   {
+    "id": "hcm1",
+    "type": "polygon",
+    "props": {
+     "lineColor": {
+      "$role": "Family_HCM",
+      "fallback": "#6f4fc2",
+      "fallbackDark": "#9d82e6"
+     },
+     "lineWidth": 1,
+     "closed": true,
+     "fill": true,
+     "fillColor": {
+      "$role": "Family_HCM",
+      "fallback": "#6f4fc2",
+      "fallbackDark": "#9d82e6"
+     },
+     "points": [
+      {
+       "x": 0,
+       "y": 0
+      },
+      {
+       "x": 12,
+       "y": 0
+      },
+      {
+       "x": 6,
+       "y": 10
+      }
+     ],
+     "hitArea": "shape",
+     "hoverLabel": "HCM 1",
+     "hoverLabelLines": [
+      {
+       "text": "horizontal corrector"
+      },
+      {
+       "label": "set",
+       "pv": "AR01:HCM1:Setpoint",
+       "precision": 3,
+       "showUnits": true
+      },
+      {
+       "label": "reads",
+       "pv": "AR01:HCM1:Monitor",
+       "precision": 3,
+       "showUnits": true
+      }
+     ],
+     "actions": [
+      {
+       "type": "open_display",
+       "file": "supply-page.screen.json",
+       "target": "tab"
+      }
+     ]
+    },
+    "geometry": {
+     "x": 82,
+     "y": 172,
+     "width": 12,
+     "height": 10
+    }
+   },
+   {
+    "id": "lab-0",
+    "type": "text-label",
+    "props": {
+     "text": "QF 1",
+     "fontSize": 11,
+     "align": "center",
+     "foregroundColor": {
+      "$role": "Text_Muted",
+      "fallback": "#6e6e77",
+      "fallbackDark": "#8e8e9a"
+     }
+    },
+    "geometry": {
+     "x": 105,
+     "y": 196,
+     "width": 50,
+     "height": 16
+    }
+   },
+   {
+    "id": "lab-1",
+    "type": "text-label",
+    "props": {
+     "text": "QD 1",
+     "fontSize": 11,
+     "align": "center",
+     "foregroundColor": {
+      "$role": "Text_Muted",
+      "fallback": "#6e6e77",
+      "fallbackDark": "#8e8e9a"
+     }
+    },
+    "geometry": {
+     "x": 205,
+     "y": 196,
+     "width": 50,
+     "height": 16
+    }
+   },
+   {
+    "id": "lab-2",
+    "type": "text-label",
+    "props": {
+     "text": "BEND 1",
+     "fontSize": 11,
+     "align": "center",
+     "foregroundColor": {
+      "$role": "Text_Muted",
+      "fallback": "#6e6e77",
+      "fallbackDark": "#8e8e9a"
+     }
+    },
+    "geometry": {
+     "x": 298,
+     "y": 196,
+     "width": 50,
+     "height": 16
+    }
+   },
+   {
+    "id": "lab-3",
+    "type": "text-label",
+    "props": {
+     "text": "QFA 1",
+     "fontSize": 11,
+     "align": "center",
+     "foregroundColor": {
+      "$role": "Text_Muted",
+      "fallback": "#6e6e77",
+      "fallbackDark": "#8e8e9a"
+     }
+    },
+    "geometry": {
+     "x": 422,
+     "y": 196,
+     "width": 50,
+     "height": 16
+    }
+   },
+   {
+    "id": "lab-4",
+    "type": "text-label",
+    "props": {
+     "text": "QD 2",
+     "fontSize": 11,
+     "align": "center",
+     "foregroundColor": {
+      "$role": "Text_Muted",
+      "fallback": "#6e6e77",
+      "fallbackDark": "#8e8e9a"
+     }
+    },
+    "geometry": {
+     "x": 545,
+     "y": 196,
+     "width": 50,
+     "height": 16
+    }
+   },
+   {
+    "id": "lab-5",
+    "type": "text-label",
+    "props": {
+     "text": "QF 2",
+     "fontSize": 11,
+     "align": "center",
+     "foregroundColor": {
+      "$role": "Text_Muted",
+      "fallback": "#6e6e77",
+      "fallbackDark": "#8e8e9a"
+     }
+    },
+    "geometry": {
+     "x": 645,
+     "y": 196,
+     "width": 50,
+     "height": 16
+    }
+   },
+   {
+    "id": "lab-6",
+    "type": "text-label",
+    "props": {
+     "text": "HCM 1",
+     "fontSize": 11,
+     "align": "center",
+     "foregroundColor": {
+      "$role": "Text_Muted",
+      "fallback": "#6e6e77",
+      "fallbackDark": "#8e8e9a"
+     }
+    },
+    "geometry": {
+     "x": 68,
+     "y": 186,
+     "width": 50,
+     "height": 16
+    }
+   }
+  ]
+ }
+}

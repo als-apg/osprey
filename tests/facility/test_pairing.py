@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 import yaml
 
-from osprey.facility.pairing import (
+from osprey_facility.pairing import (
     FOLLOWED_DEFAULT,
     FOLLOWED_SEED,
     NOT_FOLLOWED,
@@ -21,7 +21,8 @@ from osprey.facility.pairing import (
     signal_quantity,
     simulated_pairs,
 )
-from osprey.facility.validate import StageReport, run_stages, vocabulary
+from osprey_facility.validate import StageReport, run_stages, vocabulary
+from tests._builds import FRAMEWORK_CHECKS
 from tests.facility._mml_built import TREES, BuiltModel
 
 EXAMPLE = Path(__file__).parents[2] / "src" / "osprey" / "templates" / "facilities" / "example"
@@ -54,6 +55,9 @@ PAIRINGS = {
     ("temperature_hihi_limit_setpoint", "temperature_hihi_limit_readback"),
     ("normalized_strength_setpoint", "normalized_strength_readback"),
     ("kick_angle_setpoint", "kick_angle_readback"),
+    ("position_setpoint", "position_readback"),
+    ("move_command", "move_status"),
+    ("acquire_command", "acquire_status"),
 }
 
 #: The write-side signals no readback of the vocabulary shares a quantity with.
@@ -66,6 +70,7 @@ WRITE_ONLY = {
     "pulsing_command",
     "ramp_rate_setpoint",
     "reset_command",
+    "stop_command",
     "valve_open_command",
 }
 
@@ -180,6 +185,91 @@ def test_a_readback_seed_naming_its_setpoint_makes_the_pair_followed() -> None:
     assert simulated_pairs(channels) == {"RB": "SP"}
 
 
+def _index_follow(setpoint: dict[str, Any]) -> Any:
+    channels = {
+        **_sp("CMD", "power_on_command", pair="STS", **setpoint),
+        **_rb(
+            "STS",
+            "power_on_status",
+            value_type="enum",
+            options=["Off", "On"],
+            simulation={"follows": "CMD"},
+        ),
+    }
+    (follow,) = pair_follows(channels)
+    return follow, simulated_pairs(channels)
+
+
+def test_a_seed_follows_a_labelled_setpoint_of_other_labels_by_index() -> None:
+    follow, simulated = _index_follow({"value_type": "bool", "options": ["Clear", "Set"]})
+    assert (follow.follow, follow.copy) == (FOLLOWED_SEED, "index")
+    assert follow.labels == [["Clear", "Off"], ["Set", "On"]]
+    assert follow.why == "the readback's seed follows this setpoint; the state is copied by index"
+    assert simulated == {"STS": "CMD"}
+
+
+def test_a_seed_follows_a_number_setpoint_by_index() -> None:
+    follow, simulated = _index_follow({"value_type": "float"})
+    assert (follow.follow, follow.copy) == (FOLLOWED_SEED, "index")
+    assert follow.labels == [[0, "Off"], [1, "On"]]
+    assert simulated == {"STS": "CMD"}
+
+
+@pytest.mark.parametrize(
+    ("setpoint", "why"),
+    [
+        (
+            {"value_type": "enum", "options": ["A", "B", "C"]},
+            "the setpoint and the readback hold different numbers of labels",
+        ),
+        ({"value_type": "string"}, "the setpoint holds neither labels nor a number"),
+    ],
+    ids=["label-count", "string"],
+)
+def test_a_seed_cannot_follow_by_index_without_a_state_for_each_label(
+    setpoint: dict[str, Any], why: str
+) -> None:
+    follow, simulated = _index_follow(setpoint)
+    assert (follow.follow, follow.copy, follow.why) == (NOT_FOLLOWED, None, why)
+    assert simulated == {}
+
+
+def test_without_a_seed_differing_labels_are_not_followed() -> None:
+    channels = {
+        **_sp("CMD", "power_on_command", pair="STS", value_type="bool", options=["Clear", "Set"]),
+        **_rb("STS", "power_on_status", value_type="bool", options=["Off", "On"]),
+    }
+    (follow,) = pair_follows(channels)
+    assert (follow.follow, follow.copy) == (NOT_FOLLOWED, None)
+
+
+def test_a_followed_pair_of_one_type_copies_its_value() -> None:
+    (follow,) = pair_follows({**_sp("SP", pair="RB"), **_rb("RB")})
+    assert (follow.follow, follow.copy, follow.labels) == (FOLLOWED_DEFAULT, "value", None)
+
+
+@pytest.mark.parametrize(
+    ("setpoint", "seed"),
+    [
+        pytest.param({"value_type": "bool"}, None, id="default"),
+        pytest.param({"value_type": "bool"}, {"follows": "CMD"}, id="seed"),
+        pytest.param({"value_type": "int"}, {"follows": "CMD"}, id="seed-by-index"),
+    ],
+)
+def test_a_readback_that_states_idle_is_followed_from_no_setpoint(
+    setpoint: dict[str, Any], seed: dict[str, Any] | None
+) -> None:
+    status: dict[str, Any] = {"value_type": "bool", "idle": "OFF"}
+    if seed is not None:
+        status["simulation"] = seed
+    channels = {
+        **_sp("CMD", "power_on_command", pair="STS", **setpoint),
+        **_rb("STS", "power_on_status", **status),
+    }
+    assert _follows(channels) == {("CMD", "STS"): (NOT_FOLLOWED, "the readback states `idle`")}
+    assert simulated_pairs(channels) == {}
+
+
 def test_a_command_pairs_with_its_status_of_another_type() -> None:
     channels = {
         **_sp("CMD", "power_on_command", value_type="enum", options=["Idle", "On", "Off"]),
@@ -285,7 +375,9 @@ def _write(root: Path, files: dict[str, Any]) -> Path:
 
 
 def _run(tmp_path: Path, files: dict[str, Any]) -> StageReport:
-    return run_stages(_write(tmp_path / "facility", files), project_name="my proj")
+    return run_stages(
+        _write(tmp_path / "facility", files), project_name="my proj", extra_checks=FRAMEWORK_CHECKS
+    )
 
 
 def _channels(result: StageReport) -> dict[str, dict[str, Any]]:
@@ -326,7 +418,7 @@ def test_a_setpoint_with_no_readback_of_its_quantity_is_its_own_pair(tmp_path: P
 
 def test_a_derived_pair_stop_names_the_explicit_way_out(tmp_path: Path) -> None:
     files = _magnet()
-    files["models.yaml"] = [
+    files["simulation/models.yaml"] = [
         {"name": "one", "engine": "pyat", "wiring": [{"address": "Q1:SP", "element": "Q1"}]},
         {"name": "two", "engine": "pyat", "wiring": [{"address": "Q1:RB", "element": "Q1"}]},
     ]
@@ -389,12 +481,14 @@ def test_the_demo_pairs_are_the_derived_pairs(tmp_path: Path) -> None:
     def pairs(root: Path) -> dict[str, str]:
         return {
             address: channel["pair"]
-            for address, channel in _channels(run_stages(root, project_name="demo")).items()
+            for address, channel in _channels(
+                run_stages(root, project_name="demo", extra_checks=FRAMEWORK_CHECKS)
+            ).items()
             if channel["role"] == "setpoint"
         }
 
     authored = pairs(stated)
-    assert len(authored) == 674
+    assert len(authored) == 681
     derived_pairs = pairs(derived)
     assert {address: derived_pairs[address] for address in STATED_ONLY} == {
         address: address for address in STATED_ONLY

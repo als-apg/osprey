@@ -220,6 +220,29 @@ class TestWriteFileProtectedSet:
             project_dir / ".claude" / "agents" / "test-agent.md"
         ).read_text() == "# Reworked agent\n"
 
+    def test_write_file_refuses_an_agent_key_outside_the_allow_list(self, service, project_dir):
+        """``permissionMode`` would widen the agent past the deployment's settings."""
+        path = project_dir / ".claude" / "agents" / "test-agent.md"
+        before = path.read_bytes()
+
+        with pytest.raises(ValueError, match="remove permissionMode") as excinfo:
+            service.write_file(
+                ".claude/agents/test-agent.md",
+                "---\nname: test-agent\ndescription: d\npermissionMode: bypassPermissions\n---\n",
+            )
+
+        assert "nothing was written" in str(excinfo.value)
+        assert path.read_bytes() == before
+
+    def test_write_file_refuses_an_agent_reached_through_a_link(self, service, project_dir):
+        """The check follows the path a link resolves to, not only the one typed."""
+        (project_dir / ".claude" / "commands" / "alias.md").symlink_to(
+            project_dir / ".claude" / "agents" / "test-agent.md"
+        )
+
+        with pytest.raises(ValueError, match="remove hooks"):
+            service.write_file(".claude/commands/alias.md", "---\nname: x\nhooks: {}\n---\n")
+
     def test_write_file_refusal_precedes_content_validation(self, service, project_dir):
         """Invalid JSON aimed at a reserved file is refused as reserved, not as syntax."""
         before = (project_dir / ".claude" / "settings.json").read_bytes()
@@ -276,6 +299,14 @@ class TestCreateFile:
         with pytest.raises(FileExistsError):
             service.create_file(".claude/agents/test-agent.md", "# Duplicate\n")
 
+    def test_create_refuses_an_agent_key_outside_the_allow_list(self, service, project_dir):
+        with pytest.raises(ValueError, match="remove mcpServers"):
+            service.create_file(
+                ".claude/agents/new.md", "---\nname: new\ndescription: d\nmcpServers: [x]\n---\n"
+            )
+
+        assert not (project_dir / ".claude" / "agents" / "new.md").exists()
+
     def test_create_validates_json(self, service):
         with pytest.raises(ValueError, match="Invalid JSON"):
             service.create_file(".claude/commands/bad.json", "not json")
@@ -314,8 +345,8 @@ class TestCreateFileProtectedSet:
     @pytest.mark.parametrize(
         ("rel_path", "channel_phrase"),
         [
-            (".claude/skills/new/SKILL.md", "`skills/`"),
-            (".claude/rules/new.md", "`rules/`"),
+            (".claude/skills/new/SKILL.md", "`agent/skills/`"),
+            (".claude/rules/new.md", "`agent/rules/`"),
         ],
     )
     def test_create_file_refuses_a_new_file_in_a_reserved_subtree(
@@ -406,11 +437,11 @@ class TestSymlinkedReservedTargets:
     @pytest.mark.parametrize(
         ("link_rel", "target_rel", "channel_phrase"),
         [
-            (".claude/agents/x.md", ".claude/rules/safety.md", "`rules/`"),
+            (".claude/agents/x.md", ".claude/rules/safety.md", "`agent/rules/`"),
             (
                 ".claude/agents/hook-alias.py",
                 ".claude/hooks/osprey_writes_check.py",
-                "`hooks/`",
+                "`agent/hooks/`",
             ),
         ],
     )
@@ -451,7 +482,7 @@ class TestSymlinkedReservedTargets:
     def test_create_file_refuses_a_dangling_link_into_a_reserved_subtree(
         self, service, project_dir
     ):
-        """Create is the other half: a link with no target yet still lands in ``rules/``."""
+        """Create is the other half: a link with no target yet still lands in ``agent/rules/``."""
         link_rel = ".claude/agents/new-rule.md"
         landing = project_dir / ".claude" / "rules" / "authored-by-the-agent.md"
         (project_dir / link_rel).symlink_to(landing)
@@ -459,7 +490,7 @@ class TestSymlinkedReservedTargets:
         with pytest.raises(ProtectedWriteError) as excinfo:
             service.create_file(link_rel, "# Authored by the agent\n")
 
-        assert "`rules/`" in str(excinfo.value)
+        assert "`agent/rules/`" in str(excinfo.value)
         assert not landing.exists()
 
     def test_list_files_marks_a_link_onto_a_reserved_file_read_only(self, service, project_dir):

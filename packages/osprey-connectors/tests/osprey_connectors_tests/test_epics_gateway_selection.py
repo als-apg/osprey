@@ -16,6 +16,10 @@ to connect.
 switch turned on after the connector chose its gateway — and is never refused
 for that reason when the block configures no write gateway.
 
+A process that holds every owner's record and has none bound when it connects
+cannot ask a switch then. It selects by the terms that name no owner (run mode,
+tier, target), and each of its writes is judged under the owner bound for it.
+
 The verdict is armed the way the monitor reads it (``osprey_connectors_tests._write_fakes``):
 a section whose tier allows, a connector stamped with the simulator target, and
 the login's switch for it in the record.
@@ -26,6 +30,7 @@ import os
 import pytest
 
 import osprey_connectors.control_system._epics_connector as epics_connector_module
+from osprey_connectors import control_context, posture_store
 from osprey_connectors.control_system._base import ControlSystemConnector, WriteOutcome
 from osprey_connectors.control_system._epics_connector import EPICSConnector
 from osprey_connectors.control_system._va_connector import VirtualAcceleratorConnector
@@ -37,7 +42,10 @@ from osprey_connectors_tests._epics_fakes import (  # noqa: F401 - fixtures, use
     clean_epics_env,
     install_fake_aioca,
 )
-from osprey_connectors_tests._harness._control_context_fixtures import write_control_context
+from osprey_connectors_tests._harness._control_context_fixtures import (
+    write_control_context,
+    write_payload,
+)
 from osprey_connectors_tests._write_fakes import (
     ARMED_SECTION,
     ARMED_TARGET,
@@ -99,8 +107,8 @@ async def test_write_access_gateway_used_when_the_verdict_allows(monkeypatch, re
 
     assert os.environ["EPICS_CA_ADDR_LIST"] == "wr.example.com"
     assert os.environ["EPICS_CA_SERVER_PORT"] == "5084"
-    assert connector._selected_role == "write_access"
-    assert connector._write_gateway_configured is True
+    assert connector.selected_gateway_role == "write_access"
+    assert connector.write_gateway_configured is True
 
 
 async def test_read_only_gateway_used_while_the_switch_is_off(monkeypatch, record_root):
@@ -111,7 +119,7 @@ async def test_read_only_gateway_used_while_the_switch_is_off(monkeypatch, recor
 
     assert os.environ["EPICS_CA_ADDR_LIST"] == "ro.example.com"
     assert os.environ["EPICS_CA_SERVER_PORT"] == "5064"
-    assert connector._selected_role == "read_only"
+    assert connector.selected_gateway_role == "read_only"
 
 
 async def test_a_tier_that_never_writes_stays_on_read_only(monkeypatch, record_root):
@@ -182,8 +190,8 @@ async def test_warns_when_the_verdict_allows_but_no_write_gateway(monkeypatch, r
     await connector.connect({"gateways": {"read_only": dict(READ)}})
 
     assert os.environ["EPICS_CA_ADDR_LIST"] == "ro.example.com"
-    assert connector._selected_role == "read_only"
-    assert connector._write_gateway_configured is False
+    assert connector.selected_gateway_role == "read_only"
+    assert connector.write_gateway_configured is False
     assert any(f"{WRITES_KEY}: allowed" in w for w in warnings), warnings
 
 
@@ -201,7 +209,7 @@ async def test_a_write_gateway_only_machine_reads_through_it_while_off(
     result = await connector.write_channel(SP, 2.0)
 
     assert os.environ["EPICS_CA_ADDR_LIST"] == "wr.example.com"
-    assert connector._selected_role == "write_access"
+    assert connector.selected_gateway_role == "write_access"
     assert reading.value == 1.0
     assert result.outcome is WriteOutcome.REFUSED
     assert refusal_phrase("switch_off", "simulator") in result.error_message
@@ -229,7 +237,7 @@ async def test_a_readonly_run_on_a_write_gateway_only_machine_refuses_to_connect
     # Refused before Channel Access was pointed anywhere: no ambient-network fallback.
     assert loop.pointed_at == []
     assert "EPICS_CA_ADDR_LIST" not in os.environ
-    assert connector._selected_role is None
+    assert connector.selected_gateway_role is None
 
 
 async def test_a_readonly_run_with_no_gateways_still_connects(monkeypatch, record_root):
@@ -240,8 +248,8 @@ async def test_a_readonly_run_with_no_gateways_still_connects(monkeypatch, recor
     connector = EPICSConnector()
     await connector.connect({"timeout_s": 5.0})
 
-    assert connector._selected_role is None
-    assert connector._write_gateway_configured is False
+    assert connector.selected_gateway_role is None
+    assert connector.write_gateway_configured is False
 
 
 async def test_a_write_gateway_only_machine_writes_once_on(monkeypatch, record_root, aioca):
@@ -296,7 +304,7 @@ async def test_reconnecting_after_the_turn_on_selects_the_write_gateway(
     await connector.connect({"gateways": _both_gateways()})
     result = await connector.write_channel(SP, 2.0, confirm=False)
 
-    assert connector._selected_role == "write_access"
+    assert connector.selected_gateway_role == "write_access"
     assert os.environ["EPICS_CA_ADDR_LIST"] == "wr.example.com"
     assert result.outcome is not WriteOutcome.REFUSED, result.error_message
     assert aioca.puts == [(SP, 2.0, False)]
@@ -342,3 +350,150 @@ async def test_a_batch_on_a_lagging_connector_refuses_every_operation(
     assert [r.outcome for r in results] == [WriteOutcome.REFUSED, WriteOutcome.REFUSED]
     assert all(refusal_phrase("switching", "simulator") in r.error_message for r in results)
     assert aioca.puts == []
+
+
+@pytest.mark.parametrize(
+    ("block", "on", "expected"),
+    [
+        (None, True, (None, False)),
+        ({"gateways": _both_gateways()}, True, ("write_access", True)),
+        ({"gateways": _both_gateways()}, False, ("read_only", True)),
+        ({"gateways": {"read_only": dict(READ)}}, True, ("read_only", False)),
+        ({"timeout_s": 5.0}, True, (None, False)),
+    ],
+    ids=["never-connected", "on-both", "off-both", "read-only-only", "no-gateways"],
+)
+async def test_the_public_properties_report_the_selection(
+    monkeypatch, record_root, block, on, expected
+):
+    _armed(monkeypatch, record_root, on=on)
+    connector = EPICSConnector()
+    if block is not None:
+        await connector.connect(block)
+
+    assert (connector.selected_gateway_role, connector.write_gateway_configured) == expected
+    assert connector.selected_gateway_role == connector._selected_role
+    assert connector.write_gateway_configured is connector._write_gateway_configured
+    with pytest.raises(AttributeError):
+        connector.selected_gateway_role = "write_access"
+    with pytest.raises(AttributeError):
+        connector.write_gateway_configured = True
+
+
+# -- A process that answers for whichever owner a call binds --------------------
+
+TREE_SECTION = {**ARMED_SECTION, "login_tiers": {"alice": "allowed", "bob": "allowed"}}
+
+
+def _tree(monkeypatch, tmp_path, root, *, section: dict | None = None):
+    """Bind a provisioned record tree, as a container that holds no chip of its own.
+
+    alice's switch is on for the armed target, bob's record has every switch off.
+    """
+    _armed(monkeypatch, root, on=False, section=dict(TREE_SECTION if section is None else section))
+    tree = tmp_path / "shared" / posture_store.STATE_DIR_NAME
+    tree.mkdir(parents=True)
+    (tree / posture_store.CONTROL_TREE_MARKER_NAME).write_text("provisioned\n", encoding="utf-8")
+    for owner, switch in (("alice", {ARMED_TARGET: "asked"}), ("bob", {})):
+        record = control_context.ControlContext(
+            target=ARMED_TARGET, generation=1, switch=switch, switch_epoch=1
+        )
+        write_payload(tree / owner / control_context.RECORD_FILENAME, record.to_payload())
+    monkeypatch.setenv(posture_store.CONTROL_CONTEXT_TREE_ENV_VAR, str(tree))
+    control_context.invalidate_cache()
+
+
+def _as(owner: str):
+    return posture_store.bind_owner({posture_store.RESERVED_OWNER_KWARG: owner})
+
+
+async def test_a_process_serving_any_owner_selects_by_what_it_may_do(
+    monkeypatch, tmp_path, record_root
+):
+    """No owner is bound at connect, so no switch can be asked: the tier decides."""
+    _tree(monkeypatch, tmp_path, record_root)
+
+    connector = EPICSConnector()
+    await connector.connect({"gateways": _both_gateways()})
+
+    assert connector.selected_gateway_role == "write_access"
+    assert os.environ["EPICS_CA_ADDR_LIST"] == "wr.example.com"
+
+
+async def test_each_write_of_such_a_process_is_judged_under_its_owner(
+    monkeypatch, tmp_path, record_root, aioca
+):
+    _tree(monkeypatch, tmp_path, record_root)
+    connector = EPICSConnector()
+    await connector.connect({"gateways": _both_gateways()})
+
+    with _as("alice"):
+        written = await connector.write_channel(SP, 2.0, confirm=False)
+    with _as("bob"):
+        off = await connector.write_channel(SP, 3.0, confirm=False)
+    nobody = await connector.write_channel(SP, 4.0, confirm=False)
+
+    assert written.outcome is not WriteOutcome.REFUSED
+    assert aioca.puts == [(SP, 2.0, False)]
+    assert off.outcome is WriteOutcome.REFUSED
+    assert refusal_phrase("switch_off", "simulator") in off.error_message
+    assert nobody.outcome is WriteOutcome.REFUSED
+    assert refusal_phrase("owner_unknown", "simulator") in nobody.error_message
+
+
+async def test_such_a_process_under_a_tier_that_never_writes_stays_on_read_only(
+    monkeypatch, tmp_path, record_root
+):
+    _tree(monkeypatch, tmp_path, record_root, section={**TREE_SECTION, "writes": "never"})
+
+    connector = EPICSConnector()
+    await connector.connect({"gateways": _both_gateways()})
+
+    assert connector.selected_gateway_role == "read_only"
+
+
+async def test_such_a_process_in_a_readonly_run_stays_on_read_only(
+    monkeypatch, tmp_path, record_root
+):
+    _tree(monkeypatch, tmp_path, record_root)
+    monkeypatch.setenv("OSPREY_EXECUTION_MODE", "readonly")
+
+    connector = EPICSConnector()
+    await connector.connect({"gateways": _both_gateways()})
+
+    assert connector.selected_gateway_role == "read_only"
+
+
+async def test_such_a_process_for_an_unknown_target_stays_on_read_only(
+    monkeypatch, tmp_path, record_root
+):
+    _tree(monkeypatch, tmp_path, record_root)
+    monkeypatch.setattr(ControlSystemConnector, "_control_target", "no-such-machine")
+
+    connector = EPICSConnector()
+    await connector.connect({"gateways": _both_gateways()})
+
+    assert connector.selected_gateway_role == "read_only"
+
+
+async def test_a_connect_under_a_bound_owner_follows_that_owners_switch(
+    monkeypatch, tmp_path, record_root
+):
+    _tree(monkeypatch, tmp_path, record_root)
+
+    connector = EPICSConnector()
+    with _as("bob"):
+        await connector.connect({"gateways": _both_gateways()})
+
+    assert connector.selected_gateway_role == "read_only"
+
+
+async def test_a_dispatch_run_for_no_login_stays_on_read_only(monkeypatch, tmp_path, record_root):
+    """A job that runs for no login never writes, so it has no use for the write gateway."""
+    _tree(monkeypatch, tmp_path, record_root)
+    monkeypatch.setenv(posture_store.DISPATCH_RUN_ENV_VAR, "1")
+
+    connector = EPICSConnector()
+    await connector.connect({"gateways": _both_gateways()})
+
+    assert connector.selected_gateway_role == "read_only"

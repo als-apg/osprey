@@ -16,11 +16,11 @@ import pytest
 from osprey.cli.build_profile_archiver import _expand_dotted
 from osprey.cli.build_profile_load import load_profile_document
 from osprey.cli.build_profile_resolve import resolve_build_document
-from osprey.facility import TEXTURE
-from osprey.facility.errors import FacilityBuildError
-from osprey.facility.records import FacilityRecords
-from osprey.facility.served import resolve_served
 from osprey.utils.workspace import TIERS_DIRNAME
+from osprey_facility import TEXTURE
+from osprey_facility.errors import FacilityBuildError
+from osprey_facility.records import FacilityRecords
+from osprey_facility.served import resolve_served
 from tests._facility_file import demo_facility_document
 
 #: The shipped presets every all-templates key must appear in.
@@ -42,7 +42,7 @@ def test_null_and_absent_resolve_byte_equal_lists(demo: dict[str, Any]) -> None:
     block_without_key = resolve_served({"simulation": {}}, FacilityRecords(demo))
     assert json.dumps(null).encode() == json.dumps(absent).encode()
     assert block_without_key == absent
-    assert absent == ["BTS", "LINE", "LTB", "SR", TEXTURE]
+    assert absent == ["BR", "BTS", "LTB", "SR", TEXTURE]
 
 
 @pytest.mark.parametrize("models", [[], [TEXTURE]])
@@ -92,7 +92,7 @@ def _repo(tmp_path: Path, connector: str, renders: dict[str, str]) -> Path:
         else f"  control_system.type: {connector}\n"
     )
     (tmp_path / "profile.yml").write_text(
-        f"name: demo\ndata: data\nconfig:\n{control_system}  simulation.models: null\n"
+        f"name: demo\nconfig:\n{control_system}  simulation.models: null\n"
     )
     (tmp_path / TIERS_DIRNAME).mkdir()
     for name, body in renders.items():

@@ -165,6 +165,17 @@
   min-width: 0;
 }
 
+.settings-readonly-value {
+  margin: 0;
+  max-width: 100%;
+  max-height: 12rem;
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  white-space: pre;
+}
+
 /* ---- Toggle Switch ---- */
 
 .toggle-switch {

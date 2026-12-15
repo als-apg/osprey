@@ -18,6 +18,11 @@ live-target check, in this order:
    session is on now: the hook replaces every ``approved_*`` the agent sent, so
    a stamp-versus-call compare cannot see a target switch.
 
+A confirm tool (the render's ``apps.<app>.confirm`` entry) acts outside the
+control system and takes steps 1 and 3 only, with a stricter record
+(:func:`~osprey.mcp_server.approval_record.require_confirm_record`): a person
+answered the prompt, whatever the approval policy says.
+
 Every refusal is an :class:`ApprovalRefused`.
 """
 
@@ -267,8 +272,53 @@ def _verdict(config: Mapping[str, Any]) -> WriteVerdict:
         return WriteVerdict(allowed=False, reason="record_unavailable", target=target, kind=None)
 
 
+def _check_confirmed_call(
+    app: str,
+    tool_name: str,
+    full_name: str,
+    entry: Mapping[str, Any],
+    arguments: Mapping[str, Any],
+) -> BoundState:
+    """The check of one call of a confirm tool: a person's record, bound to the inputs.
+
+    No write verdict and no control target are read: the tool acts outside the
+    control system. Every bound digest is recomputed over *arguments* and must
+    equal what the person's prompt recorded.
+    """
+    guidance = _guidance(entry)
+    bindings = _bindings(entry)
+    if bindings is None or bindings[0]:
+        raise ApprovalRefused.from_refusal(
+            Refusal(
+                APPROVAL_CONFIG_INVALID,
+                f"not run: apps.{app}.confirm.{tool_name}.bind is malformed "
+                f"({APPROVAL_CONFIG_INVALID}).",
+            ),
+            guidance,
+        )
+    approved: dict[str, str] = {}
+    for name, over in bindings[1]:
+        digest = _recomputed(arguments, name, over)
+        if isinstance(digest, Refusal):
+            raise ApprovalRefused.from_refusal(digest, guidance)
+        approved[name] = digest
+    refusal = approval_record.require_confirm_record(full_name, approved)
+    if refusal is not None:
+        raise ApprovalRefused.from_refusal(refusal, guidance)
+    return BoundState(
+        bound=True,
+        input_digests=MappingProxyType(approved),
+        approver=approval_record.APPROVER_HUMAN,
+    )
+
+
 def check_approved_call(tool_name: str, arguments: Mapping[str, Any]) -> BoundState:
     """Run the approval chain for one call of the application tool *tool_name*.
+
+    A confirm tool (``tools.confirm``) takes a shorter chain: it must be
+    offered, and a person must have confirmed this call, bound to the declared
+    digests of its inputs. The write verdict and the control target are not
+    read, and the returned state has no ``approved_target``.
 
     Args:
         tool_name: The tool's short name; the full name is
@@ -282,7 +332,9 @@ def check_approved_call(tool_name: str, arguments: Mapping[str, Any]) -> BoundSt
     Raises:
         ApprovalRefused: The render does not offer the tool, the write verdict
             refuses, the approval record is missing or differs, or the call was
-            approved for another target than the session is on.
+            approved for another target than the session is on. For a confirm
+            tool: no person confirmed the call, or its inputs differ from what
+            the person was shown.
     """
     app = (os.environ.get(APP_NAME_ENV_VAR) or "").strip()
     full_name = f"mcp__{app}__{tool_name}"
@@ -294,6 +346,9 @@ def check_approved_call(tool_name: str, arguments: Mapping[str, Any]) -> BoundSt
         )
 
     config = load_osprey_config()
+    confirm = approval_record.app_confirm_entry(config, full_name)
+    if confirm is not None:
+        return _check_confirmed_call(app, tool_name, full_name, confirm, arguments)
     entry = approval_record.app_approval_entry(config, full_name)
     if entry is None:
         raise ApprovalRefused(

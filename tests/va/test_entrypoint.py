@@ -33,6 +33,7 @@ VIEW: dict[str, dict[str, Any]] = {
     "served_models.json": {"models": ["SR", "texture"]},
     "addresses.json": {"channels": ["SR:A", "SR:B", "SR:C"], "status": ["ca:SIM:SR:STATUS"]},
     "variables.json": {"code": "ca", "models": [], "channels": []},
+    "scenarios.json": {"scenarios": [{"name": "nominal"}]},
 }
 
 RUNNER_MODULE = "osprey.services.virtual_accelerator.serving.runner"
@@ -68,6 +69,8 @@ def recorded(monkeypatch: pytest.MonkeyPatch) -> _Recorded:
     class Composite:
         def __init__(self, view_dir: Path, **kwargs: Any) -> None:
             record.composite = {"view_dir": view_dir, **kwargs}
+            #: The active set the step clock follows.
+            self.active = ["nominal"]
 
     class ModelRunner:
         def __init__(self, composite: Any, view: Any, **kwargs: Any) -> None:
@@ -114,6 +117,9 @@ def served(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "VA_POLL_INTERVAL_S",
         "VA_FAST_INTERVAL_S",
         "VA_MODEL_WRITE_TOKEN",
+        "VA_TRANSPORTS",
+        "VA_PUT_RECORD",
+        "VA_PUT_RECORD_MARKER",
     ):
         monkeypatch.delenv(name, raising=False)
     return tmp_path
@@ -332,6 +338,21 @@ class TestTheFastPeriod:
 
         assert recorded.composite["evolve"] is True
 
+    @pytest.mark.usefixtures("served")
+    def test_the_runner_takes_a_step_clock_ticking_at_the_poll_interval(
+        self, recorded: _Recorded, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from osprey.services.virtual_accelerator.serving.step_clock import WALL, StepClock
+
+        monkeypatch.setenv("VA_POLL_INTERVAL_S", "0.5")
+
+        entrypoint.main()
+
+        clock = recorded.runner["step_clock"]
+        assert isinstance(clock, StepClock)
+        assert recorded.composite["read_clock"] is clock
+        assert (clock.step_s, clock.mode, clock.passes) == (0.5, WALL, 0)
+
 
 class TestTheStateAndTheToken:
     @pytest.mark.usefixtures("served")
@@ -377,6 +398,116 @@ class TestTheStateAndTheToken:
         assert "s3cret" not in capsys.readouterr().out
 
 
+class TestTheTransports:
+    @pytest.mark.parametrize("value", [None, "", "  ", "ca,pva", "pva, ca", "CA,PVA"])
+    @pytest.mark.usefixtures("served")
+    def test_both_transports_are_served_unless_told_otherwise(
+        self,
+        recorded: _Recorded,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        value: str | None,
+    ) -> None:
+        if value is not None:
+            monkeypatch.setenv("VA_TRANSPORTS", value)
+
+        entrypoint.main()
+
+        assert recorded.runner["pvaccess"] is True
+        out = capsys.readouterr().out
+        assert "Model RPC off" not in out
+        assert "Model writes disabled: VA_MODEL_WRITE_TOKEN unset" in out
+
+    @pytest.mark.parametrize("value", ["ca", " CA ", "ca,ca"])
+    @pytest.mark.usefixtures("served")
+    def test_channel_access_alone_serves_no_pvaccess_and_says_so(
+        self,
+        recorded: _Recorded,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        value: str,
+    ) -> None:
+        monkeypatch.setenv("VA_TRANSPORTS", value)
+        monkeypatch.setenv("VA_MODEL_WRITE_TOKEN", "s3cret")
+
+        entrypoint.main()
+
+        assert recorded.runner["pvaccess"] is False
+        out = capsys.readouterr().out
+        assert "Model RPC off: VA_TRANSPORTS=ca" in out
+        assert "Model writes armed" not in out
+        assert "s3cret" not in out
+
+    @pytest.mark.parametrize("value", ["pva", "ca,pva,http", "none", "ca;pva", ","])
+    @pytest.mark.usefixtures("served")
+    def test_any_other_set_of_transports_refuses_the_boot(
+        self, recorded: _Recorded, monkeypatch: pytest.MonkeyPatch, value: str
+    ) -> None:
+        monkeypatch.setenv("VA_TRANSPORTS", value)
+
+        with pytest.raises(SystemExit, match="VA_TRANSPORTS"):
+            entrypoint.main()
+
+        assert not hasattr(recorded, "runner")
+
+
+class TestThePutRecord:
+    @pytest.mark.parametrize("value", [None, "", "  "])
+    @pytest.mark.usefixtures("served")
+    def test_unset_the_runner_gets_no_record_and_nothing_more_is_printed(
+        self,
+        recorded: _Recorded,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        value: str | None,
+    ) -> None:
+        if value is not None:
+            monkeypatch.setenv("VA_PUT_RECORD", value)
+        # The marker alone switches nothing on.
+        monkeypatch.setenv("VA_PUT_RECORD_MARKER", "ZZ:MARK")
+
+        entrypoint.main()
+
+        assert recorded.runner["put_record"] is None
+        assert "put record" not in capsys.readouterr().out.lower()
+
+    def test_a_named_file_is_the_runners_record_and_is_announced(
+        self,
+        served: Path,
+        recorded: _Recorded,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        path = served / "puts.jsonl"
+        monkeypatch.setenv("VA_PUT_RECORD", str(path))
+        monkeypatch.setenv("VA_PUT_RECORD_MARKER", "ZZ:MARK")
+
+        entrypoint.main()
+
+        record = recorded.runner["put_record"]
+        assert record.path == path and record.marker == "ZZ:MARK"
+        assert json.loads(path.read_text(encoding="utf-8"))["marker"] == "ZZ:MARK"
+        assert f"Put record: {path} (marker ZZ:MARK)" in capsys.readouterr().out.splitlines()
+
+    def test_a_record_without_a_marker_has_none(
+        self, served: Path, recorded: _Recorded, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("VA_PUT_RECORD", str(served / "puts.jsonl"))
+
+        entrypoint.main()
+
+        assert recorded.runner["put_record"].marker is None
+
+    @pytest.mark.usefixtures("recorded")
+    def test_a_file_that_cannot_be_opened_refuses_the_boot(
+        self, served: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("VA_PUT_RECORD", str(served / "absent" / "puts.jsonl"))
+
+        with pytest.raises(SystemExit, match="VA_PUT_RECORD"):
+            entrypoint.main()
+
+
 def test_importing_the_entrypoint_loads_neither_the_server_nor_the_composite() -> None:
     probe = (
         "import sys\n"
@@ -389,3 +520,33 @@ def test_importing_the_entrypoint_loads_neither_the_server_nor_the_composite() -
     ).stdout.strip()
 
     assert loaded == "[]"
+
+
+def test_the_process_ends_flushed_and_at_once_with_a_thread_still_running(tmp_path: Path) -> None:
+    """The end step flushes, exits 0 and does not run the interpreter's own shutdown.
+
+    The servers' daemon threads are what that shutdown trips over, so the
+    step is shown with one still running and with an ``atexit`` hook that
+    only the interpreter's shutdown would call.
+    """
+    marker = tmp_path / "interpreter-shutdown-ran"
+    probe = (
+        "import atexit, logging, sys, threading, time\n"
+        "from osprey.services.virtual_accelerator import entrypoint\n"
+        f"atexit.register(lambda: open({str(marker)!r}, 'w').close())\n"
+        "threading.Thread(target=lambda: time.sleep(600), daemon=True).start()\n"
+        "logging.basicConfig(stream=sys.stderr, level=logging.INFO)\n"
+        "logging.getLogger('probe').info('logged')\n"
+        "sys.stdout.write('printed, not flushed')\n"
+        "entrypoint._end_process()\n"
+        "sys.stdout.write(' and never this')\n"
+    )
+
+    done = subprocess.run(
+        [sys.executable, "-c", probe], capture_output=True, text=True, check=False, timeout=60
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == "printed, not flushed"
+    assert "logged" in done.stderr
+    assert not marker.exists()

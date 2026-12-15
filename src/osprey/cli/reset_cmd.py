@@ -53,7 +53,7 @@ def reset(repo: Path | None, dry_run: bool, assume_yes: bool, purge_audit: bool)
     stack, removes this deployment's containers and volumes along with the
     images it built, destroys the agent's memory
     under var/agent_data/, strips the tokens `osprey up` minted out of .env, and
-    deletes build/ and var/deployment.json.
+    deletes build/, var/deployment.json and var/host-network-ports.json.
 
     What survives, the plan lists before you confirm:
 
@@ -75,8 +75,8 @@ def reset(repo: Path | None, dry_run: bool, assume_yes: bool, purge_audit: bool)
     Reset refuses, touching nothing, while a host `osprey web`, `chat` or
     `query` is running the agent record locally, and names those sessions.
 
-    The source zone is never touched: profile.yml, data/, tiers/, triggers.yml
-    and .git are exactly what they were. After a reset, `osprey build && osprey
+    The source zone is never touched: profile.yml, facility/, web/, tiers/,
+    agent/, ops/, triggers.yml and .git are exactly what they were. After a reset, `osprey build && osprey
     up -d` gives you the same deployment with no state.
 
     The compose project name is profile.yml's project_name, not this

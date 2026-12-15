@@ -2,8 +2,8 @@
 
 Everything generic about serving a pyAT lattice through the LUME contract --
 owning one persistent lattice, atomic multi-variable writes, one solve per
-batch, rollback on a lost closed orbit (unless the model is tolerant, below),
-retained inputs and cached outputs --
+batch, rollback of a write the lattice cannot take (a lost closed orbit is not
+one, below), retained inputs and cached outputs --
 belongs to :class:`~lume_pyat.model.LUMEPyATModel` and is inherited. What
 :class:`PyATLatticeModel` adds is read off the channel variables it is handed,
 each built from one wiring record by
@@ -13,15 +13,18 @@ each built from one wiring record by
 - the energy knob's coupling to the rigidity-scaled setpoints,
 - the optics arrays of the solved lattice, computed on read,
 - and the wired readbacks it serves from those: a :class:`ReadbackVariable`
-  reads a setpoint back, or one plane of the tunes or the chromaticity.
+  reads a setpoint back -- through the setpoint's calibration, or through its
+  own where its record states another -- or one plane of the tunes or the
+  chromaticity.
 
 **Faults are variables, held as state on the element.** Each is named
 ``<address>/<field>`` after the wired address it perturbs, so a fault name is
 never a channel address and the two rosters cannot collide. A monitor readback
 carries ``offset``, ``gain``, ``noise`` and ``polarity`` on its own axis, and a
 monitor carries one ``roll``, on its x-axis readback or its only readback. A
-setpoint on ``PolynomB`` or ``KickAngle`` carries ``cal_factor`` and
-``cal_offset``. Each fault is bound to an element attribute no pyAT pass
+setpoint on ``PolynomB`` or ``KickAngle`` carries ``cal_factor``,
+``cal_offset`` and ``polarity``; a cavity setpoint carries ``cal_offset`` on ``Frequency`` and
+``TimeLag`` and ``cal_factor`` on ``Voltage``. Each fault is bound to an element attribute no pyAT pass
 method reads (``readout_<field>_<axis>``, ``readout_roll``, and a setpoint's
 :func:`~osprey.simulation.engines.pyat_faults.supply_attribute` pair), so
 seeding or writing a fault changes what the element carries and never the
@@ -45,15 +48,16 @@ for that setpoint: a family supply and a trim on one of its magnets, or the
 two planes of one corrector, are each miscalibrated alone, and a fault on one
 never rescales what another delivers.
 
-**A tolerant model keeps a lost closed orbit as a state.** A ``periodic``
-model built with ``tolerant`` -- a turn-by-turn ring, whose particle is
-tracked from its launch whatever the lattice does -- is solved by
+**A periodic model keeps a lost closed orbit as a state.** A supply takes its
+set point whatever the beam does, so every ``periodic`` model is solved by
 :class:`~osprey.simulation.engines.pyat_tolerant.TolerantPeriodicSimulator`:
-a write that leaves the lattice without a closed orbit (the RF off, say)
-commits, every monitor reading, optics array and chromaticity reads NaN, and
+a write that leaves the lattice without a closed orbit (the RF off, or one
+step of a load whose settings are stable only together) commits, every
+monitor reading, optics array and chromaticity reads NaN, and
 :attr:`PyATLatticeModel.no_closed_orbit` is true until a later solve finds a
-closed orbit again. Any other ``periodic`` model refuses that write and rolls
-it back; a ``single_pass`` model refuses a lost particle either way.
+closed orbit again. :meth:`PyATLatticeModel.undefined` names the reason and
+the variables that have no value while it lasts. A ``single_pass`` model
+refuses a lost particle and rolls the write back.
 
 **Optics are read-only arrays, computed on read.** ``tunes`` (the fractional
 tunes: the two transverse ones, and the synchrotron tune third on a deck with
@@ -90,18 +94,27 @@ from lume_pyat.actions import ElementBinding, PyATWritableScalarVariable
 from lume_pyat.exceptions import UnknownElementError
 from lume_pyat.model import LUMEPyATModel
 from lume_pyat.simulator import PyATSimulator
-from pydantic import ConfigDict
+from pydantic import ConfigDict, model_validator
 
 from osprey.simulation.engines.pyat import SOLVES
 from osprey.simulation.engines.pyat_faults import (
-    CALIBRATED_ATTRIBUTES,
+    BUTTON_GAIN_BOUNDS,
+    BUTTON_GAIN_IDENTITY,
+    BUTTON_GAIN_PREFIX,
     FAULT_BOUNDS,
     FAULT_SEPARATOR,
     POLARITY_OPTIONS,
     READOUT_IDENTITY,
     ROLL,
     ROLL_IDENTITY,
+    SUM_GAIN,
+    SUM_GAIN_ATTRIBUTE,
+    SUM_GAIN_IDENTITY,
+    SUM_SIGNAL,
+    SUPPLY_FIELDS,
     SUPPLY_IDENTITY,
+    button_attribute,
+    button_field,
     supply_attribute,
 )
 from osprey.simulation.engines.pyat_single_pass import SinglePassSimulator
@@ -112,7 +125,10 @@ from osprey.simulation.engines.pyat_variables import (
     MonitorVariable,
     PyATReadOnlyNDVariable,
     PyATWritableEnumVariable,
+    ReadbackCalibration,
+    TurnArrayVariable,
 )
+from osprey_connectors.simulation.engines import check_inverse
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from lume.actions import ActionVariable
@@ -237,28 +253,83 @@ def _monitor_faults(
     return faults, list(by_element)
 
 
-def _calibration_faults(
-    channels: Iterable[Variable], seeds: Mapping[str, float]
+def _sum_faults(
+    channels: Iterable[Variable], seeds: Mapping[str, float], buttons: Mapping[str, int]
 ) -> list[FaultVariable]:
-    """Declare each magnet setpoint's own calibration, on its first bound element."""
-    faults: list[FaultVariable] = []
+    """Declare each turn-by-turn monitor's sum gain and button gains, on its first sum record.
+
+    ``buttons`` is the button count of every monitor that states a pickup, by
+    its element; such a monitor carries one gain per button.
+    """
+    faults: dict[str, list[FaultVariable]] = {}
     for variable in channels:
-        if not (
-            isinstance(variable, CalibratedSetpoint)
-            and variable.bindings[0].attribute in CALIBRATED_ATTRIBUTES
-        ):
+        if not isinstance(variable, TurnArrayVariable) or variable.signal != SUM_SIGNAL:
             continue
-        for field, identity in SUPPLY_IDENTITY.items():
-            name = _fault_name(variable.name, field)
-            faults.append(
+        if variable.monitor in faults:
+            continue
+        name = _fault_name(variable.name, SUM_GAIN)
+        declared: list[FaultVariable] = [
+            PyATWritableScalarVariable(
+                name=name,
+                bindings=[
+                    ElementBinding(element_name=variable.monitor, attribute=SUM_GAIN_ATTRIBUTE)
+                ],
+                default_value=seeds.get(name, SUM_GAIN_IDENTITY),
+                value_range=FAULT_BOUNDS.get(SUM_GAIN),
+                default_validation_config=ConfigEnum.ERROR,
+            )
+        ]
+        for number in range(1, buttons.get(variable.monitor, 0) + 1):
+            name = _fault_name(variable.name, button_field(number))
+            declared.append(
                 PyATWritableScalarVariable(
                     name=name,
                     bindings=[
                         ElementBinding(
-                            element_name=variable.bindings[0].element_name,
-                            attribute=supply_attribute(variable.name, field),
+                            element_name=variable.monitor, attribute=button_attribute(number)
                         )
                     ],
+                    default_value=seeds.get(name, BUTTON_GAIN_IDENTITY),
+                    value_range=BUTTON_GAIN_BOUNDS,
+                    default_validation_config=ConfigEnum.ERROR,
+                )
+            )
+        faults[variable.monitor] = declared
+    return [fault for declared in faults.values() for fault in declared]
+
+
+def _calibration_faults(
+    channels: Iterable[Variable], seeds: Mapping[str, float]
+) -> list[FaultVariable]:
+    """Declare each magnet or cavity setpoint's own calibration, on its first bound element."""
+    faults: list[FaultVariable] = []
+    for variable in channels:
+        if not isinstance(variable, CalibratedSetpoint):
+            continue
+        for field in SUPPLY_FIELDS.get(variable.bindings[0].attribute or "", ()):
+            identity = SUPPLY_IDENTITY[field]
+            name = _fault_name(variable.name, field)
+            bindings = [
+                ElementBinding(
+                    element_name=variable.bindings[0].element_name,
+                    attribute=supply_attribute(variable.name, field),
+                )
+            ]
+            if field == "polarity":
+                faults.append(
+                    PyATWritableEnumVariable(
+                        name=name,
+                        bindings=bindings,
+                        default_value=seeds.get(name, identity),
+                        options=list(POLARITY_OPTIONS),
+                        default_validation_config=ConfigEnum.ERROR,
+                    )
+                )
+                continue
+            faults.append(
+                PyATWritableScalarVariable(
+                    name=name,
+                    bindings=bindings,
                     default_value=seeds.get(name, identity),
                     value_range=FAULT_BOUNDS.get(field),
                     unit=variable.unit if field == "cal_offset" else None,
@@ -300,9 +371,14 @@ class ReadbackVariable(ReadOnlyActionMixin[PyATSimulator], ScalarVariable):
     Attributes:
         source: A setpoint's address, read back through the setpoint's own
             calibration at the hardware value it holds (a deck property's
-            setpoint, such as the energy knob, at that value itself); ``tunes`` or
+            setpoint, such as the energy knob, at that value itself, or at
+            the knob's curve value through ``calibration``); ``tunes`` or
             ``chromaticity``, read at ``component``; or ``None`` for a
             readback with nothing to follow, which reads ``default_value``.
+        calibration: The readback's own calibration where its record states
+            another than its setpoint's: the setpoint's physics value is then
+            read through this one, in the readback's unit. ``None`` for a
+            readback that reads as its setpoint's calibration says.
         component: The plane of ``tunes`` or ``chromaticity``; ``None``
             otherwise.
         element_name: Always ``None``, so a model's per-element binding check
@@ -312,9 +388,17 @@ class ReadbackVariable(ReadOnlyActionMixin[PyATSimulator], ScalarVariable):
     model_config = ConfigDict(extra="forbid")
 
     source: str | None = None
+    calibration: ReadbackCalibration | None = None
     component: int | None = None
     element_name: None = None
     read_only: bool = True
+
+    @model_validator(mode="after")
+    def _require_a_way_back(self) -> ReadbackVariable:
+        """Refuse a calibration with no way back to the readback's unit."""
+        if self.calibration is not None:
+            check_inverse(self.calibration.curve, self.calibration.inverse)
+        return self
 
     def _get(self, simulator: PyATSimulator) -> float:
         """Refuse. The owning model computes the value, not the variable.
@@ -345,13 +429,16 @@ def _check_readbacks(channels: Iterable[Variable], planes: int, solve: str) -> N
         ValueError: a readback names a source that is neither a setpoint
             among ``channels`` nor ``tunes``/``chromaticity``, an optics
             plane the deck does not have, or ``tunes``/``chromaticity`` on a
-            single-pass model.
+            single-pass model; or it states its own calibration and its source
+            is no calibrated setpoint, or is a deck property's setpoint while
+            the calibration scales with the rigidity.
     """
     setpoints = {
         variable.name
         for variable in channels
         if isinstance(variable, (CalibratedSetpoint, EnergyVariable))
     }
+    knobs = {variable.name for variable in channels if isinstance(variable, EnergyVariable)}
     for variable in channels:
         if isinstance(variable, ArrayReadbackVariable):
             if solve != PERIODIC or variable.source not in PLANE_OPTICS:
@@ -383,6 +470,58 @@ def _check_readbacks(channels: Iterable[Variable], planes: int, solve: str) -> N
                 f"readback {variable.name} reads {variable.source}, which is no setpoint "
                 f"of the model and none of {sorted(PLANE_OPTICS)}"
             )
+        if variable.calibration is None:
+            continue
+        if variable.source not in setpoints:
+            raise ValueError(
+                f"readback {variable.name} states its own calibration and reads "
+                f"{variable.source}, which is no calibrated setpoint of the model"
+            )
+        if variable.source in knobs and variable.calibration.energy_scaling != "none":
+            raise ValueError(
+                f"readback {variable.name} states energy_scaling "
+                f"{variable.calibration.energy_scaling} on its own calibration and reads "
+                f"{variable.source}, a deck property's setpoint, whose curve value no "
+                "rigidity scales; state energy_scaling: none on the readback"
+            )
+
+
+def _check_sums(channels: Iterable[Variable]) -> dict[str, CalibratedSetpoint]:
+    """The sum inputs among ``channels``, by address, each term naming a written record.
+
+    Raises:
+        ValueError: a term's address or address weight is no settable
+            variable among ``channels``, or names a setpoint that sums inputs
+            of its own.
+    """
+    channels = list(channels)
+    written = {
+        variable.name
+        for variable in channels
+        if isinstance(variable, WritableActionMixin) and not variable.read_only
+    }
+    sums = {
+        variable.name: variable
+        for variable in channels
+        if isinstance(variable, CalibratedSetpoint) and variable.sum_terms
+    }
+    for name, setpoint in sums.items():
+        for term in setpoint.sum_terms:
+            named = [("sums", term.address)]
+            if isinstance(term.weight, str):
+                named.append(("weighs a term by", term.weight))
+            for verb, address in named:
+                if address not in written:
+                    raise ValueError(
+                        f"{name} {verb} {address}, which is no written record of the model; "
+                        "wire it as a setpoint of the same model"
+                    )
+                if address in sums:
+                    raise ValueError(
+                        f"{name} {verb} {address}, which sums inputs of its own; "
+                        "name the inputs of both sums in one"
+                    )
+    return sums
 
 
 def _refuse_name_collisions(channels: Iterable[Variable], declared: Iterable[Variable]) -> None:
@@ -442,7 +581,7 @@ class PyATLatticeModel(LUMEPyATModel):
         element_misalignments: Mapping[str, Mapping[str, float]] | None = None,
         solve: str = PERIODIC,
         twiss_in: Mapping[str, np.ndarray] | None = None,
-        tolerant: bool = False,
+        sum_buttons: Mapping[str, int] | None = None,
     ) -> None:
         """Adopt the wired variables, declare their faults, and solve once.
 
@@ -464,10 +603,9 @@ class PyATLatticeModel(LUMEPyATModel):
                 tracks one pass through a line from ``twiss_in``.
             twiss_in: pyAT's initial conditions, as ``prepare`` normalises
                 them; read by a ``single_pass`` model only.
-            tolerant: A ``periodic`` model keeps a lattice with no closed
-                orbit as a state (:attr:`no_closed_orbit`) instead of
-                refusing the write that leads to it; ignored by a
-                ``single_pass`` model.
+            sum_buttons: Monitor element -> the button count of its pickup,
+                for every turn-by-turn monitor that states one. Such a
+                monitor's sum record carries one gain fault per button.
 
         Raises:
             ValueError: a seed names a fault the model does not declare, a
@@ -480,8 +618,9 @@ class PyATLatticeModel(LUMEPyATModel):
             UnknownElementError: a variable binds an element the lattice does
                 not have.
             OrbitSolveError: the lattice as handed over, with its
-                misalignments, has no stable closed orbit and the model is
-                not tolerant, or loses the single-pass particle.
+                misalignments, loses the single-pass particle. A periodic
+                lattice with no closed orbit is built in that state
+                (:attr:`no_closed_orbit`).
         """
         if solve not in SOLVES:
             raise ValueError(f"solve is {solve!r}; use {' or '.join(SOLVES)}")
@@ -497,16 +636,24 @@ class PyATLatticeModel(LUMEPyATModel):
 
         monitor_faults, monitors = _monitor_faults(channels, seeds)
         calibration_faults = _calibration_faults(channels, seeds)
-        declared = [*monitor_faults, *calibration_faults]
+        declared = [
+            *monitor_faults,
+            *_sum_faults(channels, seeds, sum_buttons or {}),
+            *calibration_faults,
+        ]
         if unknown := sorted(set(seeds) - {fault.name for fault in declared}):
             raise ValueError(
                 f"fault seeds name {unknown}, which the model does not declare; a monitor "
                 f"readback takes {sorted(READOUT_IDENTITY)} (and {ROLL!r} on its x-axis or "
-                f"only readback), a PolynomB or KickAngle setpoint takes "
-                f"{sorted(SUPPLY_IDENTITY)}"
+                f"only readback), a turn-by-turn monitor's sum record {SUM_GAIN!r} "
+                f"(and {BUTTON_GAIN_PREFIX}<n> for each button of a stated pickup), "
+                f"a PolynomB or KickAngle setpoint takes "
+                f"{sorted(SUPPLY_IDENTITY)}, a Frequency or TimeLag setpoint 'cal_offset' "
+                f"and a Voltage setpoint 'cal_factor'"
             )
         planes = tune_planes(lattice)
         _check_readbacks(channels, planes, solve)
+        sums = _check_sums(channels)
         optics = _optics_variables(len(monitors), planes, solve)
         _refuse_name_collisions(channels, [*declared, *optics])
         _seed_fault_attributes(lattice, declared)
@@ -526,10 +673,8 @@ class PyATLatticeModel(LUMEPyATModel):
                 twiss_in=twiss_in,  # type: ignore[arg-type]
                 element_misalignments=misalignments,
             )
-        elif tolerant:
-            simulator = TolerantPeriodicSimulator(lattice, element_misalignments=misalignments)
         else:
-            simulator = PyATSimulator(lattice, element_misalignments=misalignments)
+            simulator = TolerantPeriodicSimulator(lattice, element_misalignments=misalignments)
         super().__init__(simulator=simulator, action_variables=variables)
 
         #: The variables this model declares that no channel addresses: the
@@ -559,9 +704,12 @@ class PyATLatticeModel(LUMEPyATModel):
             for variable in channels
             if isinstance(variable, CalibratedSetpoint)
         }
-        self._knobs: frozenset[str] = frozenset(
-            variable.name for variable in channels if isinstance(variable, EnergyVariable)
-        )
+        self._knobs: dict[str, EnergyVariable] = {
+            variable.name: variable for variable in channels if isinstance(variable, EnergyVariable)
+        }
+        #: The sum inputs, by address: setpoints whose elements take their own
+        #: value plus their terms (:attr:`CalibratedSetpoint.sum_terms`).
+        self._sums: dict[str, CalibratedSetpoint] = sums
         self._optics_memo: _OpticsMemo | None = None
         self._chromaticity_memo: _ChromaticityMemo | None = None
 
@@ -569,12 +717,41 @@ class PyATLatticeModel(LUMEPyATModel):
     def no_closed_orbit(self) -> bool:
         """Whether the lattice as it stands has no closed orbit.
 
-        Only a tolerant ``periodic`` model can be in that state; every other
-        model refuses the write that would lead to it. While it holds, every
+        Only a ``periodic`` model can be in that state; a ``single_pass``
+        model refuses the write that loses its particle. While it holds, every
         monitor reading, the optics arrays and the chromaticity are NaN. It
         ends with the first solve that finds a closed orbit.
         """
         return bool(getattr(self.simulator, "no_closed_orbit", False))
+
+    def undefined(self) -> tuple[str | None, frozenset[str]] | None:
+        """Why the lattice as it stands has no solve, and what has no value meanwhile.
+
+        Returns:
+            ``None`` while the last solve stands. Without a closed orbit, what
+            the closed-orbit solve said when it failed and the names of the
+            variables that have no value until a solve finds one again: every
+            monitor reading, every optics array, and every readback of the
+            tunes or the chromaticity. A setpoint, its readback and a fault
+            keep their values and are not named. A subclass that serves what
+            it is asked to serve without a closed orbit gives ``None`` for the
+            reason and the same names.
+        """
+        if not self.no_closed_orbit:
+            return None
+        names = {
+            name
+            for name, variable in self.supported_variables.items()
+            if isinstance(variable, MonitorVariable)
+        }
+        names.update(self._optics_names)
+        names.update(
+            name
+            for name, readback in self._readbacks.items()
+            if isinstance(readback, ArrayReadbackVariable) or readback.source in PLANE_OPTICS
+        )
+        reason = getattr(self.simulator.last_solution, "reason", "") or "no closed orbit"
+        return reason, frozenset(names)
 
     def _set(self, values: dict[str, Any]) -> None:
         """Apply a batch atomically, its faults before its channel variables.
@@ -584,10 +761,40 @@ class PyATLatticeModel(LUMEPyATModel):
         and :meth:`reset`, which names every writable -- writes the
         calibration first, whatever order the mapping gives. Each part keeps
         its own order.
+
+        A batch naming a sum input, one of its terms' inputs or an address
+        weight writes the sum's elements with the sum (:meth:`_sum`) of the
+        values the batch leaves, in the same solve; the sum input keeps what
+        was written to it.
         """
         faults = {name: value for name, value in values.items() if name in self._fault_names}
         rest = {name: value for name, value in values.items() if name not in self._fault_names}
-        super()._set({**faults, **rest})
+        sums = getattr(self, "_sums", {})
+        touched = [
+            name
+            for name, setpoint in sums.items()
+            if name in values
+            or any(
+                term.address in values or (isinstance(term.weight, str) and term.weight in values)
+                for term in setpoint.sum_terms
+            )
+        ]
+        if not touched:
+            super()._set({**faults, **rest})
+            return
+        held = {**self._inputs, **values}
+        totals = {name: self._sum(name, held) for name in touched}
+        super()._set({**faults, **rest, **totals})
+        for name in touched:
+            self._inputs[name] = held[name]
+
+    def _sum(self, name: str, held: Mapping[str, Any]) -> float:
+        """What the elements of sum input ``name`` take: its value plus each weighted term."""
+        total = float(held[name])
+        for term in self._sums[name].sum_terms:
+            weight = held[term.weight] if isinstance(term.weight, str) else term.weight
+            total += float(weight) * float(held[term.address])
+        return total
 
     # -- the optics arrays, which bind no element and are read on demand ----
 
@@ -660,9 +867,17 @@ class PyATLatticeModel(LUMEPyATModel):
         if readback.source in PLANE_OPTICS:
             return float(arrays[readback.source][readback.component])
         if readback.source in self._knobs:
-            return float(self._inputs[readback.source])
+            held = float(self._inputs[readback.source])
+            if readback.calibration is not None:
+                return self._knobs[readback.source].readback_through(held, readback.calibration)
+            return held
         setpoint = self._setpoints[readback.source]
-        return setpoint.readback(self._inputs[readback.source])
+        value = self._inputs[readback.source]
+        if readback.source in self._sums:
+            value = self._sum(readback.source, self._inputs)
+        if readback.calibration is not None:
+            return setpoint.readback_through(self.simulator, value, readback.calibration)
+        return setpoint.readback(value)
 
     def _optics(self) -> dict[str, np.ndarray]:
         """The optics arrays of the last solve, computed at most once per solve.

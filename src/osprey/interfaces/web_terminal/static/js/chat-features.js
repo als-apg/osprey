@@ -29,7 +29,7 @@ import { initChatVoice } from './chat-voice.js';
  * @property {HTMLButtonElement} sendBtn - the composer's Send button
  * @property {ReturnType<typeof import('./chat-render.js').createChatRenderer>} renderer
  * @property {() => string} getKey - the session key the console shows now
- * @property {(transform: (prompt: string) => string) => void} onBeforeSend -
+ * @property {(transform: (prompt: string, queued?: boolean) => string) => void} onBeforeSend -
  *   register a transform applied, in registration order, to each prompt as it
  *   is sent. The operator's bubble shows the text as typed.
  * @property {(answer: (prompt: string) => boolean) => void} onLocalCommand -

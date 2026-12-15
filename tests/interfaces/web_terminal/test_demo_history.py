@@ -146,7 +146,12 @@ class Deployment:
 
 
 @pytest.fixture
-def deployment(built_view, tmp_path, monkeypatch) -> Iterator[Deployment]:  # noqa: F811
+def deployment(
+    built_view,  # noqa: F811
+    tmp_path,
+    monkeypatch,
+    archive_jobs_in_process,  # noqa: ARG001 - the seeded plots are the archive job's work
+) -> Iterator[Deployment]:
     """The preset's default set activated over the real example view; hub not started."""
     from osprey.agent_record.backends.embedded import EmbeddedBackend
 

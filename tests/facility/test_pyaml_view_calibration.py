@@ -21,8 +21,8 @@ import pytest
 import yaml
 
 from osprey.apps.sdk.testing import measured_sr_deck
-from osprey.facility.kinds import TRM_FILE
 from osprey.facility.views.pyaml import CONFIGURATION_FILE
+from osprey_facility.kinds import TRM_FILE
 from tests.facility._pyaml_trees import (
     measured_tree,
     with_correctors,
@@ -36,7 +36,7 @@ BRHO = 3.0e9 / 299792458.0
 
 
 def _wiring(tree: dict[str, Any], model: str, address: str) -> dict[str, Any]:
-    (record,) = [m for m in tree["models.yaml"] if m["name"] == model]
+    (record,) = [m for m in tree["simulation/models.yaml"] if m["name"] == model]
     (entry,) = [w for w in record["wiring"] if w["address"] == address]
     return entry
 
@@ -61,6 +61,16 @@ def test_a_linear_multipole_scales_by_its_slice_lengths(tmp_path: Path) -> None:
     # Two slices of 0.25 m, weight 1, gain 0.01.
     assert model["calibration_factor"] == pytest.approx(0.01 * 0.5 * BRHO)
     assert "calibration_offset" not in model
+
+
+def test_a_slices_factor_scales_the_model_as_its_weight_does(tmp_path: Path) -> None:
+    tree = measured_tree()
+    first, second = _wiring(tree, "SR", "QF:SP")["slices"]
+    first["factor"], second["factor"] = 1.1, 0.7
+    model = _model(tmp_path, tree, "SR", "QF:SP")
+    assert model is not None
+    # Two slices of 0.25 m, weight 1, gain 0.01.
+    assert model["calibration_factor"] == pytest.approx(0.01 * 0.25 * (1.1 + 0.7) * BRHO)
 
 
 def test_a_kick_scales_by_its_weights_alone(tmp_path: Path) -> None:
@@ -166,8 +176,8 @@ def test_a_magnet_split_across_thin_and_thick_elements_is_left_out_with_a_note(
         return [*found[:after], thick, *found[after:]]
 
     tree = with_correctors(with_rf(measured_tree()))
-    tree["measurement/SR.yaml"] |= {"kinds": ["orm"], "corrector_delta": 1.0e-5}
-    tree["decks/sr.json"] = Deck(elements)
+    tree["simulation/measurement/SR.yaml"] |= {"kinds": ["orm"], "corrector_delta": 1.0e-5}
+    tree["simulation/decks/sr.json"] = Deck(elements)
     entry = _wiring(tree, "SR", "SCOR:H:SP")
     del entry["element"]
     entry["slices"] = [{"element": "SCOR"}, {"element": "SCORT"}]
@@ -202,7 +212,7 @@ def _thin_qd_tree() -> dict[str, Any]:
         ]
 
     tree = measured_tree()
-    tree["decks/sr.json"] = Deck(elements)
+    tree["simulation/decks/sr.json"] = Deck(elements)
     return tree
 
 
@@ -227,7 +237,7 @@ def test_a_thin_quadrupole_steps_the_tune_the_deck_s_strength_change_does(
     magnet.strength.set(held + step)
     after = design.get_lattice().get_tune()
 
-    deck = at.load_lattice(str(tmp_path / "data" / "facility" / "decks" / "sr.json"))
+    deck = at.load_lattice(str(tmp_path / "facility" / "simulation" / "decks" / "sr.json"))
     (quad,) = [element for element in deck if element.FamName == "QD"]
     expected_before = deck.get_tune()
     quad.PolynomB[1] += step

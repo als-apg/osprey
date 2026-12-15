@@ -36,7 +36,7 @@ import logging
 import re
 import subprocess
 import time
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -47,6 +47,8 @@ from osprey.cli import phase_reporter
 from osprey.cli.phase_reporter import PhaseReporter, install_reporter
 from osprey.deployment import container_lifecycle
 from osprey_connectors.simulation import archive as seed_mod
+from tests._archive_job import deploy_archive_jobs_in_process
+from tests._scoped_stdlib import scoped
 
 #: The ``(1.2s)`` / ``(2m03s)`` suffix ``Phase.step`` appends to a slow lap.
 _DURATION = re.compile(r" \((?:\d+\.\d+s|\d+m\d{2}s)\)$")
@@ -169,7 +171,7 @@ def no_bare_subprocess(monkeypatch):
     def _forbidden(*args, **kwargs):
         raise AssertionError(f"a lifecycle site ran a bare subprocess: {args!r}")
 
-    monkeypatch.setattr(container_lifecycle.subprocess, "run", _forbidden)
+    scoped(monkeypatch, container_lifecycle, "subprocess", run=_forbidden)
 
 
 # ---------------------------------------------------------------------------
@@ -297,31 +299,29 @@ def archiver_stubs(monkeypatch):
         container_lifecycle, "compose_base_cmd", lambda *a, **k: ["docker", "compose"]
     )
     monkeypatch.setattr(container_lifecycle, "_env_file_args", lambda root=None, provider=None: [])
-    monkeypatch.setattr(
-        container_lifecycle,
-        "_archiver_seed_inputs",
-        lambda config, project_dir: nullcontext(SimpleNamespace(addresses=[])),
-    )
+    deploy_archive_jobs_in_process(monkeypatch, addresses=())
     monkeypatch.setattr(container_lifecycle, "_wait_for_archiver_store", lambda *a, **k: None)
     monkeypatch.setattr(container_lifecycle, "_reapply_active_scenarios", lambda *a, **k: None)
 
-    knobs = SimpleNamespace(
+    # Real knobs: they cross to the archive job in its request.
+    knobs = seed_mod.SeedKnobs(
         retention_days=7, hot_span_hours=6, hot_cadence_sec=1, tail_cadence_sec=60
     )
-    monkeypatch.setattr(
-        seed_mod, "SeedKnobs", SimpleNamespace(from_config=staticmethod(lambda config: knobs))
-    )
+    monkeypatch.setattr(seed_mod.SeedKnobs, "from_config", classmethod(lambda cls, config: knobs))
     monkeypatch.setattr(seed_mod, "seed_fingerprint", lambda *a, **k: "fp")
     monkeypatch.setattr(
         seed_mod,
         "compare_fingerprint",
         lambda collection, fingerprint: SimpleNamespace(state=seed_mod.SeedState.ABSENT),
     )
-    monkeypatch.setattr(
-        seed_mod, "seed_base", lambda *a, **k: SimpleNamespace(describe=lambda: "seeded")
-    )
+    monkeypatch.setattr(seed_mod, "seed_base", lambda *a, **k: seed_mod.SeedReport())
 
     class _Collection:
+        # The path the archive job checks the store on before it writes.
+        database = SimpleNamespace(
+            client=SimpleNamespace(admin=SimpleNamespace(command=lambda name: {"ok": 1}))
+        )
+
         def drop(self) -> None:
             pass
 
@@ -845,10 +845,12 @@ def test_the_attached_start_hands_off_inside_its_open_phase(reporter, monkeypatc
     while the phase is open -- and it deliberately leaves it open, so an
     ``execvpe`` that raises (a missing compose binary) still gets its ``✗``.
     """
-    _exec_spy(reporter, monkeypatch)
+    manager = _exec_spy(reporter, monkeypatch)
 
     _start(_repo(tmp_path), detached=False)
 
+    # Without the hand-off having run, an open phase would prove nothing.
+    manager.hand_off.assert_called_once_with()
     assert reporter._phase is not None, "the hand-off closed the phase it committed"
 
 

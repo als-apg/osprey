@@ -7,7 +7,7 @@
  * approval or question that needs the operator, each error, and each notice
  * the console puts in the log, once and live only. Replayed history is silent.
  * Every control the keyboard reaches is a named native control, and a new
- * card never takes focus from the composer.
+ * card never takes focus.
  */
 
 import { test, expect, describe, vi, beforeEach, afterEach } from 'vitest';
@@ -164,7 +164,7 @@ describe('what the screen reader is told', () => {
     r.handleEvent({ type: 'text', content: 'The beam is stable.' });
     expect(await spoken()).toEqual([]);
 
-    r.handleEvent({ type: 'result' });
+    r.handleEvent({ type: 'result', ends_turn: true });
     expect(await spoken()).toEqual(['Agent replied: The beam is stable.']);
 
     r.endTurn();
@@ -175,12 +175,12 @@ describe('what the screen reader is told', () => {
     r.beginTurn();
     r.handleEvent({ type: 'text', content: 'Checking the orbit.' });
     r.handleEvent(call('t1'));
-    r.handleEvent({ type: 'result', is_error: false });
+    r.handleEvent({ type: 'result', ends_turn: true, is_error: false });
     expect(await spoken()).toEqual(['Agent replied: Checking the orbit.']);
 
     r.beginTurn();
     r.handleEvent({ type: 'text', content: 'The orbit is flat.' });
-    r.handleEvent({ type: 'result' });
+    r.handleEvent({ type: 'result', ends_turn: true });
     expect(await spoken()).toEqual(['Agent replied: The orbit is flat.']);
   });
 
@@ -197,7 +197,7 @@ describe('what the screen reader is told', () => {
   test('a terminal error is spoken, and the reply of the turn it ends is not', async () => {
     r.beginTurn();
     r.handleEvent({ type: 'text', content: 'Partial answer.' });
-    r.handleEvent({ type: 'error', message: 'API error: rate limited' });
+    r.handleEvent({ type: 'error', ends_turn: true, message: 'API error: rate limited' });
     expect(await spoken()).toEqual(['Error: API error: rate limited']);
   });
 
@@ -211,8 +211,18 @@ describe('what the screen reader is told', () => {
     expect(await spoken()).toEqual(['Error: Partial message']);
 
     r.handleEvent({ type: 'text', content: 'Recovered.' });
-    r.handleEvent({ type: 'result' });
+    r.handleEvent({ type: 'result', ends_turn: true });
     expect(await spoken()).toEqual(['Agent replied: Recovered.']);
+  });
+
+  test('an error the server does not mark as ending the turn leaves the reply to be spoken', async () => {
+    r.beginTurn();
+    r.handleEvent({ type: 'text', content: 'Still here.' });
+    r.handleEvent({ type: 'error', message: 'A hiccup.' });
+    expect(await spoken()).toEqual(['Error: A hiccup.']);
+
+    r.handleEvent({ type: 'result', ends_turn: true });
+    expect(await spoken()).toEqual(['Agent replied: Still here.']);
   });
 
   test('a tool approval is spoken by the tool it asks about, once', async () => {
@@ -228,7 +238,7 @@ describe('what the screen reader is told', () => {
   test.each([
     ['a question', question('q-1'), 'Question from the agent'],
     ['a plan awaiting approval', plan('plan-1'), 'Approval needed: plan'],
-    ['an error with no message', { type: 'error' }, 'Error: An error occurred.'],
+    ['an error with no message', { type: 'error', ends_turn: true }, 'Error: An error occurred.'],
   ])('%s is spoken as what it is', async (_name, event, said) => {
     r.beginTurn();
     r.handleEvent(event);
@@ -285,9 +295,9 @@ describe('what the screen reader is told', () => {
           call('t0'),
           ask('t0', 'old-1'),
           question('old-q'),
-          { type: 'error', message: 'old failure' },
+          { type: 'error', ends_turn: true, message: 'old failure' },
           { type: 'text', content: 'Old answer.' },
-          { type: 'result' },
+          { type: 'result', ends_turn: true },
         ],
       },
       { role: 'assistant', content: 'Plain history.' },
@@ -296,7 +306,7 @@ describe('what the screen reader is told', () => {
 
     // Live events after the replay still speak, so the silence is the replay's.
     r.beginTurn();
-    r.handleEvent({ type: 'error', message: 'live failure' });
+    r.handleEvent({ type: 'error', ends_turn: true, message: 'live failure' });
     expect(await spoken()).toEqual(['Error: live failure']);
   });
 
@@ -394,7 +404,7 @@ describe('roles and labels', () => {
     [
       'the error block carries no alert role, so the error is spoken once',
       '.op-error-block',
-      { type: 'error', message: 'boom' },
+      { type: 'error', ends_turn: true, message: 'boom' },
     ],
     [
       'the loader is not a live status, so each step of its label stays silent',
@@ -469,17 +479,18 @@ describe('the keyboard path', () => {
     expect(answerPermission).toHaveBeenCalledWith('req-1', { allow: false });
   });
 
-  test('Enter on the card itself still allows, and Escape still denies', async () => {
+  test('Enter on the card itself answers nothing, and Escape still denies', async () => {
     r.beginTurn();
     askLive('t1', 'req-1');
     press(lastApproval(), 'Enter');
     await settle();
-    expect(answerPermission).toHaveBeenLastCalledWith('req-1', { allow: true });
+    expect(answerPermission).not.toHaveBeenCalled();
+    expect(lastApproval().dataset.state).toBe('pending');
 
-    askLive('t2', 'req-2');
     press(lastApproval(), 'Escape');
     await settle();
-    expect(answerPermission).toHaveBeenLastCalledWith('req-2', { allow: false });
+    expect(answerPermission).toHaveBeenCalledTimes(1);
+    expect(answerPermission).toHaveBeenLastCalledWith('req-1', { allow: false });
   });
 
   test('the other answer is a named text field, with no radio role in the way, and typing in it chooses its row', () => {
@@ -504,25 +515,18 @@ describe('the keyboard path', () => {
 
 describe('focus', () => {
   test.each([
-    ['stays in the composer while it is typed in', { focused: true, disabled: false }, 'composer'],
-    [
-      'goes to the card when the composer is not in use',
-      { focused: false, disabled: false },
-      'card',
-    ],
-    [
-      'goes to the card when the composer is disabled for the turn',
-      { focused: true, disabled: true },
-      'card',
-    ],
-  ])('a new card: focus %s', (_name, composer, owner) => {
+    ['in the composer while it is typed in', { focused: true, disabled: false }],
+    ['where it is when the composer is not in use', { focused: false, disabled: false }],
+    ['where it is when the composer is disabled for the turn', { focused: true, disabled: true }],
+  ])('a new approval or question leaves the focus %s', (_name, composer) => {
     if (composer.focused) textarea.focus();
     else textarea.blur();
     textarea.disabled = composer.disabled;
+    const before = document.activeElement;
     r.beginTurn();
     askLive();
-    const expected = owner === 'composer' ? textarea : qs(container, '.op-btn-primary');
-    expect(document.activeElement).toBe(expected);
+    r.handleEvent(question('q-1'));
+    expect(document.activeElement).toBe(before);
   });
 
   test('a replayed approval takes no focus, because history is only drawn', () => {

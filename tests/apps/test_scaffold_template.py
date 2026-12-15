@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import os
 import shutil
 import zipfile
@@ -10,18 +11,20 @@ from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
+import yaml
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.middleware import Middleware
 
 import osprey.apps
 from osprey.apps.boundary import check_package
+from osprey.apps.contract import APP_CONTRACT
 from osprey.apps.loader import load
 from osprey.apps.manifest import launch_token_env
 from osprey.apps.sdk import LAUNCH_TOKEN_HEADER, OWNER_STATE_KEY
 from osprey.interfaces.common_middleware import WebAuthMiddleware
 from osprey.mcp_server.startup import application_server
-from tests.test_offline_build_env import NO_ROUTE
+from tests._builds import NO_ROUTE
 
 TEMPLATE = Path(osprey.apps.__file__).resolve().parent / "scaffold-app"
 APP_NAME = "scaffold-app"
@@ -30,6 +33,35 @@ TOKEN = "launch-token-value"
 OWNER = "alice"
 CHANNEL = "DEMO:CHANNEL:SP"
 CHANNEL_SETTING = "apps.scaffold-app.config.channel"
+
+
+_TESTS = Path(__file__).resolve().parents[1]
+
+#: Every app.yml that holds the contract number as a literal rather than through
+#: the tests' helper: the template and the fixture applications.
+DECLARING_MANIFESTS = [
+    TEMPLATE / "app.yml",
+    _TESTS / "apps/fixtures/controls_admin_like/app.yml",
+    _TESTS / "apps/fixtures/js_check_app/app.yml",
+    _TESTS / "apps/fixtures/installed_app/fixture_installed_app/app.yml",
+    _TESTS / "config/application_deployment/apps/gauge/app.yml",
+    _TESTS / "config/application_deployment/apps/ledger/app.yml",
+]
+
+
+@pytest.mark.parametrize("path", DECLARING_MANIFESTS, ids=lambda p: p.parent.name)
+def test_the_template_and_each_fixture_declare_the_current_contract(path: Path) -> None:
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert type(data["contract"]) is int
+    assert data["contract"] == APP_CONTRACT
+
+
+def test_every_fixture_app_yml_is_listed() -> None:
+    found = {
+        *(_TESTS / "apps/fixtures").rglob("app.yml"),
+        *(_TESTS / "config/application_deployment").rglob("app.yml"),
+    }
+    assert found == {p.resolve() for p in DECLARING_MANIFESTS[1:]}
 
 
 @pytest.fixture
@@ -125,6 +157,19 @@ def test_the_package_stays_inside_the_boundary() -> None:
         "tools.py",
     ]
     assert check_package(PACKAGE, app=APP_NAME) == []
+
+
+def test_the_tool_server_does_not_load_the_backend() -> None:
+    tree = ast.parse((PACKAGE / "tools.py").read_text(encoding="utf-8"))
+    imported = {
+        alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for alias in node.names
+    }
+    imported |= {node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
+    assert "scaffold_app.server" not in imported
+    assert "uvicorn" not in imported and "fastapi" not in imported
 
 
 def test_the_template_names_no_channel_of_its_own() -> None:

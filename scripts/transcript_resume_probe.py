@@ -39,7 +39,9 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-SCENARIO = REPO_ROOT / "src/osprey/templates/facilities/example/scenarios/demo-history.yaml"
+SCENARIO = (
+    REPO_ROOT / "src/osprey/templates/facilities/example/simulation/scenarios/demo-history.yaml"
+)
 #: The session authored: three turns, two reads and an approved write, so the
 #: transcript carries the approval hook's attachment line too.
 SESSION_SLUG = "sector-3-corrector-nudge"
@@ -166,7 +168,7 @@ def author(config_dir: Path, project: Path, cli_version: str) -> list[dict[str, 
 
     from osprey.agent_runner.project_paths import encode_claude_project_path
     from osprey.agent_runner.transcript_author import author_transcript
-    from osprey.simulation.sessions import parse_sessions, resolve
+    from osprey_facility.sessions import parse_sessions, resolve
 
     raw = yaml.safe_load(SCENARIO.read_text(encoding="utf-8")) or {}
     sessions = resolve(parse_sessions(raw.get("sessions"), f"{SCENARIO.name}: sessions"), ANCHOR)

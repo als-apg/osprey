@@ -39,10 +39,10 @@ request still pending, marks a self-issued grant revoked (it is in the run's
 own directory; one a person approved is left to its lease and expiry), and
 stops the connector child that names the authorization. With the heartbeat
 stopped the lease lapses within :data:`LEASE_S`, and from then on a person's
-grant no longer blocks another program's approval on its channels
-(:func:`~osprey_connectors.write_authorization._auth_overlap`). It writes
-nothing to the machine: a cancelled or failed run holds the machine where it
-is.
+grant no longer blocks another program's approval on its channels (the overlap
+check ``osprey_connectors.write_authorization`` makes before it issues a
+grant). It writes nothing to the machine: a cancelled or failed run holds the
+machine where it is.
 """
 
 from __future__ import annotations

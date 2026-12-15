@@ -1,0 +1,83 @@
+{
+ "record": "osprey-mml-record/1",
+ "value": {
+  "class": "struct",
+  "elements": [
+   [
+    {
+     "class": "char",
+     "rows": [
+      "shadowed"
+     ],
+     "size": [
+      1,
+      8
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "<copy>/machine/lrc_shadow.m:4"
+     ],
+     "size": [
+      1,
+      29
+     ]
+    },
+    {
+     "class": "cell",
+     "data": [
+      {
+       "class": "struct",
+       "elements": [
+        [
+         {
+          "class": "char",
+          "rows": [
+           "zzl_put"
+          ],
+          "size": [
+           1,
+           7
+          ]
+         },
+         {
+          "class": "char",
+          "rows": [
+           "<copy>/shadow/zzl_put.m"
+          ],
+          "size": [
+           1,
+           23
+          ]
+         }
+        ]
+       ],
+       "fields": [
+        "name",
+        "resolved"
+       ],
+       "size": [
+        1,
+        1
+       ]
+      }
+     ],
+     "size": [
+      1,
+      1
+     ]
+    }
+   ]
+  ],
+  "fields": [
+   "status",
+   "site",
+   "shadowed"
+  ],
+  "size": [
+   1,
+   1
+  ]
+ }
+}

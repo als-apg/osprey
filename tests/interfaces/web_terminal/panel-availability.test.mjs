@@ -6,7 +6,7 @@
  * What a reader of a panel's routes gets: its start when the panel becomes
  * served, now included, its stop when it stops, and each once per change. Who
  * writes it is pinned in panel-manager.test.mjs, what the readers do with it in
- * sidebar-target.test.mjs and the browser suite.
+ * sidebar-artifacts.test.mjs and the browser suite.
  */
 
 import { test, expect, describe, beforeEach, afterEach, vi } from 'vitest';

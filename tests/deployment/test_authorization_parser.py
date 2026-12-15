@@ -471,9 +471,16 @@ def test_a_bare_string_roster_entry_carries_no_role() -> None:
 # Lint is the schema gate
 # ---------------------------------------------------------------------------
 
+# The root opens every switch door, so it floors nothing a tier could lift and
+# the unrendered default tier is not a privilege question.
 _LINT_CONFIG: dict[str, Any] = {
     "facility": {"prefix": "dls"},
     "registry": {"url": "registry.example.org/demo"},
+    "web": {
+        "terminal": True,
+        "config_panel": {"enabled": True},
+        "scaffold_gallery": {"write_enabled": True},
+    },
     "modules": {
         "web_terminals": {
             "enabled": True,

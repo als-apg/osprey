@@ -7,12 +7,14 @@ via PTY) on the left and a live workspace file viewer on the right.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import importlib
 import json
 import os
 import shlex
 import sys
+import threading
 from collections import deque
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
@@ -26,10 +28,17 @@ from fastapi.templating import Jinja2Templates
 from jinja2 import pass_context
 from markupsafe import Markup, escape
 
-from osprey.apps.manifest import help_page_refusal, launch_token_env
+from osprey.apps.manifest import help_page_refusal, is_write_method, launch_token_env
 from osprey.cli.scaffold_cmd import ScaffoldClaimError
+from osprey.interfaces import _host_start
 from osprey.interfaces._app_setup import configure_interface_app
 from osprey.interfaces._assets import AssetSet
+from osprey.interfaces._gc_freeze import (
+    freeze_after_slow_collections,
+    freeze_long_lived,
+    release_frozen,
+)
+from osprey.interfaces._loop_delay import watch_loop_delay
 from osprey.interfaces.common_middleware import (
     UNSAFE_FORWARDED_VALUE,
     apply_url_prefix,
@@ -67,7 +76,11 @@ from osprey.interfaces.web_terminal.pty_manager import PtyRegistry
 from osprey.interfaces.web_terminal.routes import router
 from osprey.interfaces.web_terminal.routes.agent_activity import ACTIVITY_BUFFER_MAX
 from osprey.interfaces.web_terminal.routes.chat_attachments import sweep_uploads_at_startup
-from osprey.interfaces.web_terminal.routes.proxy import application_panels, panel_withheld
+from osprey.interfaces.web_terminal.routes.proxy import (
+    application_panels,
+    panel_offered,
+    panel_withheld,
+)
 from osprey.interfaces.web_terminal.routes.safety_switches import router as safety_switch_router
 from osprey.interfaces.web_terminal.routes.watchdog import make_notifier
 from osprey.interfaces.web_terminal.routes.watchdog import router as watchdog_router
@@ -220,14 +233,179 @@ def _module_preloads(ctx: Context, *entries: str) -> Markup:
     return Markup("\n  ".join(links))
 
 
+#: The shell page's own style sheets, as the bundles its head links: each an
+#: ordered list served as one request (see ``AssetSet.define_bundle``). The
+#: order within a bundle is the cascade order, and the two bundles sit either
+#: side of the vendored sheets in ``index.html``: ``base`` before them,
+#: ``shell`` after, so a rule here still overrides a vendored one exactly as
+#: it did when every sheet was a link of its own. A sheet that is added to the
+#: shell is added here, not to the page.
+SHELL_STYLE_BUNDLES: dict[str, tuple[str, ...]] = {
+    "base": (
+        "/design-system/css/tokens.css",
+        "/design-system/css/base.css",
+        "/design-system/css/primitives.css",
+        "/design-system/css/highlight.css",
+        "/static/fonts/fonts.css",
+    ),
+    "shell": (
+        "/static/css/dockview-overrides.css",
+        "/static/css/terminal.css",
+        "/static/css/sidebar-artifacts.css",
+        "/static/css/files.css",
+        "/static/css/operator.css",
+        "/static/css/md-rendered.css",
+        "/static/css/drawer.css",
+        "/static/css/palette.css",
+        "/static/css/feedback-modal.css",
+        "/static/css/watchdog-alert.css",
+        "/static/css/sessions.css",
+        "/static/css/settings.css",
+        "/static/css/tour.css",
+        "/static/css/login-nudge.css",
+        "/static/css/undo-notice.css",
+        "/static/css/scaffold/10-prompt-gallery.css",
+        "/static/css/scaffold/20-memory-gallery.css",
+        "/static/css/scaffold/30-config-structured-renderers.css",
+    ),
+}
+
+#: The mount the shell's bundles are served under.
+_BUNDLE_MOUNT = "/static"
+
+
+@pass_context
+def _stylesheet_bundle(ctx: Context, name: str) -> Markup:
+    """Jinja global: the ``<link>`` of the shell's style bundle *name*.
+
+    One link to the concatenated sheets at their fingerprinted address. Where
+    the bundle cannot be built (no asset set, or a sheet that must stay a
+    sheet of its own) the sheets are linked one by one, in the same order, so
+    the page is styled either way.
+    """
+    prefix = ctx.get("url_prefix", "")
+    assets = _assets_of(ctx)
+    bundle_url = assets.bundle_url(name) if assets is not None else None
+    if bundle_url is not None:
+        urls = [apply_url_prefix(prefix, bundle_url)]
+    else:
+        urls = [
+            apply_url_prefix(prefix, assets.url(sheet) if assets is not None else sheet)
+            for sheet in SHELL_STYLE_BUNDLES[name]
+        ]
+    return Markup("\n  ".join(f'<link rel="stylesheet" href="{escape(url)}">' for url in urls))
+
+
 templates = Jinja2Templates(directory=str(STATIC_DIR))
 templates.env.globals["vendor_url"] = vendor_url
 templates.env.globals["prefixed"] = _prefixed
 templates.env.globals["import_map"] = _import_map
 templates.env.globals["module_preloads"] = _module_preloads
+templates.env.globals["stylesheet_bundle"] = _stylesheet_bundle
 templates.env.globals["favicon_url"] = _favicon_url()
 
 logger = __import__("logging").getLogger(__name__)
+
+
+#: The directory backend type that answers from the simulator view.
+_SIMULATOR_DIRECTORY_TYPE = "simulator_view"
+
+#: How long start-up waits for the simulator view to be read. A read that takes
+#: longer (a stalled mount) is left running on its daemon thread and start-up
+#: goes on without it; the view's first reader then waits for it instead.
+_VIEW_WARM_TIMEOUT_S = 20.0
+
+
+async def _warm_simulator_view_within(timeout_s: float | None = None) -> None:
+    """Read the simulator view off the event loop, for at most *timeout_s*.
+
+    Without one the wait is :data:`_VIEW_WARM_TIMEOUT_S`.
+
+    The read runs on a daemon thread, so one that never returns neither keeps
+    the terminal from becoming ready nor holds the interpreter at exit. A
+    thread left behind is the terminal's own to report: it stays out of the
+    health panel's count of abandoned probe threads.
+    """
+    from osprey.health import offload
+
+    if timeout_s is None:
+        timeout_s = _VIEW_WARM_TIMEOUT_S
+
+    def left_running(_thread: threading.Thread) -> None:
+        logger.warning(
+            "Reading the simulator view took longer than %.0f s; starting without it. "
+            "The first request that needs the view waits for the read.",
+            timeout_s,
+        )
+
+    with contextlib.suppress(TimeoutError):
+        await offload.run_sync(_warm_simulator_view, timeout_s=timeout_s, on_abandon=left_running)
+
+
+def _warm_simulator_view() -> None:
+    """Read the project's simulator view, if it serves one, before anything is served.
+
+    The view is held once per process and each part of it is read on first
+    use; on a large facility that first read is seconds of parsing. The panel
+    servers run as threads of this process and share the view, so reading it
+    here, before they are launched, keeps that work out of the first page a
+    browser loads. The rows the simulator's channel directory answers from are
+    built with it, when a target's directory is that one.
+
+    Only a project whose configuration has a simulator is read: a view left on
+    disk by an earlier build is nobody's to answer from.
+
+    Never raises: a project without a view is left alone, and a view that
+    cannot be read is logged and left to its first reader, which answers why.
+    """
+    try:
+        from osprey_connectors.simulation.view import SimulatorView
+        from osprey_connectors.simulator import has_simulator
+        from osprey_connectors.workspace import (
+            load_osprey_config,
+            repo_root_for_config,
+            resolve_config_path,
+        )
+
+        config = load_osprey_config()
+        if not has_simulator(config):
+            return
+        # Asked for by name: connectors older than the shared view hold
+        # nothing to read ahead, and their view has no such method.
+        warm_project = getattr(SimulatorView, "warm_project", None)
+        if warm_project is None:
+            return
+        config_path = resolve_config_path()
+        if warm_project(repo_root_for_config(config_path)) is None:
+            return
+        specs = _simulator_directory_specs(config)
+        if specs:
+            asyncio.run(_build_simulator_directory_rows(specs[0], config_path.parent))
+    except Exception:
+        logger.warning("Could not read the simulator view at startup; continuing.", exc_info=True)
+
+
+def _simulator_directory_specs(config: object) -> list[Any]:
+    """The targets' directory backends that answer from the simulator view; often none."""
+    from osprey_connectors.service_targets import service_targets
+
+    return [
+        spec
+        for spec in service_targets(config)["directory"].values()
+        if spec is not None and spec.type == _SIMULATOR_DIRECTORY_TYPE
+    ]
+
+
+async def _build_simulator_directory_rows(spec: Any, project_dir: Path) -> None:
+    """Build the rows the simulator's directory answers from, as its first call would.
+
+    The backend takes a deadline and does not use one: the rows are built in
+    one pass over the view. The bound on this work is the caller's wait.
+    """
+    from osprey_connectors.factory import ConnectorFactory
+
+    backend: Any = await ConnectorFactory.create_service(spec, project_dir=project_dir)
+    await backend.probe(_VIEW_WARM_TIMEOUT_S)
 
 
 def _launch_enabled_panel_servers(app: FastAPI, enabled_panels: set[str]) -> None:
@@ -418,6 +596,10 @@ async def _launch_sidecar(app: FastAPI, panel_id: str) -> None:
     setattr(app.state, attr, sidecar.url)
     logger.info("%s sidecar available at %s", panel_id, sidecar.url)
     _record_sidecar_status(app, panel_id, SidecarStatus.running())
+    # What a sidecar's first visitor would wait for is fetched now, beside the start.
+    warm = getattr(sidecar, "warm", None)
+    if warm is not None:
+        threading.Thread(target=warm, name=f"{panel_id}-warm", daemon=True).start()
 
     loop = asyncio.get_running_loop()
 
@@ -591,8 +773,8 @@ def _launch_panel_server(app: FastAPI, key: str) -> None:
 #: Onboarding-tour invite policy (``web.tour``, per-user override via the
 #: ``OSPREY_WEB_TOUR`` environment variable — the ``web.theme`` /
 #: ``OSPREY_WEB_THEME`` shape, so a roster can arm the invite per user).
-#: ``once``: the invite shows until this browser dismisses it ("Don't show
-#: this again", or completing the tour). ``always``: the invite shows on
+#: ``once``: the invite shows until this browser answers it (Skip, or
+#: taking the tour). ``always``: the invite shows on
 #: every load and offers no permanent dismissal — the shared read-only
 #: screen case. ``never``: no automatic invite; the tour stays reachable
 #: from the sidebar's More menu and the command palette.
@@ -805,7 +987,17 @@ def _load_panel_config() -> tuple[set[str], list[dict], str | None]:
                 "agentRoutes": _panel_agent_routes(
                     str(panel_id), spec.get("agent_routes"), spec.get("app")
                 ),
+                # The write routes the application's confirm tools call: the
+                # agent reaches them on every login, because a person confirms
+                # each call at this terminal (routes/proxy.py).
+                "confirmRoutes": _panel_agent_routes(
+                    str(panel_id), spec.get("confirm_routes"), spec.get("app"), confirm=True
+                ),
             }
+            # A door-only application panel: proxied at /panel/<id>/ and
+            # offered to nobody (routes/proxy.py `panel_offered`).
+            if spec.get("door_only") is True:
+                panel["doorOnly"] = True
             # The NAME of the variable holding this panel's launch token, never
             # its value: this dict reaches the browser. Absent on a render that
             # does not arm the application.
@@ -878,7 +1070,9 @@ def _hold_panel_launch_tokens(app: FastAPI, custom_panels: list[dict]) -> None:
             logger.warning("Panel %s names %s, which holds no value", panel["id"], name)
 
 
-def _panel_agent_routes(panel_id: str, routes: object, app: object) -> list[dict[str, str]]:
+def _panel_agent_routes(
+    panel_id: str, routes: object, app: object, *, confirm: bool = False
+) -> list[dict[str, str]]:
     """Validate ``web.panels.<id>.agent_routes`` into ``{method, path}`` entries.
 
     Each entry is exactly ``{method, path}``: the method is upper-cased, the
@@ -886,13 +1080,18 @@ def _panel_agent_routes(panel_id: str, routes: object, app: object) -> list[dict
     under ``/panel/<id>`` by the proxy, never here. Agent routes are an
     application's door, so a panel that declares them names its ``app``.
 
+    With *confirm*, the key read is ``confirm_routes``, the routes of the
+    application's confirm tools, and every entry is a write route: a read
+    route needs no person's answer and belongs in ``agent_routes``.
+
     Raises:
-        ValueError: Any entry of another shape, or routes on a panel that names
-            no application, naming the config key.
+        ValueError: Any entry of another shape, routes on a panel that names
+            no application, or a confirm route with a safe method, naming the
+            config key.
     """
     if routes is None:
         return []
-    key = f"web.panels.{panel_id}.agent_routes"
+    key = f"web.panels.{panel_id}.{'confirm_routes' if confirm else 'agent_routes'}"
     if not isinstance(routes, list):
         raise ValueError(f"{key} must be a list of {{method, path}} entries")
     if routes and not app:
@@ -913,7 +1112,10 @@ def _panel_agent_routes(panel_id: str, routes: object, app: object) -> list[dict
                 f"{key}: {route!r} is not a {{method, path}} entry with a "
                 "backend-root-relative path"
             )
-        entries.append({"method": route["method"].strip().upper(), "path": route["path"]})
+        method = route["method"].strip().upper()
+        if confirm and not is_write_method(method):
+            raise ValueError(f"{key}: {route!r} is not a write route")
+        entries.append({"method": method, "path": route["path"]})
     return entries
 
 
@@ -975,10 +1177,18 @@ def _listed_panel_blocks(request: Request) -> dict[str, Any]:
     """The ``web.panels`` blocks of the panels this caller is listed.
 
     A panel whose ``access`` does not admit the caller is left out, as it is
-    from ``/api/panels``: a stamp on the page would otherwise name it.
+    from ``/api/panels``: a stamp on the page would otherwise name it. So is a
+    door-only panel, which is listed to nobody.
     """
     blocks = getattr(request.app.state, "panels_config", None) or {}
-    return {pid: spec for pid, spec in blocks.items() if not panel_withheld(request, str(pid))}
+    door_only = {
+        cp["id"] for cp in getattr(request.app.state, "custom_panels", []) if not panel_offered(cp)
+    }
+    return {
+        pid: spec
+        for pid, spec in blocks.items()
+        if pid not in door_only and not panel_withheld(request, str(pid))
+    }
 
 
 def _state_authored_labels(request: Request) -> list[str]:
@@ -1424,6 +1634,10 @@ def _create_lifespan(
         from osprey.agent_runner.launcher import build_claude_launch_argv
         from osprey.utils.shell_resolver import normalize_shell_command
 
+        # The panel servers launched below start inside this start-up; what
+        # they hold back until the terminal is ready waits on this.
+        _host_start.begin()
+
         config = _load_web_config(config_path)
 
         import uuid
@@ -1597,12 +1811,12 @@ def _create_lifespan(
             # Mark the render trusted for Claude Code, as the container entrypoint
             # does before the server starts: an untrusted render has the CLI drop
             # its permissions.allow list, sending every read-only tool to the
-            # approval card. Only this render's path, and no other first-run key.
+            # approval card. Only the directory the CLI reads this render's trust
+            # from, and no other first-run key.
             from osprey.agent_runner.claude_state import seed_workspace_trust
 
             try:
-                if seed_workspace_trust(Path(app.state.project_cwd)):
-                    logger.info("Marked %s trusted for Claude Code", app.state.project_cwd)
+                seed_workspace_trust(Path(app.state.project_cwd))
             except Exception as exc:  # never block startup on this
                 logger.warning(
                     "Could not mark %s trusted for Claude Code (%s); its allow list will not apply",
@@ -1671,10 +1885,11 @@ def _create_lifespan(
 
         # ── The terminal gate (web.terminal) ──
         # Server-rendered onto <html data-terminal="off"> when false, and
-        # /ws/terminal refuses to open a PTY session (routes/websocket.py). Read
-        # like the privilege gates below — the server refuses a route on it —
-        # so an unreadable config closes it.
-        app.state.web_terminal_offered = app.state.terminal_config.flag("web.terminal", True)
+        # /ws/terminal refuses to open a PTY session (routes/websocket.py). A
+        # shell beside the agent is a privilege, so it is off unless the file
+        # turns it on, and read like the privilege gates below: an unreadable
+        # config closes it.
+        app.state.web_terminal_offered = app.state.terminal_config.flag("web.terminal", False)
 
         # ── Onboarding-tour invite policy ──
         # OSPREY_WEB_TOUR (the per-user roster path) outranks web.tour, the
@@ -1727,12 +1942,11 @@ def _create_lifespan(
         # skipped this lifespan has made no tier decision, and the write routes
         # refuse it.
         #
-        # Both gates answer out of the file this terminal resolved: with none
-        # resolved, the shipped defaults (both open); with one that cannot be
-        # read, closed, because an unreadable config is not permission to
-        # author what the agent obeys. An absent key is the default every
-        # single-user deployment has always had. They come from one read, so
-        # they cannot disagree about the file.
+        # Both gates answer out of the file this terminal resolved: closed
+        # unless the file turns them on by name, and closed when the file
+        # cannot be read, because an unreadable config is not permission to
+        # author what the agent obeys. A preset or tier that offers them says
+        # so. They come from one read, so they cannot disagree about the file.
         gates = app.state.terminal_config.gates()
         app.state.config_panel_enabled = gates.config_panel_enabled
         app.state.scaffold_write_enabled = gates.scaffold_write_enabled
@@ -2062,7 +2276,9 @@ def _create_lifespan(
 
         # Runtime-panel settings + visibility (honors hidden: true,
         # allow_runtime_panels, runtime_panel_allowlist).
-        panel_runtime = _load_panel_runtime_config(enabled_panels, custom_panels)
+        # A door-only panel is in neither: it is proxied, and no panel to show.
+        offered_panels = [cp for cp in custom_panels if panel_offered(cp)]
+        panel_runtime = _load_panel_runtime_config(enabled_panels, offered_panels)
         app.state.allow_runtime_panels = panel_runtime.allow_runtime_panels
         app.state.runtime_panel_allowlist = panel_runtime.runtime_panel_allowlist
         app.state.visible_panels = panel_runtime.visible_panels
@@ -2078,7 +2294,7 @@ def _create_lifespan(
         # Config-defined panel presets ("Layouts"): named sets of panel ids a
         # human applies in one click. Immutable config-derived state. Empty
         # (the default) → the "+" menu renders no presets section.
-        app.state.panel_presets = _load_panel_presets(enabled_panels, custom_panels)
+        app.state.panel_presets = _load_panel_presets(enabled_panels, offered_panels)
 
         # Whether the sidebar offers the control-target block
         # (web.control_target_picker). root() stamps it on the page.
@@ -2161,6 +2377,18 @@ def _create_lifespan(
         app.state.sidecar_start_tasks = {}
         app.state.sidecars_closing = False
 
+        # Before the panel servers: they are threads of this process, and the
+        # first health refresh or directory search would otherwise read the
+        # view while a browser's first page load competes for the interpreter.
+        #
+        # ── Garbage collection ──
+        # The data read from here on is kept for the life of the process, and
+        # a full collection that walks it holds the interpreter for seconds.
+        # What start-up has read is frozen before the terminal is ready; a
+        # panel that reads more later costs one slow collection, after which
+        # its data is frozen too.
+        stop_freezing = freeze_after_slow_collections("web terminal")
+        await _warm_simulator_view_within()
         _launch_enabled_panel_servers(app, enabled_panels)
         await _launch_enabled_sidecars(app, enabled_panels)
 
@@ -2168,8 +2396,12 @@ def _create_lifespan(
         # trust_env=False prevents routing through the corporate HTTP proxy
         # (e.g. Squid) — all panel backends are container-local or on the
         # Docker network and must be reached directly.
+        # An idle connection is dropped after 2 s: a panel backend (uvicorn)
+        # closes one idle for 5 s, and a request sent on a connection the
+        # backend is closing gets no response ("Server disconnected").
         app.state.proxy_client = httpx.AsyncClient(
             timeout=httpx.Timeout(30.0, connect=5.0),
+            limits=httpx.Limits(keepalive_expiry=2.0),
             follow_redirects=True,
             trust_env=False,
         )
@@ -2198,6 +2430,12 @@ def _create_lifespan(
 
         reaper_task = asyncio.create_task(_reap_idle_chats())
 
+        # ── Event-loop watch ──
+        # Panel applications run on threads of this process, so work that holds
+        # the loop or the interpreter stalls every request; the watch logs each
+        # such stall with its length.
+        loop_watch_task = asyncio.create_task(watch_loop_delay("web terminal"))
+
         # ── Control-context ownership ──
         # This login keeps one control context, and it has one writer: the
         # web terminal whenever there is one, a controls server otherwise. The
@@ -2208,7 +2446,13 @@ def _create_lifespan(
         # routes answer 503 — and the task retries on its next tick.
         app.state.control_context_task = await start_control_context_owner(app)
 
+        freeze_long_lived("web terminal", "start-up data")
+        _host_start.done()
+
         yield
+
+        stop_freezing()
+        release_frozen()
 
         # First, so the runs it ends can still reach the sessions that are live.
         if app.state.watchdog_runner is not None:
@@ -2228,9 +2472,10 @@ def _create_lifespan(
         if app.state.code_review_switch_listener is not None:
             await app.state.code_review_switch_listener.close()
 
-        reaper_task.cancel()
-        with suppress(asyncio.CancelledError):
-            await reaper_task
+        for background in (reaper_task, loop_watch_task):
+            background.cancel()
+            with suppress(asyncio.CancelledError):
+                await background
 
         await app.state.proxy_client.aclose()
 
@@ -2363,7 +2608,7 @@ def create_app(
         app_name = getattr(request.app.state, "app_name", "")
         web_theme_id = getattr(request.app.state, "web_theme_id", "dark")
         web_theme_mode = getattr(request.app.state, "web_theme_mode", None)
-        web_terminal_offered = bool(getattr(request.app.state, "web_terminal_offered", True))
+        web_terminal_offered = bool(getattr(request.app.state, "web_terminal_offered", False))
         terminal_user = getattr(request.app.state, "terminal_user", "")
         landing_url = getattr(request.app.state, "landing_url", "")
         # The role nginx forwarded on THIS request, and where that role came
@@ -2475,6 +2720,8 @@ def create_app(
     # frame_ancestors: console-origin HTML, proxied panel pages included, may
     # only be framed by the console itself (Q1-C6).
     configure_interface_app(app, static_dir=STATIC_DIR, frame_ancestors=True)
+    for name, sheets in SHELL_STYLE_BUNDLES.items():
+        app.state.assets.define_bundle(name, _BUNDLE_MOUNT, sheets)
 
     return app
 
@@ -2552,7 +2799,7 @@ def run_web(
     from uvicorn.main import STARTUP_FAILURE
 
     from osprey.interfaces._log_offload import rendering_logs_off_thread
-    from osprey.interfaces._serving import listening_socket
+    from osprey.interfaces._serving import DRAIN_TIMEOUT_S, listening_socket
 
     owned = sock is None
     if sock is None:
@@ -2565,9 +2812,16 @@ def run_web(
         )
         # No permessage-deflate on the browser leg: the panel relay forwards frames
         # it would otherwise inflate and re-deflate, on the operator's own host.
+        # Every open page holds an event stream that never ends on its own, so
+        # SIGTERM (`osprey web stop`) ends the server only with a drain bound.
         server = uvicorn.Server(
             uvicorn.Config(
-                app, host=host, port=port, log_level="info", ws_per_message_deflate=False
+                app,
+                host=host,
+                port=port,
+                log_level="info",
+                ws_per_message_deflate=False,
+                timeout_graceful_shutdown=DRAIN_TIMEOUT_S,
             )
         )
         # The event loop logs; a listener thread draws. A record that is slow

@@ -1,0 +1,265 @@
+{
+ "record": "osprey-mml-record/1",
+ "value": {
+  "class": "struct",
+  "elements": [
+   [
+    {
+     "class": "double",
+     "data": [
+      "4026000000000000"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "zzl_put"
+     ],
+     "size": [
+      1,
+      7
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "wait"
+     ],
+     "size": [
+      1,
+      4
+     ]
+    },
+    {
+     "class": "cell",
+     "data": [
+      {
+       "class": "char",
+       "rows": [
+        "ZZ:M:CAUGHT"
+       ],
+       "size": [
+        1,
+        11
+       ]
+      }
+     ],
+     "size": [
+      1,
+      1
+     ]
+    },
+    {
+     "class": "cell",
+     "data": [
+      {
+       "class": "char",
+       "rows": [
+        "ZZ:M:CAUGHT"
+       ],
+       "size": [
+        1,
+        11
+       ]
+      },
+      {
+       "class": "cell",
+       "data": [
+        {
+         "class": "char",
+         "rows": [
+          "zzl:fail"
+         ],
+         "size": [
+          1,
+          8
+         ]
+        },
+        {
+         "class": "char",
+         "rows": [
+          "the library refused ZZ:M:ONE"
+         ],
+         "size": [
+          1,
+          28
+         ]
+        },
+        {
+         "class": "char",
+         "rows": [
+          "zzl_fail"
+         ],
+         "size": [
+          1,
+          8
+         ]
+        }
+       ],
+       "size": [
+        3,
+        1
+       ]
+      }
+     ],
+     "size": [
+      1,
+      2
+     ]
+    },
+    {
+     "class": "double",
+     "data": [
+      "0000000000000000"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "<copy>/machine/lrc_fails.m:6"
+     ],
+     "size": [
+      1,
+      28
+     ]
+    },
+    {
+     "class": "cell",
+     "data": [
+      {
+       "class": "char",
+       "rows": [
+        "<copy>/machine/lrc_fails.m:6"
+       ],
+       "size": [
+        1,
+        28
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "<copy>/machine/lrc_main.m:8"
+       ],
+       "size": [
+        1,
+        27
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "<harness>/osprey/packages/osprey-facility/src/osprey_facility/layers/mml/matlab/observe/mml_observe_entry.m:26"
+       ],
+       "size": [
+        1,
+        110
+       ]
+      }
+     ],
+     "size": [
+      1,
+      3
+     ]
+    },
+    {
+     "class": "struct",
+     "elements": [
+      [
+       {
+        "class": "double",
+        "data": [
+         "0000000000000000"
+        ],
+        "size": [
+         1,
+         1
+        ]
+       },
+       {
+        "class": "char",
+        "rows": [],
+        "size": [
+         0,
+         0
+        ]
+       },
+       {
+        "class": "char",
+        "rows": [],
+        "size": [
+         0,
+         0
+        ]
+       },
+       {
+        "class": "char",
+        "rows": [],
+        "size": [
+         0,
+         0
+        ]
+       },
+       {
+        "class": "struct",
+        "elements": [
+         []
+        ],
+        "fields": [],
+        "size": [
+         1,
+         1
+        ]
+       }
+      ]
+     ],
+     "fields": [
+      "n",
+      "breakpoint",
+      "site",
+      "source",
+      "inputs"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "returned"
+     ],
+     "size": [
+      1,
+      8
+     ]
+    }
+   ]
+  ],
+  "fields": [
+   "n",
+   "link",
+   "kind",
+   "channels",
+   "args",
+   "outputs",
+   "site",
+   "stack",
+   "entry",
+   "outcome"
+  ],
+  "size": [
+   1,
+   1
+  ]
+ }
+}

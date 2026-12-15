@@ -229,6 +229,9 @@ def _custom_server_side_effect_tools(project_dir: Path) -> list[str]:
         if "writes" in spec:
             out.extend(_declared_write_tools(name, spec, perms))
         out.extend(f"mcp__{name}__{tool}" for tool in perms.get("ask") or [])
+        # An application server's confirm tools act outside the control system
+        # and need a person; a read-only run has none to ask.
+        out.extend(f"mcp__{name}__{tool}" for tool in _string_list(spec.get("confirms")))
         # Destructive-named tools a custom server auto-allows (mirrors the
         # framework destructive-allow handling) — block them even though the
         # facility put them in ``allow``.
@@ -248,7 +251,7 @@ def _declared_write_tools(name: str, spec: dict, perms: dict) -> list[str]:
 
     Uses the registry's own classifier, so the headless block names exactly the
     tools the render's per-tool writes-check rules gate: the declared tools plus
-    the warning window (undeclared asked or destructive-named tools). A
+    the undeclared asked or destructive-named tools. A
     declaring server's other tools stay callable. A list that cannot be read,
     or one combined with the whole-server ``writes_check`` preset (a spec the
     registry refuses), fails closed with a server-level ``mcp__<name>``.

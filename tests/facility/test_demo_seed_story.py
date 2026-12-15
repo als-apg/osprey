@@ -13,8 +13,8 @@ import math
 from pathlib import Path
 from typing import Any
 
-from osprey.facility.sources import read_yaml
 from osprey_connectors.simulation import topoff
+from osprey_facility.sources import read_yaml
 
 TREE = Path(__file__).resolve().parents[2] / "src/osprey/templates/facilities/example"
 DCCT = "SR:DIAG:DCCT:01:CURRENT:RB"
@@ -29,7 +29,7 @@ ARCHIVE_CADENCES_S = (10.0, 60.0)
 def seeds() -> dict[str, dict[str, Any]]:
     """The committed seeds, keyed by address."""
     document: dict[str, dict[str, Any]] = read_yaml(
-        (TREE / "seeds.yaml").read_text(encoding="utf-8")
+        (TREE / "simulation" / "seeds.yaml").read_text(encoding="utf-8")
     )
     return document
 

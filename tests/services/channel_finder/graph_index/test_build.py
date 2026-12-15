@@ -19,6 +19,7 @@ import logging
 from pathlib import Path
 
 import pytest
+from tests._census import census
 from tests.services.channel_finder.graph_index import corpora
 from tests.services.channel_finder.graph_index._index import read_rows
 
@@ -36,21 +37,21 @@ from osprey.services.graph_store.seeder import ttl_sha256
 #: populations. ``bindings``, ``devices`` and ``classes`` are the numbers
 #: ``test_parse_corpus.py`` pins against the parity lane; ``devices`` counts
 #: every binding owner, so the top place ``SR``, which carries the tune,
-#: chromaticity, user beam mode and operation-mode channels itself, is one of the 1017; ``signals`` is what
+#: chromaticity, user beam mode and operation-mode channels itself, is one of the 1027; ``signals`` is what
 #: ``GRAPH_SIGNAL_COUNT_CYPHER`` counts, and ``sections`` what
 #: ``GRAPH_SECTION_COUNT_CYPHER`` does.
-DEMO_BINDINGS = 4731
-DEMO_DEVICES = 1017
-DEMO_CLASSES = 36
-DEMO_SIGNALS = 62
+DEMO_BINDINGS = census("channels")
+DEMO_DEVICES = census("bound_devices")
+DEMO_CLASSES = census("graph_classes")
+DEMO_SIGNALS = census("graph_signals")
 
 #: Derived from the view (twenty-four distinct ``narad_p:sectionCode`` literals:
 #: ``SECT1`` to ``SECT12``, the top-place codes ``SR``, ``BR``, ``BTS``,
-#: ``LINE``, ``GTL``, ``LN``, ``LTB`` and ``HALL``, the hall's ``ROW3``, ``RK07``
+#: ``ES1``, ``GTL``, ``LN``, ``LTB`` and ``HALL``, the hall's ``ROW3``, ``RK07``
 #: and ``RK08``, and the girder ``G2`` in ``SECT3``),
 #: not read off a store-backed assertion -- no census test seeds this corpus and
 #: asks the store for its section count.
-DEMO_SECTIONS = 24
+DEMO_SECTIONS = census("graph_sections")
 
 
 def _meta_row(index_path: Path) -> dict:
@@ -156,8 +157,8 @@ class TestDemoCorpus:
         records = [record for record in caplog.records if record.name == builder_logger]
         assert [record.levelno for record in records] == [logging.DEBUG], records
         line = records[0].getMessage()
-        assert "4731 bindings" in line
-        assert "1017 devices" in line
+        assert "4775 bindings" in line
+        assert "1027 devices" in line
         assert " s: " in line, line
 
     def test_the_package_exports_the_entry_point_lazily(self):

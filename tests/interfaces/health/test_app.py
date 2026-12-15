@@ -12,12 +12,14 @@ serving) are asserted.
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from osprey.interfaces import _host_start
 from osprey.interfaces.health import app as app_mod
 from osprey.interfaces.health.app import create_app
 
@@ -68,15 +70,23 @@ def test_routes_registered() -> None:
     assert {"/", "/health", "/checks", "/mcp", "/mcp/probe", "/reprobe", "/ping"} <= paths
 
 
-def test_health_is_constant_time_and_executes_no_checks(tmp_path: Path) -> None:
+def test_health_is_constant_time_and_executes_no_checks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     app = create_app(_write_config(tmp_path))
+    engine = app.state.engine
+    kicks: list[str] = []
+    # Start-up's own first run is not this route's doing; keep it out.
+    monkeypatch.setattr(engine, "warm", lambda: None)
+    monkeypatch.setattr(engine, "_maybe_kick", lambda: kicks.append("kick"))
     with TestClient(app) as client:
         resp = client.get("/health")
         assert resp.status_code == 200
         body = resp.json()
         assert body == {"status": "ok", "service": "system-health", "configured": False}
         # /health must not have kicked a refresh (no suite executed for liveness).
-        assert app.state.engine.current_refresh_task() is None
+        assert kicks == []
+        assert engine.current_refresh_task() is None
 
 
 def test_root_serves_dashboard_index(tmp_path: Path) -> None:
@@ -177,6 +187,63 @@ def test_lifespan_registers_then_unregisters_atexit_hook(tmp_path: Path) -> None
 
     # Clean shutdown unregistered it, so stacked TestClients never leak hooks.
     assert lifecycle.atexit_registered is False
+
+
+async def test_startup_runs_the_first_refresh_without_a_request(tmp_path: Path) -> None:
+    _host_start.done()  # no host is starting in this process
+    app = create_app(_write_config(tmp_path))
+    engine = app.state.engine
+
+    async with app.router.lifespan_context(app):
+        # Started, not awaited: start-up does not wait for the suite.
+        await asyncio.sleep(0)
+        assert engine.current_refresh_task() is not None
+        await _drain(app)
+        async with _asgi_client(app) as client:
+            first = (await client.get("/checks")).json()
+
+    assert first["warming"] is False
+    assert first["total"] > 0
+
+
+async def test_inside_a_starting_host_the_first_refresh_waits_for_it(tmp_path: Path) -> None:
+    app = create_app(_write_config(tmp_path))
+    engine = app.state.engine
+    _host_start.begin()
+
+    try:
+        async with app.router.lifespan_context(app):
+            await asyncio.sleep(0.25)
+            # The host is still starting: nothing has run.
+            assert engine.current_refresh_task() is None
+            assert engine._report is None
+
+            _host_start.done()
+            await asyncio.sleep(0.25)
+            await _drain(app)
+            async with _asgi_client(app) as client:
+                first = (await client.get("/checks")).json()
+    finally:
+        _host_start.done()
+
+    assert first["warming"] is False
+    assert first["total"] > 0
+
+
+async def test_a_shutdown_while_the_host_is_starting_runs_no_refresh(tmp_path: Path) -> None:
+    app = create_app(_write_config(tmp_path))
+    engine = app.state.engine
+    _host_start.begin()
+
+    try:
+        async with app.router.lifespan_context(app):
+            await asyncio.sleep(0)
+    finally:
+        _host_start.done()
+    await asyncio.sleep(0.25)
+
+    assert engine.current_refresh_task() is None
+    assert engine._report is None
 
 
 # -- layout, MCP, re-probe, ping -------------------------------------------------

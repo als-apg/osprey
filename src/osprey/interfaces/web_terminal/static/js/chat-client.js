@@ -13,6 +13,7 @@
  * boundary completes a frame.
  */
 
+import { createLatestRequest } from '/design-system/js/latest-request.js';
 import { fetchJSON, withPrefix } from './api.js';
 import { endsTurn } from './chat-frames.js';
 
@@ -29,6 +30,9 @@ const SESSION_CHAT_ENDPOINT = '/api/session-chat';
 /** The project's slash commands, backing the chat's suggestions. */
 const COMMANDS_ENDPOINT = '/api/chat/commands';
 
+/** The models a chat can switch to, backing the model tag's menu. */
+const MODELS_ENDPOINT = '/api/chat/models';
+
 /** The project's MCP servers with their tools, backing the chat's `/mcp`. */
 const MCP_SERVERS_ENDPOINT = '/api/mcp-servers';
 
@@ -41,7 +45,8 @@ const SPEECH_TRANSCRIBE_ENDPOINT = '/api/speech/transcribe';
 /**
  * A single decoded server event. Every event carries a `type`; the remaining
  * fields depend on it (e.g. `text` carries `content`, `result` carries cost and
- * turn metadata, `error` carries `error_type` + `message`).
+ * turn metadata, `error` carries `error_type` + `message`). A frame that ends
+ * the turn carries `ends_turn: true`; no other frame carries the field.
  * @typedef {{ type: string, [key: string]: any }} ChatEvent
  */
 
@@ -211,7 +216,9 @@ function reportError(callbacks, err) {
  * so the caller can cancel before the fetch resolves. The turn always ends with
  * exactly one `onClose()`; a user abort is silent (no `onError`). A 204 means
  * the request was abandoned server-side and carries no events, so the turn ends
- * the same silent way.
+ * the same silent way. A 202 means a turn was already running and the server
+ * queued the prompt behind it: `onQueued` gets the queued entry, and no event
+ * follows.
  * @param {string} chatId
  * @param {string} prompt
  * @param {ChatCallbacks} [callbacks]
@@ -240,6 +247,11 @@ export function sendPrompt(chatId, prompt, callbacks = {}) {
       // 204: the server abandoned the request because this client's channel
       // closed mid-turn. There is no body to stream, so end quietly.
       if (res.status === 204) return;
+      if (res.status === 202) {
+        const { queued } = await res.json();
+        if (typeof callbacks.onQueued === 'function') callbacks.onQueued(queued);
+        return;
+      }
       if (!res.body) throw new Error('Chat response has no readable body');
       reader = res.body.getReader();
       await pump(reader, callbacks);
@@ -269,16 +281,83 @@ export function sendPrompt(chatId, prompt, callbacks = {}) {
 }
 
 /**
- * Interrupt the in-flight turn for *chatId* server-side.
+ * Interrupt the in-flight turn for *chatId* server-side. The queued messages
+ * are held back, shown as not sent, unless `sendQueued` asks the agent to
+ * answer them once the turn has ended.
  * @param {string} chatId
+ * @param {{ sendQueued?: boolean }} [options]
  * @returns {Promise<Response>}
  */
-export async function interrupt(chatId) {
+export async function interrupt(chatId, { sendQueued = false } = {}) {
   const res = await fetch(withPrefix(`${CHAT_ENDPOINT}/${encodeURIComponent(chatId)}/interrupt`), {
     method: 'POST',
+    ...(sendQueued
+      ? {
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ send_queued: true }),
+        }
+      : {}),
   });
   if (!res.ok) throw await transportError(res);
   return res;
+}
+
+/**
+ * A message in the chat's queue. `queued`: it waits for the agent, which takes
+ * it in after its running tool calls. `held`: the agent stopped or ended before
+ * taking it in.
+ * @typedef {{ id: string, text: string, state: 'queued' | 'held' }} QueuedMessage
+ */
+
+/**
+ * Queue *prompt* behind the turn running in *chatId*. Rejects with a
+ * {@link TransportError}: 409 `no_turn_running` when the turn has ended
+ * meanwhile (the prompt is then sent as a turn), 409 `command_needs_idle` for
+ * a slash command.
+ * @param {string} chatId
+ * @param {string} prompt
+ * @returns {Promise<QueuedMessage>}
+ */
+export async function queuePrompt(chatId, prompt) {
+  const res = await fetch(withPrefix(`${CHAT_ENDPOINT}?stream=true`), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt, chat_id: chatId, queue_only: true }),
+  });
+  if (!res.ok) throw await transportError(res);
+  return (await res.json()).queued;
+}
+
+/**
+ * The queue of *chatId*, oldest first. With no agent running it is what the
+ * last one never took in.
+ * @param {string} chatId
+ * @returns {Promise<QueuedMessage[]>}
+ */
+export async function fetchQueue(chatId) {
+  const res = await fetch(withPrefix(`${CHAT_ENDPOINT}/${encodeURIComponent(chatId)}/queue`));
+  if (!res.ok) throw await transportError(res);
+  const { items } = await res.json();
+  return Array.isArray(items) ? items : [];
+}
+
+/**
+ * Take a queued message back before the agent has it. Rejects with a 404
+ * `not_queued` {@link TransportError} when the agent took it in first, or
+ * another tab took it back.
+ * @param {string} chatId
+ * @param {string} messageId
+ * @returns {Promise<QueuedMessage>}
+ */
+export async function takeBackQueued(chatId, messageId) {
+  const res = await fetch(
+    withPrefix(
+      `${CHAT_ENDPOINT}/${encodeURIComponent(chatId)}/queue/${encodeURIComponent(messageId)}`
+    ),
+    { method: 'DELETE' }
+  );
+  if (!res.ok) throw await transportError(res);
+  return (await res.json()).item;
 }
 
 /**
@@ -324,10 +403,9 @@ export const CHAT_MODEL_HEADER = 'X-Osprey-Chat-Model';
  */
 export function followChat(chatId, callbacks) {
   let closed = false;
-  let generation = 0;
+  const latest = createLatestRequest();
   let delay = 1000;
   let timer = /** @type {ReturnType<typeof setTimeout> | null} */ (null);
-  let controller = /** @type {AbortController | null} */ (null);
 
   /** @param {number} ms */
   function retry(ms) {
@@ -338,21 +416,19 @@ export function followChat(chatId, callbacks) {
 
   async function connect() {
     if (closed) return;
-    const mine = ++generation;
+    const token = latest.begin();
     // A reconnect supersedes any retry still waiting to fire.
     clearTimeout(timer ?? undefined);
     timer = null;
-    controller?.abort();
-    controller = new AbortController();
     let next = delay;
     try {
       const res = await fetch(withPrefix(`${CHAT_ENDPOINT}/${encodeURIComponent(chatId)}/events`), {
-        signal: controller.signal,
+        signal: token.signal,
         cache: 'no-store',
       });
       if (res.status === 204) {
         next = 10000;
-        if (mine === generation && typeof callbacks.onNoAgent === 'function') {
+        if (token.isCurrent() && typeof callbacks.onNoAgent === 'function') {
           callbacks.onNoAgent(res.headers?.get(CHAT_MODEL_HEADER) || null);
         }
       } else if (res.ok && res.body) {
@@ -363,7 +439,7 @@ export function followChat(chatId, callbacks) {
     } catch {
       /* dropped or aborted — retried below unless superseded or closed */
     }
-    if (mine !== generation) return;
+    if (!token.isCurrent()) return;
     delay = Math.min(delay * 2, 10000);
     retry(next);
   }
@@ -372,9 +448,8 @@ export function followChat(chatId, callbacks) {
   return {
     close() {
       closed = true;
-      generation += 1;
       clearTimeout(timer ?? undefined);
-      controller?.abort();
+      latest.cancel();
     },
   };
 }
@@ -469,6 +544,38 @@ export async function fetchHistory(key) {
 export async function fetchCommands() {
   const body = await fetchJSON(COMMANDS_ENDPOINT);
   return Array.isArray(body?.commands) ? body.commands : [];
+}
+
+/**
+ * Read the models a chat can switch to: the ones the provider serves, the
+ * deployment's main model first. A body without a list yields an empty one; a
+ * transport failure or a non-2xx status rejects.
+ * @returns {Promise<string[]>}
+ */
+export async function fetchChatModels() {
+  const body = await fetchJSON(MODELS_ENDPOINT);
+  return Array.isArray(body?.models)
+    ? body.models.filter((/** @type {unknown} */ m) => typeof m === 'string')
+    : [];
+}
+
+/**
+ * Switch the model that answers in *chatId*, from its next prompt on. A chat
+ * with no agent yet keeps the choice for its first prompt. Rejects with a
+ * {@link TransportError}: 409 `turn_in_progress` while the agent is
+ * answering, 400 `unknown_model`, 502 `model_switch_failed`.
+ * @param {string} chatId
+ * @param {string} model
+ * @returns {Promise<Response>}
+ */
+export async function chooseChatModel(chatId, model) {
+  const res = await fetch(withPrefix(`${CHAT_ENDPOINT}/${encodeURIComponent(chatId)}/model`), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model }),
+  });
+  if (!res.ok) throw await transportError(res);
+  return res;
 }
 
 /**

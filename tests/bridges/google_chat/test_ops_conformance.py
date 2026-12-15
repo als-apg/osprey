@@ -4,10 +4,9 @@ The individual members have their own suites (parsing, posting, downloads, deliv
 What is asserted here is everything that only becomes true once the ten members sit on
 ONE class the engine holds one instance of:
 
-* **conformance** — every member present, callable, and signature-compatible. The runtime
-  ``isinstance`` check only looks for the names; the full signature check is
-  ``ops._static_conformance``, which mypy verifies and which is therefore covered by the
-  repo's type-check gate rather than by an assertion here.
+* **conformance** — every member's signature against the protocol, and the
+  ``_static_conformance`` type-check seams, are asserted per adapter in
+  :mod:`tests.bridges.test_adapter_contract`.
 * **the three delegating members are wired at all.** ``parse_event`` and
   ``resolve_reply_context`` live in :mod:`~osprey.bridges.google_chat.events` and
   ``download_inputs``' fetch in :mod:`~osprey.bridges.google_chat.inbound`; the engine
@@ -40,11 +39,9 @@ import httpx
 
 from osprey.bridges.core import (
     RESERVED_ENTRY_KEYS,
-    ChannelOps,
     InboundEvent,
     InputDownload,
     ReplyContext,
-    RoomRoster,
 )
 from osprey.bridges.google_chat import client as client_module
 from osprey.bridges.google_chat import events
@@ -64,10 +61,7 @@ from osprey.bridges.google_chat.inbound import download_attachments
 from osprey.bridges.google_chat.ops import (
     STASH_LIMIT,
     GoogleChatOps,
-    _static_conformance,
-    _static_room_conformance,
 )
-from tests.bridges.test_ports import PROTOCOL_MEMBERS
 
 APP_ID = "users/1234567890"
 
@@ -98,7 +92,7 @@ PLOT_URL = "https://storage.googleapis.com/test-bucket/plots/1.png"
 # make loud, since the corruption it causes is intermittent and load-dependent.
 COLLABORATORS = {"_cfg", "_client", "_publisher", "_doc_publisher", "_media"}
 LOCKS = {"_media_lock", "_stash_lock"}
-STASH = {"_stashed_urls"}
+STASH = {"_stashed_urls", "_cards"}
 ROSTER = {"_roster"}
 
 
@@ -256,48 +250,6 @@ def persisted(ops: GoogleChatOps) -> dict[str, Any]:
 
 
 # ==========================================================================
-# Protocol conformance
-# ==========================================================================
-
-
-def test_the_adapter_satisfies_the_channel_ops_protocol():
-    # ChannelOps is @runtime_checkable, so this is a real assertion and not a tautology
-    # about the class body — but it verifies member NAMES only. Signatures are checked
-    # statically by ops._static_conformance under mypy, and structurally below.
-    ops, _ = make_ops()
-    assert isinstance(ops, ChannelOps)
-
-
-def test_every_protocol_member_is_present_and_callable():
-    # The canonical member list is imported from the core seam's own suite rather than
-    # respelled, so a member added to the protocol fails here instead of being forgotten.
-    ops, _ = make_ops()
-    for name in PROTOCOL_MEMBERS:
-        assert callable(getattr(ops, name, None)), name
-
-
-def test_static_conformance_helper_is_the_type_check_seam():
-    """Present, and an identity — the assertion mypy makes is the point of it.
-
-    Guards against the helper being deleted as apparently-unused code: without it nothing
-    would check the full signatures at all, since the runtime protocol check does not.
-    """
-    ops, _ = make_ops()
-    assert _static_conformance(ops) is ops
-
-
-def test_the_adapter_satisfies_the_room_roster_protocol():
-    ops, _ = make_ops()
-    assert isinstance(ops, RoomRoster)
-
-
-def test_static_room_conformance_helper_is_the_type_check_seam():
-    """The same guard for the optional room-roster seam."""
-    ops, _ = make_ops()
-    assert _static_room_conformance(ops) is ops
-
-
-# ==========================================================================
 # Constructor: explicit, injectable collaborators
 # ==========================================================================
 
@@ -363,7 +315,8 @@ def test_the_stash_and_the_roster_are_the_only_state_the_instance_holds():
     """The engine shares ONE instance across the subscriber thread and the drain thread.
 
     So the instance dict must hold nothing but the injected collaborators, their locks,
-    and the two documented cross-call maps (the stash, and the room roster, which owns
+    and the documented cross-call maps (the stash, the acks kept for their progress
+    cards, and the room roster, which owns
     its lock and its bounds): any per-dispatch field (a "current space", a
     cached entry) would be written by one thread and read by another, and the corruption
     would be intermittent and load-dependent. Asserted structurally, since a race cannot
@@ -371,8 +324,8 @@ def test_the_stash_and_the_roster_are_the_only_state_the_instance_holds():
 
     The held objects are themselves safe to share: ``GoogleChatBridgeConfig`` is frozen,
     ``ChatClient`` serializes its own HTTP leg, the publishers are pure functions of their
-    arguments, and both mutable pieces — the memoized media session and the stash — sit
-    behind the two locks.
+    arguments, and the mutable pieces — the memoized media session, the stash and the
+    kept acks — sit behind the two locks.
     """
     ops, _ = make_ops()
     assert set(vars(ops)) == COLLABORATORS | LOCKS | STASH | ROSTER
@@ -390,6 +343,8 @@ def test_a_full_dispatch_adds_no_instance_state_and_rebinds_nothing():
 
     ops.post_ack(entry)
     ops.download_inputs(entry)
+    ops.post_progress(entry, {"status": "running", "steps": 1})
+    ops.post_progress(entry, {"status": "completed", "steps": 1})
     ops.post_answer(entry, completed())
     assert ops.deliver_files(entry, completed()) == {"a1": PLOT_URL}
     ops.coalesce_key(entry)
@@ -402,6 +357,8 @@ def test_a_full_dispatch_adds_no_instance_state_and_rebinds_nothing():
     # Popped, not merely read: the map is gone once the engine has taken it, so an
     # answered run leaves nothing behind on an instance that lives as long as the process.
     assert ops._stashed_urls == {}
+    # And the ack is forgotten once its run has ended.
+    assert ops._cards == {}
 
 
 def test_the_stash_cannot_grow_past_its_bound():

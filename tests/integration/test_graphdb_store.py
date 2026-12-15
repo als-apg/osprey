@@ -8,9 +8,9 @@ call shapes but not the two things that decide whether the feature works: that
 produces a graph the operator queries can traverse, and that the graph view the
 demo build writes imports into exactly the corpus those queries
 were verified against.  So the assertions here are the four counts verified on
-that view (1017 binding owners / 4731 bindings / 674 write-only + 4052 read-only
-/ 481 magnets rolled up through the class hierarchy), plus n10s's own
-``terminationStatus`` and its 44145 triples.
+that view (1027 binding owners / 4775 bindings / 681 write-only + 4089 read-only
+/ 537 magnets rolled up through the class hierarchy), plus n10s's own
+``terminationStatus`` and its 45622 triples.
 
 Beyond the counts, the seeded demo's ``PARTOF`` and ``LOCATEDIN`` edges must be
 exactly the pairs the facility records imply, and the two match strings the
@@ -43,9 +43,10 @@ from pathlib import Path
 
 import pytest
 
-from osprey.facility.records import FacilityRecords
 from osprey.facility.views.graph_iri import iri
+from osprey_facility.records import FacilityRecords
 from tests._builds import BuiltProject
+from tests._census import census
 from tests._graphdb_container import (
     GRAPHDB_TEST_DATABASE,
     GRAPHDB_TEST_PASSWORD,
@@ -80,22 +81,23 @@ pytestmark = [pytest.mark.xdist_group("docker")]
 # locatedIn and record names (40928 then); this test is what confirms it holds.
 
 #: Triples n10s reports loading from the view.
-EXPECTED_TRIPLES_LOADED = 44145
-#: Distinct resources carrying at least one channel binding: the 1016 devices
+EXPECTED_TRIPLES_LOADED = census("triples_loaded")
+#: Distinct resources carrying at least one channel binding: the 1026 devices
 #: and the top place ``SR``, which carries the tune, chromaticity, user
 #: beam mode and operation-mode channels.
-EXPECTED_DEVICES = 1017
+EXPECTED_DEVICES = census("bound_devices")
 #: ``(:ChannelBinding)`` nodes.
-EXPECTED_BINDINGS = 4731
-EXPECTED_WRITE_ONLY = 674
-EXPECTED_READ_ONLY = 4052
+EXPECTED_BINDINGS = census("channels")
+EXPECTED_WRITE_ONLY = census("setpoints")
+EXPECTED_READ_ONLY = census("graph_read_only")
 #: Devices whose type rolls up to ``Magnet`` through ``rdfs:subClassOf`` —
 #: Dipole + Quadrupole + Sextupole + HCorrector + VCorrector + Septum + Kicker
 #: + Solenoid + BuckingCoil + InsertionDevice. ``SR/MAG-Q-0301``, the quadrupole
 #: the controls system names and no channel binds, counts with them: ``sameAs``
-#: merges nothing.
+#: merges nothing. So do the booster's 56 bends and quadrupoles, which share
+#: three supplies and have no channel of their own.
 #: This is the count that proves the *hierarchy* imported, not just the nodes.
-EXPECTED_MAGNETS = 481
+EXPECTED_MAGNETS = census("magnets")
 
 #: Ontology root the magnet rollup walks up to.  A driver parameter here, where
 #: the prototype's Browser-oriented file inlines it as a literal.
@@ -443,7 +445,7 @@ def _classes_with_alias(records: FacilityRecords, ttl: str, alias: str) -> set[s
     """
     from rdflib import Graph, URIRef
 
-    from osprey.facility.validate import vocabulary
+    from osprey_facility.validate import vocabulary
 
     sem = "https://narad.example.org/schema/shared_semantics/"
     wanted = alias.lower()
@@ -642,10 +644,10 @@ def test_a_labelled_blank_node_is_one_node_across_bounded_requests(
 
 #: The heap the small-heap store is pinned to: half the shipped default of 1G.
 SMALL_HEAP = "512m"
-#: Devices in the generated corpus. With two channels each this is about 50 MB
-#: of Turtle: half of a corpus that could not be seeded at the default heap,
+#: Devices in the generated corpus. With two channels each this is about 25 MB
+#: of Turtle: a quarter of a corpus that could not be seeded at the default heap,
 #: against half that heap.
-LARGE_CORPUS_DEVICES = 95_000
+LARGE_CORPUS_DEVICES = 47_500
 #: Triples one generated device states: eight of its own, three per channel.
 _TRIPLES_PER_DEVICE = 14
 
@@ -694,12 +696,13 @@ def test_a_corpus_too_large_for_one_request_seeds_and_is_wiped_in_a_small_heap(
     The defect this pins: the whole corpus went to the store as one request, so
     the heap had to hold all of it. A corpus of about 110 MB failed at the
     shipped 1G heap and at 2G, and the deploy that failed ended as a success.
-    Here both sides are halved to keep the test short: about 50 MB against
-    512m, where the one-request import dies of ``Java heap space`` just the
-    same.
+    Here the corpus is quartered and the heap halved, to keep the test short:
+    about 25 MB against 512m, where the one-request import dies of
+    ``Java heap space`` just the same, and a bounded request keeps room to
+    spare.
 
     The second half is the wipe that starts every re-seed. The store this
-    leaves holds two class nodes with hundreds of thousands of relationships
+    leaves holds two class nodes with tens of thousands of relationships
     each; deleting them one bounded batch at a time is what lets the next
     ``osprey up`` replace this corpus in the same heap.
 
@@ -709,7 +712,7 @@ def test_a_corpus_too_large_for_one_request_seeds_and_is_wiped_in_a_small_heap(
     from osprey.services.graph_store import seeder as graph_seeder
 
     corpus = _large_corpus(LARGE_CORPUS_DEVICES)
-    assert len(corpus) > 10 * graph_seeder.IMPORT_CHUNK_CHARS
+    assert len(corpus) > 5 * graph_seeder.IMPORT_CHUNK_CHARS
 
     label = f"graphdb (neo4j + n10s) with a {SMALL_HEAP} heap"
     with (

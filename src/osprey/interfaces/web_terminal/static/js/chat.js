@@ -24,6 +24,7 @@
  * and simply hidden while the terminal shows — never torn down from here.
  */
 
+import { createLatestRequest } from '/design-system/js/latest-request.js';
 import { uuid4 } from '/design-system/js/uuid.js';
 
 import {
@@ -43,7 +44,7 @@ import { emitChat, setChatNoticeSink } from './chat-events.js';
 import { createTurnFollower } from './chat-follow.js';
 import { initChatFeatures } from './chat-features.js';
 import { handoffRefusal, HANDOFF_FALLBACK, transportNotice } from './chat-notices.js';
-import { createFollowUpQueue } from './chat-queue.js';
+import { createChatQueue } from './chat-queue.js';
 import {
   buildEmptyState,
   onKindChange,
@@ -146,7 +147,7 @@ export function initChat(containerId = 'operator-container') {
   });
 
   /** Transforms the feature modules apply to each prompt as it is sent. */
-  const sendTransforms = /** @type {Array<(prompt: string) => string>} */ ([]);
+  const sendTransforms = /** @type {Array<(prompt: string, queued?: boolean) => string>} */ ([]);
   /** Commands the feature modules answer in the browser instead of sending. */
   const localCommands = /** @type {Array<(prompt: string) => boolean>} */ ([]);
 
@@ -184,17 +185,17 @@ export function initChat(containerId = 'operator-container') {
   /** Whether a hand-off is in flight or refused — the input stays out of reach. */
   let transitioning = false;
 
-  /** The message typed while a turn runs, sent once the turn ends. */
-  const queue = createFollowUpQueue({ textarea, autoResize, send, interrupt: ask, state });
-
-  /** What the queue reads of the console: the turn, the hand-off, the session. */
-  function state() {
-    return { streaming, transitioning, key: boundKey };
-  }
-  /** Ask the agent to end its turn; the turn's own stream reports the end. */
-  function ask() {
-    return interrupt(boundKey);
-  }
+  /** The session's queue: the messages sent while a turn runs (chat-queue.js). */
+  const queue = createChatQueue({
+    textarea,
+    autoResize,
+    key: () => boundKey,
+    streaming: () => streaming,
+    send,
+    transforms: sendTransforms,
+    reread: () => follower.reread(),
+    interject: (text) => renderer.interject(text),
+  });
 
   /** The first-contact block while it is on screen, or null once it is gone. */
   let emptyState = /** @type {HTMLElement | null} */ (null);
@@ -223,11 +224,8 @@ export function initChat(containerId = 'operator-container') {
   /** Whether the hand-off on screen began with the operator leaving the terminal. */
   let cameFromTerminal = false;
 
-  /** Which hand-off attempt is current; a retry supersedes the one before it. */
-  let handoffGeneration = 0;
-
-  /** The in-flight hand-off request, so a retry can abandon it first. */
-  let handoffAbort = /** @type {AbortController | null} */ (null);
+  /** The hand-off attempts: a retry or a cancel aborts and retires the one in flight. */
+  const handoffs = createLatestRequest();
 
   /** When the current hand-off began, or null when none is showing. */
   let waitStartedAt = /** @type {number | null} */ (null);
@@ -310,9 +308,7 @@ export function initChat(containerId = 'operator-container') {
     streaming = on;
     container.classList.toggle('streaming', on);
     applyControls();
-    // After the caller is done with the turn that ended (its closing draw, the
-    // feed it reopens), so the queued message starts a turn of its own.
-    if (!on && queue.has()) queueMicrotask(queue.flush);
+    if (!on) queue.turnEnded();
     // Return focus to the input when a turn ends, but only while the console is
     // the visible surface and reachable — focusing a hidden or disabled textarea
     // is pointless.
@@ -325,8 +321,6 @@ export function initChat(containerId = 'operator-container') {
    * @param {boolean} on
    */
   function setTransitioning(on) {
-    // The session is about to be another view's: nothing queued here may go.
-    if (on) queue.recall();
     transitioning = on;
     applyControls();
     if (!on && !streaming && !isTerminalSurface()) textarea.focus();
@@ -492,9 +486,7 @@ export function initChat(containerId = 'operator-container') {
    * surface's.
    */
   function cancelHandoff() {
-    ++handoffGeneration;
-    handoffAbort?.abort();
-    handoffAbort = null;
+    handoffs.cancel();
     if (!cameFromTerminal) return;
     cameFromTerminal = false;
     hideOverlay();
@@ -503,8 +495,8 @@ export function initChat(containerId = 'operator-container') {
 
   /** Clear the log and everything the old conversation left behind. */
   function resetLog() {
-    // A queued message belongs to the conversation it was typed in.
-    queue.recall();
+    // The queue is the session's: the next one's feed says what it holds.
+    queue.reset();
     handle?.abort();
     handle = null;
     follower.logChanged();
@@ -553,10 +545,14 @@ export function initChat(containerId = 'operator-container') {
     const mine = followChat(key, {
       onEvent: (frame) => {
         // A closed feed can still hand over a frame it had already read.
-        if (feed === mine && boundKey === key) follower.frame(frame);
+        if (feed !== mine || boundKey !== key) return;
+        if (frame.type === 'hello') queue.hello(frame);
+        follower.frame(frame);
       },
       onNoAgent: (model) => {
-        if (feed === mine && boundKey === key) follower.noAgent(model);
+        if (feed !== mine || boundKey !== key) return;
+        queue.noAgent();
+        follower.noAgent(model);
       },
     });
     feed = mine;
@@ -577,6 +573,8 @@ export function initChat(containerId = 'operator-container') {
 
   /** @param {import('./chat-client.js').ChatEvent} event */
   function draw(event) {
+    // The queue reads its own frames, and the cards that open and close.
+    queue.frame(event);
     // Follow the tail only when the operator hasn't scrolled up to read back.
     const pinned = isPinned();
     renderer.handleEvent(event);
@@ -596,13 +594,10 @@ export function initChat(containerId = 'operator-container') {
    * @returns {Promise<void>}
    */
   async function runHandoff(cutRunningTurn, endStarted = false) {
-    const generation = ++handoffGeneration;
     // The server frees a key whose requester disconnects, so abandoning the
     // wait in flight is what makes room for this one — two live requests for
     // the same key are two channels, and the second would be refused.
-    handoffAbort?.abort();
-    const controller = new AbortController();
-    handoffAbort = controller;
+    const attempt = handoffs.begin();
 
     const key = boundKey;
     showHandoffPending(cutRunningTurn);
@@ -612,11 +607,10 @@ export function initChat(containerId = 'operator-container') {
       handed = await requestHandoff(key, {
         interrupt: cutRunningTurn,
         endStarted,
-        signal: controller.signal,
+        signal: attempt.signal,
       });
     } catch (err) {
-      if (generation !== handoffGeneration) return;
-      handoffAbort = null;
+      if (!attempt.isCurrent()) return;
       const refusal = handoffRefusal(err);
       showHandoffRefused(refusal ?? HANDOFF_FALLBACK);
       const refused = /** @type {import('./chat-client.js').TransportError} */ (err);
@@ -629,39 +623,38 @@ export function initChat(containerId = 'operator-container') {
       }
       return;
     }
-    if (generation !== handoffGeneration) return;
+    if (!attempt.isCurrent()) return;
     // A 204 with no body: the server saw this request's channel close and
     // abandoned the acquire, so nothing was handed over and nothing failed.
     // The state on screen is still the true one — a wait the operator can
     // still cut short — and replacing it with copy about a request that was
     // never answered would be a claim the server did not make.
     if (!handed) return;
-    handoffAbort = null;
     cameFromTerminal = false;
     hideOverlay();
     await bindTo(key);
     // The replay is awaited, so a retry can start and put its own wait on
     // screen while this one is still finishing. Enabling the input here would
     // hand the operator a console over the newer attempt's overlay.
-    if (generation !== handoffGeneration) return;
+    if (!attempt.isCurrent()) return;
     setTransitioning(false);
   }
 
   /**
    * Submit the current input as a new turn. While one streams, the message is
-   * queued instead. A slash command is not: it stays in the box until the turn
-   * ends, because what it does may depend on the turn it would follow. A
-   * command a feature answers itself (`/mcp`) runs at once and is never sent.
+   * queued instead. A slash command is not: it stays in the box and a notice
+   * says why, because the CLI runs a command between turns only and what it
+   * does depends on the state the turn leaves. A command a feature answers
+   * itself (`/mcp`) runs at once and is never sent.
    */
   function submit() {
     const prompt = textarea.value.trim();
     const local = !transitioning && localCommands.some((answer) => answer(prompt));
-    if (!local && (transitioning || !prompt || (streaming && prompt.startsWith('/')))) return;
+    if (!local && (transitioning || !prompt || !queue.accepts(prompt))) return;
     textarea.value = '';
     autoResize();
     if (local) slash.close();
-    else if (streaming) queue.add(prompt);
-    else send(prompt, () => queue.returnToInput(prompt));
+    else queue.deliver(prompt);
   }
 
   /**
@@ -669,8 +662,9 @@ export function initChat(containerId = 'operator-container') {
    * @param {string} prompt
    * @param {() => void} onUnsent - the send never reached the agent; the
    *   prompt's bubble is already gone from the log
+   * @param {string} [made] - what goes to the agent, when it is already made up
    */
-  function send(prompt, onUnsent) {
+  function send(prompt, onUnsent, made) {
     const entry = renderer.addUserMessage(prompt);
     dismissInvitation();
     slash.close();
@@ -682,7 +676,7 @@ export function initChat(containerId = 'operator-container') {
 
     pauseFeed();
     follower.logChanged();
-    const sent = sendTransforms.reduce((text, transform) => transform(text), prompt);
+    const sent = made ?? sendTransforms.reduce((text, transform) => transform(text), prompt);
     /** Whether any frame of the turn came back: the agent has the prompt. */
     let answered = false;
     const current = sendPrompt(boundKey, sent, {
@@ -690,6 +684,9 @@ export function initChat(containerId = 'operator-container') {
         answered = true;
         if (event.type !== 'turn_start') draw(event);
       },
+      // Another tab's turn was already running: the server queued the prompt
+      // behind it, and the queue shows it. Its bubble is not in the log yet.
+      onQueued: () => ((answered = true), entry.remove()),
       onError: (err) => {
         // A send that no frame answered never reached the agent. Take the
         // bubble back and return the text to where the operator wrote it, as
@@ -736,10 +733,11 @@ export function initChat(containerId = 'operator-container') {
   }
 
   /**
-   * The operator's own Stop: an operator who stops wants control back, so a
-   * queued message returns to the box rather than going out.
+   * The operator's own Stop: an operator who stops wants control back, so the
+   * server holds the queue back with the interrupt, and what was queued returns
+   * to the box here rather than going out.
    */
-  const stop = () => (queue.recall(), cutTurn());
+  const stop = () => queue.recallAfter(cutTurn);
 
   /**
    * Start a conversation on a new session key. The pointer is the shared slot,
@@ -800,7 +798,7 @@ export function initChat(containerId = 'operator-container') {
     scrollToBottom,
     onNewSession: () => void switchTo({ new: true }),
   });
-  // After the features, so the queued message sits nearest the box, below the task bar.
+  // After the features, so the queue sits nearest the box, below the task bar.
   inputArea.before(queue.root);
   // The bar's label names the session and opens the switcher.
   attachSessionSwitcher(label);

@@ -74,11 +74,13 @@ from osprey.deployment.web_terminals.artifacts import (
     write_web_terminal_artifacts,
 )
 from osprey.deployment.web_terminals.auth_credentials import AUTH_ENV_FILENAME
+from osprey.deployment.web_terminals.render import AUTH_SERVICE_NAME
 from osprey.services.auth_sidecar.passwords import verify_password
 from osprey.services.auth_sidecar.roster_env import PW_HASH_VAR_PREFIX
 from osprey_connectors.dotenv import parse_dotenv_file
 from osprey_connectors.workspace import BUILD_DIR_NAME
 from tests._renders import tier_render
+from tests._scoped_stdlib import scoped
 from tests.deployment.test_up_as_built import _RENDERED_CONFIG, render_build
 from tests.fixtures.lifecycle_repo import EXEMPLAR_DIRNAME, build_exemplar_repo
 
@@ -466,10 +468,29 @@ def _podman_host(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
     monkeypatch.setattr(container_lifecycle, "_preflight_host_ports", lambda config, files: None)
     monkeypatch.setattr(container_lifecycle, "_build_project_image", lambda *a, **k: None)
     monkeypatch.setattr(container_lifecycle, "log_endpoint_summary", lambda config, files: None)
-    monkeypatch.setattr(
-        container_lifecycle.subprocess,
-        "run",
-        lambda cmd, env=None, **kwargs: (
+    scoped(
+        monkeypatch,
+        container_lifecycle,
+        "subprocess",
+        run=lambda cmd, env=None, **kwargs: (
+            runs.append({"cmd": list(cmd), "env": dict(env or {})})
+            or subprocess.CompletedProcess(list(cmd), 0, "", "")
+        ),
+    )
+    scoped(
+        monkeypatch,
+        "osprey.deployment.subprocess_capture",
+        "subprocess",
+        run=lambda cmd, env=None, **kwargs: (
+            runs.append({"cmd": list(cmd), "env": dict(env or {})})
+            or subprocess.CompletedProcess(list(cmd), 0, "", "")
+        ),
+    )
+    scoped(
+        monkeypatch,
+        "osprey.deployment.web_terminals.provision",
+        "subprocess",
+        run=lambda cmd, env=None, **kwargs: (
             runs.append({"cmd": list(cmd), "env": dict(env or {})})
             or subprocess.CompletedProcess(list(cmd), 0, "", "")
         ),
@@ -500,6 +521,19 @@ def _started_repo(tmp_path: Path, config: str | None = None, **kwargs) -> Path:
     repo = build_exemplar_repo(tmp_path / EXEMPLAR_DIRNAME)
     render_build(repo, **({"config": config} if config else {}), **kwargs)
     (repo / COMPOSE_ENV_FILENAME).write_text("ANTHROPIC_API_KEY=x\n", encoding="utf-8")
+    return repo
+
+
+def _web_stack_repo(tmp_path: Path) -> Path:
+    """:func:`_started_repo` on the web-stack config, alice's password set in ``.env``.
+
+    The exemplar's roster publishes a starting password for alice, which a
+    deployment browsers reach from another machine is refused for accepting.
+    This one names such a host, so its operator set their own.
+    """
+    repo = _started_repo(tmp_path, config=_WEB_STACK_CONFIG)
+    with (repo / COMPOSE_ENV_FILENAME).open("a", encoding="utf-8") as handle:
+        handle.write("OSPREY_AUTH_PW_ALICE=set-by-the-operator\n")
     return repo
 
 
@@ -769,7 +803,7 @@ def test_the_web_stack_start_emits_the_podman_shape_in_argv_and_environment(
     nothing else can: a single pre-merged env file spliced into a docker-shaped
     argv, run with no ``COMPOSE_PROJECT_DIR`` at all.
     """
-    repo = _started_repo(tmp_path, config=_WEB_STACK_CONFIG)
+    repo = _web_stack_repo(tmp_path)
     runs = _podman_web_host(monkeypatch)
     # Deliberately NOT standing in the deployment: the start hands the web path
     # the repo root it resolved, and the config's recorded `project_root` is a
@@ -792,7 +826,7 @@ def test_the_web_stack_teardown_emits_the_podman_shape(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """``down``'s web teardown is a separate invocation of the same project."""
-    repo = _started_repo(tmp_path, config=_WEB_STACK_CONFIG)
+    repo = _web_stack_repo(tmp_path)
     config = yaml.safe_load(
         container_lifecycle.as_built_config_path(repo).read_text(encoding="utf-8")
     )
@@ -821,7 +855,7 @@ def test_the_web_path_writes_its_merged_document_into_the_repo_not_the_cwd(
     deployment left ``.osprey-compose.yml`` in an unrelated directory and pointed
     the invocation at it.
     """
-    repo = _started_repo(tmp_path, config=_WEB_STACK_CONFIG)
+    repo = _web_stack_repo(tmp_path)
     config = yaml.safe_load(
         container_lifecycle.as_built_config_path(repo).read_text(encoding="utf-8")
     )
@@ -845,7 +879,7 @@ def test_a_roster_verb_probes_for_the_shape_nobody_handed_it(
     """``passwd``/``decommission``/``prune`` enter from the CLI with nothing
     threaded down, and must still emit what their host parses — both halves.
     """
-    repo = _started_repo(tmp_path, config=_WEB_STACK_CONFIG)
+    repo = _web_stack_repo(tmp_path)
     config = yaml.safe_load(
         container_lifecycle.as_built_config_path(repo).read_text(encoding="utf-8")
     )
@@ -856,7 +890,7 @@ def test_a_roster_verb_probes_for_the_shape_nobody_handed_it(
 
     assert len(runs) == 1, runs
     _assert_podman_shaped(runs[0], repo)
-    assert runs[0]["cmd"][-1] == provision.AUTH_SERVICE_NAME
+    assert runs[0]["cmd"][-1] == AUTH_SERVICE_NAME
 
 
 def test_the_roster_verbs_nginx_reload_carries_both_halves_of_the_shape(
@@ -871,7 +905,7 @@ def test_the_roster_verbs_nginx_reload_carries_both_halves_of_the_shape(
     resolves the project against whatever directory the operator typed the verb
     in — reloading nothing, or something else's nginx.
     """
-    repo = _started_repo(tmp_path, config=_WEB_STACK_CONFIG)
+    repo = _web_stack_repo(tmp_path)
     config = yaml.safe_load(
         container_lifecycle.as_built_config_path(repo).read_text(encoding="utf-8")
     )
@@ -1174,10 +1208,17 @@ def test_passwd_rotation_recreates_the_sidecar_against_the_rendered_build_file(
     argv: list[list[str]] = []
     monkeypatch.setattr(provision, "get_runtime_command", lambda config=None: ["docker", "compose"])
     monkeypatch.setattr(lifecycle, "_require_running_runtime", lambda config: None)
-    monkeypatch.setattr(
-        provision.subprocess,
-        "run",
-        lambda cmd, **kwargs: argv.append(list(cmd)) or _completed(),
+    scoped(
+        monkeypatch,
+        provision,
+        "subprocess",
+        run=lambda cmd, **kwargs: argv.append(list(cmd)) or _completed(),
+    )
+    scoped(
+        monkeypatch,
+        "osprey.deployment.subprocess_capture",
+        "subprocess",
+        run=lambda cmd, **kwargs: argv.append(list(cmd)) or _completed(),
     )
 
     lifecycle.rotate_user_password(str(config_path), "alice", "alices-new-password")
@@ -1215,10 +1256,11 @@ def test_passwd_rotation_ignores_a_stray_root_level_compose_file(
     argv: list[list[str]] = []
     monkeypatch.setattr(provision, "get_runtime_command", lambda config=None: ["docker", "compose"])
     monkeypatch.setattr(lifecycle, "_require_running_runtime", lambda config: None)
-    monkeypatch.setattr(
-        provision.subprocess,
-        "run",
-        lambda cmd, **kwargs: argv.append(list(cmd)) or _completed(),
+    scoped(
+        monkeypatch,
+        provision,
+        "subprocess",
+        run=lambda cmd, **kwargs: argv.append(list(cmd)) or _completed(),
     )
 
     lifecycle.rotate_user_password(str(config_path), "alice", "alices-new-password")

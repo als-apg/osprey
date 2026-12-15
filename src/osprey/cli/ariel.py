@@ -66,7 +66,7 @@ def _load_ariel_config() -> dict:
         output.fail(
             "ARIEL is not configured in config.yml",
             None,
-            "add an `ariel:` section to profile.yml, then run `osprey build`",
+            "add the `ariel` settings under `config:` in profile.yml, then run `osprey build`",
         )
         raise SystemExit(1)
     return config_dict
@@ -86,7 +86,7 @@ def _ariel_section() -> dict[str, object]:
     output.fail(
         f"ariel in config.yml must be a mapping, got {type(section).__name__}",
         None,
-        "fix the `ariel:` section in profile.yml, then run `osprey build`",
+        "fix the `ariel` settings under `config:` in profile.yml, then run `osprey build`",
     )
     raise SystemExit(1)
 
@@ -94,8 +94,8 @@ def _ariel_section() -> dict[str, object]:
 def _config_dir() -> Path | None:
     """Return the directory of the config.yml this CLI run is reading.
 
-    A relative ``ariel.vocabulary.path`` names a file in that config's project
-    (the shared resolver anchors it on the project root), not in whatever
+    A relative ``ariel.vocabulary.path`` names a file of that config's render
+    or project (the shared resolver anchors it), not one in whatever
     directory the operator happened to run from — so every process reading the
     same config finds the same vocabulary file. Delegates to the framework rule
     rather than restating it.
@@ -1524,7 +1524,8 @@ def qmd_resync_command(rebuild: bool) -> None:
         output.fail(
             "the qmd markdown mirror has nowhere to write",
             str(e),
-            "set ariel.enhancement_modules.qmd_export.settings.mirror_path in config.yml",
+            "set ariel.enhancement_modules.qmd_export.settings.mirror_path "
+            "under `config:` in profile.yml",
         )
         raise SystemExit(1) from None
     except Exception as e:
@@ -1584,7 +1585,7 @@ def vocab_check_command(path: Path | None, output_json: bool) -> None:
     \b
     Example:
         osprey ariel vocab-check                     # the configured file
-        osprey ariel vocab-check data/facility/ariel/vocabulary.yml
+        osprey ariel vocab-check facility/ariel/vocabulary.yml
         osprey ariel vocab-check --json              # one JSON document
     """
     from osprey.services.ariel_search.cli_operations import check_vocabulary

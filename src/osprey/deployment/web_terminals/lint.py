@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import os
 import posixpath
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -82,12 +83,14 @@ from osprey.deployment.web_terminals.roster import (
     APP_ENTRY_KIND,
     REGISTRY_MODE_MISSING_URL,
     RENDER_CATALOG_REQUIRED,
+    ROSTER_PASSWORD_KEY,
     SUPPORTED_MCP_TOPOLOGY,
     TIER_PRINCIPAL_PREFIX,
     USERNAME_CHARSET_RE,
     _is_shared_entry,
     _roster_entry_name,
     app_access_refusal,
+    app_panels_without_roster_grant,
     as_dict,
     auth_is_enforced,
     authored_people,
@@ -111,6 +114,7 @@ from osprey.deployment.web_terminals.roster import (
     resolve_access_principals,
     resolve_cards,
     roster_entries,
+    roster_password_problem,
     roster_people,
     served_render_names,
     shared_app_name,
@@ -231,6 +235,7 @@ def lint_web_terminals(
     findings.extend(_check_username_charset(users))
     findings.extend(_check_reserved_audit_identities(users, deployed_app_audit_identities(root)))
     findings.extend(_check_display_name(users))
+    findings.extend(_check_user_password(web_terminals, users))
     findings.extend(_check_user_theme(users))
     findings.extend(_check_user_tour(users))
     findings.extend(_check_user_access(users))
@@ -321,6 +326,7 @@ def lint_web_terminals(
         # refuses on.
         findings.extend(_check_open_mode_egress(root, project_root=project_root))
         findings.extend(_check_open_mode_code_panel(root, project_root=project_root))
+        findings.extend(_check_app_panel_roster_grant(root, project_root=project_root))
         # Both read the deployment's `.env` or `.env.auth`, so they ride the
         # same gate: at profile altitude neither file exists yet.
         findings.extend(_check_seeded_passwords(root, web_terminals, project_root=project_root))
@@ -338,6 +344,7 @@ def lint_web_terminals(
     findings.extend(_check_auth_transport(root, web_terminals))
     findings.extend(_check_auth_oidc(root, web_terminals))
     findings.extend(_check_landing_names(web_terminals))
+    findings.extend(_check_landing_visibility(web_terminals))
     findings.extend(_check_landing_group_types(web_terminals))
     findings.extend(_check_auth_credential_collisions(web_terminals, users))
     findings.extend(_check_shared_card_duplicate_subject(web_terminals, users))
@@ -566,6 +573,89 @@ def _check_display_name(users: list[Any]) -> list[Finding]:
                 ),
             )
         )
+    return findings
+
+
+def _check_user_password(web_terminals: dict[str, Any], users: list[Any]) -> list[Finding]:
+    """An entry's optional ``password`` must be usable, and must be checked by something.
+
+    ``password`` is the starting password a login publishes: ``osprey up``
+    hashes it into ``.env.auth`` for a login that has no stored hash and no
+    ``OSPREY_AUTH_PW_<USER>`` in ``.env``. Two findings:
+
+    * ``web_terminals.invalid_user_password``, an ERROR: the value is not a
+      string, or is empty. YAML reads an unquoted ``1234`` as a number, and a
+      password silently turned into text nobody typed is a lockout.
+    * ``web_terminals.user_password_unused``, a WARN: the value is well formed
+      but nothing will ever check it. Under any ``auth.method`` other than
+      ``password`` no password hash is provisioned, and a shared card is
+      opened with the opener's own credential. The key is ignored there; the
+      warning keeps a profile from publishing a password that reads as live.
+
+    A rendered ``config.yml`` never carries the key, so both speak at profile
+    altitude only.
+    """
+    findings: list[Finding] = []
+    carrying: list[tuple[str, dict[str, Any]]] = []
+    for user in users:
+        if not isinstance(user, dict) or ROSTER_PASSWORD_KEY not in user:
+            continue
+        name = user.get("name", user)
+        problem = roster_password_problem(user[ROSTER_PASSWORD_KEY])
+        if problem is not None:
+            findings.append(
+                Finding(
+                    severity="error",
+                    code="web_terminals.invalid_user_password",
+                    message=(
+                        f"modules.web_terminals.users entry {name!r} has a password that "
+                        f"{problem}; give it a non-empty string, or delete the key and "
+                        "set the password in .env or with `osprey users passwd`"
+                    ),
+                )
+            )
+            continue
+        carrying.append((str(name), user))
+    if not carrying:
+        return findings
+
+    context = _auth_context(web_terminals)
+    if context is None:
+        return findings
+    method = context["auth_method"]
+    if method != "password":
+        names = ", ".join(repr(name) for name, _ in carrying)
+        findings.append(
+            Finding(
+                severity="warn",
+                code="web_terminals.user_password_unused",
+                message=(
+                    f"modules.web_terminals.users publishes a password for {names}, but "
+                    f"auth.method is {method!r}, which checks no password; the key is "
+                    "ignored. Delete it, or set auth.method: password"
+                ),
+            )
+        )
+        return findings
+    for name, user in carrying:
+        try:
+            shared = entry_is_shared(user)
+        except ValueError:
+            # An unreadable `access` is `_check_user_access`'s finding.
+            continue
+        if shared:
+            findings.append(
+                Finding(
+                    severity="warn",
+                    code="web_terminals.user_password_unused",
+                    message=(
+                        f"modules.web_terminals.users entry {name!r} publishes a password "
+                        "and is a shared card. A shared card is opened with the opener's "
+                        "own login and has no password of its own; the key is ignored. "
+                        "Delete it"
+                    ),
+                )
+            )
     return findings
 
 
@@ -1722,7 +1812,7 @@ def _profile_composed_layers(
     except Exception:
         return _UnreadableRender(build_profile, str(app_file), None)
     try:
-        composed = render_document(host, dict(app_raw), build_profile, layer_path=app_file)
+        composed = render_document(host, dict(app_raw), build_profile)
     except BuildProfileError as refusal:
         # The files read; the composition refused the login, and says why. That
         # reason is the instruction, so it travels instead of "cannot be read".
@@ -2452,7 +2542,8 @@ def lint_shared_render(render: Mapping[str, Any]) -> list[Finding]:
     anything but ``false``, ``writes-check`` is among its hooks, and every
     door in :data:`~osprey.deployment.web_terminals.roster.DEPLOYMENT_EDIT_DOORS`
     is closed — the setup tool denied (it rewrites the render's own config,
-    the tier key included), the Config panel and gallery writes off. Every
+    the tier key included), the Config panel, gallery writes and raw terminal
+    off. Every
     spelling of a write switch or a door switch counts — dotted, partly
     nested, nested, or under a custom connector's dotted type — each one is
     checked; the tier key must be present, and only the literal ``never``
@@ -2540,18 +2631,10 @@ def _layer_writes(layer: Any) -> str | None:
     """The ``control_system.writes`` one config layer states, read as the build reads it.
 
     ``never``, ``asked`` or ``allowed``, the words the parse admits: the tier
-    key's value when the layer spells it (any spelling, later wins);
-    else what the layer's retired ``writes_enabled`` leaves amount to — the
-    rewrite the normalizer applies to every parsed document, applied here too
-    because a layer this module reads may be a raw mapping; else ``None``, a
-    layer that says nothing about the posture.
+    key's value when the layer spells it (any spelling, later wins); else
+    ``None``, a layer that says nothing about the posture.
     """
-    from osprey.cli.build_profile_document import retired_write_answer
-
-    leaves = _config_leaves(layer)
-    if WRITES_KEY in leaves:
-        return cast(str | None, leaves[WRITES_KEY])
-    return retired_write_answer(as_dict(layer))
+    return cast(str | None, _config_leaves(layer).get(WRITES_KEY))
 
 
 def _check_readonly_tier_inherits_writes(
@@ -3565,7 +3648,7 @@ def _check_nginx_image(web_terminals: dict[str, Any]) -> list[Finding]:
                 message=(
                     f"modules.web_terminals.nginx_image {value!r} is not a string; "
                     "it must be an image reference, e.g. "
-                    "'registry.example.com:5050/mirrors/nginx:1.31.9-alpine'"
+                    "'registry.example.com:5050/mirrors/nginx:1.31.10-alpine'"
                 ),
             )
         ]
@@ -3675,6 +3758,38 @@ def _auth_context(
         return _auth_tls_context(web_terminals, base=base)
     except ValueError:
         return None
+
+
+def _check_app_panel_roster_grant(
+    root: dict[str, Any], *, project_root: Path | None
+) -> list[Finding]:
+    """A roster card shows an application panel whose container holds no roster grant.
+
+    The authoring-time voice of the compose render's refusal, driven by the
+    predicate that refusal raises on (:func:`app_panels_without_roster_grant`)
+    and speaking its message. A malformed grant row is the render's refusal
+    to raise, so it yields no finding here.
+
+    Args:
+        root: The whole parsed config.
+        project_root: The deployment repo whose ``build/`` holds the renders.
+            ``None`` falls back to the working directory.
+
+    Returns:
+        One finding per (card, panel), or none.
+    """
+    try:
+        problems = app_panels_without_roster_grant(root, project_root or Path("."))
+    except ValueError:
+        return []
+    return [
+        Finding(
+            severity="error",
+            code="web_terminals.app_panel_without_roster_grant",
+            message=problem,
+        )
+        for problem in problems
+    ]
 
 
 def _check_open_mode_code_panel(
@@ -4054,19 +4169,21 @@ def _check_auth_transport(root: dict[str, Any], web_terminals: dict[str, Any]) -
 def _check_seeded_passwords(
     root: dict[str, Any], web_terminals: dict[str, Any], *, project_root: Path | None
 ) -> list[Finding]:
-    """A login that still accepts a published password, on an origin off this machine.
+    """A login that still accepts a known password, on an origin off this machine.
 
-    ``profile.yml`` publishes demo passwords under ``env.defaults``, and anyone
-    who can read that file can sign in with them. That is harmless while the
-    origin browsers use is on a loopback host, and an open login once it is not.
-    HTTPS does not change this: it keeps a password from being sniffed, not a
-    published one secret. An origin that cannot be derived is not read as
-    loopback.
+    A roster entry's ``password:`` in ``profile.yml`` is published, and anyone
+    who can read that file can sign in with it. A password equal to the
+    username is as well known: it is the pair every OSPREY demo shipped. Either
+    is harmless while the origin browsers use is on a loopback host, and an
+    open login once it is not. HTTPS does not change this: it keeps a password
+    from being sniffed, not a known one secret. An origin that cannot be
+    derived is not read as loopback.
 
     Keyed on what the login wall accepts
     (:func:`~osprey.deployment.web_terminals.auth_credentials.seeded_password_users`),
-    so a stored hash of the published value counts after its ``.env`` line is
-    gone. A shared card's password cannot be changed while it is shared, so its
+    not on what the profile says today, so a stored hash of a known value
+    counts after the line it was hashed from is gone, and a start of an
+    existing ``build/`` is refused like any other. A shared card's password cannot be changed while it is shared, so its
     remedy is deleting the card's stored hash from ``.env.auth`` and running
     ``osprey up``, which mints no password for a shared card.
 
@@ -4086,6 +4203,15 @@ def _check_seeded_passwords(
     roster = roster_people(web_terminals, strict=False)
     shared = frozenset(entry["name"] for entry in roster if entry_is_shared(entry))
 
+    try:
+        origin = deployment_origin(root)
+    except ValueError as exc:
+        where = f"this deployment's origin cannot be derived ({exc})"
+    else:
+        if origin.is_loopback:
+            return []
+        where = f"browsers reach this deployment at {origin.origin}"
+
     from osprey.deployment.web_terminals.auth_credentials import seeded_password_users
 
     seeded = seeded_password_users(
@@ -4095,14 +4221,6 @@ def _check_seeded_passwords(
     )
     if not seeded:
         return []
-    try:
-        origin = deployment_origin(root)
-    except ValueError as exc:
-        where = f"this deployment's origin cannot be derived ({exc})"
-    else:
-        if origin.is_loopback:
-            return []
-        where = f"browsers reach this deployment at {origin.origin}"
     names = ", ".join(repr(name) for name in seeded)
     steps: list[str] = []
     own = [name for name in seeded if name not in shared]
@@ -4118,9 +4236,10 @@ def _check_seeded_passwords(
             severity="error",
             code="web_terminals.auth_seeded_password",
             message=(
-                f"{where}, and these logins still accept the password profile.yml "
-                "publishes under env.defaults, so anyone who can read that file can sign "
-                f"in: {names}. {remedy[0].upper()}{remedy[1:]}"
+                f"{where}, and these logins still accept a password that is no "
+                "secret, the one profile.yml publishes for them or their own "
+                f"username, so anyone can sign in: {names}. "
+                f"{remedy[0].upper()}{remedy[1:]}"
             ),
         )
     ]
@@ -4832,32 +4951,28 @@ def _check_notice_docs(root: dict[str, Any], web_terminals: dict[str, Any]) -> l
     return findings
 
 
+#: The retired spelling of a landing section's ``type: shared``.
+_RETIRED_SHARED_GROUP_TYPE = "apps"
+
+
 def _check_landing_group_types(web_terminals: dict[str, Any]) -> list[Finding]:
-    """A ``type: apps`` landing section is the retired spelling of ``type: shared``.
-
-    Read as ``type: shared`` until the roster window closes, with one warning
-    naming the rewrite; ``osprey init --revalidate`` makes it.
-    """
-    from osprey.cli.build_profile_load import RETIRED_ROSTER_KEYS_REFUSED_FROM
-    from osprey.deployment.web_terminals.render import RETIRED_SHARED_GROUP_TYPE
-
+    """Refuse a ``type: apps`` landing section, the retired spelling of ``type: shared``."""
     groups = as_dict(web_terminals.get("landing")).get("groups")
     if not isinstance(groups, list):
         return []
     return [
         Finding(
-            severity="warn",
+            severity="error",
             code="web_terminals.retired_landing_group_type",
             message=(
                 f"modules.web_terminals.landing.groups[{i}] spells `type: "
-                f"{RETIRED_SHARED_GROUP_TYPE}`, which is read as `type: shared` (the shared "
-                "logins section); `type: apps` is deprecated and refused in "
-                f"{RETIRED_ROSTER_KEYS_REFUSED_FROM}. To rewrite it, run "
-                "`osprey init --revalidate`"
+                f"{_RETIRED_SHARED_GROUP_TYPE}`, which is retired; the shared logins "
+                "section is spelled `type: shared`. Run `osprey init --revalidate` to "
+                "rewrite it."
             ),
         )
         for i, entry in enumerate(groups)
-        if isinstance(entry, dict) and entry.get("type") == RETIRED_SHARED_GROUP_TYPE
+        if isinstance(entry, dict) and entry.get("type") == _RETIRED_SHARED_GROUP_TYPE
     ]
 
 
@@ -4936,6 +5051,47 @@ def _check_landing_names(web_terminals: dict[str, Any]) -> list[Finding]:
             )
         )
     return findings
+
+
+def _check_landing_visibility(web_terminals: dict[str, Any]) -> list[Finding]:
+    """A landing page behind sign-in needs a sign-in to stand behind.
+
+    ``landing.visibility: signed_in`` moves the landing page behind the auth
+    sidecar, which serves it only to a browser holding a session. Under
+    ``token`` and ``none`` no sidecar runs and nobody signs in, so the page
+    would have no server. The render reads the value as a literal
+    ``== "signed_in"``, so anything other than ``public`` or ``signed_in`` is
+    refused too: it would leave public a page the operator meant to hide.
+    """
+    landing = as_dict(web_terminals.get("landing"))
+    if "visibility" not in landing:
+        return []
+    where = "modules.web_terminals.landing.visibility"
+    value = landing["visibility"]
+    if value not in ("public", "signed_in"):
+        return [
+            Finding(
+                severity="error",
+                code="web_terminals.invalid_landing_visibility",
+                message=f"{where} is {value!r}; expected public or signed_in.",
+            )
+        ]
+    if value != "signed_in":
+        return []
+    ctx = _auth_context(web_terminals)
+    if ctx is None or ctx["walled"]:
+        return []
+    return [
+        Finding(
+            severity="error",
+            code="web_terminals.landing_signed_in_without_sign_in",
+            message=(
+                f"{where} is signed_in, but under auth.method: {ctx['auth_method']} nobody "
+                "signs in, so nothing could serve the page. Set visibility: public, or put "
+                "a login in front of the roster with auth.method: password or oidc."
+            ),
+        )
+    ]
 
 
 # --- authorization (role) checks ---------------------------------------------
@@ -5526,3 +5682,62 @@ def host_identity_advisories(config: Any, runtime_user: str | None) -> list[str]
         f"{identity!r}, the account that built the deployment. Run `osprey build` as "
         "the account that will launch them, or set deployment.host_identity"
     ]
+
+
+#: The code of the warning naming a panel the web terminal will not serve.
+PANEL_NOT_SERVED = "web_terminals.panel_not_served"
+
+
+def panels_not_served(render_dir: Path, *, shown_as: str) -> list[Finding]:
+    """One warning per bundle under a render's ``panels/`` the web terminal will not serve.
+
+    The build-time voice of the web terminal's panel discovery, driven by the
+    same function (:func:`~osprey.interfaces.web_terminal.panel_discovery.discover_panels`)
+    with the same ``taken`` ids the server passes it, so the two cannot disagree
+    on one render. Imported at call time, as :func:`_check_open_mode_code_panel`
+    does. A render whose config is unreadable, or whose
+    ``web.allow_runtime_panels`` is off, has nothing judged and yields nothing.
+
+    Args:
+        render_dir: The render's root, holding its ``config.yml`` and ``panels/``.
+        shown_as: The render's path as the operator reads it; each finding's
+            source is printed relative to the render, under this prefix.
+
+    Returns:
+        One ``warn`` finding per refused panel, naming every reason.
+    """
+    from osprey.interfaces.web_terminal.panel_discovery import (
+        PANELS_DIRNAME,
+        configured_panel_ids,
+        discover_panels,
+    )
+
+    try:
+        config = yaml.safe_load((render_dir / "config.yml").read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return []
+    if not isinstance(config, Mapping):
+        return []
+    web = as_dict(config.get("web"))
+    if not bool(web.get("allow_runtime_panels", False)):
+        return []
+
+    prefix = f"{render_dir}{os.sep}"
+
+    def shown(source: str) -> str:
+        if not source.startswith(prefix):
+            return source
+        return f"{shown_as}/{Path(source.removeprefix(prefix)).as_posix()}"
+
+    findings: list[Finding] = []
+    verdict = discover_panels(render_dir / PANELS_DIRNAME, taken=configured_panel_ids(web))
+    for refused in verdict.refused:
+        reasons = "; ".join(f"{shown(f.source)}: {f.message}" for f in refused.findings)
+        findings.append(
+            Finding(
+                severity="warn",
+                code=PANEL_NOT_SERVED,
+                message=f"Panel {refused.id!r} will not be served: {reasons}",
+            )
+        )
+    return findings

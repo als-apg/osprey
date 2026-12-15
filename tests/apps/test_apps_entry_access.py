@@ -43,15 +43,19 @@ from tests._renders import tier_render
 from tests.interfaces._asgi import OPERATOR_SECRET, PANEL_TOKEN
 from tests.interfaces.web_terminal._proxy_fakes import panel_app
 
+from ._contract import with_contract
+
 SUBJECT_HEADER = "X-Osprey-Auth-Subject"
 
-_MANIFEST = {"name": "knob", "containers": {"knob": {"runtime": "osprey"}}}
+_MANIFEST = with_contract({"name": "knob", "containers": {"knob": {"runtime": "osprey"}}})
 
-_PANEL_MANIFEST = {
-    "name": "dial",
-    "containers": {"dial": {"runtime": "osprey"}},
-    "panel": {"label": "Dial", "container": "dial", "entry": "/"},
-}
+_PANEL_MANIFEST = with_contract(
+    {
+        "name": "dial",
+        "containers": {"dial": {"runtime": "osprey"}},
+        "panel": {"label": "Dial", "container": "dial", "entry": "/"},
+    }
+)
 
 
 def _write_yaml(path: Path, body: dict[str, Any]) -> Path:
@@ -64,7 +68,7 @@ def _repo(tmp_path: Path, root: dict[str, Any] | None = None) -> Path:
     _write_yaml(tmp_path / "apps" / "knob" / "app.yml", _MANIFEST)
     _write_yaml(
         tmp_path / "profile.yml",
-        {"name": "site", "data": "data", "apps": {"knob": {}}, **(root or {})},
+        {"name": "site", "apps": {"knob": {}}, **(root or {})},
     )
     (tmp_path / "data").mkdir(exist_ok=True)
     return tmp_path
@@ -126,9 +130,7 @@ def test_a_refusal_is_the_parsers_one_sentence_naming_the_login_entry(tmp_path: 
         tmp_path / "apps" / "knob-example" / "app.yml",
         {**_MANIFEST, "name": "knob-example"},
     )
-    _write_yaml(
-        tmp_path / "profile.yml", {"name": "site", "data": "data", "apps": {"knob-example": {}}}
-    )
+    _write_yaml(tmp_path / "profile.yml", {"name": "site", "apps": {"knob-example": {}}})
     (tmp_path / "data").mkdir()
     layer = _write_yaml(
         tmp_path / "tiers" / "readonly.yml",
@@ -333,7 +335,6 @@ def _panel_repo(tmp_path: Path, admin_access: Any) -> Path:
         tmp_path / "profile.yml",
         {
             "name": "site",
-            "data": "data",
             "apps": {"dial": {}},
             "config": {f"modules.web_terminals.{k}": v for k, v in web_terminals.items()},
         },

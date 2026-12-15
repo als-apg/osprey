@@ -345,11 +345,8 @@ describe('tour.js', () => {
     vi.useRealTimers();
   });
 
-  /** Dismiss via the invite's "Don't show this again" checkbox + Skip. */
+  /** Answer the invite with Skip. */
   function dismissInvite() {
-    const box = document.querySelector('.tour-remember input');
-    if (!(box instanceof HTMLInputElement)) throw new Error('expected the remember checkbox');
-    box.checked = true;
     click('.tour-invite-actions .tour-btn:not(.primary)');
   }
 

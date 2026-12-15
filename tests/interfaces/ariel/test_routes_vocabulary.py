@@ -149,7 +149,7 @@ def test_capabilities_configuration_warning_keeps_the_normal_payload():
     app = _make_app(
         config_status="configuration_warning",
         config_errors=["search_modules.semantic.model is required"],
-        config_remedy="fix the named key in config.yml and restart",
+        config_remedy="fix the named key under `config:` in profile.yml, run `osprey build` and restart",
         ariel_service=_make_service(),
     )
 
@@ -159,7 +159,10 @@ def test_capabilities_configuration_warning_keeps_the_normal_payload():
     payload = response.json()
     assert payload["status"] == "configuration_warning"
     assert payload["config_errors"] == ["search_modules.semantic.model is required"]
-    assert payload["remedy"] == "fix the named key in config.yml and restart"
+    assert (
+        payload["remedy"]
+        == "fix the named key under `config:` in profile.yml, run `osprey build` and restart"
+    )
     assert payload["categories"]["direct"]["modes"][0]["name"] == "keyword"
     assert payload["default_mode"] == "keyword"
     assert payload["vocabulary"] == {
@@ -174,7 +177,7 @@ def test_capabilities_configuration_warning_names_the_facility_zone():
     app = _make_app(
         config_status="configuration_warning",
         config_errors=["search_modules.semantic.model is required"],
-        config_remedy="fix the named key in config.yml and restart",
+        config_remedy="fix the named key under `config:` in profile.yml, run `osprey build` and restart",
         ariel_service=_make_service(),
     )
 
@@ -213,7 +216,7 @@ def test_capabilities_warning_without_service_is_the_database_503():
     app = _make_app(
         config_status="configuration_warning",
         config_errors=["search_modules.semantic.model is required"],
-        config_remedy="fix the named key in config.yml and restart",
+        config_remedy="fix the named key under `config:` in profile.yml, run `osprey build` and restart",
         ariel_service=None,
     )
 

@@ -38,8 +38,13 @@ function paletteRow(label) {
  * dependency builder — the point of the test is what THAT assembles. The page
  * holds nothing but the trigger, and the module graph is fresh.
  */
-async function openPalette() {
+async function openPalette({ theme = '' } = {}) {
   vi.resetModules();
+  if (theme) {
+    const manager = await import('/design-system/js/theme-manager.js');
+    manager.initTheme({ role: 'hub' });
+    manager.setTheme(theme);
+  }
   const trigger = document.createElement('button');
   trigger.id = 'command-palette-btn';
   document.body.append(trigger);
@@ -51,6 +56,8 @@ async function openPalette() {
 
 afterEach(() => {
   document.body.innerHTML = '';
+  document.documentElement.removeAttribute('data-theme');
+  window.localStorage.clear();
   delete document.documentElement.dataset.landingUrl;
   delete document.documentElement.dataset.agentSurface;
   delete document.documentElement.dataset.terminal;
@@ -163,5 +170,34 @@ describe('Code review rules', () => {
     await openPalette();
 
     expect(paletteLabels()).not.toContain('Code review rules');
+  });
+});
+
+describe('Appearance', () => {
+  test('offers the toggle, named for the other mode, and the three choices', async () => {
+    await openPalette({ theme: 'dark' });
+
+    const labels = paletteLabels();
+    expect(labels).toContain('Switch to light theme');
+    expect(labels).toEqual(
+      expect.arrayContaining(['Appearance: Match system', 'Appearance: Light', 'Appearance: Dark'])
+    );
+  });
+
+  test('the toggle switches the theme', async () => {
+    await openPalette({ theme: 'dark' });
+
+    paletteRow('Switch to light theme')?.click();
+
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+  });
+
+  test('a choice pins that mode', async () => {
+    await openPalette({ theme: 'light' });
+    expect(paletteLabels()).toContain('Switch to dark theme');
+
+    paletteRow('Appearance: Dark')?.click();
+
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
   });
 });

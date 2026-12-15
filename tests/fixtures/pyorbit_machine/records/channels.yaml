@@ -1,0 +1,32 @@
+# The line's corrector, quadrupole and cavity setpoints, each paired with its
+# readback, then its monitors on their devices, then the waveforms along the
+# line: the deck s they are sampled at, the kinetic energy and the rms sizes;
+# last a vacuum gauge no model wires.
+- {id: LN:HC1:FIELD:SP, role: setpoint, pair: LN:HC1:FIELD:RB}
+- {id: LN:HC1:FIELD:RB}
+- {id: LN:VC1:FIELD:SP, role: setpoint, pair: LN:VC1:FIELD:RB}
+- {id: LN:VC1:FIELD:RB}
+- {id: LN:QF1:FIELD:SP, role: setpoint, pair: LN:QF1:FIELD:RB}
+- {id: LN:QF1:FIELD:RB}
+- {id: LN:CAV1:AMP:SP, role: setpoint, pair: LN:CAV1:AMP:RB}
+- {id: LN:CAV1:AMP:RB}
+- {id: LN:CAV1:PHASE:SP, role: setpoint, pair: LN:CAV1:PHASE:RB}
+- {id: LN:CAV1:PHASE:RB}
+- {id: LN:BPM1:POSITION:X, 'on': {device: LN/BPM1}}
+- {id: LN:BPM1:POSITION:Y, 'on': {device: LN/BPM1}}
+- {id: LN:BPM1:PHASE, 'on': {device: LN/BPM1}}
+- {id: LN:BPM1:PHASE:ADVANCE, 'on': {device: LN/BPM1}}
+- {id: LN:BPM2:POSITION:X, 'on': {device: LN/BPM2}}
+- {id: LN:BPM2:POSITION:Y, 'on': {device: LN/BPM2}}
+- {id: LN:BPM2:PHASE, 'on': {device: LN/BPM2}}
+- {id: LN:BPM2:PHASE:ADVANCE, 'on': {device: LN/BPM2}}
+- {id: LN:BPM3:POSITION:X, 'on': {device: LN/BPM3}}
+- {id: LN:BPM3:POSITION:Y, 'on': {device: LN/BPM3}}
+- {id: LN:BPM3:PHASE, 'on': {device: LN/BPM3}}
+- {id: LN:BPM3:PHASE:ADVANCE, 'on': {device: LN/BPM3}}
+- {id: LN:BEAM:S, value_type: waveform, shape: [31]}
+- {id: LN:BEAM:ENERGY, value_type: waveform, shape: [31]}
+- {id: LN:BEAM:SIZE:X, value_type: waveform, shape: [31]}
+- {id: LN:BEAM:SIZE:Y, value_type: waveform, shape: [31]}
+- {id: LN:BEAM:SIZE:Z, value_type: waveform, shape: [31]}
+- {id: LN:VAC1:PRESSURE}

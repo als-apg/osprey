@@ -182,7 +182,7 @@ The config block
 
          Each ``tier`` and each ``shared:`` entry names a file in the
          repository's ``tiers/``, written by ``osprey init``. Every render
-         shares one data tree, one set of secrets and one set of your own
+         shares one facility tree, one set of secrets and one set of your own
          artifacts. The build renders each into
          ``build/<project_name>-<name>`` and records it in
          ``build/config.yml``; nothing here names a path. An unknown login is
@@ -256,11 +256,11 @@ The config block
          entry under ``config:`` in ``profile.yml`` — and rebuild. A roster change
          made directly in the built ``build/config.yml`` deploys, but the next
          build overwrites it. Rebuilding also seeds an empty
-         ``web-terminal-context/<user>/`` slot for each new operator, which is
+         ``agent/context/<user>/`` slot for each new operator, which is
          where their per-user context goes.
 
-         Beside those slots sits ``web-terminal-context/base.md`` — the shared
-         baseline every seeded user's ``CLAUDE.md`` starts from. ``osprey init``
+         Beside those slots sits ``agent/context/base.md`` — the shared
+         baseline every seeded user's context starts from. ``osprey init``
          materializes it from the preset so the text is visible and editable in
          your repo; edit it there and rebuild, and every terminal picks up the
          change. A profile without one falls back to a generic framework
@@ -366,7 +366,7 @@ What ``osprey build`` and ``osprey up`` do for the web tier
    ``build/demo-readwrite``, ``build/demo-admin``,
    ``build/demo-logbook``, ``build/demo-knowledge``
    and ``build/demo-channel-finder``). Every render shares the
-   profile's data tree, secrets and artifacts, and inherits the choices
+   profile's facility tree, secrets and artifacts, and inherits the choices
    recorded there (provider, model): edit the profile once and every terminal
    picks the change up. A start renders none of this — ``build/`` is the
    whole account of what will run — so a render missing at start time is
@@ -375,7 +375,10 @@ What ``osprey build`` and ``osprey up`` do for the web tier
 #. **The start builds each image.** In the preset's local mode
    (``image_source: local``), ``osprey up`` builds one image per render
    (tagged ``<project>:local``, e.g. ``demo-readwrite:local``)
-   from that rendered project — no registry, no CI. Registry mode pulls them
+   from that rendered project — no registry, no CI. Each is built on top of
+   the deployment's own image (``demo:local``), which it builds first: the
+   framework and Claude Code are stored once, and a render's image adds only
+   its render. Registry mode pulls them
    instead; see :ref:`multi-user-registry-images`.
 
 #. **Brings up the web tier.** An nginx reverse proxy (container
@@ -448,7 +451,9 @@ A login whose image is built elsewhere states its ``project``, the
 project the image was built from, in its own file (and may state its
 ``image``); its terminal runs in ``/app/<project>``.
 
-``<tag>`` is ``modules.web_terminals.image_tag``, ``latest`` when unset.
+``<tag>`` is ``modules.web_terminals.image_tag``. The build fills it from
+``images.tag``, the deployment's one tag, when the profile's ``config:`` block
+states no ``image_tag`` of its own; with neither it is ``latest``.
 A ``${VAR}`` in it is expanded from the environment of ``osprey build`` and
 ``osprey up``.
 In registry mode a variable that is unset or empty there is refused by lint,
@@ -461,17 +466,31 @@ images apart by giving ``registry.url`` different paths.
 
 When the profile has a ``deploy:`` block in registry mode, the build writes
 ``deploy.registry.url`` into this ``registry.url``, so the registry is named once.
+A profile with no ``deploy:`` block names it once as ``images.registry``, the
+registry of every image the deployment pulls, and the build writes that here.
 Setting ``registry.url`` in the profile's ``config:`` block
 (``osprey set config.registry.url=<path>``) points the terminal images somewhere
 else, and that value wins.
-A profile with no ``deploy:`` block sets it there.
 
 The scaffolded pipeline builds only the facility's own service images, not
 these, so the facility's pipeline must push them.
-Put that job in ``ci-extra.yml`` (see :doc:`../../deploy-a-facility`).
-Build each image from its rendered project, ``build/<project_name>-<render>``:
-the same render ``image_source: local`` builds as
-``<project_name>-<render>:local``.
+Put that job in ``ops/ci-extra.yml`` (see :doc:`../../deploy-a-facility`).
+Build the deployment's image first, from ``build/.image/<project_name>``, then
+each login's image from its own context, ``build/.image/<project_name>-<render>``,
+naming the deployment's image in a build argument. These are the same builds
+``image_source: local`` runs as ``<project_name>:local`` and
+``<project_name>-<render>:local``:
+
+.. code-block:: bash
+
+   docker build -t "$DEPLOYMENT_IMAGE" \
+     -f build/.image/demo/build/Dockerfile build/.image/demo
+   docker build -t "$REGISTRY/web-terminal-readwrite:$TAG" \
+     --build-arg OSPREY_DEPLOYMENT_IMAGE="$DEPLOYMENT_IMAGE" \
+     -f build/.image/demo-readwrite/build/Dockerfile build/.image/demo-readwrite
+
+A login's image holds only its own render on top of the deployment's, so the
+registry stores the shared layers once per build rather than once per login.
 
 The pipeline pushes the auth sidecar under its name too, unless
 ``modules.web_terminals.auth.image`` pins a published one; see :doc:`login`.
@@ -576,8 +595,8 @@ markdown file, listed in config:
    modules.web_terminals:
      landing:
        notices:
-       - data/landing/working-safely.md
-       - data/landing/local-procedures.md
+       - web/landing/working-safely.md
+       - web/landing/local-procedures.md
        footer: "Example Research Facility control room. Questions: ext. 5555."
 
 The file's first heading (``# Working safely with the agent``) becomes the
@@ -585,7 +604,7 @@ section label, and everything after it becomes the panel. So adding a section
 means writing a file and listing it — there is no schema to learn, and nothing
 about the text lives in ``config.yml``.
 
-``osprey init`` writes a starter ``data/landing/working-safely.md`` into your
+``osprey init`` writes a starter ``web/landing/working-safely.md`` into your
 project. It is yours: rewrite it for your facility, or drop it and list your own
 files instead. Sections appear in the order you list them, and each one gets an
 id from its filename, so you can point someone at
@@ -615,10 +634,10 @@ Logging out and switching users
 
 To log out, use the **Sign out** row in the sidebar footer, as described in
 :ref:`web-terminal-sign-out`. It returns you to the landing page.
-From there, pick another card to open a different user. Logging out ends the
-session for real — the terminal drops its running processes, so the next login
-starts **fresh**. Simply navigating away (without logout) keeps the session
-warm, and returning to the same user reconnects to it.
+From there, pick another card to open a different user. Logging out stops the
+terminal's running processes. The next login resumes your last session: the
+same conversation, in a new process. Simply navigating away (without logout)
+keeps the session warm, and returning to the same user reconnects to it.
 
 
 What the stack records

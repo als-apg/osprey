@@ -142,8 +142,17 @@ def initialize_connectors(
 
     for registration in config.connectors:
         try:
-            module = importlib.import_module(registration.module_path)
-            connector_class = getattr(module, registration.class_name)
+            if registration.loader is not None:
+                connector_class = registration.loader()
+                loaded = (connector_class.__module__, connector_class.__name__)
+                if loaded != (registration.module_path, registration.class_name):
+                    raise RegistryError(
+                        f"its loader returns {'.'.join(loaded)}, but it names "
+                        f"{registration.module_path}.{registration.class_name}"
+                    )
+            else:
+                module = importlib.import_module(registration.module_path)
+                connector_class = getattr(module, registration.class_name)
 
             if registration.connector_type == "control_system":
                 ConnectorFactory.register_control_system(registration.name, connector_class)

@@ -434,7 +434,7 @@ class TestResolveServers:
                 "my-plc": {
                     "command": "python",
                     "args": ["-m", "my_plc_server"],
-                    "hooks": {"pre_tool_use": ["approval", "writes_check"]},
+                    "hooks": {"pre_tool_use": ["approval", "limits"]},
                     "permissions": {"ask": ["set_output"]},
                 }
             }
@@ -446,10 +446,61 @@ class TestResolveServers:
         assert len(rule["hooks"]) == 2
         commands = [h["command"] for h in rule["hooks"]]
         assert any("osprey_approval.py" in c for c in commands)
-        assert any("osprey_writes_check.py" in c for c in commands)
+        assert any("osprey_limits.py" in c for c in commands)
 
-    def test_custom_server_invalid_preset_warns(self, caplog):
-        """Unknown hook preset logs a warning and is skipped."""
+    @pytest.mark.parametrize(
+        ("tool", "reserved"),
+        [
+            ("execute", "built-in tool"),
+            ("execute_file", "built-in tool"),
+            ("pyaml_measure", "built-in tool"),
+            ("channel_write", "built-in tool"),
+            ("queue_add", "queue_*"),
+            ("queue_start", "queue_*"),
+            ("queue_flush", "queue_*"),
+        ],
+    )
+    def test_a_write_tool_with_a_reserved_name_is_refused(self, tool, reserved):
+        """The write hooks recognise the framework's tools on the bare name, so a
+        facility write tool spelled the same is refused instead of gated as one."""
+        cfg = {"servers": {"magnets": {"command": "x", "writes": ["set_current", tool]}}}
+        with pytest.raises(ValueError) as excinfo:
+            resolve_servers(cfg, _base_ctx())
+        message = str(excinfo.value)
+        assert "'magnets' writes entry" in message
+        assert repr(tool) in message
+        assert reserved in message
+
+    def test_a_reserved_name_in_the_write_window_is_refused(self):
+        """An undeclared ``permissions.ask`` tool is gated as a write, so the same
+        name rule holds for it."""
+        cfg = {
+            "servers": {
+                "magnets": {
+                    "command": "x",
+                    "writes": ["set_current"],
+                    "permissions": {"ask": ["mcp__magnets__execute"]},
+                }
+            }
+        }
+        with pytest.raises(ValueError, match="'magnets' permissions entry 'execute'"):
+            resolve_servers(cfg, _base_ctx())
+
+    def test_a_write_tool_with_a_free_name_is_gated(self):
+        cfg = {
+            "servers": {
+                "magnets": {"command": "x", "writes": ["set_current", "execute_ramp"]},
+            }
+        }
+        servers = resolve_servers(cfg, _base_ctx())
+        magnets = next(s for s in servers if s["name"] == "magnets")
+        assert [r["matcher"] for r in magnets["hooks_pre"]] == [
+            "mcp__magnets__set_current",
+            "mcp__magnets__execute_ramp",
+        ]
+
+    def test_custom_server_invalid_preset_is_refused(self):
+        """An unknown hook preset is refused, naming the known ones."""
         ctx = _base_ctx()
         cfg = {
             "servers": {
@@ -461,15 +512,8 @@ class TestResolveServers:
                 }
             }
         }
-        with caplog.at_level(logging.WARNING):
-            servers = resolve_servers(cfg, ctx)
-        plc = [s for s in servers if s["name"] == "my-plc"][0]
-        # Only the valid preset should be in the hooks
-        assert len(plc["hooks_pre"]) == 1
-        assert len(plc["hooks_pre"][0]["hooks"]) == 1
-        assert "osprey_approval.py" in plc["hooks_pre"][0]["hooks"][0]["command"]
-        # Warning should have been logged
-        assert any("bogus" in r.message for r in caplog.records)
+        with pytest.raises(ValueError, match="bogus.*Known presets: approval, limits"):
+            resolve_servers(cfg, ctx)
 
     def test_limits_preset_warns_that_it_only_knows_channel_write(self, caplog):
         """`limits` on a custom server reads like a guarantee it cannot give.
@@ -552,8 +596,8 @@ class TestResolveServers:
             assert "malformed env" in caplog.text and "my-server" in caplog.text
 
     def test_hook_presets_dict_contains_expected_keys(self):
-        """HOOK_PRESETS has the three expected preset names."""
-        assert set(HOOK_PRESETS.keys()) == {"approval", "writes_check", "limits"}
+        """HOOK_PRESETS has the presets a profile may attach to a whole server."""
+        assert set(HOOK_PRESETS.keys()) == {"approval", "limits"}
 
 
 # ---------------------------------------------------------------------------
@@ -1248,21 +1292,41 @@ class TestResolveAgents:
         assert custom[0]["is_custom"] is True
         assert custom[0]["description"] == "Searches the facility DB."
 
-    def test_custom_agent_with_condition_disabled(self):
-        """Custom agent with condition key not in ctx → disabled."""
+    @pytest.mark.parametrize(
+        ("agent_spec", "expected_enabled"),
+        [
+            # condition key not in ctx → disabled
+            pytest.param(
+                {"description": "Needs feature.", "condition": "my_feature"},
+                False,
+                id="condition-disabled",
+            ),
+            # server_dependency on inactive server → disabled
+            pytest.param(
+                {
+                    "description": "Depends on missing server.",
+                    "server_dependency": "nonexistent-server",
+                },
+                False,
+                id="server-dependency-disabled",
+            ),
+            # server_dependency on active server → enabled ("controls" is enabled by default)
+            pytest.param(
+                {"description": "Depends on controls.", "server_dependency": "controls"},
+                True,
+                id="server-dependency-enabled",
+            ),
+        ],
+    )
+    def test_custom_agent_gating(self, agent_spec, expected_enabled):
+        """A custom agent's condition / server_dependency decides whether it is enabled."""
         ctx = _base_ctx()
         servers = resolve_servers({}, ctx)
         agents = resolve_agents(
-            {
-                "agents": {
-                    "cond-agent": {"description": "Needs feature.", "condition": "my_feature"}
-                }
-            },
-            ctx,
-            resolved_servers=servers,
+            {"agents": {"gated-agent": agent_spec}}, ctx, resolved_servers=servers
         )
         names = {a["name"]: a["enabled"] for a in agents}
-        assert names["cond-agent"] is False
+        assert names["gated-agent"] is expected_enabled
 
     def test_custom_agent_with_condition_enabled(self):
         """Custom agent with condition key in ctx → enabled."""
@@ -1279,45 +1343,6 @@ class TestResolveAgents:
         )
         names = {a["name"]: a["enabled"] for a in agents}
         assert names["cond-agent"] is True
-
-    def test_custom_agent_with_server_dependency_disabled(self):
-        """Custom agent with server_dependency on inactive server → disabled."""
-        ctx = _base_ctx()
-        servers = resolve_servers({}, ctx)
-        agents = resolve_agents(
-            {
-                "agents": {
-                    "dep-agent": {
-                        "description": "Depends on missing server.",
-                        "server_dependency": "nonexistent-server",
-                    }
-                }
-            },
-            ctx,
-            resolved_servers=servers,
-        )
-        names = {a["name"]: a["enabled"] for a in agents}
-        assert names["dep-agent"] is False
-
-    def test_custom_agent_with_server_dependency_enabled(self):
-        """Custom agent with server_dependency on active server → enabled."""
-        ctx = _base_ctx()
-        servers = resolve_servers({}, ctx)
-        # "controls" is enabled by default
-        agents = resolve_agents(
-            {
-                "agents": {
-                    "dep-agent": {
-                        "description": "Depends on controls.",
-                        "server_dependency": "controls",
-                    }
-                }
-            },
-            ctx,
-            resolved_servers=servers,
-        )
-        names = {a["name"]: a["enabled"] for a in agents}
-        assert names["dep-agent"] is True
 
     def test_custom_agent_explicitly_disabled(self):
         """Custom agent with enabled: false in config → not created."""

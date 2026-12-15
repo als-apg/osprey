@@ -27,8 +27,16 @@ from osprey.deployment.web_terminals.roster import (
     roster_user_names,
     tier_privileges,
 )
-from osprey.integrations.canopy import LIBRARY_SUBPATH, PAYLOAD_DIRNAME
-from osprey.integrations.canopy.library import library_is_fresh, regeneration_command
+from osprey.integrations.canopy import (
+    FACILITY_COLLECTIONS_SUBPATH,
+    LIBRARY_SUBPATH,
+    PAYLOAD_DIRNAME,
+)
+from osprey.integrations.canopy.library import (
+    configured_screen_sets,
+    library_is_fresh,
+    regeneration_command,
+)
 from osprey_connectors.config import load_project_config
 
 from .refusals import (
@@ -41,8 +49,8 @@ from .refusals import (
     EXIT_NOT_ON_ROSTER,
     EXIT_NOT_OWNER,
     EXIT_ROOT_UID,
+    EXIT_RUNTIME_LIMITS,
     EXIT_RUNTIME_MISSING,
-    EXIT_RUNTIME_PODMAN,
     EXIT_STALE,
     Refusal,
 )
@@ -141,9 +149,56 @@ def _load_deployment(repo: str | None, library: str | None) -> Deployment:
         runtime = get_runtime_command(config)[0]
     except RuntimeError as exc:
         raise Refusal(EXIT_RUNTIME_MISSING, f"no container runtime: {exc}") from None
-    if runtime != "docker":
-        raise Refusal(EXIT_RUNTIME_PODMAN, "push review requires docker in this release")
+    if runtime == "podman":
+        _refuse_unenforced_limits(runtime)
     return Deployment(root, config, Path(library) if library else root / LIBRARY_SUBPATH, runtime)
+
+
+def _refuse_unenforced_limits(runtime: str) -> None:
+    """Refuse a podman that does not show it can hold the review container's limits.
+
+    Podman starts a container whose ``--memory`` and ``--pids-limit`` it cannot
+    apply: rootless on cgroup v1 it drops both with a warning. ``podman info``
+    lists the cgroup controllers podman may use (rootless on cgroup v2, the
+    ones delegated to the user; rootless on cgroup v1, none), so the review
+    runs only when that list holds both ``memory`` and ``pids``. An answer that
+    cannot be read is refused like one that lacks them.
+    """
+    probe = [
+        runtime,
+        "info",
+        "--format",
+        "{{.Host.CgroupsVersion}} {{json .Host.CgroupControllers}}",
+    ]
+    try:
+        done = subprocess.run(probe, capture_output=True, check=False, timeout=60)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise Refusal(EXIT_CONTAINER_START, f"cannot run {runtime} info: {exc}") from None
+    version, _, listed = done.stdout.decode("utf-8", "replace").strip().partition(" ")
+    try:
+        controllers = json.loads(listed)
+    except ValueError:
+        controllers = None
+    known = (
+        done.returncode == 0
+        and version in ("v1", "v2")
+        and isinstance(controllers, list)
+        and all(isinstance(name, str) for name in controllers)
+    )
+    if not known:
+        raise Refusal(
+            EXIT_RUNTIME_LIMITS,
+            f"{runtime} info did not report its cgroup controllers, so the review container's "
+            "memory and pid limits cannot be shown to hold",
+        )
+    missing = [name for name in ("memory", "pids") if name not in controllers]
+    if missing:
+        raise Refusal(
+            EXIT_RUNTIME_LIMITS,
+            f"{runtime} cannot enforce the review container's memory and pid limits here: no "
+            f"{' and no '.join(missing)} cgroup controller (cgroup {version}); push review needs "
+            "cgroup v2 with the memory and pids controllers delegated to this user",
+        )
 
 
 def _refuse_non_owner(library: Path) -> None:
@@ -228,8 +283,16 @@ class _ExclusiveLibraryLock(_SharedLibraryLock):
 
 
 def _check_fresh(deployment: Deployment) -> None:
-    """Refuse unless the library's report covers its files; a report refusal also prints the recovery."""
-    freshness = library_is_fresh(deployment.library)
+    """Refuse unless the library's report covers its files; a report refusal also prints the recovery.
+
+    The navigation's entries and the facility collections' screen members below
+    a declared screen set's folder are held to the set's directory, which the
+    host that reviews a push holds.
+    """
+    screen_sets = configured_screen_sets(deployment.config, deployment.root, deployment.library)
+    freshness = library_is_fresh(
+        deployment.library, screen_sets, deployment.root / FACILITY_COLLECTIONS_SUBPATH
+    )
     if freshness:
         return
     lines = [f"the library {deployment.library} is not fresh:", *freshness.lines]

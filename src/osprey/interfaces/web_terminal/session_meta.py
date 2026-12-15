@@ -10,7 +10,7 @@ sidebar is a transcript, not a key::
       "sessions": {transcript_id: {"title", "title_source": "user"|"auto",
                                    "auto_title", "naming": "done"|"failed",
                                    "last_artifact_id", "layout", "pinned",
-                                   "deleted", "scenario"}},
+                                   "deleted", "scenario", "build"}},
       "last_active": {"session_key", "at"},
       "naming_since": ISO time of the document's first creation
     }
@@ -30,6 +30,12 @@ tombstone, which drops its pin too: the agent record keeps its rows, so the list
 the ledger's write point and the backfill all read :func:`deleted_ids` to keep it
 from coming back. A naming that is in flight lives in memory only
 (``app.state.session_naming_pending``): a restart must retry it, not believe it.
+``build`` is the fingerprint of the build the session's agent last started a turn
+under (:func:`current_build`). The document outlives ``osprey build``, so a
+session can be entered under another build than the one stamped: it is then
+*rebuilt* (:func:`rebuilt`) until its agent starts a turn and is told
+(:func:`take_rebuild`). A session with no stamp is not rebuilt; it is stamped at
+its next spawn (:func:`stamp_build`).
 
 Like the transcript map the document is best-effort durable: no location keeps it
 in memory, a failed write is logged, and a damaged file loads as defaults.
@@ -55,6 +61,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from osprey.agent_runner.claude_state import RENDER_MANIFEST
 from osprey.interfaces.web_terminal._json_store import read_json_object, write_json_atomic
 from osprey.interfaces.web_terminal.session_key import is_posture_key
 from osprey.stores import session_ledger
@@ -68,12 +75,14 @@ __all__ = [
     "LayoutTooLarge",
     "SESSION_DELETED_FRAME",
     "SESSION_PINNED_FRAME",
+    "SESSION_REBUILT_FRAME",
     "SESSION_TRANSCRIPT_FRAME",
     "STORE_FILENAME",
     "backfill_ledger",
     "backfill_rows",
     "check_identity",
     "clean_layout",
+    "current_build",
     "deleted_ids",
     "get",
     "get_last_active",
@@ -83,6 +92,7 @@ __all__ = [
     "mark_seeded",
     "naming_since",
     "pinned_ids",
+    "rebuilt",
     "record_transcript_move",
     "set_auto_title",
     "set_last_active",
@@ -90,7 +100,9 @@ __all__ = [
     "set_layout",
     "set_pinned",
     "set_title",
+    "stamp_build",
     "store_path",
+    "take_rebuild",
 ]
 
 #: The document's name, beside ``session-transcripts.json``.
@@ -104,6 +116,9 @@ SESSION_DELETED_FRAME = "session_deleted"
 
 #: The hub frame type that tells every tab a session was pinned or unpinned.
 SESSION_PINNED_FRAME = "session_pinned"
+
+#: The hub frame type that tells every tab a session's agent now knows of the rebuild.
+SESSION_REBUILT_FRAME = "session_rebuilt"
 
 _TITLE_SOURCES = ("user", "auto")
 _NAMING_STATES = ("done", "failed")
@@ -239,6 +254,7 @@ def _clean_session(raw: Any) -> dict[str, Any] | None:
         "pinned": _str_or_none(raw.get("pinned")),
         "deleted": _str_or_none(raw.get("deleted")),
         "scenario": _str_or_none(raw.get("scenario")),
+        "build": _str_or_none(raw.get("build")),
     }
 
 
@@ -253,6 +269,7 @@ def _blank() -> dict[str, Any]:
         "pinned": None,
         "deleted": None,
         "scenario": None,
+        "build": None,
     }
 
 
@@ -463,6 +480,87 @@ def set_layout(app, tid: str, layout: Any) -> dict[str, Any]:
         entry["layout"] = cleaned
         _persist(app, document)
     return dict(entry)
+
+
+def current_build(app) -> str | None:
+    """The fingerprint of the build this hub serves, or ``None`` when it states none.
+
+    ``creation.preset_hash`` of the manifest ``osprey build`` stamps into the
+    render (``app.state.project_cwd``): the one fingerprint a build has. Read
+    again only when the manifest file changed.
+    """
+    project = getattr(app.state, "project_cwd", None)
+    if not project:
+        return None
+    path = Path(project) / RENDER_MANIFEST
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    signature = (stat.st_mtime_ns, stat.st_size)
+    held = getattr(app.state, "build_fingerprint", None)
+    if held is not None and held[0] == signature:
+        cached: str | None = held[1]
+        return cached
+    manifest = read_json_object(path) or {}
+    creation = manifest.get("creation")
+    fingerprint = _str_or_none(creation.get("preset_hash")) if isinstance(creation, dict) else None
+    app.state.build_fingerprint = (signature, fingerprint)
+    return fingerprint
+
+
+def _rebuilt(entry: Mapping[str, Any] | None, build: str | None) -> bool:
+    stamp = (entry or {}).get("build")
+    return bool(stamp and build and stamp != build and not (entry or {}).get("deleted"))
+
+
+def rebuilt(app, tid: str) -> bool:
+    """Whether *tid* is stamped with another build than the one this hub serves."""
+    return _rebuilt(_document(app)["sessions"].get(tid), current_build(app))
+
+
+def stamp_build(app, tid: str) -> None:
+    """Stamp *tid* with this hub's build when it has no stamp (a spawn's write).
+
+    A stamp of another build is left for :func:`take_rebuild`, which the agent's
+    next turn makes.
+    """
+    build = current_build(app)
+    if build is None:
+        return
+    document = _document(app)
+    held = document["sessions"].get(tid) or {}
+    if held.get("build") or held.get("deleted"):
+        return
+    _entry(document, tid)["build"] = build
+    _persist(app, document)
+
+
+def take_rebuild(app, tid: str) -> bool:
+    """Stamp *tid* with this hub's build; whether it was stamped with another.
+
+    The agent's turn start: a ``True`` is answered once per rebuild, and every
+    tab is sent ``session_rebuilt {transcript_id}`` with it.
+    """
+    build = current_build(app)
+    if build is None:
+        return False
+    document = _document(app)
+    held = document["sessions"].get(tid) or {}
+    if held.get("deleted") or held.get("build") == build:
+        return False
+    was_rebuilt = _rebuilt(held, build)
+    _entry(document, tid)["build"] = build
+    _persist(app, document)
+    if not was_rebuilt:
+        return False
+    broadcaster = getattr(app.state, "broadcaster", None)
+    if broadcaster is not None:
+        try:
+            broadcaster.broadcast({"type": SESSION_REBUILT_FRAME, "transcript_id": tid})
+        except Exception:  # a frame is a hint; the next listing carries the stamp anyway
+            logger.warning("Could not send the session_rebuilt frame", exc_info=True)
+    return True
 
 
 def get_last_active(app) -> dict[str, Any] | None:

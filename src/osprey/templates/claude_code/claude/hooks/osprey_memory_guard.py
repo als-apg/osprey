@@ -56,8 +56,10 @@ stdin ──► Parse JSON
 
 Gate for every file-writing tool the permission floor leaves reachable. Claude
 Code writes files through ``Write``, ``Edit`` and ``NotebookEdit``; ``Edit`` is
-denied outright by the ``DENY_DEFAULTS`` floor, so this hook gates the other
-two. Leaving either ungated is the whole failure this hook exists to prevent.
+denied outright by the ``DENY_DEFAULTS`` floor (and gated by the edit guard,
+``osprey_edit_guard.py``, in a render whose profile lifts it), so this hook
+gates the other two. Leaving either ungated is the whole failure this hook
+exists to prevent.
 
 ``Write`` is held to the Claude Code memory directory for the current project
 (``$CLAUDE_CONFIG_DIR/projects/<encoded>/memory/``, with ``~/.claude`` as the

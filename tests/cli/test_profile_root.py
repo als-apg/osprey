@@ -3,8 +3,8 @@
 Location is the type. A profile file is a login (kind ``tier``) when its parent
 directory is ``tiers`` and a ``profile.yml`` sits beside that directory, and a
 root otherwise. The bundled ``presets/tiers/`` directory marks login presets in
-the package. A file in the retired layer directory is read as a tier for the
-deprecation window, with one warning naming the rewrite. The predicate looks
+the package. A profile root that keeps the retired layer directory is refused
+with the command that moves its files. The predicate looks
 exactly one level and never walks upward. A layer file with no root beside it
 cannot stand alone, so it raises rather than building something silently
 incomplete, and a plain ``<name>.yml`` in ``apps/`` — which holds applications
@@ -13,7 +13,6 @@ only — is refused by name.
 
 from __future__ import annotations
 
-import logging
 from pathlib import Path
 
 import pytest
@@ -118,26 +117,22 @@ def test_layer_predicate_does_not_walk_upward(tmp_path: Path, dirname: str) -> N
     assert kind is ProfileKind.ROOT
 
 
-# ── the retired layer directory during the deprecation window ─────────────────────────────────
+# ── the retired layer directory ───────────────────────────────────────────────────
 
 
-def test_layer_file_resolves_as_a_tier_with_one_warning(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    """A the retired layer directory file is a tier, with a single warning naming the rewrite."""
+@pytest.mark.parametrize("rel", ["profile.yml", f"{RETIRED_LAYER_DIRNAME}/reader.yml"])
+def test_a_root_keeping_the_retired_layer_directory_is_refused(tmp_path: Path, rel: str) -> None:
+    """Its root profile and the files in it are refused, naming the move and its command."""
     root = _repo(tmp_path, f"{RETIRED_LAYER_DIRNAME}/reader.yml")
-    render = root / RETIRED_LAYER_DIRNAME / "reader.yml"
 
-    with caplog.at_level(logging.WARNING, logger="osprey.cli.profile_root"):
-        first = resolve_profile_root(render)
-        second = resolve_profile_root(render)
+    with pytest.raises(BuildProfileError) as excinfo:
+        resolve_profile_root(root / rel)
 
-    assert first == second == (root.resolve(), ProfileKind.TIER)
-    warnings = [r for r in caplog.records if r.levelno >= logging.WARNING]
-    assert len(warnings) == 1
-    text = warnings[0].getMessage()
-    assert "tiers/" in text
-    assert text.rstrip(".").endswith("run `osprey init --revalidate`")
+    message = str(excinfo.value)
+    assert "'tiers/'" in message
+    assert message.rstrip(".").endswith(
+        "Run `osprey init --revalidate` to move every file into 'tiers/'"
+    )
 
 
 def test_retired_layer_file_without_a_root_raises(tmp_path: Path) -> None:

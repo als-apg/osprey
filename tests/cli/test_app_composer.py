@@ -5,8 +5,8 @@ CLAUDE.md template and its channel-finder mode — and its own ``config:`` sits
 over the host's facts: the host's config minus the host's server switches and
 minus every write switch. Permissions are kept and unioned, so the host's floor
 deny survives into every app. Whatever the two say, an app render cannot write:
-the composer pins ``control_system.writes: never``, keeps no retired
-``writes_enabled`` leaf, and selects ``writes-check``. Every
+the composer pins ``control_system.writes: never`` and selects
+``writes-check``. Every
 other top-level key, the data bundle and the provenance are the host's.
 """
 
@@ -23,7 +23,11 @@ from osprey.cli.build_profile_archiver import _expand_dotted
 from osprey.cli.build_profile_emit import effective_config_subtree
 from osprey.cli.build_profile_load import load_profile
 from osprey.cli.build_profile_merge import resolve_profile_document
-from osprey.cli.build_profile_presets import _presets_dir, preset_data_bundle
+from osprey.cli.build_profile_presets import (
+    DEFAULT_DATA_BUNDLE,
+    _presets_dir,
+    preset_data_bundle,
+)
 from osprey.cli.templates.claude_code import _channel_directory_context, _graphdb_configured
 from osprey.deployment.web_terminals.lint import lint_shared_render
 from osprey.registry.mcp import resolve_servers
@@ -40,7 +44,6 @@ _WRITES = "control_system.writes"
 
 _HOST = {
     "name": "Facility",
-    "data": "data",
     "provider": "anthropic",
     "model": "opus",
     "env": {"defaults": {"FACILITY": "test"}},
@@ -56,8 +59,7 @@ _HOST = {
     "mcp_servers": {"facility_tool": {"command": "facility-tool"}},
     "config": {
         "control_system.type": "virtual_accelerator",
-        "control_system.writes_enabled": True,
-        "control_system.connector.epics.writes_enabled": True,
+        "control_system.writes": "allowed",
         "control_system.connector.epics.timeout_s": 5.0,
         "claude_code.servers.bluesky.enabled": True,
         "claude_code.permissions.deny": [_SETUP_PATCH],
@@ -83,7 +85,7 @@ _APP = {
     "provenance": {"preset": "logbook"},
     "config": {
         "claude_code.servers.controls.enabled": False,
-        "control_system.writes_enabled": False,
+        "control_system.writes": "never",
         "web.theme": "retro",
     },
 }
@@ -102,7 +104,6 @@ def _repo(tmp_path: Path, app: dict, host: dict | None = None) -> Path:
     config the test hands it, so the login is always sealed.
     """
     repo = tmp_path / "repo"
-    (repo / "data").mkdir(parents=True, exist_ok=True)
     host = dict(host if host is not None else _HOST)
     host["config"] = {"modules.web_terminals.shared": ["logbook"], **(host.get("config") or {})}
     _write_yaml(repo / "profile.yml", host)
@@ -132,8 +133,7 @@ def _leaves(config: dict) -> dict:
 
 def _materialized_repo(repo: Path, host_preset: str, host_config: dict | None = None) -> Path:
     """A deployment extending ``host_preset`` with every bundled app materialized."""
-    (repo / "data").mkdir(parents=True)
-    host: dict = {"extends": host_preset, "name": "Flagship", "data": "data"}
+    host: dict = {"extends": host_preset, "name": "Flagship"}
     if host_config:
         host["config"] = host_config
     _write_yaml(repo / "profile.yml", host)
@@ -240,7 +240,7 @@ def test_writes_check_is_not_duplicated(tmp_path: Path) -> None:
 def test_other_top_level_keys_are_the_hosts_verbatim(tmp_path: Path) -> None:
     raw = _resolve(_repo(tmp_path, _APP))
 
-    for key in ("provider", "model", "env", "dispatch", "data", "mcp_servers"):
+    for key in ("provider", "model", "env", "dispatch", "mcp_servers"):
         assert raw[key] == _HOST[key], key
 
 
@@ -390,13 +390,8 @@ def test_permissions_are_unioned_in_one_spelling(tmp_path: Path, spelling: dict)
 @pytest.mark.parametrize(
     "host_writes",
     [
-        {"control_system.writes_enabled": True},
-        {"control_system": {"writes_enabled": True}},
-        {"control_system.connector.epics.writes_enabled": True},
-        {"control_system.connector": {"epics": {"writes_enabled": True}}},
-        {"control_system.connector.tango.writes_enabled": True},
-        {"control_system.connector": {"mypackage.Site": {"writes_enabled": True}}},
         {"control_system.writes": "allowed"},
+        {"control_system.writes": "asked"},
         {"control_system": {"writes": "allowed"}},
     ],
 )
@@ -405,21 +400,6 @@ def test_host_write_switches_never_reach_an_app(tmp_path: Path, host_writes: dic
     leaves = _leaves(_resolve(_repo(tmp_path, _APP, host=host))["config"])
 
     assert leaves[_WRITES] == "never"
-    assert not [p for p in leaves if p.endswith("writes_enabled")], leaves
-
-
-def test_an_old_key_app_that_arms_writes_renders_never(tmp_path: Path) -> None:
-    app = dict(
-        _APP,
-        config={
-            "control_system.writes_enabled": True,
-            "control_system.connector": {"epics": {"writes_enabled": True}},
-        },
-    )
-    leaves = _leaves(_resolve(_repo(tmp_path, app))["config"])
-
-    assert leaves[_WRITES] == "never"
-    assert not [p for p in leaves if p.endswith("writes_enabled")], leaves
 
 
 def test_an_app_spelling_never_renders_never(tmp_path: Path) -> None:
@@ -430,31 +410,13 @@ def test_an_app_spelling_never_renders_never(tmp_path: Path) -> None:
 
 def test_a_connector_block_the_host_has_is_kept_without_a_pin(tmp_path: Path) -> None:
     leaves = _leaves(_resolve(_repo(tmp_path, _APP))["config"])
-    assert "control_system.connector.epics.writes_enabled" not in leaves
     assert leaves["control_system.connector.epics.timeout_s"] == 5.0
 
 
-@pytest.mark.parametrize("connector", ["virtual_accelerator", "doocs", "tango"])
+@pytest.mark.parametrize("connector", ["virtual_accelerator", "doocs", "tango", "opcua"])
 def test_no_connector_block_is_created(tmp_path: Path, connector: str) -> None:
     leaves = _leaves(_resolve(_repo(tmp_path, _APP))["config"])
     assert not [p for p in leaves if p.startswith(f"control_system.connector.{connector}.")]
-
-
-def test_no_retired_leaf_is_pinned_for_a_block_that_held_only_its_switch(
-    tmp_path: Path,
-) -> None:
-    """The tier key alone states an app's posture: no per-type pin keeps a block alive."""
-    host = dict(
-        _HOST,
-        config={
-            "control_system.type": "epics",
-            "control_system.connector.virtual_accelerator.writes_enabled": True,
-        },
-    )
-    leaves = _leaves(_resolve(_repo(tmp_path, _APP, host=host))["config"])
-    connector = {p: v for p, v in leaves.items() if p.startswith("control_system.connector.")}
-    assert connector == {}
-    assert leaves[_WRITES] == "never"
 
 
 def test_a_dotted_custom_type_gets_no_per_type_pin(tmp_path: Path) -> None:
@@ -462,13 +424,12 @@ def test_a_dotted_custom_type_gets_no_per_type_pin(tmp_path: Path) -> None:
         _HOST,
         config={
             "control_system.type": "mypackage.Site",
-            "control_system.connector": {"mypackage.Site": {"writes_enabled": True, "url": "x"}},
+            "control_system.writes": "allowed",
         },
     )
     config = _resolve(_repo(tmp_path, _APP, host=host))["config"]
     assert not [k for k in config if k.startswith("control_system.connector.mypackage")]
     assert config[_WRITES] == "never"
-    assert "control_system.writes_enabled" not in config
 
 
 @pytest.mark.parametrize(
@@ -477,15 +438,15 @@ def test_a_dotted_custom_type_gets_no_per_type_pin(tmp_path: Path) -> None:
         _HOST["config"],
         {
             "control_system.type": "epics",
-            "control_system.writes_enabled": True,
+            "control_system.writes": "allowed",
             "control_system.connector.epics.address_list": "10.0.0.1",
-            "control_system.connector.epics.writes_enabled": True,
         },
         {
             "control_system": {
                 "type": "epics",
+                "writes": "allowed",
                 "connector": {
-                    "epics": {"address_list": "10.0.0.1", "writes_enabled": True},
+                    "epics": {"address_list": "10.0.0.1"},
                     "virtual_accelerator": {"serving": "in_process"},
                 },
             }
@@ -510,14 +471,13 @@ def test_every_bundled_app_render_has_the_flagship_targets(flagship_repo: Path, 
 _SINGLE_TARGET_HOSTS = {
     "epics-only": {
         "control_system.type": "epics",
-        "control_system.writes_enabled": True,
+        "control_system.writes": "allowed",
         "control_system.connector.epics.address_list": "10.0.0.1",
         "claude_code.permissions.deny": [_SETUP_PATCH],
     },
     "va-only": {
         "control_system.type": "virtual_accelerator",
-        "control_system.writes_enabled": True,
-        "control_system.connector.virtual_accelerator.writes_enabled": True,
+        "control_system.writes": "allowed",
         "claude_code.permissions.deny": [_SETUP_PATCH],
     },
 }
@@ -528,7 +488,7 @@ _SINGLE_TARGET_HOSTS = {
 def test_every_bundled_app_render_has_a_single_target_hosts_targets(
     tmp_path: Path, host_shape: str, app: str
 ) -> None:
-    """An app's own per-type write pins never count as a connector block."""
+    """An app render on a single-target host has that one target and no other."""
     host_config = _SINGLE_TARGET_HOSTS[host_shape]
     host = dict(_HOST, config=host_config)
     path = tmp_path / "repo" / "tiers" / f"{app}.yml"
@@ -637,8 +597,10 @@ def test_preset_data_bundle_refuses_an_app(name: str) -> None:
 
 
 def test_preset_data_bundle_still_answers_for_a_deployment() -> None:
-    assert preset_data_bundle("demo") == preset_data_bundle("demo")
-    assert isinstance(preset_data_bundle(None), str)
+    # hello-world reads its own bundle, which differs from the fallback default.
+    assert preset_data_bundle("hello-world") == "hello_world"
+    assert preset_data_bundle("demo") == "demo"
+    assert preset_data_bundle(None) == DEFAULT_DATA_BUNDLE
 
 
 # ── the lint that guards the pins ───────────────────────────────────────────
@@ -656,6 +618,7 @@ def test_lint_passes_a_pinned_render() -> None:
             "claude_code.permissions.deny": [_SETUP_PATCH],
             "web.config_panel.enabled": False,
             "web.scaffold_gallery.write_enabled": False,
+            "web.terminal": False,
         },
     }
     assert lint_shared_render(render) == []
@@ -711,6 +674,7 @@ def test_lint_tolerates_a_retired_leaf_that_is_off() -> None:
             "claude_code.permissions.deny": [_SETUP_PATCH],
             "web.config_panel.enabled": False,
             "web.scaffold_gallery.write_enabled": False,
+            "web.terminal": False,
         },
     }
     assert lint_shared_render(render) == []

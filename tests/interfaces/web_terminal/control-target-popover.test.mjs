@@ -59,6 +59,7 @@ import { stubEventSource } from '../_support/event-source.mjs';
 const SESSION = 'aaaaaaaa-1111-2222-3333-444444444444';
 const CHIP = '../../../src/osprey/interfaces/web_terminal/static/js/control-target-chip.js';
 const POPOVER = '../../../src/osprey/interfaces/web_terminal/static/js/control-target-popover.js';
+const REVIEW = '../../../src/osprey/interfaces/web_terminal/static/js/write-request-review.js';
 
 const FACTS = '../../../src/osprey/interfaces/web_terminal/static/js/control-target-facts.js';
 const { STOP_NOT_TAKEN_SENTENCE: STOP_NOT_TAKEN, TURN_ON_SENTENCE: TURN_ON } = await import(FACTS);
@@ -2654,20 +2655,24 @@ describe('the programs section while open', () => {
     expect(isOpen()).toBe(true);
   });
 
-  test('an open approve card and the focus on Approve survive the re-read', async () => {
+  test('Review gives way to the review dialog, open on that request', async () => {
     programs = { listing: { requests: [requestOf()], authorizations: [] }, card: requestOf() };
     await bootOpen();
     /** @type {HTMLButtonElement} */ (document.querySelector('.wa-review')).click();
     await flush();
-    const approve = () =>
-      /** @type {HTMLButtonElement|null} */ (document.querySelector('.wa-card .wa-approve'));
-    approve()?.focus();
-    expect(document.activeElement).toBe(approve());
 
-    await chipModule.refetch();
-    await flush();
-    expect(document.querySelector('.wa-card')).not.toBeNull();
-    expect(document.activeElement).toBe(approve());
+    expect(isOpen()).toBe(false);
+    const review = await import(REVIEW);
+    expect(review.isReviewOpen()).toBe(true);
+    expect(
+      document.querySelector('.wa-review-item[aria-current="true"]')?.getAttribute('data-request')
+    ).toBe(REQUEST);
+    expect(document.querySelector('.wa-review-detail .wa-card')?.getAttribute('data-request')).toBe(
+      REQUEST
+    );
+    // Reviewing is the dialog's: the popover shows no card.
+    expect(popEl()?.querySelector('.wa-card')).toBeNull();
+    review.closeWriteRequestReview();
   });
 
   test('no programs read is made while the popover is closed', async () => {

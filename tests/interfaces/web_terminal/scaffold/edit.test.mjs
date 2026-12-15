@@ -824,3 +824,133 @@ describe('every scaffold write reaches the per-user-prefixed URL', () => {
     expect(write?.[0]).toBe(url);
   });
 });
+
+// ---------------------------------------------------------------------------
+// saveOverride through the front-matter form -- keys the form does not show
+// ---------------------------------------------------------------------------
+
+describe('saving a subagent through the front-matter form', () => {
+  const AGENT = [
+    '---',
+    'name: channel-finder',
+    'description: Finds channels',
+    '# the tools this agent may call',
+    'tools:',
+    '  - Read',
+    '  - mcp__channel-finder__search',
+    'summary: "Looks up channel names: by system"',
+    'model: sonnet',
+    'maxTurns: 12',
+    '---',
+    '',
+    'You find channels.',
+    '',
+  ].join('\n');
+
+  /**
+   * Render the real edit form for `content`; return the gallery, its edit
+   * actions, and the content of every PUT the save sends.
+   * @param {string} content
+   */
+  async function openForm(content) {
+    /** @type {string[]} */
+    const saved = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((/** @type {string} */ _url, /** @type {any} */ init) => {
+        if (init && init.method === 'PUT') saved.push(JSON.parse(init.body).content);
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ content, artifacts: [], untracked: [] }),
+        });
+      })
+    );
+    const gallery = makeEditGallery({
+      selectedArtifact: { name: 'agents/channel-finder', status: 'user-owned' },
+    });
+    await createScaffoldGalleryEditForm(
+      /** @type {ScaffoldGalleryEditFormHost} */ (/** @type {unknown} */ (gallery))
+    ).renderEdit();
+    return { gallery, edit: createScaffoldGalleryEdit(gallery), saved };
+  }
+
+  /**
+   * @param {TestEditGallery} gallery
+   * @param {string} key
+   * @param {string} value
+   */
+  function setField(gallery, key, value) {
+    const field = /** @type {Record<string, HTMLInputElement>} */ (
+      gallery.detailContentEl._frontMatterFields
+    )[key];
+    field.value = value;
+    field.dispatchEvent(new Event('input'));
+  }
+
+  test('an untouched save writes the file back byte for byte', async () => {
+    const { edit, saved } = await openForm(AGENT);
+    await edit.saveOverride();
+    expect(saved).toEqual([AGENT]);
+  });
+
+  test('editing one field keeps every key the form does not show', async () => {
+    const { gallery, edit, saved } = await openForm(AGENT);
+    setField(gallery, 'model', 'opus');
+    await edit.saveOverride();
+    expect(saved).toEqual([AGENT.replace('model: sonnet', 'model: opus')]);
+  });
+
+  test('a body edit leaves the front matter as it was', async () => {
+    const { gallery, edit, saved } = await openForm(AGENT);
+    const body = /** @type {HTMLTextAreaElement} */ (gallery.detailContentEl._bodyTextarea);
+    body.value = '\nYou find channels fast.\n';
+    await edit.saveOverride();
+    expect(saved).toEqual([AGENT.replace('You find channels.', 'You find channels fast.')]);
+  });
+
+  test('a cleared field drops its line and a new one is added before the closing fence', async () => {
+    const { gallery, edit, saved } = await openForm(AGENT);
+    setField(gallery, 'maxTurns', '');
+    setField(gallery, 'disallowedTools', 'Bash, Write');
+    await edit.saveOverride();
+    expect(saved).toEqual([AGENT.replace('maxTurns: 12\n', 'disallowedTools: "Bash, Write"\n')]);
+  });
+
+  test('typing over a block-list value replaces the whole block', async () => {
+    const content = AGENT.replace('maxTurns: 12', 'disallowedTools:\n  - Bash\n  - Write');
+    const { gallery, edit, saved } = await openForm(content);
+    setField(gallery, 'disallowedTools', 'Bash');
+    await edit.saveOverride();
+    expect(saved).toEqual([
+      content.replace('disallowedTools:\n  - Bash\n  - Write', 'disallowedTools: Bash'),
+    ]);
+  });
+
+  test('a plain file opened after an agent saves its own text, not the agent form', async () => {
+    const { gallery, edit, saved } = await openForm(AGENT);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((/** @type {string} */ _url, /** @type {any} */ init) => {
+        if (init && init.method === 'PUT') saved.push(JSON.parse(init.body).content);
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ content: 'plain rule', artifacts: [], untracked: [] }),
+        });
+      })
+    );
+    gallery.selectedArtifact = { name: 'rules/facility', status: 'user-owned' };
+    await createScaffoldGalleryEditForm(
+      /** @type {ScaffoldGalleryEditFormHost} */ (/** @type {unknown} */ (gallery))
+    ).renderEdit();
+    await edit.saveOverride();
+    expect(saved).toEqual(['plain rule']);
+  });
+
+  test('a value with a double quote is written as a valid quoted string', async () => {
+    const { gallery, edit, saved } = await openForm(AGENT);
+    setField(gallery, 'description', 'Finds "channels": fast');
+    await edit.saveOverride();
+    expect(saved[0]).toContain('description: "Finds \\"channels\\": fast"\n');
+    expect(saved[0]).toContain('tools:\n  - Read\n  - mcp__channel-finder__search\n');
+  });
+});

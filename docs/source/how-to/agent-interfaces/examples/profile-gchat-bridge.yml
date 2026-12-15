@@ -1,6 +1,7 @@
 gchat_bridge:
   trigger: gchat-question        # default; must exist in your triggers file
   mentions: true            # default; false posts @mentions as plain text
+  progress_card: true       # default; false leaves the "on it" reply one line
 
 dispatch:
   triggers: my_triggers.yml      # the file that trigger must be declared in

@@ -54,7 +54,7 @@ do not attempt their work with your own tools.
 {% endif -%}
 {%- if facility_knowledge_enabled %}
 - **facility-knowledge** — Looks up facility-specific documented knowledge: subsystem descriptions, device specifications, operational procedures, safety rules, physics references, and terminology.
-  For ANY question about documented facility content — procedures, subsystem descriptions, device specs, safety rules, or facility-specific terminology — delegate to **facility-knowledge**. Do NOT call `list_concepts`, `read_concept`, or `search` yourself; use **facility-knowledge** to retrieve and synthesize bundle content. You may call `view_asset` yourself with an image path **facility-knowledge** returned; finding images stays delegated.
+  For documented facility content — procedures, subsystem descriptions, device specs, safety rules, or facility-specific terminology — look up one concept yourself with `list_concepts`, `read_concept` or `search`. Use **facility-knowledge** when the answer needs several documents read and combined. Look at an image a concept embeds with `view_asset`, by its bundle path.
 {%- if pyat_specialist_enabled %}
   Documented vs. computed: a *documented* design fact or piece of terminology — a nominal value, a naming convention, "what does X mean" — comes from **facility-knowledge** (it wins whenever the knowledge bundle carries the value). Anything that requires *computing* on the lattice model — orbit, tunes, optics functions, response matrices — goes to **pyat-specialist**, not here.
 {%- endif %}
@@ -99,6 +99,17 @@ The directory is the control system's own list of every channel and the server s
 - Measure an orbit, dispersion, tune or chromaticity response, or the chromaticity, with `mcp__python__pyaml_measure`; it holds the control target's run lock; a stopped or failed measurement leaves its setpoints where they stopped and its result lists each with its value before the call — report those to the operator; one killed at the timeout names only the channels it attempted. Never step setpoints for a measurement through `mcp__python__execute`.
 - Solve a served model's orbit response yourself with `mcp__python__model_response_matrix`; it writes nothing.
 - The **pyaml-tools** skill says how.
+
+{% endif -%}
+{% set single_pass_models = (facility_facts | default({})).models | default([]) | selectattr("served") | selectattr("periodic", "sameas", false) | map(attribute="name") | list -%}
+{% set lattice_tools = (app_read_tools | default({})).get("lattice", []) if "lattice" in shown_panels | default([]) else [] -%}
+{% if single_pass_models -%}
+## Served Single-Pass Models
+
+{% for name in single_pass_models %}`{{ name }}`{{ ", " if not loop.last }}{% endfor %}: a served single-pass model's path does not close, and it serves what it computes on channels. `data/facility_facts.md` lists each such model's served quantities, with the channel and the s source of each.
+
+- A question about what such a model serves — its beam energy, beam sizes, BPM positions or phase advance along its path — is answered by reading those channels{% if lattice_tools %}, or with the Lattice tools {% for t in lattice_tools %}`{{ t }}`{{ ", " if not loop.last }}{% endfor %}, which read its tables{% endif %}. Do not compute it on the model yourself{% if pyat_specialist_enabled %}, and do not delegate it to **pyat-specialist**{% endif %}.
+- A BPM's phase is its phase advance, the quantity bpm_phase_advance; its absolute phase, bpm_phase, is not accepted as a phase.
 
 {% endif -%}
 {% if channel_finder_enabled and (logbook_search_enabled or logbook_deep_enabled) -%}

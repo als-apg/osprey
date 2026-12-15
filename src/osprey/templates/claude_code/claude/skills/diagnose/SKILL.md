@@ -94,7 +94,10 @@ back NaN or INVALID, check each served physics model:
    server's tool, `mcp__controls__channel_read`). A value of `ok` means the
    model's engine serves it; any other value is the engine's own error text.
 3. **Model log** — `Read` each model's log, one JSON record per line
-   (`instance`, `pid`, `model`, `event`, ...):
+   (`instance`, `pid`, `model`, `event`, ...). The logs sit under the
+   deployment root's `var/simulator/`: on a host this session runs in `build/`,
+   so prefix the paths below with `../`; in a container the project directory
+   holds `var/` itself, so read them as written.
    - the `standin` target: `var/simulator/standin/<model>.log`
    - the `va` target and the in-process mock: `var/simulator/<model>.log`,
      keeping only records whose `instance` is `virtual_accelerator` or

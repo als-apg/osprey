@@ -1,0 +1,175 @@
+{
+ "record": "osprey-mml-record/1",
+ "value": {
+  "class": "struct",
+  "elements": [
+   [
+    {
+     "class": "double",
+     "data": [
+      "4022000000000000"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "generic_entry"
+     ],
+     "size": [
+      1,
+      13
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "<copy>/generic/stb_setpv.m:3"
+     ],
+     "size": [
+      1,
+      28
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [],
+     "size": [
+      0,
+      0
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [],
+     "size": [
+      0,
+      0
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [],
+     "size": [
+      0,
+      0
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [],
+     "size": [
+      0,
+      0
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [],
+     "size": [
+      0,
+      0
+     ]
+    },
+    {
+     "class": "cell",
+     "data": [
+      {
+       "class": "char",
+       "rows": [
+        "<copy>/generic/stb_setpv.m:3"
+       ],
+       "size": [
+        1,
+        28
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "<copy>/machine/stb_secret.m:4"
+       ],
+       "size": [
+        1,
+        29
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "<copy>/machine/stb_main.m:8"
+       ],
+       "size": [
+        1,
+        27
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "<harness>/osprey/packages/osprey-facility/src/osprey_facility/layers/mml/matlab/observe/mml_observe_entry.m:26"
+       ],
+       "size": [
+        1,
+        110
+       ]
+      }
+     ],
+     "size": [
+      1,
+      4
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "generic_entry:generic/stb_setpv.m"
+     ],
+     "size": [
+      1,
+      33
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "mml_stub_entry"
+     ],
+     "size": [
+      1,
+      14
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [],
+     "size": [
+      0,
+      0
+     ]
+    }
+   ]
+  ],
+  "fields": [
+   "n",
+   "kind",
+   "site",
+   "catch",
+   "handler",
+   "class",
+   "identifier",
+   "message",
+   "stack",
+   "breakpoint",
+   "recorder",
+   "recorder_error"
+  ],
+  "size": [
+   1,
+   1
+  ]
+ }
+}

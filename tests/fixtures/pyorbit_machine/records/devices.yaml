@@ -1,0 +1,4 @@
+# The line's three beam position monitors; the build places each at its deck s.
+- {id: LN/BPM1, class: BeamPositionMonitor, label: BPM 1}
+- {id: LN/BPM2, class: BeamPositionMonitor, label: BPM 2}
+- {id: LN/BPM3, class: BeamPositionMonitor, label: BPM 3}

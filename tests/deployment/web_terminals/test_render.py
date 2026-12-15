@@ -13,6 +13,7 @@ import pytest
 import yaml
 from jinja2 import Environment, Template
 
+from osprey.deployment import run_once
 from osprey.deployment.web_terminals import render as render_module
 from osprey.deployment.web_terminals.artifacts import web_artifacts_dir
 from osprey.deployment.web_terminals.auth_credentials import AUTH_ENV_FILENAME
@@ -38,6 +39,7 @@ from osprey.deployment.web_terminals.render import (
     origin_host,
     render_web_terminals,
     terminal_secret_env_var,
+    web_stack_service_names,
 )
 from osprey.deployment.web_terminals.roster import RENDER_CATALOG_REQUIRED
 from osprey.docs_links import PERIMETER_LIMITS_URL
@@ -293,7 +295,7 @@ def test_nginx_image_defaults_when_config_omits_it() -> None:
     compose = yaml.safe_load(artifacts["docker-compose.web.yml"])
 
     # Assert
-    assert compose["services"]["nginx"]["image"] == "nginx:1.31.9-alpine"
+    assert compose["services"]["nginx"]["image"] == "nginx:1.31.10-alpine"
 
 
 def test_nginx_image_custom_value_lands_on_the_nginx_service() -> None:
@@ -301,7 +303,7 @@ def test_nginx_image_custom_value_lands_on_the_nginx_service() -> None:
     only from a private mirror point it at their own registry."""
     # Arrange
     config = copy.deepcopy(_MULTI_USER_CONFIG)
-    custom = "registry.example.com:5050/mirrors/nginx:1.31.9-alpine"
+    custom = "registry.example.com:5050/mirrors/nginx:1.31.10-alpine"
     config["modules"]["web_terminals"]["nginx_image"] = custom
 
     # Act
@@ -323,7 +325,7 @@ def test_the_default_nginx_image_comes_from_the_base_registry(
     compose = yaml.safe_load(render_web_terminals(config)["docker-compose.web.yml"])
 
     assert compose["services"]["nginx"]["image"] == (
-        "mirror.example.org/dockerhub/library/nginx:1.31.9-alpine"
+        "mirror.example.org/dockerhub/library/nginx:1.31.10-alpine"
     )
 
 
@@ -461,9 +463,47 @@ def test_nginx_fragment_has_proxy_pass_to_each_users_loopback_web_upstream() -> 
 
     # Assert
     assert "return 302" not in nginx_conf  # Phase-1 redirect scheme is gone
-    for index in range(len(users)):
+    for index, user in enumerate(users):
         expected_port = allocate_ports(_BASE_PORTS, index)["web"]
-        assert f"proxy_pass http://127.0.0.1:{expected_port}/;" in nginx_conf
+        name = user["name"] if isinstance(user, dict) else user
+        assert (
+            f"upstream osprey_terminal_{name} {{\n    server 127.0.0.1:{expected_port};\n"
+            in nginx_conf
+        )
+        assert f"proxy_pass http://osprey_terminal_{name}/;" in nginx_conf
+
+
+def test_nginx_fragment_keeps_upstream_connections_open() -> None:
+    """A page is many small requests, and each must not pay for a connect.
+
+    Three things together make nginx reuse a connection to a terminal: a named
+    `upstream` with `keepalive`, HTTP/1.1 toward it, and no `Connection: close`
+    on a request that is not a websocket handshake. The idle timeout stays
+    under the app's own 5s keep-alive, so nginx never reuses a connection the
+    app is closing.
+    """
+    config = copy.deepcopy(_MULTI_USER_CONFIG)
+    users = config["modules"]["web_terminals"]["users"]
+
+    nginx_conf = render_web_terminals(config)["nginx/nginx.conf"]
+
+    blocks = re.findall(r"^upstream osprey_terminal_(\S+) \{\n(.*?)^\}", nginx_conf, re.M | re.S)
+    assert [name for name, _ in blocks] == [
+        user["name"] if isinstance(user, dict) else user for user in users
+    ]
+    for _, body in blocks:
+        assert re.search(r"^    keepalive \d+;$", body, re.M)
+        timeout = re.search(r"^    keepalive_timeout (\d+)s;$", body, re.M)
+        assert timeout and int(timeout.group(1)) < 5
+    assert nginx_conf.index("upstream osprey_terminal_") < nginx_conf.index("server {")
+    # Every proxy_pass to a terminal goes through its named upstream.
+    assert not re.search(r"proxy_pass http://127\.0\.0\.1:\d+/?;", nginx_conf)
+    # A request that is not a handshake carries no `Connection` header upstream.
+    upgrade_map = re.search(r"map \$http_upgrade \$connection_upgrade \{(.*?)\}", nginx_conf, re.S)
+    assert upgrade_map
+    assert re.search(r"^\s*default upgrade;$", upgrade_map.group(1), re.M)
+    assert re.search(r"^\s*'' '';$", upgrade_map.group(1), re.M)
+    assert "close" not in upgrade_map.group(1)
 
 
 def test_nginx_fragment_has_websocket_upgrade_machinery() -> None:
@@ -1785,6 +1825,7 @@ def test_render_extra_mounts_render_as_extra_per_user_volume_lines() -> None:
         "./var/agent_data/control_target/bob:/app/dls-gui/var/agent_data/control_target/bob",
         "./var/simulator:/app/dls-gui/var/simulator",
         "./var/guarded_run:/app/dls-gui/var/guarded_run",
+        "./var/canopy_value_sets:/app/dls-gui/var/canopy_value_sets",
         "./var/write_ledger/requests:/opt/osprey/write_authorization/requests:ro",
         "./var/write_ledger:/opt/osprey/write_authorization/ledger_view:ro",
         "/opt/site-data:/app/site-data:ro",
@@ -1804,6 +1845,7 @@ def test_render_extra_mounts_render_as_extra_per_user_volume_lines() -> None:
         ),
         "./var/simulator:/app/dls_controls-assistant/var/simulator",
         "./var/guarded_run:/app/dls_controls-assistant/var/guarded_run",
+        "./var/canopy_value_sets:/app/dls_controls-assistant/var/canopy_value_sets",
         "./var/write_ledger/requests:/opt/osprey/write_authorization/requests:ro",
         "./var/write_ledger:/opt/osprey/write_authorization/ledger_view:ro",
     ]
@@ -1837,6 +1879,7 @@ def test_no_extra_mounts_leaves_only_the_default_volume_lines() -> None:
             ),
             "./var/simulator:/app/dls_controls-assistant/var/simulator",
             "./var/guarded_run:/app/dls_controls-assistant/var/guarded_run",
+            "./var/canopy_value_sets:/app/dls_controls-assistant/var/canopy_value_sets",
             "./var/write_ledger/requests:/opt/osprey/write_authorization/requests:ro",
             "./var/write_ledger:/opt/osprey/write_authorization/ledger_view:ro",
         ]
@@ -2651,6 +2694,28 @@ def _open_config(users: list | None = None) -> dict:
     config = _config(users if users is not None else ["alice", "bob", "carol"])
     config["modules"]["web_terminals"]["auth"] = {"method": "none"}
     return config
+
+
+@pytest.mark.parametrize(
+    "config",
+    [_auth_config(["alice", "bob"]), _open_config(["alice", "bob"])],
+    ids=["sidecar-active", "auth-none"],
+)
+def test_the_overlay_renders_exactly_the_services_its_names_list(config: dict) -> None:
+    """Whatever its disk inputs, the overlay renders the services
+    :func:`web_stack_service_names` lists and declares none of them run-once,
+    so those names are all the deployment record and the after-start check need."""
+    provisioned = render_web_terminals(
+        config,
+        auth_env_digest="0" * 64,
+        terminal_secrets=_secrets_for(["alice", "bob"]),
+        facility_bundle_gid=1234,
+    )
+    bare = _compose(config)["services"]
+    with_inputs = yaml.safe_load(provisioned["docker-compose.web.yml"])["services"]
+
+    assert list(bare) == list(with_inputs) == web_stack_service_names(config).names()
+    assert run_once.declarations(bare) == run_once.declarations(with_inputs) == {}
 
 
 #: The history page's gate snippet: rendered by every signed-in render, beside

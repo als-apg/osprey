@@ -298,6 +298,7 @@ def test_scan_reports_every_entry_with_kind_mode_and_hash(tmp_path: Path) -> Non
         "kind": "file",
         "mode": 0o640,
         "sha256": _sha(b"{}\n"),
+        "size": 3,
     }
     assert [path for path, entry in by_path.items() if "sha256" in entry] == [
         "LIBRARY-REPORT.json",
@@ -524,8 +525,10 @@ def test_a_listing_refusal_is_refused_though_the_digest_matches(fresh: Path) -> 
     (fresh / "README.md").write_bytes(b"r")
     assert _refused(fresh) == [
         "outside_screens: README.md: "
-        "a library root holds only screens/ and the LIBRARY-REPORT files; delete it",
-        "suffix: screens/notes.txt: neither a *.screen.json file nor an image; delete it",
+        "a library root holds only screens/, the LIBRARY-REPORT files and navigation.json; "
+        "delete it",
+        "suffix: screens/notes.txt: neither a *.screen.json file, an image nor a folder's "
+        "channel-index.json; delete it",
     ]
 
 

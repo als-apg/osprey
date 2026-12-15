@@ -259,16 +259,18 @@ find "${STAGING_DIR}" -name "__pycache__" -type d -prune -exec rm -rf {} +
 
 # osprey's version comes from git (hatch-vcs) and the staged context has no
 # .git, so the host resolves it and passes it in; see the Containerfile. The
-# connectors package has its own tag stream, so its number is resolved
-# separately, with the package's own describe glob.
+# connectors and facility packages each have their own tag stream, so their
+# numbers are resolved separately, each with the package's own describe glob.
 OSPREY_VERSION="$("${VENV_PY}" -c 'import osprey; print(osprey.__version__)')"
-OSPREY_CONNECTORS_VERSION="$("${VENV_PY}" "${WORKTREE_ROOT}/scripts/va/connectors_version.py" --fallback "${OSPREY_VERSION}")"
+OSPREY_CONNECTORS_VERSION="$("${VENV_PY}" "${WORKTREE_ROOT}/scripts/va/member_version.py" osprey-connectors)"
+OSPREY_FACILITY_VERSION="$("${VENV_PY}" "${WORKTREE_ROOT}/scripts/va/member_version.py" osprey-facility)"
 
 echo "--- Building ${IMAGE} (linux/amd64) ---"
 "${RUNTIME}" build \
     --platform linux/amd64 \
     --build-arg "OSPREY_VERSION=${OSPREY_VERSION}" \
     --build-arg "OSPREY_CONNECTORS_VERSION=${OSPREY_CONNECTORS_VERSION}" \
+    --build-arg "OSPREY_FACILITY_VERSION=${OSPREY_FACILITY_VERSION}" \
     -t "${IMAGE}" -f "${STAGING_DIR}/docker/virtual-accelerator/Containerfile" "${STAGING_DIR}"
 
 # The data root the container mounts: a copy of the view, so the gate never
@@ -290,11 +292,12 @@ state = Path(sys.argv[4])
 if source:
     shutil.copytree(Path(source) / "simulator", view)
 else:
-    from osprey.facility.build import build_facility
-    from osprey.facility.records import FacilityRecords
-    from osprey.facility.served import resolve_served
+    from osprey_facility.build import build_facility
+    from osprey_facility.records import FacilityRecords
+    from osprey_facility.served import resolve_served
     from osprey.facility.views import ViewInputs
     from osprey.facility.views.simulator import write_simulator_view
+    from osprey.registry.scenario_servers import check_scenario_servers
 
     # The preset's control-system type and limits posture, every model served.
     config = {
@@ -303,7 +306,9 @@ else:
             "limits_checking": {"enabled": True, "mode": "optional"},
         }
     }
-    doc = build_facility(facility, project_name="demo")
+    doc = build_facility(
+        facility, project_name="demo", extra_checks=(check_scenario_servers,)
+    )
     records = FacilityRecords(doc)
     write_simulator_view(
         view,

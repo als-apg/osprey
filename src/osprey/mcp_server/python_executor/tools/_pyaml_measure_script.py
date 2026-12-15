@@ -23,7 +23,7 @@ resolved measurement request. The script runs in the executor sandbox
    number, or a ``max_step`` not above zero, refuses the measurement;
 3. runs the measurement through ``pyaml_cs_osprey.run_tool.run_tool``, called
    once at the top level of the script, never inside a lock the script takes
-   itself: the kind's measure plan (:mod:`osprey.facility.kinds`, rendered into
+   itself: the kind's measure plan (:mod:`osprey_facility.kinds`, rendered into
    the header as ``PLAN``) is data the script interprets, never code it
    imports: which pyAML tool runs, how its step is sized, the arguments
    ``measure`` takes, the ``StepMeasurement`` constructor a unipolar or group
@@ -466,7 +466,7 @@ def observables(measured, holder, bpm_array):
         return [[str(n), str(p)] for n, p in zip(names, planes)]
     if names:
         return [split_label(str(n)) for n in names]
-    bpms = list(holder.diagnostic.bpms.get(bpm_array).names())
+    bpms = list(holder.diagnostic.bpm.get_array(bpm_array).names())
     return [[n, "x"] for n in bpms] + [[n, "y"] for n in bpms]
 
 
@@ -575,7 +575,7 @@ def plan(holder, copy_dir):
         members = {m.get_name(): m for name in magnets["members"] for m in getattr(tool, name)}
     else:
         array_name = getattr(tool, magnets["array"])
-        members = {m.get_name(): m for m in holder.magnets.get(array_name)}
+        members = {m.get_name(): m for m in holder.magnet.get_array(array_name)}
     if BY == "group":
         group = PLAN.get("group")
         if not group:

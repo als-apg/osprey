@@ -19,8 +19,9 @@ import pydantic
 import pytest
 import yaml
 
-from osprey.facility.schema import core
-from osprey.facility.validate import StageReport, run_stages
+from osprey_facility.schema import core
+from osprey_facility.validate import StageReport, run_stages
+from tests._builds import FRAMEWORK_CHECKS
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RESEED = REPO_ROOT / "scripts/demo_seeds/reseed.py"
@@ -48,12 +49,16 @@ def _files(seeds: dict[str, Any]) -> dict[str, Any]:
     return {
         "records/devices.yaml": [DCCT],
         "records/channels.yaml": [CURRENT, LIFETIME, OTHER, STATE],
-        "seeds.yaml": seeds,
+        "simulation/seeds.yaml": seeds,
     }
 
 
 def _run(tmp_path: Path, seeds: dict[str, Any]) -> StageReport:
-    return run_stages(_write(tmp_path / "facility", _files(seeds)), project_name="topoff")
+    return run_stages(
+        _write(tmp_path / "facility", _files(seeds)),
+        project_name="topoff",
+        extra_checks=FRAMEWORK_CHECKS,
+    )
 
 
 def _lines(report: StageReport) -> list[str]:
@@ -121,7 +126,7 @@ def test_lifetime_and_period_are_above_zero(tmp_path: Path, slot: str, value: fl
     error = _one(tmp_path, seeds, "records")
     assert error.kind == "value-invalid"
     assert f"`topoff.{slot}` is {value}, not above 0" in error.detail
-    assert error.sources == ("seeds.yaml",)
+    assert error.sources == ("simulation/seeds.yaml",)
 
 
 def test_a_topoff_carries_no_nominal(tmp_path: Path) -> None:
@@ -155,7 +160,7 @@ def test_of_names_a_topoff_seed(tmp_path: Path, of: str, seeds: dict[str, Any], 
 
 
 def test_the_example_facility_still_validates() -> None:
-    report = run_stages(EXAMPLE_TREE, project_name="example")
+    report = run_stages(EXAMPLE_TREE, project_name="example", extra_checks=FRAMEWORK_CHECKS)
     assert report.ok, _lines(report)
 
 
@@ -197,7 +202,7 @@ def reseed_tree(tmp_path: Path) -> Path:
         {
             "records/devices.yaml": [DCCT],
             "records/channels.yaml": [current, lifetime],
-            "seeds.yaml": seeds,
+            "simulation/seeds.yaml": seeds,
         },
     )
 
@@ -226,6 +231,6 @@ def test_reseed_keeps_rule_motion_on_a_topoff_and_none_on_its_lifetime(
 def test_a_moving_topoff_lifetime_is_refused(reseed_tree: Path) -> None:
     module = reseed_module()
     seeds = {"DCCT:CURRENT": TOPOFF, "DCCT:LIFETIME": {**READS_LIFETIME, "noise": {"absolute": 1}}}
-    (reseed_tree / "seeds.yaml").write_text(yaml.safe_dump(seeds), encoding="utf-8")
+    (reseed_tree / "simulation" / "seeds.yaml").write_text(yaml.safe_dump(seeds), encoding="utf-8")
     with pytest.raises(module.ReseedError, match="DCCT:LIFETIME"):
         module.reseed(reseed_tree, rules=RULES)

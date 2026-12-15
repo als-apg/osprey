@@ -21,6 +21,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal, cast
 
+from osprey.services.channel_directory.health_suffixes import (
+    DEFAULT_HEALTH_SUFFIXES,
+    health_suffixes,
+)
 from osprey.services.channel_directory.resolve import SectionError
 from osprey.utils.seconds import positive_seconds
 
@@ -71,10 +75,6 @@ DEFAULT_CLASS = "default"
 
 #: The IOC health role whose suffix is the default class's liveness PV.
 HEARTBEAT_ROLE = "heartbeat"
-
-#: The record-name suffix of the heartbeat when ``display.server_health_suffixes``
-#: names none; the simulator's heartbeat signal, spelled as ``Facts`` defaults it.
-_DEFAULT_HEARTBEAT_SUFFIX = "HEARTBEAT"
 
 #: The placeholder a name pattern substitutes the IOC's name for.
 SERVER_PLACEHOLDER = "{server}"
@@ -205,7 +205,9 @@ class FleetSettings:
         default_factory=lambda: FleetClass(
             name=DEFAULT_CLASS,
             liveness=LivenessChannel(
-                selector=ChannelSelector(suffix=_DEFAULT_HEARTBEAT_SUFFIX, role=HEARTBEAT_ROLE),
+                selector=ChannelSelector(
+                    suffix=DEFAULT_HEALTH_SUFFIXES[HEARTBEAT_ROLE], role=HEARTBEAT_ROLE
+                ),
                 kind="counter",
             ),
         )
@@ -379,20 +381,11 @@ def _roster_sources(value: Any) -> tuple[str, ...]:
 def _default_class(display: Any) -> FleetClass:
     """The default class: the heartbeat of ``display.server_health_suffixes``, a counter.
 
-    Read the way ``Facts`` reads the suffixes: a mapping naming a known role
-    replaces the defaults, so one that names no heartbeat leaves the default
-    class without a liveness PV.
+    Read the way ``Facts`` reads the suffixes: the listed roles lay over the
+    defaults, so only a heartbeat listed as ``null`` leaves the default class
+    without a liveness PV.
     """
-    value = display.get("server_health_suffixes") if isinstance(display, Mapping) else None
-    suffix: str | None = _DEFAULT_HEARTBEAT_SUFFIX
-    if isinstance(value, Mapping):
-        listed = {
-            role: text
-            for role, text in value.items()
-            if role in ("heartbeat", "uptime", "engineer") and isinstance(text, str) and text
-        }
-        if listed:
-            suffix = listed.get(HEARTBEAT_ROLE)
+    suffix = health_suffixes(display).get(HEARTBEAT_ROLE)
     liveness = (
         None
         if suffix is None

@@ -31,8 +31,8 @@ You have access to these workspace MCP tools:
 - `artifact_read` — Read an artifact by ID: metadata, its `file_path`, and its content (an image as the image itself)
 - `facility_description` — Get facility context and terminology
 
-**IMPORTANT**: Nothing is auto-captured. You MUST call `save_artifact(obj, "title")`
-in your code to produce output. If you don't call it, no artifact is created.
+Nothing is auto-captured: call `save_artifact(obj, "title")` in your code to
+produce output. Without it, no artifact is created.
 
 ## Sandbox Execution Environment
 
@@ -109,7 +109,7 @@ always a pandas DataFrame** (auto-converted from CSV, JSON, Excel, or Parquet).
 JSON files are automatically unwrapped from OSPREY metadata envelopes and archiver
 formats before conversion to DataFrame.
 
-**CRITICAL — Do NOT re-load or re-parse the file when `data_source` is set.** The
+**Do not re-load or re-parse the file when `data_source` is set.** The
 sandbox preamble has already loaded `data` as a DataFrame for you. Re-parsing
 breaks because `archiver_read`'s file format is `{"query": ..., "series":
 {"<channel>": {"timestamps": [...], "values": [...]}}}` — one independent

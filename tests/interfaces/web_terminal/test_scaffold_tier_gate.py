@@ -206,7 +206,7 @@ class TestDisabledRefusesEveryWrite:
             assert resp.status_code == 200, f"{label} answered {resp.status_code}"
 
 
-# ---- Enabled: the shipped posture ----
+# ---- Enabled: the posture a profile opens ----
 
 
 class TestEnabledServesWrites:
@@ -270,12 +270,12 @@ def _started_app(
 @pytest.mark.parametrize(
     ("configured", "expected"),
     [
-        (None, True),
+        (None, False),
         (True, True),
         (False, False),
         ("false", False),
         ("true", True),
-        (["not", "a", "flag"], True),
+        (["not", "a", "flag"], False),
     ],
 )
 def test_lifespan_resolves_the_flag(workspace_dir, configured, expected):
@@ -304,11 +304,11 @@ def test_lifespan_closes_writes_on_an_unreadable_config(workspace_dir):
         next(generator, None)
 
 
-def test_lifespan_keeps_writes_open_when_no_config_file_exists(workspace_dir, monkeypatch):
+def test_lifespan_keeps_writes_closed_when_no_config_file_exists(workspace_dir, monkeypatch):
     generator = _started_app(workspace_dir, None, no_config_file=True, monkeypatch=monkeypatch)
     client = next(generator)
     try:
-        assert client.app.state.scaffold_write_enabled is True
+        assert client.app.state.scaffold_write_enabled is False
     finally:
         next(generator, None)
 

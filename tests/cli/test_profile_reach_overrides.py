@@ -276,8 +276,9 @@ def test_the_projected_keys_are_the_ones_the_injectors_and_remedies_name():
             "history",
             "optimizer",
             "optimizer-web",
+            "model-solver",
         ):
-            continue  # not a client-facing key: the worker base, a port only the bridge dials, panel URLs, the archive's own path, a page only nginx dials, a service with no client yet
+            continue  # not a client-facing key: the worker base, a port only the bridge dials, panel URLs, the archive's own path, a page only nginx dials, a service with no client yet, the solver URLs the engine record carries
         assert key in projected, (
             f"{compose_name}: {key} is a published port no attached render is told"
         )

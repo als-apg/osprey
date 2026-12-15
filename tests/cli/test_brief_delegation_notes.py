@@ -23,12 +23,11 @@ KB_NOTE = (
     "Looks up facility-specific documented knowledge: subsystem descriptions, device "
     "specifications, operational procedures, safety rules, physics references, and "
     "terminology.\n"
-    "For ANY question about documented facility content — procedures, subsystem "
-    "descriptions, device specs, safety rules, or facility-specific terminology — "
-    "delegate to **kb-fixture**. Do NOT call `list_concepts`, `read_concept`, or "
-    "`search` yourself; use **kb-fixture** to retrieve and synthesize bundle content. "
-    "You may call `view_asset` yourself with an image path **kb-fixture** returned; "
-    "finding images stays delegated."
+    "For documented facility content — procedures, subsystem descriptions, device specs, "
+    "safety rules, or facility-specific terminology — look up one concept yourself with "
+    "`list_concepts`, `read_concept` or `search`. Use **kb-fixture** when the answer needs "
+    "several documents read and combined. Look at an image a concept embeds with "
+    "`view_asset`, by its bundle path."
 )
 
 
@@ -112,3 +111,23 @@ def test_agent_without_note_renders_its_description(path):
 def test_disabled_agent_with_note_renders_nothing(path):
     text = _render(path, _ctx({}, [_agent("kb-fixture", enabled=False, delegation=KB_NOTE)]))
     assert "kb-fixture" not in text
+
+
+def test_single_pass_guidance_leaves_the_agent_roster_unchanged():
+    def agents_roster(text: str) -> str:
+        start = text.index("## Agents")
+        return text[start : text.index("\n## ", start + 1)].rstrip()
+
+    enabled = {"facility-knowledge": True, "pyat-specialist": True}
+    plain = _render(CLAUDE_MD, _ctx(enabled))
+    ctx = _ctx(enabled)
+    ctx["facility_facts"] = {
+        "models": [
+            {"name": "LINE", "engine": "pyat", "served": True, "solve": None, "periodic": False}
+        ]
+    }
+    with_line = _render(CLAUDE_MD, ctx)
+
+    assert "## Served Single-Pass Models" in with_line
+    assert "## Served Single-Pass Models" not in plain
+    assert agents_roster(with_line) == agents_roster(plain)

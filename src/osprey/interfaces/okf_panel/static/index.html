@@ -11,6 +11,7 @@
        before any stylesheet. Live theme changes and the embedded-mode flag
        are handled by the theme-manager FOLLOWER role in app.js. -->
   <script src="/design-system/js/theme-boot.js"></script>
+  <script type="module" src="/design-system/js/page-ready.js"></script>
 
   <!-- Design system tokens (shared across every OSPREY interface) -->
   <link rel="stylesheet" href="/design-system/css/tokens.css" />
@@ -95,9 +96,7 @@
            tabindex="0"></div>
       <main id="reader">
         <div id="reader-content">
-          <div class="osprey-state" role="status">
-            <p class="osprey-state-message">Loading the knowledge base</p>
-          </div>
+          <div class="osprey-loading osprey-loading--compact osprey-state" role="status"><svg class="osprey-loading-mark" viewBox="0 0 16 8" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="currentColor" d="M0 0h2v1h-2zM14 0h2v1h-2zM1 1h3v1h-3zM12 1h3v1h-3zM2 2h4v1h-4zM10 2h4v1h-4zM3 3h4v1h-4zM9 3h4v1h-4zM4 4h8v1h-8zM6 5h4v1h-4zM7 6h2v1h-2zM6 7h1v1h-1zM9 7h1v1h-1z"></path></svg><p class="osprey-loading-text osprey-state-message">Loading the knowledge base</p><div class="osprey-loading-bar" aria-hidden="true"></div></div>
         </div>
       </main>
     </div>

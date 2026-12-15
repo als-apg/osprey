@@ -49,14 +49,19 @@ def audit(monkeypatch) -> list[dict]:
     return lines
 
 
-def _render(tmp_path: Path, section: dict | None) -> Path:
-    """A render at ``build/`` with the reviewer's rules in the source zone."""
+def _render(tmp_path: Path, section: dict | None, *, admin: bool = False) -> Path:
+    """A render at ``build/`` with the reviewer's rules in the source zone.
+
+    *admin* turns the Config panel on, the gate that moving a switch sits behind.
+    """
     render = tmp_path / "build"
     render.mkdir(parents=True)
     prompt = tmp_path / "data" / "code_review" / "reviewer.md"
     prompt.parent.mkdir(parents=True)
     prompt.write_text(RULES, encoding="utf-8")
     config = {} if section is None else {"code_review": section}
+    if admin:
+        config["web"] = {"config_panel": {"enabled": True}}
     (render / "config.yml").write_text(json.dumps(config), encoding="utf-8")
     return render / "config.yml"
 
@@ -256,7 +261,7 @@ def bound(monkeypatch):
 
 @pytest.mark.usefixtures("web_config", "bound", "unpublished")
 def test_a_profile_with_code_review_on_registers_the_switch_on_and_serves_it(tmp_path):
-    config = _render(tmp_path, {"enabled": True})
+    config = _render(tmp_path, {"enabled": True}, admin=True)
     with TestClient(create_app(config_path=config, shell_command=["echo"])) as client:
         [switch] = client.get("/api/safety-switches").json()["switches"]
         assert switch["name"] == CODE_REVIEW_SWITCH

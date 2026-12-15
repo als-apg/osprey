@@ -1209,6 +1209,122 @@ button.osprey-chip:focus-visible {
   margin-top: var(--space-2);
 }
 
+/* Loading bar and loading state: the one look of "this is loading" for a
+   page, a tile or a pane (loading.js builds both). The bar is 2 px high and
+   sweeps while the length of the wait is unknown; with [data-progress] and
+   --osprey-loading-progress (0 to 1) it fills instead. --edge is the bar
+   along the top edge of what is loading: full width, no track. The state is
+   the centred block: the mark, one line of text, an optional bar and an
+   optional second line; --compact is its size inside a tile. */
+.osprey-loading-bar {
+  position: relative;
+  flex: none;
+  width: 160px;
+  height: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-hairline);
+  overflow: hidden;
+}
+
+.osprey-loading-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0 60% 0 0;
+  border-radius: inherit;
+  background: var(--color-accent);
+  animation: osprey-loading-sweep calc(var(--duration-slow) * 4) ease-in-out infinite;
+}
+
+.osprey-loading-bar[data-progress]::after {
+  inset: 0;
+  transform: scaleX(var(--osprey-loading-progress, 0));
+  transform-origin: left center;
+  transition: transform var(--duration-base) ease-out;
+  animation: none;
+}
+
+.osprey-loading-bar--edge {
+  width: 100%;
+  border-radius: 0;
+  background: none;
+}
+
+@keyframes osprey-loading-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(250%);
+  }
+}
+
+.osprey-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.osprey-loading-mark {
+  flex: none;
+  width: 40px;
+  height: 20px;
+  color: var(--color-accent);
+}
+
+.osprey-loading-text,
+.osprey-loading-detail {
+  margin: 0;
+}
+
+.osprey-loading-text {
+  font-size: var(--text-md);
+  color: var(--text-primary);
+}
+
+.osprey-loading-detail {
+  max-width: 40ch;
+  font-size: var(--text-base);
+}
+
+.osprey-loading--compact {
+  gap: var(--space-2);
+}
+
+.osprey-loading--compact > .osprey-loading-mark {
+  width: 32px;
+  height: 16px;
+}
+
+.osprey-loading--compact > .osprey-loading-text {
+  font-size: var(--text-base);
+}
+
+.osprey-loading[hidden],
+.osprey-loading-bar[hidden],
+.osprey-loading-detail[hidden] {
+  display: none;
+}
+
+/* Reduced motion: the sweep stands still as a dimmed full bar, and a
+   filling bar steps to its value. */
+@media (prefers-reduced-motion: reduce) {
+  .osprey-loading-bar::after {
+    inset: 0;
+    opacity: 0.5;
+    animation: none;
+  }
+
+  .osprey-loading-bar[data-progress]::after {
+    opacity: 1;
+    transition: none;
+  }
+}
+
 /* Info popover: the details that stay off the page, built by
    info-popover.js on the .osprey-popover surface. A title, a paragraph that
    keeps its line breaks, and label/value rows; a copyable value is set in

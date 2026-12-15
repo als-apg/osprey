@@ -30,7 +30,7 @@ What the ``demo`` preset ships
      - Yes
    * - ``control-system-safety.md``
      - Which control protocol the deployment's connector speaks (EPICS Channel
-       Access, DOOCS, Tango) and the required ``osprey.runtime`` write path.
+       Access, DOOCS, Tango, OPC UA) and the required ``osprey.runtime`` write path.
      - Yes
    * - ``timezone.md``
      - The facility timezone used to interpret timestamps.
@@ -106,7 +106,7 @@ There are two ways to edit a rule.
 ``build/.claude/rules/``, and ``build/`` is disposable, so edit the copy in
 your repo:
 
-* **The facility description is yours.** Edit ``rules/facility.md`` in your
+* **The facility description is yours.** Edit ``agent/rules/facility.md`` in your
   repo. ``osprey init`` writes it there and lists it as ``rules/facility``, so
   every build copies it into the render.
 * **The framework-generated rules are re-rendered.** ``osprey build`` writes
@@ -116,8 +116,8 @@ your repo:
 
 **Through the web terminal.** ``osprey web`` exposes the agent's ``.claude/``
 files in the browser: edit a rule in the setup editor, or use the scaffold
-gallery to override a framework-generated rule (which claims it for you). See
-:doc:`../web-terminal/operate`.
+gallery to override a framework-generated rule (which claims it for you). Both
+are off until :ref:`the profile turns them on <web-terminal-edit-switches>`.
 
 Answer provenance (verify-first)
 ================================

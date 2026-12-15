@@ -96,7 +96,7 @@ tested:
     what: DuckDB runs the query unchanged over a real record export
 
   - test: tests/docs/test_measurement_kind_page.py
-    pages: [how-to/register-a-measurement-kind.rst]
+    pages: [how-to/pyaml/register-a-measurement-kind.rst]
     languages: [literalinclude]
     kind: checks
     what: each include is a file of the fixture kind package test_fixture_kind_deployment builds, and each object it selects is in it
@@ -343,6 +343,12 @@ tested:
     kind: pins
     contains: "osprey.env.digest:"
     what: the label line is a line of a shipped compose template
+  - test: tests/docs/test_compose_template_excerpt.py
+    pages: [how-to/deploy-project/compose-templates.rst]
+    languages: [literal]
+    kind: pins
+    contains: "osprey.run-once:"
+    what: the label and its values are the run-once declaration the build reads
   - test: tests/docs/test_knowledge_cli_help.py
     pages: [how-to/facility-knowledge/okf-bundle.rst]
     languages: [literalinclude]
@@ -517,7 +523,7 @@ tested:
     pages: [how-to/deploy-project/compose-templates.rst, how-to/describe-your-facility.rst, how-to/deploy-project/project-image.rst, reference/configuration/profile.rst]
     languages: [text]
     kind: pins
-    matches: '^(services/|data/facility/|my-facility/)'
+    matches: '^(services/|facility/|my-facility/)'
     what: each file the tree names is one the templates ship or the build reads
   - test: tests/docs/test_deploy_page_shapes.py
     pages: [how-to/deploy-project/project-image.rst]
@@ -569,7 +575,7 @@ tested:
     languages: [python]
     kind: runs
     contains: "synthetic_deployment"
-    what: runs the example test against a scaffold copy named corrector-trim, through the plugin's fixture
+    what: runs both example tests against a scaffold copy named corrector-trim, through the plugin's fixture
 
 not_counted:
   - test: tests/docs/test_no_model_tier_words.py

@@ -10,12 +10,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Literal, TypeAlias, TypeGuard
-
-import pandas as pd
+from typing import TYPE_CHECKING, Literal, TypeAlias, TypeGuard
 
 from osprey_connectors._contract_types import ContractAny
 from osprey_connectors.config import localize_facility
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 #: A canonical processing mode, one of :data:`PROCESSING_MODES`.
 ProcessingMode = Literal["raw", "mean", "min", "max", "median", "std", "count"]
@@ -149,6 +150,8 @@ def resolve_processing(processing: str, precision_ms: int, window_start: datetim
         ValueError: If ``processing`` is not a known mode, or if a non-raw mode
             is requested with a non-positive ``precision_ms``.
     """
+    import pandas as pd
+
     if not _is_processing_mode(processing):
         raise ValueError(
             f"Unknown processing mode {processing!r}. Valid modes: {', '.join(PROCESSING_MODES)}"
@@ -191,6 +194,8 @@ def long_frame(series: dict[str, SampleSeries]) -> pd.DataFrame:
         empty mapping (or a mapping of only empty series) yields the empty frame
         with the same columns, ``value`` defaulting to ``float64``.
     """
+    import pandas as pd
+
     live = {channel: s for channel, s in series.items() if not s.empty}
     if not live:
         # Built explicitly, not via concat: `pd.concat({})` raises
@@ -218,6 +223,8 @@ def _datetime_index(s: SampleSeries) -> pd.DatetimeIndex:
     Raises:
         TypeError: If ``s`` is not indexed by timestamps, naming the channel.
     """
+    import pandas as pd
+
     index = s.index
     if not isinstance(index, pd.DatetimeIndex):
         raise TypeError(
@@ -250,6 +257,8 @@ def decimate_raw(s: SampleSeries, precision_ms: int, origin: pd.Timestamp) -> Sa
         TypeError: If a non-empty ``s`` to be binned is not indexed by
             timestamps.
     """
+    import pandas as pd
+
     if precision_ms <= 0 or s.empty:
         return s
     # Anchored on the query window, the same instant `aggregate_series` hands
@@ -277,6 +286,8 @@ def reject_non_numeric(s: SampleSeries, resolved: Processing) -> None:
         ValueError: If a non-raw mode was requested for a non-empty channel
             whose values are non-numeric, naming the channel.
     """
+    import pandas as pd
+
     if resolved.mode == "raw" or s.empty or pd.api.types.is_numeric_dtype(s):
         return
     channel = repr(s.name) if s.name is not None else "<unnamed channel>"

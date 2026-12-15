@@ -837,7 +837,7 @@ describe('set_workspace rows', () => {
     { cmd: 'close_others', key: 's:library/sr-orbit' },
     { cmd: 'close_all' },
   ];
-  const labelCanopy = (/** @type {string} */ id) => (id === 'canopy' ? 'CANOPY' : id);
+  const labelCanopy = (/** @type {string} */ id) => (id === 'canopy' ? 'SCREENS' : id);
 
   test.each([
     ['done', undefined, 'done'],
@@ -846,7 +846,7 @@ describe('set_workspace rows', () => {
   ])('a %s batch names its verbs, keys and returned status', (status, reason, shown) => {
     const workspace = reason ? { commands, status, reason } : { commands, status };
     expect(formatActivity(batchFrame(workspace), { labelOf: labelCanopy })).toEqual({
-      verb: 'agent sent CANOPY',
+      verb: 'agent sent SCREENS',
       subject: `open library/sr-orbit, close others s:library/sr-orbit, close all (${shown})`,
     });
   });

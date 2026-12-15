@@ -354,6 +354,9 @@ def test_escalation_chain_is_broken_end_to_end(tmp_path: Path, record_port: int)
                 "connector": {"virtual_accelerator": {"serving": "in_process"}},
                 "writes": "never",
             },
+            # The operator route this test drives sits behind the Config
+            # panel, which is off unless the config turns it on.
+            "web": {"config_panel": {"enabled": True}},
         },
         record_port,
     )

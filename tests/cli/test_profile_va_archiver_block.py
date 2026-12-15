@@ -60,13 +60,12 @@ _SERVING = "control_system.connector.virtual_accelerator.serving"
 
 
 def _write_profile(tmp_path: Path, va_archiver: Any, **profile_keys: Any) -> Path:
-    body: dict[str, Any] = {"name": "Facility", "extends": "hello-world", "data": "data"}
+    body: dict[str, Any] = {"name": "Facility", "extends": "hello-world"}
     body.update(profile_keys)
     if va_archiver is not None:
         body["va_archiver"] = va_archiver
     # ``data:`` is required of a repo profile and must resolve to a real
     # directory, so the tree is part of writing a valid profile.
-    (tmp_path / "data").mkdir(exist_ok=True)
     path = tmp_path / "profile.yml"
     path.write_text(yaml.safe_dump(body, sort_keys=False), encoding="utf-8")
     return path
@@ -524,6 +523,27 @@ def test_validate_reports_the_blocks_problems_alongside_the_profiles(
     assert result.exit_code != 0
     assert "compression" in result.output
     assert "channel_finder_mode" in result.output
+
+
+@pytest.mark.parametrize("memory", ["512m", "1.5gb", 2 * 1024**3])
+def test_validate_accepts_a_memory_size(runner: CliRunner, tmp_path: Path, memory: object) -> None:
+    path = _write_profile(tmp_path, {"memory": memory})
+    result = runner.invoke(profile, ["validate", str(path)])
+
+    assert result.exit_code == 0, result.output
+
+
+@pytest.mark.parametrize("memory", ["plenty", "0g", True, ["2g"]])
+def test_validate_refuses_a_memory_that_is_not_a_size(
+    runner: CliRunner, tmp_path: Path, memory: object
+) -> None:
+    """The value reaches compose as the store's `mem_limit`, so a word or a zero
+    there would fail at deploy rather than at validate."""
+    path = _write_profile(tmp_path, {"memory": memory})
+    result = runner.invoke(profile, ["validate", str(path)])
+
+    assert result.exit_code != 0
+    assert "memory" in result.output
 
 
 # ---------------------------------------------------------------------------

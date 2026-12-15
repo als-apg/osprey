@@ -20,14 +20,17 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
+from osprey.cli.build_profile_document import retired_write_answer
 from osprey.cli.build_profile_resolve import resolve_build_document
 from osprey.cli.init_cmd import init
 from osprey.cli.init_revalidate import WRITE_STANZAS, _preset_stanza
 from osprey.utils.config_writer import config_update_fields
+from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.types import configured_targets, tier_writes
 from tests._retired_layout import RETIRED_LAYER_DIRNAME
 from tests.cli.test_init_revalidate import (
     _hermetic_git,  # noqa: F401  (autouse: keeps the developer's git config out)
+    _only_host_steps_left,
     _previous_release_repo,
     _repo_files,
     _revalidate,
@@ -54,6 +57,26 @@ def _render_section(path: Path, scratch: Path) -> dict:
     return section if isinstance(section, dict) else {}
 
 
+def _render_retired_section(path: Path, scratch: Path) -> dict:
+    """:func:`_render_section` for a retired layer, which the rewrite reads unchanged.
+
+    A retired layer may name a CLAUDE.md render no longer bundled, which today's
+    loader refuses; the key has no part in the ``control_system`` section, so it
+    is left out for the render and the file is restored byte for byte after.
+    """
+    original = path.read_text(encoding="utf-8")
+    kept = [
+        line
+        for line in original.splitlines(keepends=True)
+        if not line.startswith("claude_md_template:")
+    ]
+    path.write_text("".join(kept), encoding="utf-8")
+    try:
+        return _render_section(path, scratch)
+    finally:
+        path.write_text(original, encoding="utf-8")
+
+
 # ── The gate ────────────────────────────────────────────────────────────────
 
 
@@ -66,7 +89,7 @@ def test_the_previous_release_repo_revalidates_to_the_exemplar_and_then_rests(
 
     assert first.exit_code == 0, first.output
     assert _repo_files(root) == revalidated_exemplar()
-    assert "Left for you to do by hand" not in first.output
+    assert _only_host_steps_left(first.output), first.output
     profile = (root / "profile.yml").read_text(encoding="utf-8")
     assert "writes_enabled:" not in profile
     # The hooks-list end-of-line comment is a stanza of its own (D7): it is
@@ -94,8 +117,8 @@ def test_logbook_and_knowledge_become_shared_logins(tmp_path: Path) -> None:
     assert not (root / RETIRED_LAYER_DIRNAME).exists()
 
 
-#: Each retired layer: its successor's kind, the tier key it read, the one its
-#: successor reads. An unedited layer is re-emitted from today's preset, so the
+#: Each retired layer: its successor's kind, the answer its retired leaves
+#: give, the tier key its successor reads. An unedited layer is re-emitted from today's preset, so the
 #: readwrite tier moves to the shipped `asked` (FR4); every other value holds.
 _SUCCESSORS = {
     "readonly": ("tiers", "never", "never"),
@@ -107,19 +130,28 @@ _SUCCESSORS = {
 
 
 @pytest.mark.parametrize("name", sorted(_SUCCESSORS))
-def test_each_old_tier_and_its_successor_resolve_alike(tmp_path: Path, name: str) -> None:
-    """The shipped tier key and the same configured targets after the rewrite."""
+def test_each_old_tier_is_refused_and_its_successor_reads_the_tier_key(
+    tmp_path: Path, name: str
+) -> None:
+    """The retired layer is refused; after the rewrite its successor builds.
+
+    What the retired layer read is its retired leaves' answer, the same
+    oracle the rewrite applies; the successor reads the shipped tier key.
+    """
     root = _previous_release_repo(tmp_path / "als-exemplar")
-    old = _render_section(root / RETIRED_LAYER_DIRNAME / f"{name}.yml", tmp_path)
+    retired = root / RETIRED_LAYER_DIRNAME / f"{name}.yml"
+    kind, before, after = _SUCCESSORS[name]
+
+    raw = yaml.safe_load(retired.read_text(encoding="utf-8"))
+    assert retired_write_answer(raw.get("config")) == before
+    with pytest.raises(BuildProfileError, match="Run `osprey init --revalidate`"):
+        _render_retired_section(retired, tmp_path)
 
     assert _revalidate(root).exit_code == 0
-    kind, before, after = _SUCCESSORS[name]
     new = _render_section(root / kind / f"{name}.yml", tmp_path)
 
-    assert tier_writes(old) == before
     assert tier_writes(new) == after
     assert new.get("writes") == after
-    assert configured_targets(old) == configured_targets(new)
     assert configured_targets(new)
 
 
@@ -307,7 +339,6 @@ def test_every_frozen_stanza_has_its_successor_in_the_bundled_preset() -> None:
 
 
 def test_revalidate_drops_the_governed_policies_and_reports_them(tmp_path: Path) -> None:
-    from osprey.cli import build_profile_document as doc
     from osprey.cli.build_profile_document import _read_profile_document
     from osprey.cli.init_revalidate import revalidate_repo
 
@@ -331,13 +362,8 @@ def test_revalidate_drops_the_governed_policies_and_reports_them(tmp_path: Path)
     assert "slider" in report
     assert not any("approval.tools" in step for step in result.manual_steps)
 
-    # The rewritten profile parses silently: nothing is left to drop.
-    doc._WARNED_RETIRED_KEYS.clear()
+    # The rewritten profile parses: nothing is left to refuse.
     raw = _read_profile_document(root / "profile.yml", "rewritten.yml")
-    assert not any(
-        source == "rewritten.yml" and key == "approval.tools"
-        for source, key in doc._WARNED_RETIRED_KEYS
-    )
     assert raw["config"]["approval.tools.entry_create"] == "always"
 
     again = revalidate_repo(root)

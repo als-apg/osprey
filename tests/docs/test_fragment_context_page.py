@@ -3,7 +3,7 @@
 ``reference/contracts/facility-kinds.rst`` names the measurement-kind
 declaration's fields, the roles the pyAML view ships with their sorts, the
 member sorts, the entry-point group and the built-in kinds. Each is read here
-from :mod:`osprey.facility.kinds`, so a field, role, sort or built-in kind added
+from :mod:`osprey_facility.kinds`, so a field, role, sort or built-in kind added
 to or dropped from the code without the page following fails.
 """
 
@@ -13,7 +13,7 @@ import re
 from dataclasses import fields
 from pathlib import Path
 
-from osprey.facility import kinds
+from osprey_facility import kinds
 
 DOCS_SOURCE = Path(__file__).resolve().parents[2] / "docs" / "source"
 KINDS_PAGE = DOCS_SOURCE / "reference" / "contracts" / "facility-kinds.rst"
@@ -89,7 +89,7 @@ def test_the_page_names_the_entry_point_group_and_the_built_in_kinds() -> None:
 
 
 def test_the_contract_and_the_how_to_lead_to_each_other() -> None:
-    how_to = "/how-to/register-a-measurement-kind"
+    how_to = "/how-to/pyaml/register-a-measurement-kind"
     contract = "/reference/contracts/facility-kinds"
     extending = (DOCS_SOURCE / "contributing" / "extending-osprey.rst").read_text(encoding="utf-8")
     lines = extending.splitlines()
@@ -99,7 +99,7 @@ def test_the_contract_and_the_how_to_lead_to_each_other() -> None:
         len(lines),
     )
     section = "\n".join(lines[start:end])
-    how_to_page = (DOCS_SOURCE / "how-to" / "register-a-measurement-kind.rst").read_text(
+    how_to_page = (DOCS_SOURCE / "how-to" / "pyaml" / "register-a-measurement-kind.rst").read_text(
         encoding="utf-8"
     )
 

@@ -107,6 +107,26 @@ def test_string_prompt_is_one_prompt_entry():
     assert entry.parent_key == ""
 
 
+def test_a_prompt_taken_in_during_a_turn_is_a_prompt_entry():
+    """Claude Code records a prompt the agent took in between tool calls as an attachment."""
+    (entry,) = _parse(
+        {
+            "type": "attachment",
+            "uuid": "q-1",
+            "sessionId": SESSION,
+            "timestamp": TS,
+            "attachment": {
+                "type": "queued_command",
+                "prompt": "and the tunes?",
+                "commandMode": "prompt",
+            },
+        }
+    )
+    assert entry.kind == c.KIND_PROMPT
+    assert entry.key == _key("q-1", 0)
+    assert entry.body["text"] == "and the tunes?"
+
+
 def test_answer_carries_usage_token_counts():
     (entry,) = _parse(_assistant([{"type": "text", "text": "It is 500 mA."}]))
     assert entry.kind == c.KIND_ANSWER
@@ -180,7 +200,9 @@ def test_keys_do_not_depend_on_key_order():
 
 def test_the_same_line_parses_to_the_same_entries():
     obj = _assistant([{"type": "text", "text": "x"}])
-    assert _parse(obj) == _parse(obj)
+    first = _parse(obj)
+    assert first
+    assert first == _parse(obj)
 
 
 # ---------------------------------------------------------------------------

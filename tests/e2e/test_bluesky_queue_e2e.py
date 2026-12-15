@@ -61,7 +61,7 @@ Stages, in order, each an independently-reportable test:
 5. ``test_5_session_plan_*``     -- author -> validate (PASS + uploaded) ->
    stage in the draft -> armed enqueue, which on the queue stage 3 left armed
    IS the drain (no Start), with the author's own channel roles
-   and three-field metadata served back by the catalog; a session plan whose
+   and the declared metadata fields served back by the catalog; a session plan whose
    validated bytes no longer match disk is refused ``session_plan_unvalidated``;
    and a write carrying a retired metadata key is refused outright.
 6. ``test_6_abort_*``            -- the emergency halt: a long run is aborted
@@ -148,6 +148,7 @@ from osprey.services.bluesky_bridge.plan_fields import (
     MOVABLE_ROLE,
     READABLE_ROLE,
 )
+from osprey.services.bluesky_bridge.plan_metadata import PlanMetadata
 from osprey.services.bluesky_bridge.queue_backend import (
     FLIP_COMMAND,
     REASON_BROWSE_ONLY_CONNECTOR,
@@ -166,7 +167,7 @@ from tests.e2e._deploy_support import (
 from tests.e2e._volumes import remove_project_volumes
 from tests.e2e.profile_edits import e2e_scenario_pin, set_pairs
 
-# The ten keys every pre-flight answer carries, success or not: the approval
+# The fourteen keys every pre-flight answer carries, success or not: the approval
 # gate reads `ok` and never a status code, so the shape cannot vary with the
 # outcome.
 _PREVIEW_KEYS = {
@@ -177,9 +178,13 @@ _PREVIEW_KEYS = {
     "total_moves",
     "truncated",
     "move_cap",
+    "writes",
+    "total_writes",
+    "stop_writes",
     "reason",
     "detail",
     "retryable",
+    "plan_args",
 }
 
 # The six keys of a data read's analysis block, present whether or not the
@@ -335,6 +340,9 @@ class QueueStack:
     bpms: dict[str, str]
     limits: dict[str, Any]
     token: str
+    #: The person approving each plan's write request (the switch is at
+    #: ``asked``): a :class:`tests.e2e.sdk_helpers.WriteApprover`.
+    approver: Any
 
 
 # ---------------------------------------------------------------------------
@@ -579,7 +587,9 @@ def _arm_queue_owner(repo: Path) -> None:
     The preset's tier already allows writes (``control_system.writes:
     allowed``); the switch is the other half. Written through the production
     writers into the control tree the deploy provisions, before ``up`` so the
-    worker reads it.
+    worker reads it. At ``asked``, on purpose: every plan here asks for its
+    write authorization and the stack fixture's approver answers, so each
+    drain also proves the request, approve, run path.
     """
     import yaml
 
@@ -938,14 +948,18 @@ def stack(tmp_path_factory: pytest.TempPathFactory) -> Iterator[QueueStack]:
 
         limits = _orm_stack.channel_limits(repo)
 
-        yield QueueStack(
-            repo=repo,
-            osprey_bin=osprey_bin,
-            correctors=correctors,
-            bpms=bpms,
-            limits=limits,
-            token=env_value(repo, "BLUESKY_LAUNCH_TOKEN"),
-        )
+        from tests.e2e.sdk_helpers import approving_write_requests
+
+        with approving_write_requests(repo) as approver:
+            yield QueueStack(
+                repo=repo,
+                osprey_bin=osprey_bin,
+                correctors=correctors,
+                bpms=bpms,
+                limits=limits,
+                token=env_value(repo, "BLUESKY_LAUNCH_TOKEN"),
+                approver=approver,
+            )
     finally:
         down = run_command([str(osprey_bin), "down"], cwd=repo, timeout=600)
         if down.returncode != 0:
@@ -1825,6 +1839,29 @@ def test_3_armed_start_drains_serially_with_live_rows(stack: QueueStack) -> None
     )
 
 
+def test_3_each_drained_plan_ran_under_an_approved_write_authorization(
+    stack: QueueStack,
+) -> None:
+    """The drained plans wrote only after a person approved their requests.
+
+    The switch is at ``asked``, so the worker files one write request per plan
+    and waits; the approver answers each with ``osprey write-authorization
+    approve``, the verb a person runs. Every request the drain filed was
+    approved (the CLI refused none, so the limits database covers what the
+    plans asked for), and the requests are gone once answered.
+    """
+    from osprey.deployment.compose_generator import write_requests_relpath
+    from osprey_connectors import write_authorization as wa
+
+    if _S.run_live is None or _S.run_short is None:
+        pytest.skip("stage 2 enqueued no runs, so stage 3 drained none")
+    approver = stack.approver
+    assert not approver.refused, f"the CLI refused a request: {approver.describe()}"
+    assert len(approver.approved) >= 2, f"two plans drained but {approver.describe()}"
+    pending, _unreadable = wa.list_requests(stack.repo / write_requests_relpath())
+    assert not pending, f"requests still pending after the drain: {[r.id for r in pending]}"
+
+
 # ===========================================================================
 # Stage 4 -- results retrieval, live-buffer path
 # ===========================================================================
@@ -2088,13 +2125,16 @@ def test_5_session_plan_authored_validated_uploaded_and_executed(stack: QueueSta
     )
 
     # An agent-authored plan reaches the catalog under the same declared
-    # contract as a shipped one: three metadata fields, and channel roles the
-    # author wrote into the params model, served to every consumer.
+    # contract as a shipped one: exactly the declared metadata fields, and
+    # channel roles the author wrote into the params model, served to every
+    # consumer. The session plan states no layout or summary.
     entry = next(p for p in plans if p["name"] == _SESSION_PLAN_NAME)
-    assert set(entry["metadata"]) == {"name", "description", "writes"}, (
-        f"a session plan's published metadata is not the three declared fields: {entry}"
+    assert set(entry["metadata"]) == set(PlanMetadata.model_fields), (
+        f"a session plan's published metadata is not exactly the declared fields: {entry}"
     )
     assert entry["metadata"]["writes"] is True
+    assert entry["metadata"]["layout"] is None
+    assert entry["metadata"]["summary"] is None
     properties = entry["schema"]["properties"]
     assert properties["correctors"][CHANNEL_ROLE_KEY] == MOVABLE_ROLE, (
         f"the session author's movable declaration did not reach the wire: {properties}"
@@ -2180,7 +2220,7 @@ def test_5_session_plan_with_stale_validation_is_refused_at_enqueue(stack: Queue
 def test_5_session_write_refuses_a_retired_metadata_key() -> None:
     """A deployed bridge rejects ``category``/``required_devices`` on a plan write.
 
-    The write payload is the same three fields the catalog publishes. A stale
+    The write payload is the three required metadata fields. A stale
     client -- an older MCP tool, a hand-rolled request -- gets a 422 naming the
     key it sent rather than having it silently dropped, which would leave an
     author believing a declaration reached the plan file when nothing reads it.

@@ -1,0 +1,1 @@
+A readback in the pyAT simulation is paired with the setpoint on the same elements, attribute and index, whatever weights the setpoint states; a readback that states other weights than its setpoint stops the build instead of serving its own default.

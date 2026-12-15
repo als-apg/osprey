@@ -30,8 +30,9 @@ that it dials someone else's ports.
 
 The demo preset is the only shipped one whose build injects
 anything, so the end-to-end cells here use it. Each is a real ``osprey init`` +
-``osprey build`` (``slow``, tens of seconds), built once per module and shared;
-the rest are unit tests of the two merges and cost nothing.
+``osprey build`` (``slow``, tens of seconds): the deploying cell reads the
+session's shared demo build, the attached cell is built once per module; the
+rest are unit tests of the two merges and cost nothing.
 """
 
 from __future__ import annotations
@@ -45,11 +46,12 @@ import yaml
 
 from osprey.cli.build_cmd import _attached_service_overrides
 from osprey.cli.build_injectors import SERVER_FLEET_SERVICE
-from osprey.cli.build_profile_merge import merge_layer_delta
+from osprey.cli.build_profile_merge import _deep_merge
 from osprey.cli.build_profile_ports import layout_port_fill
 from osprey.deployment.graphdb_service import DEFAULT_TTL_PATH
 from osprey.deployment.reach import REACH_CONTRACTS, render_local_keys
 from osprey.port_layout import DEFAULT_PORT_BASE
+from tests._builds import BuiltProject
 from tests.fixtures.explicit_config.freeze import (
     FIXTURE_ROOT,
     PROJECT_NAME,
@@ -63,6 +65,12 @@ from tests.fixtures.explicit_config.freeze import (
 #: whose baseline ``deployed_services`` this module pins against.
 PRESET = "demo"
 MODE = "graph"
+
+#: The containers of the applications the preset lists, in listing order.
+PRESET_APP_CONTAINERS = ("panel-builder",)
+
+#: The first service an injector adds, after the profile's own and the applications'.
+FIRST_INJECTED_SERVICE = "event_dispatcher"
 
 #: The external graph store the attached-profile cell names. Unroutable on
 #: purpose: nothing in a build dials it.
@@ -99,12 +107,21 @@ def _expected_deployed_services() -> list[str]:
 
     The frozen baseline's list, then the server fleet: the demo preset's
     ``channel_directory.fleet`` block postdates the baseline, and its injector
-    runs last.
+    runs last. The baseline is frozen with no application, so the container of
+    the one the preset lists joins it where the build projects applications:
+    after the profile's own services, before the first injected one.
 
     Returns:
         The ordered list the deploying render must carry.
     """
-    return [*(_baseline_root().get("deployed_services") or []), SERVER_FLEET_SERVICE]
+    baseline = list(_baseline_root().get("deployed_services") or [])
+    declared = baseline.index(FIRST_INJECTED_SERVICE)
+    return [
+        *baseline[:declared],
+        *PRESET_APP_CONTAINERS,
+        *baseline[declared:],
+        SERVER_FLEET_SERVICE,
+    ]
 
 
 def _preset_config() -> dict[str, Any]:
@@ -148,44 +165,32 @@ def _service_leaves(document: dict[str, Any]) -> list[str]:
 
 
 @pytest.fixture(scope="module")
-def built_project(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """One real ``osprey init`` + ``osprey build`` of the cell, shared by the module.
+def built_project(built_demo: BuiltProject) -> Path:
+    """The session's real ``osprey init`` + ``osprey build --skip-deps`` of the cell.
 
-    Invoked as the fixture freeze invoked it — same verbs, same fixed project
-    name, same ``*_API_KEY``-stripped environment — so what it renders is
-    comparable to what was frozen. The build skips the venv the freeze's build
-    installed: nothing here reads it, and the interpreter it would record is
-    the one key the freeze masks. No source directories are prepended to
-    ``PYTHONPATH``: the CLI imports OSPREY as installed, which is the tree under
-    test. A subprocess, so the in-process index stub ``tests/conftest.py``
-    installs does not reach it: every render's search index here is the one
-    the real build step wrote, or did not.
+    ``built_demo`` is the bare demo preset, whose ``channel_finder_mode`` is
+    the frozen cell's ``graph``. This module used to build the cell in a fresh
+    subprocess, invoked as the freeze invoked it, and each of its guards still
+    holds or no longer applies:
+
+    - *Stripped ``*_API_KEY`` and pinned audit identity.* What is compared with
+      the frozen file is ``deployed_services`` and its order; the rest reads
+      ``services:`` blocks and the renders' corpus and index. No injector reads
+      ``os.environ``, and none of these names a credential or the build account.
+    - *The fixed project name.* ``deployed_services`` does not carry it, and
+      render directories are found from the repo's own name (``demo``).
+    - *A fresh process.* It kept out the function-scoped index stub
+      ``tests/conftest.py`` installs. The shared build's index is a real parse
+      all the same, because pytest sets up session fixtures before that stub,
+      so every render's search index here is the one the real build step
+      wrote, or did not.
 
     Returns:
         The deployment repo, with its ``build/`` rendered.
     """
-    scratch = tmp_path_factory.mktemp("deployed-services-injection")
-    env = _cli_env([])
-
-    result = _run_cli(
-        [
-            "init",
-            PROJECT_NAME,
-            "--preset",
-            PRESET,
-            "--no-git",
-            "--set",
-            f"channel_finder_mode={MODE}",
-        ],
-        cwd=scratch,
-        env=env,
-    )
-    assert result.returncode == 0, f"osprey init refused the cell:\n{_failure_reason(result)}"
-
-    project: Path = scratch / PROJECT_NAME
-    result = _run_cli(["build", "--skip-deps"], cwd=project, env=env)
-    assert result.returncode == 0, f"osprey build refused the cell:\n{_failure_reason(result)}"
-    return project
+    profile = yaml.safe_load((built_demo.repo / "profile.yml").read_text(encoding="utf-8"))
+    assert profile["channel_finder_mode"] == MODE, "the shared build is not the frozen cell"
+    return built_demo.repo
 
 
 @pytest.fixture(scope="module")
@@ -519,9 +524,7 @@ def test_a_render_override_of_deployed_services_reaches_nothing_else() -> None:
     }
     before = copy.deepcopy(root)
 
-    merged = merge_layer_delta(
-        root, {"config": {"deployed_services": ["postgresql", "mongodb", "qmd"]}}
-    )
+    merged = _deep_merge(root, {"config": {"deployed_services": ["postgresql", "mongodb", "qmd"]}})
 
     assert merged["config"]["deployed_services"] == [
         "postgresql",
@@ -532,7 +535,7 @@ def test_a_render_override_of_deployed_services_reaches_nothing_else() -> None:
     assert {
         key: value for key, value in merged["config"].items() if key != "deployed_services"
     } == {key: value for key, value in root["config"].items() if key != "deployed_services"}
-    assert root == before, "merge_layer_delta mutated the root profile"
+    assert root == before, "the merge mutated the root profile"
 
 
 def test_attached_overrides_keep_the_render_local_keys_of_a_claimed_service() -> None:

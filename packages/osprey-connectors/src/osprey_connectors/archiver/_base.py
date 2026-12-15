@@ -6,13 +6,17 @@ from various archiver systems (EPICS Archiver Appliance, Tango HDB++, LabVIEW, e
 
 """
 
+from __future__ import annotations
+
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import datetime
-
-import pandas as pd
+from typing import TYPE_CHECKING
 
 from osprey_connectors._contract_types import ContractAny
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 
 @dataclass

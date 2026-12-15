@@ -60,6 +60,7 @@ import json
 import logging
 import math
 import os
+import re
 import secrets
 import shutil
 import sys
@@ -79,6 +80,7 @@ from osprey.integrations.canopy import (
     CHANNELS_FILE,
     COLLECTIONS_SUBPATH,
     FACILITY_COLLECTIONS_SUBPATH,
+    HOST_SECTIONS_ENV,
     HOST_STYLESHEETS,
     HOST_STYLESHEETS_ENV,
     LIBRARY_SUBPATH,
@@ -92,7 +94,9 @@ from osprey.integrations.canopy import (
     REACH_SINCE_ENV,
     RENDERED_FOR_ENV,
     SESSIONS_FILENAME,
+    STAGED_CHANNELS,
     STATEMENT_FILENAME,
+    TRACE_DIRNAME,
     VIEWS_SUBPATH,
     WRITE_BUDGET_ENV,
 )
@@ -104,6 +108,7 @@ from osprey.integrations.canopy.library import (
 )
 from osprey.interfaces.web_terminal.supervised_child import HeldSocket, SupervisedChild
 from osprey.mcp_server.sandbox_env import drop_sandbox_denied_env
+from osprey.profiles.web_panels import panel_spec_enabled
 from osprey.runtime.budget import (
     GRACE_MARGIN_S,
     MAX_WRITE_BOUND_S,
@@ -116,11 +121,12 @@ from osprey.runtime.session import (
     EXIT_START_REFUSED,
     EXIT_TRANSPORT_STALE,
 )
-from osprey_connectors import control_context, types
+from osprey_connectors import control_context, posture_store, types
 from osprey_connectors.archive_targets import archive_targets
+from osprey_connectors.identity import AUDIT_IDENTITY_ENV, acting_identity
 from osprey_connectors.safety_file import atomic_replace
 from osprey_connectors.session_hold import HOLD_DIR_ENV_VAR
-from osprey_connectors.workspace import repo_root_for_config
+from osprey_connectors.workspace import BUILD_DIR_NAME, repo_root_for_config
 
 logger = logging.getLogger(__name__)
 
@@ -129,6 +135,7 @@ __all__ = [
     "WriteBudget",
     "carried_reach",
     "data_keys_text",
+    "host_sections",
     "mole_block",
     "rendered_for",
     "scrubbed_environment",
@@ -155,16 +162,35 @@ ACCESS_FILENAME = "front.access"
 READ_KEY_FILENAME = "front.read"
 WRITE_KEY_FILENAME = "front.write"
 DATA_KEYS_FILENAME = "data.keys"
+#: The sections applications add to the Screens sidebar, as FRONT reads them.
+HOST_SECTIONS_FILENAME = "host-sections.json"
+
+#: What FRONT accepts of a sections file; one entry outside it stops FRONT's start.
+MAX_HOST_SECTIONS = 8
+_SECTION_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
+_SECTION_URL = re.compile(r"(/[A-Za-z0-9._~-]+)+")
+#: The one section of the viewer's own an entry may add to instead of drawing one.
+_SECTION_ANNOTATES_DRAFTS = "drafts"
+_SECTION_LABEL_MAX = 40
 
 #: The CANOPY modules FRONT (``canopy_mcp``) calls on DATA: its relays (hare,
-#: formula-engine), its archiver forward (mole), and its tools -- ``read_pv`` and the
+#: formula-engine), its archiver forward (mole), its buffer relay (vole: Trace's
+#: backfill read and subscribe), and its tools -- ``read_pv`` and the
 #: health summary (hare), ``search_pvs`` and lint (raccoon), ``convert_legacy``
 #: (converter), and its e-log relay (elog), which only ``CANOPY_ELOG_RELAY``
 #: turns on: off, FRONT answers the e-log itself and calls nothing. The widget
 #: catalog is no call: FRONT reads it from the viewer's own ``ir-map.json``.
 #: Restated from canopy_mcp's code, which this module does not import; pinned
 #: against it by ``tests/integrations/canopy/test_front_modules.py``.
-FRONT_CALLED_MODULES = ("hare", "formula-engine", "mole", "raccoon", "converter", "elog")
+FRONT_CALLED_MODULES = (
+    "hare",
+    "formula-engine",
+    "mole",
+    "vole",
+    "raccoon",
+    "converter",
+    "elog",
+)
 
 #: The modules DATA's read key is scoped to: those FRONT calls that DATA
 #: mounts. A module DATA does not mount answers 404 whatever the key holds.
@@ -179,11 +205,14 @@ WRITE_MODULES = ("hare",)
 #: come from the payload's ``spec/`` when it has one, which FRONT finds beside
 #: the viewer on its own.
 VIEWER_DIRNAME = "viewer"
-TRACE_DIRNAME = "trace"
 IR_MAP_FILENAME = "ir-map.json"
 
 #: ``web.panels.canopy.vole_bytes_max`` when the config does not carry it.
 DEFAULT_VOLE_BYTES_MAX = 268435456
+
+#: ``web.panels.canopy.max_array_elements`` when the config does not carry it:
+#: the longest waveform CANOPY's own settings pass on.
+DEFAULT_MAX_ARRAY_ELEMENTS = 100_000
 
 #: Seconds FRONT's relays keep retrying a refused upstream connect.
 RELAY_CONNECT_RETRY_S = "3"
@@ -192,6 +221,9 @@ RELAY_CONNECT_RETRY_S = "3"
 #: the bound on one of its requests.
 MOLE_ARCHIVER_NAME = "osprey"
 MOLE_TIMEOUT_S = "10"
+#: The appliance settings DATA's reader takes as extras, under the names the
+#: appliance connector reads them by.
+APPLIANCE_PATH_KEYS = ("retrieval_path", "management_url")
 MOLE_TYPES = {
     types.MONGODB_ARCHIVER: "osprey.integrations.canopy.mongo_recorder:OspreyMongoRecorderAdapter",
     types.EPICS_ARCHIVER: "epics_archiver_appliance",
@@ -210,6 +242,10 @@ PANEL_STOP_GRACE_S = int(FRONT_GRACE_S + MAX_WRITE_BOUND_S + GRACE_MARGIN_S + RE
 #: One readiness request's own bound: a connect to a held socket succeeds
 #: before any child accepts, so an unanswered request has to give up by itself.
 _PROBE_TIMEOUT_S = 2.0
+# FRONT's screen manifest, and how long reading it ahead may take: a library of
+# several thousand screens on a network file system is read in ten seconds or so.
+_MANIFEST_PATH = "/drafts/manifest.json"
+_WARM_TIMEOUT_S = 300.0
 
 #: Changes into the directory named first, sends standard output where
 #: standard error goes, then becomes the command that follows. The process the
@@ -232,6 +268,82 @@ def _mapping(value: Any) -> Mapping[str, Any]:
 def _panel_settings(config: Mapping[str, Any]) -> Mapping[str, Any]:
     """The ``web.panels.canopy`` block, or an empty one."""
     return _mapping(_mapping(_mapping(config.get("web")).get("panels")).get(PANEL_ID))
+
+
+def _max_array_elements(stated: object) -> int:
+    """The longest waveform to pass on: *stated* when a positive integer, else the default."""
+    if isinstance(stated, int) and not isinstance(stated, bool) and stated > 0:
+        return stated
+    return DEFAULT_MAX_ARRAY_ELEMENTS
+
+
+def host_sections(config: Mapping[str, Any], outer_prefix: str) -> list[dict[str, str]]:
+    """The sections this login's panels add to the sidebar of the Screens tab.
+
+    Each enabled ``web.panels.<id>`` block may carry ``screens_sections``, a
+    list of ``{id, label, path}`` the build projects from a shown application's
+    manifest. A section's ``url`` is the path the viewer's page fetches: the
+    terminal's outer prefix, the panel's proxy prefix ``/panel/<id>`` and the
+    section's ``path``. A login that does not show the application carries no
+    such block, or carries it off, and gets no section.
+
+    An entry that states ``annotates: drafts`` is passed on with that key: the
+    viewer draws no section for it and shows what its ``url`` answers on the
+    rows of its own Drafts section.
+
+    An entry FRONT would refuse is left out with a warning, as is every one
+    past :data:`MAX_HOST_SECTIONS`, because a sections file FRONT refuses stops
+    its start.
+
+    Args:
+        config: The terminal's rendered config.
+        outer_prefix: The terminal's URL prefix: empty, or ``/u/<user>``.
+
+    Returns:
+        ``[{id, label, url}]`` in block order, an annotating entry with
+        ``annotates`` beside them; empty when no panel declares one.
+    """
+    found: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for panel_id, spec in _mapping(_mapping(config.get("web")).get("panels")).items():
+        if not isinstance(spec, Mapping) or not panel_spec_enabled(spec):
+            continue
+        declared = spec.get("screens_sections")
+        for entry in declared if isinstance(declared, list) else ():
+            where = f"web.panels.{panel_id}.screens_sections"
+            section = _mapping(entry)
+            section_id, label, path = (section.get(key) for key in ("id", "label", "path"))
+            annotates = section.get("annotates")
+            url = f"{outer_prefix}/panel/{panel_id}{path}"
+            if (
+                not isinstance(section_id, str)
+                or not _SECTION_ID.fullmatch(section_id)
+                or section_id in seen
+                or not isinstance(label, str)
+                or not 1 <= len(label) <= _SECTION_LABEL_MAX
+                or not isinstance(path, str)
+                or not _SECTION_URL.fullmatch(path)
+                or not _SECTION_URL.fullmatch(url)
+                or not (annotates is None or annotates == _SECTION_ANNOTATES_DRAFTS)
+            ):
+                logger.warning(
+                    "No Screens section for %s entry %r: not one CANOPY takes", where, entry
+                )
+                continue
+            if len(found) == MAX_HOST_SECTIONS:
+                logger.warning(
+                    "No Screens section %r of %s: CANOPY draws %d sections",
+                    section_id,
+                    where,
+                    MAX_HOST_SECTIONS,
+                )
+                continue
+            seen.add(section_id)
+            found.append(
+                {"id": section_id, "label": label, "url": url}
+                | ({"annotates": annotates} if annotates else {})
+            )
+    return found
 
 
 def scrubbed_environment(environ: Mapping[str, str]) -> dict[str, str]:
@@ -375,7 +487,18 @@ def _archiver_address(
     if mole_type == MOLE_TYPES[types.EPICS_ARCHIVER]:
         if not url:
             raise ValueError("archiver url is not set")
-        return url, {}, None
+        # The keys the appliance connector reads: a proxy that renames the
+        # retrieval servlet, and a management interface served elsewhere.
+        paths: dict[str, str] = {}
+        for key in APPLIANCE_PATH_KEYS:
+            value = settings.get(key)
+            if value is None:
+                continue
+            if not isinstance(value, str):
+                raise ValueError(f"archiver {key} must be a string")
+            if value.strip():
+                paths[key] = value.strip()
+        return url, paths, None
 
     from osprey_connectors.archiver import address_overrides
 
@@ -471,7 +594,9 @@ class CanopySidecar:
             personal panel store and the push requests live under it, so they
             are the user's and nobody else's.
         outer_prefix: The terminal's URL prefix. FRONT serves at its own root
-            whatever the prefix, so this is kept only for the record.
+            whatever the prefix; the prefix spells the browser path of each
+            section an application adds to the Screens sidebar
+            (:func:`host_sections`).
         pinned_mode: The web theme's pinned mode; CANOPY takes its theme from
             ``web.panels.canopy.theme_file`` instead.
         payload_dir: The staged payload directory (``viewer/`` with its
@@ -537,6 +662,15 @@ class CanopySidecar:
         return self._shared_root.joinpath(*PERSONAL_SUBPATH)
 
     @property
+    def listing_cache_dir(self) -> Path:
+        """Where FRONT keeps its screen listings between runs, beside the personal store.
+
+        The personal store exists only once a screen was saved to it, and FRONT
+        makes no directory above its cache, so this one is made at :meth:`spawn`.
+        """
+        return self.drafts_dir.parent / ".cache"
+
+    @property
     def push_dir(self) -> Path:
         """Where this user's push requests wait for the host-side review."""
         return self._shared_root.joinpath(*PUSH_SUBPATH)
@@ -553,15 +687,24 @@ class CanopySidecar:
 
     @property
     def payload_dir(self) -> Path:
-        """The staged payload directory this sidecar serves from."""
+        """The staged payload directory this sidecar serves from.
+
+        The build stages it into the render, so on a host it is
+        ``build/canopy_payload/``: beside the deployment's
+        ``build/config.yml``, and one level above a layer render's
+        ``build/<render>/config.yml``. In an image it sits at the context
+        root, one level above ``build/config.yml``. The first of those that
+        exists wins, then the working directory's.
+        """
         if self._payload_dir is not None:
             return self._payload_dir
         config = self._config_path()
         candidates = [Path.cwd() / PAYLOAD_DIRNAME]
         if config:
+            render = Path(config).parent
             candidates = [
-                repo_root_for_config(config) / PAYLOAD_DIRNAME,
-                Path(config).parent / PAYLOAD_DIRNAME,
+                render / PAYLOAD_DIRNAME,
+                render.parent / PAYLOAD_DIRNAME,
                 *candidates,
             ]
         for candidate in candidates:
@@ -576,6 +719,28 @@ class CanopySidecar:
         if not configured:
             return ""
         return os.path.abspath(os.path.expandvars(configured))
+
+    @staticmethod
+    def _channels_file(config_path: str) -> str:
+        """Where this terminal finds the build's channel catalog.
+
+        A web container sees it at :data:`CHANNELS_FILE`, where the render
+        mounts it. A terminal run on the host has no such mount and reads the
+        copy ``osprey build`` staged in its own project, whether its config is
+        the project's own, the build's, or one login's render below the build.
+        The container path is the answer when no file is there, so the panel
+        reports the catalog as absent the same way in both.
+        """
+        if not config_path or Path(CHANNELS_FILE).is_file():
+            return CHANNELS_FILE
+        beside = Path(config_path).parent
+        builds = [beside / BUILD_DIR_NAME]
+        builds += [d for d in (beside, beside.parent) if d.name == BUILD_DIR_NAME]
+        for build in builds:
+            staged = build / STAGED_CHANNELS
+            if staged.is_file():
+                return str(staged)
+        return CHANNELS_FILE
 
     # -- process facts ------------------------------------------------------
 
@@ -780,7 +945,10 @@ class CanopySidecar:
         Rendered at every (re)start; the write budget is the one fixed at
         :meth:`spawn`, so DATA's bound never outgrows the stop grace and the
         relay timeout fixed with it. The terminal's hold store is named when
-        there is one. The
+        there is one. DATA's control session reads the record from the
+        directory this process resolves and acts as this process's identity:
+        in a container both are already bound, and on a host they are
+        rendered here, so DATA follows the record the terminal owns. The
         reachability the previous DATA stated last is taken here too
         (:func:`carried_reach`) and rendered only while the record is the one
         it was stated for.
@@ -798,10 +966,15 @@ class CanopySidecar:
         if config_path:
             env["CONFIG_FILE"] = config_path
             env["OSPREY_CONFIG"] = config_path
+        state_dir = posture_store.state_dir()
+        if state_dir is not None:
+            env[posture_store.CONTROL_CONTEXT_DIR_ENV_VAR] = str(state_dir)
+        env[AUDIT_IDENTITY_ENV] = acting_identity()
         try:
             vole_bytes_max = int(settings.get("vole_bytes_max", DEFAULT_VOLE_BYTES_MAX))
         except (TypeError, ValueError):
             vole_bytes_max = DEFAULT_VOLE_BYTES_MAX
+        max_array_elements = _max_array_elements(settings.get("max_array_elements"))
         env.update(
             {
                 "CANOPY_EPICS__BACKEND": BACKEND_PATH,
@@ -809,6 +982,7 @@ class CanopySidecar:
                 "CANOPY_API_KEYS_FILE": str(key_dir / DATA_KEYS_FILENAME),
                 "CANOPY_CLOSED_META": "1",
                 "CANOPY_VOLE__GLOBAL_BYTES_MAX": str(vole_bytes_max),
+                "CANOPY_EPICS__MAX_ARRAY_ELEMENTS": str(max_array_elements),
                 RENDERED_FOR_ENV: rendered_for(record),
                 WRITE_BUDGET_ENV: write_budget_text(budget),
             }
@@ -823,6 +997,9 @@ class CanopySidecar:
 
     def front_env(self) -> dict[str, str]:
         """FRONT's complete environment, as rendered at :meth:`spawn`.
+
+        The sections file is named when :meth:`spawn` wrote one, which it does
+        only for a login whose panels declare a section.
 
         The PUT relay is always on: whether a write may happen is DATA's to
         refuse, per request, and whether the viewer asks a person first is
@@ -846,6 +1023,8 @@ class CanopySidecar:
                 # The personal store: read-write, and this user's alone.
                 "CANOPY_DRAFTS_DIR": str(self.drafts_dir),
                 "CANOPY_PUSH_DIR": str(self.push_dir),
+                # A start with this file reads no screen it has listed before.
+                "CANOPY_CACHE_DIR": str(self.listing_cache_dir),
                 # The personal collection store: read-write, and this user's alone.
                 "CANOPY_COLLECTIONS_DIR": str(self.collections_dir),
                 "CANOPY_VIEWS_DIR": str(self.views_dir),
@@ -872,10 +1051,14 @@ class CanopySidecar:
                     settings.get("correlation_default_query") or ""
                 ),
                 "CANOPY_WAVEFORM_DEFAULT_QUERY": str(settings.get("waveform_default_query") or ""),
-                # The build's channel catalog, at the one path every web
-                # container mounts it at; a container without the mount leaves
-                # FRONT's /channels a 404.
-                "CANOPY_CHANNELS_FILE": CHANNELS_FILE,
+                # The page about one channel that a channel's menu opens in the
+                # viewer; empty leaves the entry out of the menu.
+                "CANOPY_PV_DETAILS_URL": str(settings.get("pv_details_url") or ""),
+                # The build's channel catalog: the one path every web
+                # container mounts it at, or the build's own copy for a
+                # terminal run on the host. With neither, FRONT's /channels
+                # is a 404.
+                "CANOPY_CHANNELS_FILE": self._channels_file(config_path),
                 # The sheets that restyle the embedded pages with OSPREY's
                 # tokens, in cascade order; always named, as the web terminal
                 # serves all three.
@@ -897,6 +1080,9 @@ class CanopySidecar:
         trace = payload / TRACE_DIRNAME
         if (trace / "index.html").is_file():
             env["CANOPY_TRACE_DIST"] = str(trace)
+        sections = key_dir / HOST_SECTIONS_FILENAME
+        if sections.is_file():
+            env[HOST_SECTIONS_ENV] = str(sections)
         return env
 
     def _require_key_dir(self) -> Path:
@@ -946,8 +1132,15 @@ class CanopySidecar:
         _write_secret(self._key_dir / READ_KEY_FILENAME, read_key + "\n")
         _write_secret(self._key_dir / WRITE_KEY_FILENAME, write_key + "\n")
         _write_secret(self._key_dir / DATA_KEYS_FILENAME, data_keys_text(read_key, write_key))
+        sections = host_sections(_load_config(self._config_path()), self._outer_prefix)
+        if sections:
+            _write_secret(self._key_dir / HOST_SECTIONS_FILENAME, json.dumps(sections) + "\n")
         self._sessions_written = None
         self._write_sessions()
+        try:
+            self.listing_cache_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:  # FRONT then lists from the disk at every start
+            logger.warning("%s keeps no screen listing between runs: %s", _NAME, exc)
         self._sessions_thread = threading.Thread(
             target=self._watch_sessions, name="canopy-sessions", daemon=True
         )
@@ -1100,6 +1293,28 @@ class CanopySidecar:
                     f"{_NAME} did not answer within {timeout:.0f} s\n{self.stderr_tail}"
                 )
             time.sleep(0.1)
+
+    def warm(self, timeout: float = _WARM_TIMEOUT_S) -> float | None:
+        """Ask FRONT for the screen manifest once, so the first viewer does not wait for it.
+
+        FRONT lists its stores on the first request, and without a listing from
+        an earlier run it reads every screen of the library to do so. Returns
+        the seconds that took, ``None`` when FRONT did not answer; never raises.
+        """
+        try:
+            request = urllib.request.Request(
+                f"{self.url}{_MANIFEST_PATH}", headers=self.auth_headers
+            )
+            started = time.monotonic()
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                while response.read(1 << 20):
+                    pass
+        except (RuntimeError, urllib.error.URLError, OSError) as exc:
+            logger.warning("%s: the screen manifest was not read ahead: %s", _NAME, exc)
+            return None
+        elapsed = time.monotonic() - started
+        logger.info("%s: the screen manifest was read ahead in %.1f s", _NAME, elapsed)
+        return elapsed
 
     def stop(self) -> None:
         """Stop both children, release the ports and remove the key directory.

@@ -122,11 +122,31 @@ class TestRecords:
 
 
 class TestPorts:
-    def test_probed_ports_are_distinct_and_never_occupied(self):
+    def test_probed_ports_are_distinct_and_never_occupied(self, monkeypatch):
+        """The harness hands back every occupied port before any other, and then
+        one free port twice: a host's ephemeral range practically never holds an
+        occupied port, and the harness never hands out a port twice, so without
+        this a probe that took whatever it was handed would pass."""
+        from osprey_connectors_tests._harness import _ports
+
+        real = _ports.hold_ports
+        feed: list[int] = []
+
+        def occupied_first(count: int) -> list[int]:
+            assert count == 1
+            return [feed.pop(0)] if feed else real(count)
+
+        monkeypatch.setattr(_ports, "hold_ports", occupied_first)
+        feed[:] = sorted(OCCUPIED_PORTS)
+        assert probe_free_port() not in OCCUPIED_PORTS
+        assert feed == [], "the probe returned before it was handed every occupied port"
+        (spare,) = real(1)
         for _ in range(20):
+            feed[:] = [*sorted(OCCUPIED_PORTS), spare, spare]
             ports = IOCPorts.probe()
-            assert len(ports.as_set()) == 4
+            assert len(ports.as_set()) == 4, f"the probe took {spare} twice: {ports}"
             assert not ports.as_set() & OCCUPIED_PORTS
+            assert feed == [], "the probe returned before it was handed the spare port twice"
 
     def test_probe_honours_an_exclude_set(self):
         first = probe_free_port()
@@ -144,6 +164,7 @@ class TestLifecycle:
         assert os.getsid(shared_ioc.pid) == shared_ioc.pid != os.getsid(0)
         shared_ioc.wait_ca_listening(timeout=1.0)
 
+    @pytest.mark.wallclock
     def test_300_records_are_ready_within_the_budget(self, tmp_path):
         names = [f"SOFTIOC:SMOKE:AI{i:03d}" for i in range(300)]
         started = time.monotonic()
@@ -181,6 +202,7 @@ class TestLifecycle:
             SoftIOC('record(nosuchtype, "X") {}\n', workdir=tmp_path).start()
         assert "IOC Starting" in str(raised.value)
 
+    @pytest.mark.wallclock
     def test_an_ioc_that_never_reports_ready_fails_at_its_deadline(self, tmp_path, monkeypatch):
         monkeypatch.setattr(_soft_ioc, "_READY_LINE", "a line the IOC never prints")
         soft = SoftIOC([ai_record(PLAIN)], workdir=tmp_path, ready_timeout=0.5)

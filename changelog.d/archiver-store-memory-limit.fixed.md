@@ -1,0 +1,1 @@
+The archiver store's MongoDB container now has a memory limit, `va_archiver.memory` (default `2g`). Without one the store sized its cache from the whole host and could grow toward half its memory during a base seed.

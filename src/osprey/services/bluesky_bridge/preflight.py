@@ -4,8 +4,11 @@ Both wrappers in this package — ``qserver_startup._make_plan_function`` for a
 catalog plan and ``session_upload.install_session_plan`` for a session one —
 build the same connector-mediated devices in the same worker process, and have
 the same things to say about a run: whether the channels it declares are alive,
-what this worker actually holds when a declared name does not resolve, and
-whose switch refused a write the run tried to make. One copy of each lives
+whether a device it triggers is declared as one, whether two declared devices
+record one data key, what this worker actually
+holds when a declared name does not resolve, whose switch refused a write the
+run tried to make, which unfinished triggers an abort cancels, and which
+positioner a refused or failed stop left moving. One copy of each lives
 here so the two wrappers cannot answer an operator differently.
 
 The reachability half: ask the connector, before anything moves.
@@ -71,11 +74,13 @@ import hashlib
 import logging
 import math
 import os
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Generator, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from osprey_connectors.errors import ChannelWriteBlockedError
+
+from .plan_fields import MOVABLE_ROLE, READABLE_ROLE, TRIGGERED_ROLE, collect_channels
 
 logger = logging.getLogger("osprey.services.bluesky_bridge.preflight")
 
@@ -330,34 +335,30 @@ async def probe_addresses(
     )
 
 
-_ADDRESS_ATTRIBUTES = ("_setpoint_pv", "_readback_pv", "_read_pv")
-"""Where a connector-mediated device keeps the addresses it touches.
-
-``ConnectorSettable`` holds a setpoint and a readback, ``ConnectorReadable``
-one read channel, and neither exposes them publicly. Read by name rather than
-by importing the device classes: that would pull ophyd-async into the import
-path of every module that wants a pre-flight, for a string lookup.
-"""
-
-
 def _declared_addresses(declared: Mapping[str, Any]) -> list[str]:
     """Every control-system address the declared devices would touch.
 
-    A settable contributes both halves: a plan that drives a setpoint also
-    reads the readback to settle each move, so an unreachable readback fails a
-    run exactly as an unreachable setpoint does. A readable contributes its one
-    channel. Duplicates and blanks are left for the probe to drop.
+    Each connector-mediated device states its own through
+    ``channel_addresses()``: a settable both halves (a plan that drives a
+    setpoint also reads the readback to settle each move, so an unreachable
+    readback fails a run exactly as an unreachable setpoint does), a readable
+    its one channel, a triggerable its command and its status, a positioner
+    its setpoint, its readback, its start command, that command's status and
+    its stop command.
+    Asked by method
+    name rather than by importing the device classes, which would pull
+    ophyd-async into the import path of every module that wants a pre-flight.
+    Duplicates and blanks are left for the probe to drop.
 
-    A device carrying none of these attributes contributes nothing rather than
-    raising — in the worker every device is connector-mediated, so that case is
-    a caller holding something else, and there is no address in it to probe.
+    A device without the method contributes nothing rather than raising — in
+    the worker every device is connector-mediated, so that case is a caller
+    holding something else, and there is no address in it to probe.
     """
     addresses: list[str] = []
     for device in declared.values():
-        for attribute in _ADDRESS_ATTRIBUTES:
-            address = getattr(device, attribute, None)
-            if isinstance(address, str):
-                addresses.append(address)
+        stated = getattr(device, "channel_addresses", None)
+        if callable(stated):
+            addresses.extend(address for address in stated() if isinstance(address, str))
     return addresses
 
 
@@ -473,6 +474,200 @@ def _file_verdict(
         logger.debug("preflight: could not record the verdict for %r", plan_name, exc_info=True)
 
 
+_NOT_TRIGGERED_AS = ((MOVABLE_ROLE, "set"), (READABLE_ROLE, "read"))
+"""The roles a device a plan triggers may not be declared under, with the verb
+the refusal says the device is not used with."""
+
+
+def _states_a_trigger_write(device: Any) -> bool:
+    """Whether *device* states that its ``trigger()`` writes a channel.
+
+    Only an empty tuple states no write; any other statement counts as one, so
+    a malformed statement is held to the triggered marking.
+    """
+    statement = getattr(device, "trigger_writes", None)
+    if not callable(statement):
+        return False
+    writes: object = statement()
+    return writes != ()
+
+
+def refuse_misdeclared_triggers(
+    plan_name: str, schema: Any, params: Any, declared: Mapping[str, Any]
+) -> None:
+    """Refuse a plan that names a device it triggers under any other marking.
+
+    A device a plan triggers is one whose ``trigger_writes()`` states a write:
+    what marks it is its own statement of what its trigger sends, never its
+    class. Such a device is declared under a triggered field and under no
+    other; a plan that names it as movable or readable has declared a write it
+    does not make, or hidden one it does. A triggered field naming a device that
+    states no trigger write is allowed: it is triggered and recorded, and
+    nothing is written.
+
+    Duck-typed and ophyd-free, so both worker wrappers call it before anything
+    is built or sent.
+
+    Raises:
+        ValueError: A declared device that states a trigger write is named
+            under a movable or a readable field.
+    """
+    named_as = [
+        (role, verb, collect_channels(schema, params, role)) for role, verb in _NOT_TRIGGERED_AS
+    ]
+    for name, device in declared.items():
+        if not _states_a_trigger_write(device):
+            continue
+        for role, verb, names in named_as:
+            if name in names:
+                raise ValueError(
+                    f"plan {plan_name!r} names {name!r} as a {role} channel; {name!r} is "
+                    f"triggered, not {verb} — declare it under a {TRIGGERED_ROLE} field"
+                )
+
+
+def data_key_collisions(declared: Mapping[str, Any]) -> list[tuple[str, str, str]]:
+    """Each data key two declared devices both record, with the two devices.
+
+    A device states its keys through ``data_keys()``, exactly the keys its
+    ``describe()`` returns; a device without the method contributes nothing.
+    Synchronous, so it runs where a plan wrapper's generator is advanced, the
+    preview's walk included.
+
+    Returns:
+        ``(key, first device, second device)`` per collision, in declaration
+        order.
+    """
+    recorded_by: dict[str, str] = {}
+    collisions: list[tuple[str, str, str]] = []
+    for name, device in declared.items():
+        stated = getattr(device, "data_keys", None)
+        if not callable(stated):
+            continue
+        for key in stated():
+            first = recorded_by.setdefault(key, name)
+            if first != name:
+                collisions.append((key, first, name))
+    return collisions
+
+
+def refuse_colliding_data_keys(plan_name: str, declared: Mapping[str, Any]) -> None:
+    """Refuse a plan whose declared devices record one data key twice.
+
+    A run records each key once per event; two devices that both describe it
+    end the run part way, so the plan is refused before anything is written.
+
+    Raises:
+        ValueError: Two declared devices record one key; names the key and both.
+    """
+    collisions = data_key_collisions(declared)
+    if collisions:
+        key, first, second = collisions[0]
+        raise ValueError(
+            f"refusing plan {plan_name!r} before it writes anything: devices {first!r} and "
+            f"{second!r} both record {key!r}; declare one of them"
+        )
+
+
+def cancel_unfinished_triggers(declared: Mapping[str, Any]) -> None:
+    """Cancel the unfinished trigger of every declared device that can cancel one.
+
+    Called by both worker wrappers on every end of a plan other than its own
+    return, so no command write leaves a device after a pause or an abort. A
+    device without ``cancel_trigger()`` has no trigger to cancel. A cancel that
+    raises is logged and the next device is still reached: the caller is
+    already on its way out with the error that ended the run.
+    """
+    for name, device in declared.items():
+        cancel = getattr(device, "cancel_trigger", None)
+        if not callable(cancel):
+            continue
+        try:
+            cancel()
+        except Exception:
+            logger.warning("could not cancel the trigger of %r", name, exc_info=True)
+
+
+class PositionerStopError(RuntimeError):
+    """A run stopped a positioner mid-move and its stop was refused or failed.
+
+    The message holds one sentence per such positioner, each naming its
+    setpoint and its stop command; the positioner may still be moving.
+    """
+
+
+def _stop_outcomes(declared: Mapping[str, Any]) -> dict[str, Any]:
+    return {name: getattr(device, "stop_outcome", None) for name, device in declared.items()}
+
+
+def stop_unfinished_moves(
+    plan_name: str, declared: Mapping[str, Any], *, earlier: Mapping[str, Any] | None = None
+) -> Generator[Any, Any, None]:
+    """Stop every declared device's unfinished move; raise for each stop not written.
+
+    Yields ``Msg("stop", device)`` for each declared device whose
+    ``move_unfinished`` is true, then raises :class:`PositionerStopError` when
+    a declared device's ``stop_outcome`` states a sentence, one clause per
+    device in declared order. An outcome that is ``earlier``'s for that name
+    was kept from before this run and is not reported.
+
+    Raises:
+        PositionerStopError: A stop was refused or failed.
+    """
+    from bluesky.utils import Msg
+
+    stopping: dict[int, Any] = {}
+    for device in declared.values():
+        if getattr(device, "move_unfinished", False) is True:
+            stopping.setdefault(id(device), device)
+    for device in stopping.values():
+        yield Msg("stop", device)
+    before = earlier or {}
+    sentences: list[str] = []
+    reported: set[int] = set()
+    for name, device in declared.items():
+        outcome = getattr(device, "stop_outcome", None)
+        if outcome is None or outcome is before.get(name) or id(outcome) in reported:
+            continue
+        reported.add(id(outcome))
+        sentence = getattr(outcome, "sentence", None)
+        if sentence:
+            sentences.append(sentence)
+    if sentences:
+        logger.warning("plan %r left a positioner moving: %s", plan_name, "; ".join(sentences))
+        raise PositionerStopError("; ".join(sentences))
+
+
+def stopping_unfinished_moves(
+    plan_name: str, declared: Mapping[str, Any], plan: Generator[Any, Any, Any]
+) -> Generator[Any, Any, Any]:
+    """Run ``plan``, then stop every unfinished move of its declared devices.
+
+    Both worker wrappers hand this to ``write_grant.run_under_grant`` as the
+    plan the RunEngine runs, so a stop is written while the run's write
+    authorization still stands. When ``plan`` returns, its unfinished moves
+    are stopped (:func:`stop_unfinished_moves`) and its value is returned.
+    When it raises an ``Exception``, the same stops are made first; a
+    :class:`PositionerStopError` they raise is raised from the original
+    exception, and otherwise the original travels on untouched. A closed
+    generator yields nothing more: ``GeneratorExit`` is not caught.
+
+    Only the stops of this run are reported: an outcome a device kept from an
+    earlier run is left out.
+    """
+    earlier = _stop_outcomes(declared)
+    try:
+        result = yield from plan
+    except Exception as failure:
+        try:
+            yield from stop_unfinished_moves(plan_name, declared, earlier=earlier)
+        except PositionerStopError as stop:
+            raise stop from failure
+        raise
+    yield from stop_unfinished_moves(plan_name, declared, earlier=earlier)
+    return result
+
+
 def probe_before_motion(plan_name: str, declared: Mapping[str, Any]) -> Iterator[Any]:
     """Refuse the run, before it moves anything, if a declared address is dead.
 
@@ -544,7 +739,7 @@ def probe_before_motion(plan_name: str, declared: Mapping[str, Any]) -> Iterator
     # mean "a RunEngine ran this". Contract read from bluesky 1.16.0
     # (`run_engine.py::_wait_for`), the floor this package pins; re-verify it
     # if that floor moves. Anything else driving this generator — the read-only
-    # preview walk in `qserver_startup.collect_channel_moves` is the one that
+    # preview walk in `qserver_startup.walk_launch` is the one that
     # does — consumes the message without executing it and sends `None` back.
     finished = yield Msg("wait_for", None, [lambda: probe_addresses(connector, addresses)])
     if not finished:

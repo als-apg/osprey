@@ -91,7 +91,7 @@ function syncMenu(menu) {
  * resolved to, which turns following into a choice.
  * @param {string} want
  */
-function pickAppearance(want) {
+export function pickAppearance(want) {
   if (want === 'auto') {
     setTheme('auto');
     return;

@@ -15,18 +15,26 @@ import {
   HANDOFF_OUTGOING_RUNNING_MESSAGE,
 } from './terminal-handoff.js';
 
+/** Why a slash command sent while the agent works stays in the box. */
+export const COMMAND_WAITS_NOTICE =
+  'A slash command runs between turns. Send it when the agent has finished.';
+
+/** Why a queued message could not be taken back. */
+export const TAKEN_IN_NOTICE = 'The agent already has that message.';
+
 /**
  * User-facing copy keyed on the endpoint's machine-readable `detail.error`
  * slug — the primary table, because the status alone cannot separate two
- * rejections that share one. `POST /api/chat` answers 409 both when a turn is
- * already streaming and when the chat was torn down mid-start by a posture
- * flip; only the second one has a remedy, and it is the operator resending the
- * prompt they just sent.
+ * rejections that share one. `POST /api/chat` answers 409 for a slash command
+ * sent while a turn runs and when the chat was torn down mid-start by a
+ * posture flip; each has its own remedy.
  * @type {Record<string, string>}
  */
 const TRANSPORT_NOTICES_BY_SLUG = {
   chat_terminated: 'The session restarted with the new posture. Send your message again.',
   turn_in_progress: 'A turn is already running.',
+  command_needs_idle: COMMAND_WAITS_NOTICE,
+  not_queued: TAKEN_IN_NOTICE,
   chat_capacity: 'The server is busy. Try again in a moment.',
 };
 

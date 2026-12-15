@@ -39,8 +39,11 @@ WHITELIST: dict[str, set[str]] = {
     "tests/va/test_apply_fault.py": {"os.environ", "socket"},
     "tests/va/test_injection_live.py": {"os.environ", "socket"},
     "tests/va/test_lume_pva_seam.py": {"os.environ", "socket"},
+    "tests/va/test_put_kinds_live.py": {"os.environ", "socket"},
+    "tests/va/test_put_record_live.py": {"os.environ", "socket"},
     "tests/va/test_timed_passes_live.py": {"os.environ", "socket"},
     "tests/va/test_turn_by_turn_live.py": {"os.environ", "socket"},
+    "tests/va/test_value_field_live.py": {"os.environ", "socket"},
     # Deploying suites reserve their CA ports at import: the value
     # binds into module-level constants and function default arguments (which
     # evaluate at import), so a fixture would run after those bindings exist.
@@ -60,6 +63,9 @@ WHITELIST: dict[str, set[str]] = {
     "tests/scripts/_check_script.py": {"sys.modules"},
     "tests/scripts/test_changelog_fragments.py": {"sys.modules"},
     "tests/scripts/test_docs_publish.py": {"sys.modules"},
+    "tests/scripts/test_compat_lane.py": {"sys.modules"},
+    "tests/scripts/test_compat_matrix.py": {"sys.modules"},
+    "tests/scripts/test_release_streams.py": {"sys.modules"},
     "tests/models/jev/test_jev_manifest.py": {"sys.modules"},
     "tests/scripts/test_fusion_calibration.py": {"sys.modules"},
     "tests/scripts/test_bpm_polarity_picture.py": {"sys.modules"},
@@ -76,6 +82,9 @@ WHITELIST: dict[str, set[str]] = {
     "tests/facility/test_element_table.py": {"sys.modules"},
     "tests/facility/test_mml_parse.py": {"sys.modules"},
     "tests/scripts/test_panel_rename.py": {"sys.modules"},
+    # The demo facility's booster script, loaded as the transfer-line ones
+    # below are; its skip condition reads it.
+    "tests/facility/test_booster_model.py": {"sys.modules", "sys.path"},
     # The demo facility's transfer-line scripts import their siblings by bare
     # name, as generate.py runs them: the loader holds the scripts folder on
     # sys.path only while one executes, and their sections feed parametrize.

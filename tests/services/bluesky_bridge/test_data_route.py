@@ -81,8 +81,9 @@ import pandas as pd
 import pytest
 import xarray as xr
 
-from osprey.services.bluesky_bridge import analysis
+from osprey.services.bluesky_bridge import analysis, live_rows
 from osprey.services.bluesky_bridge import app as app_module
+from osprey.services.bluesky_bridge.live_rows import LiveRowRecorder
 
 _TILED_URI_ENV = "BLUESKY_TILED_URI"
 _TILED_API_KEY_ENV = "BLUESKY_TILED_API_KEY"
@@ -481,17 +482,64 @@ def test_the_snapshot_carries_the_units_the_stored_descriptors_declare(
     snapshot = app_module._tiled_run_snapshot("run-u")
 
     assert snapshot is not None
-    assert snapshot["units"] == {
+    assert snapshot.run_uid == "bluesky-uid-u"
+    assert snapshot.units == {
         "motor": first["motor"]["units"],
         "det": later["det"]["units"],
     }
 
 
+def test_a_tiled_run_carries_the_devices_its_descriptors_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The stored descriptors' ``object_keys``, rebuilt from each data key's
+    ``object_name`` as the catalog client rebuilds them, say which device
+    recorded each column, as the live buffer says it."""
+    from bluesky_tiled_plugins.exporters import build_descriptor_docs
+
+    counts, spectrum = "DET:COUNTS", "DET:SPECTRUM"
+
+    def key(source: str, device: str, shape: list[int]) -> dict:
+        dtype = "array" if shape else "number"
+        return {"source": source, "dtype": dtype, "shape": shape, "object_name": device}
+
+    stored = {
+        "uid": "desc",
+        "time": 1.0,
+        "data_keys": {
+            "motor": key("mock:motor", "motor", []),
+            counts: key(f"connector:{counts}", "det", []),
+            spectrum: key(f"connector:{spectrum}", "det", [3]),
+        },
+        "configuration": {},
+        "hints": {},
+    }
+    descriptors = build_descriptor_docs(stored, "primary", run_start_uid="bluesky-uid-o")
+    run_node = _run_node_with_events(
+        "bluesky-uid-o",
+        "run-o",
+        [{"motor": 1.0, counts: 5.0}],
+        descriptors=descriptors,
+    )
+    _configured(monkeypatch, "run-o", run_node)
+
+    snapshot = app_module._tiled_run_snapshot("run-o")
+
+    assert snapshot is not None
+    assert snapshot.objects == {"motor": ["motor"], "det": [counts, spectrum]}
+    live = LiveRowRecorder()
+    live("start", {"uid": "run-live"})
+    for descriptor in descriptors:
+        live("descriptor", descriptor)
+    assert live_rows.get("run-live").objects == snapshot.objects
+
+
 def test_the_data_body_carries_the_declared_units_of_its_columns(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Each served column is one ``{"name", "unit"}`` record carrying the unit
-    the run declared for it, or null, whatever window of rows the read asked for."""
+    """Each served column is one ``{"name", "unit", "shape"}`` record carrying
+    the unit the run declared for it, or null, whatever window of rows the read
+    asked for."""
     declared = {"motor": {"units": "u-motor"}, "det": {"dtype": "number"}}
     rows = [{"motor": float(i), "det": i} for i in range(5)]
     run_node = _run_node_with_events(
@@ -502,7 +550,9 @@ def test_the_data_body_carries_the_declared_units_of_its_columns(
     whole = app_module._from_tiled("run-b", max_rows=100, offset=None, tail=False)
     page = app_module._from_tiled("run-b", max_rows=1, offset=2, tail=False)
 
-    expected = [{"name": name, "unit": declared[name].get("units")} for name in _names(whole)]
+    expected = [
+        {"name": name, "unit": declared[name].get("units"), "shape": None} for name in _names(whole)
+    ]
     assert sorted(_names(whole)) == sorted(declared)
     assert whole["columns"] == page["columns"] == expected
     assert "units" not in whole
@@ -528,10 +578,71 @@ def test_the_live_data_body_carries_the_declared_units_of_its_columns() -> None:
         live_rows._clear()
 
     assert body["columns"] == [
-        {"name": name, "unit": declared[name].get("units")} for name in _names(body)
+        {"name": name, "unit": declared[name].get("units"), "shape": None} for name in _names(body)
     ]
     assert sorted(_names(body)) == sorted(declared)
     assert "units" not in body
+
+
+def test_each_column_states_the_shape_its_descriptor_declares(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A scalar states ``[]``, an array its size per axis, and a key declared
+    without a shape ``None``, on both sources."""
+    from fastapi.testclient import TestClient
+
+    from osprey.services.bluesky_bridge import live_rows
+    from osprey.services.bluesky_bridge.app import app
+    from osprey.services.bluesky_bridge.live_rows import LiveRowRecorder
+
+    declared = {
+        "motor": {"dtype": "number", "shape": []},
+        "wave": {"dtype": "array", "shape": [3]},
+        "z": {"dtype": "number"},
+    }
+    run_node = _run_node_with_events(
+        "bluesky-uid-s",
+        "run-s",
+        [{"motor": 1.0, "wave": 2.0, "z": 3.0}],
+        descriptors=[_descriptor(declared)],
+    )
+    _configured(monkeypatch, "run-s", run_node)
+    stored = app_module._from_tiled("run-s", max_rows=100, offset=None, tail=False)
+
+    live_rows._clear()
+    try:
+        recorder = LiveRowRecorder(key="run-live-shapes")
+        recorder("start", {"uid": "uid"})
+        recorder("descriptor", _descriptor(declared))
+        recorder("event", {"data": {"motor": 1.0, "wave": [0.0, 1.0, 2.0], "z": 3.0}})
+        live = TestClient(app).get("/runs/run-live-shapes/data").json()
+    finally:
+        live_rows._clear()
+
+    for body in (stored, live):
+        assert {column["name"]: column["shape"] for column in body["columns"]} == {
+            name: key.get("shape") for name, key in declared.items()
+        }
+
+
+def test_a_column_no_descriptor_declares_states_no_shape() -> None:
+    """A column whose shape nothing declared states ``None``, never a guess from its cells."""
+    from fastapi.testclient import TestClient
+
+    from osprey.services.bluesky_bridge import live_rows
+    from osprey.services.bluesky_bridge.app import app
+    from osprey.services.bluesky_bridge.live_rows import LiveRowRecorder
+
+    live_rows._clear()
+    try:
+        recorder = LiveRowRecorder(key="run-live-noshape")
+        recorder("start", {"uid": "uid"})
+        recorder("event", {"data": {"x": 1.0, "wave": [0.0, 1.0]}})
+        body = TestClient(app).get("/runs/run-live-noshape/data").json()
+    finally:
+        live_rows._clear()
+
+    assert [column["shape"] for column in body["columns"]] == [None, None]
 
 
 def test_a_run_with_no_primary_stream_declares_no_units(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -543,7 +654,7 @@ def test_a_run_with_no_primary_stream_declares_no_units(monkeypatch: pytest.Monk
     snapshot = app_module._tiled_run_snapshot("run-n")
 
     assert snapshot is not None
-    assert snapshot["units"] == {}
+    assert snapshot.units == {}
 
 
 def test_matching_run_pagination_delegates_to_window(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -763,10 +874,10 @@ def test_data_and_figure_routes_read_one_snapshot(monkeypatch: pytest.MonkeyPatc
     windowed = app_module._from_tiled("run-parity", max_rows=100, offset=None, tail=False)
 
     assert snapshot is not None
-    assert _names(windowed) == snapshot["columns"]
-    assert windowed["rows"] == snapshot["rows"]
-    assert windowed["row_count"] == snapshot["total_seen"]
-    assert windowed["partial"] is snapshot["partial"] is True
+    assert _names(windowed) == snapshot.columns
+    assert windowed["rows"] == snapshot.rows
+    assert windowed["row_count"] == snapshot.total_seen
+    assert windowed["partial"] is snapshot.partial is True
 
 
 # =========================================================================
@@ -961,6 +1072,33 @@ def test_a_run_of_only_scalars_is_untouched_by_the_waveform_conversion(
     assert all(type(cell) is float for row in result["rows"] for cell in row)
 
 
+def test_a_stored_integer_reading_is_served_as_the_integer_beside_a_float_column(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stored run serves an integer reading as the live buffer does: an integer.
+
+    The live buffer keeps a number itself, so a run read back from the catalog
+    serves ``10``, never ``10.0``, even when every other column is a float; an
+    integer past 2**53 keeps every digit.
+    """
+    from fastapi.testclient import TestClient
+
+    run_node = _run_node_with_events(
+        run_uid="bluesky-uid-ints",
+        run_id="run-ints",
+        rows=[{"motor": 1.5, "det": 10}, {"motor": 2.5, "det": 9007199254740993}],
+    )
+    _configured(monkeypatch, "run-ints", run_node)
+
+    response = TestClient(app_module.app).get("/runs/run-ints/data")
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    det = _names(body).index("det")
+    assert [row[det] for row in body["rows"]] == [10, 9007199254740993]
+    assert all(type(row[det]) is int for row in body["rows"])
+
+
 def test_a_non_finite_reading_is_null_whether_it_is_scalar_or_inside_a_waveform(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -984,6 +1122,23 @@ def test_a_non_finite_reading_is_null_whether_it_is_scalar_or_inside_a_waveform(
     assert response.status_code == 200, response.text
     assert "NaN" not in response.text
     assert response.json()["rows"] == [[None, [None, 1.0]]]
+
+
+def test_a_stored_cell_with_no_time_is_empty(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A stored date column's missing value reads empty, as a live one does."""
+    run_node = _run_node_with_events(
+        "uid-nat",
+        "run-nat",
+        [
+            {"motor": 1.0, "taken": pd.Timestamp("2026-11-24T10:00:00")},
+            {"motor": 2.0, "taken": pd.NaT},
+        ],
+    )
+    _configured(monkeypatch, "run-nat", run_node)
+
+    result = app_module._from_tiled("run-nat", max_rows=100, offset=None, tail=False)
+
+    assert result["rows"] == [[1.0, "2026-11-24T10:00:00Z"], [2.0, None]]
 
 
 def test_the_figure_path_leaves_a_waveform_column_out_rather_than_plotting_it(
@@ -1015,6 +1170,7 @@ def test_the_figure_path_leaves_a_waveform_column_out_rather_than_plotting_it(
     }
     assert "det_wave" not in plotted
     assert plotted == {"motor"}
+    assert any("det_wave" in note for note in figure["panels"][0]["annotations"])
 
 
 # =========================================================================

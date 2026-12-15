@@ -1,7 +1,7 @@
 """The pyAML view: one pyAML configuration per measured model.
 
 Written to ``<render>/data/pyaml/<model>/`` for every model the render serves
-that names a deck and has a ``measurement/<model>.yaml``::
+that names a deck and has a ``simulation/measurement/<model>.yaml``::
 
     configuration.yaml   the pyAML accelerator: its design simulator, the
                          ``live`` OSPREY control system, one device per magnet,
@@ -12,7 +12,7 @@ that names a deck and has a ``measurement/<model>.yaml``::
                          ``vcor`` is two arrays, one per plane; a group role
                          only a registered kind declares has no array), and each
                          measurement kind's tool section, written by the kind's
-                         declaration (:mod:`osprey.facility.kinds`)
+                         declaration (:mod:`osprey_facility.kinds`)
     lattice.json         the design simulator's lattice, referenced as
                          ``${path:lattice.json}``: the model's deck with each
                          corrector the view drives carrying its kick as the
@@ -27,9 +27,11 @@ that names a deck and has a ``measurement/<model>.yaml``::
                          is added only when the matrix can drive a two-plane
                          correction (rank two)
 
-A model solved ``single_pass`` has no design simulator (``simulators: []``):
-pyAML's design simulator solves a periodic orbit. Every other model the render
-serves names a note on stderr saying why it has no view. A setpoint pyAML cannot
+A model whose path does not close (the built ``periodic`` is false) has no
+design simulator (``simulators: []``): pyAML's design simulator solves a
+periodic orbit. A measured model whose deck pyAT cannot load stops the render
+before it writes anything (:func:`check_measured_decks`). Every other model the
+render serves names a note on stderr saying why it has no view. A setpoint pyAML cannot
 convert is left out of the view and named in a note.
 
 Every name the configuration holds comes from :mod:`pyaml_cs_osprey.names`, so
@@ -42,46 +44,44 @@ from __future__ import annotations
 
 import copy
 import math
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from osprey.facility import TEXTURE
-from osprey.facility.kinds import SHIPPED_SORTS
-from osprey.facility.records import FacilityRecords
 from osprey.facility.views import ViewInputs, report_note
 from osprey.facility.views.facts import CONFIGURATION_FILE, PYAML_DIR
+from osprey_facility import TEXTURE, source_tree
+from osprey_facility.measurement_groups import (
+    GROUP_ROLES,
+    ROLE_PLANES,
+    measurement_groups,
+    tune_references,
+    wiring,
+)
+from osprey_facility.records import FacilityRecords
 
 if TYPE_CHECKING:
-    from osprey.facility.kinds import ViewContext
+    from osprey_facility.kinds import ViewContext
     from pyaml_cs_osprey.names import ViewNames
 
 __all__ = [
     "CONFIGURATION_FILE",
-    "GROUP_ROLES",
     "LATTICE_FILE",
     "PYAML_DIR",
-    "ROLE_PLANES",
+    "check_measured_decks",
     "kind_records",
     "measured_models",
-    "measurement_groups",
     "pyaml_view_wanted",
-    "tune_references",
     "view_names",
     "write_pyaml_view",
 ]
 
 #: The file a model record is named in when no source states it.
-_MODELS_FILE = "models.yaml"
+_MODELS_FILE = source_tree.path("models")
 
 #: The deck's copy beside the configuration.
 LATTICE_FILE = "lattice.json"
-
-#: The group roles the view writes an array for, in the order it writes them.
-GROUP_ROLES: tuple[str, ...] = tuple(
-    role for role, sort in SHIPPED_SORTS.items() if sort != "instrument"
-)
 
 #: Each magnet role and the pyAML magnet its setpoints are.
 MAGNET_TYPES: dict[str, str] = {
@@ -102,7 +102,7 @@ STRENGTH_UNITS: dict[str, str] = {
 ACCELERATOR_TYPE = "pyaml.accelerator"
 SIMULATOR_TYPE = "pyaml.lattice.simulator"
 CONTROL_SYSTEM_TYPE = "pyaml_cs_osprey.controlsystem"
-BPM_TYPE = "pyaml.diagnostics.bpm.bpm"
+BPM_TYPE = "pyaml.diagnostics.bpm"
 BPM_ARRAY_TYPE = "pyaml.arrays.bpm"
 MAGNET_ARRAY_TYPE = "pyaml.arrays.magnet"
 LINEAR_MODEL_TYPE = "pyaml.magnet.linear_model"
@@ -115,26 +115,11 @@ RESPONSE_MATRIX_DATA_TYPE = "pyaml.tuning_tools.response_matrix_data"
 SIMULATOR_NAME = "design"
 CONTROL_SYSTEM_NAME = "live"
 
-#: The keys of a tool section that name an array, each with the group role it is.
-ARRAY_KEYS: dict[str, str] = {
-    "bpm_array_name": "bpm",
-    "hcorr_array_name": "hcor",
-    "vcorr_array_name": "vcor",
-    "quad_array_name": "quad",
-    "sextu_array_name": "sext",
-}
-
 #: The speed of light in m/s, exact; pyAML's rigidity is the energy in eV over it.
 _SPEED_OF_LIGHT = 299792458.0
 
-#: The solve whose model has no design simulator.
-_SINGLE_PASS = "single_pass"  # noqa: S105 -- names a lattice mode, holds no secret
-
 #: Wide enough that no generated string or reference is folded across lines.
 _YAML_WIDTH = 4096
-
-#: A device whose record states no ``s`` sorts after every placed device.
-_UNPLACED = math.inf
 
 
 @dataclass(frozen=True)
@@ -180,7 +165,7 @@ def measured_models(inputs: ViewInputs) -> tuple[list[str], dict[str, str]]:
         if not model.get("deck"):
             omitted[name] = "the model names no deck"
         elif not model.get("measurement"):
-            omitted[name] = f"no measurement/{name}.yaml"
+            omitted[name] = f"no {source_tree.keyed_file('measurement', name)}"
         else:
             written.append(name)
     return written, omitted
@@ -209,92 +194,6 @@ def _omitted_note(model: str, reason: str) -> str:
     return f"pyAML view omitted for {model}: {reason}"
 
 
-# --- groups -------------------------------------------------------------------
-
-
-def _device_order(records: FacilityRecords, members: Iterable[str]) -> list[str]:
-    """``members`` in ``(s, id)`` order; a device with no ``s`` after every placed one."""
-
-    def key(device: str) -> tuple[float, str]:
-        s = (records.record("device", device) or {}).get("s")
-        return (float(s) if isinstance(s, int | float) else _UNPLACED, device)
-
-    return sorted(dict.fromkeys(str(member) for member in members), key=key)
-
-
-def _wiring(records: FacilityRecords, model: str) -> dict[str, Mapping[str, Any]]:
-    """The wiring records a model states, by address."""
-    wiring = records.require("model", model).get("wiring", ())
-    return {str(entry["address"]): entry for entry in wiring}
-
-
-#: The plane each corrector role steers; a role not named here takes every plane.
-ROLE_PLANES: dict[str, str] = {"hcor": "x", "vcor": "y"}
-
-
-def measurement_groups(
-    records: FacilityRecords, model: str, sorts: Mapping[str, str] | None = None
-) -> dict[str, list[str]]:
-    """The addresses each group role of a model's measurement file stands for.
-
-    ``bpm`` is the readbacks the model wires as monitors, in both planes;
-    ``hcor`` the setpoints the model wires whose plane its engine describes as
-    ``x``, ``vcor`` those it describes as ``y``; ``quad`` and ``sext`` every
-    setpoint the model wires; a role a registered kind declares the monitors
-    or the setpoints the model wires, in every plane, as the kind sorts it.
-    Each is taken over the member devices of every
-    group the role names: the channels on a member device and the channels
-    naming one as an endpoint, visiting the
-    devices in ``(s, id)`` order, an address listed once at its first device and
-    the addresses within a device sorted. A combined corrector, one device
-    steered in both planes, keeps each setpoint in the role of its own plane, so
-    ``hcor`` and ``vcor`` share no address.
-
-    Args:
-        records: The facility file's records.
-        model: The model's name.
-        sorts: Each member role's sort (:func:`osprey.facility.kinds.member_sorts`);
-            the shipped roles' when omitted, and a role of no known sort is
-            left out.
-
-    Returns:
-        Role to addresses, for each group role the measurement file names: the
-        shipped ones in :data:`GROUP_ROLES` order, then the others by name.
-
-    Raises:
-        KeyError: The facility file has no model ``model``.
-    """
-    from osprey.facility.sources import group_families
-
-    record = records.require("model", model)
-    groups_named = (record.get("measurement") or {}).get("groups") or {}
-    known = SHIPPED_SORTS if sorts is None else sorts
-    wiring = _wiring(records, model)
-    found: dict[str, list[str]] = {}
-    roles = [*GROUP_ROLES, *sorted(set(groups_named) - set(GROUP_ROLES))]
-    for role in roles:
-        if groups_named.get(role) is None or known.get(role) in (None, "instrument"):
-            continue
-        wanted = "monitor" if known[role] == "monitors" else "setpoint"
-        plane = ROLE_PLANES.get(role)
-        members = [
-            member
-            for group_id in group_families(groups_named.get(role))
-            for member in (records.record("group", group_id) or {}).get("members") or []
-        ]
-        addresses: dict[str, None] = {}
-        for device in _device_order(records, members):
-            for address in sorted({str(c["id"]) for c in records.channels_on(device)}):
-                entry = wiring.get(address)
-                if entry is None or entry.get("engine_role") != wanted:
-                    continue
-                if plane is not None and entry.get("plane") != plane:
-                    continue
-                addresses.setdefault(address, None)
-        found[role] = list(addresses)
-    return found
-
-
 # --- the configuration ----------------------------------------------------------
 
 
@@ -311,12 +210,6 @@ def _yaml_text(body: Mapping[str, Any]) -> str:
     )
 
 
-def _matrix_text(body: Mapping[str, Any]) -> str:
-    import json
-
-    return json.dumps(body, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
-
-
 def _path_reference(target: str) -> str:
     return f"${{path:{target}}}"
 
@@ -328,13 +221,18 @@ def _reference(address: str, unit: str | None, *, readback: str | None = None) -
 
 
 def _slice_elements(entry: Mapping[str, Any]) -> list[tuple[str, float]]:
-    """``(element, weight)`` of every slice of a wiring entry, a bare element weighing 1."""
+    """``(element, weight)`` of every slice of a wiring entry, a bare element weighing 1.
+
+    The weight is what the element takes of the record's value: the slice's
+    ``weight`` times its ``factor``.
+    """
     if entry.get("element") is not None:
         return [(str(entry["element"]), 1.0)]
     pieces = []
     for piece in entry.get("slices") or []:
-        weight = piece.get("weight")
-        pieces.append((str(piece["element"]), 1.0 if weight is None else float(weight)))
+        weight = 1.0 if piece.get("weight") is None else float(piece["weight"])
+        factor = 1.0 if piece.get("factor") is None else float(piece["factor"])
+        pieces.append((str(piece["element"]), weight * factor))
     return pieces
 
 
@@ -360,6 +258,47 @@ def _load_deck(path: Path) -> _Deck:
     for element in lattice:
         lengths.setdefault(str(element.FamName), float(element.Length))
     return _Deck(energy_ev=float(lattice.energy), lengths=lengths, lattice=lattice)
+
+
+def check_measured_decks(inputs: ViewInputs) -> None:
+    """Stop when a model the view is written for has a deck pyAT cannot load.
+
+    Each model :func:`measured_models` writes a view for is loaded once with
+    pyAT, the loader the view reads its deck with; what decides is whether the
+    load succeeds, never the model's engine. Called before a render writes
+    anything, so a stop leaves no file behind.
+
+    Args:
+        inputs: The render's view inputs.
+
+    Raises:
+        FacilityBuildError: ``view-unsupported`` naming the model, its
+            measurement kinds and its deck, chained to pyAT's error.
+    """
+    from osprey_facility.errors import FacilityBuildError
+    from osprey_facility.validate import stating_files
+
+    written, _ = measured_models(inputs)
+    for model in written:
+        record = inputs.records.require("model", model)
+        deck = str(record["deck"])
+        try:
+            _load_deck(inputs.facility_dir / deck)
+        except Exception as failure:  # any loader failure is the same stop
+            kinds = ", ".join(str(kind) for kind in (record["measurement"].get("kinds") or []))
+            measures = f"measures {kinds}" if kinds else "has a measurement file"
+            raise FacilityBuildError(
+                "view-unsupported",
+                model,
+                stating_files(record, None, fallback=_MODELS_FILE),
+                f"give model {model} a deck pyAT loads, or remove "
+                f"{source_tree.keyed_file('measurement', model)}",
+                record_kind="model",
+                detail=(
+                    f"model {model} {measures}, but its deck {deck} cannot be loaded by "
+                    f"the measurement view (pyAT): {failure}"
+                ),
+            ) from failure
 
 
 def _mixes_thin_and_thick(magnet: _Magnet, deck: _Deck) -> bool:
@@ -389,7 +328,7 @@ def _magnet_model(
     slice, which a zero-length slice reads as integrated and a thick one per
     metre.
     """
-    from osprey.simulation.engines.calibration import Linear, Table, curve_from_record
+    from osprey_connectors.simulation.engines import Linear, Table, curve_from_record
 
     entry = magnet.entry
     calibration = entry.get("calibration") or {}
@@ -478,13 +417,13 @@ def _bound(limit: Mapping[str, Any], key: str, default: float) -> float:
 def _magnets(
     records: FacilityRecords, model: str, groups: Mapping[str, list[str]]
 ) -> list[_Magnet]:
-    wiring = _wiring(records, model)
+    wired = wiring(records, model)
     magnets: list[_Magnet] = []
     for role in MAGNET_TYPES:
         for address in groups.get(role, ()):
             if any(magnet.address == address for magnet in magnets):
                 continue
-            entry = dict(wiring[address])
+            entry = dict(wired[address])
             entry["readback"] = (records.record("channel", address) or {}).get("pair")
             magnets.append(_Magnet(address, role, entry))
     return magnets
@@ -492,10 +431,10 @@ def _magnets(
 
 def _bpms(records: FacilityRecords, model: str, addresses: Sequence[str]) -> list[_Bpm]:
     """The BPM devices the ``bpm`` readbacks are on, in the readbacks' order."""
-    wiring = _wiring(records, model)
+    wired = wiring(records, model)
     bpms: dict[str, dict[str, Any]] = {}
     for address in addresses:
-        entry = wiring[address]
+        entry = wired[address]
         device = str((records.require("channel", address).get("on") or {}).get("device"))
         held = bpms.setdefault(device, {"element": _slice_elements(entry)[0][0], "planes": {}})
         held["planes"].setdefault(str(entry.get("plane")), address)
@@ -508,43 +447,6 @@ def _unit(records: FacilityRecords, address: str) -> str | None:
     """The unit the channel at ``address`` states, if any."""
     unit = (records.record("channel", address) or {}).get("unit")
     return str(unit) if unit else None
-
-
-def tune_references(records: FacilityRecords, model: str, address: str) -> tuple[str, str] | None:
-    """The horizontal and vertical tune references the ``tune`` instrument stands for.
-
-    A waveform reading the whole tune output is read by element: ``@0`` and
-    ``@1``. A scalar reading one plane is paired with the model's reading on the
-    other plane whose engine block differs from its own in one key alone, the
-    one that names the plane.
-    """
-    entries = records.require("model", model).get("wiring", ())
-    entry = next((entry for entry in entries if str(entry["address"]) == address), None)
-    if entry is None:
-        return None
-    plane = entry.get("plane")
-    if plane is None:
-        return f"{address}@0", f"{address}@1"
-    block = entry.get("engine") or {}
-    other = {"x": "y", "y": "x"}.get(str(plane))
-    partners = [
-        str(candidate["address"])
-        for candidate in entries
-        if candidate.get("engine_role") == entry.get("engine_role")
-        and candidate.get("plane") == other
-        and _differ_in_one_key(candidate.get("engine") or {}, block)
-    ]
-    if len(partners) != 1:
-        return None
-    return (address, partners[0]) if plane == "x" else (partners[0], address)
-
-
-def _differ_in_one_key(first: Mapping[str, Any], second: Mapping[str, Any]) -> bool:
-    """True when two engine blocks name the same keys and differ in the value of one."""
-    if set(first) != set(second):
-        return False
-    differing = [key for key in first if first[key] != second[key]]
-    return len(differing) == 1
 
 
 @dataclass(frozen=True)
@@ -684,7 +586,7 @@ def _tuning_matrix(
 def _names(
     magnets: Sequence[_Magnet], bpms: Sequence[_Bpm], groups_named: Mapping[str, Any], rf: Any
 ) -> ViewNames:
-    from osprey.facility.sources import group_families
+    from osprey_facility.sources import group_families
     from pyaml_cs_osprey.names import ViewNames
 
     return ViewNames.build(
@@ -742,6 +644,7 @@ def _configuration(
         out for want of a pyAML magnet model and those left out because their
         slices mix zero-length and thick elements, each in group order.
     """
+    from osprey_facility.validate import limit_records
     from pyaml_cs_osprey.names import (
         RF_PLANT_NAME,
         TUNE_MONITOR_NAME,
@@ -750,15 +653,13 @@ def _configuration(
     records = inputs.records
     record = records.require("model", model)
     measurement = record.get("measurement") or {}
-    solve = ((record.get("settings") or {}).get(str(record["engine"])) or {}).get("solve")
-    periodic = solve != _SINGLE_PASS
+    periodic = bool(record["periodic"])
     deck = _load_deck(inputs.facility_dir / str(record["deck"]))
     groups = measurement_groups(records, model)
     groups_named = measurement.get("groups") or {}
     instruments = measurement.get("instruments") or {}
     kinds = list(measurement.get("kinds") or [])
-    limit_rows = (records.document.get("limits") or {}).get("records") or []
-    limits = {str(row["address"]): row for row in limit_rows}
+    limits = limit_records(records.document)
 
     magnets = _magnets(records, model, groups)
     bpms = _bpms(records, model, groups.get("bpm", ()))
@@ -904,7 +805,7 @@ def _view_context(
     tuning: Callable[[str, str], dict[str, Any] | None],
 ) -> ViewContext:
     """What the model's kinds' view writers are handed; each matrix is computed once."""
-    from osprey.facility.kinds import ViewContext
+    from osprey_facility.kinds import ViewContext
     from pyaml_cs_osprey.names import (
         CHROMATICITY_MONITOR_NAME,
         RF_PLANT_NAME,
@@ -947,7 +848,7 @@ def _kind_sections(
     measurement file states. A kind the measurement stage deferred, registered
     by no installed package, writes nothing.
     """
-    from osprey.facility.kinds import registered
+    from osprey_facility.kinds import registered
 
     declared = registered()
     tools: list[dict[str, Any]] = []
@@ -1004,7 +905,7 @@ def kind_records(
         the view writes no array for, those :func:`measurement_groups` resolves;
         an instrument's its one channel.
     """
-    from osprey.facility.kinds import member_sorts, registered
+    from osprey_facility.kinds import member_sorts, registered
 
     arrays = {str(a["name"]): list(a["elements"]) for a in configuration.get("arrays") or []}
     devices = {str(d["name"]): d for d in configuration.get("devices") or []}
@@ -1105,11 +1006,9 @@ def _design_lattice(
         FacilityBuildError: ``engine-invalid``: the view drives a corrector and
             the model's engine states no ``polynomial_kicks``.
     """
-    from importlib import metadata
-
-    from osprey.facility.errors import FacilityBuildError
-    from osprey.facility.validate import stating_files
-    from osprey.simulation.engines import ENTRY_POINT_GROUP
+    from osprey_connectors.simulation.engine_runtime import lookup_engine
+    from osprey_facility.errors import FacilityBuildError
+    from osprey_facility.validate import stating_files
 
     deck = inputs.facility_dir / str(record["deck"])
     elements = sorted(
@@ -1120,14 +1019,10 @@ def _design_lattice(
             for element, _ in _slice_elements(magnet.entry)
         }
     )
-    engines = metadata.entry_points(group=ENTRY_POINT_GROUP)
     engine = str(record["engine"])
     model = str(record["name"])
-    convert = (
-        getattr(engines[engine].load(), "polynomial_kicks", None)
-        if engine in engines.names
-        else None
-    )
+    plugin = lookup_engine(engine)
+    convert = None if plugin is None else getattr(plugin, "polynomial_kicks", None)
     if convert is None and not elements:
         return deck.read_bytes().decode("utf-8")
     if convert is None:

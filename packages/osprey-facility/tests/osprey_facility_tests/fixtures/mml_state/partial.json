@@ -1,0 +1,253 @@
+{
+ "record": "osprey-mml-record/1",
+ "value": {
+  "class": "struct",
+  "elements": [
+   [
+    {
+     "class": "char",
+     "rows": [
+      "-v7"
+     ],
+     "size": [
+      1,
+      3
+     ]
+    },
+    {
+     "class": "struct",
+     "elements": [
+      [
+       {
+        "class": "struct",
+        "elements": [
+         [
+          {
+           "class": "char",
+           "rows": [
+            "double"
+           ],
+           "size": [
+            1,
+            6
+           ]
+          },
+          {
+           "class": "double",
+           "data": [
+            "3ff0000000000000",
+            "3ff0000000000000"
+           ],
+           "size": [
+            1,
+            2
+           ]
+          },
+          {
+           "class": "logical",
+           "data": [
+            "00"
+           ],
+           "size": [
+            1,
+            1
+           ]
+          },
+          {
+           "class": "logical",
+           "data": [
+            "00"
+           ],
+           "size": [
+            1,
+            1
+           ]
+          },
+          {
+           "class": "logical",
+           "data": [
+            "00"
+           ],
+           "size": [
+            1,
+            1
+           ]
+          },
+          {
+           "class": "double",
+           "data": [
+            "3ff0000000000000"
+           ],
+           "size": [
+            1,
+            1
+           ]
+          }
+         ]
+        ],
+        "fields": [
+         "class",
+         "size",
+         "global",
+         "sparse",
+         "complex",
+         "value"
+        ],
+        "size": [
+         1,
+         1
+        ]
+       },
+       {
+        "class": "struct",
+        "elements": [
+         [
+          {
+           "class": "char",
+           "rows": [
+            "char"
+           ],
+           "size": [
+            1,
+            4
+           ]
+          },
+          {
+           "class": "double",
+           "data": [
+            "3ff0000000000000",
+            "4010000000000000"
+           ],
+           "size": [
+            1,
+            2
+           ]
+          },
+          {
+           "class": "logical",
+           "data": [
+            "00"
+           ],
+           "size": [
+            1,
+            1
+           ]
+          },
+          {
+           "class": "logical",
+           "data": [
+            "00"
+           ],
+           "size": [
+            1,
+            1
+           ]
+          },
+          {
+           "class": "logical",
+           "data": [
+            "00"
+           ],
+           "size": [
+            1,
+            1
+           ]
+          },
+          {
+           "class": "char",
+           "rows": [
+            "kept"
+           ],
+           "size": [
+            1,
+            4
+           ]
+          }
+         ]
+        ],
+        "fields": [
+         "class",
+         "size",
+         "global",
+         "sparse",
+         "complex",
+         "value"
+        ],
+        "size": [
+         1,
+         1
+        ]
+       }
+      ]
+     ],
+     "fields": [
+      "x",
+      "y"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    },
+    {
+     "class": "struct",
+     "elements": [
+      [
+       {
+        "class": "struct",
+        "elements": [
+         [
+          {
+           "class": "char",
+           "rows": [
+            "table"
+           ],
+           "size": [
+            1,
+            5
+           ]
+          },
+          {
+           "class": "char",
+           "rows": [
+            "class table at .variables.t.value is not a class of the typed record"
+           ],
+           "size": [
+            1,
+            68
+           ]
+          }
+         ]
+        ],
+        "fields": [
+         "class",
+         "cause"
+        ],
+        "size": [
+         1,
+         1
+        ]
+       }
+      ]
+     ],
+     "fields": [
+      "t"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    }
+   ]
+  ],
+  "fields": [
+   "format",
+   "variables",
+   "omitted"
+  ],
+  "size": [
+   1,
+   1
+  ]
+ }
+}

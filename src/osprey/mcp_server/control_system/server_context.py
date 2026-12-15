@@ -72,10 +72,12 @@ of what was done as ``recovery``.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import functools
 import inspect
 import logging
 import os
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal, overload
@@ -89,6 +91,9 @@ from osprey.mcp_server.control_system.connector_host_manager import (
 )
 from osprey.mcp_server.control_system.connector_host_manager import (
     RecoveryRecord as Recovery,
+)
+from osprey.mcp_server.control_system.connector_host_manager import (
+    configured_targets as deployment_targets,
 )
 from osprey_connectors import control_context
 from osprey_connectors.archiver import ArchiverConnector
@@ -142,7 +147,7 @@ def launch_target_from_record() -> str | None:
 
 
 def claim_control_context(
-    *, baseline: str, server_pid: int | None = None
+    *, baseline: str, targets: Collection[str], server_pid: int | None = None
 ) -> control_context.ControlContext | None:
     """Own the control-context record when nothing alive already owns it.
 
@@ -158,6 +163,9 @@ def claim_control_context(
     of a record somebody has switched. A record nobody has switched follows the
     deployment's baseline; every applied switch mints ``generation + 1``, so
     generation 0 is a claim and never a switch (:func:`control_context.claimed`).
+    A switched record on a target that is not one of *targets* names a machine
+    the deployment was rebuilt without, and moves to *baseline* at a new
+    generation.
     A record that is absent or too degraded to read at all starts one, at
     *baseline*, generation 0, every switch off.
 
@@ -172,6 +180,7 @@ def claim_control_context(
     Args:
         baseline: The deployment's own configured target. It starts an absent
             record, and it is what an unswitched (generation 0) record follows.
+        targets: The targets the deployment configures, *baseline* among them.
         server_pid: The PID to claim as. Defaults to this process, which is the
             only value production uses.
 
@@ -200,7 +209,7 @@ def claim_control_context(
         claimed = (
             control_context.ControlContext(target=baseline, generation=0, owner=owner)
             if record is None
-            else replace(control_context.claimed(record, baseline), owner=owner)
+            else replace(control_context.claimed(record, baseline, targets), owner=owner)
         )
         control_context.write_record(claimed)
 
@@ -348,6 +357,8 @@ class ControlSystemContext:
         self._handles: dict[str, _SupervisedConnector] = {}
         #: The latest recovery each key ran, with the instance or child it was for.
         self._recoveries: dict[str, tuple[Any, asyncio.Task[Recovery | None]]] = {}
+        #: The creation each in-process connector is being built by, by key, while it runs.
+        self._creating: dict[str, asyncio.Task[ControlSystemConnector | ArchiverConnector]] = {}
 
     def initialize(self) -> None:
         """Load config and register connector types.
@@ -440,6 +451,11 @@ class ControlSystemContext:
         return baseline_target(self.config.raw)
 
     @property
+    def targets(self) -> list[str]:
+        """The targets this deployment's own config configures."""
+        return deployment_targets(self.config.raw)
+
+    @property
     def switch_capable(self) -> bool:
         """Whether this deployment serves its control system from a child.
 
@@ -462,9 +478,11 @@ class ControlSystemContext:
         and a switch replaces the child. On every other deployment it reaches
         the in-process connector, built once and cached.
 
-        The connector is resolved here too, so the first tool call brings the
-        first child up, and a call that finds the child dead is refused here
-        with the restart named (see :meth:`ConnectorHostManager.serving_proxy`).
+        The connector is resolved here too, so a call that arrives before the
+        server's warm-up has resolved it (:meth:`warm_control_system`) waits on
+        that resolution or, after a warm-up that failed, runs its own; and a
+        call that finds the child dead is refused here with the restart named
+        (see :meth:`ConnectorHostManager.serving_proxy`).
 
         Raises:
             NoConnectorHostError: No child was live to serve this call.
@@ -663,6 +681,20 @@ class ControlSystemContext:
         if entry.instance is not None:
             return entry.instance
 
+        # One creation however many calls ask together: the warm-up and every
+        # call that arrives during it wait on the same task. It is shielded, so
+        # a caller that gives up does not cancel what the others wait on.
+        task = self._creating.get(name)
+        if task is None:
+            task = asyncio.ensure_future(self._create(name, entry))
+            self._creating[name] = task
+            task.add_done_callback(functools.partial(self._created, name))
+        return await asyncio.shield(task)
+
+    async def _create(
+        self, name: str, entry: ConnectorEntry
+    ) -> ControlSystemConnector | ArchiverConnector:
+        """Build and connect the in-process connector for *name*, and cache it."""
         from osprey_connectors.factory import ConnectorFactory
 
         instance: ControlSystemConnector | ArchiverConnector
@@ -683,6 +715,43 @@ class ControlSystemContext:
 
         logger.info("ControlSystemContext: created %s connector", name)
         return instance
+
+    def _created(self, name: str, task: asyncio.Task[Any]) -> None:
+        """Forget a finished creation. Nothing is kept from one that failed.
+
+        The next call after a failure therefore runs its own creation and
+        reports its own error. The failure is read here so that one nobody was
+        waiting on is not reported a second time when the task is collected.
+        """
+        if self._creating.get(name) is task:
+            del self._creating[name]
+        if not task.cancelled():
+            task.exception()
+
+    async def warm_control_system(self) -> None:
+        """Resolve the control-system connector ahead of the first tool call.
+
+        The same resolution a tool call runs: the in-process connector is built
+        and connected, or the deployment's first connector-host child is
+        started. A call that arrives meanwhile waits on this one. It connects
+        and nothing else; no channel is read or written.
+
+        Never raises. A warm-up that fails is logged and keeps nothing, so the
+        first call resolves the connector itself and fails, if it does, as it
+        would have with no warm-up.
+        """
+        from osprey.mcp_server.startup import startup_timer
+
+        logger.info("ControlSystemContext: warming the control_system connector")
+        try:
+            with startup_timer("connector_warm_up"):
+                await self._get_connector("control_system")
+        except Exception as exc:
+            logger.warning(
+                "ControlSystemContext: warming the control_system connector failed; "
+                "the first call builds it: %s",
+                exc,
+            )
 
     async def _connector_host(self) -> ConnectorHostProxy:
         """The live child's proxy, or the no-child refusal that names its restart.
@@ -781,12 +850,24 @@ class ControlSystemContext:
 
         return MCPServerConfig(raw=raw, config_path=config_path)
 
-    @staticmethod
-    def _register_connector_types() -> None:
-        """Register all connector types with ConnectorFactory."""
+    def _register_connector_types(self) -> None:
+        """Register the built-in connectors and the ones the application registry names.
+
+        Only the registry's connectors are loaded, not the rest of it. A registry
+        that fails to load leaves the built-ins, and the failure is in the log,
+        as in the executor sandbox and the kernel.
+        """
+        from osprey.registry import register_registry_connectors
         from osprey_connectors.factory import register_builtin_connectors
 
         register_builtin_connectors()
+        config_path = self.config.config_path
+        try:
+            register_registry_connectors(
+                config_path=str(config_path) if config_path and config_path.exists() else None
+            )
+        except Exception:  # the server still starts; the cause is logged
+            logger.warning("Registry connectors were not loaded", exc_info=True)
 
     def _validate(self) -> None:
         """Warn about common misconfigurations, and refuse the one that lies.
@@ -871,6 +952,12 @@ class ControlSystemContext:
 
     async def shutdown(self) -> None:
         """Disconnect all connectors. Called on server shutdown."""
+        # A creation still in flight is stopped first: finishing after this
+        # returned, it would cache a connector nothing will disconnect.
+        for task in list(self._creating.values()):
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await task
         if self._connector_hosts is not None:
             await self._connector_hosts.shutdown()
         for name in list(self._connectors):

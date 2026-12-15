@@ -11,9 +11,9 @@ The layout is the four-zone repo — one directory, four kinds of content::
     als-exemplar/
     │  ═ SOURCE — tracked, user-edited ═══════════════
     ├── profile.yml  providers.yml  triggers.yml  README.md
-    ├── data/  tiers/  web-terminal-context/
-    ├── .gitignore  .env.example  .env.shared  ci-extra.yml
-    ├── .gitlab-ci.yml  scripts/verify.sh   (with_ci=True only)
+    ├── facility/  web/  tiers/  agent/context/
+    ├── .gitignore  .env.example  .env.shared  ops/ci-extra.yml
+    ├── .gitlab-ci.yml  ops/scripts/verify.sh   (with_ci=True only)
     │  ═ SECRETS — ignored, durable ══════════════════
     ├── .env                       (only with ``seed_env=True``)
     │  ═ OUTPUT — ignored, disposable ════════════════
@@ -31,7 +31,7 @@ Two variants, and which one a caller wants is not a matter of taste:
 ``osprey init --preset demo`` leaves the ``deploy:`` block a
 commented stub, and with no deployment coordinates there is nothing to render a
 CI pipeline from — so the repo carries neither ``.gitlab-ci.yml`` nor
-``scripts/verify.sh``. This is the shape Task 2.1 compares ``init``'s emission
+``ops/scripts/verify.sh``. This is the shape Task 2.1 compares ``init``'s emission
 against, byte for byte.
 
 ``with_ci=True`` fills the coordinates in and adds the pipeline pair — the
@@ -68,12 +68,11 @@ sentinels and expanded at materialization, so a byte-comparison against a live
 ``str.format``/``%`` because the YAML carries literal ``${VAR:-default}`` shell
 expansions.
 
-``providers.yml``, ``triggers.yml`` and ``data/README.md`` are the fourth,
-fifth and sixth things not frozen. Init copies the packaged provider catalog,
-the packaged tutorial trigger file and the preset's data README into the repo
-verbatim, so the fixture reads all three rather than holding a second copy of
-any; see :func:`packaged_providers_yml`, :func:`packaged_tutorial_triggers_yml`
-and :func:`packaged_data_readme_md`.
+``providers.yml`` and ``triggers.yml`` are the fourth and fifth things not
+frozen. Init copies the packaged provider catalog and the packaged tutorial
+trigger file into the repo verbatim, so the fixture reads both rather than
+holding a second copy of either; see :func:`packaged_providers_yml` and
+:func:`packaged_tutorial_triggers_yml`.
 
 Usage::
 
@@ -100,6 +99,8 @@ from unittest.mock import patch
 
 import pytest
 import yaml
+
+from osprey.repo_layout import display_path
 
 #: Directory name of the exemplar deployment. One repo is one deployment and the
 #: directory name is the deployment name, so this is also the compose project
@@ -146,7 +147,7 @@ STATE_DIRS: tuple[str, ...] = ("var/agent_data",)
 IGNORED_ZONE_PATTERNS: tuple[str, ...] = ("/build/", "/var/", "/.env*")
 
 #: Source files that must be executable once written.
-EXECUTABLE_FILES: frozenset[str] = frozenset({"scripts/verify.sh"})
+EXECUTABLE_FILES: frozenset[str] = frozenset({"ops/scripts/verify.sh"})
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -160,12 +161,13 @@ PROFILE_YML = r"""# Als Exemplar — OSPREY deployment repo
 #   +--------------+  osprey   +--------------+  osprey  +----------------+
 #   |    SOURCE    |  build    |    build/    |    up    |   DEPLOYMENT   |
 #   | profile.yml  +---------->| config.yml   +--------->| agent CLI/web  |
-#   | data/  ...   |           | .mcp.json  … |          | + containers   |
+#   | facility/ …  |           | .mcp.json  … |          | + containers   |
 #   +--------------+           +--------------+          +----------------+
 #          ^                                                     |
 #          +---- edit -> osprey build -> osprey up --------------+
 #
-#   SOURCE   yours to edit, kept in git: this file, data/, tiers/, apps/
+#   SOURCE   yours to edit, kept in git: this file, facility/, agent/, web/,
+#            ops/, tiers/, apps/
 #   RECORD   .osprey/, what the presets produced. Kept in git. Not edited
 #   SECRETS  .env, your API keys. Not in git. Rebuilds never touch it
 #   OUTPUT   build/, generated. Never edit it; deleting it is safe
@@ -200,7 +202,9 @@ provider: anthropic
 # addresses have one source. `osprey set channel_finder_mode=...` also
 # accepts hierarchical, in_context or middle_layer, each reading the
 # channel-finder view the build writes under data/channel_finder/ instead;
-# every tier inherits the mode, and each app sets its own.
+# the readonly, readwrite and admin tiers inherit the mode; a shared login in
+# tiers/ may set its own (channel-finder runs hierarchical), and each app sets
+# its own.
 channel_finder_mode: graph
 
 # ── What the agent can do ────────────────────────────────────────────────────
@@ -223,6 +227,7 @@ hooks:
   - turn-state        # Tell the web terminal when a turn starts and ends
   # Available — uncomment to enable:
   # - code-review  # PreToolUse review of the code cells an agent writes with NotebookEdit, under the code_review config section
+  # - edit-guard  # PreToolUse gate for the Edit tool: refuses the agent's own configuration and every path executed code may not write; ships whenever a profile lifts Edit from the deny floor
   # - watchdog-trigger  # UserPromptSubmit hook that hands each prompt to the deployment's watchdogs; ships whenever a watchdog is enabled
 
 rules:
@@ -283,7 +288,7 @@ web_panels:
   - okf             # KNOWLEDGE tab, for browsing the facility knowledge bundle
   - system-health   # Health tab, a framework health dashboard
   - jupyter         # JUPYTER tab, JupyterLab with kernels that follow the terminal session
-  - canopy          # CANOPY tab, the operator GUI: machine screens and Trace, one per terminal
+  - canopy          # SCREENS tab, CANOPY, the operator GUI: machine screens and Trace, one per terminal
   # The events and bluesky panels are added by the write-armed tiers
   # (readwrite and admin) instead, so the read-only login is built without them.
 
@@ -327,9 +332,10 @@ virtual_accelerator:
   # running a stand-in exactly as on one that is not — the build writes no key
   # in that block — so pointing this deployment at your facility is that one
   # edit and nothing here.
-  # `osprey sim apply` moves both machines — a scenario changes the world, not
-  # one lane. The stand-in is never recorded: it reads the facility's archive,
-  # and the store holds the simulator's past.
+  # Each machine has an active scenario set of its own: `osprey sim apply
+  # --target standin` moves the stand-in, `--target va` the simulator. The
+  # stand-in is never recorded: it reads the facility's archive, and the store
+  # holds the simulator's past.
   # `true` serves the stand-in on this deployment's own stand-in port, so two
   # deployments on one host never collide over it. Write a Channel Access port
   # number instead only to pin it somewhere specific.
@@ -356,6 +362,16 @@ va_archiver:
   hot_cadence_sec: 10      # seconds between samples inside the hot span
   tail_cadence_sec: 60     # and outside it (must be a whole multiple of the above)
   recorder_cadence_sec: 10  # how often the recorder samples the machine
+  recorder_tail_cadence_sec: 60      # how often a recorded sample is kept for the full span
+  recorder_poll_sec: 30              # how often the recorder re-reads config.yml
+  database: osprey_archiver          # database holding the history
+  collection: pv_history             # collection the samples go to
+  compression: zstd                  # zstd | snappy | zlib | none
+  memory: 2g                         # the store container's memory limit
+  username: osprey                   # user the agent connects as
+  auth_database: admin               # database that user authenticates against
+  password_env: MONGO_ROOT_PASSWORD  # variable naming that user's password
+  timeout_sec: 5                     # seconds the agent waits to reach the store
   # The build derives `freshness_channel`, the channel `osprey health` watches,
   # from the facility file; a stated line is an override checked against it.
 
@@ -375,7 +391,7 @@ agent_record:
 # ── Watchdogs ────────────────────────────────────────────────────────────────
 # Independent judges of each prompt, off until you turn them on. This one sends
 # the session to an outside model, so read the how-to before setting `enabled`.
-# Its instructions are in watchdogs/guard-circumvention/instructions.md.
+# Its instructions are in agent/watchdogs/guard-circumvention/instructions.md.
 watchdogs:
   guard-circumvention:
     engine: decision
@@ -424,15 +440,15 @@ config:
   # no application registry, and the framework-only one is used. `REGISTRY_PATH`
   # in the environment outranks this key, for a container pointed at a registry
   # mounted somewhere the config could not have named.
-  # registry_path: project/registry.py
+  # registry_path: ops/project/registry.py
 
   # ── Control system ─────────────────────────────────────────────────────────
   # Which machine a session starts on. "virtual_accelerator" is the sandbox
   # simulator, and this deployment's baseline: it is the one machine here where
   # a write is harmless, while "live_standin", the stand-in declared above, is
   # a target the operator switches to on purpose. "epics" is your own control
-  # system. "doocs" and "tango" reach those control systems in place of
-  # Channel Access. Those four are every type `osprey init` will materialize;
+  # system. "doocs", "tango" and "opcua" reach those control systems in place
+  # of Channel Access. Those five are every type `osprey init` will materialize;
   # `osprey config --defaults` lists them too.
   # `control_system.connector.virtual_accelerator.serving: in_process` runs the
   # same simulator without containers, but cannot complete a plan.
@@ -442,8 +458,8 @@ config:
   # and requires your own
   # `control_system.target_switch.live_gateway_acknowledged` — the operator
   # saying those gateways really are this facility's.
-  # `osprey set connector=<type>` ("epics", "doocs" or "tango") makes your
-  # facility's machine the session baseline in place of the simulator, with
+  # `osprey set connector=<type>` ("epics", "doocs", "tango" or "opcua") makes
+  # your facility's machine the session baseline in place of the simulator, with
   # `osprey set config.archiver.type=<the archiver that records it>` and
   # `osprey set va_archiver=null`, because that store records the simulator.
   control_system.type: virtual_accelerator
@@ -454,9 +470,6 @@ config:
   # `asked`; the read-only tier pins `never`, the admin tier `allowed`. Each
   # login's own switch for each machine decides, so a ceiling arms nothing.
   control_system.writes: asked
-  # Extra tools the kill switch refuses while writes are off. Framework write
-  # tools are covered automatically; list your own servers' write tools here.
-  # control_system.write_tools: [mcp__my_server__dangerous_write]
   # Operator-facing names for the control targets on the web terminal's
   # control-target chip. Defaults: "Live", "Rehearsal", "Simulator".
   # control_system.target_display_names.live: Live
@@ -560,6 +573,20 @@ config:
   # control_system.connector.tango.timeout_s: 5.0
   # Device attribute the target switch reads to prove this machine is reachable.
   # control_system.connector.tango.probe_channel: sys/tg_test/1/ampli
+  # OPC UA connector: one coordinate of its own, the one server this
+  # deployment speaks to, and a security block stated in full — `policy: none`
+  # included, because the policy is never defaulted. Secrets are named by
+  # environment variable, never written here.
+  # control_system.connector.opcua.url: opc.tcp://your-plc.example.com:4840
+  # control_system.connector.opcua.security.policy: basic256sha256
+  # control_system.connector.opcua.security.mode: sign_and_encrypt
+  # control_system.connector.opcua.security.certificate: /etc/osprey/opcua/client-cert.der
+  # control_system.connector.opcua.security.private_key: /etc/osprey/opcua/client-key.pem
+  # control_system.connector.opcua.security.server_certificate: /etc/osprey/opcua/server-cert.der
+  # Seconds a read, a write or a browse waits before it is given up on.
+  # control_system.connector.opcua.timeout_s: 5.0
+  # Node the target switch reads to prove this machine is reachable.
+  # control_system.connector.opcua.probe_channel: ns=2;s=Magnet.Q1.Current
   # Target switch: how a running session moves between the connectors above.
   #
   # Seconds in-flight operations get to finish on the old target before it is
@@ -600,6 +627,10 @@ config:
   # Only when a reverse proxy in front of the appliance publishes its
   # `/retrieval` servlet under another prefix; the bare appliance needs no line.
   # archiver.settings.retrieval_path: /retrieval
+  # The appliance's management URL (the `mgmtURL` it reports). With it OSPREY
+  # asks the appliance whether a channel is archived and which channels it
+  # holds; without it both are reported as unknown.
+  # archiver.settings.management_url: https://your-archiver.example.com:17665/mgmt/bpl
   # Only when a proxy in front of the appliance asks for a login: a bearer
   # token, OR a user and password. Each names the environment variable that
   # holds the secret; the secret itself never goes in this file.
@@ -658,8 +689,8 @@ config:
   # Extra plan directories, as IN-CONTAINER paths (the bridge mounts this
   # config at /app/project/config.yml). Plans found here load at the `preset`
   # trust tier and are exec'd on discovery with no review: a directory listed
-  # here is code you choose to run. To publish a host directory instead, use
-  # the `bluesky.plan_dir` field above.
+  # here is code you choose to run. To publish a host directory instead, add
+  # `plan_dir:` to the `bluesky:` section above.
   # bluesky.plan_dirs: [/app/project/extra_plans]
 
   # ── Channel finder ─────────────────────────────────────────────────────────
@@ -748,7 +779,7 @@ config:
   # URL with an `{entry_id}` placeholder. Unset, the agent shows plain IDs.
   # ariel.entry_url_template: "https://logbook.example.org/entry/{entry_id}"
   # osprey:panel-port ariel
-  # The ARIEL tab's own web server. It launches when `ariel` is in
+  # The LOGBOOK tab's own web server. It launches when `ariel` is in
   # `web_panels:` above, on this deployment's ARIEL slot; OSPREY_ARIEL_PORT or
   # the port key below override it. `host` has no env override.
   # ariel.web.host: 127.0.0.1
@@ -778,10 +809,10 @@ config:
   # to the words the logbook prose contains, so a search typed in shorthand
   # finds the entries about it. Plain dictionary matching, every rewrite
   # reported back as `expanded_terms`. The build turns it on when the facility
-  # ships data/facility/ariel/vocabulary.yml. The file is read once at startup;
+  # ships facility/ariel/vocabulary.yml. The file is read once at startup;
   # a broken one fails loudly there (panel in CONFIGURATION INVALID mode,
   # search 503, MCP server refuses to start). Check edits with
-  # `osprey ariel vocab-check data/facility/ariel/vocabulary.yml`.
+  # `osprey ariel vocab-check facility/ariel/vocabulary.yml`.
   # Whether a search that expresses no preference gets expansion. The
   # per-request `expand_query` argument overrides it either way.
   ariel.vocabulary.expand_by_default: true
@@ -931,7 +962,7 @@ config:
   # facility_knowledge server, `osprey knowledge` and the KNOWLEDGE tab.
   # Relative to the project root. Replace with your own bundle once you have
   # customised the example content.
-  facility_knowledge.bundle_path: data/facility/knowledge
+  facility_knowledge.bundle_path: facility/knowledge
   # osprey:panel-port okf
   # The KNOWLEDGE tab's own web server. It launches when `okf` is in
   # `web_panels:` above, on this deployment's knowledge slot. Uncomment to
@@ -946,8 +977,9 @@ config:
   # meant to have it, so a new tier inherits the restricted posture by
   # default and a privilege is something a profile has to ask for by name.
   #
-  # The agent's own deployment-editing tool. It rewrites this repo's profile
-  # and config, which is administration, not control-room work — so the base
+  # The agent's own deployment-editing tool. It patches the render's config.yml
+  # and .mcp.json (the next `osprey build` replaces them), which is
+  # administration, not control-room work — so the base
   # takes it away and the admin tier lifts it back with
   # `claude_code.permissions.remove_deny`.
   #
@@ -967,6 +999,9 @@ config:
   # skill library is ordinary work. What this turns off is writing to it: the
   # gallery's edit, create and delete surfaces are shared deployment state.
   web.scaffold_gallery.write_enabled: false
+  # The raw terminal beside the chat is a shell next to the agent, so it is a
+  # privilege too: off here, on in the admin tier.
+  web.terminal: false
   # Every agent runs the main model unless it is pinned here. Pin one of
   # Claude Code's alias names, or the model one agent runs, to a model id the
   # provider serves.
@@ -1058,8 +1093,8 @@ config:
 
   # ── Web terminal ───────────────────────────────────────────────────────────
   # Every panel tab is served by its own small web server, configured under its
-  # own section: WORKSPACE `artifact_server`, ARIEL `ariel.web`, CHANNELS
-  # `channel_finder.web`, KNOWLEDGE `facility_knowledge`, SYSTEM `health.web`. Each defaults to its slot above
+  # own section: WORKSPACE `artifact_server`, LOGBOOK `ariel.web`, CHANNELS
+  # `channel_finder.web`, KNOWLEDGE `facility_knowledge`, Health `health.web`. Each defaults to its slot above
   # `deployment.port_base`; the panel's env var wins, then its `port` key.
   # Multi-user deployments export the env var per user. The reference guide's
   # ports page prints the table.
@@ -1172,13 +1207,13 @@ config:
   # snapshot, so a database with more channels than this is skipped (the build
   # says so) and the fields simply offer no suggestions.
   web.channel_suggestions.max_channels: 50000
-  # The CANOPY tab is built in: each web terminal starts its own CANOPY for the
+  # The SCREENS tab is built in: each web terminal starts its own CANOPY for the
   # user it serves, so the tab has no url, label or health endpoint to set.
   # Trace, the correlation page and the waveform page open empty: the default
   # collection's Orbit, RF thermal and Septum pulse carry their own views.
   # A `*_default_query` here would give the bare tools a view as well.
   # web.panels.canopy.trace_default_query: pv=SR:DIAG:BPM:03:POSITION:X&range=-1h
-  # The screen CANOPY opens on, by its id in data/canopy/library/screens.
+  # The screen CANOPY opens on, by its id in web/canopy/library/screens.
   web.panels.canopy.home_screen: facility/overview
   # Ceiling in bytes on the live-value buffers one user's CANOPY keeps in
   # memory (256 MB).
@@ -1186,7 +1221,7 @@ config:
   # A colour theme for CANOPY, as a path relative to the project root
   # (absolute accepted). Unset keeps CANOPY's own theme. This one gives the
   # screens OSPREY's light and dark colours.
-  web.panels.canopy.theme_file: data/canopy/theme/osprey.json
+  web.panels.canopy.theme_file: web/canopy/theme/osprey.json
   # Custom panels are `web.panels.<id>.*` keys here; the built-in tabs are
   # switched by `web_panels:` above. `rewrite_json_paths` opts a backend's
   # JSON bootstrap endpoints into the reverse proxy's path rewrite. The proxy
@@ -1245,8 +1280,8 @@ config:
     #   nginx_port: 18000         # the landing page everyone opens first
     #   web_base_port: 18100      # first per-user web-terminal port
     default_tier: readonly   # used for any user below with no tier
-    # Every terminal below asks for a login (user alice: password alice, and
-    # so on — set in this repo's .env; rotate with `osprey users passwd`).
+    # Every terminal below asks for a login. Each person's starting password
+    # is the `password:` on their entry under `users:`.
     auth:
       method: password
       # How long a browser stays signed in, in whole seconds. Applies to every
@@ -1288,12 +1323,12 @@ config:
       # Each file below becomes one collapsible section at the bottom of the
       # landing page, in this order. The file's `# H1` is the section label, so
       # adding a section means adding a markdown file and listing it here.
-      # `data/landing/working-safely.md` ships with this preset and is yours to
+      # `web/landing/working-safely.md` ships with this preset and is yours to
       # rewrite; add your own for local procedures, contacts or shift handover.
       # Drop this key entirely and you get OSPREY's built-in safety notice
       # instead; set it to [] for no notices at all.
       notices:
-        - data/landing/working-safely.md
+        - web/landing/working-safely.md
       # The line under everything. Set to "" for no footer.
       footer: OSPREY multi-user web terminal stack. Experimental system. Proceed with caution.
       groups:
@@ -1312,14 +1347,24 @@ config:
       # One web terminal per person. `index` pins that user's ports, `tier`
       # names their access level in tiers/, and `display_name` becomes the
       # browser tab title, which is how you tell the terminals apart.
+      # `password` is the login's starting password, and it is published:
+      # everyone who can read this file knows it. That suits a demo on this
+      # machine and nothing else, and `osprey up` refuses to start a deployment
+      # browsers reach from elsewhere while a login still accepts one. For a
+      # real person, delete the key: set OSPREY_AUTH_PW_<USER> in this repo's
+      # .env before the first start, or let `osprey up` print a random
+      # password once. Later edits here change nothing for a login that already
+      # exists; `osprey users passwd <user>` does.
       - name: alice
         index: 0
         tier: readwrite
         display_name: "Control Room (Alice)"
+        password: alice
       - name: bob
         index: 1
         tier: readonly
         display_name: "Read-Only View (Bob)"
+        password: bob
       # The one login that can change this deployment's configuration — the web
       # Config panel, the scaffold gallery's editors, and the agent's own setup
       # tool. Behind the login wall like every other person on this page: an
@@ -1329,11 +1374,12 @@ config:
         index: 2
         tier: admin
         display_name: "Deployment Admin (Carol)"
+        password: carol
     # Logins everyone above may open, each defined in tiers/<name>.yml: a
     # second agent beside this deployment's own, on this deployment's services,
     # sealed read-only for everyone. Each gets its own container and a port slot
     # counted down from the top of the user block, in this order; no password of
-    # its own, so none is set in .env.
+    # its own, since each is opened with the opener's own login.
     shared:
       - logbook          # Logbook Research: search and synthesise the logbook
       - knowledge        # Facility Knowledge: how the machine is built
@@ -1372,7 +1418,7 @@ config:
   # Container runtime `osprey up` uses: auto (Docker first, then Podman),
   # docker, or podman. CONTAINER_RUNTIME in the environment overrides it.
   container_runtime: auto
-  # Models the simulator serves, named from data/facility/models.yaml. null
+  # Models the simulator serves, named from facility/simulation/models.yaml. null
   # serves every model; [texture] serves no physics.
   simulation.models:
   # Seconds between the simulator's ticks; must be greater than 0.
@@ -1381,6 +1427,8 @@ config:
   # the facility's scenarios; `osprey sim apply` replaces the set.
   # demo-history also seeds the sidebar's example sessions on first deploy.
   # Absent or [] starts in nominal alone; a stated set is checked at build.
+  # A list starts every simulator instance in the set; {va: [...],
+  # standin: [...]} gives the simulator and the stand-in each its own.
   simulation.default_scenarios: [rf-thermal, demo-history]
 
 # ── Record archive ─────────────────────────────────────────────────────────
@@ -1391,16 +1439,30 @@ services:
     template: osprey.archive
 
 # ── Applications ─────────────────────────────────────────────────────────────
-# Each entry runs the application in apps/<name>/; none is on by default. Orbit
-# bump ships with OSPREY (strip, model bump, approval-gated apply):
-# `osprey init --preset demo --set 'apps.orbit-bump={}'` copies it into
-# apps/orbit-bump/ and lists it as
-# apps: {orbit-bump: {}}
+# Each entry runs the application in apps/<name>/. `osprey app new <name>`
+# copies the scaffold into apps/<name>/ and lists it here as <name>: {}.
+#
+# `panel-builder` ships with OSPREY: ask the agent for a CANOPY screen, then
+# ask it to share the draft for the screen library as a merge request or a
+# pull request. The readonly, readwrite and admin tiers show it, as they show
+# the Screens tab; the shared logins in tiers/, which state their own lists,
+# do not. Building a screen needs nothing more. Sharing needs a forge: until
+# one is named, `propose_panel` answers which PANEL_BUILDER_* variables to
+# set. Set them in .env and name them in the entry, in place of its {}:
+#   panel-builder:
+#     services:
+#       panel-builder:
+#         env: [PANEL_BUILDER_FORGE, PANEL_BUILDER_FORGE_URL,
+#               PANEL_BUILDER_PROJECT, PANEL_BUILDER_TOKEN]
+# Delete the entry to turn the application off.
+apps:
+  panel-builder: {}
 
 # ── Build checks ─────────────────────────────────────────────────────────────
 # `canopy-payload` copies the prebuilt CANOPY payload (the wheels, the viewer,
 # Trace and the staged spec, made by the canopy repo's scripts/build-payload.sh)
-# into this repo, where the image build picks it up. The directory is
+# into this deployment's build/ (build/canopy_payload/ and the wheels beside
+# it), where the image build picks it up. The directory is
 # OSPREY_CANOPY_PAYLOAD (shell, then .env.shared/.env in this repo). With none
 # named, the build leaves the CANOPY panel out and says so; a named payload that
 # is missing or half-built stops the build. Set OSPREY_CANOPY_PAYLOAD_CHECK=0 to
@@ -1431,6 +1493,11 @@ dispatch:
   # The tier a dispatched job runs at. A job has nobody to approve a write, so
   # the workers run read-only; remove the line to run the deployment's own posture.
   tier: readonly
+  worker_port_stride: 1  # port gap between workers, host network only
+  transport: http        # http | bus
+  timeout_sec: 300       # wall-clock ceiling on one run
+  inactivity_sec: 120    # seconds a run may produce nothing before it is cut off
+  max_turns: 25          # agent turns one run may take
 
 # ── Environment variables ────────────────────────────────────────────────────
 # Passwords for the webhook service above. They have no defaults on purpose:
@@ -1453,13 +1520,6 @@ env:
   required:
     - EVENT_DISPATCHER_TOKEN
     - DISPATCH_WORKER_TOKEN
-  # Demo login passwords for the terminals above, written into this repo's
-  # .env by `osprey init`. Edit them there — these are not secrets.
-  defaults:
-    OSPREY_AUTH_PW_ALICE: alice
-    OSPREY_AUTH_PW_BOB: bob
-    OSPREY_AUTH_PW_CAROL: carol
-data: data
 # Minimum OSPREY release that understands this profile's keys. Builds below it abort.
 requires_osprey_version: '>=2026.10.0'
 # What this profile was materialized from. Emitted, not hand-written: a
@@ -1475,6 +1535,8 @@ provenance:
 deploy_services: true
 # Named web-terminal layouts, as label -> tiles of panel-id tabs.
 panel_presets: {}
+# Bundled template rendered as CLAUDE.md, the agent's instructions.
+claude_md_template: CLAUDE.md.j2
 @DEPLOY_BLOCK@
 # --- Facility MCP servers ----------------------------------------------------
 # Your own MCP servers, injected into the build's .mcp.json next to the
@@ -1483,7 +1545,7 @@ panel_presets: {}
 # "http"; "sse" is the legacy event-stream wire and needs an explicit url.
 # Tool names under permissions are bare — `allow` runs them unprompted, `ask`
 # prompts the operator on every call.
-# A Python server's package lives at mcp_servers/<package>/ beside this file;
+# A Python server's package lives at agent/mcp_servers/<package>/ beside this file;
 # the build copies it to build/_mcp_servers/<package>/ for `-m <package>`.
 #
 # mcp_servers:
@@ -1538,8 +1600,8 @@ panel_presets: {}
 # --- Optimizer web panel -----------------------------------------------------
 # The OPTIMIZER tab for the web terminal (requires the optimizer block): where
 # a person reviews and starts the run an agent drafted. The sidecar takes the
-# optimizer_web slot of this deployment's port block; the override below pins
-# it outside that block.
+# optimizer_web slot of this deployment's port block; a `port` key in this
+# block pins it outside that block.
 #
 # optimizer_web:
 #   port: <host port>
@@ -1563,6 +1625,7 @@ panel_presets: {}
 # gchat_bridge:
 #   trigger: gchat-question
 #   mentions: true               # false posts the agent's @mentions as plain text
+#   progress_card: true          # false leaves the "on it" reply a single line
 
 # --- Microsoft Teams bridge --------------------------------------------------
 # Answers questions asked from a Microsoft Teams channel or chat. The trigger
@@ -1768,7 +1831,7 @@ config:
   # What makes this the admin tier is the deployment-editing block below, not a
   # wider write surface.
   control_system.writes: allowed
-  # The axis this tier is defined by: the three privileges the deployment
+  # The axis this tier is defined by: the four privileges the deployment
   # floors, all lifted here and nowhere else.
   #
   # The deployment-editing tool. `remove_deny` subtracts the deployment's deny
@@ -1784,6 +1847,9 @@ config:
   # delete surfaces back on. Its contents are shared deployment state, which is
   # exactly what this tier is for.
   web.scaffold_gallery.write_enabled: true
+  # The raw terminal beside the chat: a shell next to the agent, so a
+  # privilege like the three above and lifted here alone.
+  web.terminal: true
 
 # What this file was materialized from. Emitted, not hand-written: `osprey
 # validate` mentions it when the tier has changed since the repo last
@@ -1820,7 +1886,7 @@ lists: own
 # logbook entries through the ARIEL tools.
 claude_md_template: CLAUDE.logbook.md.j2
 
-# Open on the ARIEL search tab. The always-on Workspace tab stays present (the
+# Open on the LOGBOOK (ARIEL search) tab. The always-on Workspace tab stays present (the
 # deep-research skill hands artifacts off through it); it is just not the one
 # you land on.
 default_panel: ariel
@@ -2116,8 +2182,9 @@ config:
   # No graph: this login is file-based, so it never dials the deployment's graph
   # store even when one runs.
   claude_code.servers.graph.enabled: false
-  # Kept on: `osprey_workspace` (the Workspace tab) and `channel-finder` (the
-  # point of this login). The event dispatcher renders only with the EVENTS
+  # Kept on: `osprey_workspace` (the Workspace tab), `channel-finder` (the
+  # point of this login) and `channel-directory` (channel records, alarms and
+  # the server fleet, read-only). The event dispatcher renders only with the EVENTS
   # panel, which no shared login carries.
   #
   # The write boundary: `never`, the only value a shared login may spell.
@@ -2159,29 +2226,6 @@ def packaged_tutorial_triggers_yml() -> str:
 #: ``init`` writes into a new repo as ``triggers.yml``. Resolved at import,
 #: because :data:`BASE_SOURCE_FILES` is built at import.
 TRIGGERS_YML = packaged_tutorial_triggers_yml()
-
-
-def packaged_data_readme_md() -> str:
-    """The preset's packaged ``data/README.md``, which ``osprey init`` copies verbatim.
-
-    Read rather than frozen, for the same reason the provider catalog and the
-    trigger file are: the package owns this file's content, so a copy here
-    would prove only that someone remembered to update two places. What the
-    byte comparison downstream is for is that init copies the README through
-    unchanged, and that is what reading it here asserts.
-
-    Resolved from the preset's packaged composition, the tree ``osprey init``
-    copies into ``data/``, so the exemplar and the emission it is compared
-    against read one file.
-    """
-    from tests._preset_data import preset_data
-
-    return (preset_data("demo").app_data / "README.md").read_text(encoding="utf-8")
-
-
-#: The ``data/README.md`` the ``demo`` preset ships. Resolved at
-#: import, because :data:`BASE_SOURCE_FILES` is built at import.
-DATA_README_MD = packaged_data_readme_md()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -2284,12 +2328,6 @@ ENV_EXAMPLE = """\
 # OPENROUTER_API_KEY=your-openrouter-api-key-here
 # ASKSAGE_API_KEY=your-asksage-api-key-here
 
-# Declared by this profile with a default (`env.defaults`). Override only if
-# your facility needs a different value.
-OSPREY_AUTH_PW_ALICE=alice
-OSPREY_AUTH_PW_BOB=bob
-OSPREY_AUTH_PW_CAROL=carol
-
 # Proxy settings (NO_PROXY, HTTP_PROXY, HTTPS_PROXY) live in `.env.shared`:
 # a site behind a corporate firewall is behind it on every host, so they are a
 # shared default rather than something each operator sets again.
@@ -2374,12 +2412,12 @@ in `profile.yml`, not the folder name.
 
 | What | Where | In git? | Kept? |
 | --- | --- | --- | --- |
-| Your settings | `profile.yml`, `data/`, `tiers/`, `apps/`, `watchdogs/` | yes | yes |
+| Your settings | `profile.yml`, `providers.yml`, `facility/`, `web/`, `tiers/`, `apps/`, `triggers.yml`, `agent/context/`, `agent/watchdogs/`, `agent/code_review/`, `agent/rules/` | yes | yes |
 | Your API keys | `.env` | no | yes |
 | Generated files | `build/` | no | no, safe to delete |
 | The agent's memory and record | `var/agent_data/`, `var/agent_record/` | no | yes |
 
-In full, the first row is: `profile.yml`, `providers.yml`, `data/`, `tiers/`, `apps/`, `.osprey/`, `triggers.yml`, `web-terminal-context/`, `.env.example`, `watchdogs/`, `rules/`, `.gitignore`, `.env.shared`, `README.md`, `ci-extra.yml`, `.gitlab-ci.yml`, `scripts/verify.sh`.
+In full, the first row is: `profile.yml`, `providers.yml`, `facility/`, `web/`, `tiers/`, `apps/`, `.osprey/`, `triggers.yml`, `agent/context/`, `.env.example`, `agent/watchdogs/`, `agent/code_review/`, `agent/rules/`, `.gitignore`, `.env.shared`, `README.md`, `ops/ci-extra.yml`.
 
 `build/` is generated from your settings every time you run `osprey build`.
 Deleting it is always safe: no settings, no keys and no agent memory live there.
@@ -2447,7 +2485,7 @@ at the end of `profile.yml` (which server, which CI system), then run:
 osprey scaffold ci
 ```
 
-That writes the pipeline files. Your own extra CI jobs go in `ci-extra.yml`,
+That writes the pipeline files. Your own extra CI jobs go in `ops/ci-extra.yml`,
 which nothing ever overwrites.
 
 ## Starting over
@@ -2474,7 +2512,7 @@ git clone <this repo> && tar xf state.tar.gz && osprey build && osprey up -d
 
 ### Adding an MCP server of your own
 
-Put the server's Python package at `mcp_servers/<name>/`. `osprey build` copies
+Put the server's Python package at `agent/mcp_servers/<name>/`. `osprey build` copies
 it to `build/_mcp_servers/<name>/`, and an entry under `mcp_servers:`
 in `profile.yml` says how to start it:
 
@@ -2548,7 +2586,7 @@ CI_EXTRA_YML = """\
 #     stage: validate
 #     image: python:3.12-slim
 #     script:
-#       - ./ci/ioc_smoke_test.sh
+#       - ./ops/scripts/ioc_smoke_test.sh
 
 # Placeholder so the include always parses. Delete it when you add a job.
 .facility-jobs-go-here: {}
@@ -2566,7 +2604,7 @@ GITLAB_CI_YML = """\
 # makes re-emission safe, so a file without it is treated as hand-written and
 # left alone unless you pass --force.
 #
-# Facility-specific jobs go in ci-extra.yml, which this pipeline includes. That
+# Facility-specific jobs go in ops/ci-extra.yml, which this pipeline includes. That
 # file is yours — the scaffolder creates it once and never writes it again.
 #
 # Project-level CI/CD variables this pipeline reads (Settings -> CI/CD ->
@@ -2588,10 +2626,10 @@ include:
   # Facility-owned jobs. They run beside everything below and lose on every key
   # this file sets. Guarded by `exists` so a repo that deleted the file still
   # has a valid pipeline.
-  - local: ci-extra.yml
+  - local: ops/ci-extra.yml
     rules:
       - exists:
-          - ci-extra.yml
+          - ops/ci-extra.yml
 
 stages:
   - validate
@@ -2649,7 +2687,7 @@ render-build:
 # compose reads it, and .gitignore keeps it out of git — so the next deploy's
 # `git reset --hard` leaves it alone.
 #
-# `osprey up` runs scripts/verify.sh afterwards on its own — the deploy's
+# `osprey up` runs ops/scripts/verify.sh afterwards on its own — the deploy's
 # health report needs no job of its own.
 # -----------------------------------------------------------------------------
 deploy:
@@ -2692,13 +2730,13 @@ VERIFY_SH = """\
 # osprey-scaffold: deploy/verify
 # osprey-version: @OSPREY_VERSION@
 #
-# Emitted by `osprey scaffold ci` into the repo's scripts/ directory. `osprey
+# Emitted by `osprey scaffold ci` into the repo's ops/scripts/ directory. `osprey
 # up` runs it automatically, without --strict, once the containers are up; you
 # can also run it by hand from anywhere in the repo:
 #
-#   ./scripts/verify.sh                    # every group
-#   ./scripts/verify.sh containers         # one group
-#   ./scripts/verify.sh --strict           # exit 1 if anything is flagged
+#   ./ops/scripts/verify.sh                # every group
+#   ./ops/scripts/verify.sh containers     # one group
+#   ./ops/scripts/verify.sh --strict       # exit 1 if anything is flagged
 #
 # The containers group lists the compose project `osprey up` recorded in
 # var/deployment.json, with the runtime it recorded. Before the first
@@ -2763,8 +2801,8 @@ sys.exit(s.connect_ex(('$host', $port)))" 2>/dev/null; then
   fi
 }
 
-# The repo root: this script sits in scripts/ directly under it.
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# The repo root: this script sits in ops/scripts/ under it.
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 # What `osprey up` recorded it drove, as one "runtime<TAB>project" line. No
 # output and status 0 when there is no record; no output and status 3 when the
@@ -2923,10 +2961,9 @@ exit 0
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# SOURCE zone — data tree
+# SOURCE zone — facility and web trees
 # ─────────────────────────────────────────────────────────────────────────────
-# Hand-authored and deliberately small, except ``data/README.md``, which is
-# read from the package (:func:`packaged_data_readme_md`). The packaged bundle a
+# Hand-authored and deliberately small. The packaged bundle a
 # real `init` copies here is ~2 MB across ~60 files; a per-test tmp_path
 # materialization wants the *shape* — every path the profile and the build
 # reference — not the volume. Each file below is valid content of its real kind.
@@ -3063,7 +3100,7 @@ BASE_SOURCE_FILES: Mapping[str, str] = {
     ".env.example": ENV_EXAMPLE,
     ".env.shared": ENV_SHARED,
     "README.md": README_MD,
-    "ci-extra.yml": CI_EXTRA_YML,
+    "ops/ci-extra.yml": CI_EXTRA_YML,
     "triggers.yml": TRIGGERS_YML,
     "tiers/readonly.yml": TIER_READONLY_YML,
     "tiers/readwrite.yml": TIER_READWRITE_YML,
@@ -3073,28 +3110,27 @@ BASE_SOURCE_FILES: Mapping[str, str] = {
     "tiers/channel-finder.yml": SHARED_CHANNEL_FINDER_YML,
     # One context slot per person on the roster. A shared login is not a
     # person: its card has no per-user context, so it gets no slot.
-    "web-terminal-context/alice/.gitkeep": "",
-    "web-terminal-context/bob/.gitkeep": "",
-    "web-terminal-context/carol/.gitkeep": "",
-    "data/README.md": DATA_README_MD,
-    "data/facility/benchmarks/cross_paradigm/queries/tree_queries.json": BENCHMARK_QUERIES_JSON,
-    "data/facility/records/places.yaml": FACILITY_PLACES_YAML,
-    "data/facility/records/devices.yaml": FACILITY_DEVICES_YAML,
-    "data/facility/records/channels.yaml": FACILITY_CHANNELS_YAML,
-    "data/facility/scenarios/demo-history.yaml": "{}\n",
-    "data/facility/scenarios/rf-thermal.yaml": "{}\n",
-    "data/facility/knowledge/index.md": FK_INDEX_MD,
-    "data/facility/knowledge/subsystems/index.md": FK_SUBSYSTEMS_INDEX_MD,
-    "data/facility/knowledge/subsystems/vacuum.md": FK_VACUUM_MD,
-    "data/facility/knowledge/procedures/index.md": FK_PROCEDURES_INDEX_MD,
-    "data/facility/knowledge/procedures/vacuum-recovery.md": FK_VACUUM_RECOVERY_MD,
+    "agent/context/alice/.gitkeep": "",
+    "agent/context/bob/.gitkeep": "",
+    "agent/context/carol/.gitkeep": "",
+    "facility/benchmarks/channel_finder/tree_queries.json": BENCHMARK_QUERIES_JSON,
+    "facility/records/places.yaml": FACILITY_PLACES_YAML,
+    "facility/records/devices.yaml": FACILITY_DEVICES_YAML,
+    "facility/records/channels.yaml": FACILITY_CHANNELS_YAML,
+    "facility/simulation/scenarios/demo-history.yaml": "{}\n",
+    "facility/simulation/scenarios/rf-thermal.yaml": "{}\n",
+    "facility/knowledge/index.md": FK_INDEX_MD,
+    "facility/knowledge/subsystems/index.md": FK_SUBSYSTEMS_INDEX_MD,
+    "facility/knowledge/subsystems/vacuum.md": FK_VACUUM_MD,
+    "facility/knowledge/procedures/index.md": FK_PROCEDURES_INDEX_MD,
+    "facility/knowledge/procedures/vacuum-recovery.md": FK_VACUUM_RECOVERY_MD,
 }
 
 #: The scaffolded CI pipeline. Emitted only where the profile names deploy
 #: coordinates — there is nothing to render a pipeline from otherwise.
 CI_PIPELINE_FILES: Mapping[str, str] = {
     ".gitlab-ci.yml": GITLAB_CI_YML,
-    "scripts/verify.sh": VERIFY_SH,
+    "ops/scripts/verify.sh": VERIFY_SH,
 }
 
 _PRESET_HASH_SENTINEL = re.compile(r"@PRESET_HASH:((?:tiers/)?[a-z0-9-]+)@")
@@ -3189,7 +3225,7 @@ def packaged_providers_yml() -> str:
 
 
 #: Where the exemplar's screen library sits, repo-relative.
-CANOPY_LIBRARY_RELPATH = "data/canopy/library"
+CANOPY_LIBRARY_RELPATH = "web/canopy/library"
 
 
 def packaged_canopy_library() -> Path:
@@ -3198,10 +3234,10 @@ def packaged_canopy_library() -> Path:
     Read rather than frozen, as :func:`packaged_providers_yml` reads the
     catalog: the package owns the screens and their write-binding report, so
     the exemplar carries exactly what ``osprey init --preset demo``
-    puts into a deployment's ``data/``.
+    puts into a deployment's ``web/``.
     """
     bundle = importlib.resources.files("osprey.templates.apps.demo")
-    return Path(str(bundle)) / "data" / "canopy" / "library"
+    return Path(str(bundle)) / "web" / "canopy" / "library"
 
 
 def copy_canopy_library(root: Path) -> Path:
@@ -3245,7 +3281,7 @@ def expand_sentinels(text: str) -> str:
 
 
 def seeded_facility_rule(profile_text: str) -> str:
-    """``rules/facility.md`` as ``osprey init`` seeds it beside *profile_text*."""
+    """The facility rule as ``osprey init`` seeds it beside *profile_text*."""
     import tempfile
 
     from osprey.cli.build_persistence import ensure_profile_facility_rule
@@ -3254,29 +3290,26 @@ def seeded_facility_rule(profile_text: str) -> str:
     with tempfile.TemporaryDirectory() as scratch:
         root = Path(scratch)
         ensure_profile_facility_rule(root, enabled_agents=agents)
-        return (root / "rules" / "facility.md").read_text(encoding="utf-8")
+        return (root / display_path("rules", "facility.md")).read_text(encoding="utf-8")
 
 
-#: The application OSPREY ships beside the demo preset, off in it by default.
-ORBIT_BUMP = "orbit-bump"
-
-#: The ``osprey init --set`` pair that turns it on: init copies it into
-#: ``apps/orbit-bump/`` and lists it.
-ENABLE_ORBIT_BUMP = f"apps.{ORBIT_BUMP}={{}}"
+#: The name tests give the application they turn on: the shipped scaffold, as
+#: ``osprey app new`` copies it.
+LISTED_APP = "corrector-trim"
 
 
-def enable_orbit_bump(root: Path) -> None:
-    """Turn orbit bump on in the repo at *root*, as ``--set apps.orbit-bump={}`` at init does.
+def add_scaffold_app(root: Path, name: str = LISTED_APP) -> None:
+    """Run ``osprey app new NAME`` on the repo at *root*.
 
-    For a repo made from the exemplar rather than by ``osprey init``: the
-    profile lists the application and its tree is copied with its provenance.
+    The scaffold is copied into ``apps/NAME/`` and the profile lists it: the one
+    way a repo made from a shipped preset gains an application.
     """
-    with (root / "profile.yml").open("a", encoding="utf-8") as profile:
-        profile.write(f"\napps:\n  {ORBIT_BUMP}: {{}}\n")
-    for rel, text in packaged_application_files().items():
-        path = root / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
+    from click.testing import CliRunner
+
+    from osprey.cli.app_cmd import app
+
+    result = CliRunner().invoke(app, ["new", name, "--repo", str(root)])
+    assert result.exit_code == 0, result.output
 
 
 def lay_preset_applications(preset: str, root: Path) -> None:
@@ -3295,32 +3328,11 @@ def lay_preset_applications(preset: str, root: Path) -> None:
         )
 
 
-def packaged_application_files() -> dict[str, str]:
-    """Orbit bump as ``osprey init`` copies it when turned on, sidecar included.
-
-    Read rather than frozen, for the reason the data README is: the package owns
-    these files, and what the comparison downstream is for is that init copies
-    them through unchanged.
-    """
-    from osprey.cli.build_profile_merge import compute_preset_hash
-    from osprey.cli.build_profile_updates import APP_PROVENANCE_FILENAME, app_provenance_text
-    from osprey.profiles import presets
-
-    app_dir = Path(presets.__file__).parent / "apps" / "orbit-bump"
-    files = {
-        f"apps/orbit-bump/{path.relative_to(app_dir).as_posix()}": path.read_text(encoding="utf-8")
-        for path in sorted(app_dir.rglob("*"))
-        if path.is_file()
-        and "__pycache__" not in path.parts
-        and path.suffix not in {".pyc", ".pyo"}
-    }
-    files[f"apps/orbit-bump/{APP_PROVENANCE_FILENAME}"] = app_provenance_text(
-        app_dir, "demo", compute_preset_hash("demo")
-    )
-    return files
+#: The entry of ``profile.yml`` that lists the application the preset carries.
+PRESET_APPS_ENTRY = "apps:\n  panel-builder: {}\n"
 
 
-def exemplar_source_files(*, with_ci: bool = False) -> dict[str, str]:
+def exemplar_source_files(*, with_ci: bool = False, with_apps: bool = False) -> dict[str, str]:
     """The exemplar's source zone as repo-relative posix path -> final text.
 
     Sentinels are expanded, so this is byte-for-byte what
@@ -3332,13 +3344,20 @@ def exemplar_source_files(*, with_ci: bool = False) -> dict[str, str]:
             are rendered from. The default False is the init-reproducible
             shape — a bare ``osprey init --preset demo`` has no
             coordinates to render a pipeline from, so it emits neither.
+        with_apps: Keep the application the preset lists: its entry in
+            ``profile.yml`` and its directory under ``apps/``, which is what
+            ``osprey init --preset demo`` writes. The default False is the
+            exemplar: the same deployment with that entry deleted, the base a
+            test adds its own application to.
     """
     # A fresh mapping every call: callers edit what they are handed.
-    return dict(_exemplar_source_files_in(with_ci, _presets_root()))
+    return dict(_exemplar_source_files_in(with_ci, with_apps, _presets_root()))
 
 
 @functools.cache
-def _exemplar_source_files_in(with_ci: bool, _presets_dir_key: Path) -> Mapping[str, str]:
+def _exemplar_source_files_in(
+    with_ci: bool, with_apps: bool, _presets_dir_key: Path
+) -> Mapping[str, str]:
     """:func:`exemplar_source_files` once per shape and preset directory.
 
     Everything it reads is this module's constants and installed package
@@ -3350,6 +3369,29 @@ def _exemplar_source_files_in(with_ci: bool, _presets_dir_key: Path) -> Mapping[
         for path, text in _exemplar_source_texts(with_ci=with_ci).items()
     }
     files.update(saved_preset_copy(files))
+    if with_apps:
+        files.update(preset_application_files(EXEMPLAR_PRESET))
+    else:
+        assert files["profile.yml"].count(PRESET_APPS_ENTRY) == 1
+        files["profile.yml"] = files["profile.yml"].replace(PRESET_APPS_ENTRY, "")
+    return files
+
+
+def preset_application_files(preset: str) -> dict[str, str]:
+    """The applications *preset* lists, as ``osprey init`` copies them: ``apps/<name>/...`` -> text.
+
+    Read from the package rather than frozen, as ``providers.yml`` is: it is
+    whatever application tree the installed preset ships.
+    """
+    from osprey.cli.build_profile_presets import _presets_dir, preset_apps
+
+    files: dict[str, str] = {}
+    for name in preset_apps(preset):
+        bundled = _presets_dir() / "apps" / name
+        for path in sorted(bundled.rglob("*")):
+            if path.is_file() and "__pycache__" not in path.parts:
+                relative = path.relative_to(bundled).as_posix()
+                files[f"apps/{name}/{relative}"] = path.read_text(encoding="utf-8")
     return files
 
 
@@ -3390,7 +3432,7 @@ def _exemplar_source_texts(*, with_ci: bool = False) -> dict[str, str]:
     files["providers.yml"] = packaged_providers_yml()
     # The facility description `osprey init` seeds for a profile selecting the
     # facility rule, rendered from the package for the same reason.
-    files["rules/facility.md"] = seeded_facility_rule(files["profile.yml"])
+    files[display_path("rules", "facility.md")] = seeded_facility_rule(files["profile.yml"])
     if with_ci:
         files.update(CI_PIPELINE_FILES)
     return files

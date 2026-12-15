@@ -55,6 +55,13 @@
   --canopy-host-weight-medium: var(--weight-medium);
   --canopy-host-shadow-dropdown: var(--shadow-dropdown);
   --canopy-host-z-dropdown: var(--z-dropdown);
+  /* The curve colours, in order: OSPREY's chart series. */
+  --canopy-host-series-1: var(--chart-series-1);
+  --canopy-host-series-2: var(--chart-series-2);
+  --canopy-host-series-3: var(--chart-series-3);
+  --canopy-host-series-4: var(--chart-series-4);
+  --canopy-host-series-5: var(--chart-series-5);
+  --canopy-host-series-6: var(--chart-series-6);
   --canopy-host-contract: 1;
 }
 

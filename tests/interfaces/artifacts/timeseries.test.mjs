@@ -303,7 +303,7 @@ describe('renderTimeseriesView', () => {
     stubFetchRouting();
 
     const pending = renderTimeseriesView(container, { id: 'ts1' });
-    expect(container.querySelector('.ts-loading')).not.toBeNull();
+    expect(container.querySelector('.osprey-state .osprey-loading-bar')).not.toBeNull();
 
     await pending;
 
@@ -1206,6 +1206,23 @@ describe('renderTimeseriesTable', () => {
 
     const headers = Array.from(el.querySelectorAll('thead th')).map((th) => th.textContent);
     expect(headers).toEqual(['Index', 'FRESH:A', 'FRESH:B']);
+  });
+
+  test('the first page shows the loading state; another page keeps the rows under the bar', async () => {
+    stubTableFetch();
+
+    const first = renderTimeseriesTable(el, 'ts1', 0);
+    expect(el.querySelector('.osprey-state .osprey-loading-bar')).not.toBeNull();
+    await first;
+    expect(el.querySelector('.osprey-loading-bar')).toBeNull();
+    const rows = el.querySelectorAll('tbody tr').length;
+
+    const next = renderTimeseriesTable(el, 'ts1', 50);
+    expect(el.querySelector('.osprey-state')).toBeNull();
+    expect(el.querySelectorAll('tbody tr')).toHaveLength(rows);
+    expect(el.firstElementChild?.classList.contains('osprey-loading-bar--edge')).toBe(true);
+    await next;
+    expect(el.querySelector('.osprey-loading-bar')).toBeNull();
   });
 
   test('renders a header row and one data row per index entry, from fixture series', async () => {

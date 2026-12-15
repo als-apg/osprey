@@ -590,6 +590,42 @@ def _close(take: Take) -> None:
     take.page.wait_for_timeout(CLOSE_HOLD_MS)
 
 
+# The Screens tile the take opens on, and the screen it must show drawn: the
+# demo's home screen. The first artifact opened takes the tile's place.
+SCREENS_FRAME = '.dock-iframe-overlay iframe[data-panel-id="canopy"]'
+OVERVIEW_TAB = '[role="tab"][data-tab-key="library/facility/overview"]'
+OVERVIEW_BUDGET_MS = 30_000
+_OVERVIEW_JS = f"""() => {{
+  const tab = document.querySelector('{OVERVIEW_TAB}');
+  const status = (window.__canopy && window.__canopy.screenStatus) || null;
+  return {{ selected: !!tab && tab.getAttribute('aria-selected') === 'true', status }};
+}}"""
+
+
+def overview_drawn(ctx: video_take.TakeContext) -> None:
+    """Off camera: hold the recording until the Screens tile shows the overview drawn."""
+    from playwright.sync_api import Error as PlaywrightError
+
+    last: dict = {}
+
+    def drawn() -> bool:
+        nonlocal last
+        element = ctx.page.query_selector(SCREENS_FRAME)
+        frame = element.content_frame() if element else None
+        if frame is None:
+            return False
+        try:
+            last = frame.evaluate(_OVERVIEW_JS) or {}
+        except PlaywrightError:
+            return False  # the frame navigated or was replaced mid-read
+        return bool(last.get("selected")) and last.get("status") == "drawn"
+
+    if not video_take.poll(ctx.page, drawn, OVERVIEW_BUDGET_MS):
+        raise ProbeFailed(
+            "overview", f"the Screens tile does not show the facility overview drawn: {last}"
+        )
+
+
 ASK = "Ask in plain language"
 CORRELATE = "Ask for a correlation"
 POST = "Post it to the logbook"

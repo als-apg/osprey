@@ -21,16 +21,66 @@
  */
 
 import { apiRequest } from '../api.js';
+import { parseFrontMatter } from './utils.js';
 
 /**
- * `detailContentEl` grows `_frontMatterFields`/`_bodyTextarea` when the
- * front-matter form is mounted (see scaffold/edit-form.js) -- both read here
- * by saveOverride() to pull the edited content back out.
+ * `detailContentEl` grows `_frontMatterFields`/`_bodyTextarea`/
+ * `_frontMatterSource` when the front-matter form is mounted (see
+ * scaffold/edit-form.js) -- read here by saveOverride() to pull the edited
+ * content back out. `_frontMatterSource` is the file's front matter as loaded,
+ * fences included, so keys the form does not show survive a save.
  * @typedef {HTMLElement & {
  *   _frontMatterFields?: Record<string, HTMLInputElement|HTMLSelectElement>,
  *   _bodyTextarea?: HTMLTextAreaElement,
+ *   _frontMatterSource?: string,
  * }} EditContentElement
  */
+
+/**
+ * A front-matter value as one YAML line: plain when it cannot be misread,
+ * else a double-quoted string (JSON escaping is valid YAML).
+ * @param {string} key
+ * @param {string} value
+ * @returns {string}
+ */
+function frontMatterLine(key, value) {
+  const plain = !/[:#,"'\\]/.test(value) && !/^[\s\-?[\]{}&*!|>%@`]/.test(value);
+  return `${key}: ${plain ? value : JSON.stringify(value)}`;
+}
+
+/**
+ * Apply the form's edited values to the front matter as loaded. Only a key
+ * whose value differs from the loaded one is touched: its line (and any
+ * indented block under it) is replaced, or removed when the field was
+ * cleared; a key the file did not have is added before the closing fence.
+ * Every other line -- keys the form does not show, comments, block lists --
+ * is kept byte for byte.
+ * @param {string} source  the loaded front matter, `---` fences included ('' for none)
+ * @param {Record<string, string>} edited  the form's values, trimmed
+ * @returns {string} the front matter to save, fences included
+ */
+export function mergeFrontMatter(source, edited) {
+  const match = source.match(/^(---\n)([\s\S]*?)(\n---\n?)$/);
+  const open = match ? match[1] : '---\n';
+  const close = match ? match[3] : '\n---\n';
+  const lines = match ? match[2].split('\n') : [];
+  const loaded = (match && parseFrontMatter(source).frontMatter) || {};
+
+  for (const [key, value] of Object.entries(edited)) {
+    if (value === (loaded[key] ?? '')) continue;
+    const start = lines.findIndex((line) => line.startsWith(`${key}:`));
+    const replacement = value ? [frontMatterLine(key, value)] : [];
+    if (start === -1) {
+      lines.push(...replacement);
+      continue;
+    }
+    let end = start + 1;
+    while (end < lines.length && /^(\s|-(\s|$))/.test(lines[end])) end += 1;
+    lines.splice(start, end - start, ...replacement);
+  }
+
+  return lines.length ? `${open}${lines.join('\n')}${close}` : `${open.trimEnd()}${close}`;
+}
 
 /**
  * The subset of an ArtifactGallery instance these write-side actions read,
@@ -192,20 +242,13 @@ export function createScaffoldGalleryEdit(gallery) {
     let content;
 
     if (container._frontMatterFields && container._bodyTextarea) {
-      const fields = container._frontMatterFields;
-      let yaml = '---\n';
-      for (const [key, input] of Object.entries(fields)) {
-        const val = input.value.trim();
-        if (val) {
-          if (val.includes(':') || val.includes('#') || val.includes(',')) {
-            yaml += `${key}: "${val}"\n`;
-          } else {
-            yaml += `${key}: ${val}\n`;
-          }
-        }
+      /** @type {Record<string, string>} */
+      const edited = {};
+      for (const [key, input] of Object.entries(container._frontMatterFields)) {
+        edited[key] = input.value.trim();
       }
-      yaml += '---\n';
-      content = yaml + container._bodyTextarea.value;
+      const frontMatter = mergeFrontMatter(container._frontMatterSource ?? '', edited);
+      content = frontMatter + container._bodyTextarea.value;
     } else {
       const textarea = /** @type {HTMLTextAreaElement|null} */ (
         container.querySelector('.prompts-edit-textarea')

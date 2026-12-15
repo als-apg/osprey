@@ -232,7 +232,9 @@ class PrivilegeGates:
 
 #: The refusal every terminal-surface route gives when ``web.terminal`` is
 #: false. One sentence, so the websocket's error frame and the log say the same.
-TERMINAL_REFUSAL = "The terminal is not offered on this deployment (web.terminal: false)."
+TERMINAL_REFUSAL = (
+    "The terminal is not offered on this deployment; a tier offers it with web.terminal: true."
+)
 
 
 def unreadable_config_refusal(path: str | Path) -> str:
@@ -311,7 +313,7 @@ class TerminalConfigView:
         if self._closed:
             return PrivilegeGates(False, False)
         if self.path is None:
-            return PrivilegeGates(True, True)
+            return PrivilegeGates(False, False)
         config = self.render()
         if config is UNREADABLE:
             logger.error(
@@ -321,8 +323,8 @@ class TerminalConfigView:
             )
             return PrivilegeGates(False, False, self.path)
         return PrivilegeGates(
-            _flag_in(config, "web.config_panel.enabled", True),
-            _flag_in(config, "web.scaffold_gallery.write_enabled", True),
+            _flag_in(config, "web.config_panel.enabled", False),
+            _flag_in(config, "web.scaffold_gallery.write_enabled", False),
         )
 
 

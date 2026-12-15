@@ -1,7 +1,7 @@
 """Unit tests for container lifecycle argv construction.
 
-These stub out the compose-file preparation, runtime checks, and the actual
-subprocess invocation, then assert on the argv that ``deploy_up`` would run —
+These hand ``_start_stack`` a stated config, stub out the runtime checks and
+the actual subprocess invocation, then assert on the argv that ``_start_stack`` would run —
 the cheapest way to lock in flag behavior (notably ``--build`` under ``--dev``)
 without a container runtime.
 """
@@ -11,13 +11,13 @@ from __future__ import annotations
 import logging
 import subprocess
 import time
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
 from osprey.agent_record.config import HISTORY_SERVICE
+from osprey.bluesky_bridge_connection import LANE_KEYS
 from osprey.deployment import compose_generator, container_lifecycle
 from osprey.deployment.errors import (
     ArchiverClientMissingError,
@@ -25,6 +25,8 @@ from osprey.deployment.errors import (
     UnmetPreconditionsError,
 )
 from osprey.deployment.web_terminals import postup_hooks, provision, render_images
+from tests._archive_job import deploy_archive_jobs_in_process
+from tests._scoped_stdlib import scoped
 from tests.deployment._dotenv import project_env
 from tests.deployment._fake_run import completed
 
@@ -81,8 +83,8 @@ def _fake_popen(record):
 
 
 @pytest.fixture
-def captured_argv(monkeypatch, tmp_path):
-    """Patch deploy_up's collaborators and capture the compose argv.
+def captured_argv(stubbed_start, monkeypatch, tmp_path):
+    """Patch _start_stack's collaborators and capture the compose argv.
 
     Runs in ``detached=True`` mode so the call lands on ``subprocess.run`` (which
     we capture) rather than ``os.execvpe`` (which would replace the process).
@@ -90,29 +92,31 @@ def captured_argv(monkeypatch, tmp_path):
     captured: dict = {}
 
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(
-        container_lifecycle,
-        "prepare_compose_files",
-        lambda *a, **k: ({"deployed_services": ["event_dispatcher"]}, ["docker-compose.yml"]),
-    )
+    stubbed_start.config = {"deployed_services": ["event_dispatcher"]}
     monkeypatch.setattr(container_lifecycle, "verify_runtime_is_running", lambda config: (True, ""))
     monkeypatch.setattr(
         container_lifecycle, "get_runtime_command", lambda config: ["docker", "compose"]
     )
-    # Every deployment builds the project image, which agent-record runs on;
-    # that build has its own tests, and these are about the compose argv.
+    # Every deployment builds the project image, which agent-record runs on
+    # and every render image is built FROM; that build has its own tests, and
+    # these are about the compose argv.
     monkeypatch.setattr(container_lifecycle, "_build_project_image", lambda *a, **k: None)
+    monkeypatch.setattr(
+        container_lifecycle, "build_deployment_image", lambda *a, **k: "deployment:local"
+    )
 
     def _fake_run(cmd, env=None, check=False, **kwargs):  # noqa: ARG001 - subprocess.run's keywords
         captured["cmd"] = cmd
         captured["env"] = env
         return completed(returncode=0)
 
-    monkeypatch.setattr(container_lifecycle.subprocess, "run", _fake_run)
-    monkeypatch.setattr(
-        container_lifecycle.subprocess,
-        "Popen",
-        _fake_popen(lambda cmd, env: captured.update(cmd=cmd, env=env)),
+    scoped(monkeypatch, container_lifecycle, "subprocess", run=_fake_run)
+    scoped(monkeypatch, "osprey.deployment.subprocess_capture", "subprocess", run=_fake_run)
+    scoped(
+        monkeypatch,
+        "osprey.deployment.subprocess_capture",
+        "subprocess",
+        Popen=_fake_popen(lambda cmd, env: captured.update(cmd=cmd, env=env)),
     )
     return captured
 
@@ -139,20 +143,20 @@ def _reconcile_ups(calls: list[dict]) -> list[dict]:
     return [c for c in calls if "up" in c["cmd"] and "--force-recreate" not in c["cmd"]]
 
 
-def test_deploy_up_dev_mode_ups_no_build(captured_argv, tmp_path):
+def test_start_dev_mode_ups_no_build(stubbed_start, captured_argv):
     """--dev builds in a separate step, so the final `up` carries --no-build,
     never --build in the same invocation (see the Defect A split tests for the
     full build-then-up assertion)."""
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True, dev_mode=True)
+    stubbed_start.start(detached=True, dev_mode=True)
     assert "up" in captured_argv["cmd"]
     assert "--no-build" in captured_argv["cmd"]
     assert "--build" not in captured_argv["cmd"]
 
 
-def test_deploy_up_non_dev_omits_build(captured_argv, tmp_path):
+def test_start_non_dev_omits_build(stubbed_start, captured_argv):
     """Non-dev leaves a plain `up` (neither --build nor --no-build) so compose's
     implicit build-on-up still covers a build-only service with no upstream tag."""
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True, dev_mode=False)
+    stubbed_start.start(detached=True, dev_mode=False)
     assert "--build" not in captured_argv["cmd"]
     assert "--no-build" not in captured_argv["cmd"]
     assert "up" in captured_argv["cmd"]
@@ -171,8 +175,8 @@ def _clean_token_env(monkeypatch):
 
 
 @pytest.mark.usefixtures("captured_argv")
-def test_deploy_up_generates_tokens_when_unset(_clean_token_env, tmp_path):
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True, dev_mode=False)
+def test_start_generates_tokens_when_unset(stubbed_start, _clean_token_env, tmp_path):
+    stubbed_start.start(detached=True, dev_mode=False)
 
     env = project_env(tmp_path)
     assert env.get("EVENT_DISPATCHER_TOKEN") and env["EVENT_DISPATCHER_TOKEN"] != "dev-token"
@@ -182,10 +186,10 @@ def test_deploy_up_generates_tokens_when_unset(_clean_token_env, tmp_path):
 
 
 @pytest.mark.usefixtures("captured_argv")
-def test_token_generation_is_idempotent(_clean_token_env, tmp_path):
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+def test_token_generation_is_idempotent(stubbed_start, _clean_token_env, tmp_path):
+    stubbed_start.start(detached=True)
     first = project_env(tmp_path)
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+    stubbed_start.start(detached=True)
     second = project_env(tmp_path)
 
     assert first["EVENT_DISPATCHER_TOKEN"] == second["EVENT_DISPATCHER_TOKEN"]
@@ -197,10 +201,10 @@ def test_token_generation_is_idempotent(_clean_token_env, tmp_path):
 
 
 @pytest.mark.usefixtures("captured_argv")
-def test_existing_env_token_is_preserved(_clean_token_env, tmp_path):
+def test_existing_env_token_is_preserved(stubbed_start, _clean_token_env, tmp_path):
     (tmp_path / ".env").write_text("EVENT_DISPATCHER_TOKEN=my-real-token\n", encoding="utf-8")
 
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+    stubbed_start.start(detached=True)
 
     env = project_env(tmp_path)
     assert env["EVENT_DISPATCHER_TOKEN"] == "my-real-token"  # untouched
@@ -208,11 +212,11 @@ def test_existing_env_token_is_preserved(_clean_token_env, tmp_path):
 
 
 @pytest.mark.usefixtures("captured_argv")
-def test_process_env_token_not_written_to_dotenv(monkeypatch, tmp_path):
+def test_process_env_token_not_written_to_dotenv(stubbed_start, monkeypatch, tmp_path):
     monkeypatch.setenv("EVENT_DISPATCHER_TOKEN", "from-shell")
     monkeypatch.delenv("DISPATCH_WORKER_TOKEN", raising=False)
 
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+    stubbed_start.start(detached=True)
 
     env = project_env(tmp_path)
     # A token resolvable from the process env is not duplicated into .env.
@@ -220,35 +224,11 @@ def test_process_env_token_not_written_to_dotenv(monkeypatch, tmp_path):
     assert env.get("DISPATCH_WORKER_TOKEN")
 
 
-@pytest.mark.usefixtures("captured_argv")
-def test_tokens_are_minted_into_the_repo_root_not_the_cwd(_clean_token_env, monkeypatch, tmp_path):
-    """The mint follows the config's repo, not wherever the command was typed.
-
-    Regression guard: the provisioners' ``env_path`` defaults to a cwd-relative
-    ``.env``, and this path left it unset while resolving the repo root a few
-    lines above. Run from any other directory and real secrets landed in a stray
-    file the stack never reads — the containers then start with their
-    fail-closed tokens unset, which looks secure and reports nothing.
-    """
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    elsewhere = tmp_path / "elsewhere"
-    elsewhere.mkdir()
-    monkeypatch.chdir(elsewhere)
-
-    container_lifecycle.deploy_up(str(repo / "config.yml"), detached=True)
-
-    assert project_env(repo).get("EVENT_DISPATCHER_TOKEN")
-    assert not (elsewhere / ".env").exists()
-
-
-def test_non_dispatch_deploy_generates_no_tokens(monkeypatch, _clean_token_env, tmp_path):
+def test_non_dispatch_deploy_generates_no_tokens(
+    stubbed_start, monkeypatch, _clean_token_env, tmp_path
+):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(
-        container_lifecycle,
-        "prepare_compose_files",
-        lambda *a, **k: ({"deployed_services": ["mock"]}, ["docker-compose.yml"]),
-    )
+    stubbed_start.config = {"deployed_services": ["mock"]}
     monkeypatch.setattr(container_lifecycle, "verify_runtime_is_running", lambda config: (True, ""))
     # Every deployment builds the project image, which agent-record runs on;
     # that build has its own tests, and this one is about the compose argv.
@@ -256,24 +236,28 @@ def test_non_dispatch_deploy_generates_no_tokens(monkeypatch, _clean_token_env, 
     monkeypatch.setattr(
         container_lifecycle, "get_runtime_command", lambda config: ["docker", "compose"]
     )
-    monkeypatch.setattr(container_lifecycle.subprocess, "run", lambda *a, **k: completed())
+    scoped(monkeypatch, container_lifecycle, "subprocess", run=lambda *a, **k: completed())
+    scoped(
+        monkeypatch,
+        "osprey.deployment.subprocess_capture",
+        "subprocess",
+        run=lambda *a, **k: completed(),
+    )
 
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+    stubbed_start.start(detached=True)
 
     assert not (tmp_path / ".env").exists()
 
 
 @pytest.mark.usefixtures("captured_argv")
-def test_an_exposed_deploy_refuses_an_empty_token(monkeypatch, tmp_path):
+def test_an_exposed_deploy_refuses_an_empty_token(stubbed_start, monkeypatch):
     # A token explicitly set empty must not be auto-overwritten, and a deployment
     # reachable off-host must refuse rather than bind a fail-open server to it.
     monkeypatch.setenv("EVENT_DISPATCHER_TOKEN", "")
     monkeypatch.delenv("DISPATCH_WORKER_TOKEN", raising=False)
 
     with pytest.raises(RuntimeError, match="reachable off-host with an empty token"):
-        container_lifecycle.deploy_up(
-            str(tmp_path / "config.yml"), detached=True, expose_network=True
-        )
+        stubbed_start.start(detached=True, expose_network=True)
 
 
 # ---------------------------------------------------------------------------
@@ -282,8 +266,8 @@ def test_an_exposed_deploy_refuses_an_empty_token(monkeypatch, tmp_path):
 
 
 @pytest.fixture
-def captured_web_runs(monkeypatch, tmp_path):
-    """Patch deploy_up's collaborators for a web-terminals-enabled deploy.
+def captured_web_runs(stubbed_start, monkeypatch, tmp_path):
+    """Patch _start_stack's collaborators for a web-terminals-enabled deploy.
 
     Captures every ``subprocess.run`` invocation (argv + env) in order, so
     tests can inspect both the ``pull`` and the ``up -d`` calls the web
@@ -311,17 +295,11 @@ def captured_web_runs(monkeypatch, tmp_path):
 
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".env.users").write_text("", encoding="utf-8")
-    monkeypatch.setattr(
-        container_lifecycle,
-        "prepare_compose_files",
-        lambda *a, **k: (
-            {
-                "deployed_services": [],
-                "modules": {"web_terminals": _web_terminals_on()},
-            },
-            [],
-        ),
-    )
+    stubbed_start.config = {
+        "deployed_services": [],
+        "modules": {"web_terminals": _web_terminals_on()},
+    }
+    stubbed_start.files = []
     monkeypatch.setattr(container_lifecycle, "verify_runtime_is_running", lambda config: (True, ""))
     monkeypatch.setattr(provision, "get_runtime_command", lambda config: ["docker", "compose"])
     monkeypatch.setattr(postup_hooks, "get_runtime_command", lambda config: ["docker", "compose"])
@@ -335,28 +313,35 @@ def captured_web_runs(monkeypatch, tmp_path):
         return []
 
     monkeypatch.setattr(provision, "write_web_terminal_artifacts", _fake_write_artifacts)
-    # Every deployment builds the project image, which agent-record runs on;
-    # that build has its own tests, and these are about the compose argv.
+    # Every deployment builds the project image, which agent-record runs on
+    # and every render image is built FROM; that build has its own tests, and
+    # these are about the compose argv.
     monkeypatch.setattr(container_lifecycle, "_build_project_image", lambda *a, **k: None)
+    monkeypatch.setattr(
+        container_lifecycle, "build_deployment_image", lambda *a, **k: "deployment:local"
+    )
 
     def _fake_run(cmd, env=None, check=False, **kwargs):  # noqa: ARG001 - subprocess.run's keywords
         calls.append({"cmd": list(cmd), "env": env})
         return completed(returncode=0)
 
-    monkeypatch.setattr(container_lifecycle.subprocess, "run", _fake_run)
+    scoped(monkeypatch, container_lifecycle, "subprocess", run=_fake_run)
+    scoped(monkeypatch, "osprey.deployment.subprocess_capture", "subprocess", run=_fake_run)
     return {"calls": calls, "written": written}
 
 
-def test_web_only_deploy_does_not_early_return(captured_web_runs, tmp_path):
+def test_web_only_deploy_does_not_early_return(stubbed_start, captured_web_runs):
     """Empty deployed_services + web_terminals.enabled must still reconcile."""
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False)
+    stubbed_start.start(detached=False)
 
     assert captured_web_runs["written"], "write_web_terminal_artifacts was never called"
     assert captured_web_runs["calls"], "no compose commands were run"
 
 
-def test_web_deploy_writes_artifacts_and_includes_web_compose_file(captured_web_runs, tmp_path):
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False)
+def test_web_deploy_writes_artifacts_and_includes_web_compose_file(
+    stubbed_start, captured_web_runs
+):
+    stubbed_start.start(detached=False)
 
     up_calls = _reconcile_ups(captured_web_runs["calls"])
     assert len(up_calls) == 1
@@ -365,32 +350,32 @@ def test_web_deploy_writes_artifacts_and_includes_web_compose_file(captured_web_
     assert _addresses(up_cmd, "docker-compose.web.yml")
 
 
-def test_web_deploy_always_runs_detached(captured_web_runs, tmp_path):
+def test_web_deploy_always_runs_detached(stubbed_start, captured_web_runs):
     """Even with detached=False, the web path never execvpe's — it always
     lands on subprocess.run with -d, since compose up (non-detached) would
     replace the process and the post-up hook could never run."""
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False)
+    stubbed_start.start(detached=False)
 
     up_calls = _reconcile_ups(captured_web_runs["calls"])
     assert len(up_calls) == 1
     assert "-d" in up_calls[0]["cmd"]
 
 
-def test_web_deploy_pins_compose_project_name(captured_web_runs, tmp_path):
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False)
+def test_web_deploy_pins_compose_project_name(stubbed_start, captured_web_runs):
+    stubbed_start.start(detached=False)
 
     for call in captured_web_runs["calls"]:
         assert call["env"] is not None
         assert "COMPOSE_PROJECT_NAME" in call["env"]
 
 
-def test_web_deploy_force_recreate_stays_scoped_to_nginx(captured_web_runs, tmp_path):
+def test_web_deploy_force_recreate_stays_scoped_to_nginx(stubbed_start, captured_web_runs):
     """An idempotent re-deploy must never bounce live terminals: the ONLY
     force-recreate a deploy may issue is the service-scoped nginx rebind
     (its file bind mounts point at the previous build's inodes — see
     provision.py). A bare `up -d --force-recreate` restarting every user's
     container is exactly what this pins against."""
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False)
+    stubbed_start.start(detached=False)
 
     cmds = [c["cmd"] for c in captured_web_runs["calls"]]
     assert any("pull" in cmd for cmd in cmds)
@@ -400,8 +385,8 @@ def test_web_deploy_force_recreate_stays_scoped_to_nginx(captured_web_runs, tmp_
             assert cmd[-4:] == ["up", "-d", "--force-recreate", "nginx"], cmd
 
 
-def test_web_deploy_no_wildcard_or_prune_flags(captured_web_runs, tmp_path):
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False)
+def test_web_deploy_no_wildcard_or_prune_flags(stubbed_start, captured_web_runs):
+    stubbed_start.start(detached=False)
 
     for call in captured_web_runs["calls"]:
         cmd = call["cmd"]
@@ -410,11 +395,11 @@ def test_web_deploy_no_wildcard_or_prune_flags(captured_web_runs, tmp_path):
         assert not any(arg == "--all" for arg in cmd)
 
 
-def test_services_only_deploy_is_unchanged(captured_argv, tmp_path):
+def test_services_only_deploy_is_unchanged(stubbed_start, captured_argv):
     """No web_terminals.enabled -> the pre-existing services path is untouched:
     still a single subprocess.run/up invocation, no -f docker-compose.web.yml,
     no pull step."""
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+    stubbed_start.start(detached=True)
 
     assert not _addresses(captured_argv["cmd"], "docker-compose.web.yml")
     assert "pull" not in captured_argv["cmd"]
@@ -448,7 +433,7 @@ def test_web_terminals_enabled_true_when_set():
     assert container_lifecycle._web_terminals_enabled(config) is True
 
 
-def test_deploy_up_does_not_crash_on_null_web_terminals_stanza(monkeypatch, tmp_path):
+def test_start_does_not_crash_on_null_web_terminals_stanza(stubbed_start, monkeypatch, tmp_path):
     """A null modules.web_terminals stanza + empty deployed_services is no
     empty stack: agent-record is always started, so the start goes on to the
     runtime check rather than returning early, and the null stanza does not
@@ -461,18 +446,12 @@ def test_deploy_up_does_not_crash_on_null_web_terminals_stanza(monkeypatch, tmp_
         raise _ReachedTheRuntimeCheck
 
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(
-        container_lifecycle,
-        "prepare_compose_files",
-        lambda *a, **k: (
-            {"deployed_services": [], "modules": {"web_terminals": None}},
-            [],
-        ),
-    )
+    stubbed_start.config = {"deployed_services": [], "modules": {"web_terminals": None}}
+    stubbed_start.files = []
     monkeypatch.setattr(container_lifecycle, "verify_runtime_is_running", _runtime_check)
 
     with pytest.raises(_ReachedTheRuntimeCheck):
-        container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+        stubbed_start.start(detached=True)
 
 
 # ---------------------------------------------------------------------------
@@ -486,10 +465,10 @@ def test_deploy_up_does_not_crash_on_null_web_terminals_stanza(monkeypatch, tmp_
 # ---------------------------------------------------------------------------
 
 
-def test_web_only_deploy_dev_mode_never_adds_build(captured_web_runs, tmp_path):
+def test_web_only_deploy_dev_mode_never_adds_build(stubbed_start, captured_web_runs):
     """No backend services -> no services invocation -> nowhere for --build to
     land, even under --dev."""
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False, dev_mode=True)
+    stubbed_start.start(detached=False, dev_mode=True)
 
     up_calls = _reconcile_ups(captured_web_runs["calls"])
     assert len(up_calls) == 1
@@ -497,8 +476,8 @@ def test_web_only_deploy_dev_mode_never_adds_build(captured_web_runs, tmp_path):
     assert "-d" in up_calls[0]["cmd"]
 
 
-def test_web_only_deploy_non_dev_mode_omits_build(captured_web_runs, tmp_path):
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False, dev_mode=False)
+def test_web_only_deploy_non_dev_mode_omits_build(stubbed_start, captured_web_runs):
+    stubbed_start.start(detached=False, dev_mode=False)
 
     up_calls = _reconcile_ups(captured_web_runs["calls"])
     assert len(up_calls) == 1
@@ -511,7 +490,7 @@ def test_web_only_deploy_non_dev_mode_omits_build(captured_web_runs, tmp_path):
 
 
 @pytest.fixture
-def captured_combined_runs(monkeypatch, tmp_path):
+def captured_combined_runs(stubbed_start, monkeypatch, tmp_path):
     """Both a backend service (event_dispatcher) and web_terminals enabled.
 
     Tracks subprocess.run calls plus how many times _build_project_image and
@@ -526,17 +505,10 @@ def captured_combined_runs(monkeypatch, tmp_path):
     # Registry mode (default) -- pre-write .env.users so
     # ensure_env_production's exists-check passes (see captured_web_runs).
     (tmp_path / ".env.users").write_text("", encoding="utf-8")
-    monkeypatch.setattr(
-        container_lifecycle,
-        "prepare_compose_files",
-        lambda *a, **k: (
-            {
-                "deployed_services": ["event_dispatcher"],
-                "modules": {"web_terminals": _web_terminals_on()},
-            },
-            ["docker-compose.yml"],
-        ),
-    )
+    stubbed_start.config = {
+        "deployed_services": ["event_dispatcher"],
+        "modules": {"web_terminals": _web_terminals_on()},
+    }
     monkeypatch.setattr(container_lifecycle, "verify_runtime_is_running", lambda config: (True, ""))
     monkeypatch.setattr(provision, "get_runtime_command", lambda config: ["docker", "compose"])
     monkeypatch.setattr(postup_hooks, "get_runtime_command", lambda config: ["docker", "compose"])
@@ -560,16 +532,20 @@ def captured_combined_runs(monkeypatch, tmp_path):
         calls.append({"cmd": list(cmd), "env": env})
         return completed(returncode=0)
 
-    monkeypatch.setattr(container_lifecycle.subprocess, "run", _fake_run)
-    monkeypatch.setattr(
-        container_lifecycle.subprocess,
-        "Popen",
-        _fake_popen(lambda cmd, env: calls.append({"cmd": cmd, "env": env})),
+    scoped(monkeypatch, container_lifecycle, "subprocess", run=_fake_run)
+    scoped(monkeypatch, "osprey.deployment.subprocess_capture", "subprocess", run=_fake_run)
+    scoped(
+        monkeypatch,
+        "osprey.deployment.subprocess_capture",
+        "subprocess",
+        Popen=_fake_popen(lambda cmd, env: calls.append({"cmd": cmd, "env": env})),
     )
     return {"calls": calls, "build_calls": build_calls, "token_calls": token_calls}
 
 
-def test_combined_services_and_web_deploy_two_detached_up_calls(captured_combined_runs, tmp_path):
+def test_combined_services_and_web_deploy_two_detached_up_calls(
+    stubbed_start, captured_combined_runs
+):
     """Real-daemon regression guard (compose path-resolution bug):
 
     Compose resolves every relative path in EVERY merged `-f` file against
@@ -580,7 +556,7 @@ def test_combined_services_and_web_deploy_two_detached_up_calls(captured_combine
     enabled failed immediately with "env file .../build/services/
     .env.users not found" until this was split into two invocations.
     """
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False)
+    stubbed_start.start(detached=False)
 
     up_calls = _reconcile_ups(captured_combined_runs["calls"])
     assert len(up_calls) == 2
@@ -599,10 +575,12 @@ def test_combined_services_and_web_deploy_two_detached_up_calls(captured_combine
         assert "-d" in cmd
 
 
-def test_combined_services_up_gets_dev_build_web_up_never_does(captured_combined_runs, tmp_path):
+def test_combined_services_up_gets_dev_build_web_up_never_does(
+    stubbed_start, captured_combined_runs
+):
     """Under --dev the services stack builds in its OWN step then `up --no-build`
     (never `up --build` in one call, per Defect A); the web stack never builds."""
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False, dev_mode=True)
+    stubbed_start.start(detached=False, dev_mode=True)
 
     cmds = [c["cmd"] for c in captured_combined_runs["calls"]]
     up_calls = [c for c in cmds if "up" in c]
@@ -621,32 +599,32 @@ def test_combined_services_up_gets_dev_build_web_up_never_does(captured_combined
 
 
 def test_combined_services_and_web_deploy_build_and_tokens_called_once(
-    captured_combined_runs, tmp_path
+    stubbed_start, captured_combined_runs
 ):
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False)
+    stubbed_start.start(detached=False)
 
     assert len(captured_combined_runs["build_calls"]) == 1
     assert len(captured_combined_runs["token_calls"]) == 1
 
 
-def test_web_only_deploy_never_runs_a_services_up(captured_web_runs, tmp_path):
+def test_web_only_deploy_never_runs_a_services_up(stubbed_start, captured_web_runs):
     """No deployed_services -> no services `up` invocation at all (compose
     `up` on the network-only top-level file with zero services fails
     outright with "no service selected")."""
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False)
+    stubbed_start.start(detached=False)
 
     up_calls = [c["cmd"] for c in _reconcile_ups(captured_web_runs["calls"])]
     assert len(up_calls) == 1
     assert _addresses(up_calls[0], "docker-compose.web.yml")
 
 
-def test_combined_deploy_services_up_never_pulls(captured_combined_runs, tmp_path):
+def test_combined_deploy_services_up_never_pulls(stubbed_start, captured_combined_runs):
     """Only the web stack's images are always registry-hosted; a deployed
     service may declare only a `build:` block with no published upstream tag,
     and `compose pull` hard-fails on that -- so the services invocation must
     never carry a `pull` step (matching the plain non-web path, which never
     pulls either)."""
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False)
+    stubbed_start.start(detached=False)
 
     pull_calls = [c["cmd"] for c in captured_combined_runs["calls"] if "pull" in c["cmd"]]
     assert len(pull_calls) == 1
@@ -659,28 +637,27 @@ def test_combined_deploy_services_up_never_pulls(captured_combined_runs, tmp_pat
 # ---------------------------------------------------------------------------
 
 
-def test_web_deploy_docker_runtime_linger_adds_no_subprocess_calls(captured_web_runs, tmp_path):
+def test_web_deploy_docker_runtime_linger_adds_no_subprocess_calls(
+    stubbed_start, captured_web_runs
+):
     """captured_web_runs defaults to docker -- the post-up hook's linger step
     must add zero subprocess calls beyond the ordinary rm preflight + pull + up
     + nginx config reload."""
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False)
+    stubbed_start.start(detached=False)
 
     assert len(captured_web_runs["calls"]) == 4
 
 
-def test_web_deploy_callsenable_linger_in_post_up_hook(monkeypatch, tmp_path):
+def test_web_deploy_callsenable_linger_in_post_up_hook(stubbed_start, monkeypatch, tmp_path):
     """The post-up hook wires enable_linger(config, run_env) -- the same
     COMPOSE_PROJECT_NAME-pinned env the compose calls around it use."""
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".env.users").write_text("", encoding="utf-8")
-    monkeypatch.setattr(
-        container_lifecycle,
-        "prepare_compose_files",
-        lambda *a, **k: (
-            {"deployed_services": [], "modules": {"web_terminals": _web_terminals_on()}},
-            [],
-        ),
-    )
+    stubbed_start.config = {
+        "deployed_services": [],
+        "modules": {"web_terminals": _web_terminals_on()},
+    }
+    stubbed_start.files = []
     monkeypatch.setattr(container_lifecycle, "verify_runtime_is_running", lambda config: (True, ""))
     monkeypatch.setattr(provision, "get_runtime_command", lambda config: ["podman", "compose"])
     monkeypatch.setattr(postup_hooks, "get_runtime_command", lambda config: ["podman", "compose"])
@@ -692,10 +669,14 @@ def test_web_deploy_callsenable_linger_in_post_up_hook(monkeypatch, tmp_path):
     # Every deployment builds the project image, which agent-record runs on;
     # that build has its own tests, and this one is about the compose argv.
     monkeypatch.setattr(container_lifecycle, "_build_project_image", lambda *a, **k: None)
-    monkeypatch.setattr(
-        container_lifecycle.subprocess,
-        "run",
-        lambda *a, **k: completed(returncode=0),
+    scoped(
+        monkeypatch, container_lifecycle, "subprocess", run=lambda *a, **k: completed(returncode=0)
+    )
+    scoped(
+        monkeypatch,
+        "osprey.deployment.subprocess_capture",
+        "subprocess",
+        run=lambda *a, **k: completed(returncode=0),
     )
 
     linger_calls = []
@@ -705,7 +686,7 @@ def test_web_deploy_callsenable_linger_in_post_up_hook(monkeypatch, tmp_path):
         lambda config, run_env: linger_calls.append(run_env),
     )
 
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False)
+    stubbed_start.start(detached=False)
 
     assert len(linger_calls) == 1
     assert "COMPOSE_PROJECT_NAME" in linger_calls[0]
@@ -726,7 +707,9 @@ def _web_terminals_config(image_source: str, **web_terminals_overrides) -> dict:
     Always carries a render catalog + default_tier (satisfies local
     mode's own configuration requirement, matching build_render_images'
     ValueError guard) even for registry-mode tests, so the same helper
-    covers both branches without a second config shape.
+    covers both branches without a second config shape. The root opens every
+    switch door, so it floors nothing a tier could lift and the unrendered
+    ``ops`` tier is not a privilege question.
     """
     web_terminals = {
         "enabled": True,
@@ -746,6 +729,11 @@ def _web_terminals_config(image_source: str, **web_terminals_overrides) -> dict:
         "deployed_services": [],
         "facility": {"prefix": "test"},
         "registry": {"url": "registry.example.org/test"},
+        "web": {
+            "terminal": True,
+            "config_panel": {"enabled": True},
+            "scaffold_gallery": {"write_enabled": True},
+        },
         "modules": {"web_terminals": web_terminals},
     }
 
@@ -771,9 +759,13 @@ def _mode_wiring_collab(monkeypatch, tmp_path):
         container_lifecycle, "get_runtime_command", lambda config: ["docker", "compose"]
     )
     monkeypatch.setattr(provision, "write_web_terminal_artifacts", lambda config, dest_dir=".": [])
-    # Every deployment builds the project image, which agent-record runs on;
-    # that build has its own tests, and these are about the compose argv.
+    # Every deployment builds the project image, which agent-record runs on
+    # and every render image is built FROM; that build has its own tests, and
+    # these are about the compose argv.
     monkeypatch.setattr(container_lifecycle, "_build_project_image", lambda *a, **k: None)
+    monkeypatch.setattr(
+        container_lifecycle, "build_deployment_image", lambda *a, **k: "deployment:local"
+    )
     # The host-port preflight ahead of the mode branch has its own tests and
     # would probe this roster's real index ports on the machine running the
     # suite. Inert here so the mode-wiring tests exercise only the
@@ -792,20 +784,24 @@ def _mode_wiring_collab(monkeypatch, tmp_path):
         calls.append({"cmd": list(cmd), "env": kwargs.get("env")})
         return completed(returncode=0)
 
-    monkeypatch.setattr(container_lifecycle.subprocess, "run", _fake_run)
+    scoped(monkeypatch, container_lifecycle, "subprocess", run=_fake_run)
+    scoped(monkeypatch, "osprey.deployment.subprocess_capture", "subprocess", run=_fake_run)
     return calls
 
 
-def test_local_mode_never_emits_a_pull_argv(monkeypatch, tmp_path, _mode_wiring_collab):
+def test_local_mode_never_emits_a_pull_argv(
+    stubbed_start, monkeypatch, tmp_path, _mode_wiring_collab
+):
     (tmp_path / ".env").write_text("FOO=bar\n", encoding="utf-8")
     config = _web_terminals_config("local")
-    monkeypatch.setattr(container_lifecycle, "prepare_compose_files", lambda *a, **k: (config, []))
+    stubbed_start.config = config
+    stubbed_start.files = []
     # The default tier is served with nobody on it, so local mode builds it;
     # the build is recorded rather than run.
     builds: list[list[str]] = []
     monkeypatch.setattr(render_images, "run_captured", lambda cmd, **k: builds.append(list(cmd)))
 
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False)
+    stubbed_start.start(detached=False)
 
     cmds = [c["cmd"] for c in _mode_wiring_collab]
     assert not any("pull" in cmd for cmd in cmds + builds)
@@ -816,19 +812,20 @@ def test_local_mode_never_emits_a_pull_argv(monkeypatch, tmp_path, _mode_wiring_
     assert (tmp_path / ".env.users").is_file()
 
 
-def test_registry_mode_still_pulls(monkeypatch, tmp_path, _mode_wiring_collab):
+def test_registry_mode_still_pulls(stubbed_start, tmp_path, _mode_wiring_collab):
     (tmp_path / ".env.users").write_text("", encoding="utf-8")
     config = _web_terminals_config("registry")
-    monkeypatch.setattr(container_lifecycle, "prepare_compose_files", lambda *a, **k: (config, []))
+    stubbed_start.config = config
+    stubbed_start.files = []
 
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False)
+    stubbed_start.start(detached=False)
 
     cmds = [c["cmd"] for c in _mode_wiring_collab]
     assert any("pull" in cmd for cmd in cmds)
     assert any("up" in cmd and "-d" in cmd for cmd in cmds)
 
 
-def test_up_force_recreates_nginx_after_web_stack_up(monkeypatch, tmp_path, _mode_wiring_collab):
+def test_up_force_recreates_nginx_after_web_stack_up(stubbed_start, tmp_path, _mode_wiring_collab):
     """`up -d` never restarts a running nginx whose bind-mounted files changed
     (the container definition is unchanged) — and because the build stage
     regenerates build/'s inodes, a running nginx's file bind mounts point at
@@ -837,9 +834,10 @@ def test_up_force_recreates_nginx_after_web_stack_up(monkeypatch, tmp_path, _mod
     the web stack's own up, so the recreate rebinds against the final state."""
     (tmp_path / ".env.users").write_text("", encoding="utf-8")
     config = _web_terminals_config("registry")
-    monkeypatch.setattr(container_lifecycle, "prepare_compose_files", lambda *a, **k: (config, []))
+    stubbed_start.config = config
+    stubbed_start.files = []
 
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False)
+    stubbed_start.start(detached=False)
 
     cmds = [c["cmd"] for c in _mode_wiring_collab]
     recreate_idx = next(
@@ -852,21 +850,22 @@ def test_up_force_recreates_nginx_after_web_stack_up(monkeypatch, tmp_path, _mod
 
 
 def test_registry_mode_raises_before_any_compose_call_when_env_production_missing(
-    monkeypatch, tmp_path, _mode_wiring_collab
+    stubbed_start, _mode_wiring_collab
 ):
     """Neither .env.users nor .env present -- ensure_env_production raises
     its registry-mode "not found" error before compose ever runs."""
     config = _web_terminals_config("registry")
-    monkeypatch.setattr(container_lifecycle, "prepare_compose_files", lambda *a, **k: (config, []))
+    stubbed_start.config = config
+    stubbed_start.files = []
 
     with pytest.raises(RuntimeError, match="not found"):
-        container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False)
+        stubbed_start.start(detached=False)
 
     assert _mode_wiring_collab == []  # no compose subprocess ever ran
 
 
 def test_local_mode_unresolvable_render_raises_before_any_compose_call(
-    monkeypatch, tmp_path, _mode_wiring_collab
+    stubbed_start, tmp_path, _mode_wiring_collab
 ):
     """A user referencing a render absent from the catalog must raise via
     resolve_cards(strict=True) before build_render_images or any compose
@@ -880,16 +879,17 @@ def test_local_mode_unresolvable_render_raises_before_any_compose_call(
     config = _web_terminals_config(
         "local", users=[{"name": "alice", "index": 0, "tier": "no-such-render"}]
     )
-    monkeypatch.setattr(container_lifecycle, "prepare_compose_files", lambda *a, **k: (config, []))
+    stubbed_start.config = config
+    stubbed_start.files = []
 
     with pytest.raises(UnmetPreconditionsError, match="no-such-render"):
-        container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False)
+        stubbed_start.start(detached=False)
 
     assert _mode_wiring_collab == []  # no compose subprocess ever ran
 
 
 def test_local_mode_verifies_renders_then_ensure_env_production_then_build_then_compose(
-    monkeypatch, tmp_path, _mode_wiring_collab
+    stubbed_start, monkeypatch, _mode_wiring_collab
 ):
     """The local-mode preflight order is load-bearing: check every render has
     the render `osprey build` wrote FIRST, then ensure_env_production, then
@@ -907,7 +907,8 @@ def test_local_mode_verifies_renders_then_ensure_env_production_then_build_then_
     pins."""
     order: list[str] = []
     config = _web_terminals_config("local")
-    monkeypatch.setattr(container_lifecycle, "prepare_compose_files", lambda *a, **k: (config, []))
+    stubbed_start.config = config
+    stubbed_start.files = []
     monkeypatch.setattr(
         provision,
         "ensure_env_production",
@@ -923,17 +924,24 @@ def test_local_mode_verifies_renders_then_ensure_env_production_then_build_then_
         order.append("build_render_images")
 
     monkeypatch.setattr(provision, "build_render_images", _fake_build)
-    monkeypatch.setattr(
-        container_lifecycle.subprocess,
-        "run",
-        lambda *a, **k: order.append("compose") or completed(returncode=0),
+    scoped(
+        monkeypatch,
+        container_lifecycle,
+        "subprocess",
+        run=lambda *a, **k: order.append("compose") or completed(returncode=0),
+    )
+    scoped(
+        monkeypatch,
+        "osprey.deployment.subprocess_capture",
+        "subprocess",
+        run=lambda *a, **k: order.append("compose") or completed(returncode=0),
     )
 
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False)
+    stubbed_start.start(detached=False)
 
     # The collect-all pass reads the renders first (and nothing else -- it
     # probes .env.users generation rather than calling ensure_env_production).
-    # The fail-fast deploy_up preflight then runs the render check +
+    # The fail-fast _start_stack preflight then runs the render check +
     # ensure_env_production once BEFORE the image-build stage, and
     # deploy_up_web_terminals re-runs the same (idempotent) pair; then exactly
     # three compose calls (the stale-container `rm -f` preflight, the web
@@ -953,7 +961,7 @@ def test_local_mode_verifies_renders_then_ensure_env_production_then_build_then_
 
 
 def test_local_mode_passes_resolve_cards_output_to_build_render_images(
-    monkeypatch, tmp_path, _mode_wiring_collab
+    stubbed_start, monkeypatch, tmp_path, _mode_wiring_collab
 ):
     """build_render_images must receive resolve_cards(strict=True)'s own
     output, not some other user-list shape -- confirmed by asserting the
@@ -963,7 +971,8 @@ def test_local_mode_passes_resolve_cards_output_to_build_render_images(
         "local",
         users=[{"name": "alice", "index": 0}],  # no explicit render -> falls back to "ops"
     )
-    monkeypatch.setattr(container_lifecycle, "prepare_compose_files", lambda *a, **k: (config, []))
+    stubbed_start.config = config
+    stubbed_start.files = []
     # This test's roster is non-empty (unlike the other mode-wiring tests), so
     # seed_user_containers would actually attempt to seed -- stub it out, its
     # own coverage lives in tests/deployment/web_terminals/.
@@ -976,7 +985,7 @@ def test_local_mode_passes_resolve_cards_output_to_build_render_images(
 
     monkeypatch.setattr(provision, "build_render_images", _fake_build)
 
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False)
+    stubbed_start.start(detached=False)
 
     assert len(captured_users) == 1
     assert captured_users[0]["name"] == "alice"
@@ -984,10 +993,13 @@ def test_local_mode_passes_resolve_cards_output_to_build_render_images(
     assert captured_users[0]["project"] == "ops-app"
 
 
-def test_registry_mode_never_calls_build_render_images(monkeypatch, tmp_path, _mode_wiring_collab):
+def test_registry_mode_never_calls_build_render_images(
+    stubbed_start, monkeypatch, tmp_path, _mode_wiring_collab
+):
     (tmp_path / ".env.users").write_text("", encoding="utf-8")
     config = _web_terminals_config("registry")
-    monkeypatch.setattr(container_lifecycle, "prepare_compose_files", lambda *a, **k: (config, []))
+    stubbed_start.config = config
+    stubbed_start.files = []
 
     build_calls = []
     monkeypatch.setattr(
@@ -996,12 +1008,14 @@ def test_registry_mode_never_calls_build_render_images(monkeypatch, tmp_path, _m
         lambda *a, **k: build_calls.append(a),
     )
 
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False)
+    stubbed_start.start(detached=False)
 
     assert build_calls == []
 
 
-def test_registry_mode_never_verifies_renders(monkeypatch, tmp_path, _mode_wiring_collab):
+def test_registry_mode_never_verifies_renders(
+    stubbed_start, monkeypatch, tmp_path, _mode_wiring_collab
+):
     """The render-render check is a local-mode-only step (registry mode pulls
     prebuilt images and needs no render at all) -- it must never run on the
     registry path, mirroring the build_render_images guard. A recording spy
@@ -1009,7 +1023,8 @@ def test_registry_mode_never_verifies_renders(monkeypatch, tmp_path, _mode_wirin
     swallowed."""
     (tmp_path / ".env.users").write_text("", encoding="utf-8")
     config = _web_terminals_config("registry")
-    monkeypatch.setattr(container_lifecycle, "prepare_compose_files", lambda *a, **k: (config, []))
+    stubbed_start.config = config
+    stubbed_start.files = []
 
     render_calls = []
     monkeypatch.setattr(
@@ -1018,17 +1033,18 @@ def test_registry_mode_never_verifies_renders(monkeypatch, tmp_path, _mode_wirin
         lambda *a, **k: render_calls.append(a),
     )
 
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False)
+    stubbed_start.start(detached=False)
 
     assert render_calls == []
 
 
 def test_registry_mode_calls_ensure_env_production_before_pull_before_up(
-    monkeypatch, tmp_path, _mode_wiring_collab
+    stubbed_start, monkeypatch, _mode_wiring_collab
 ):
     order: list[str] = []
     config = _web_terminals_config("registry")
-    monkeypatch.setattr(container_lifecycle, "prepare_compose_files", lambda *a, **k: (config, []))
+    stubbed_start.config = config
+    stubbed_start.files = []
     monkeypatch.setattr(
         provision,
         "ensure_env_production",
@@ -1044,11 +1060,12 @@ def test_registry_mode_calls_ensure_env_production_before_pull_before_up(
             order.append("pull" if "pull" in cmd else "up")
         return completed(returncode=0)
 
-    monkeypatch.setattr(container_lifecycle.subprocess, "run", _fake_run)
+    scoped(monkeypatch, container_lifecycle, "subprocess", run=_fake_run)
+    scoped(monkeypatch, "osprey.deployment.subprocess_capture", "subprocess", run=_fake_run)
 
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False)
+    stubbed_start.start(detached=False)
 
-    # Twice before any compose call: once from deploy_up's fail-fast preflight
+    # Twice before any compose call: once from _start_stack's fail-fast preflight
     # (pre-image-build), once from deploy_up_web_terminals' own idempotent run.
     assert order == [
         "ensure_env_production",
@@ -1061,11 +1078,12 @@ def test_registry_mode_calls_ensure_env_production_before_pull_before_up(
 
 
 def test_post_up_hook_order_is_linger_then_seed_then_verify(
-    monkeypatch, tmp_path, _mode_wiring_collab
+    stubbed_start, monkeypatch, tmp_path, _mode_wiring_collab
 ):
     (tmp_path / ".env.users").write_text("", encoding="utf-8")
     config = _web_terminals_config("registry")
-    monkeypatch.setattr(container_lifecycle, "prepare_compose_files", lambda *a, **k: (config, []))
+    stubbed_start.config = config
+    stubbed_start.files = []
 
     order: list[str] = []
     monkeypatch.setattr(provision, "enable_linger", lambda cfg, run_env: order.append("linger"))
@@ -1078,49 +1096,52 @@ def test_post_up_hook_order_is_linger_then_seed_then_verify(
         provision, "run_verify_script", lambda root, run_env: order.append("verify")
     )
 
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False)
+    stubbed_start.start(detached=False)
 
     assert order == ["linger", "seed", "verify"]
 
 
-def test_deploy_up_runs_verify_script_when_present_ignoring_exit_code(
-    monkeypatch, tmp_path, _mode_wiring_collab
+def test_start_runs_verify_script_when_present_ignoring_exit_code(
+    stubbed_start, monkeypatch, tmp_path, _mode_wiring_collab
 ):
     """A nonzero verify.sh exit must not propagate out of `osprey up` --
     advisory only, per the script's own convention and run_verify_script's
     contract."""
     (tmp_path / ".env.users").write_text("", encoding="utf-8")
-    scripts_dir = tmp_path / "scripts"
-    scripts_dir.mkdir()
+    scripts_dir = tmp_path / "ops" / "scripts"
+    scripts_dir.mkdir(parents=True)
     verify_path = scripts_dir / "verify.sh"
     verify_path.write_text("#!/usr/bin/env bash\nexit 1\n", encoding="utf-8")
 
     config = _web_terminals_config("registry")
-    monkeypatch.setattr(container_lifecycle, "prepare_compose_files", lambda *a, **k: (config, []))
+    stubbed_start.config = config
+    stubbed_start.files = []
 
     def _fake_run(cmd, **kwargs):
         _mode_wiring_collab.append({"cmd": list(cmd), "env": kwargs.get("env")})
         is_verify_call = cmd[:1] == ["bash"]
         return completed(returncode=1 if is_verify_call else 0)
 
-    monkeypatch.setattr(container_lifecycle.subprocess, "run", _fake_run)
+    scoped(monkeypatch, container_lifecycle, "subprocess", run=_fake_run)
+    scoped(monkeypatch, "osprey.deployment.subprocess_capture", "subprocess", run=_fake_run)
 
     # Must not raise, despite verify.sh exiting 1.
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False)
+    stubbed_start.start(detached=False)
 
     verify_calls = [c for c in _mode_wiring_collab if c["cmd"][:1] == ["bash"]]
     assert len(verify_calls) == 1
     assert verify_calls[0]["cmd"] == ["bash", str(verify_path)]
 
 
-def test_deploy_up_skips_verify_script_silently_when_absent(
-    monkeypatch, tmp_path, _mode_wiring_collab
+def test_start_skips_verify_script_silently_when_absent(
+    stubbed_start, tmp_path, _mode_wiring_collab
 ):
     (tmp_path / ".env.users").write_text("", encoding="utf-8")
     config = _web_terminals_config("registry")
-    monkeypatch.setattr(container_lifecycle, "prepare_compose_files", lambda *a, **k: (config, []))
+    stubbed_start.config = config
+    stubbed_start.files = []
 
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False)
+    stubbed_start.start(detached=False)
 
     assert not any(c["cmd"][:1] == ["bash"] for c in _mode_wiring_collab)
 
@@ -1178,59 +1199,48 @@ def test_shared_disk_preflight_path_is_a_file_not_dir_raises(tmp_path):
         container_lifecycle._check_shared_disk_preflight(config)
 
 
-def test_deploy_up_raises_before_any_compose_call_when_shared_disk_missing(
-    captured_argv, monkeypatch, tmp_path
+def test_start_raises_before_any_compose_call_when_shared_disk_missing(
+    stubbed_start, captured_argv, tmp_path
 ):
-    """Wired into deploy_up: a missing shared_disk host_path aborts before the
+    """Wired into _start_stack: a missing shared_disk host_path aborts before the
     plain services path reaches subprocess.run."""
     missing = tmp_path / "no-such-mount"
-    monkeypatch.setattr(
-        container_lifecycle,
-        "prepare_compose_files",
-        lambda *a, **k: (
-            {
-                "deployed_services": ["event_dispatcher"],
-                "modules": {"shared_disk": {"enabled": True, "host_path": str(missing)}},
-            },
-            ["docker-compose.yml"],
-        ),
-    )
+    stubbed_start.config = {
+        "deployed_services": ["event_dispatcher"],
+        "modules": {"shared_disk": {"enabled": True, "host_path": str(missing)}},
+    }
 
     with pytest.raises(RuntimeError, match="does not exist on this server"):
-        container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+        stubbed_start.start(detached=True)
 
     assert "cmd" not in captured_argv
 
 
 @pytest.mark.usefixtures("captured_web_runs")
-def test_web_deploy_raises_before_any_compose_call_when_shared_disk_missing(monkeypatch, tmp_path):
-    """Wired into deploy_up: a missing shared_disk host_path aborts before the
+def test_web_deploy_raises_before_any_compose_call_when_shared_disk_missing(
+    stubbed_start, tmp_path
+):
+    """Wired into _start_stack: a missing shared_disk host_path aborts before the
     web-terminals path (which also reaches compose via deploy_up_web_terminals)."""
     missing = tmp_path / "no-such-mount"
-    monkeypatch.setattr(
-        container_lifecycle,
-        "prepare_compose_files",
-        lambda *a, **k: (
-            {
-                "deployed_services": [],
-                "modules": {
-                    "web_terminals": _web_terminals_on(),
-                    "shared_disk": {"enabled": True, "host_path": str(missing)},
-                },
-            },
-            [],
-        ),
-    )
+    stubbed_start.config = {
+        "deployed_services": [],
+        "modules": {
+            "web_terminals": _web_terminals_on(),
+            "shared_disk": {"enabled": True, "host_path": str(missing)},
+        },
+    }
+    stubbed_start.files = []
 
     with pytest.raises(RuntimeError, match="does not exist on this server"):
-        container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False)
+        stubbed_start.start(detached=False)
 
 
 # ---------------------------------------------------------------------------
 # COMPOSE_PROJECT_NAME pinning on the plain (non-web) deploy paths
 #
 # The web path already pins it (see test_web_deploy_pins_compose_project_name).
-# These lock in that deploy_up's plain branch and clean_deployment route their
+# These lock in that _start_stack's plain branch and clean_deployment route their
 # runtime env through runtime_env() too. Without the pin, compose derives the
 # project from the first -f file's directory (the shared "services" project), so
 # one deploy's up/down adopts and destroys a sibling deploy's containers and
@@ -1238,9 +1248,9 @@ def test_web_deploy_raises_before_any_compose_call_when_shared_disk_missing(monk
 # ---------------------------------------------------------------------------
 
 
-def test_deploy_up_plain_pins_compose_project_name(captured_argv, tmp_path):
-    """deploy_up's plain (non-web) branch runs compose under a pinned project."""
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+def test_start_plain_pins_compose_project_name(stubbed_start, captured_argv):
+    """_start_stack's plain (non-web) branch runs compose under a pinned project."""
+    stubbed_start.start(detached=True)
     assert captured_argv["env"] is not None
     # captured_argv's config carries no project_name/project_root -> the
     # resolve_project_name fallback, but crucially it is PINNED, not inherited.
@@ -1281,15 +1291,11 @@ def test_clean_deployment_pins_compose_project_name(monkeypatch, tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_deploy_up_dev_mode_splits_build_from_up(monkeypatch, tmp_path):
+def test_start_dev_mode_splits_build_from_up(stubbed_start, monkeypatch, tmp_path):
     """--dev must not produce a single `up --build`; it must be `build` then
     `up --no-build`."""
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(
-        container_lifecycle,
-        "prepare_compose_files",
-        lambda *a, **k: ({"deployed_services": ["event_dispatcher"]}, ["docker-compose.yml"]),
-    )
+    stubbed_start.config = {"deployed_services": ["event_dispatcher"]}
     monkeypatch.setattr(container_lifecycle, "verify_runtime_is_running", lambda config: (True, ""))
     monkeypatch.setattr(container_lifecycle, "_ensure_service_tokens", lambda *a, **k: None)
     monkeypatch.setattr(container_lifecycle, "_build_project_image", lambda *a, **k: None)
@@ -1297,17 +1303,25 @@ def test_deploy_up_dev_mode_splits_build_from_up(monkeypatch, tmp_path):
         container_lifecycle, "get_runtime_command", lambda config: ["docker", "compose"]
     )
     runs: list = []
-    monkeypatch.setattr(
-        container_lifecycle.subprocess,
-        "run",
-        lambda cmd, env=None, **k: runs.append(cmd) or completed(),
+    scoped(
+        monkeypatch,
+        container_lifecycle,
+        "subprocess",
+        run=lambda cmd, env=None, **k: runs.append(cmd) or completed(),
     )
-    monkeypatch.setattr(
-        container_lifecycle.subprocess,
-        "Popen",
-        _fake_popen(lambda cmd, env: runs.append(cmd)),
+    scoped(
+        monkeypatch,
+        "osprey.deployment.subprocess_capture",
+        "subprocess",
+        run=lambda cmd, env=None, **k: runs.append(cmd) or completed(),
     )
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True, dev_mode=True)
+    scoped(
+        monkeypatch,
+        "osprey.deployment.subprocess_capture",
+        "subprocess",
+        Popen=_fake_popen(lambda cmd, env: runs.append(cmd)),
+    )
+    stubbed_start.start(detached=True, dev_mode=True)
 
     joined = [" ".join(c) for c in runs]
     # No single invocation combines `up` with `--build`.
@@ -1320,34 +1334,38 @@ def test_deploy_up_dev_mode_splits_build_from_up(monkeypatch, tmp_path):
 _EXEC_MARKER = ["<execvpe>"]
 
 
-def _attached_start_stubs(monkeypatch, tmp_path, runs, execd):
-    """The collaborator set every attached-``deploy_up`` argv test shares.
+def _attached_start_stubs(stubbed_start, monkeypatch, tmp_path, runs, execd):
+    """The collaborator set every attached-``_start_stack`` argv test shares.
 
     Records each compose child argv into *runs* -- including a marker for the
     ``execvpe`` hand-off, so the order of the build against the exec is a fact
     of one list -- and the exec'd argv into *execd*.
     """
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(
-        container_lifecycle,
-        "prepare_compose_files",
-        lambda *a, **k: ({"deployed_services": ["event_dispatcher"]}, ["docker-compose.yml"]),
-    )
+    stubbed_start.config = {"deployed_services": ["event_dispatcher"]}
     monkeypatch.setattr(container_lifecycle, "verify_runtime_is_running", lambda config: (True, ""))
     monkeypatch.setattr(container_lifecycle, "_ensure_service_tokens", lambda *a, **k: None)
     monkeypatch.setattr(container_lifecycle, "_build_project_image", lambda *a, **k: None)
     monkeypatch.setattr(
         container_lifecycle, "get_runtime_command", lambda config: ["docker", "compose"]
     )
-    monkeypatch.setattr(
-        container_lifecycle.subprocess,
-        "run",
-        lambda cmd, env=None, **k: runs.append(list(cmd)) or completed(),
+    scoped(
+        monkeypatch,
+        container_lifecycle,
+        "subprocess",
+        run=lambda cmd, env=None, **k: runs.append(list(cmd)) or completed(),
     )
-    monkeypatch.setattr(
-        container_lifecycle.subprocess,
-        "Popen",
-        _fake_popen(lambda cmd, env: runs.append(list(cmd))),
+    scoped(
+        monkeypatch,
+        "osprey.deployment.subprocess_capture",
+        "subprocess",
+        run=lambda cmd, env=None, **k: runs.append(list(cmd)) or completed(),
+    )
+    scoped(
+        monkeypatch,
+        "osprey.deployment.subprocess_capture",
+        "subprocess",
+        Popen=_fake_popen(lambda cmd, env: runs.append(list(cmd))),
     )
     monkeypatch.setattr(
         container_lifecycle.os,
@@ -1356,7 +1374,7 @@ def _attached_start_stubs(monkeypatch, tmp_path, runs, execd):
     )
 
 
-def test_an_attached_start_splits_the_build_from_the_up(monkeypatch, tmp_path):
+def test_an_attached_start_splits_the_build_from_the_up(stubbed_start, monkeypatch, tmp_path):
     """A non-dev start without ``-d`` builds in a step of its own, then execs
     ``up --no-build``.
 
@@ -1366,9 +1384,9 @@ def test_an_attached_start_splits_the_build_from_the_up(monkeypatch, tmp_path):
     """
     runs: list = []
     execd: dict = {}
-    _attached_start_stubs(monkeypatch, tmp_path, runs, execd)
+    _attached_start_stubs(stubbed_start, monkeypatch, tmp_path, runs, execd)
 
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False)
+    stubbed_start.start(detached=False)
 
     joined = [" ".join(c) for c in runs]
     assert any(c[-1] == "build" for c in runs), joined
@@ -1380,15 +1398,15 @@ def test_an_attached_start_splits_the_build_from_the_up(monkeypatch, tmp_path):
     assert build_at < exec_at, joined
 
 
-def test_an_attached_start_on_a_prebuilt_host_builds_nothing(monkeypatch, tmp_path):
+def test_an_attached_start_on_a_prebuilt_host_builds_nothing(stubbed_start, monkeypatch, tmp_path):
     """A host that declares its images prebuilt has no build tooling, so the
     attached shape must not be what gives it a build step."""
     monkeypatch.setenv("OSPREY_PREBUILT_IMAGES", "1")
     runs: list = []
     execd: dict = {}
-    _attached_start_stubs(monkeypatch, tmp_path, runs, execd)
+    _attached_start_stubs(stubbed_start, monkeypatch, tmp_path, runs, execd)
 
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False)
+    stubbed_start.start(detached=False)
 
     joined = [" ".join(c) for c in runs]
     assert not any(c[-1] == "build" for c in runs), joined
@@ -1396,15 +1414,17 @@ def test_an_attached_start_on_a_prebuilt_host_builds_nothing(monkeypatch, tmp_pa
     assert "--no-build" in execd["args"], execd
 
 
-def test_a_detached_non_dev_start_still_leaves_the_build_to_the_up(monkeypatch, tmp_path):
+def test_a_detached_non_dev_start_still_leaves_the_build_to_the_up(
+    stubbed_start, monkeypatch, tmp_path
+):
     """A detached start returns, so compose's implicit build-on-up -- which is
     what covers a build-only service with no published upstream tag to pull --
     stays its build."""
     runs: list = []
     execd: dict = {}
-    _attached_start_stubs(monkeypatch, tmp_path, runs, execd)
+    _attached_start_stubs(stubbed_start, monkeypatch, tmp_path, runs, execd)
 
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+    stubbed_start.start(detached=True)
 
     joined = [" ".join(c) for c in runs]
     assert not any(c[-1] == "build" for c in runs), joined
@@ -1502,16 +1522,16 @@ def test_compose_build_selection_skips_an_unreadable_document(tmp_path):
 
 
 def test_an_attached_start_does_not_build_a_service_running_an_overridden_image(
-    monkeypatch, tmp_path
+    stubbed_start, monkeypatch, tmp_path
 ):
     """The build names every buildable service except the held one."""
     runs: list = []
     execd: dict = {}
-    _attached_start_stubs(monkeypatch, tmp_path, runs, execd)
+    _attached_start_stubs(stubbed_start, monkeypatch, tmp_path, runs, execd)
     _write_compose(tmp_path, _TWO_BUILDABLE_SERVICES)
     monkeypatch.setenv("OSPREY_VA_IMAGE", "reg.example.org/va:1")
 
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False)
+    stubbed_start.start(detached=False)
 
     joined = [" ".join(c) for c in runs]
     builds = [c for c in runs if "build" in c and "up" not in c]
@@ -1525,16 +1545,16 @@ def test_an_attached_start_does_not_build_a_service_running_an_overridden_image(
 
 
 def test_a_detached_start_builds_in_its_own_step_when_an_override_holds_a_service(
-    monkeypatch, tmp_path
+    stubbed_start, monkeypatch, tmp_path
 ):
     """Compose's build-on-up cannot leave one service out, so the start builds."""
     runs: list = []
     execd: dict = {}
-    _attached_start_stubs(monkeypatch, tmp_path, runs, execd)
+    _attached_start_stubs(stubbed_start, monkeypatch, tmp_path, runs, execd)
     _write_compose(tmp_path, _TWO_BUILDABLE_SERVICES)
     monkeypatch.setenv("OSPREY_VA_IMAGE", "reg.example.org/va:1")
 
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+    stubbed_start.start(detached=True)
 
     joined = [" ".join(c) for c in runs]
     assert any(c[-2:] == ["build", "event-dispatcher"] for c in runs), joined
@@ -1543,14 +1563,14 @@ def test_a_detached_start_builds_in_its_own_step_when_an_override_holds_a_servic
     assert "--no-build" in ups[-1], joined
 
 
-def test_a_start_whose_every_build_is_held_runs_no_build_step(monkeypatch, tmp_path):
+def test_a_start_whose_every_build_is_held_runs_no_build_step(stubbed_start, monkeypatch, tmp_path):
     runs: list = []
     execd: dict = {}
-    _attached_start_stubs(monkeypatch, tmp_path, runs, execd)
+    _attached_start_stubs(stubbed_start, monkeypatch, tmp_path, runs, execd)
     _write_compose(tmp_path, _ONLY_THE_VA_BUILDS)
     monkeypatch.setenv("OSPREY_VA_IMAGE", "reg.example.org/va:1")
 
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+    stubbed_start.start(detached=True)
 
     joined = [" ".join(c) for c in runs]
     assert not any("build" in c and "up" not in c for c in runs), joined
@@ -1575,31 +1595,34 @@ def test_a_start_whose_every_build_is_held_runs_no_build_step(monkeypatch, tmp_p
 
 
 @pytest.fixture
-def captured_plain_runs(monkeypatch, tmp_path):
-    """Plain (non-web) deploy_up with every subprocess.run argv captured in order."""
+def captured_plain_runs(stubbed_start, monkeypatch, tmp_path):
+    """Plain (non-web) _start_stack with every subprocess.run argv captured in order."""
     calls: list[list[str]] = []
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(
-        container_lifecycle,
-        "prepare_compose_files",
-        lambda *a, **k: ({"deployed_services": ["event_dispatcher"]}, ["docker-compose.yml"]),
-    )
+    stubbed_start.config = {"deployed_services": ["event_dispatcher"]}
     monkeypatch.setattr(container_lifecycle, "verify_runtime_is_running", lambda config: (True, ""))
     monkeypatch.setattr(container_lifecycle, "_ensure_service_tokens", lambda *a, **k: None)
     monkeypatch.setattr(container_lifecycle, "_build_project_image", lambda *a, **k: None)
     monkeypatch.setattr(
         container_lifecycle, "get_runtime_command", lambda config: ["docker", "compose"]
     )
-    monkeypatch.setattr(
-        container_lifecycle.subprocess,
-        "run",
-        lambda cmd, env=None, **k: calls.append(list(cmd)) or completed(),
+    scoped(
+        monkeypatch,
+        container_lifecycle,
+        "subprocess",
+        run=lambda cmd, env=None, **k: calls.append(list(cmd)) or completed(),
+    )
+    scoped(
+        monkeypatch,
+        "osprey.deployment.subprocess_capture",
+        "subprocess",
+        run=lambda cmd, env=None, **k: calls.append(list(cmd)) or completed(),
     )
     return calls
 
 
-def test_deploy_up_runs_stale_container_preflight_before_up(captured_plain_runs, tmp_path):
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+def test_start_runs_stale_container_preflight_before_up(stubbed_start, captured_plain_runs):
+    stubbed_start.start(detached=True)
 
     rm_idx = next(i for i, c in enumerate(captured_plain_runs) if c[-2:] == ["rm", "-f"])
     up_idx = next(i for i, c in enumerate(captured_plain_runs) if "up" in c)
@@ -1611,25 +1634,25 @@ def test_deploy_up_runs_stale_container_preflight_before_up(captured_plain_runs,
     assert "down" not in rm_cmd
 
 
-def test_deploy_up_preflight_never_stops_or_removes_volumes(captured_plain_runs, tmp_path):
+def test_start_preflight_never_stops_or_removes_volumes(stubbed_start, captured_plain_runs):
     """`rm -f` must stay surgical: no -s/--stop (would touch running
     containers) and no -v/--volumes (destroying state is clean/rebuild's job)."""
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+    stubbed_start.start(detached=True)
 
     rm_cmd = next(c for c in captured_plain_runs if c[-2:] == ["rm", "-f"])
     for forbidden in ("-s", "--stop", "-v", "--volumes"):
         assert forbidden not in rm_cmd
 
 
-def test_deploy_up_plain_up_carries_remove_orphans(captured_plain_runs, tmp_path):
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+def test_start_plain_up_carries_remove_orphans(stubbed_start, captured_plain_runs):
+    stubbed_start.start(detached=True)
 
     up_cmd = next(c for c in captured_plain_runs if "up" in c)
     assert "--remove-orphans" in up_cmd
 
 
-def test_web_deploy_preflights_rm_and_never_remove_orphans(captured_web_runs, tmp_path):
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False)
+def test_web_deploy_preflights_rm_and_never_remove_orphans(stubbed_start, captured_web_runs):
+    stubbed_start.start(detached=False)
 
     cmds = [c["cmd"] for c in captured_web_runs["calls"]]
     rm_idx = next(i for i, c in enumerate(cmds) if c[-2:] == ["rm", "-f"])
@@ -1639,8 +1662,10 @@ def test_web_deploy_preflights_rm_and_never_remove_orphans(captured_web_runs, tm
         assert "--remove-orphans" not in cmd
 
 
-def test_combined_deploy_each_stack_gets_its_own_rm_preflight(captured_combined_runs, tmp_path):
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False)
+def test_combined_deploy_each_stack_gets_its_own_rm_preflight(
+    stubbed_start, captured_combined_runs
+):
+    stubbed_start.start(detached=False)
 
     cmds = [c["cmd"] for c in captured_combined_runs["calls"]]
     rm_calls = [c for c in cmds if c[-2:] == ["rm", "-f"]]
@@ -1655,23 +1680,17 @@ def test_combined_deploy_each_stack_gets_its_own_rm_preflight(captured_combined_
         assert "--remove-orphans" not in c
 
 
-def test_web_services_dev_mode_splits_build_from_up(monkeypatch, tmp_path):
+def test_web_services_dev_mode_splits_build_from_up(stubbed_start, monkeypatch, tmp_path):
     """The web path's backend-services stack: --dev builds then ups --no-build,
     never `up --build` in one call. Needs a non-empty deployed_services (the
     services block is guarded on it), which captured_web_runs lacks."""
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".env.users").write_text("", encoding="utf-8")
-    monkeypatch.setattr(
-        container_lifecycle,
-        "prepare_compose_files",
-        lambda *a, **k: (
-            {
-                "deployed_services": ["event_dispatcher"],
-                "modules": {"web_terminals": _web_terminals_on()},
-            },
-            ["build/services/docker-compose.yml"],
-        ),
-    )
+    stubbed_start.config = {
+        "deployed_services": ["event_dispatcher"],
+        "modules": {"web_terminals": _web_terminals_on()},
+    }
+    stubbed_start.files = ["build/services/docker-compose.yml"]
     monkeypatch.setattr(container_lifecycle, "verify_runtime_is_running", lambda config: (True, ""))
     monkeypatch.setattr(container_lifecycle, "_ensure_service_tokens", lambda *a, **k: None)
     monkeypatch.setattr(container_lifecycle, "_build_project_image", lambda *a, **k: None)
@@ -1693,13 +1712,15 @@ def test_web_services_dev_mode_splits_build_from_up(monkeypatch, tmp_path):
         runs.append(list(cmd))
         return completed(returncode=0)
 
-    monkeypatch.setattr(container_lifecycle.subprocess, "run", _fake_run)
-    monkeypatch.setattr(
-        container_lifecycle.subprocess,
-        "Popen",
-        _fake_popen(lambda cmd, env: runs.append(cmd)),
+    scoped(monkeypatch, container_lifecycle, "subprocess", run=_fake_run)
+    scoped(monkeypatch, "osprey.deployment.subprocess_capture", "subprocess", run=_fake_run)
+    scoped(
+        monkeypatch,
+        "osprey.deployment.subprocess_capture",
+        "subprocess",
+        Popen=_fake_popen(lambda cmd, env: runs.append(cmd)),
     )
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True, dev_mode=True)
+    stubbed_start.start(detached=True, dev_mode=True)
 
     # The services-stack invocations (the ones carrying the services compose file).
     svc = [c for c in runs if _addresses(c, "docker-compose.yml")]
@@ -1709,7 +1730,7 @@ def test_web_services_dev_mode_splits_build_from_up(monkeypatch, tmp_path):
 
 
 def test_web_services_start_does_not_build_a_service_running_an_overridden_image(
-    monkeypatch, tmp_path
+    stubbed_start, monkeypatch, tmp_path
 ):
     """The web path's services stack holds an overridden service out of its build.
 
@@ -1719,17 +1740,11 @@ def test_web_services_start_does_not_build_a_service_running_an_overridden_image
     (tmp_path / ".env.users").write_text("", encoding="utf-8")
     _write_compose(tmp_path, _TWO_BUILDABLE_SERVICES, name="build/services/docker-compose.yml")
     monkeypatch.setenv("OSPREY_VA_IMAGE", "reg.example.org/va:1")
-    monkeypatch.setattr(
-        container_lifecycle,
-        "prepare_compose_files",
-        lambda *a, **k: (
-            {
-                "deployed_services": ["event_dispatcher", "virtual_accelerator"],
-                "modules": {"web_terminals": _web_terminals_on()},
-            },
-            ["build/services/docker-compose.yml"],
-        ),
-    )
+    stubbed_start.config = {
+        "deployed_services": ["event_dispatcher", "virtual_accelerator"],
+        "modules": {"web_terminals": _web_terminals_on()},
+    }
+    stubbed_start.files = ["build/services/docker-compose.yml"]
     monkeypatch.setattr(container_lifecycle, "verify_runtime_is_running", lambda config: (True, ""))
     monkeypatch.setattr(container_lifecycle, "_ensure_service_tokens", lambda *a, **k: None)
     monkeypatch.setattr(container_lifecycle, "_build_project_image", lambda *a, **k: None)
@@ -1751,13 +1766,15 @@ def test_web_services_start_does_not_build_a_service_running_an_overridden_image
         runs.append(list(cmd))
         return completed(returncode=0)
 
-    monkeypatch.setattr(container_lifecycle.subprocess, "run", _fake_run)
-    monkeypatch.setattr(
-        container_lifecycle.subprocess,
-        "Popen",
-        _fake_popen(lambda cmd, env: runs.append(list(cmd))),
+    scoped(monkeypatch, container_lifecycle, "subprocess", run=_fake_run)
+    scoped(monkeypatch, "osprey.deployment.subprocess_capture", "subprocess", run=_fake_run)
+    scoped(
+        monkeypatch,
+        "osprey.deployment.subprocess_capture",
+        "subprocess",
+        Popen=_fake_popen(lambda cmd, env: runs.append(list(cmd))),
     )
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+    stubbed_start.start(detached=True)
 
     svc = [c for c in runs if _addresses(c, "docker-compose.yml")]
     joined = [" ".join(c) for c in svc]
@@ -1848,6 +1865,7 @@ def no_site_env(monkeypatch):
     for name in compose_generator.SITE_IMAGE_AXES:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.delenv("OSPREY_OFFLINE", raising=False)
+    monkeypatch.delenv("OSPREY_SKIP_BROWSER", raising=False)
 
 
 def _site_config(tmp_path, **extra):
@@ -1862,6 +1880,7 @@ def _site_config(tmp_path, **extra):
             "pip_index_url": "https://mirror.example.org/simple",
             "pip_extra_index_url": "https://wheels.example.org/simple",
             "base_registry": "mirror.example.org/dockerhub",
+            "playwright_download_host": "https://mirror.example.org/playwright",
         },
     }
     config.update(extra)
@@ -1894,9 +1913,18 @@ def test_site_image_build_args_carry_every_axis(tmp_path):
         "PIP_INDEX_URL": "https://mirror.example.org/simple",
         "PIP_EXTRA_INDEX_URL": "https://wheels.example.org/simple",
         "OSPREY_BASE_REGISTRY": "mirror.example.org/dockerhub",
+        "PLAYWRIGHT_DOWNLOAD_HOST": "https://mirror.example.org/playwright",
     }
     staged = tmp_path / container_lifecycle.SITE_CA_CONTEXT_FILENAME
     assert staged.read_text() == "-----BEGIN CERTIFICATE-----\n"
+
+
+@pytest.mark.usefixtures("no_site_env")
+def test_site_image_build_args_refuse_a_non_boolean_skip_browser(tmp_path):
+    """A quoted ``"false"`` must not skip the browser by being truthy."""
+    config = {"project_name": "x", "images": {"skip_browser": "false"}}
+    with pytest.raises(ValueError, match=r"images\.skip_browser must be true or false"):
+        container_lifecycle.site_image_build_args(config, tmp_path)
 
 
 @pytest.mark.usefixtures("no_site_env")
@@ -2138,10 +2166,11 @@ def test_a_second_deploy_restages_the_ca_the_first_one_cleared(tmp_path, monkeyp
         "_build_project_image",
         lambda config, dev, env, ctx=None, compose_files=None: None,
     )
-    monkeypatch.setattr(
-        container_lifecycle.subprocess,
-        "run",
-        lambda cmd, *args, **kwargs: subprocess.CompletedProcess(
+    scoped(
+        monkeypatch,
+        container_lifecycle,
+        "subprocess",
+        run=lambda cmd, *args, **kwargs: subprocess.CompletedProcess(
             list(cmd), 0, stdout="", stderr=""
         ),
     )
@@ -2198,10 +2227,11 @@ def test_a_deploy_clears_the_service_contexts_it_staged(tmp_path, monkeypatch):
         "_build_project_image",
         lambda config, dev, env, ctx=None, compose_files=None: None,
     )
-    monkeypatch.setattr(
-        container_lifecycle.subprocess,
-        "run",
-        lambda cmd, *args, **kwargs: subprocess.CompletedProcess(
+    scoped(
+        monkeypatch,
+        container_lifecycle,
+        "subprocess",
+        run=lambda cmd, *args, **kwargs: subprocess.CompletedProcess(
             list(cmd), 0, stdout="", stderr=""
         ),
     )
@@ -2243,10 +2273,11 @@ def _attached_start(monkeypatch, repo, staged, **kwargs):
         "_build_project_image",
         lambda config, dev, env, ctx=None, compose_files=None: None,
     )
-    monkeypatch.setattr(
-        container_lifecycle.subprocess,
-        "run",
-        lambda cmd, *args, **kwargs: subprocess.CompletedProcess(
+    scoped(
+        monkeypatch,
+        container_lifecycle,
+        "subprocess",
+        run=lambda cmd, *args, **kwargs: subprocess.CompletedProcess(
             list(cmd), 0, stdout="", stderr=""
         ),
     )
@@ -2384,41 +2415,33 @@ def test_project_image_build_cmd_carries_the_site_build_args(tmp_path):
 
 
 @pytest.mark.usefixtures("no_site_env")
-def test_project_and_render_builds_share_one_site_arg_producer(tmp_path):
-    """Two builders, one producer: an image built for a render and the project
-    image must not end up trusting different CAs or resolving from different
-    indexes on the same host."""
-    from osprey.deployment.web_terminals import render_images
-
-    config = _site_config(tmp_path, offline=True)
-    project = container_lifecycle._project_image_build_cmd(config, "docker", str(tmp_path))
-    tier = render_images._render_image_build_cmd(
-        "docker", str(tmp_path), "demo:local", "myfacility", config
-    )
-
-    site_args = set(container_lifecycle.site_image_build_args(config, tmp_path))
-    assert site_args, "the fixture config declares site axes"
-    assert site_args <= set(project)
-    assert site_args <= set(tier)
-
-
-@pytest.mark.usefixtures("no_site_env")
 def test_a_stated_image_platform_reaches_every_managed_build(tmp_path):
-    """The project and render builders extend the one producer the sidecar does too."""
+    """The project builder extends the one producer the sidecar does too, and a
+    render's image is built FROM the project image rather than from a base of
+    its own (#3322)."""
+    from osprey.deployment.compose_generator import resolve_image_platform
     from osprey.deployment.web_terminals import render_images
 
     config = {"project_name": "myfacility", "images": {"platform": "linux/amd64"}}
     project = container_lifecycle._project_image_build_cmd(config, "docker", str(tmp_path))
     tier = render_images._render_image_build_cmd(
-        "docker", str(tmp_path), "demo:local", "myfacility", config
+        "docker",
+        str(tmp_path),
+        "demo:local",
+        "myfacility",
+        "myfacility:local",
+        resolve_image_platform(config),
     )
 
     assert container_lifecycle.site_image_build_args(config, tmp_path) == [
         "--platform",
         "linux/amd64",
     ]
+    assert project[project.index("--platform") + 1] == "linux/amd64"
+    assert tier[tier.index("--build-arg") + 1] == "OSPREY_DEPLOYMENT_IMAGE=myfacility:local"
+    # The tier's FROM must find the deployment's image on the platform it was built for.
+    assert tier[tier.index("--platform") + 1] == "linux/amd64"
     for cmd in (project, tier):
-        assert cmd[cmd.index("--platform") + 1] == "linux/amd64"
         assert cmd[-1] == str(tmp_path)
 
 
@@ -2555,37 +2578,37 @@ def test_build_project_image_dev_cleans_staged_artifacts_on_build_failure(monkey
 
 
 # ---------------------------------------------------------------------------
-# Staleness advisory + endpoint summary wiring
+# Endpoint summary wiring
 #
-# Both features are advisory modules that only matter if deploy_up actually
-# invokes them — an unwired check reproduces the silent-stale-deploy failure
-# they exist to prevent, so the wiring itself is under test.
+# The summary only matters if _start_stack actually invokes it on every exit
+# path, so the wiring itself is under test.
 # ---------------------------------------------------------------------------
 
 
 @pytest.fixture
-def _wiring_calls(monkeypatch, tmp_path):
-    """Stub deploy_up collaborators; record staleness/summary invocations."""
+def _wiring_calls(stubbed_start, monkeypatch, tmp_path):
+    """Stub the start's collaborators; record the summary invocations."""
     calls: dict = {}
 
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(
-        container_lifecycle,
-        "prepare_compose_files",
-        lambda *a, **k: ({"deployed_services": ["event_dispatcher"]}, ["docker-compose.yml"]),
-    )
+    stubbed_start.config = {"deployed_services": ["event_dispatcher"]}
     monkeypatch.setattr(container_lifecycle, "verify_runtime_is_running", lambda config: (True, ""))
     monkeypatch.setattr(
         container_lifecycle, "get_runtime_command", lambda config: ["docker", "compose"]
     )
-    monkeypatch.setattr(container_lifecycle.subprocess, "run", lambda *a, **k: completed())
-    # Every deployment builds the project image, which agent-record runs on;
-    # that build has its own tests, and these are about the compose argv.
+    scoped(monkeypatch, container_lifecycle, "subprocess", run=lambda *a, **k: completed())
+    scoped(
+        monkeypatch,
+        "osprey.deployment.subprocess_capture",
+        "subprocess",
+        run=lambda *a, **k: completed(),
+    )
+    # Every deployment builds the project image, which agent-record runs on
+    # and every render image is built FROM; that build has its own tests, and
+    # these are about the compose argv.
     monkeypatch.setattr(container_lifecycle, "_build_project_image", lambda *a, **k: None)
     monkeypatch.setattr(
-        container_lifecycle,
-        "warn_if_project_stale",
-        lambda project_dir: calls.setdefault("stale", []).append(project_dir),
+        container_lifecycle, "build_deployment_image", lambda *a, **k: "deployment:local"
     )
     monkeypatch.setattr(
         container_lifecycle,
@@ -2595,53 +2618,36 @@ def _wiring_calls(monkeypatch, tmp_path):
     return calls
 
 
-def test_deploy_up_runs_staleness_check(_wiring_calls, tmp_path):
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
-    assert _wiring_calls["stale"] == [tmp_path.resolve()]
-
-
-def test_deploy_up_prints_endpoint_summary_detached(_wiring_calls, tmp_path):
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+def test_start_prints_endpoint_summary_detached(stubbed_start, _wiring_calls):
+    stubbed_start.start(detached=True)
     assert _wiring_calls["summary"] == [["docker-compose.yml"]]
 
 
-def test_deploy_up_prints_endpoint_summary_on_web_path(_wiring_calls, monkeypatch, tmp_path):
-    monkeypatch.setattr(
-        container_lifecycle,
-        "prepare_compose_files",
-        lambda *a, **k: (
-            {"modules": {"web_terminals": _web_terminals_on()}},
-            ["docker-compose.yml"],
-        ),
-    )
+def test_start_prints_endpoint_summary_on_web_path(stubbed_start, _wiring_calls, monkeypatch):
+    stubbed_start.config = {"modules": {"web_terminals": _web_terminals_on()}}
     monkeypatch.setattr(container_lifecycle, "deploy_up_web_terminals", lambda *a, **k: None)
     monkeypatch.setattr(container_lifecycle, "preflight_web_terminals", lambda *a, **k: None)
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+    stubbed_start.start(detached=True)
     assert _wiring_calls["summary"] == [["docker-compose.yml"]]
 
 
-def test_deploy_up_summarizes_even_when_nothing_deploys(_wiring_calls, monkeypatch, tmp_path):
-    """The maximally-stale shape: no services, no web tier. The early return
-    must still emit the summary so 'web terminal (not configured)' is seen."""
-    monkeypatch.setattr(
-        container_lifecycle,
-        "prepare_compose_files",
-        lambda *a, **k: ({"deployed_services": []}, ["docker-compose.yml"]),
-    )
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
-    assert _wiring_calls["stale"] == [tmp_path.resolve()]
+def test_start_summarizes_even_when_nothing_deploys(stubbed_start, _wiring_calls):
+    """The emptiest config: no services, no web tier. The early return must
+    still emit the summary so 'web terminal (not configured)' is seen."""
+    stubbed_start.config = {"deployed_services": []}
+    stubbed_start.start(detached=True)
     assert _wiring_calls["summary"] == [["docker-compose.yml"]]
 
 
 # ---------------------------------------------------------------------------
-# deploy_up ordering: the web-terminal preflight (render check +
+# _start_stack ordering: the web-terminal preflight (render check +
 # .env.users credential gate) must run BEFORE the expensive project-image
 # build -- a missing provider secret aborts in seconds, not after minutes of
 # docker build.
 # ---------------------------------------------------------------------------
 
 
-def test_deploy_up_runs_web_terminal_preflight_before_image_build(monkeypatch, tmp_path):
+def test_start_runs_web_terminal_preflight_before_image_build(stubbed_start, monkeypatch, tmp_path):
     order: list[str] = []
 
     web_config = {
@@ -2649,11 +2655,7 @@ def test_deploy_up_runs_web_terminal_preflight_before_image_build(monkeypatch, t
         "modules": {"web_terminals": {"enabled": True, "image_source": "local"}},
     }
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(
-        container_lifecycle,
-        "prepare_compose_files",
-        lambda *a, **k: (web_config, ["docker-compose.yml"]),
-    )
+    stubbed_start.config = web_config
     monkeypatch.setattr(container_lifecycle, "verify_runtime_is_running", lambda config: (True, ""))
     monkeypatch.setattr(
         container_lifecycle, "get_runtime_command", lambda config=None: ["docker", "compose"]
@@ -2685,20 +2687,16 @@ def test_deploy_up_runs_web_terminal_preflight_before_image_build(monkeypatch, t
     )
     monkeypatch.setattr(container_lifecycle, "log_endpoint_summary", lambda *a, **k: None)
 
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+    stubbed_start.start(detached=True)
 
     assert order == ["collect", "preflight", "build_image", "web_up"]
 
 
-def test_deploy_up_no_web_terminals_skips_preflight(monkeypatch, tmp_path):
+def test_start_no_web_terminals_skips_preflight(stubbed_start, monkeypatch, tmp_path):
     order: list[str] = []
 
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(
-        container_lifecycle,
-        "prepare_compose_files",
-        lambda *a, **k: ({"deployed_services": ["event_dispatcher"]}, ["docker-compose.yml"]),
-    )
+    stubbed_start.config = {"deployed_services": ["event_dispatcher"]}
     monkeypatch.setattr(container_lifecycle, "verify_runtime_is_running", lambda config: (True, ""))
     monkeypatch.setattr(
         container_lifecycle, "get_runtime_command", lambda config: ["docker", "compose"]
@@ -2715,10 +2713,16 @@ def test_deploy_up_no_web_terminals_skips_preflight(monkeypatch, tmp_path):
         "_build_project_image",
         lambda *a, **k: order.append("build_image"),
     )
-    monkeypatch.setattr(container_lifecycle.subprocess, "run", lambda *a, **k: completed())
+    scoped(monkeypatch, container_lifecycle, "subprocess", run=lambda *a, **k: completed())
+    scoped(
+        monkeypatch,
+        "osprey.deployment.subprocess_capture",
+        "subprocess",
+        run=lambda *a, **k: completed(),
+    )
     monkeypatch.setattr(container_lifecycle, "log_endpoint_summary", lambda *a, **k: None)
 
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+    stubbed_start.start(detached=True)
 
     assert "preflight" not in order
     assert "build_image" in order
@@ -2868,18 +2872,14 @@ class TestResolvePrebuiltImages:
 
 
 def _dev_deploy_cmds(
-    monkeypatch, tmp_path, config_extra: dict | None = None, dev_mode: bool = True
+    stubbed_start, monkeypatch, tmp_path, config_extra: dict | None = None, dev_mode: bool = True
 ) -> list[list[str]]:
     """Every argv a deploy runs down the plain (no web) path, ``--dev`` by default."""
     cmds: list[list[str]] = []
     config = {"deployed_services": ["event_dispatcher"], **(config_extra or {})}
 
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(
-        container_lifecycle,
-        "prepare_compose_files",
-        lambda *a, **k: (config, ["docker-compose.yml"]),
-    )
+    stubbed_start.config = config
     monkeypatch.setattr(container_lifecycle, "verify_runtime_is_running", lambda config: (True, ""))
     monkeypatch.setattr(
         container_lifecycle, "get_runtime_command", lambda config: ["docker", "compose"]
@@ -2893,14 +2893,16 @@ def _dev_deploy_cmds(
         cmds.append(list(cmd))
         return completed(returncode=0)
 
-    monkeypatch.setattr(container_lifecycle.subprocess, "run", _fake_run)
-    monkeypatch.setattr(
-        container_lifecycle.subprocess,
-        "Popen",
-        _fake_popen(lambda cmd, env: cmds.append(list(cmd))),
+    scoped(monkeypatch, container_lifecycle, "subprocess", run=_fake_run)
+    scoped(monkeypatch, "osprey.deployment.subprocess_capture", "subprocess", run=_fake_run)
+    scoped(
+        monkeypatch,
+        "osprey.deployment.subprocess_capture",
+        "subprocess",
+        Popen=_fake_popen(lambda cmd, env: cmds.append(list(cmd))),
     )
 
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True, dev_mode=dev_mode)
+    stubbed_start.start(detached=True, dev_mode=dev_mode)
     return cmds
 
 
@@ -2908,37 +2910,43 @@ def _compose_builds(cmds: list[list[str]]) -> list[list[str]]:
     return [cmd for cmd in cmds if cmd[-1] == "build" and _addresses(cmd, "docker-compose.yml")]
 
 
-def test_a_dev_deploy_builds_the_service_images_by_default(monkeypatch, tmp_path):
+def test_a_dev_deploy_builds_the_service_images_by_default(stubbed_start, monkeypatch, tmp_path):
     """The baseline the switch has to leave alone."""
 
-    cmds = _dev_deploy_cmds(monkeypatch, tmp_path)
+    cmds = _dev_deploy_cmds(stubbed_start, monkeypatch, tmp_path)
 
     assert len(_compose_builds(cmds)) == 1
 
 
-def test_the_switch_removes_the_services_build_from_a_dev_deploy(monkeypatch, tmp_path):
+def test_the_switch_removes_the_services_build_from_a_dev_deploy(
+    stubbed_start, monkeypatch, tmp_path
+):
     monkeypatch.setenv("OSPREY_PREBUILT_IMAGES", "1")
 
-    cmds = _dev_deploy_cmds(monkeypatch, tmp_path)
+    cmds = _dev_deploy_cmds(stubbed_start, monkeypatch, tmp_path)
 
     assert _compose_builds(cmds) == []
 
 
-def test_the_config_key_removes_it_too(monkeypatch, tmp_path):
-    cmds = _dev_deploy_cmds(monkeypatch, tmp_path, {"prebuilt_images": True})
+def test_the_config_key_removes_it_too(stubbed_start, monkeypatch, tmp_path):
+    cmds = _dev_deploy_cmds(stubbed_start, monkeypatch, tmp_path, {"prebuilt_images": True})
 
     assert _compose_builds(cmds) == []
 
 
-def test_env_off_restores_the_build_a_prebuilt_config_would_have_skipped(monkeypatch, tmp_path):
+def test_env_off_restores_the_build_a_prebuilt_config_would_have_skipped(
+    stubbed_start, monkeypatch, tmp_path
+):
     monkeypatch.setenv("OSPREY_PREBUILT_IMAGES", "false")
 
-    cmds = _dev_deploy_cmds(monkeypatch, tmp_path, {"prebuilt_images": True})
+    cmds = _dev_deploy_cmds(stubbed_start, monkeypatch, tmp_path, {"prebuilt_images": True})
 
     assert len(_compose_builds(cmds)) == 1
 
 
-def test_the_up_still_carries_no_build_when_the_build_was_skipped(monkeypatch, tmp_path):
+def test_the_up_still_carries_no_build_when_the_build_was_skipped(
+    stubbed_start, monkeypatch, tmp_path
+):
     """``up --no-build`` is what makes the skip safe on a host that cannot build.
 
     Without it compose would build on ``up`` instead, moving the failure rather
@@ -2946,7 +2954,7 @@ def test_the_up_still_carries_no_build_when_the_build_was_skipped(monkeypatch, t
     """
     monkeypatch.setenv("OSPREY_PREBUILT_IMAGES", "1")
 
-    cmds = _dev_deploy_cmds(monkeypatch, tmp_path)
+    cmds = _dev_deploy_cmds(stubbed_start, monkeypatch, tmp_path)
 
     up = next(cmd for cmd in cmds if "up" in cmd)
     assert "--no-build" in up
@@ -2954,7 +2962,7 @@ def test_the_up_still_carries_no_build_when_the_build_was_skipped(monkeypatch, t
 
 
 def test_the_web_terminals_path_skips_its_services_build_too(
-    captured_combined_runs, monkeypatch, tmp_path
+    stubbed_start, captured_combined_runs, monkeypatch
 ):
     """A web-terminals deploy builds the backend services on its own path.
 
@@ -2966,7 +2974,7 @@ def test_the_web_terminals_path_skips_its_services_build_too(
     monkeypatch.setattr(provision, "_report_step", steps.append)
     monkeypatch.setenv("OSPREY_PREBUILT_IMAGES", "1")
 
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False, dev_mode=True)
+    stubbed_start.start(detached=False, dev_mode=True)
 
     cmds = [c["cmd"] for c in captured_combined_runs["calls"]]
     assert _compose_builds(cmds) == []
@@ -2975,13 +2983,13 @@ def test_the_web_terminals_path_skips_its_services_build_too(
 
 
 def test_the_web_terminals_path_builds_when_the_switch_is_off(
-    captured_combined_runs, monkeypatch, tmp_path
+    stubbed_start, captured_combined_runs, monkeypatch
 ):
     steps: list[str] = []
     monkeypatch.setattr(provision, "_report_step", steps.append)
     monkeypatch.setenv("OSPREY_PREBUILT_IMAGES", "off")
 
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False, dev_mode=True)
+    stubbed_start.start(detached=False, dev_mode=True)
 
     cmds = [c["cmd"] for c in captured_combined_runs["calls"]]
     assert len(_compose_builds(cmds)) == 1
@@ -2989,7 +2997,9 @@ def test_the_web_terminals_path_builds_when_the_switch_is_off(
     assert "skipped image build (prebuilt images)" not in steps
 
 
-def test_a_non_dev_up_omits_no_build_unless_the_images_are_prebuilt(monkeypatch, tmp_path):
+def test_a_non_dev_up_omits_no_build_unless_the_images_are_prebuilt(
+    stubbed_start, monkeypatch, tmp_path
+):
     """The baseline the non-dev half of the switch has to leave alone.
 
     A non-dev deploy has no build step of its own, and a build-only service
@@ -2998,13 +3008,13 @@ def test_a_non_dev_up_omits_no_build_unless_the_images_are_prebuilt(monkeypatch,
     ordinary deploy.
     """
 
-    cmds = _dev_deploy_cmds(monkeypatch, tmp_path, dev_mode=False)
+    cmds = _dev_deploy_cmds(stubbed_start, monkeypatch, tmp_path, dev_mode=False)
 
     up = next(cmd for cmd in cmds if "up" in cmd)
     assert "--no-build" not in up
 
 
-def test_the_switch_adds_no_build_to_a_non_dev_up(monkeypatch, tmp_path):
+def test_the_switch_adds_no_build_to_a_non_dev_up(stubbed_start, monkeypatch, tmp_path):
     """A pull-only mirror deploy must fail on a missing image, not build one.
 
     Non-dev keeps no build step to skip, so compose's implicit build-on-up is
@@ -3014,33 +3024,37 @@ def test_the_switch_adds_no_build_to_a_non_dev_up(monkeypatch, tmp_path):
     """
     monkeypatch.setenv("OSPREY_PREBUILT_IMAGES", "1")
 
-    cmds = _dev_deploy_cmds(monkeypatch, tmp_path, dev_mode=False)
+    cmds = _dev_deploy_cmds(stubbed_start, monkeypatch, tmp_path, dev_mode=False)
 
     up = next(cmd for cmd in cmds if "up" in cmd)
     assert "--no-build" in up
     assert "--build" not in up
 
 
-def test_the_config_key_adds_no_build_to_a_non_dev_up_too(monkeypatch, tmp_path):
-    cmds = _dev_deploy_cmds(monkeypatch, tmp_path, {"prebuilt_images": True}, dev_mode=False)
+def test_the_config_key_adds_no_build_to_a_non_dev_up_too(stubbed_start, monkeypatch, tmp_path):
+    cmds = _dev_deploy_cmds(
+        stubbed_start, monkeypatch, tmp_path, {"prebuilt_images": True}, dev_mode=False
+    )
 
     up = next(cmd for cmd in cmds if "up" in cmd)
     assert "--no-build" in up
 
 
 def test_env_off_restores_the_implicit_build_a_prebuilt_config_would_have_suppressed(
-    monkeypatch, tmp_path
+    stubbed_start, monkeypatch, tmp_path
 ):
     monkeypatch.setenv("OSPREY_PREBUILT_IMAGES", "false")
 
-    cmds = _dev_deploy_cmds(monkeypatch, tmp_path, {"prebuilt_images": True}, dev_mode=False)
+    cmds = _dev_deploy_cmds(
+        stubbed_start, monkeypatch, tmp_path, {"prebuilt_images": True}, dev_mode=False
+    )
 
     up = next(cmd for cmd in cmds if "up" in cmd)
     assert "--no-build" not in up
 
 
 def test_the_web_terminals_services_up_gets_no_build_in_non_dev_too(
-    captured_combined_runs, monkeypatch, tmp_path
+    stubbed_start, captured_combined_runs, monkeypatch
 ):
     """The second implicit-build site, wired for the same reason as the first.
 
@@ -3054,7 +3068,7 @@ def test_the_web_terminals_services_up_gets_no_build_in_non_dev_too(
     monkeypatch.setattr(provision, "_report_step", steps.append)
     monkeypatch.setenv("OSPREY_PREBUILT_IMAGES", "1")
 
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False)
+    stubbed_start.start(detached=False)
 
     cmds = [c["cmd"] for c in captured_combined_runs["calls"] if "up" in c["cmd"]]
     services_up = next(c for c in cmds if _addresses(c, "docker-compose.yml"))
@@ -3066,11 +3080,11 @@ def test_the_web_terminals_services_up_gets_no_build_in_non_dev_too(
 
 
 def test_the_web_terminals_services_up_omits_no_build_when_prebuilt_is_off(
-    captured_combined_runs, monkeypatch, tmp_path
+    stubbed_start, captured_combined_runs, monkeypatch
 ):
     monkeypatch.setenv("OSPREY_PREBUILT_IMAGES", "off")
 
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=False)
+    stubbed_start.start(detached=False)
 
     cmds = [c["cmd"] for c in captured_combined_runs["calls"] if "up" in c["cmd"]]
     services_up = next(c for c in cmds if _addresses(c, "docker-compose.yml"))
@@ -3365,7 +3379,8 @@ class _FakeCollection:
         self.dropped = False
         # Shared with the compose fake, so a drop is ordered against the quiesce.
         self.timeline = timeline if timeline is not None else []
-        # collection.database.client.admin is the path the health poll walks.
+        # collection.database.client.admin is the path the health poll walks,
+        # and the path the archive job checks the store on before it writes.
         self.database = type("_Db", (), {"client": type("_Client", (), {"admin": self.admin})()})()
 
     def drop(self):
@@ -3400,8 +3415,8 @@ ARCHIVER_CONFIG = {
 
 
 @pytest.fixture
-def staged_archiver(monkeypatch, tmp_path):
-    """Drive ``deploy_up`` for an archiver project with every store call faked.
+def staged_archiver(stubbed_start, monkeypatch, tmp_path):
+    """Drive ``_start_stack`` for an archiver project with every store call faked.
 
     Records the compose argv in order (so the *sequence* of staged store, quiesce
     and full bring-up is assertable) plus what the seeder was asked to do.
@@ -3427,11 +3442,7 @@ def staged_archiver(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".env").write_text("MONGO_ROOT_PASSWORD=s3cret\n")
 
-    monkeypatch.setattr(
-        container_lifecycle,
-        "prepare_compose_files",
-        lambda *a, **k: (dict(ARCHIVER_CONFIG), ["docker-compose.yml"]),
-    )
+    stubbed_start.config = dict(ARCHIVER_CONFIG)
     monkeypatch.setattr(container_lifecycle, "verify_runtime_is_running", lambda config: (True, ""))
     monkeypatch.setattr(
         container_lifecycle, "get_runtime_command", lambda config: ["docker", "compose"]
@@ -3450,19 +3461,20 @@ def staged_archiver(monkeypatch, tmp_path):
         rc = state["returncode"] if "stop" in cmd else 0
         return subprocess.CompletedProcess(list(cmd), rc)
 
-    monkeypatch.setattr(container_lifecycle.subprocess, "run", _fake_run)
+    scoped(monkeypatch, container_lifecycle, "subprocess", run=_fake_run)
+    scoped(monkeypatch, "osprey.deployment.subprocess_capture", "subprocess", run=_fake_run)
 
-    # The seed input is the archive composite of the render's simulator view,
+    # The seed's input is the archive composite of the render's simulator view,
     # exercised by its own module's tests; it does not belong in an argv test.
-    monkeypatch.setattr(
-        container_lifecycle,
-        "_archiver_seed_inputs",
-        lambda config, project_dir: nullcontext(SimpleNamespace(addresses=["SR:BPM1:X"])),
+    # The archive job that seeds from it runs in process here, so the drop and
+    # the seed it performs are ordered against the compose verbs of the start.
+    state["jobs"] = deploy_archive_jobs_in_process(
+        monkeypatch, addresses=["SR:BPM1:X"], timeline=timeline
     )
     monkeypatch.setattr(
         container_lifecycle,
         "_reapply_active_scenarios",
-        lambda config, project_dir: state["reapplied"].append(project_dir),
+        lambda config, project_dir, archive_job: state["reapplied"].append(project_dir),
     )
 
     @contextmanager
@@ -3521,10 +3533,10 @@ def _verbs(cmds):
     return verbs
 
 
-def test_staged_store_comes_up_before_the_full_bring_up(staged_archiver, tmp_path):
+def test_staged_store_comes_up_before_the_full_bring_up(stubbed_start, staged_archiver):
     """The store is started alone first: the recorder must never race the seeder
     into creating the collection with the wrong indexes."""
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+    stubbed_start.start(detached=True)
 
     verbs = _verbs(staged_archiver["cmds"])
     staged = verbs.index("up -d mongodb")
@@ -3532,10 +3544,12 @@ def test_staged_store_comes_up_before_the_full_bring_up(staged_archiver, tmp_pat
     assert staged < full
 
 
-def test_reseed_quiesces_the_recorder_before_dropping_the_collection(staged_archiver, tmp_path):
+def test_reseed_quiesces_the_recorder_before_dropping_the_collection(
+    stubbed_start, staged_archiver
+):
     """The recorder writes into the collection being dropped, so it is stopped
     first. The following `up` restores it — nothing here has to undo the stop."""
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+    stubbed_start.start(detached=True)
 
     verbs = _verbs(staged_archiver["cmds"])
     assert verbs.index("stop archiver-recorder") < verbs.index("up --remove-orphans -d")
@@ -3545,7 +3559,7 @@ def test_reseed_quiesces_the_recorder_before_dropping_the_collection(staged_arch
 
 @pytest.mark.parametrize("state", ["ABSENT", "MISMATCH"])
 def test_reseed_drops_both_collections_while_the_recorder_is_quiesced(
-    staged_archiver, tmp_path, state
+    stubbed_start, staged_archiver, state
 ):
     """The recorder writes traces into the waveform sibling too, so it is dropped
     with the snapshot collection, after the quiesce and before the seed and the
@@ -3553,7 +3567,7 @@ def test_reseed_drops_both_collections_while_the_recorder_is_quiesced(
     from osprey_connectors.simulation.archive import SeedState, waveform_collection
 
     staged_archiver["fingerprint_state"] = getattr(SeedState, state)
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+    stubbed_start.start(detached=True)
 
     timeline = staged_archiver["timeline"]
     waveforms = waveform_collection("pv_history")
@@ -3568,11 +3582,11 @@ def test_reseed_drops_both_collections_while_the_recorder_is_quiesced(
     assert staged_archiver["collections"][waveforms].dropped
 
 
-def test_the_waveform_drop_opens_the_same_store(staged_archiver, tmp_path):
+def test_the_waveform_drop_opens_the_same_store(stubbed_start, staged_archiver):
     """Same server, credentials and database — only the collection differs."""
     from osprey_connectors.simulation.archive import waveform_collection
 
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+    stubbed_start.start(detached=True)
 
     (opened,) = staged_archiver["opened_stores"]
     assert opened == {
@@ -3581,32 +3595,108 @@ def test_the_waveform_drop_opens_the_same_store(staged_archiver, tmp_path):
     }
 
 
-def test_matching_fingerprint_keeps_the_waveform_history(staged_archiver, tmp_path):
+def test_matching_fingerprint_keeps_the_waveform_history(stubbed_start, staged_archiver):
     from osprey_connectors.simulation.archive import SeedState
 
     staged_archiver["fingerprint_state"] = SeedState.MATCH
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+    stubbed_start.start(detached=True)
 
     assert not any(event.startswith("drop") for event in staged_archiver["timeline"])
     assert staged_archiver["collections"] == {}
 
 
-def test_absent_fingerprint_seeds_after_a_volume_wipe(staged_archiver, tmp_path):
+def test_absent_fingerprint_seeds_after_a_volume_wipe(stubbed_start, staged_archiver, tmp_path):
     """`clean`/`rebuild` remove the volume, leaving no manifest — the same path a
     first deploy takes, which is what makes a wiped store re-seed."""
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+    stubbed_start.start(detached=True)
 
     assert len(staged_archiver["seeded"]) == 1
     assert staged_archiver["reapplied"] == [tmp_path]
 
 
-def test_matching_fingerprint_skips_the_seed(staged_archiver, tmp_path):
+def test_the_seed_is_requested_of_the_archive_job_with_what_the_start_resolved(
+    stubbed_start, staged_archiver
+):
+    """The start decides and the job works: one base-seed request, carrying the
+    knobs and compressor the start fingerprinted and the scenario state it read."""
+    from datetime import UTC, datetime
+
+    before = datetime.now(UTC).timestamp()
+    stubbed_start.start(detached=True)
+
+    (job,) = staged_archiver["jobs"]
+    (request,) = job.requests
+    assert request["op"] == "seed-base"
+    assert request["knobs"] == ARCHIVER_CONFIG["va_archiver"]
+    assert request["compression"] == "zstd"
+    assert (request["names"], request["anchor_s"]) == ([], None)
+    assert before <= request["t0_s"] <= datetime.now(UTC).timestamp()
+
+
+def test_the_jobs_image_is_resolved_before_the_recorder_is_stopped_for_it(
+    stubbed_start, staged_archiver
+):
+    """A first start builds the image the job runs. A build that fails must find
+    the recorder still writing and both collections still there."""
+    stubbed_start.start(detached=True)
+
+    timeline = staged_archiver["timeline"]
+    image = timeline.index("archive job image")
+    assert timeline.index("up -d mongodb") < image
+    assert image < timeline.index("stop archiver-recorder") < timeline.index("drop pv_history")
+
+
+def test_a_matching_store_starts_no_archive_job(stubbed_start, staged_archiver):
+    from osprey_connectors.simulation.archive import SeedState
+
+    staged_archiver["fingerprint_state"] = SeedState.MATCH
+    stubbed_start.start(detached=True)
+
+    assert [job.requests for job in staged_archiver["jobs"]] == [[]]
+    assert "archive job image" not in staged_archiver["timeline"]
+
+
+def test_a_failed_seed_job_stops_the_start_in_the_jobs_words(
+    stubbed_start, staged_archiver, monkeypatch
+):
+    """A model that cannot be solved in the image is the deployment's fault to
+    report, in the engine's own words, before the rest of the stack starts."""
+    from osprey.simulation import archive_job
+
+    def _engine_error(*args, **kwargs):
+        raise RuntimeError("GATE_A: the engine could not track the line")
+
+    monkeypatch.setattr(archive_job, "open_archive", _engine_error)
+
+    with pytest.raises(RuntimeError, match="GATE_A: the engine could not track the line"):
+        stubbed_start.start(detached=True)
+
+    assert "up --remove-orphans -d" not in _verbs(staged_archiver["cmds"])
+    assert not staged_archiver["collection"].dropped
+
+
+def test_a_store_whose_render_holds_no_archive_job_is_refused_with_the_remedy(
+    stubbed_start, staged_archiver, monkeypatch
+):
+    """No job in the render, no way to the model's image: the start names the
+    rebuild rather than solving the model in its own process."""
+    monkeypatch.setattr(container_lifecycle, "_deploy_archive_job", lambda *a, **k: None)
+
+    with pytest.raises(RuntimeError, match="holds no archive job") as caught:
+        stubbed_start.start(detached=True)
+
+    assert "`osprey build`" in str(caught.value)
+    assert "up -d mongodb" not in _verbs(staged_archiver["cmds"])
+    assert staged_archiver["seeded"] == []
+
+
+def test_matching_fingerprint_skips_the_seed(stubbed_start, staged_archiver):
     """Unchanged knobs mean the stored archive already describes this profile:
     nothing is dropped, written, or re-applied, and the recorder keeps running."""
     from osprey_connectors.simulation.archive import SeedState
 
     staged_archiver["fingerprint_state"] = SeedState.MATCH
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+    stubbed_start.start(detached=True)
 
     verbs = _verbs(staged_archiver["cmds"])
     assert "up -d mongodb" in verbs
@@ -3616,7 +3706,7 @@ def test_matching_fingerprint_skips_the_seed(staged_archiver, tmp_path):
     assert not staged_archiver["collection"].dropped
 
 
-def test_mismatched_fingerprint_rebuilds_and_reapplies(staged_archiver, tmp_path):
+def test_mismatched_fingerprint_rebuilds_and_reapplies(stubbed_start, staged_archiver, tmp_path):
     """Changed knobs make the stored coverage wrong, so the base is rebuilt and
     the active scenario set re-applied onto it — otherwise the deployment would
     claim a fault whose history it had just erased."""
@@ -3624,7 +3714,7 @@ def test_mismatched_fingerprint_rebuilds_and_reapplies(staged_archiver, tmp_path
 
     staged_archiver["fingerprint_state"] = SeedState.MISMATCH
     staged_archiver["differences"] = (("retention_days", 30, 1),)
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+    stubbed_start.start(detached=True)
 
     assert staged_archiver["collection"].dropped
     assert len(staged_archiver["seeded"]) == 1
@@ -3632,7 +3722,7 @@ def test_mismatched_fingerprint_rebuilds_and_reapplies(staged_archiver, tmp_path
 
 
 @pytest.mark.parametrize("state", ["ABSENT", "MISMATCH"])
-def test_drop_and_rebuild_always_implies_a_quiesced_recorder(staged_archiver, tmp_path, state):
+def test_drop_and_rebuild_always_implies_a_quiesced_recorder(stubbed_start, staged_archiver, state):
     """The invariant, stated once for every path that reaches it: a rebuild of
     the base implies a quiesced recorder.
 
@@ -3644,7 +3734,7 @@ def test_drop_and_rebuild_always_implies_a_quiesced_recorder(staged_archiver, tm
     from osprey_connectors.simulation.archive import SeedState
 
     staged_archiver["fingerprint_state"] = getattr(SeedState, state)
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+    stubbed_start.start(detached=True)
 
     verbs = _verbs(staged_archiver["cmds"])
     assert "stop archiver-recorder" in verbs
@@ -3656,7 +3746,7 @@ def test_drop_and_rebuild_always_implies_a_quiesced_recorder(staged_archiver, tm
     [("MISMATCH", False), ("ABSENT", True)],
 )
 def test_keep_archiver_base_suppresses_only_the_mismatch_rebuild(
-    staged_archiver, tmp_path, state, expect_seed
+    stubbed_start, staged_archiver, state, expect_seed
 ):
     """The flag keeps an EXISTING base; it does not mean "never seed".
 
@@ -3670,25 +3760,23 @@ def test_keep_archiver_base_suppresses_only_the_mismatch_rebuild(
 
     staged_archiver["fingerprint_state"] = getattr(SeedState, state)
     staged_archiver["differences"] = (("retention_days", 30, 1),)
-    container_lifecycle.deploy_up(
-        str(tmp_path / "config.yml"), detached=True, keep_archiver_base=True
-    )
+    stubbed_start.start(detached=True, keep_archiver_base=True)
 
     assert bool(staged_archiver["seeded"]) is expect_seed
     assert staged_archiver["collection"].dropped is expect_seed
     assert ("stop archiver-recorder" in _verbs(staged_archiver["cmds"])) is expect_seed
 
 
-def test_seeder_authenticates_with_the_project_dotenv_password(staged_archiver, tmp_path):
+def test_seeder_authenticates_with_the_project_dotenv_password(stubbed_start, staged_archiver):
     """Read from the project's own `.env` by name — never from whatever the
     ambient environment happens to export for another deployment's store."""
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+    stubbed_start.start(detached=True)
 
     assert staged_archiver["store"]["password"] == "s3cret"
 
 
 @pytest.mark.usefixtures("captured_argv")
-def test_deploy_without_the_store_service_stages_nothing(monkeypatch, tmp_path):
+def test_deploy_without_the_store_service_stages_nothing(stubbed_start, monkeypatch):
     """A project that reads a store someone else runs must never have its history
     seeded by a local deploy."""
     staged: list = []
@@ -3696,23 +3784,19 @@ def test_deploy_without_the_store_service_stages_nothing(monkeypatch, tmp_path):
         container_lifecycle, "_stage_archiver_store", lambda *a, **k: staged.append(a)
     )
 
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+    stubbed_start.start(detached=True)
 
     assert staged == []
 
 
-def test_pymongo_preflight_aborts_before_any_container_work(monkeypatch, tmp_path):
+def test_pymongo_preflight_aborts_before_any_container_work(stubbed_start, monkeypatch, tmp_path):
     """Naming the install in seconds beats an ImportError after a minutes-long
     image build, so the check sits beside the token mint, not at the seeder."""
     import sys
 
     ran: list = []
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(
-        container_lifecycle,
-        "prepare_compose_files",
-        lambda *a, **k: (dict(ARCHIVER_CONFIG), ["docker-compose.yml"]),
-    )
+    stubbed_start.config = dict(ARCHIVER_CONFIG)
     monkeypatch.setattr(container_lifecycle, "verify_runtime_is_running", lambda config: (True, ""))
     monkeypatch.setattr(
         container_lifecycle, "get_runtime_command", lambda config: ["docker", "compose"]
@@ -3721,8 +3805,8 @@ def test_pymongo_preflight_aborts_before_any_container_work(monkeypatch, tmp_pat
     monkeypatch.setattr(
         container_lifecycle, "_build_project_image", lambda *a, **k: ran.append("build")
     )
-    monkeypatch.setattr(
-        container_lifecycle.subprocess, "run", lambda *a, **k: ran.append("compose")
+    scoped(
+        monkeypatch, container_lifecycle, "subprocess", run=lambda *a, **k: ran.append("compose")
     )
     # A None entry in sys.modules is what an incomplete environment looks like to
     # `import pymongo` — the import machinery raises ImportError without touching
@@ -3730,7 +3814,7 @@ def test_pymongo_preflight_aborts_before_any_container_work(monkeypatch, tmp_pat
     monkeypatch.setitem(sys.modules, "pymongo", None)
 
     with pytest.raises(ArchiverClientMissingError) as exc_info:
-        container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+        stubbed_start.start(detached=True)
     assert ran == []
     assert "pip install --upgrade osprey-framework" in exc_info.value.remedy
 
@@ -3740,7 +3824,7 @@ def test_pymongo_preflight_refusal_names_the_interpreter(monkeypatch):
 
     A `dependencies:` entry in the build profile installs into the project's
     `build/.venv`, its recorded pyproject.toml and its image — never into the
-    interpreter running the CLI, which is where the seeder runs. An operator who
+    interpreter running the CLI, which reads the store's seed manifest. An operator who
     has declared pymongo and still sees this refusal has already tried the
     obvious lever, so the reason names `sys.executable` and says that entry is
     not the one, rather than repeating "pymongo is not installed" at them.
@@ -3797,14 +3881,16 @@ def test_health_poll_is_bounded(monkeypatch):
 
 
 @pytest.mark.usefixtures("staged_archiver")
-def test_missing_store_password_aborts_with_the_variable_named(monkeypatch, tmp_path):
+def test_missing_store_password_aborts_with_the_variable_named(
+    stubbed_start, monkeypatch, tmp_path
+):
     """Without the credential the store is created with, the seeder cannot open
     the store it is staging — and the fix is a named variable."""
     (tmp_path / ".env").write_text("")
     monkeypatch.delenv("MONGO_ROOT_PASSWORD", raising=False)
 
     with pytest.raises(RuntimeError, match="MONGO_ROOT_PASSWORD"):
-        container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+        stubbed_start.start(detached=True)
 
 
 def test_reapply_anchors_on_the_persisted_t0_not_a_fresh_one(monkeypatch, tmp_path):
@@ -3836,10 +3922,13 @@ def test_reapply_anchors_on_the_persisted_t0_not_a_fresh_one(monkeypatch, tmp_pa
     monkeypatch.setattr(apply_mod, "apply_scenarios", _record)
     _active_in_the_view(monkeypatch, ["rf-thermal"])
 
-    container_lifecycle._reapply_active_scenarios({}, tmp_path)
+    archive_job = object()
+    container_lifecycle._reapply_active_scenarios({}, tmp_path, archive_job)
 
     assert forwarded["names"] == ["nominal", "rf-thermal"]
     assert forwarded["now"] == anchor
+    # The rewrite runs in the start's own archive job, not one built afresh.
+    assert forwarded["archive_job"] is archive_job
     # The logbook is a knob change's business only if the narrative changed, and
     # it did not — purging ARIEL here would destroy history nobody asked to touch.
     assert forwarded["seed_logbook"] is False
@@ -3856,33 +3945,57 @@ def _active_in_the_view(monkeypatch, names: list[str]) -> None:
     monkeypatch.setattr(state_mod, "read_active_state", lambda state_dir: (names, None))
 
 
-def test_seed_inputs_are_the_archive_composite_of_the_render_s_simulator_view(tmp_path):
+def test_the_seed_state_is_the_channel_set_of_the_render_s_simulator_view(tmp_path):
     """The seeded channel set is the view the Virtual Accelerator serves, read
-    from the RENDER (``build/data/simulator``) at the active set and anchor the
-    state file records."""
+    from the RENDER (``build/data/simulator``) with the active set and anchor
+    the state file records. The start fingerprints that channel set without a
+    model, so it has to be the set the archive job's composite archives."""
+    from osprey.simulation import archive_job
     from tests._simulator_view import write_texture_view
 
     write_texture_view(tmp_path / "build", {"SR:BPM1:X": {"nominal": 0.5}})
     (tmp_path / "build" / "config.yml").write_text("{}\n")
 
-    with container_lifecycle._archiver_seed_inputs({}, tmp_path) as archive:
-        assert archive.addresses == ["SR:BPM1:X"]
+    addresses, names, anchor_s = container_lifecycle._archive_seed_state({}, tmp_path)
+
+    assert addresses == ["SR:BPM1:X"]
+    with archive_job.open_archive(tmp_path, names, anchor_s) as archive:
+        assert archive.addresses == addresses
         assert archive.series("SR:BPM1:X", [1_760_000_000.0]) == [0.5]
 
 
-def test_seed_inputs_refuse_a_render_without_a_simulator_view(tmp_path):
+def test_the_seed_state_refuses_a_render_without_a_simulator_view(tmp_path):
     """No view, no seed: an archive seeded with a namespace the deployment does
     not serve is indistinguishable from that deployment's history."""
     with pytest.raises(RuntimeError, match="no simulator view"):
-        container_lifecycle._archiver_seed_inputs({}, tmp_path)
+        container_lifecycle._archive_seed_state({}, tmp_path)
+
+
+def test_the_start_solves_no_model_to_decide_the_seed(tmp_path, monkeypatch):
+    """The channel set and the scenario state are read from files alone: the
+    model's engine is installed in the virtual accelerator's image, not here."""
+    from osprey_connectors.simulation import archive
+    from tests._simulator_view import write_texture_view
+
+    write_texture_view(tmp_path / "build", {"SR:BPM1:X": {"nominal": 0.5}})
+    (tmp_path / "build" / "config.yml").write_text("{}\n")
+
+    def _no_model(*args, **kwargs):
+        raise AssertionError("the start built the archive composite")
+
+    monkeypatch.setattr(archive, "build", _no_model)
+
+    assert container_lifecycle._archive_seed_state({}, tmp_path)[0] == ["SR:BPM1:X"]
 
 
 def test_reapply_without_a_simulator_view_is_a_no_op(tmp_path):
     """A render with no simulated scenarios has nothing to restore onto the rebuilt base."""
-    container_lifecycle._reapply_active_scenarios({}, tmp_path)
+    container_lifecycle._reapply_active_scenarios({}, tmp_path, object())
 
 
-def test_exported_password_is_used_when_the_dotenv_has_none(staged_archiver, monkeypatch, tmp_path):
+def test_exported_password_is_used_when_the_dotenv_has_none(
+    stubbed_start, staged_archiver, monkeypatch, tmp_path
+):
     """`osprey up` is the process that hands compose its environment.
 
     When the password is exported rather than written to `.env`, the exported
@@ -3893,26 +4006,20 @@ def test_exported_password_is_used_when_the_dotenv_has_none(staged_archiver, mon
     (tmp_path / ".env").write_text("")
     monkeypatch.setenv("MONGO_ROOT_PASSWORD", "exported-not-written")
 
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+    stubbed_start.start(detached=True)
 
     assert staged_archiver["store"]["password"] == "exported-not-written"
 
 
-def test_store_without_a_connection_block_seeds_nothing(
-    staged_archiver, monkeypatch, tmp_path, caplog
-):
+def test_store_without_a_connection_block_seeds_nothing(stubbed_start, staged_archiver, caplog):
     """A project deploying the store but declaring no connection block cannot be
     seeded. It says so and leaves the store to the normal bring-up rather than
     guessing a host — an empty archive read honestly beats a wrong one."""
     config = {key: value for key, value in ARCHIVER_CONFIG.items() if key != "archiver"}
-    monkeypatch.setattr(
-        container_lifecycle,
-        "prepare_compose_files",
-        lambda *a, **k: (config, ["docker-compose.yml"]),
-    )
+    stubbed_start.config = config
 
     with caplog.at_level(logging.WARNING):
-        container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+        stubbed_start.start(detached=True)
 
     assert "archiver.mongodb_archiver" in caplog.text
     verbs = _verbs(staged_archiver["cmds"])
@@ -4016,7 +4123,7 @@ def test_a_failed_reapply_names_the_command_that_fixes_it(monkeypatch, tmp_path)
     _active_in_the_view(monkeypatch, ["rf-thermal"])
 
     with pytest.raises(RuntimeError, match=r"osprey sim apply rf-thermal") as caught:
-        container_lifecycle._reapply_active_scenarios({}, tmp_path)
+        container_lifecycle._reapply_active_scenarios({}, tmp_path, object())
 
     assert "shows a clean machine" in str(caught.value)
     # The cause is chained rather than replaced — the original failure is what a
@@ -4024,14 +4131,14 @@ def test_a_failed_reapply_names_the_command_that_fixes_it(monkeypatch, tmp_path)
     assert isinstance(caught.value.__cause__, RuntimeError)
 
 
-def test_a_recorder_that_will_not_stop_is_reported(staged_archiver, tmp_path, caplog):
+def test_a_recorder_that_will_not_stop_is_reported(stubbed_start, staged_archiver, caplog):
     """A recorder still running writes into the collection being dropped. The
     rebuild is still right, but the breach of the quiesce invariant must be
     visible rather than swallowed by a return code nobody reads."""
     staged_archiver["returncode"] = 1
 
     with caplog.at_level(logging.WARNING):
-        container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+        stubbed_start.start(detached=True)
 
     assert "archiver-recorder" in caplog.text
     # Reported, not fatal: the seed still ran.
@@ -4043,7 +4150,7 @@ def test_a_recorder_that_will_not_stop_is_reported(staged_archiver, tmp_path, ca
     [("snappy", "snappy"), (None, "zstd")],
 )
 def test_compression_comes_from_the_service_block_not_the_knobs(
-    staged_archiver, monkeypatch, tmp_path, configured, expected
+    stubbed_start, staged_archiver, configured, expected
 ):
     """The block compressor is a property of the SERVER, not of the archive's
     shape, so it lives at `services.mongodb.compression` and deliberately not in
@@ -4055,13 +4162,9 @@ def test_compression_comes_from_the_service_block_not_the_knobs(
     config["services"] = {"mongodb": {"port_host": 27017}}
     if configured is not None:
         config["services"]["mongodb"]["compression"] = configured
-    monkeypatch.setattr(
-        container_lifecycle,
-        "prepare_compose_files",
-        lambda *a, **k: (config, ["docker-compose.yml"]),
-    )
+    stubbed_start.config = config
 
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+    stubbed_start.start(detached=True)
 
     assert staged_archiver["seeded"][0]["kwargs"]["compression"] == expected
 
@@ -4225,10 +4328,11 @@ def store_preflight(monkeypatch):
     monkeypatch.setattr(
         container_lifecycle, "get_runtime_command", lambda config: ["docker", "compose"]
     )
-    monkeypatch.setattr(
-        container_lifecycle.subprocess,
-        "run",
-        _StoreRuntime(
+    scoped(
+        monkeypatch,
+        container_lifecycle,
+        "subprocess",
+        run=_StoreRuntime(
             volumes=[f"{CHAIN_PROJECT}_archiver_mongodb_data"],
             container_env={
                 f"{CHAIN_PROJECT}-archiver-mongodb": {
@@ -4460,18 +4564,11 @@ def test_a_pinned_worker_image_builds_nothing_under_either_axis(monkeypatch, axe
 # The lowercase-proxy advisory on the env chain
 # ---------------------------------------------------------------------------
 #
-# Every container in the web-terminal stack is handed HTTP_PROXY / HTTPS_PROXY /
-# NO_PROXY under both spellings, both taken from the UPPERCASE chain name, and
-# nothing else from the chain — neither the login service nor a per-user
-# terminal reads it wholesale — so a value the chain holds only under the
-# lowercase name misses all of them. The advisory names the file and the variable, never the value,
-# and fires wherever that stack is rendered.
-
-
-def _oidc_web_config(**overrides) -> dict:
-    web_terminals = {"enabled": True, "auth": {"method": "oidc"}}
-    web_terminals.update(overrides)
-    return {"modules": {"web_terminals": web_terminals}}
+# Every container the deployment starts is handed HTTP_PROXY / HTTPS_PROXY /
+# NO_PROXY under both spellings, both taken from the UPPERCASE chain name, so a
+# value the chain holds only under the lowercase name misses every container
+# that does not read the chain wholesale. The advisory names the file and the
+# variable, never the value.
 
 
 def _chain_repo(tmp_path: Path, *, shared: str | None = None, local: str | None = None) -> Path:
@@ -4492,7 +4589,7 @@ def test_lowercase_no_proxy_without_an_uppercase_twin_is_named(tmp_path, caplog)
     )
 
     with caplog.at_level(logging.WARNING):
-        findings = container_lifecycle._warn_lowercase_proxy_names(repo, _oidc_web_config())
+        findings = container_lifecycle._warn_lowercase_proxy_names(repo)
 
     assert findings == [(".env.shared", "no_proxy")]
     message = caplog.text
@@ -4515,7 +4612,7 @@ def test_a_lowercase_name_with_its_uppercase_twin_set_anywhere_in_the_chain_is_f
     )
 
     with caplog.at_level(logging.WARNING):
-        findings = container_lifecycle._warn_lowercase_proxy_names(repo, _oidc_web_config())
+        findings = container_lifecycle._warn_lowercase_proxy_names(repo)
 
     assert findings == []
     assert "https_proxy" not in caplog.text
@@ -4528,50 +4625,16 @@ def test_the_local_file_is_named_when_it_is_the_one_that_sets_the_lowercase_name
         local="http_proxy=http://b.example.com:8080\n",
     )
 
-    assert container_lifecycle._warn_lowercase_proxy_names(repo, _oidc_web_config()) == [
-        (".env", "http_proxy")
-    ]
+    assert container_lifecycle._warn_lowercase_proxy_names(repo) == [(".env", "http_proxy")]
 
 
-@pytest.mark.parametrize(
-    "config",
-    [
-        {},
-        {"modules": {"web_terminals": {"enabled": False, "auth": {"method": "oidc"}}}},
-    ],
-    ids=["no-web-terminals", "web-terminals-off"],
-)
-def test_the_advisory_is_scoped_to_a_deployment_that_renders_web_terminals(
-    tmp_path, caplog, config
-):
-    """No web-terminal stack, no three-name passthrough, nothing to warn about."""
+def test_the_advisory_fires_on_every_deployment(tmp_path, caplog):
+    """Every container is handed each proxy setting from its uppercase name
+    only, whether or not the deployment renders web terminals."""
     repo = _chain_repo(tmp_path, shared="https_proxy=http://proxy.example.com:8080\n")
 
     with caplog.at_level(logging.WARNING):
-        findings = container_lifecycle._warn_lowercase_proxy_names(repo, config)
-
-    assert findings == []
-    assert "https_proxy" not in caplog.text
-
-
-@pytest.mark.parametrize(
-    "config",
-    [
-        _oidc_web_config(auth={"method": "password"}),
-        _oidc_web_config(auth={"method": "token"}),
-        _oidc_web_config(auth=None),
-    ],
-    ids=["password", "token", "no-auth-stanza"],
-)
-def test_the_advisory_fires_without_an_oidc_login_service(tmp_path, caplog, config):
-    """The per-user terminals miss the lowercase spelling under every auth
-    method, not only OIDC: the agent inside one reaches the model provider
-    whether or not a login service exists, and the terminal is handed each
-    proxy setting from its uppercase name only."""
-    repo = _chain_repo(tmp_path, shared="https_proxy=http://proxy.example.com:8080\n")
-
-    with caplog.at_level(logging.WARNING):
-        findings = container_lifecycle._warn_lowercase_proxy_names(repo, config)
+        findings = container_lifecycle._warn_lowercase_proxy_names(repo)
 
     assert findings == [(".env.shared", "https_proxy")]
     assert "HTTPS_PROXY" in caplog.text
@@ -4588,7 +4651,7 @@ def test_a_lowercase_name_beside_an_empty_uppercase_twin_is_named(tmp_path, capl
     )
 
     with caplog.at_level(logging.WARNING):
-        findings = container_lifecycle._warn_lowercase_proxy_names(repo, _oidc_web_config())
+        findings = container_lifecycle._warn_lowercase_proxy_names(repo)
 
     assert findings == [(".env.shared", "https_proxy")]
     assert "proxy.example.com" not in caplog.text
@@ -4599,7 +4662,7 @@ def test_an_empty_lowercase_name_is_not_named(tmp_path, caplog):
     repo = _chain_repo(tmp_path, shared="no_proxy=\n")
 
     with caplog.at_level(logging.WARNING):
-        findings = container_lifecycle._warn_lowercase_proxy_names(repo, _oidc_web_config())
+        findings = container_lifecycle._warn_lowercase_proxy_names(repo)
 
     assert findings == []
     assert "no_proxy" not in caplog.text
@@ -4608,32 +4671,25 @@ def test_an_empty_lowercase_name_is_not_named(tmp_path, caplog):
 def test_a_repo_with_no_chain_files_is_silent(tmp_path):
     repo = _chain_repo(tmp_path)
 
-    assert container_lifecycle._warn_lowercase_proxy_names(repo, _oidc_web_config()) == []
+    assert container_lifecycle._warn_lowercase_proxy_names(repo) == []
 
 
 # ---------------------------------------------------------------------------
-# deploy_up ordering: off-roster terminal containers are removed BEFORE the
+# _start_stack ordering: off-roster terminal containers are removed BEFORE the
 # host-port preflight. The orphan holds every port of the index it used to
 # serve, so a preflight that ran first would refuse the redeploy that is about
 # to reconcile it away.
 # ---------------------------------------------------------------------------
 
 
-def _record_web_deploy(monkeypatch, tmp_path, order, web_terminals):
-    """Wire deploy_up for a web-terminal config, recording the two steps under test.
+def _record_web_deploy(stubbed_start, monkeypatch, tmp_path, order, web_terminals):
+    """Wire _start_stack for a web-terminal config, recording the two steps under test.
 
     The host is answered on both questions a start asks it: the runtime is up,
     and it is the one the deployment record names.
     """
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(
-        container_lifecycle,
-        "prepare_compose_files",
-        lambda *a, **k: (
-            {"deployed_services": [], "modules": {"web_terminals": web_terminals}},
-            ["docker-compose.yml"],
-        ),
-    )
+    stubbed_start.config = {"deployed_services": [], "modules": {"web_terminals": web_terminals}}
     monkeypatch.setattr(container_lifecycle, "verify_runtime_is_running", lambda config: (True, ""))
     monkeypatch.setattr(
         container_lifecycle, "get_runtime_command", lambda config=None: ["docker", "compose"]
@@ -4651,11 +4707,13 @@ def _record_web_deploy(monkeypatch, tmp_path, order, web_terminals):
     monkeypatch.setattr(container_lifecycle, "log_endpoint_summary", lambda *a, **k: None)
 
 
-def test_deploy_up_removes_orphan_terminals_before_the_host_port_preflight(
-    monkeypatch, tmp_path, capsys
+def test_start_removes_orphan_terminals_before_the_host_port_preflight(
+    stubbed_start, monkeypatch, tmp_path, capsys
 ):
     order: list[str] = []
-    _record_web_deploy(monkeypatch, tmp_path, order, {"enabled": True, "image_source": "local"})
+    _record_web_deploy(
+        stubbed_start, monkeypatch, tmp_path, order, {"enabled": True, "image_source": "local"}
+    )
 
     def _fake_remove(_config):
         order.append("orphans")
@@ -4663,7 +4721,7 @@ def test_deploy_up_removes_orphan_terminals_before_the_host_port_preflight(
 
     monkeypatch.setattr(container_lifecycle, "remove_orphan_terminals", _fake_remove)
 
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+    stubbed_start.start(detached=True)
 
     assert order == ["orphans", "ports", "web_up"]
     out = capsys.readouterr().out
@@ -4671,14 +4729,10 @@ def test_deploy_up_removes_orphan_terminals_before_the_host_port_preflight(
     assert "ariel" in out
 
 
-def test_deploy_up_without_web_terminals_reconciles_no_orphans(monkeypatch, tmp_path):
+def test_start_without_web_terminals_reconciles_no_orphans(stubbed_start, monkeypatch, tmp_path):
     order: list[str] = []
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(
-        container_lifecycle,
-        "prepare_compose_files",
-        lambda *a, **k: ({"deployed_services": ["event_dispatcher"]}, ["docker-compose.yml"]),
-    )
+    stubbed_start.config = {"deployed_services": ["event_dispatcher"]}
     monkeypatch.setattr(container_lifecycle, "verify_runtime_is_running", lambda config: (True, ""))
     monkeypatch.setattr(
         container_lifecycle, "get_runtime_command", lambda config: ["docker", "compose"]
@@ -4691,10 +4745,16 @@ def test_deploy_up_without_web_terminals_reconciles_no_orphans(monkeypatch, tmp_
         "remove_orphan_terminals",
         lambda config: order.append("orphans"),
     )
-    monkeypatch.setattr(container_lifecycle.subprocess, "run", lambda *a, **k: completed())
+    scoped(monkeypatch, container_lifecycle, "subprocess", run=lambda *a, **k: completed())
+    scoped(
+        monkeypatch,
+        "osprey.deployment.subprocess_capture",
+        "subprocess",
+        run=lambda *a, **k: completed(),
+    )
     monkeypatch.setattr(container_lifecycle, "log_endpoint_summary", lambda *a, **k: None)
 
-    container_lifecycle.deploy_up(str(tmp_path / "config.yml"), detached=True)
+    stubbed_start.start(detached=True)
 
     assert order == []
 
@@ -4724,10 +4784,11 @@ def test_a_failed_start_still_clears_the_ca_it_staged(tmp_path, monkeypatch):
         "_build_project_image",
         lambda config, dev, env, ctx=None, compose_files=None: None,
     )
-    monkeypatch.setattr(
-        container_lifecycle.subprocess,
-        "run",
-        lambda cmd, *args, **kwargs: subprocess.CompletedProcess(
+    scoped(
+        monkeypatch,
+        container_lifecycle,
+        "subprocess",
+        run=lambda cmd, *args, **kwargs: subprocess.CompletedProcess(
             list(cmd), 0, stdout="", stderr=""
         ),
     )
@@ -4782,7 +4843,7 @@ def _ownership_probe_with(monkeypatch, containers=(), *, fails: bool = False):
         def volumes_for_project(self, project):
             return [Resource("volume", f"{project}_data", {})]
 
-    monkeypatch.setattr(container_lifecycle, "_ownership_probe", lambda config: _Probe())
+    monkeypatch.setattr(container_lifecycle, "_ownership_probe", lambda config, **_: _Probe())
 
 
 def _start_until_the_host(monkeypatch, tmp_path, *, web_terminals: bool = True):
@@ -4992,14 +5053,16 @@ def _host_whose_setting_says_docker(monkeypatch):
         "_compose_provider",
         lambda config=None, runtime=None: probed.append(runtime) or ComposeProvider.DOCKER_V2,
     )
-    monkeypatch.setattr(
-        subprocess,
-        "run",
-        lambda cmd, env=None, **kwargs: (
-            runs.append({"cmd": list(cmd), "env": dict(env or {})})
-            or subprocess.CompletedProcess(list(cmd), 0, "", "")
-        ),
-    )
+
+    def _run(cmd, env=None, **kwargs):
+        runs.append({"cmd": list(cmd), "env": dict(env or {})})
+        return subprocess.CompletedProcess(list(cmd), 0, "", "")
+
+    for spawner in (
+        "osprey.deployment.subprocess_capture",
+        "osprey.deployment.web_terminals.provision",
+    ):
+        scoped(monkeypatch, spawner, "subprocess", run=_run)
     return runs, probed
 
 
@@ -5082,3 +5145,90 @@ def test_down_given_the_pair_stops_it_without_reading_the_record(monkeypatch, tm
     assert [run["cmd"][0] for run in downs] == ["podman", "podman"]
     assert [run["env"]["COMPOSE_PROJECT_NAME"] for run in downs] == ["planned-name"] * 2
     assert set(probed) == {"podman"}
+
+
+def _dispatcher_on_the_host(tmp_path, port):
+    """A config whose repo root is ``tmp_path`` and whose dispatcher binds ``port`` on the host."""
+    return {
+        "project_root": str(tmp_path),
+        "services": {"event_dispatcher": {"network": "host", "port": port}},
+    }
+
+
+def test_a_passing_port_preflight_records_the_host_network_ports(monkeypatch, tmp_path):
+    from osprey.deployment import host_ports
+
+    monkeypatch.setattr(host_ports, "_port_is_free", lambda host, port: True)
+    config = _dispatcher_on_the_host(tmp_path, 19190)
+
+    container_lifecycle._preflight_host_ports(config, [])
+
+    assert host_ports.read_host_network_ports(tmp_path) == {
+        service: frozenset(found)
+        for service, found in host_ports.host_network_ports(config).items()
+    }
+    assert host_ports.read_host_network_ports(tmp_path)["event-dispatcher"] == {19190}
+
+
+def test_a_refused_port_preflight_keeps_the_previous_host_network_ports(monkeypatch, tmp_path):
+    from osprey.deployment import host_ports
+
+    host_ports.write_host_network_ports(tmp_path, {"event-dispatcher": [19191]})
+    monkeypatch.setattr(host_ports, "_port_is_free", lambda host, port: False)
+    monkeypatch.setattr(host_ports, "_run_runtime_ps", lambda config=None: "")
+    monkeypatch.setattr(container_lifecycle, "_report_port_conflicts", lambda conflicts: None)
+    config = _dispatcher_on_the_host(tmp_path, 19190)
+
+    with pytest.raises(RuntimeError, match="host port preflight failed"):
+        container_lifecycle._preflight_host_ports(config, [])
+
+    assert host_ports.read_host_network_ports(tmp_path) == {"event-dispatcher": {19191}}
+
+
+#: A lane's certificate set as the oldest deployments minted it, under ``data/``.
+_DATA_TREE_CERTS = (
+    "bridge/proxy.key_secret",
+    "bridge/clients/publisher.key",
+    "queueserver/publisher.key_secret",
+    "queueserver/proxy.key",
+)
+
+
+@pytest.mark.parametrize("lane_key", LANE_KEYS)
+@pytest.mark.parametrize("args", [["up", "-d"], ["restart", "-d"]], ids=" ".join)
+def test_a_start_on_certificates_under_the_data_tree_is_refused_and_mints_nothing(
+    tmp_path: Path, lane_key: str, args: list[str]
+) -> None:
+    """``data/<lane>_curve/`` stops a start at verb entry; the old keys stay where they are."""
+    from click.testing import CliRunner
+
+    from osprey.cli.main import cli
+    from osprey.repo_retired import RetiredRootRefused, refuse_retired_layout
+    from osprey.utils.workspace import RUNTIME_DIR_RELPATH
+
+    repo = tmp_path / "demo"
+    repo.mkdir()
+    (repo / "profile.yml").write_text("name: demo\n", encoding="utf-8")
+    old = repo / "data" / f"{lane_key}_curve"
+    for rel in _DATA_TREE_CERTS:
+        (old / rel).parent.mkdir(parents=True, exist_ok=True)
+        (old / rel).write_bytes(f"minted {rel}\n".encode())
+    before = {
+        path.relative_to(repo).as_posix(): path.read_bytes() if path.is_file() else None
+        for path in sorted(repo.rglob("*"))
+    }
+    with pytest.raises(RetiredRootRefused) as refusal:
+        refuse_retired_layout(repo)
+    assert [(move.old, move.new) for move in refusal.value.layout.moves] == [
+        (f"data/{lane_key}_curve", f"{RUNTIME_DIR_RELPATH}/{lane_key}_curve")
+    ]
+
+    result = CliRunner().invoke(cli, [*args, "--repo", str(repo)])
+
+    assert result.exit_code == 1, result.output
+    assert result.output.count(refusal.value.format_message()) == 1, result.output
+    assert {
+        path.relative_to(repo).as_posix(): path.read_bytes() if path.is_file() else None
+        for path in sorted(repo.rglob("*"))
+    } == before
+    assert not (repo / RUNTIME_DIR_RELPATH).exists()

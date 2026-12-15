@@ -1,0 +1,79 @@
+{
+ "record": "osprey-mml-record/1",
+ "value": {
+  "class": "struct",
+  "elements": [
+   [
+    {
+     "class": "double",
+     "data": [
+      "402c000000000000"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    },
+    {
+     "class": "char",
+     "rows": [
+      "zzl_quiet"
+     ],
+     "size": [
+      1,
+      9
+     ]
+    },
+    {
+     "class": "cell",
+     "data": [
+      {
+       "class": "double",
+       "data": [
+        "3ff0000000000000"
+       ],
+       "size": [
+        1,
+        1
+       ]
+      },
+      {
+       "class": "char",
+       "rows": [
+        "two"
+       ],
+       "size": [
+        1,
+        3
+       ]
+      }
+     ],
+     "size": [
+      1,
+      2
+     ]
+    },
+    {
+     "class": "double",
+     "data": [
+      "0000000000000000"
+     ],
+     "size": [
+      1,
+      1
+     ]
+    }
+   ]
+  ],
+  "fields": [
+   "n",
+   "name",
+   "args",
+   "outputs"
+  ],
+  "size": [
+   1,
+   1
+  ]
+ }
+}

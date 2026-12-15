@@ -28,7 +28,9 @@ this module owns that sequence once, parameterized by the
     downgrade is observed on the next dispatch.
 7.  ``dispatcher.run`` — with an ``on_run_id`` callback that persists the run id
     (non-terminal ``in_flight``) BEFORE the long worker poll, so reconcile can
-    re-attach after a crash mid-poll.
+    re-attach after a crash mid-poll. While the poll waits, an adapter with the
+    optional :class:`~osprey.bridges.core.ports.ProgressReporter` port is shown what
+    the run is doing, and once more how it ended; nothing in that can fail the run.
 8.  Settle the terminal result off the persisted entry: a retryable failure is parked
     in the retry queue (:func:`osprey.bridges.core.retry_queue.park` — the drain
     replays it later; no history is written for an unfinished exchange); anything else
@@ -61,7 +63,7 @@ from .dispatch_client import DispatchClient
 from .errors import UndeliverableError
 from .history import ConversationHistory
 from .people import asker_of, room_payload
-from .ports import RESERVED_ENTRY_KEYS, ChannelOps, InputDownload, RoomRoster
+from .ports import RESERVED_ENTRY_KEYS, ChannelOps, InputDownload, ProgressReporter, RoomRoster
 
 logger = logging.getLogger(__name__)
 
@@ -213,6 +215,8 @@ def _dispatch(
     message_id: str,
     text: str,
     extra: Mapping[str, Any] | None,
+    *,
+    report: Callable[[Mapping[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """Fire one dispatch for ``message_id``, persisting its run id mid-handshake.
 
@@ -221,11 +225,53 @@ def _dispatch(
     crash-safety persister (:func:`_run_id_persister`) and none can drift. An empty (or
     absent) ``extra`` is sent as no ``extra`` at all, keeping a text-only dispatch's
     payload identical whether or not the engine looked for context to attach.
+
+    ``report`` (the live pipeline's, see :func:`_progress_report`) is handed what the
+    run is doing on every poll that says so, as ``status: "running"``, and once more
+    after the run with the result's own ``status`` and the last progress seen.
     """
-    persist = _run_id_persister(dedup, message_id)
+    kwargs: dict[str, Any] = {"on_run_id": _run_id_persister(dedup, message_id)}
     if extra:
-        return dispatcher.run(text, extra=dict(extra), on_run_id=persist)
-    return dispatcher.run(text, on_run_id=persist)
+        kwargs["extra"] = dict(extra)
+    if report is None:
+        return dispatcher.run(text, **kwargs)
+
+    last: dict[str, Any] = {}
+
+    def running(progress: Mapping[str, Any]) -> None:
+        last.clear()
+        last.update(progress)
+        report({**progress, "status": "running"})
+
+    result = dispatcher.run(text, on_progress=running, **kwargs)
+    report({**last, "status": result.get("status")})
+    return result
+
+
+def _progress_report(
+    ops: ChannelOps, entry: Mapping[str, Any]
+) -> Callable[[Mapping[str, Any]], None] | None:
+    """How the entry's run reports progress into its conversation, or ``None``.
+
+    ``None`` for an adapter without the optional
+    :class:`~osprey.bridges.core.ports.ProgressReporter` port. A reporter that raises
+    breaks its contract; the raise is logged and the run goes on, so a fault in showing
+    progress can never cost the answer.
+    """
+    if not isinstance(ops, ProgressReporter):
+        return None
+
+    def report(progress: Mapping[str, Any]) -> None:
+        try:
+            ops.post_progress(entry, progress)
+        except Exception:
+            logger.warning(
+                "progress report failed for %s; the run continues",
+                entry.get("history_key"),
+                exc_info=True,
+            )
+
+    return report
 
 
 def _capability_probe(deps: PipelineDeps, capability: str) -> Callable[[], bool]:
@@ -433,7 +479,14 @@ def handle_event(event: Any, deps: PipelineDeps) -> str:
     entry = deps.dedup.get(parsed.message_id) or entry
     extra = build_extra(deps, entry, history_key=parsed.history_key, reply_to=reply_to)
 
-    result = _dispatch(deps.dispatcher, deps.dedup, parsed.message_id, parsed.text, extra)
+    result = _dispatch(
+        deps.dispatcher,
+        deps.dedup,
+        parsed.message_id,
+        parsed.text,
+        extra,
+        report=_progress_report(deps.ops, entry),
+    )
 
     # Settle the terminal result off the persisted entry — independent of the
     # inbound event, exactly like the drain and reconcile paths.

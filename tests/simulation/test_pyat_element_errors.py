@@ -21,9 +21,6 @@ import numpy as np
 import pytest
 from lume_pyat.exceptions import OrbitSolveError, UnknownElementError
 
-from osprey.facility.build import build_facility
-from osprey.facility.errors import FacilityBuildError
-from osprey.facility.records import FacilityRecords
 from osprey.facility.views.simulator import simulator_wiring
 from osprey.simulation.engines import pyat as engine
 from osprey.simulation.engines import pyat_faults
@@ -35,6 +32,10 @@ from osprey.simulation.engines.pyat_faults import (
     fault_variables,
     multipole_field,
 )
+from osprey_facility.build import build_facility
+from osprey_facility.errors import FacilityBuildError
+from osprey_facility.records import FacilityRecords
+from tests._builds import FRAMEWORK_CHECKS
 from tests.facility._synthetic_trees import plain_tree, write_tree
 
 # -- the roster, from the wiring alone ---------------------------------------------
@@ -238,7 +239,7 @@ def test_a_multipole_field_names_its_polynomial_and_index(field: str, expected: 
 
 def _tree(faults: dict[str, Any], settings: dict[str, Any] | None = None) -> dict[str, Any]:
     tree = plain_tree()
-    tree["models.yaml"] = [
+    tree["simulation/models.yaml"] = [
         {
             "name": "optics",
             "engine": "pyat",
@@ -249,7 +250,7 @@ def _tree(faults: dict[str, Any], settings: dict[str, Any] | None = None) -> dic
             ],
         }
     ]
-    tree["scenarios/seeded.yaml"] = {"faults": {"optics": faults}}
+    tree["simulation/scenarios/seeded.yaml"] = {"faults": {"optics": faults}}
     return tree
 
 
@@ -262,7 +263,11 @@ def _tree(faults: dict[str, Any], settings: dict[str, Any] | None = None) -> dic
     ids=["engine-names", "element-map"],
 )
 def test_a_scenario_seeds_element_errors(tmp_path: Path, faults: dict[str, Any]) -> None:
-    document = build_facility(write_tree(tmp_path / "facility", _tree(faults)), project_name="demo")
+    document = build_facility(
+        write_tree(tmp_path / "facility", _tree(faults)),
+        project_name="demo",
+        extra_checks=FRAMEWORK_CHECKS,
+    )
 
     assert [s["faults"] for s in document["scenarios"]] == [{"optics": faults}]
 
@@ -281,7 +286,11 @@ def test_a_scenario_element_error_outside_the_roster_stops(
     tmp_path: Path, faults: dict[str, Any], kind: str, names: str
 ) -> None:
     with pytest.raises(FacilityBuildError) as stopped:
-        build_facility(write_tree(tmp_path / "facility", _tree(faults)), project_name="demo")
+        build_facility(
+            write_tree(tmp_path / "facility", _tree(faults)),
+            project_name="demo",
+            extra_checks=FRAMEWORK_CHECKS,
+        )
 
     assert stopped.value.kind == kind
     assert names in str(stopped.value)
@@ -301,7 +310,9 @@ def test_a_scenario_seeds_errors_on_elements_the_settings_declare(
     settings = _declaring({"element": "BEND_1", "multipoles": True}, {"element": "BEND_2"})
     tree = _tree(faults, settings)
 
-    document = build_facility(write_tree(tmp_path / "facility", tree), project_name="demo")
+    document = build_facility(
+        write_tree(tmp_path / "facility", tree), project_name="demo", extra_checks=FRAMEWORK_CHECKS
+    )
 
     assert [s["faults"] for s in document["scenarios"]] == [{"optics": faults}]
 
@@ -323,7 +334,9 @@ def test_a_declared_element_holds_a_scenario_to_the_slots_it_declares(
 
     with pytest.raises(FacilityBuildError) as stopped:
         build_facility(
-            write_tree(tmp_path / "facility", _tree(faults, settings)), project_name="demo"
+            write_tree(tmp_path / "facility", _tree(faults, settings)),
+            project_name="demo",
+            extra_checks=FRAMEWORK_CHECKS,
         )
 
     assert stopped.value.kind == kind
@@ -344,12 +357,13 @@ def test_the_scenario_check_refuses_a_declaration_as_the_build_does(
 ) -> None:
     settings = _declaring(*items)
     with pytest.raises(ErrorElementsError) as built:
-        fault_variables(_tree({})["models.yaml"][0]["wiring"], settings)
+        fault_variables(_tree({})["simulation/models.yaml"][0]["wiring"], settings)
 
     with pytest.raises(FacilityBuildError) as stopped:
         build_facility(
             write_tree(tmp_path / "facility", _tree({"Q1/dx": 1.0e-4}, settings)),
             project_name="demo",
+            extra_checks=FRAMEWORK_CHECKS,
         )
 
     assert (stopped.value.kind, stopped.value.record_id) == ("engine-invalid", "optics")
@@ -363,18 +377,21 @@ def test_the_scenario_check_refuses_a_declaration_as_the_build_does(
 def test_a_refused_declaration_stops_the_build_once_with_or_without_a_scenario(
     tmp_path: Path, element: str, named: bool
 ) -> None:
-    from osprey.facility.build import LATER_STAGES
-    from osprey.facility.validate import run_stages
+    from osprey_facility.build import LATER_STAGES
+    from osprey_facility.validate import run_stages
 
     settings = _declaring({"element": element})
     tree = _tree({"Q1/dx": 1.0e-4}, settings)
     if not named:
-        del tree["scenarios/seeded.yaml"]
+        del tree["simulation/scenarios/seeded.yaml"]
     with pytest.raises(ErrorElementsError) as built:
-        fault_variables(tree["models.yaml"][0]["wiring"], settings)
+        fault_variables(tree["simulation/models.yaml"][0]["wiring"], settings)
 
     report = run_stages(
-        write_tree(tmp_path / "facility", tree), project_name="demo", later=LATER_STAGES
+        write_tree(tmp_path / "facility", tree),
+        project_name="demo",
+        later=LATER_STAGES,
+        extra_checks=FRAMEWORK_CHECKS,
     )
     errors = report.errors
 
@@ -389,7 +406,9 @@ def test_an_error_on_an_unbound_element_stops_a_model_that_does_not_declare_it(
 ) -> None:
     with pytest.raises(FacilityBuildError) as stopped:
         build_facility(
-            write_tree(tmp_path / "facility", _tree({"BEND_1/dB2": 0.5})), project_name="demo"
+            write_tree(tmp_path / "facility", _tree({"BEND_1/dB2": 0.5})),
+            project_name="demo",
+            extra_checks=FRAMEWORK_CHECKS,
         )
 
     assert stopped.value.kind == "engine-invalid"
@@ -722,8 +741,9 @@ def _config(project: Path, defaults: list[str]) -> dict[str, Any]:
 def test_a_default_scenario_seeds_element_errors_at_boot(
     built_demo: Any, demo: dict[str, Any], tmp_path: Path
 ) -> None:
-    from osprey.simulation.apply import activate_default_scenarios, resolve_simulation_state_dir
+    from osprey.simulation.apply import activate_default_scenarios
     from osprey_connectors.simulation.composite import Composite
+    from osprey_connectors.workspace import resolve_simulation_state_dir
 
     seeded = {"faults": {MODEL: {"writes": {f"{demo['quad']}/dx": 1.0e-4}}}}
     broken = {"faults": {MODEL: {"writes": {f"{demo['quad']}/dB1": 50.0}}}}

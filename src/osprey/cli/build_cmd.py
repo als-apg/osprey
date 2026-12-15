@@ -34,12 +34,14 @@ persistence (config overrides, convention artifacts, MCP servers) in
 
 from __future__ import annotations
 
+import contextlib
 import difflib
 import errno
 import json
 import os
 import shlex
 import shutil
+import subprocess
 import sys
 import time
 from collections.abc import Iterable, Mapping, Sequence
@@ -50,10 +52,11 @@ from uuid import uuid4
 
 import click
 
+from osprey.apps.boundary import check_apps, checked_apps
 from osprey.apps.errors import AppManifestError, AppsRefusedError, Violation, refusal_lines
 from osprey.apps.loader import ROOT_LOGIN, DeploymentApps, check_deployment
 from osprey.deployment.compose_generator import TEMPLATE_FILENAME
-from osprey.deployment.compose_merge import MERGED_COMPOSE_FILENAME
+from osprey.deployment.errors import DeploymentPreconditionError
 from osprey.deployment.members import WORKSPACE_MEMBERS
 from osprey.deployment.wheel_build import (
     DEPLOYMENT_PACKAGES_DIRNAME,
@@ -61,18 +64,29 @@ from osprey.deployment.wheel_build import (
     build_deployment_packages,
     is_secret_file,
 )
-from osprey.facility.errors import FacilityBuildError, FacilityBuildWarning
-from osprey.profiles.providers import PROVIDERS_FILENAME, load_provider_catalog
+from osprey.profiles.providers import (
+    PACKAGED_CATALOG_FILENAME,
+    PROVIDERS_FILENAME,
+    load_provider_catalog,
+)
+from osprey.repo_layout import entry as root_entry
+from osprey.repo_layout import image_excluded_rows, paths
 from osprey.utils.config_writer import (
     config_edit_session,
     flush_config_edits,
     load_config_document,
     save_config_document,
 )
-from osprey.utils.workspace import IMAGE_DIR_NAME, STATE_DIR_NAME, STATE_ZONE_DIRS
+from osprey.utils.workspace import (
+    IMAGE_DIR_NAME,
+    PROTECTED_PATHS_CONFIG_KEY,
+    STATE_DIR_NAME,
+    STATE_ZONE_DIRS,
+)
 from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.logger import get_logger
 from osprey_connectors.workspace import BUILD_DIR_NAME
+from osprey_facility.errors import FacilityBuildWarning, FacilityError
 
 from .build_environment import (
     _create_project_venv,
@@ -89,6 +103,7 @@ from .build_injectors import (
     _inject_dispatch,
     _inject_gchat_bridge,
     _inject_limits_database,
+    _inject_model_solver,
     _inject_nextcloud_bridge,
     _inject_optimizer,
     _inject_optimizer_web,
@@ -115,11 +130,11 @@ from .build_persistence import (
     _apply_conventions,
     _persist_artifact_server,
     _persist_mcp_servers,
-    _profile_known_root_entries,
     _register_convention_artifacts,
     _resolve_context_roster,
 )
 from .build_profile_presets import bundled_service_names, bundled_services_dir
+from .precondition_refusal import render_precondition_refusal
 from .repo_resolver import PROFILE_FILENAME, find_repo_root, repo_option
 from .templates.manager import TemplateManager
 
@@ -127,9 +142,11 @@ if TYPE_CHECKING:
     from osprey.apps.agents import AppAgent
     from osprey.apps.manifest import AppManifest
     from osprey.apps.rules import LoginSelection
-    from osprey.facility.build import FacilityDocument
-    from osprey.facility.render import WrittenViews
-    from osprey.facility.roots import FacilityRoots
+    from osprey.deployment.engine_image import BoundEngines
+    from osprey.facility.views.outputs import WrittenViews
+    from osprey_facility.build import FacilityDocument
+    from osprey_facility.engine_packages import EngineDeclaration
+    from osprey_facility.roots import FacilityRoots
 
     from .build_profile_model import BuildProfile
     from .profile_root import ProfileKind
@@ -182,7 +199,6 @@ __all__ = [
     "_persist_artifact_server",
     "_persist_mcp_servers",
     "_plan_project_venv",
-    "_profile_known_root_entries",
     "_register_convention_artifacts",
     "_resolve_context_roster",
     "_resolve_osprey_spec",
@@ -202,16 +218,16 @@ __all__ = [
 #: so ``build/`` remains the only directory a repo's ``.gitignore`` has to name.
 _STAGE_DIRNAME = ".tmp"
 
-#: Repo-root entries that are NOT source, and so never enter a container image:
-#: the two derived zones, git's own directory, the merged compose document a
-#: deploy writes at the root, and every ``.env`` variant. This is the
+#: Repo-root entries that are NOT source, and so never enter a container image
+#: by their fixed name: the deployment-root rows flagged ``image_excluded``
+#: (:mod:`osprey.repo_layout`) — the two derived zones, git's own directory and
+#: the merged compose document a deploy writes at the root. This is the
 #: ``.gitignore`` the emitted repo ships, said in Python — a container gets what
-#: a fresh clone gets. Secrets are excluded here rather than left to the image's
-#: ``.dockerignore``, because this is the copy that decides what the build
-#: context contains at all.
-_NON_SOURCE_ROOT_ENTRIES: frozenset[str] = frozenset(
-    {BUILD_DIR_NAME, STATE_DIR_NAME, ".git", MERGED_COMPOSE_FILENAME}
-)
+#: a fresh clone gets. It is matched against the names at the root, which
+#: :func:`osprey.repo_layout.check_layout` holds by refusing a nested path on such
+#: a row. Every ``.env`` variant, the repo's Claude Code files and its
+#: ``.dockerignore`` are left out by :func:`_stage_source_zone`'s other clauses.
+_NON_SOURCE_ROOT_ENTRIES: frozenset[str] = frozenset(paths(image_excluded_rows()))
 
 #: The interpreter every OSPREY process inside a container image is launched
 #: with — MCP servers, framework hooks, and the registry's
@@ -609,6 +625,29 @@ def _prune_runtime_state_from_stage(zones: _RenderZones, *, renders: Sequence[Pa
         state = render / STATE_DIR_NAME
         if state.is_dir() and not any(state.iterdir()):
             state.rmdir()
+
+
+def _report_panels_not_served(stage: Path, renders: Sequence[Path]) -> None:
+    """Print one warning per panel in a staged render the web terminal will not serve.
+
+    Run after the lifecycle phases, because a ``post_build`` step is what writes
+    ``panels/`` into a render, and before the swap, on the tree the server will
+    scan. Advisory: the build does not stop for it.
+
+    Args:
+        stage: The staged deployment render, shown as ``build/``.
+        renders: The staged login renders, each a directory of ``stage``.
+    """
+    from osprey.deployment.web_terminals.lint import panels_not_served
+
+    from . import output
+
+    shown = [(stage, BUILD_DIR_NAME)] + [
+        (render, f"{BUILD_DIR_NAME}/{render.name}") for render in renders
+    ]
+    for render, shown_as in shown:
+        for finding in panels_not_served(render, shown_as=shown_as):
+            output.note(f"⚠ [{finding.code}] {finding.message}")
 
 
 def _backup_outgoing_claude_artifacts(zones: _RenderZones) -> Path | None:
@@ -1190,7 +1229,10 @@ def _service_existence_errors(config: Mapping[str, Any], render_root: Path) -> l
 
 
 def _render_compose_files(
-    zones: _RenderZones, runtime_root: str | None = None, dev_mode: bool = False
+    zones: _RenderZones,
+    runtime_root: str | None = None,
+    dev_mode: bool = False,
+    declaration: EngineDeclaration | None = None,
 ) -> dict[str, Any] | None:
     """Render the deployment's compose files into the staged tree.
 
@@ -1233,6 +1275,9 @@ def _render_compose_files(
         dev_mode: ``--dev`` — stage a wheel from the local checkout into each
             service build context and emit the ``OSPREY_DEV`` build arg, so the
             images run this checkout instead of the pinned release.
+        declaration: The machine's engine declaration, staged into the VA build
+            context by the same producer the engine image is built from;
+            ``None`` stages nothing.
 
     Returns:
         The loaded config, for callers that need the deployment's identity;
@@ -1274,6 +1319,7 @@ def _render_compose_files(
             output_root=".",
             deployed_config_dir=BUILD_DIR_NAME,
             layer_root=str(zones.stage),
+            declaration=declaration,
         )
         # The web terminals' copy of the channel catalog, staged once for the
         # whole roster at build/web_terminals/channels.json, from the same
@@ -1285,10 +1331,20 @@ def _render_compose_files(
         # the service directories the config names — is spelled relative to the
         # staged tree, which is what the render itself was rooted at.
         network_errors = _network_check_errors(config, compose_files)
+        from osprey.deployment import run_once
+        from osprey.deployment.container_lifecycle import merged_compose_services
+
+        run_once_errors = run_once.declaration_errors(
+            merged_compose_services([Path(path) for path in compose_files])
+        )
     finally:
         os.chdir(previous)
     if network_errors:
         raise click.UsageError("Network axis check failed:\n  - " + "\n  - ".join(network_errors))
+    if run_once_errors:
+        raise click.UsageError(
+            "Run-once declarations are refused:\n  - " + "\n  - ".join(run_once_errors)
+        )
     # Not reported here: the render phase's `compose files` step fires the
     # moment this returns and says the same thing.
     logger.debug("Rendered %d compose file(s)", len(compose_files))
@@ -1313,7 +1369,6 @@ def _warn_if_deployment_running(config: dict[str, Any] | None, project_name: str
     no warning rather than a failed build.
     """
     import functools
-    import subprocess
 
     try:
         from osprey.deployment.compose_generator import (
@@ -1401,8 +1456,8 @@ class _SharedRenderInputs(NamedTuple):
     Keyed on the digest of the corpus TEXT
     (:func:`~osprey.services.graph_store.seeder.ttl_sha256`),
     which is the same number the index's ``meta`` row and the store's seed
-    marker carry. A file key would not work: each render pass re-copies the
-    profile's ``data/`` tree, so the staged corpus is a different file with a
+    marker carry. A file key would not work: each render pass re-assembles the
+    render's ``data/`` tree, so the staged corpus is a different file with a
     fresh mtime every time, and a stat key would miss on every pass. Hashing a
     few megabytes costs milliseconds, and the builder reads the text anyway.
     """
@@ -1425,23 +1480,30 @@ class _SharedRenderInputs(NamedTuple):
     """
 
     facility: FacilityDocument
-    """The facility file, built once from ``data/facility/`` before any render.
+    """The facility file, built once from ``facility/`` before any render.
 
-    Every render of one build copies the same profile ``data/`` tree, so the
+    Every render of one build copies the same profile ``facility/`` tree, so the
     file is a fact about the build: built once, identified by the sha256 of the
     tree, and written byte-equal at the root of every render.
     """
 
     facility_sha256: str
-    """The sha256 of the ``data/facility/`` tree :attr:`facility` was built from."""
+    """The sha256 of the ``facility/`` tree :attr:`facility` was built from."""
 
     facility_roots: FacilityRoots | None = None
     """Where the build read machine facts and the deployment's own content.
 
     Resolved once from the profile (``BuildProfile.resolved_facility_roots``)
     before any render, so every render reads the same two roots. ``None``
-    means the single tree ``<data>/facility`` playing both roles, as for every
+    means the single tree ``facility/`` playing both roles, as for every
     deployment without ``machine:``.
+    """
+
+    engines: BoundEngines | None = None
+    """The declared engines this build bound, or ``None`` when none is declared.
+
+    Bound once, around the facility build and every render, so each render
+    writes the same engine record beside its facility file.
     """
 
     profile_overlays: tuple[Path, ...] = ()
@@ -1541,6 +1603,36 @@ class _SharedRenderInputs(NamedTuple):
     The deployment is rendered twice, once for the host and once for its
     image, and both record the same identity: the first says how it was
     chosen, the second logs it at DEBUG. ``None`` says it every time.
+    """
+
+    staging_runs: bool = True
+    """Whether this build runs its ``pre_build`` steps, which stage CANOPY.
+
+    ``False`` under ``--skip-lifecycle``: nothing is staged, so the CANOPY
+    panel leaves the deployment's render and every layer's alike
+    (:func:`~osprey.cli.build_profile_canopy.without_unstaged_panel`).
+    """
+
+    logins: tuple[tuple[Path, str, Any], ...] | None = None
+    """Every login file of the build, resolved once: ``(file, project, resolved)``.
+
+    Resolved before the deployment's render, because the protected-path set is
+    computed across the deployment and every login, and reused by each render
+    that is made from a login — the host-side one and its image copy — so all
+    of them render what the set was computed from. ``None`` for a render that
+    belongs to no build; each render then resolves its login itself
+    (:func:`_layer_render`).
+    """
+
+    protected_paths: tuple[str, ...] | None = None
+    """The deployment's protected-path entries, written into every render.
+
+    The union across the deployment's profile and each login
+    (:func:`~osprey.cli.build_protected_paths.emit_protected_paths`), written
+    under :data:`~osprey.utils.workspace.PROTECTED_PATHS_CONFIG_KEY` — an empty
+    list when the profile names none. ``None`` for a render that belongs to no
+    build, which writes no key: a set it did not compute would read as one the
+    build vouches for.
     """
 
 
@@ -2107,7 +2199,7 @@ def _build_graph_index(
 
     The corpus is read here for that digest and read again by the builder. Two
     reads of a file this build staged itself and nothing else writes, in
-    exchange for a memo key that survives the ``data/`` tree being re-copied
+    exchange for a memo key that survives the render's ``data/`` tree being re-copied
     with fresh mtimes for every pass.
 
     A corpus that cannot be turned into an index is a warning and no index.
@@ -2278,7 +2370,7 @@ def _listed_kinds(build_profile: Any, repo_root: Path) -> dict[str, str]:
     local-path ``dependencies`` entry; nothing is built or imported.
     """
     from osprey.apps.rules import deployment_packages
-    from osprey.facility.kinds import listed_kinds
+    from osprey_facility.kinds import listed_kinds
 
     return listed_kinds(
         deployment_packages(
@@ -2289,7 +2381,7 @@ def _listed_kinds(build_profile: Any, repo_root: Path) -> dict[str, str]:
 
 def _judges_kinds(build_profile: Any, content_dir: Path | None) -> bool:
     """Whether this tree is where its listed measurement kinds are judged."""
-    from osprey.facility.kinds import judged_here
+    from osprey_facility.kinds import judged_here
 
     return judged_here(
         mounted=content_dir is not None,
@@ -2303,7 +2395,7 @@ def _stated_machine_route(profile_path: Path) -> str | None:
     Read straight from the profile file, because the mirror guard that names
     it runs before the profile is resolved. ``machine:`` is root-only, so the
     file itself is the one place it can be stated. ``None`` when the file is
-    unreadable or states none, so the remedy falls back to ``data/facility/``.
+    unreadable or states none, so the remedy falls back to ``facility/``.
     """
     import yaml
 
@@ -2382,7 +2474,7 @@ def _render_project(
             not identify it — the deployment's container copy renders with it
             set too).
         repair: Whether the render may write into the profile: seed a
-            ``web-terminal-context/<user>/`` directory for each roster user
+            ``agent/context/<user>/`` directory for each roster user
             without one. ``False`` renders from the profile as it stands and
             writes nothing outside ``output_dir``.
 
@@ -2400,7 +2492,11 @@ def _render_project(
         missing_posture_errors,
     )
     from .build_profile_archiver import va_archiver_config_overrides
-    from .build_profile_deploy import deploy_config_overrides, profile_dispatch_tier
+    from .build_profile_deploy import (
+        deploy_config_overrides,
+        profile_dispatch_tier,
+        web_image_axis_overrides,
+    )
     from .build_profile_health import health_config_overrides
     from .build_profile_panels import (
         apply_panel_selection,
@@ -2422,13 +2518,14 @@ def _render_project(
         enabled_watchdogs,
         watchdog_config_overrides,
     )
+    from .build_protected_paths import root_entry_names
     from .profile_conventions import (
         convention_selections,
         library_selection,
         profile_artifact_lists,
         render_convention_selections,
     )
-    from .templates.claude_code import watchdog_hook_selection
+    from .templates.claude_code import edit_guard_hook_selection, watchdog_hook_selection
     from .validate_claude_artifacts import (
         agent_model_pin_errors,
         validate_agent_tools_against_permissions,
@@ -2460,12 +2557,17 @@ def _render_project(
     effective_artifacts = manager._effective_artifacts(data_bundle, artifacts or None)
     # The trigger hook follows the block, whatever `hooks:` says: an enabled
     # watchdog watches every session, and with none the hook ships nowhere.
+    # The edit guard follows the profile's `remove_deny` the same way: a lifted
+    # Edit is gated in every render, and a denied one ships no guard.
     if effective_artifacts is not None:
         effective_artifacts = {
             **effective_artifacts,
-            "hooks": watchdog_hook_selection(
-                effective_artifacts.get("hooks") or [],
-                bool(enabled_watchdogs(build_profile.watchdogs)),
+            "hooks": edit_guard_hook_selection(
+                watchdog_hook_selection(
+                    effective_artifacts.get("hooks") or [],
+                    bool(enabled_watchdogs(build_profile.watchdogs)),
+                ),
+                _profile_lifts_edit(build_profile),
             ),
         }
 
@@ -2499,6 +2601,8 @@ def _render_project(
     # facility file reaches the render only after them, so the name travels
     # from the build's in-memory facility document.
     context["facility_name"] = _facility_display_name(shared.facility, project_name)
+    # A login's image is the deployment's image plus its own render (#3322).
+    context["from_deployment_image"] = not deployment
 
     # The facility description is the profile's when the render names its
     # path, `rules/facility`: the convention copy carries the profile's file in
@@ -2508,15 +2612,13 @@ def _render_project(
     if FACILITY_RULE_PATH_ENTRY in convention_selections(profile_artifact_lists(build_profile)):
         context["profile_owns_facility_rule"] = True
 
-    # The profile's own tree is the only one there is: `data:` is required of
-    # every profile file, so nothing falls back to a packaged bundle here.
-    data_root = build_profile.resolved_data_root(repo_root)
-    assert data_root is not None  # `data:` required; narrows for type-checkers
     # The facility roots the build resolved once. A render outside a build
     # (no roots handed over) reads the single tree, as before `machine:`.
-    from osprey.facility.roots import FacilityRoots
+    from osprey_facility.roots import FacilityRoots
 
-    facility_roots = shared.facility_roots or FacilityRoots.single(data_root / "facility")
+    facility_roots = shared.facility_roots or FacilityRoots.single(
+        repo_root / root_entry("facility").path
+    )
 
     # Every edit of the render's config.yml — the template's own ownership
     # registration, the overrides, the projections, the service injectors, the
@@ -2541,7 +2643,7 @@ def _render_project(
             context=context,
             force=True,
             artifacts=effective_artifacts,
-            data_root=data_root,
+            repo_root=repo_root,
             facility_roots=facility_roots,
         )
         progress("  ✓ Base template rendered")
@@ -2591,8 +2693,8 @@ def _render_project(
         # profile leaves unstated and refuses a stated one the facility
         # contradicts.
         from osprey.deployment.web_terminals.render_naming import derived_renders
-        from osprey.facility.records import FacilityRecords
         from osprey.facility.settings import fill_facility_settings
+        from osprey_facility.records import FacilityRecords
 
         # Written for what the profile leaves unstated. The stand-in copies the
         # simulator's probe, so it reads the filled value.
@@ -2609,6 +2711,8 @@ def _render_project(
         derived_by_block = {
             "layout": layout_port_fill(build_profile.config, _profile_port_base(build_profile)),
             "deploy": deploy_config_overrides(build_profile.deploy, build_profile.config),
+            # The web tier's registry and tag, following the stack-wide axes.
+            "images": web_image_axis_overrides(build_profile.deploy, build_profile.config),
             "modules.web_terminals": health_config_overrides(build_profile.config),
             "graphdb": graphdb_corpus_fill(build_profile.config),
             "project_name": derived_renders(
@@ -2631,6 +2735,12 @@ def _render_project(
                 build_profile.virtual_accelerator,
                 {**build_profile.config, **facility_fill},
                 _rendered_config(render_dir),
+            ),
+            # One set for the whole deployment, written into every render of it.
+            "protected_paths": (
+                {}
+                if shared.protected_paths is None
+                else {PROTECTED_PATHS_CONFIG_KEY: list(shared.protected_paths)}
             ),
         }
         derived = {
@@ -2837,7 +2947,8 @@ def _render_project(
             render_dir,
             _resolve_context_roster(render_dir) if repair else None,
             extra_known=[
-                *_profile_known_root_entries(build_profile, profile_path),
+                profile_path.name,
+                *root_entry_names(_profile_named_paths(shared, resolved)),
                 *extra_known,
             ],
             excluded=resolved.excluded_artifacts,
@@ -2885,7 +2996,7 @@ def _render_project(
 
         # The build's facility outputs, written before the search index and the
         # manifest so both are taken over a render that already carries them.
-        from osprey.facility.render import render_facility_outputs
+        from osprey.facility.views.outputs import render_facility_outputs
 
         render_facility_outputs(
             render_dir,
@@ -2896,6 +3007,7 @@ def _render_project(
             built_databases=shared.views_built_databases,
             views_written=shared.views_written,
             content_dir=_content_dir(facility_roots),
+            engines=shared.engines,
         )
         progress("  ✓ Wrote the facility file and its views")
 
@@ -2938,8 +3050,7 @@ def _render_project(
     }
     if build_profile.channel_finder_mode is not None:
         manifest_context["channel_finder_mode"] = build_profile.channel_finder_mode
-    if build_profile.claude_md_template:
-        manifest_context["claude_md_template"] = build_profile.claude_md_template
+    manifest_context["claude_md_template"] = build_profile.claude_md_template
     manager.generate_manifest(
         project_dir=render_dir,
         project_name=project_name,
@@ -3181,10 +3292,99 @@ def _layer_render(
     # Not a dataclass field, so `replace` does not carry it: set it here.
     profile.inherited_preset = host_profile.inherited_preset
     resolved = replace(resolved, profile=profile)
-    canopy_kept = without_unstaged_panel(resolved.profile, shared.repo_root)
+    canopy_kept = without_unstaged_panel(
+        resolved.profile, shared.repo_root, staging_runs=shared.staging_runs
+    )
     if canopy_kept is not resolved.profile:
         resolved = replace(resolved, profile=canopy_kept)
     return project, resolved
+
+
+def _profile_named_paths(shared: _SharedRenderInputs, resolved: Any) -> tuple[str, ...]:
+    """The protected-path entries a render's unknown-entry warning reads.
+
+    A root entry a profile key names is no typo, and the emitter is the one
+    enumeration of those keys. The build's set covers the deployment and every
+    login; a render that belongs to no build has none, so its own profile's
+    entries are computed here.
+
+    Raises:
+        BuildProfileError: For a render that belongs to no build, when a
+            protected path lies inside the agent data zone.
+    """
+    if shared.protected_paths is not None:
+        return shared.protected_paths
+    from osprey_connectors.workspace import DEFAULT_AGENT_DATA_BASE_DIR
+
+    from .build_protected_paths import emit_protected_paths
+
+    return emit_protected_paths(
+        [resolved],
+        deployment_root=shared.repo_root,
+        agent_data_root=Path(DEFAULT_AGENT_DATA_BASE_DIR),
+    ).entries
+
+
+def _with_protected_paths(
+    shared: _SharedRenderInputs, resolved: Any, *, project_name: str
+) -> _SharedRenderInputs:
+    """*shared* carrying the build's logins and the deployment's protected-path set.
+
+    The logins are resolved once, here, before any render, and the set is the
+    union across the deployment's profile (*resolved*) and every login, so each
+    render of the build writes the same set. Each note and each undecided key
+    the emitter reports is printed; neither stops the build.
+
+    Raises:
+        BuildProfileError: When a protected path lies inside the agent data
+            zone, or a login does not resolve.
+    """
+    from osprey_connectors.workspace import DEFAULT_AGENT_DATA_BASE_DIR
+
+    from . import output
+    from .build_protected_paths import emit_protected_paths
+
+    logins = _logins(shared, project_name=project_name, host_profile=resolved.profile)
+    found = emit_protected_paths(
+        [resolved, *(login for _file, _project, login in logins)],
+        deployment_root=shared.repo_root,
+        agent_data_root=Path(DEFAULT_AGENT_DATA_BASE_DIR),
+    )
+    for note in found.notes:
+        output.note(note)
+    values_by_key: dict[str, list[str]] = {}
+    for undecided in found.undecided:
+        values_by_key.setdefault(undecided.key, []).append(undecided.value)
+    for key, values in values_by_key.items():
+        output.note(
+            f"⚠ {key} states a path ({', '.join(values)}) that OSPREY does not know "
+            "as a path, so it is not protected: agent code the python executor runs "
+            "may write to it."
+        )
+    return shared._replace(logins=logins, protected_paths=found.entries)
+
+
+def _logins(
+    shared: _SharedRenderInputs,
+    *,
+    project_name: str,
+    host_profile: BuildProfile,
+) -> tuple[tuple[Path, str, Any], ...]:
+    """Every login file of the build as ``(file, project, resolved)``.
+
+    The build's own resolution when it has one (:attr:`_SharedRenderInputs.logins`),
+    so every render made from a login renders what the protected-path set was
+    computed from; otherwise each file is resolved here by :func:`_layer_render`.
+
+    Raises:
+        BuildProfileError: As :func:`_layer_files` and :func:`_layer_render` do.
+    """
+    if shared.logins is not None:
+        return shared.logins
+    return tuple(
+        (layer, *_layer_render(shared, layer, project_name=project_name, host_profile=host_profile))
+        for _kind, layer in _layer_files(shared.repo_root)
+    )
 
 
 def _render_projects(
@@ -3219,8 +3419,8 @@ def _render_projects(
     """
     from .profile_conventions import render_convention_selections, unknown_root_entries
 
-    layers = _layer_files(shared.repo_root)
-    if not layers:
+    logins = _logins(shared, project_name=project_name, host_profile=host_profile)
+    if not logins:
         return []
 
     # Already warned about once, by the deployment's own render. The entries are
@@ -3229,10 +3429,7 @@ def _render_projects(
     already_warned = unknown_root_entries(shared.repo_root)
 
     rendered: list[Path] = []
-    for _kind, layer in layers:
-        project, resolved = _layer_render(
-            shared, layer, project_name=project_name, host_profile=host_profile
-        )
+    for layer, project, resolved in logins:
         logger.debug("  Rendering tier %r → %s/", layer.stem, project)
         if selections_out is not None:
             selections_out.update(render_convention_selections(resolved.profile))
@@ -3331,7 +3528,7 @@ def _stage_source_zone(
 
     Version-control metadata never enters the image: git's own directory at the
     root, and a ``.git`` file or directory at any depth below it
-    (:func:`~osprey.facility.roots.is_vcs_metadata`), such as a submodule's.
+    (:func:`~osprey_facility.roots.is_vcs_metadata`), such as a submodule's.
 
     A mounted machine root (``machine``) may live inside a mounted repository
     of its own, a submodule or a nested clone carrying its own profile,
@@ -3351,7 +3548,7 @@ def _stage_source_zone(
         input.
     """
 
-    from osprey.facility.roots import is_vcs_metadata
+    from osprey_facility.roots import is_vcs_metadata
 
     from .profile_conventions import REPO_CLAUDE_CODE_ENTRIES, REPO_DOCKERIGNORE_FILENAME
 
@@ -3467,6 +3664,62 @@ def _strip_secrets(image_root: Path) -> None:
     for path in image_root.rglob(".env*"):
         if path.is_file() and is_secret_file(path.name):
             path.unlink()
+
+
+def _strip_published_passwords(image_root: Path) -> None:
+    """Delete every roster entry's ``password:`` from the container repo's profile files.
+
+    A published starting password is a deploy input: ``osprey up`` reads it from
+    the host's ``profile.yml`` and stores its hash in ``.env.auth``. Nothing in
+    a container reads it, so the copy of the profile an image is built from
+    does not carry it, as no rendered ``config.yml`` does
+    (:func:`~osprey.cli.build_persistence._apply_config_overrides`).
+
+    Covers every file that can declare the roster: ``profile.yml``, each
+    variant overlay under ``profiles/`` whether or not this host selects it,
+    and each login file under ``tiers/``. Only the key and its value are cut
+    from the text
+    (:func:`~osprey.deployment.web_terminals.roster.profile_text_without_roster_passwords`);
+    a file with no roster password is left byte for byte as it was copied.
+
+    Run before the manifest is stamped (:func:`_relocate_container_manifest`),
+    so the fingerprint the container recomputes is the one taken over the file
+    it holds. That stamp is the image's own: it differs from the host's
+    fingerprint exactly when a roster publishes a password.
+
+    The saved copy of the presets under ``.osprey/`` is not a declaration of
+    this deployment's roster and keeps the demo logins OSPREY ships.
+
+    Raises:
+        BuildProfileError: A password cannot be cut from a file cleanly, so the
+            copy cannot be shown to carry none.
+    """
+    from osprey.deployment.web_terminals.roster import (
+        ROSTER_PASSWORD_KEY,
+        profile_text_without_roster_passwords,
+    )
+    from osprey.utils.workspace import TIERS_DIRNAME
+
+    from .variant_selection import VARIANT_DIRNAME
+
+    candidates = [image_root / PROFILE_FILENAME]
+    for directory in (VARIANT_DIRNAME, TIERS_DIRNAME):
+        candidates.extend(sorted((image_root / directory).glob("*.yml")))
+    for path in candidates:
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        if ROSTER_PASSWORD_KEY not in text:
+            continue
+        try:
+            stripped = profile_text_without_roster_passwords(text)
+        except ValueError as exc:
+            raise BuildProfileError(
+                f"{path.relative_to(image_root).as_posix()}: the copy an image is built from "
+                f"cannot be cleared of roster passwords: {exc}"
+            ) from exc
+        if stripped != text:
+            path.write_text(stripped, encoding="utf-8")
 
 
 def _write_image_context_dockerignore(image_root: Path) -> list[str]:
@@ -3617,7 +3870,7 @@ def _prune_ignored_entries(image_root: Path, patterns: Sequence[str]) -> None:
     profile hash that ``osprey status`` and the drift gate re-check inside the
     container. The hash folds the profile's file inputs
     (:func:`~osprey.cli.build_profile_merge.profile_inputs`), and those
-    patterns are ``**/``-anchored, so a stray ``data/ingest.log`` or a ``__pycache__/`` under a
+    patterns are ``**/``-anchored, so a stray ``facility/ingest.log`` or a ``__pycache__/`` under a
     convention directory would be folded into the stamp here and then be missing
     from the image there. The container would recompute a different hash and
     report its own untouched build as drifted — the exact failure the whole
@@ -3626,7 +3879,7 @@ def _prune_ignored_entries(image_root: Path, patterns: Sequence[str]) -> None:
     So the exclusion is applied to the tree, once, BEFORE the stamp: what the
     build fingerprints is then byte for byte what the image gets, for every fold
     input, by construction rather than by two lists agreeing. It also stops the
-    same files being silently absent from a shipped ``data/`` tree the profile
+    same files being silently absent from a shipped source tree the profile
     says is there.
 
     Negations (``!**/.env.example``) are honored, so what the list keeps, this
@@ -3670,16 +3923,14 @@ def _relocate_container_manifest(image_root: Path, runtime_root: str, profile_re
       The two are rewritten to DIFFERENT files, on purpose.
       ``profile_path`` keeps naming the file this render came from — the
       layer for a render image — because that is its job: provenance.
-      ``profile_path_abs`` is not provenance; it is the input
-      :func:`~osprey.deployment.staleness.staleness_reasons` hashes and compares
-      against ``creation.preset_hash``, so it must name the same file the stamp
-      below is computed from — the repo's own ``profile.yml``. Pointed at the
-      delta it would hash the delta against a root-profile stamp and every
-      render container would print "profile has changed" on an untouched build:
-      a false drift report from the advisory while
-      :func:`~osprey.deployment.staleness.check_drift`, which reads the profile
-      off the repo root, correctly says CLEAN. Advisory and gate now agree by
-      construction, because they hash the same file.
+      ``profile_path_abs`` is not provenance; it is the profile the
+      container's own tools resolve the project's profile from —
+      :func:`~osprey.cli.templates.manifest.manifest_profile_path` and
+      :func:`~osprey.cli.scaffold_cmd._project_profile_root` — and the input
+      :func:`~osprey.cli.templates.manifest.generate_manifest` hashes into
+      ``creation.preset_hash``, so it must name the same file the stamp below
+      is computed from — the repo's own ``profile.yml``. Pointed at the delta,
+      those readers would resolve a layer where the stamp names the root.
     * ``creation.preset_hash`` — the fingerprint
       :func:`osprey.deployment.staleness.check_drift` holds ``build/`` against.
       For the deployment's own image this is already right (same profile, same
@@ -3709,9 +3960,8 @@ def _relocate_container_manifest(image_root: Path, runtime_root: str, profile_re
         if "profile_path" in build_args:
             build_args["profile_path"] = container_profile
         # Set unconditionally rather than only when already present: this is the
-        # file the container's staleness advisory hashes, and leaving it absent
-        # would fall the advisory back to `profile_path` (the delta) or to
-        # `preset`, neither of which is what the stamp below is computed from.
+        # file `manifest_profile_path` and `_project_profile_root` resolve the
+        # container's profile from, and absent it they would find none.
         build_args["profile_path_abs"] = f"{runtime_root}/{PROFILE_FILENAME}"
 
     fingerprint = staleness.profile_fingerprint(image_root / PROFILE_FILENAME)
@@ -3857,7 +4107,9 @@ def _render_container_project(
         shutil.copytree(
             zones.stage / DEPLOYMENT_PACKAGES_DIRNAME, image_root / DEPLOYMENT_PACKAGES_DIRNAME
         )
+    _stage_canopy_into_image(zones.stage, image_root)
     _strip_secrets(image_root)
+    _strip_published_passwords(image_root)
     # Written, then applied to the tree, and only then is the manifest stamped:
     # the fingerprint has to be taken over the tree the image will actually
     # receive, or the container recomputes a different one and reports drift.
@@ -3868,6 +4120,36 @@ def _render_container_project(
         profile_path.relative_to(shared.repo_root).as_posix(),
     )
     return image_root
+
+
+def _stage_canopy_into_image(stage_dir: Path, image_root: Path) -> None:
+    """Give an image context what ``pre_build`` staged for CANOPY, and nothing else.
+
+    The staging step (:mod:`osprey.integrations.canopy.stage`) writes the two
+    wheels and ``canopy_payload/`` into the render being built. The image gets
+    the wheels at its context root, where the Dockerfile's wheel-drop layer
+    installs every ``*.whl``, and the payload at ``canopy_payload/``, where the
+    in-image sidecar and the deployment push read it. Copies of either left at
+    the repo root by an older build arrived with the source zone and are
+    removed first: the image installs exactly the staged pair. Other wheels (the
+    ``osprey up --dev`` framework wheel) are not CANOPY's and are left alone.
+    """
+    from osprey.integrations.canopy import PAYLOAD_DIRNAME
+    from osprey.integrations.canopy.stage import staged_wheels
+
+    stale_payload = image_root / PAYLOAD_DIRNAME
+    if stale_payload.is_dir() and not stale_payload.is_symlink():
+        shutil.rmtree(stale_payload)
+    elif stale_payload.exists() or stale_payload.is_symlink():
+        stale_payload.unlink()
+    for stale in staged_wheels(image_root):
+        stale.unlink()
+
+    payload = stage_dir / PAYLOAD_DIRNAME
+    if payload.is_dir():
+        shutil.copytree(payload, image_root / PAYLOAD_DIRNAME)
+    for wheel in staged_wheels(stage_dir):
+        shutil.copy2(wheel, image_root / wheel.name)
 
 
 def _render_container_projects(
@@ -3921,10 +4203,9 @@ def _render_container_projects(
             deployment=True,
         )
     ]
-    for _kind, layer in _layer_files(shared.repo_root):
-        project, layer_resolved = _layer_render(
-            shared, layer, project_name=project_name, host_profile=resolved.profile
-        )
+    for layer, project, layer_resolved in _logins(
+        shared, project_name=project_name, host_profile=resolved.profile
+    ):
         contexts.append(
             _render_container_project(
                 shared,
@@ -3937,7 +4218,33 @@ def _render_container_projects(
                 deployment=False,
             )
         )
+        _refuse_own_cli_pin(contexts[0], contexts[-1])
     return contexts
+
+
+def _refuse_own_cli_pin(deployment: Path, login: Path) -> None:
+    """Refuse a login that pins another Claude Code version than the deployment.
+
+    A login's image is built FROM the deployment's (see ``Dockerfile.j2``), which
+    installs the one CLI every login runs, so the login's sessions would refuse
+    to start against it (#3322).
+
+    Raises:
+        BuildProfileError: The two contexts pin different versions.
+    """
+    from osprey.agent_runner.launcher import pinned_cli_version, project_claude_code_config
+
+    own, base = (
+        pinned_cli_version(project_claude_code_config(root / BUILD_DIR_NAME))
+        for root in (login, deployment)
+    )
+    if own != base:
+        raise BuildProfileError(
+            f"The login {login.name!r} pins claude_code.cli_version {own or 'unset'}, but the "
+            f"deployment pins {base or 'unset'}. A login's image is built from the "
+            f"deployment's, which installs one Claude Code for every login: set "
+            f"claude_code.cli_version in profile.yml only."
+        )
 
 
 def _stage_tiered_dispatch_config(zones: _RenderZones, config: dict[str, Any]) -> Path | None:
@@ -3996,6 +4303,7 @@ def _build_repo(
     skip_deps: bool,
     runtime_root: str | None,
     dev: bool = False,
+    force_engine_build: bool = False,
 ) -> None:
     """Render a deployment repo's ``build/`` zone from its ``profile.yml``.
 
@@ -4029,6 +4337,9 @@ def _build_repo(
         dev: ``--dev`` — render a dev build: each service build context gets a
             wheel from the local checkout and the ``OSPREY_DEV`` build arg, so
             the images run this checkout instead of the pinned release.
+        force_engine_build: ``--force-engine-build`` — build the engine image
+            of a declaring deployment even where a registry or prebuilt one
+            would be pulled; ``OSPREY_FORCE_ENGINE_BUILD=1`` says the same.
 
     Raises:
         click.Abort: On any failure, a layer that will not resolve
@@ -4037,9 +4348,17 @@ def _build_repo(
     """
     from osprey.deployment.errors import CapturedProcessError
     from osprey.deployment.subprocess_capture import diagnose_captured_failure
+    from osprey.deployment.web_terminals.auth_credentials import retired_password_default_errors
+    from osprey.integrations.canopy.stage import SCREEN_SETS_ENV, screen_sets_env
 
     from .build_profile import resolve_build_document
-    from .build_profile_canopy import repo_home_screen_errors, without_unstaged_panel
+    from .build_profile_canopy import (
+        declared_sets,
+        repo_home_screen_errors,
+        repo_screen_set_warnings,
+        unstaged_panel_error,
+        without_unstaged_panel,
+    )
     from .build_profile_deploy import (
         deploy_aware_config_errors,
         deploy_aware_config_warnings,
@@ -4050,6 +4369,7 @@ def _build_repo(
     from .phase_reporter import current_reporter
     from .profile_conventions import (
         PROJECT_MIRROR_DIR,
+        convention_source,
         facility_mirror_violation,
         handwritten_limits_violation,
         machine_restated_violation,
@@ -4066,6 +4386,12 @@ def _build_repo(
 
     logger.debug("Building %s", repo_root)
 
+    # A repo holding anything at a retired path stops before the first write
+    # and before the profile is read.
+    from osprey.repo_retired import refuse_retired_layout
+
+    refuse_retired_layout(repo_root)
+
     # The durable zone first: a fresh clone carries no git-ignored directory,
     # and the render below records paths into it.
     _ensure_state_zone(repo_root)
@@ -4077,13 +4403,16 @@ def _build_repo(
     # Known once the profile names the deployment, below.
     zones: _RenderZones | None = None
     name = ""
+    # The declared engines' route, bound from before the facility build until
+    # after the swap, and unbound however the build ends.
+    engine_scope = contextlib.ExitStack()
 
     try:
         # A mirror file at a path the facility build writes is its own one-line
         # stop, raised ahead of profile validation, which gathers every other
         # profile error and leaves this one out.
         mirror_stop = facility_mirror_violation(
-            repo_root / PROJECT_MIRROR_DIR,
+            repo_root / convention_source(PROJECT_MIRROR_DIR),
             authoring_route=_stated_machine_route(profile_path),
         )
         if mirror_stop is not None:
@@ -4101,19 +4430,49 @@ def _build_repo(
         profile_overlays: tuple[Path, ...] = (variant.path,) if variant.path is not None else ()
 
         resolved = resolve_build_document(profile_path, None, profile_overlays)
-        # No CANOPY payload named: the panel leaves this render and every layer's
-        # (`_resolve_layer`), said once here.
-        canopy_kept = without_unstaged_panel(resolved.profile, repo_root)
+        # Each login is merged over this root only once its render is built,
+        # so a retired spelling in one is refused here, before anything is.
+        from .build_profile_document import refuse_layer_file_spellings
+
+        refuse_layer_file_spellings(repo_root)
+        # No CANOPY payload named, or no pre_build step to stage it: the panel
+        # leaves this render and every layer's (`_layer_render`), said once here.
+        canopy_kept = without_unstaged_panel(
+            resolved.profile, repo_root, staging_runs=not skip_lifecycle
+        )
         if canopy_kept is not resolved.profile:
             from dataclasses import replace
 
-            from osprey.integrations.canopy.stage import PANEL_OFF_NOTICE
+            from osprey.integrations.canopy.stage import (
+                PANEL_OFF_NOTICE,
+                PANEL_OFF_SKIPPED_NOTICE,
+            )
 
             from . import output
 
-            output.note(PANEL_OFF_NOTICE)
+            output.note(PANEL_OFF_SKIPPED_NOTICE if skip_lifecycle else PANEL_OFF_NOTICE)
             resolved = replace(resolved, profile=canopy_kept)
         build_profile = resolved.profile
+
+        # Where machine facts and the deployment's own content are read,
+        # resolved once for the whole build. A named machine root that is
+        # missing (an uninitialised submodule) or overlaps the facility tree
+        # stops here, and so does a facility tree holding sources at retired
+        # paths: before any output directory exists or a lifecycle step runs.
+        facility_roots = build_profile.resolved_facility_roots(repo_root)
+        refuse_retired_layout(repo_root, facility_roots)
+
+        # The engine packages the machine declares, judged statically before
+        # anything touches a container runtime: the declaration's own
+        # refusals, a declared wheel the VA image cannot install, and a local
+        # dependency registering an engine. Nothing declared, nothing judged.
+        from osprey_facility.engine_packages import read_declaration
+
+        from .build_environment import refuse_declared_engine_inputs
+
+        refuse_declared_engine_inputs(
+            build_profile, read_declaration(facility_roots.machine), repo_root
+        )
 
         # The deployment's name is the profile's: every host-visible name — the
         # compose project, volumes, image tags, each render — derives
@@ -4142,6 +4501,7 @@ def _build_repo(
             project_name=name,
             dispatch_tier=dispatch_tier,
             agent_record=build_profile.agent_record,
+            mcp_servers=build_profile.mcp_servers,
         )
         # A sibling call, exactly as `osprey validate` makes it — see the note
         # beside the same line in `validate_cmd.py`. Raising here, profile-side,
@@ -4154,6 +4514,7 @@ def _build_repo(
             *web_errors,
             *limits_block_errors(build_profile.config),
             *system_timezone_errors(build_profile.config),
+            *retired_password_default_errors(build_profile.env.defaults),
             *repo_home_screen_errors(build_profile, repo_root, profile_overlays),
         ]
         if web_errors:
@@ -4171,6 +4532,9 @@ def _build_repo(
             # Advisory: UTC is a legal, reproducible choice, and `config.yml`
             # carries it whether chosen or defaulted, so the build reminds.
             *system_timezone_reminders(build_profile.config),
+            # A declared screen set this machine does not hold, and the home
+            # screen left unjudged with it.
+            *repo_screen_set_warnings(build_profile, repo_root, profile_overlays),
         ]
         # The catalog is what `provider:` may name: the build renders its
         # entries into `api.providers`, so a name absent from it reaches a
@@ -4178,7 +4542,9 @@ def _build_repo(
         # because the fix is an edit to a file the operator holds.
         catalog = load_provider_catalog(repo_root)
         catalog_named = (
-            PROVIDERS_FILENAME if catalog.source == "repo" else f"the packaged {PROVIDERS_FILENAME}"
+            PROVIDERS_FILENAME
+            if catalog.source == "repo"
+            else f"the packaged {PACKAGED_CATALOG_FILENAME}"
         )
         # Only a chat provider can drive the agent; an embeddings-only one is
         # named by an embedding module instead, so it is left out of the list.
@@ -4272,26 +4638,27 @@ def _build_repo(
                 venv=None,
                 repo_root=repo_root,
                 stream=stream,
+                # The staging step holds the library's navigation to the
+                # screen sets this profile declares.
+                step_env={SCREEN_SETS_ENV: screen_sets_env(declared_sets(build_profile.config))},
             )
+        # A panel kept for a payload that pre_build then did not stage would
+        # ship with no CANOPY behind it.
+        unstaged = unstaged_panel_error(build_profile, repo_root, zones.stage)
+        if unstaged is not None:
+            raise BuildProfileError(unstaged)
 
         # The facility file, before the venv and every render: a facility stop
         # is the author's to fix, and nothing is installed or rendered first.
-        from osprey.facility.build import build_facility_with_warnings
-        from osprey.facility.render import facility_digest
+        from osprey.registry.scenario_servers import check_scenario_servers
+        from osprey_facility.build import build_facility_with_warnings
+        from osprey_facility.render import facility_digest
 
-        data_root = build_profile.resolved_data_root(repo_root)
-        assert data_root is not None  # `data:` required; narrows for type-checkers
-        # Where machine facts and the deployment's own content are read,
-        # resolved once for the whole build. A named machine root that is
-        # missing (an uninitialised submodule) or overlaps `data:` stops here.
-        facility_roots = build_profile.resolved_facility_roots(repo_root)
-        assert facility_roots is not None  # `data:` resolved above
-        # A limits file the profile ships itself is a stop: the build writes
+        # A limits file the deployment ships itself is a stop: the build writes
         # that file from the facility's limits.yaml. The guard checks the
         # deployment's files; a mounted machine only changes where the remedy
         # says the limits go.
         limits_stop = handwritten_limits_violation(
-            data_root,
             repo_root,
             machine_root=facility_roots.machine if facility_roots.mounted else None,
         )
@@ -4304,11 +4671,28 @@ def _build_repo(
             raise restated_stop
         content_dir = _content_dir(facility_roots)
         facility_sha256 = facility_digest(facility_roots.machine, content_dir=content_dir)
+        # The declared engines, reached in the engine image for the facility
+        # build and every render up to the swap: the one engine runtime. With
+        # nothing declared this binds nothing and calls no container runtime.
+        from osprey.deployment.engine_image import FORCE_ENGINE_BUILD_ENV, bind_declared_engines
+
+        engines = engine_scope.enter_context(
+            bind_declared_engines(
+                repo_root,
+                build_profile,
+                facility_roots,
+                project_name=name,
+                dev_mode=dev,
+                force_build=force_engine_build
+                or os.environ.get(FORCE_ENGINE_BUILD_ENV, "").strip() == "1",
+            )
+        )
         facility, facility_warnings = build_facility_with_warnings(
             facility_roots.machine,
             project_name=name,
             content_dir=content_dir,
             judges_kinds=_judges_kinds(build_profile, content_dir),
+            extra_checks=(check_scenario_servers,),
         )
         logger.debug("  ✓ Built the facility file (sha256 %s)", facility_sha256)
         _warn_facility_build(facility_warnings)
@@ -4324,6 +4708,13 @@ def _build_repo(
                 f"{PROFILE_FILENAME} does not name it. A package there that is no application "
                 f"is a dependencies entry, ./apps/{unnamed}."
             )
+        # The import boundary, as `osprey app check` runs it: an import outside the
+        # SDK or of a name the framework lacks refuses here, in every mode.
+        boundary, boundary_notes = check_apps(checked_apps(applications.manifests, repo_root))
+        for note in boundary_notes:
+            output.note(note)
+        if boundary:
+            raise AppManifestError.from_violations(boundary)
         try:
             fetch_app_vendor(
                 repo_root,
@@ -4357,8 +4748,16 @@ def _build_repo(
         # render's image installs what a full build's venv does, and a plan
         # that refuses the build leaves the existing venv exactly as it was.
         # Only an installing build judges the workspace-member spec, which only
-        # the venv install reads.
-        plan = _plan_project_venv(build_profile, deployment_packages, install=not skip_deps)
+        # the venv install reads. The CANOPY wheels pre_build staged join the
+        # venv's install only: the image installs them from its context root.
+        from osprey.integrations.canopy.stage import staged_wheels
+
+        plan = _plan_project_venv(
+            build_profile,
+            deployment_packages,
+            install=not skip_deps,
+            staged_wheels=staged_wheels(zones.stage),
+        )
         project_deps = plan.extra_deps
         # The venv the post_build and validate steps run on: the one installed
         # below, at the path it is used from; none when no install runs.
@@ -4373,6 +4772,21 @@ def _build_repo(
                 recorded = zones.build_dir / "pyproject.toml"
                 if recorded.is_file():
                     shutil.copy2(recorded, zones.stage / "pyproject.toml")
+                # An index dependency registering an engine is known only once
+                # resolved: the venv answers which engines it registers.
+                if engines is not None:
+                    from osprey.deployment.wheel_build import (
+                        refuse_dependency_engines_installed,
+                    )
+
+                    refuse_dependency_engines_installed(
+                        zones.build_dir / ".venv" / "bin" / "python", engines.engines
+                    )
+        elif engines is not None:
+            output.note(
+                "⚠ --skip-deps: the project's index dependencies were not installed, so "
+                "none was checked for a simulation engine beside the declared ones."
+            )
 
         shared = _SharedRenderInputs(
             repo_root=repo_root,
@@ -4390,12 +4804,15 @@ def _build_repo(
             facility=facility,
             facility_sha256=facility_sha256,
             facility_roots=facility_roots,
+            engines=engines,
             profile_overlays=profile_overlays,
             applications=applications,
             deployment_packages=deployment_packages,
             image_platform=image_platform,
             host_identity_said=set(),
+            staging_runs=not skip_lifecycle,
         )
+        shared = _with_protected_paths(shared, resolved, project_name=name)
 
         # One reported phase over every render pass this build makes — the
         # deployment, the compose files, one per layer, one per image
@@ -4444,6 +4861,23 @@ def _build_repo(
             # Advisory: the build is sound, half the reports go upstream.
             for advisory in feedback_owner_advisories(rendered):
                 output.note(f"⚠ {advisory}")
+            # A served model on a declared engine needs the virtual
+            # accelerator's image; a target that runs the simulator in process
+            # cannot serve it. Judged on the rendered config and the facility
+            # records, before any other render.
+            if engines is not None:
+                from osprey_facility.records import FacilityRecords
+
+                from .build_profile_deploy import declared_engine_serving_errors
+
+                serving_errors = declared_engine_serving_errors(
+                    rendered, FacilityRecords(facility), engines.engines
+                )
+                if serving_errors:
+                    raise BuildProfileError(
+                        "Declared engines cannot be served in process:\n  - "
+                        + "\n  - ".join(serving_errors)
+                    )
             if build_profile.deploy_services:
                 shared = shared._replace(host_config=rendered)
                 # The one render that has `deployed_services` in hand, so the
@@ -4505,7 +4939,12 @@ def _build_repo(
                 # spelling is still told apart from the one this build makes.
                 _carry_host_identity_dirs(zones.repo_root, rendered)
 
-            config = _render_compose_files(zones, runtime_root, dev_mode=dev)
+            config = _render_compose_files(
+                zones,
+                runtime_root,
+                dev_mode=dev,
+                declaration=engines.declaration if engines is not None else None,
+            )
             phase.step("compose files")
 
             # The copies the images are built from — the deployment's and one per
@@ -4553,6 +4992,8 @@ def _build_repo(
                 stream=stream,
             )
 
+        _report_panels_not_served(zones.stage, renders)
+
         backup_dir = _backup_outgoing_claude_artifacts(zones)
         # After the backup (which reads the outgoing build/ against the staged
         # tree) and before the swap, so build/ is never published carrying
@@ -4569,6 +5010,12 @@ def _build_repo(
             ],
         )
         _swap_in_render(zones)
+        # The served tag moves to the engine image only now, with the render
+        # that records it in place: a build refused before here leaves it.
+        if engines is not None:
+            from osprey.deployment.engine_image import promote_engine_image
+
+            promote_engine_image(engines.image)
 
     except click.Abort:
         raise
@@ -4603,8 +5050,13 @@ def _build_repo(
         if remedy is not None:
             logger.error("→ %s", remedy)
         raise click.Abort() from e
-    except FacilityBuildError:
+    except FacilityError:
         raise
+    except DeploymentPreconditionError as e:
+        # A refusal, not a crash: its reason and fix line, through the renderer
+        # the deploy verbs use. The phase it left through printed the ✗.
+        render_precondition_refusal(e, mark=False)
+        raise click.Abort() from e
     except Exception as e:
         logger.error("✗ Unexpected error: %s", e)
         import traceback
@@ -4612,6 +5064,7 @@ def _build_repo(
         logger.debug(traceback.format_exc())
         raise click.Abort() from e
     finally:
+        engine_scope.close()
         # The staging tree never outlives the build that made it, however that
         # build ended. A successful swap has already moved it; anything left
         # here is the debris of one that did not.
@@ -4743,6 +5196,25 @@ def _profile_setup_patch_capable(build_profile: Any) -> bool:
     return is_setup_patch_capable(render_capability_document(overrides))
 
 
+def _profile_lifts_edit(build_profile: Any) -> bool:
+    """Whether *build_profile*'s render lifts ``Edit`` from the deny floor.
+
+    Read from the ``config:`` overrides through
+    :func:`~osprey.deployment.web_terminals.roster.render_capability_document`,
+    the one reader of every spelling ``claude_code.permissions`` can take, as
+    :func:`_profile_setup_patch_capable` reads the setup tool's deny.
+
+    Args:
+        build_profile: The resolved profile for the render being built.
+    """
+    from osprey.deployment.web_terminals.roster import render_capability_document
+
+    from .templates.claude_code import lifts_edit
+
+    overrides = build_profile.config if isinstance(build_profile.config, dict) else {}
+    return lifts_edit(render_capability_document(overrides))
+
+
 def _profile_image_checks_context(build_profile: Any) -> dict[str, Any]:
     """The image checks *build_profile*'s sidecar panels ask of its image.
 
@@ -4773,19 +5245,20 @@ def _profile_image_checks_context(build_profile: Any) -> dict[str, Any]:
 
 
 def _profile_knowledge_bundle_dir(build_profile: Any) -> str:
-    """The knowledge bundle *build_profile* names, relative to its render.
+    """The knowledge bundle *build_profile* names, relative to the project root.
 
     Read from the ``config:`` overrides the rendered config is about to be
     written from, in every spelling ``facility_knowledge.bundle_path`` can take.
-    The image owns only what the render carries, so an absolute path, or one
-    that climbs out of the render, names nothing here.
+    A relative bundle path anchors at the project root, which the image carries
+    whole, so an absolute path, or one that climbs out of the project, names
+    nothing here.
 
     Args:
         build_profile: The resolved profile for the render being built.
 
     Returns:
         The normalized project-relative posix path, or ``""`` when the profile
-        names no bundle inside the render.
+        names no bundle inside the project.
     """
     import posixpath
     import re
@@ -4848,10 +5321,10 @@ def _profile_preset(build_profile: BuildProfile) -> str | None:
 def _profile_data_bundle(build_profile: BuildProfile) -> str:
     """The packaged app bundle whose non-config trees this build copies.
 
-    The bundle names a directory under ``templates/apps/`` holding a ``data/``
+    The bundle names a directory under ``templates/apps/`` holding a ``web/``
     tree, an optional ``services/`` tree and the per-user context baseline. It
     is NOT a profile key: what a deployment configures is stated by its own
-    ``config:`` block, and the packaged tree its ``data/`` was seeded from is a
+    ``config:`` block, and the packaged tree its ``web/`` was seeded from is a
     fact about the preset ``osprey init`` materialized. So it is read back from
     the preset the profile records — see :func:`_profile_preset` for which
     record answers — not from the profile's own keys.
@@ -5084,7 +5557,7 @@ def _repo_render_context(
         # selects a sidecar panel asking for them.
         **_profile_image_checks_context(build_profile),
         # The directory Dockerfile.j2 hands to the agent's user beside `var/`:
-        # the knowledge bundle the profile names, relative to the render.
+        # the knowledge bundle the profile names, relative to the project root.
         "knowledge_bundle_dir": _profile_knowledge_bundle_dir(build_profile),
         # The base this deployment's whole port block hangs off, resolved from
         # the profile ONCE and handed down: every framework port the render
@@ -5111,8 +5584,7 @@ def _repo_render_context(
         context["default_panel"] = build_profile.default_panel
     if build_profile.panel_presets:
         context["panel_presets"] = build_profile.panel_presets
-    if build_profile.claude_md_template:
-        context["claude_md_template"] = build_profile.claude_md_template
+    context["claude_md_template"] = build_profile.claude_md_template
     context["ariel_server_on"] = _ariel_server_enabled(build_profile)
 
     python_env = build_profile.python_env or "project"
@@ -5346,11 +5818,26 @@ def _inject_services(
     # Follows the config rather than a profile block: channel_directory.fleet.
     if _inject_server_fleet(project_path):
         injected.append("server fleet")
+    # Must follow the VA injector, for the recorder's reason: the solver runs
+    # the VA image and is wired only beside a deployed virtual accelerator.
+    declares_engines = build_profile.virtual_accelerator is not None and _declares_engines(
+        build_profile, profile_dir
+    )
+    if _inject_model_solver(project_path, declares_engines=declares_engines):
+        injected.append("model solver")
 
     _declare_bundled_host_bindings(
         project_path, profile_dir, {**(build_profile.services or {}), **app_services}
     )
     return injected
+
+
+def _declares_engines(build_profile: Any, profile_dir: Path) -> bool:
+    """Whether the deployment's machine root declares engine packages."""
+    from osprey_facility.engine_packages import DECLARATION_FILE
+
+    machine: Path = build_profile.resolved_facility_roots(profile_dir).machine
+    return (machine / DECLARATION_FILE).is_file()
 
 
 @click.command()
@@ -5374,6 +5861,13 @@ def _inject_services(
     help="Render a dev build: bake the local osprey checkout into the service "
     "images instead of the published release.",
 )
+@click.option(
+    "--force-engine-build",
+    is_flag=True,
+    help="Build the virtual accelerator image carrying the declared engine packages "
+    "even where a registry or prebuilt image would be pulled "
+    "(also OSPREY_FORCE_ENGINE_BUILD=1).",
+)
 @repo_option
 def build(
     stream: bool,
@@ -5381,6 +5875,7 @@ def build(
     skip_deps: bool,
     runtime_root: str | None,
     dev: bool,
+    force_engine_build: bool,
     repo: Path | None,
 ) -> None:
     """Render this deployment repo's build/ from its profile.
@@ -5398,6 +5893,12 @@ def build(
 
     Renders files, never containers: rebuild while the stack is up and the
     change takes effect at the next `osprey up` or `osprey restart`.
+
+    A machine that declares engine packages in simulation/engines.yaml is the
+    exception: the build builds the virtual accelerator image carrying them
+    (or pulls the one the profile names) and runs every engine call inside it,
+    so it needs the container runtime. The declared packages are code from the
+    facility tree, compiled and run on this host.
 
     Examples:
 
@@ -5435,6 +5936,7 @@ def build(
             skip_deps=skip_deps,
             runtime_root=runtime_root,
             dev=dev,
+            force_engine_build=force_engine_build,
         )
         if owns_card:
             # Resolved again rather than returned: `_build_repo` derives the

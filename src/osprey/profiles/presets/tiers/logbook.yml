@@ -31,7 +31,7 @@ lists: own
 # logbook entries through the ARIEL tools.
 claude_md_template: CLAUDE.logbook.md.j2
 
-# Open on the ARIEL search tab. The always-on Workspace tab stays present (the
+# Open on the LOGBOOK (ARIEL search) tab. The always-on Workspace tab stays present (the
 # deep-research skill hands artifacts off through it); it is just not the one
 # you land on.
 default_panel: ariel

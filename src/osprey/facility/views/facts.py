@@ -2,11 +2,11 @@
 
 Written to ``<render>/data/``::
 
-    facility_facts.json   {schema: osprey.facility.facility_facts/3, identity,
+    facility_facts.json   {schema: osprey.facility.facility_facts/4, identity,
                            place_levels, hierarchy_levels, places,
                            unplaced_devices, device_classes, vocabulary, models,
-                           measurement_models, measurement_kinds,
-                           channel_count, snapshot}
+                           served_quantities, measurement_models,
+                           measurement_kinds, channel_count, snapshot}
     facility_facts.md     the same facts as one page, rendered once from
                           ``_facility_facts.md.j2``
 
@@ -24,20 +24,39 @@ class. ``unplaced_devices`` counts by class the devices that sit in no place.
 facility-added class: ``count`` devices, the ``aliases`` the vocabulary and
 ``classes.yaml`` give the class in their authored spelling, and ``groups``, the
 sorted ids of the groups holding one of its devices. ``vocabulary`` counts the
-channels by role and by signal, with each signal's vocabulary description, the
-setpoints paired with a readback and the channels that carry no signal.
-``models`` lists every model with its ``engine``, whether the render serves it
-and its engine's ``solve`` setting. ``measurement_models`` holds one record per
+channels by role and by signal, with each signal's description from the
+document's signal-role table, the setpoints paired with a readback and the
+channels that carry no signal; each channel is counted as its wiring record
+states it, so a further address counts with its record's signal and pair.
+``models`` lists every model with its ``engine``, whether the render serves it,
+its engine's ``solve`` setting as authored and ``periodic``, whether its path
+closes as the build's deck preparation gives it (``null`` for a model with no
+deck, ``texture`` among them). ``served_quantities`` maps each served model
+whose ``periodic`` is false to the quantities its wiring serves, one entry per
+monitor or output record whose binding words name one, sorted by address:
+``{quantity, address, s, s_source, accepted}``. ``quantity`` is one of ``s``,
+``energy``, ``size_x``, ``size_y``, ``size_z`` (the model's waveforms along
+the line) or ``bpm_x``, ``bpm_y``, ``bpm_phase``, ``bpm_phase_advance`` (one
+monitor's reading); ``address`` is the wiring record's ``address``. A monitor
+entry's ``s`` is the built ``s`` of the device its channel is on and its
+``s_source`` is ``null``; a waveform entry's ``s`` is ``null`` and its
+``s_source`` is the address of the model's ``s`` waveform, the one that reads
+the s each sample sits at (``null`` when the model wires none, the ``s``
+waveform itself naming its own address). ``accepted`` is false only for
+``bpm_phase``: an absolute arrival phase is not taken as a measured quantity,
+the phase advance is. A binding whose words name no quantity is left out,
+texture and a model whose path closes have no record, and a render serving no
+such model has ``{}``. ``measurement_models`` holds one record per
 pyAML view the render carries, ``{path, sha256, files, kinds, names,
 instruments, rf}``: the configuration's path under the render and its digest,
 the digest of each other file of the view by its name in the view's directory,
 and the model's kind block (:func:`osprey.facility.views.pyaml.kind_records`),
 where each listed kind's ``facts_writer`` output for the model's sub-block is
-the kind's ``facts`` (:func:`osprey.facility.kinds.written_facts`), present only
+the kind's ``facts`` (:func:`osprey_facility.kinds.written_facts`), present only
 when the kind wrote some; the facts view is written after the pyAML view and
 reads it from disk.
 ``measurement_kinds`` is every registered measurement kind's row
-(:func:`osprey.facility.kinds.kind_table_row`), a model's ``kinds`` the subset
+(:func:`osprey_facility.kinds.kind_table_row`), a model's ``kinds`` the subset
 its measurement file allows; a render with no pyAML view has none. ``channel_count`` counts the channels, and
 ``snapshot`` is ``null``.
 
@@ -61,10 +80,10 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from osprey.facility import DEFAULT_ROLE, TEXTURE
-from osprey.facility.records import FacilityRecords
 from osprey.facility.views import ViewInputs, view_bytes
 from osprey.facility.views.channel_finder import hierarchy_levels
+from osprey_facility import DEFAULT_ROLE, TEXTURE
+from osprey_facility.records import FacilityRecords
 
 __all__ = [
     "CONFIGURATION_FILE",
@@ -91,7 +110,7 @@ FACTS_FILE = "facility_facts.json"
 PYAML_DIR = "pyaml"
 CONFIGURATION_FILE = "configuration.yaml"
 FACTS_PAGE = "facility_facts.md"
-FACTS_SCHEMA = "osprey.facility.facility_facts/3"
+FACTS_SCHEMA = "osprey.facility.facility_facts/4"
 
 #: The class a classless device is counted under.
 NO_CLASS = "-"
@@ -107,33 +126,46 @@ _parsed: tuple[str, dict[str, Any]] | None = None
 
 
 def parsed_facility_file(path: Path) -> Any:
-    """``facility.json`` at ``path``, as :func:`parsed_facility` gives it.
+    """``facility.json`` at ``path``, as :func:`parsed_facility` gives it, checked.
 
     A file holding the bytes the build serialised gives the build's document
-    without being read into memory (:func:`~osprey.facility.render.serialised_file_document`);
-    any other file is read and parsed.
+    without being read into memory (:func:`~osprey_facility.render.serialised_file_document`);
+    any other file is read and parsed. Either way the document is handed back
+    only once :func:`~osprey_facility.reading.check_header` has passed it, so
+    the shared parse never gives a caller a document whose header it does not
+    read.
 
     Args:
         path: The facility file.
 
     Returns:
-        The parsed document, shared; callers read it and never change it.
+        The parsed document, a JSON object whose ``schema`` header is in
+        :data:`~osprey_facility.reading.READS`; shared, so callers read it and
+        never change it.
 
     Raises:
         OSError: The file cannot be read; :exc:`FileNotFoundError` when it is
             not there.
         ValueError: The bytes are not UTF-8 JSON.
+        FacilityFileError: The document is not a JSON object or carries a
+            header outside :data:`~osprey_facility.reading.READS`; the message
+            names ``path`` and the rebuild. A :exc:`ValueError`.
     """
-    from osprey.facility.render import serialised_file_document
+    from osprey_facility.reading import check_header
+    from osprey_facility.render import serialised_file_document
 
-    built = serialised_file_document(path)
-    if built is not None:
-        return built
-    return parsed_facility(path.read_bytes())
+    document = serialised_file_document(path)
+    if document is None:
+        document = parsed_facility(path.read_bytes())
+    check_header(document, str(path))
+    return document
 
 
 def parsed_facility(raw: bytes) -> Any:
     """``facility.json`` parsed from its bytes, once for each new bytes.
+
+    The header is not checked here: :func:`parsed_facility_file`, the one
+    caller, checks it on every document this returns.
 
     Args:
         raw: The file's bytes.
@@ -142,12 +174,12 @@ def parsed_facility(raw: bytes) -> Any:
         The parsed document, shared with every caller handed the same bytes;
         callers read it and never change it. Bytes the build serialised from
         its own document give that document back
-        (:func:`~osprey.facility.render.serialised_document`), unparsed.
+        (:func:`~osprey_facility.render.serialised_document`), unparsed.
 
     Raises:
         ValueError: The bytes are not UTF-8 JSON.
     """
-    from osprey.facility.render import serialised_document
+    from osprey_facility.render import serialised_document
 
     built = serialised_document(raw)
     if built is not None:
@@ -234,7 +266,7 @@ def _authored_aliases(
 
 def _device_classes(records: FacilityRecords) -> dict[str, dict[str, Any]]:
     """Each device class with its count, authored aliases and groups."""
-    from osprey.facility.validate import vocabulary
+    from osprey_facility.validate import vocabulary
 
     added = records.document.get("classes") or []
     aliases = _authored_aliases(vocabulary(), added)
@@ -265,17 +297,17 @@ def _device_classes(records: FacilityRecords) -> dict[str, dict[str, Any]]:
 
 def _vocabulary(records: FacilityRecords) -> dict[str, Any]:
     """The roles and signals the channels use, counted."""
-    from osprey.facility.validate import vocabulary
-
-    rows = [*vocabulary()["signal_roles"], *(records.document.get("signals") or [])]
+    rows = records.document.get("signals") or []
     described = {str(row["name"]): row.get("description") for row in rows}
     roles: dict[str, int] = defaultdict(int)
     signals: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     paired = unsigned = 0
-    for channel in records.of_kind("channel"):
+    for row in records.of_kind("channel"):
+        channel = records.channel(str(row["id"])) or row
         role = str(channel.get("role") or DEFAULT_ROLE)
         roles[role] += 1
-        if role == "setpoint" and channel.get("pair") not in (None, channel["id"]):
+        own = records.record_address(str(row["id"]))
+        if role == "setpoint" and channel.get("pair") not in (None, own):
             paired += 1
         signal = channel.get("signal")
         if signal is None:
@@ -308,9 +340,79 @@ def _models(records: FacilityRecords, served: list[str]) -> list[dict[str, Any]]
                 "engine": engine,
                 "served": model["name"] in served,
                 "solve": settings.get("solve"),
+                "periodic": model.get("periodic"),
             }
         )
     return models
+
+
+#: The served quantity a wiring record names, read off its binding: the
+#: record's computed ``engine_role`` and its ``engine`` block's ``attribute``
+#: and ``axis`` words. The keys are the binding words alone, never an engine's
+#: name, so any engine whose bindings use these words serves these quantities;
+#: the monitor ``axis: x|y`` words are the ones every engine's beam-position
+#: bindings use. A record whose words are not a key here serves no quantity.
+_SERVED_QUANTITY: dict[tuple[str, str | None, str | None], str] = {
+    ("output", "s", None): "s",
+    ("output", "energy", None): "energy",
+    ("output", "size", "x"): "size_x",
+    ("output", "size", "y"): "size_y",
+    ("output", "size", "z"): "size_z",
+    ("monitor", None, "x"): "bpm_x",
+    ("monitor", None, "y"): "bpm_y",
+    ("monitor", None, "phase"): "bpm_phase",
+    ("monitor", None, "phase_advance"): "bpm_phase_advance",
+}
+
+#: The served quantities not taken as measured: an absolute arrival phase.
+_NOT_ACCEPTED = frozenset({"bpm_phase"})
+
+
+def _binding_quantity(wiring: Mapping[str, Any]) -> str | None:
+    words = wiring.get("engine") or {}
+    if not isinstance(words, Mapping):
+        return None
+    key = (str(wiring.get("engine_role")), words.get("attribute"), words.get("axis"))
+    return _SERVED_QUANTITY.get(key)
+
+
+def _device_s(records: FacilityRecords, address: str) -> Any:
+    channel = records.channel(address) or {}
+    device_id = (channel.get("on") or {}).get("device")
+    device = None if device_id is None else records.record("device", str(device_id))
+    return None if device is None else device.get("s")
+
+
+def _served_quantities(
+    records: FacilityRecords, served: list[str]
+) -> dict[str, list[dict[str, Any]]]:
+    record: dict[str, list[dict[str, Any]]] = {}
+    for model in records.of_kind("model"):
+        name = str(model["name"])
+        if name not in served or model.get("periodic") is not False:
+            continue
+        wiring = model.get("wiring")
+        named = sorted(
+            (
+                (str(entry["address"]), quantity)
+                for entry in (wiring if isinstance(wiring, list) else ())
+                if isinstance(entry, Mapping)
+                and entry.get("address") is not None
+                and (quantity := _binding_quantity(entry)) is not None
+            ),
+        )
+        s_source = next((address for address, quantity in named if quantity == "s"), None)
+        record[name] = [
+            {
+                "quantity": quantity,
+                "address": address,
+                "s": _device_s(records, address) if quantity.startswith("bpm_") else None,
+                "s_source": None if quantity.startswith("bpm_") else s_source,
+                "accepted": quantity not in _NOT_ACCEPTED,
+            }
+            for address, quantity in named
+        ]
+    return record
 
 
 def facts_document(
@@ -344,6 +446,7 @@ def facts_document(
         "device_classes": _device_classes(records),
         "vocabulary": _vocabulary(records),
         "models": _models(records, served),
+        "served_quantities": _served_quantities(records, served),
         "measurement_models": dict(measurement_models or {}),
         "measurement_kinds": dict(measurement_kinds or {}),
         "channel_count": len(records.of_kind("channel")),
@@ -375,7 +478,10 @@ def zero_source_facts(identity: Mapping[str, Any]) -> dict[str, Any]:
             "unsigned_channels": 0,
             "signals": {},
         },
-        "models": [{"name": TEXTURE, "engine": TEXTURE, "served": True, "solve": None}],
+        "models": [
+            {"name": TEXTURE, "engine": TEXTURE, "served": True, "solve": None, "periodic": None}
+        ],
+        "served_quantities": {},
         "measurement_models": {},
         "measurement_kinds": {},
         "channel_count": 0,
@@ -396,8 +502,17 @@ def read_facts(render_root: Path, project_name: str) -> dict[str, Any]:
             a facts file nor a facility file.
 
     Returns:
-        The render's ``data/facility_facts.json``, or the zero-source facts
-        when the render holds none, it cannot be parsed or it lacks a key.
+        The render's ``data/facility_facts.json``; when the render holds none,
+        it cannot be parsed or it lacks a key, the zero-source facts of the
+        identity the render's facility file records, or of the project when
+        there is no facility file.
+
+    Raises:
+        FacilityFileError: The facts file is not used and the facility file
+            the identity falls back to is there but cannot be read, is not a
+            JSON object, carries a header this reader does not read, or names
+            no identity code; the message names the rebuild
+            (:func:`~osprey.utils.facility.facility_identity`).
     """
     path = Path(render_root) / "data" / FACTS_FILE
     try:
@@ -418,8 +533,8 @@ def read_facts(render_root: Path, project_name: str) -> dict[str, Any]:
     if document is not None:
         logger.warning("The facility facts %s are not a facts document", path)
 
-    from osprey.facility import fold_code
     from osprey.utils.facility import facility_identity
+    from osprey_facility import fold_code
 
     identity = facility_identity(Path(render_root), project_name) or {
         "code": fold_code(project_name),
@@ -471,7 +586,7 @@ def measurement_records(
                 list(found[view.name]["files"]),
             )
     if records is not None and found:
-        from osprey.facility.kinds import registered, written_facts
+        from osprey_facility.kinds import registered, written_facts
 
         for kind, by_model in written_facts(records.document, registered()).items():
             for model, facts in by_model.items():
@@ -573,7 +688,7 @@ def write_facts_view(root: Path, inputs: ViewInputs) -> list[Path]:
         The files written, sorted.
     """
     project_name = inputs.rendered_config.get("project_name")
-    from osprey.facility.kinds import kind_table_row, registered
+    from osprey_facility.kinds import kind_table_row, registered
 
     models = measurement_records(root, inputs.records)
     declared = registered() if models else {}

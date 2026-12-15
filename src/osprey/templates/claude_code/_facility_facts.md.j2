@@ -30,11 +30,26 @@ Devices in no place: {% for name, n in facility_facts.unplaced_devices | dictsor
 {% endif %}
 ## Models
 
-| Model | Engine | Served | Solve |
-|---|---|---|---|
+{% set single_pass_served = facility_facts.models | selectattr('served') | selectattr('periodic', 'sameas', false) | list -%}
+| Model | Engine | Served | Solve |{{ ' Path |' if single_pass_served }}
+|---|---|---|---|{{ '---|' if single_pass_served }}
 {% for model in facility_facts.models -%}
-| `{{ model.name }}` | {{ model.engine }} | {{ 'yes' if model.served else 'no' }} | {{ model.solve if model.solve else '-' }} |
+| `{{ model.name }}` | {{ model.engine }} | {{ 'yes' if model.served else 'no' }} | {{ model.solve if model.solve else '-' }} |{% if single_pass_served %} {{ 'periodic' if model.periodic else ('single pass' if model.periodic is sameas false else '-') }} |{% endif %}
 {% endfor %}
+{% if single_pass_served -%}
+A periodic model's path closes on itself; a single-pass model's path does not, so it has no closed orbit, tunes or chromaticity.
+{% for name, quantities in facility_facts.served_quantities | default({}) | dictsort(case_sensitive=true) if quantities %}
+### Served quantities of `{{ name }}`
+
+Each quantity `{{ name }}` computes is served on the channel listed: read the channel for its value. A BPM's phase is its `bpm_phase_advance`; its absolute `bpm_phase` is not accepted as a phase.
+
+| Quantity | Channel | s source | Accepted |
+|---|---|---|---|
+{% for entry in quantities -%}
+| {{ entry.quantity }} | `{{ entry.address }}` | {{ ('`' ~ entry.s_source ~ '`') if entry.s_source else ('device s ' ~ entry.s ~ ' m' if entry.s is not none else '-') }} | {{ 'yes' if entry.accepted else 'no' }} |
+{% endfor -%}
+{% endfor %}
+{% endif -%}
 ## Device classes
 
 {% if facility_facts.device_classes -%}

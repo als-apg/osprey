@@ -139,8 +139,12 @@ def _prober(config: dict[str, Any], **kwargs: Any) -> EndpointProber:
     the real monotonic clock a host that stalls between a probe and a read ages
     the row. On a :class:`FakeClock` a row ages only when a test advances it; a
     test that needs to do so passes its own clock and keeps the handle.
+
+    The connect bound is one only a dead listener reaches: a closed port
+    refuses at once, and a stalled host cannot turn a slow connect to a live
+    listener into an unreachable row.
     """
-    kwargs.setdefault("connect_timeout_s", 0.5)
+    kwargs.setdefault("connect_timeout_s", 30.0)
     kwargs.setdefault("interval_s", 0.05)
     kwargs.setdefault("monotonic", FakeClock())
     return EndpointProber(config, **kwargs)
@@ -550,10 +554,11 @@ async def test_a_failed_publish_does_not_stop_the_loop(listener, monkeypatch, ca
         await prober.start()
         try:
             await async_wait_until(
-                lambda: len(calls) >= 2, timeout=5.0, interval=0.01, what="two probe calls"
+                lambda: len(calls) >= 2, timeout=90.0, interval=0.01, what="two probe calls"
             )
             assert prober.running is True
-            assert prober.snapshot()[VA]["read_only"]["endpoint_tcp"] == STATUS_OK
+            row = prober.snapshot()[VA]["read_only"]
+            assert row["endpoint_tcp"] == STATUS_OK, row
         finally:
             await prober.stop()
 

@@ -1,7 +1,7 @@
 """The facility-overview generator reproduces the committed screens and refuses what it cannot draw.
 
 ``scripts/facility_demo/facility_overview.py`` renders the demo
-library's ``facility/overview``, ``br/overview``, the twelve ``sr/sector-NN``
+library's ``facility/overview``, ``injector/booster/booster``, the twelve ``storage-ring/sectors/sector-NN``
 screens and their vacuum and absorber details from the example facility's
 channel and device records. A re-run must write the committed bytes, ``check`` must say so, and a
 record set the drawing cannot hold must stop the run with a named error before
@@ -21,6 +21,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from osprey import repo_layout
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / "scripts" / "facility_demo" / "facility_overview.py"
 _SPEC = importlib.util.spec_from_file_location("facility_overview", SCRIPT)
@@ -31,17 +33,19 @@ gen = importlib.util.module_from_spec(_SPEC)
 sys.modules[_SPEC.name] = gen
 _SPEC.loader.exec_module(gen)
 
-LIBRARY = (
-    REPO_ROOT / "src" / "osprey" / "templates" / "apps" / "demo" / "data" / "canopy" / "library"
+LIBRARY = repo_layout.child_path(
+    REPO_ROOT / "src" / "osprey" / "templates" / "apps" / "demo" / repo_layout.entry("web").path,
+    "web",
+    "canopy-library",
 )
 # The straights whose absorbers carry thermocouples, each with an absorber detail.
 ABSORBER_STRAIGHTS = (2, 4, 5, 6, 7, 8, 9, 10, 11, 12)
 GENERATED = (
     "screens/facility/overview.screen.json",
-    "screens/br/overview.screen.json",
-    *(f"screens/sr/sector-{n:02d}.screen.json" for n in range(1, 13)),
-    *(f"screens/sr/_vacuum-{n:02d}.screen.json" for n in range(1, 13)),
-    *(f"screens/sr/_absorbers-{n:02d}.screen.json" for n in ABSORBER_STRAIGHTS),
+    "screens/injector/booster/booster.screen.json",
+    *(f"screens/storage-ring/sectors/sector-{n:02d}.screen.json" for n in range(1, 13)),
+    *(f"screens/storage-ring/sectors/_vacuum-{n:02d}.screen.json" for n in range(1, 13)),
+    *(f"screens/storage-ring/sectors/_absorbers-{n:02d}.screen.json" for n in ABSORBER_STRAIGHTS),
 )
 DEVICES = gen.EXAMPLE_RECORDS.with_name(gen.DEVICES_FILE)
 
@@ -212,8 +216,8 @@ def test_a_device_without_its_record_is_a_named_error(rows, devices):
 def test_an_area_target_the_library_lacks_is_refused(rows, tmp_path):
     library = tmp_path / "library"
     shutil.copytree(LIBRARY, library)
-    shutil.rmtree(library / "screens" / "bts")
-    with pytest.raises(gen.MissingScreenError, match="bts/BTS"):
+    shutil.rmtree(library / "screens" / "injector" / "bts")
+    with pytest.raises(gen.MissingScreenError, match="injector/bts/bts"):
         gen.render(_records(rows), library)
 
 

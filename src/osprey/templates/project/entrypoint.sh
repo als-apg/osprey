@@ -213,7 +213,8 @@ PY
 # they are mounted, OSPREY_FACILITY_BUNDLE_DIR (the knowledge bundle),
 # OSPREY_ARIEL_MIRROR_DIR (the ARIEL qmd mirror this container's own exporter
 # writes), OSPREY_SIMULATOR_LOG_DIR (the simulator's model logs),
-# OSPREY_GUARDED_RUN_DIR (guarded runs' locks), OSPREY_WRITE_REQUESTS_DIR
+# OSPREY_GUARDED_RUN_DIR (guarded runs' locks), OSPREY_CANOPY_VALUE_SETS_DIR
+# (the screen viewer's saved value sets), OSPREY_WRITE_REQUESTS_DIR
 # (programs' write-authorization requests, read-only) and
 # OSPREY_WRITE_LEDGER_VIEW_DIR (the programs' write ledger, read-only).
 # Iterating what
@@ -326,9 +327,20 @@ join_mounted_group() {
     # design meant all along, and no host privilege grows because the
     # container never had any. The system range (1-99) stays refused — no
     # mount the render names is owned by `disk` or `shadow` on any host.
+    #
+    # The seen-gid check comes first: in a rootless container every bind the
+    # host user provisioned presents as gid 0, and the rootless fact is said
+    # once, in the join line, rather than once per bind. A refused gid is never
+    # recorded as joined, so a refusal still warns for every variable.
+    for _seen in $JOINED_GIDS; do
+        if [ "$_seen" = "$_gid" ]; then
+            return 0
+        fi
+    done
+
+    _why=''
     if [ "$_gid" -eq 0 ] && container_root_is_host_user; then
-        log "$_var=$_dir is owned by gid 0 in a rootless container, where container"
-        log "         root is the host user that provisioned it; joining that group."
+        _why=": the host user's group in this rootless container"
     elif [ "$_gid" -lt 100 ]; then
         log "WARNING: $_var=$_dir is owned by gid $_gid — the root group or a system"
         log "         group. REFUSING to add osprey to it. A bind mount that looks"
@@ -339,12 +351,6 @@ join_mounted_group() {
         log "         directory's group rather than granting this one."
         return 0
     fi
-
-    for _seen in $JOINED_GIDS; do
-        if [ "$_seen" = "$_gid" ]; then
-            return 0
-        fi
-    done
 
     # An /etc/group entry for the gid, under whatever name it already has:
     # `gosu` carries gids, and the name exists only because /etc/group has a
@@ -389,7 +395,7 @@ join_mounted_group() {
         # return above skips every later directory sharing this gid, so a probe
         # placed in this branch would never run for the second bind of a pair
         # that shares one group — which is every deployment.
-        log "joined osprey to group $_group (gid $_gid) for $_var=$_dir"
+        log "joined osprey to group $_group (gid $_gid$_why) for $_var=$_dir"
     else
         log "WARNING: could not add osprey to group $_group (gid $_gid) for $_var;"
         log "         it will not be able to reach $_dir after the privilege drop."
@@ -547,6 +553,9 @@ join_mounted_groups() {
     join_mounted_group OSPREY_GUARDED_RUN_DIR "${OSPREY_GUARDED_RUN_DIR:-}"
     probe_mounted_dir OSPREY_GUARDED_RUN_DIR "${OSPREY_GUARDED_RUN_DIR:-}" write
 
+    join_mounted_group OSPREY_CANOPY_VALUE_SETS_DIR "${OSPREY_CANOPY_VALUE_SETS_DIR:-}"
+    probe_mounted_dir OSPREY_CANOPY_VALUE_SETS_DIR "${OSPREY_CANOPY_VALUE_SETS_DIR:-}" write
+
     join_mounted_group OSPREY_WRITE_REQUESTS_DIR "${OSPREY_WRITE_REQUESTS_DIR:-}"
     probe_mounted_dir OSPREY_WRITE_REQUESTS_DIR "${OSPREY_WRITE_REQUESTS_DIR:-}" read
 
@@ -627,6 +636,10 @@ join_mounted_groups() {
 #   * OSPREY_GUARDED_RUN_DIR      `var/guarded_run/`: the per-target locks
 #                                 every container running the agent takes,
 #                                 each under its own uid.
+#   * OSPREY_CANOPY_VALUE_SETS_DIR
+#                                 `var/canopy_value_sets/`: the value sets a
+#                                 screen saves, which every web terminal
+#                                 reads and replaces, each under its own uid.
 #   * OSPREY_AGENT_RECORD_SPOOL_ROOT
 #                                 `var/spool/`: the spool every source appends
 #                                 to under its own uid, and agent-record
@@ -667,7 +680,8 @@ hand_back_state_zone() {
     set --
     for _hb_dir in "${OSPREY_CONTROL_CONTEXT_DIR:-}" \
         "${OSPREY_CONTROL_CONTEXT_TREE:-}" "${OSPREY_SIMULATOR_LOG_DIR:-}" \
-        "${OSPREY_GUARDED_RUN_DIR:-}" "${OSPREY_AGENT_RECORD_SPOOL_ROOT:-}" \
+        "${OSPREY_GUARDED_RUN_DIR:-}" "${OSPREY_CANOPY_VALUE_SETS_DIR:-}" \
+        "${OSPREY_AGENT_RECORD_SPOOL_ROOT:-}" \
         "${OSPREY_AGENT_RECORD_DIR:-}" "${OSPREY_AGENT_RECORD_ARCHIVE_DIR:-}" \
         "${OSPREY_SPOOL_DIR:-}" "${OSPREY_STATE_DIR:-}"; do
         # Unset is an ordinary topology — a dispatch worker writes no owner

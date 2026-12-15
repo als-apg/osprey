@@ -28,7 +28,6 @@ import yaml
 from fastmcp.exceptions import ToolError
 
 from osprey.audit.posture import OSPREY_AGENT_DATA_ROOT
-from osprey.facility.records import FacilityRecords
 from osprey.facility.views.simulator import simulator_wiring
 from osprey.mcp_server.errors import MISSING_KEY
 from osprey.mcp_server.python_executor import executor
@@ -39,7 +38,10 @@ from osprey.simulation import model_request
 from osprey.simulation.engines import pyat as engine
 from osprey.simulation.response import RESULT_TAG, solve_and_print
 from osprey_connectors.simulation.view import VARIABLES_SCHEMA
+from osprey_facility.records import FacilityRecords
+from tests._facility_file import write_facility_v4
 from tests._simulator_view import view_channel
+from tests.apps.test_sdk_model import _record, solver_processes
 from tests.mcp_server.conftest import assert_raises_error
 
 CORRECTOR_X = "SR:MAG:HCM:01:CURRENT:SP"
@@ -175,9 +177,7 @@ def _line_render(root: Path, corrector_delta: float | None) -> Path:
     for name, document in files.items():
         (view / name).write_text(json.dumps(document), encoding="utf-8")
     measurement = {} if corrector_delta is None else {tool.STEP_KEY: corrector_delta}
-    (root / "facility.json").write_text(
-        json.dumps({"models": [{"name": LINE, "measurement": measurement}]}), encoding="utf-8"
-    )
+    write_facility_v4(root, {"models": [{"name": LINE, "measurement": measurement}]})
     return root
 
 
@@ -380,7 +380,7 @@ class TestSolve:
         ]
 
     def test_each_step_spans_corrector_delta_in_physics(self, sandbox, sr_render):
-        from osprey.simulation.engines.calibration import curve_from_record, to_physics
+        from osprey_connectors.simulation.engines import curve_from_record, to_physics
 
         sandbox["render"] = sr_render
         request = tool.resolve_model_request("SR", [CORRECTOR_X], render_root=sr_render)
@@ -448,7 +448,7 @@ INTERNAL_ENGINE = textwrap.dedent(
 #: A plug-in whose solve stops on a defect of the facility file.
 BROKEN_FACILITY_ENGINE = textwrap.dedent(
     """
-    from osprey.facility.errors import FacilityBuildError
+    from osprey_facility.errors import FacilityBuildError
 
 
     def response_matrix(deck, wiring, settings, correctors, step):
@@ -757,14 +757,15 @@ class TestRefusals:
             tool.resolve_model_request(LINE, None, render_root=render)
 
         message = raised["envelope"]["error_message"]
-        assert message.startswith(f"measurement/{LINE}.yaml states no corrector_delta")
+        assert message.startswith(f"simulation/measurement/{LINE}.yaml states no corrector_delta")
 
     def test_an_unserved_or_unknown_model_is_refused_listing_the_served(self, sr_render):
         with assert_raises_error() as raised:
             tool.resolve_model_request("ELSEWHERE", None, render_root=sr_render)
 
         assert raised["envelope"]["error_message"] == (
-            "model 'ELSEWHERE' is not a served deck model of this render; the served ones: BTS, LINE, LTB, SR"
+            "model 'ELSEWHERE' is not a served deck model of this render; "
+            "the served ones: BR, BTS, LTB, SR"
         )
 
     @pytest.mark.parametrize(
@@ -854,3 +855,77 @@ def test_a_solve_that_never_returns_is_refused_at_the_timeout(
     assert alongside.success, alongside.stderr
     assert alongside.stdout.strip() == "alongside"
     assert finished["execute"] < finished["solve"]
+
+
+# ---------------------------------------------------------------------------
+# A declared engine's model, solved by the model solver
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def on_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The tool runs on the host, with no solver URL handed to it."""
+    monkeypatch.delenv(model_request.SOLVER_URL_ENV_VAR, raising=False)
+    monkeypatch.setattr("osprey.health.derive.in_container", lambda: False)
+
+
+@pytest.fixture
+def solver() -> Any:
+    yield from solver_processes()
+
+
+@pytest.mark.usefixtures("on_host")
+class TestModelSolver:
+    def test_the_executor_child_asks_the_solver_and_answers_as_a_local_solve(
+        self, sandbox, tmp_path, solver
+    ):
+        sandbox["render"] = _line_render(tmp_path / "local", corrector_delta=1.0e-5)
+        local = _call(model=LINE)
+        declared = _line_render(tmp_path / "declared", corrector_delta=1.0e-5)
+        _record(declared, host_url=solver(declared))
+        sandbox["render"] = declared
+
+        served = _call(model=LINE)
+
+        assert served == local
+        assert served["columns"]
+
+    def test_the_child_is_handed_the_executors_timeout_plus_the_grace(
+        self, sandbox, tmp_path, monkeypatch
+    ):
+        declared = _line_render(tmp_path / "declared", corrector_delta=1.0e-5)
+        _record(declared, host_url="http://127.0.0.1:4321")
+        sandbox["render"] = declared
+        sandbox["timeout"] = 42
+        seen: dict[str, str] = {}
+
+        async def execute_code(**kwargs: Any) -> executor.ExecutionResult:
+            seen["code"] = kwargs["code"]
+            raise RuntimeError("stop here")
+
+        monkeypatch.setattr(executor, "execute_code", execute_code)
+
+        with pytest.raises(RuntimeError, match="stop here"):
+            _call(model=LINE)
+
+        request = model_request.resolve_model_request(LINE, None, render_root=declared)
+        assert seen["code"] == model_request.child_script(request, timeout_s=42)
+        assert '"deadline_s": 47.0' in seen["code"]
+
+    def test_a_solver_that_is_down_is_an_execution_error_naming_it(
+        self, sandbox, tmp_path, reserve_port
+    ):
+        declared = _line_render(tmp_path / "declared", corrector_delta=1.0e-5)
+        _record(declared, host_url=f"http://127.0.0.1:{reserve_port()}")
+        sandbox["render"] = declared
+
+        with assert_raises_error(error_type="execution_error") as raised:
+            _call(model=LINE)
+
+        envelope = raised["envelope"]
+        assert "model_solver" in envelope["error_message"]
+        assert envelope["error_message"].startswith(f"the response of {LINE} was not solved")
+        assert envelope["suggestions"] == [
+            "Start the deployment with `osprey up` so model_solver runs."
+        ]
+        assert envelope["details"] == {"model": LINE}

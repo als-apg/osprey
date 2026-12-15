@@ -123,7 +123,7 @@ async def semantic_search(
             "internal_error",
             f"ARIEL semantic search failed: {exc}",
             [
-                "Check ARIEL service configuration in config.yml.",
+                "Check the ariel settings under `config:` in profile.yml and run `osprey build`.",
                 "Verify the ARIEL database is reachable.",
             ],
         )

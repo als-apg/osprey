@@ -78,6 +78,7 @@ __all__ = [
     "MOCK_ARCHIVER",
     "MONGODB_ARCHIVER",
     "MYA_ARCHIVER",
+    "OPCUA",
     "RETIRED_CONTROL_SYSTEM_TYPES",
     "SERVED",
     "SERVING_KEY",
@@ -108,6 +109,7 @@ __all__ = [
     "machine_kind",
     "most_restrictive_limits_posture",
     "published_machine_kind",
+    "reset_second_real_block_warnings",
     "resolve_archiver_settings",
     "resolve_archiver_type",
     "resolve_control_system_type",
@@ -133,11 +135,23 @@ logger = logging.getLogger("osprey_connectors.types")
 #: line for the shape it edited to.
 _SECOND_REAL_BLOCK_WARNED: set[tuple[str, tuple[str, ...]]] = set()
 
+
+def reset_second_real_block_warnings() -> None:
+    """Forget which config shapes the second-real-block warning was said about.
+
+    The next resolve of any shape says it again. For a process that resolves
+    many configs and must not let one resolve's memo decide whether a later one
+    warns — a test process above all.
+    """
+    _SECOND_REAL_BLOCK_WARNED.clear()
+
+
 # -- Control system connector types (have implementations) --
 EPICS = "epics"
 VIRTUAL_ACCELERATOR = "virtual_accelerator"
 DOOCS = "doocs"
 TANGO = "tango"
+OPCUA = "opcua"
 
 #: The live stand-in: a facility-shaped soft IOC a deployment runs for itself.
 #: A connector type of its own — served by the EPICS connector, but keyed apart
@@ -167,6 +181,7 @@ TRANSPORT_IN_PROCESS = "in_process"
 TRANSPORT_CA = "ca"
 _TRANSPORT_DOOCS = "doocs"
 _TRANSPORT_TANGO = "tango"
+_TRANSPORT_OPCUA = "opcua"
 
 #: The wire each built-in type speaks when it is served over a network. There
 #: is no PVAccess row: the EPICS-family connectors carry PVAccess channels beside
@@ -178,6 +193,7 @@ _TRANSPORTS = {
     LIVE_STANDIN: TRANSPORT_CA,
     DOOCS: _TRANSPORT_DOOCS,
     TANGO: _TRANSPORT_TANGO,
+    OPCUA: _TRANSPORT_OPCUA,
 }
 
 # -- Retired type names --
@@ -201,7 +217,7 @@ DOOCS_ARCHIVER = "doocs_archiver"
 MYA_ARCHIVER = "mya_archiver"
 
 # -- CLI choice lists (only types with implementations) --
-CLI_CONTROL_SYSTEM_TYPES = [EPICS, VIRTUAL_ACCELERATOR, DOOCS, TANGO]
+CLI_CONTROL_SYSTEM_TYPES = [EPICS, VIRTUAL_ACCELERATOR, DOOCS, TANGO, OPCUA]
 _CLI_ARCHIVER_TYPES = [
     MOCK_ARCHIVER,
     EPICS_ARCHIVER,
@@ -766,8 +782,7 @@ def tier_writes(section: object) -> Literal["never", "asked", "allowed"]:
     any other string (the switch's retired ``"on"`` among them), ``True``, ``None``
     and every other value answer ``never``. When the key is absent the tier is
     ``never``: the retired arming leaves are not read at run time, so a render
-    built before the tier key existed writes nowhere until it is rebuilt (the
-    build's normalizer writes the key into every render).
+    built before the tier key existed writes nowhere until it is rebuilt.
 
     Target-blind by design: a tier that allows writes allows them for every
     machine. The tier is a ceiling, not a selection — the session's switch picks

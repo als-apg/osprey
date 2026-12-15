@@ -11,8 +11,11 @@ The image is built with ``--set provider=als-apg`` so the in-image
 injected at ``docker run`` time (never baked into the image).
 
 Set ``OSPREY_E2E_PIP_SPEC`` to override which OSPREY gets installed inside the
-image. The image default is the PyPI release; CI pins the PR head SHA instead so
-the image tests the branch under review.
+image. The image default is the PyPI release; CI pins the commit its job checked
+out instead (on a pull request, the merge with the base), so the image and the
+tree these modules run from are one source. ``test_dockerfile_e2e.py`` lays a
+wheel built from the tree over the image's dependency layer, which holds only
+while both carry the same dependency pins.
 """
 
 from __future__ import annotations

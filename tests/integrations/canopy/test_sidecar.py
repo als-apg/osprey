@@ -23,6 +23,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from tests._scoped_stdlib import scoped
 
 import osprey.integrations.canopy as canopy_package
 from osprey.integrations.canopy import (
@@ -34,6 +35,7 @@ from osprey.integrations.canopy import (
     EXPECTED_DATA_CANOPY_VARS,
     EXPECTED_FRONT_CANOPY_VARS,
     FACILITY_COLLECTIONS_SUBPATH,
+    HOST_SECTIONS_ENV,
     HOST_STYLESHEETS,
     HOST_STYLESHEETS_ENV,
     LIBRARY_SUBPATH,
@@ -41,10 +43,12 @@ from osprey.integrations.canopy import (
     MOLE_ENV_PREFIX,
     PERSONAL_SUBPATH,
     PUSH_SUBPATH,
+    STAGED_CHANNELS,
 )
 from osprey.integrations.canopy import sidecar as sidecar_module
 from osprey.integrations.canopy.sidecar import (
     CanopySidecar,
+    host_sections,
     mole_block,
     rendered_for,
     scrubbed_environment,
@@ -52,8 +56,9 @@ from osprey.integrations.canopy.sidecar import (
 )
 from osprey.interfaces.web_terminal.supervised_child import PREVIOUS_EXIT_ENV
 from osprey.runtime.budget import write_budget
+from osprey.runtime.session_env import check_environment
 from osprey_connectors import control_context, posture_store, types
-from osprey_connectors.identity import AUDIT_IDENTITY_ENV
+from osprey_connectors.identity import AUDIT_IDENTITY_ENV, acting_identity
 
 #: How long a stub child gets to show up, or to be gone.
 WAIT_S = 20.0
@@ -156,7 +161,9 @@ class Deployment:
     def write_config(self, config: dict) -> None:
         self.config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
 
-    def sidecar(self, user: str = "alice", *, data: str = "stay", front: str = "stay"):
+    def sidecar(
+        self, user: str = "alice", *, data: str = "stay", front: str = "stay", prefix: str = ""
+    ):
         deployment = self
 
         # ``-S``: the stub is stdlib-only test code, and without ``site`` it does not
@@ -170,7 +177,7 @@ class Deployment:
                 return [sys.executable, "-S", str(deployment.stub), str(deployment.dump), "data",
                         str(fd), data]  # fmt: skip
 
-        built = _Stubbed(self.root / "agent-data" / user, "", None, payload_dir=self.payload)
+        built = _Stubbed(self.root / "agent-data" / user, prefix, None, payload_dir=self.payload)
         self.sidecars.append(built)
         return built
 
@@ -247,7 +254,7 @@ def started_pids(monkeypatch):
                 if role in [str(arg) for arg in args]:
                     pids[role].append(self.pid)
 
-    monkeypatch.setattr(supervised_child.subprocess, "Popen", _Recording)
+    scoped(monkeypatch, supervised_child, "subprocess", Popen=_Recording)
     return pids
 
 
@@ -424,6 +431,37 @@ class TestMoleBlock:
         assert mole_block(config, "standin") == expected
         assert mole_block(config, "va") == {}
 
+    def test_an_appliance_behind_a_renaming_proxy_is_read_where_the_config_says(self):
+        """The panel reads the appliance at the address the connector uses: a
+        proxy that renames the retrieval servlet and a management interface
+        served elsewhere reach DATA's archive reader, not the stock paths."""
+        config = {
+            "archiver": {
+                "type": types.EPICS_ARCHIVER,
+                "settings": {
+                    "url": "http://controls-web.example.org",
+                    "retrieval_path": "/archml_retrieval",
+                    "management_url": "http://appliance.example.org:17665/mgmt/bpl",
+                },
+            }
+        }
+        prefix = "CANOPY_MOLE__ARCHIVERS__OSPREY__"
+        block = mole_block(config, "live")
+        assert block[f"{prefix}URL"] == "http://controls-web.example.org"
+        assert block[f"{prefix}EXTRAS__RETRIEVAL_PATH"] == "/archml_retrieval"
+        assert block[f"{prefix}EXTRAS__MANAGEMENT_URL"] == (
+            "http://appliance.example.org:17665/mgmt/bpl"
+        )
+
+    def test_an_appliance_retrieval_path_that_is_not_text_renders_no_archive(self):
+        config = {
+            "archiver": {
+                "type": types.EPICS_ARCHIVER,
+                "settings": {"url": "http://controls-web.example.org", "retrieval_path": 7},
+            }
+        }
+        assert mole_block(config, "live") == {}
+
     def test_a_virtual_accelerators_own_store_is_its_archive_beside_a_stand_in(self):
         """The real attribution: the store is ``va``'s whether or not a stand-in
         was built and recorded, and whatever machine the sessions start on —
@@ -559,6 +597,27 @@ class TestCarriedReach:
 
 
 class TestEnvironments:
+    @pytest.fixture(
+        params=[
+            pytest.param((LIBRARY_SUBPATH, "CANOPY_LIBRARY_DIR", "screen library"), id="library"),
+            pytest.param(
+                (
+                    FACILITY_COLLECTIONS_SUBPATH,
+                    "CANOPY_FACILITY_COLLECTIONS_DIR",
+                    "facility collections",
+                ),
+                id="facility-collections",
+            ),
+        ]
+    )
+    def optional_store(self, request):
+        """``(subpath, env_name, log_word)`` of an optional deployment store under the root.
+
+        The screen library and the facility collections are both handed to front when they
+        are a directory and logged at INFO, naming the store, when they are not.
+        """
+        return request.param
+
     def test_the_rendered_names_are_the_exported_sets(self, deployment):
         sidecar = deployment.sidecar()
         sidecar.spawn()
@@ -573,7 +632,19 @@ class TestEnvironments:
         deployment.write_config(
             {
                 "web": {
-                    "panels": {"canopy": {"theme_file": "/app/theme.css", "home_screen": "sr/home"}}
+                    "panels": {
+                        "canopy": {"theme_file": "/app/theme.css", "home_screen": "sr/home"},
+                        "panel-builder": {
+                            "enabled": True,
+                            "screens_sections": [
+                                {
+                                    "id": "panel-builder",
+                                    "label": "Panel Builder",
+                                    "path": "/sections/panel-builder",
+                                }
+                            ],
+                        },
+                    }
                 }
             }
         )
@@ -622,68 +693,80 @@ class TestEnvironments:
         assert sidecar.data_env()["CANOPY_THEME_FILE"] == absolute
         assert sidecar.front_env()["CANOPY_THEME_FILE"] == absolute
 
-    def test_the_library_is_handed_over_when_it_exists(self, deployment):
-        library = deployment.root / LIBRARY_SUBPATH
-        library.mkdir(parents=True)
+    def test_an_optional_store_is_handed_over_when_it_exists(self, deployment, optional_store):
+        subpath, env_name, _ = optional_store
+        store = deployment.root / subpath
+        store.mkdir(parents=True)
         sidecar = deployment.sidecar()
         sidecar.spawn()
-        assert sidecar.front_env()["CANOPY_LIBRARY_DIR"] == str(library)
+        assert sidecar.front_env()[env_name] == str(store)
 
-    def test_without_a_library_no_library_dir_is_rendered(self, deployment, caplog):
+    def test_without_an_optional_store_its_dir_is_not_rendered(
+        self, deployment, caplog, optional_store
+    ):
+        subpath, env_name, log_word = optional_store
         caplog.set_level(logging.INFO, logger=sidecar_module.__name__)
         sidecar = deployment.sidecar()
         sidecar.spawn()
         caplog.clear()
-        assert "CANOPY_LIBRARY_DIR" not in sidecar.front_env()
-        reasons = [record for record in caplog.records if "screen library" in record.getMessage()]
+        assert env_name not in sidecar.front_env()
+        reasons = [record for record in caplog.records if log_word in record.getMessage()]
         assert len(reasons) == 1
         assert reasons[0].levelno == logging.INFO
-        assert str(deployment.root / LIBRARY_SUBPATH) in reasons[0].getMessage()
+        assert str(deployment.root / subpath) in reasons[0].getMessage()
 
-    def test_a_library_that_is_a_file_is_not_a_library(self, deployment):
-        library = deployment.root / LIBRARY_SUBPATH
-        library.parent.mkdir(parents=True)
-        library.write_text("", encoding="utf-8")
+    def test_an_optional_store_that_is_a_file_is_not_a_store(self, deployment, optional_store):
+        subpath, env_name, _ = optional_store
+        store = deployment.root / subpath
+        store.parent.mkdir(parents=True)
+        store.write_text("", encoding="utf-8")
         sidecar = deployment.sidecar()
         sidecar.spawn()
-        assert "CANOPY_LIBRARY_DIR" not in sidecar.front_env()
+        assert env_name not in sidecar.front_env()
 
-    def test_without_a_config_no_library_dir_is_rendered(self, deployment, monkeypatch, caplog):
-        (deployment.root / LIBRARY_SUBPATH).mkdir(parents=True)
+    def test_without_a_config_no_optional_store_dir_is_rendered(
+        self, deployment, monkeypatch, caplog, optional_store
+    ):
+        subpath, env_name, log_word = optional_store
+        (deployment.root / subpath).mkdir(parents=True)
         monkeypatch.delenv("OSPREY_CONFIG")
         caplog.set_level(logging.INFO, logger=sidecar_module.__name__)
         sidecar = deployment.sidecar()
         sidecar.spawn()
         caplog.clear()
-        assert "CANOPY_LIBRARY_DIR" not in sidecar.front_env()
+        assert env_name not in sidecar.front_env()
         reasons = [
             record
             for record in caplog.records
-            if "screen library" in record.getMessage() and "OSPREY_CONFIG" in record.getMessage()
+            if log_word in record.getMessage() and "OSPREY_CONFIG" in record.getMessage()
         ]
         assert len(reasons) == 1
         assert reasons[0].levelno == logging.INFO
 
-    def test_the_library_under_a_build_render_resolves_above_build(self, deployment, monkeypatch):
-        library = deployment.root / LIBRARY_SUBPATH
-        library.mkdir(parents=True)
+    def test_an_optional_store_under_a_build_render_resolves_above_build(
+        self, deployment, monkeypatch, optional_store
+    ):
+        subpath, env_name, _ = optional_store
+        store = deployment.root / subpath
+        store.mkdir(parents=True)
         render = deployment.root / "build"
         render.mkdir()
-        (render / LIBRARY_SUBPATH).mkdir(parents=True)
+        (render / subpath).mkdir(parents=True)
         config = render / "config.yml"
         config.write_text(yaml.safe_dump({}), encoding="utf-8")
         monkeypatch.setenv("OSPREY_CONFIG", str(config))
         sidecar = deployment.sidecar()
         sidecar.spawn()
-        assert sidecar.front_env()["CANOPY_LIBRARY_DIR"] == str(library)
+        assert sidecar.front_env()[env_name] == str(store)
 
-    def test_the_library_is_looked_for_at_each_render(self, deployment):
+    def test_an_optional_store_is_looked_for_at_each_render(self, deployment, optional_store):
+        subpath, env_name, _ = optional_store
         sidecar = deployment.sidecar()
         sidecar.spawn()
-        assert "CANOPY_LIBRARY_DIR" not in sidecar.front_env()
-        library = deployment.root / LIBRARY_SUBPATH
-        library.mkdir(parents=True)
-        assert sidecar.front_env()["CANOPY_LIBRARY_DIR"] == str(library)
+        assert env_name not in sidecar.front_env()
+        store = deployment.root / subpath
+        store.mkdir(parents=True)
+        assert sidecar.front_env()[env_name] == str(store)
 
     def test_the_home_screen_is_the_configured_screen_the_library_holds(self, deployment):
         write_screen(deployment.root / LIBRARY_SUBPATH, "facility/overview")
@@ -817,76 +900,6 @@ class TestEnvironments:
         sidecar.spawn()
         assert sidecar.front_env()["CANOPY_COLLECTIONS_DIR"] == str(sidecar.collections_dir)
 
-    def test_the_facility_collections_are_handed_over_when_they_exist(self, deployment):
-        store = deployment.root / FACILITY_COLLECTIONS_SUBPATH
-        store.mkdir(parents=True)
-        sidecar = deployment.sidecar()
-        sidecar.spawn()
-        assert sidecar.front_env()["CANOPY_FACILITY_COLLECTIONS_DIR"] == str(store)
-
-    def test_without_facility_collections_no_facility_dir_is_rendered(self, deployment, caplog):
-        caplog.set_level(logging.INFO, logger=sidecar_module.__name__)
-        sidecar = deployment.sidecar()
-        sidecar.spawn()
-        caplog.clear()
-        assert "CANOPY_FACILITY_COLLECTIONS_DIR" not in sidecar.front_env()
-        reasons = [
-            record for record in caplog.records if "facility collections" in record.getMessage()
-        ]
-        assert len(reasons) == 1
-        assert reasons[0].levelno == logging.INFO
-        assert str(deployment.root / FACILITY_COLLECTIONS_SUBPATH) in reasons[0].getMessage()
-
-    def test_facility_collections_that_are_a_file_are_not_a_store(self, deployment):
-        store = deployment.root / FACILITY_COLLECTIONS_SUBPATH
-        store.parent.mkdir(parents=True)
-        store.write_text("", encoding="utf-8")
-        sidecar = deployment.sidecar()
-        sidecar.spawn()
-        assert "CANOPY_FACILITY_COLLECTIONS_DIR" not in sidecar.front_env()
-
-    def test_without_a_config_no_facility_collections_dir_is_rendered(
-        self, deployment, monkeypatch, caplog
-    ):
-        (deployment.root / FACILITY_COLLECTIONS_SUBPATH).mkdir(parents=True)
-        monkeypatch.delenv("OSPREY_CONFIG")
-        caplog.set_level(logging.INFO, logger=sidecar_module.__name__)
-        sidecar = deployment.sidecar()
-        sidecar.spawn()
-        caplog.clear()
-        assert "CANOPY_FACILITY_COLLECTIONS_DIR" not in sidecar.front_env()
-        reasons = [
-            record
-            for record in caplog.records
-            if "facility collections" in record.getMessage()
-            and "OSPREY_CONFIG" in record.getMessage()
-        ]
-        assert len(reasons) == 1
-        assert reasons[0].levelno == logging.INFO
-
-    def test_the_facility_collections_under_a_build_render_resolve_above_build(
-        self, deployment, monkeypatch
-    ):
-        store = deployment.root / FACILITY_COLLECTIONS_SUBPATH
-        store.mkdir(parents=True)
-        render = deployment.root / "build"
-        render.mkdir()
-        (render / FACILITY_COLLECTIONS_SUBPATH).mkdir(parents=True)
-        config = render / "config.yml"
-        config.write_text(yaml.safe_dump({}), encoding="utf-8")
-        monkeypatch.setenv("OSPREY_CONFIG", str(config))
-        sidecar = deployment.sidecar()
-        sidecar.spawn()
-        assert sidecar.front_env()["CANOPY_FACILITY_COLLECTIONS_DIR"] == str(store)
-
-    def test_the_facility_collections_are_looked_for_at_each_render(self, deployment):
-        sidecar = deployment.sidecar()
-        sidecar.spawn()
-        assert "CANOPY_FACILITY_COLLECTIONS_DIR" not in sidecar.front_env()
-        store = deployment.root / FACILITY_COLLECTIONS_SUBPATH
-        store.mkdir(parents=True)
-        assert sidecar.front_env()["CANOPY_FACILITY_COLLECTIONS_DIR"] == str(store)
-
     def test_the_personal_and_facility_collections_are_distinct(self, deployment):
         (deployment.root / FACILITY_COLLECTIONS_SUBPATH).mkdir(parents=True)
         sidecar = deployment.sidecar()
@@ -913,6 +926,16 @@ class TestEnvironments:
         assert "CANOPY_WAVEFORM_DEFAULT_QUERY" in EXPECTED_FRONT_CANOPY_VARS
         assert "CANOPY_WAVEFORM_DEFAULT_QUERY" not in CONDITIONAL_FRONT_CANOPY_VARS
         assert "CANOPY_WAVEFORM_DEFAULT_QUERY" not in sidecar.data_env()
+
+    def test_the_pv_details_url_is_rendered_verbatim(self, deployment):
+        url = "https://directory.example.org/#/channel/{pv}"
+        deployment.write_config({"web": {"panels": {"canopy": {"pv_details_url": url}}}})
+        sidecar = deployment.sidecar()
+        sidecar.spawn()
+        assert sidecar.front_env()["CANOPY_PV_DETAILS_URL"] == url
+        assert "CANOPY_PV_DETAILS_URL" in EXPECTED_FRONT_CANOPY_VARS
+        assert "CANOPY_PV_DETAILS_URL" not in CONDITIONAL_FRONT_CANOPY_VARS
+        assert "CANOPY_PV_DETAILS_URL" not in sidecar.data_env()
 
     def test_the_drafts_dir_is_the_personal_store_with_or_without_a_library(self, deployment):
         """The library is a second root; it never takes the personal store's place."""
@@ -960,11 +983,11 @@ class TestEnvironments:
         assert {subpath[0] for subpath in subpaths} == {"canopy"}
 
     def test_the_library_subpath_is_relative(self):
-        assert LIBRARY_SUBPATH == Path("data/canopy/library")
+        assert LIBRARY_SUBPATH == Path("web/canopy/library")
         assert not LIBRARY_SUBPATH.is_absolute()
 
     def test_the_facility_collections_subpath_is_relative_beside_the_library(self):
-        assert FACILITY_COLLECTIONS_SUBPATH == Path("data/canopy/collections")
+        assert FACILITY_COLLECTIONS_SUBPATH == Path("web/canopy/collections")
         assert not FACILITY_COLLECTIONS_SUBPATH.is_absolute()
         assert FACILITY_COLLECTIONS_SUBPATH.parent == LIBRARY_SUBPATH.parent
 
@@ -987,6 +1010,16 @@ class TestEnvironments:
         assert "CANOPY_HOME_SCREEN" in CONDITIONAL_FRONT_CANOPY_VARS
         assert "CANOPY_HOME_SCREEN" not in EXPECTED_DATA_CANOPY_VARS
 
+    @pytest.mark.parametrize("stated", [None, 0, -5, "200000", 1.5, True])
+    def test_a_waveform_limit_that_is_no_positive_integer_keeps_the_default(
+        self, deployment, stated
+    ):
+        settings = {} if stated is None else {"max_array_elements": stated}
+        deployment.write_config({"web": {"panels": {"canopy": settings}}})
+        sidecar = deployment.sidecar()
+        sidecar.spawn()
+        assert sidecar.data_env()["CANOPY_EPICS__MAX_ARRAY_ELEMENTS"] == "100000"
+
     def test_the_values_are_the_contracts(self, deployment):
         deployment.write_config(
             {
@@ -994,6 +1027,7 @@ class TestEnvironments:
                     "panels": {
                         "canopy": {
                             "vole_bytes_max": 1024,
+                            "max_array_elements": 200000,
                             "trace_default_query": "pv=SR:DIAG:BPM:03:POSITION:X",
                             "correlation_default_query": "x=SR:MAG:HCM:01:CURRENT:SP&dt=1",
                             "waveform_default_query": "pv=SR:MAG:SEPTUM:01:CURRENT:WAVEFORM",
@@ -1015,6 +1049,7 @@ class TestEnvironments:
             "CANOPY_API_KEYS_FILE": str(key_dir / "data.keys"),
             "CANOPY_CLOSED_META": "1",
             "CANOPY_VOLE__GLOBAL_BYTES_MAX": "1024",
+            "CANOPY_EPICS__MAX_ARRAY_ELEMENTS": "200000",
             "OSPREY_CANOPY_RENDERED_FOR": "none",
             "OSPREY_CANOPY_WRITE_BUDGET": "5.0,2.0,12.0",
         }
@@ -1027,6 +1062,7 @@ class TestEnvironments:
                 deployment.root / "agent-data" / "alice" / "canopy" / "drafts"
             ),
             "CANOPY_PUSH_DIR": str(deployment.root / "agent-data" / "alice" / "canopy" / "push"),
+            "CANOPY_CACHE_DIR": str(deployment.root / "agent-data" / "alice" / "canopy" / ".cache"),
             "CANOPY_COLLECTIONS_DIR": str(
                 deployment.root / "agent-data" / "alice" / "canopy" / "collections"
             ),
@@ -1042,6 +1078,7 @@ class TestEnvironments:
             "CANOPY_TRACE_DEFAULT_QUERY": "pv=SR:DIAG:BPM:03:POSITION:X",
             "CANOPY_CORRELATION_DEFAULT_QUERY": "x=SR:MAG:HCM:01:CURRENT:SP&dt=1",
             "CANOPY_WAVEFORM_DEFAULT_QUERY": "pv=SR:MAG:SEPTUM:01:CURRENT:WAVEFORM",
+            "CANOPY_PV_DETAILS_URL": "",
             "CANOPY_CHANNELS_FILE": "/etc/osprey/channels.json",
             "CANOPY_HOST_STYLESHEETS": (
                 "design-system/css/tokens.css static/fonts/fonts.css"
@@ -1060,6 +1097,7 @@ class TestEnvironments:
         assert sidecar.front_env()["CANOPY_TRACE_DEFAULT_QUERY"] == ""
         assert sidecar.front_env()["CANOPY_CORRELATION_DEFAULT_QUERY"] == ""
         assert sidecar.front_env()["CANOPY_WAVEFORM_DEFAULT_QUERY"] == ""
+        assert sidecar.front_env()["CANOPY_PV_DETAILS_URL"] == ""
 
     def test_the_channel_catalog_path_is_the_one_every_web_container_mounts(self, deployment):
         """FRONT is told the constant path whether or not the build staged a catalog.
@@ -1075,6 +1113,26 @@ class TestEnvironments:
             == CHANNELS_FILE
             == ("/etc/osprey/channels.json")
         )
+
+    @pytest.mark.parametrize("config_at", [".", "build", "build/alice-readonly"])
+    def test_a_terminal_on_the_host_reads_the_catalog_the_build_staged(self, tmp_path, config_at):
+        """No mount on the host: the build's own copy is named, from any of its configs."""
+        staged = tmp_path / "build" / STAGED_CHANNELS
+        staged.parent.mkdir(parents=True)
+        staged.write_text('["SR:DIAG:DCCT:01:CURRENT:RB"]', encoding="utf-8")
+        config = tmp_path / config_at / "config.yml"
+        config.parent.mkdir(parents=True, exist_ok=True)
+
+        assert CanopySidecar._channels_file(str(config)) == str(staged)
+
+    def test_a_terminal_on_the_host_without_a_staged_catalog_names_the_mount(self, tmp_path):
+        assert CanopySidecar._channels_file(str(tmp_path / "config.yml")) == CHANNELS_FILE
+        assert CanopySidecar._channels_file("") == CHANNELS_FILE
+
+    def test_the_staged_catalog_is_where_the_build_writes_it(self):
+        from osprey.deployment.compose_generator import WEB_TERMINAL_CHANNEL_SNAPSHOT
+
+        assert STAGED_CHANNELS == WEB_TERMINAL_CHANNEL_SNAPSHOT.as_posix()
 
     def test_the_host_stylesheets_are_rendered_in_cascade_order(self, deployment):
         """FRONT is told OSPREY's three sheets unconditionally, tokens first.
@@ -1181,6 +1239,43 @@ class TestEnvironments:
         assert env["OSPREY_CANOPY_RENDERED_FOR"] == "va@4"
         assert env["CANOPY_VOLE__GLOBAL_BYTES_MAX"] == "77"
 
+    def test_on_a_host_data_is_told_the_record_directory_the_terminal_reads(
+        self, deployment, tmp_path, monkeypatch
+    ):
+        """A host terminal has no bind; DATA gets the directory the terminal resolves."""
+        monkeypatch.delenv(posture_store.CONTROL_CONTEXT_DIR_ENV_VAR)
+        monkeypatch.setenv(posture_store._AGENT_DATA_ROOT_ENV_VAR, str(tmp_path / "agent-data"))
+        host_dir = tmp_path / "agent-data" / posture_store.STATE_DIR_NAME / "test-operator"
+        host_dir.mkdir(parents=True)
+        write_record(host_dir, target="va", generation=2)
+        control_context.invalidate_cache()
+        sidecar = deployment.sidecar()
+        sidecar.spawn()
+        env = sidecar.data_env()
+        assert env[posture_store.CONTROL_CONTEXT_DIR_ENV_VAR] == str(host_dir)
+        assert env["OSPREY_CANOPY_RENDERED_FOR"] == "va@2"
+        (started,) = deployment.started("data")
+        assert started["env"][posture_store.CONTROL_CONTEXT_DIR_ENV_VAR] == str(host_dir)
+
+    def test_on_a_host_data_is_told_who_it_acts_as(self, deployment, tmp_path, monkeypatch):
+        """With no identity exported, DATA still carries the one the terminal acts as."""
+        monkeypatch.delenv(posture_store.CONTROL_CONTEXT_DIR_ENV_VAR)
+        monkeypatch.delenv(AUDIT_IDENTITY_ENV)
+        monkeypatch.setenv(posture_store._AGENT_DATA_ROOT_ENV_VAR, str(tmp_path / "agent-data"))
+        sidecar = deployment.sidecar()
+        sidecar.spawn()
+        env = sidecar.data_env()
+        assert env[AUDIT_IDENTITY_ENV] == acting_identity()
+        assert env[posture_store.CONTROL_CONTEXT_DIR_ENV_VAR] == str(posture_store.state_dir())
+        check_environment(env)
+
+    def test_a_bound_record_directory_is_passed_on_unchanged(self, deployment):
+        sidecar = deployment.sidecar()
+        sidecar.spawn()
+        env = sidecar.data_env()
+        assert env[posture_store.CONTROL_CONTEXT_DIR_ENV_VAR] == str(deployment.state_dir)
+        assert env[AUDIT_IDENTITY_ENV] == "test-operator"
+
     def test_two_users_views_directories_differ(self, deployment):
         alice, bob = deployment.sidecar("alice"), deployment.sidecar("bob")
         alice.spawn()
@@ -1213,6 +1308,161 @@ class TestEnvironments:
 # -- key files and children --------------------------------------------------------
 
 
+def sections_config(*sections: dict, **block) -> dict:
+    """A login showing an application whose door-only panel declares *sections*."""
+    panel = {
+        "label": "Panel Builder",
+        "url": "http://127.0.0.1:19900",
+        "app": "panel-builder",
+        "door_only": True,
+        "enabled": True,
+        "screens_sections": list(sections),
+        **block,
+    }
+    return {"web": {"panels": {"canopy": {"enabled": True}, "panel-builder": panel}}}
+
+
+PANEL_BUILDER_SECTION = {
+    "id": "panel-builder",
+    "label": "Panel Builder",
+    "path": "/sections/panel-builder",
+}
+
+
+class TestHostSections:
+    @pytest.mark.parametrize(
+        ("prefix", "url"),
+        [
+            pytest.param("", "/panel/panel-builder/sections/panel-builder", id="single-user"),
+            pytest.param(
+                "/u/alice", "/u/alice/panel/panel-builder/sections/panel-builder", id="mounted"
+            ),
+        ],
+    )
+    def test_the_file_names_each_section_at_its_browser_path(self, deployment, prefix, url):
+        deployment.write_config(sections_config(PANEL_BUILDER_SECTION))
+        sidecar = deployment.sidecar(prefix=prefix)
+        sidecar.spawn()
+        named = Path(sidecar.front_env()[HOST_SECTIONS_ENV])
+        assert named.parent == sidecar.key_dir
+        assert json.loads(named.read_text(encoding="utf-8")) == [
+            {"id": "panel-builder", "label": "Panel Builder", "url": url}
+        ]
+        [front] = deployment.started("front")
+        assert front["env"][HOST_SECTIONS_ENV] == str(named)
+
+    @pytest.mark.parametrize(
+        "config",
+        [
+            pytest.param({}, id="no-application"),
+            pytest.param(sections_config(), id="no-section"),
+            pytest.param(sections_config(PANEL_BUILDER_SECTION, enabled=False), id="not-shown"),
+        ],
+    )
+    def test_without_a_section_there_is_no_file_and_no_name(self, deployment, config):
+        deployment.write_config(config)
+        sidecar = deployment.sidecar(prefix="/u/alice")
+        sidecar.spawn()
+        assert HOST_SECTIONS_ENV not in sidecar.front_env()
+        assert not (sidecar.key_dir / sidecar_module.HOST_SECTIONS_FILENAME).exists()
+        [front] = deployment.started("front")
+        assert HOST_SECTIONS_ENV not in front["env"]
+
+    def test_sections_come_in_block_order_from_every_shown_panel(self):
+        config = sections_config(PANEL_BUILDER_SECTION)
+        config["web"]["panels"]["notes"] = {
+            "url": "http://127.0.0.1:19901",
+            "screens_sections": [{"id": "notes", "label": "Shift notes", "path": "/open"}],
+        }
+        assert host_sections(config, "") == [
+            {
+                "id": "panel-builder",
+                "label": "Panel Builder",
+                "url": "/panel/panel-builder/sections/panel-builder",
+            },
+            {"id": "notes", "label": "Shift notes", "url": "/panel/notes/open"},
+        ]
+
+    @pytest.mark.parametrize(
+        "bad",
+        [
+            {"id": "Panel Builder"},
+            {"id": "p" * 33},
+            {"label": ""},
+            {"label": "x" * 41},
+            {"label": 7},
+            {"path": "sections/panel-builder"},
+            {"path": "//example.org/x"},
+            {"path": "/sections\\x"},
+            {"path": "/sections/x?y=1"},
+            {"path": None},
+        ],
+    )
+    def test_an_entry_canopy_would_refuse_is_left_out_with_a_warning(self, bad, caplog):
+        config = sections_config(
+            PANEL_BUILDER_SECTION | bad, {**PANEL_BUILDER_SECTION, "id": "second"}
+        )
+        with caplog.at_level(logging.WARNING, logger=sidecar_module.__name__):
+            found = host_sections(config, "/u/alice")
+        assert [section["id"] for section in found] == ["second"]
+        assert "web.panels.panel-builder.screens_sections" in caplog.text
+
+    def test_an_annotating_entry_is_passed_on_with_what_it_annotates(self, deployment):
+        annotating = {
+            "id": "panel-builder",
+            "label": "Panel Builder",
+            "path": "/sections/drafts",
+            "annotates": "drafts",
+        }
+        deployment.write_config(
+            sections_config(annotating, {**PANEL_BUILDER_SECTION, "id": "second"})
+        )
+        sidecar = deployment.sidecar(prefix="/u/alice")
+        sidecar.spawn()
+        named = Path(sidecar.front_env()[HOST_SECTIONS_ENV])
+        assert json.loads(named.read_text(encoding="utf-8")) == [
+            {
+                "id": "panel-builder",
+                "label": "Panel Builder",
+                "url": "/u/alice/panel/panel-builder/sections/drafts",
+                "annotates": "drafts",
+            },
+            {
+                "id": "second",
+                "label": "Panel Builder",
+                "url": "/u/alice/panel/panel-builder/sections/panel-builder",
+            },
+        ]
+
+    @pytest.mark.parametrize("bad", ["library", "Drafts", "", True, ["drafts"]])
+    def test_an_entry_that_annotates_anything_else_is_left_out(self, bad, caplog):
+        config = sections_config(
+            PANEL_BUILDER_SECTION | {"annotates": bad}, {**PANEL_BUILDER_SECTION, "id": "second"}
+        )
+        with caplog.at_level(logging.WARNING, logger=sidecar_module.__name__):
+            found = host_sections(config, "")
+        assert [section["id"] for section in found] == ["second"]
+        assert "web.panels.panel-builder.screens_sections" in caplog.text
+
+    def test_a_repeated_id_and_a_ninth_section_are_left_out(self, caplog):
+        sections = [{**PANEL_BUILDER_SECTION, "id": f"s{n}"} for n in range(9)]
+        config = sections_config(sections[0], *sections)
+        with caplog.at_level(logging.WARNING, logger=sidecar_module.__name__):
+            found = host_sections(config, "")
+        assert [section["id"] for section in found] == [f"s{n}" for n in range(8)]
+        assert len([r for r in caplog.records if r.levelno == logging.WARNING]) == 2
+
+    def test_a_malformed_block_adds_nothing(self):
+        for panels in (
+            None,
+            [],
+            {"panel-builder": True},
+            {"panel-builder": {"screens_sections": "x"}},
+        ):
+            assert host_sections({"web": {"panels": panels}}, "") == []
+        assert host_sections({}, "") == []
+
+
 class TestKeyFiles:
     def test_the_directory_is_0700_and_its_files_0600(self, deployment):
         """The four secrets, and the sessions file naming the terminal's sessions."""
@@ -1233,7 +1483,7 @@ class TestKeyFiles:
         write_key = (key_dir / "front.write").read_text().strip()
         access = (key_dir / "front.access").read_text().strip()
         assert (key_dir / "data.keys").read_text() == (
-            f"{read_key}:read@hare+formula-engine+mole+converter\n{write_key}:read+write@hare\n"
+            f"{read_key}:read@hare+formula-engine+mole+vole+converter\n{write_key}:read+write@hare\n"
         )
         assert len({access, read_key, write_key}) == 3
         assert sidecar.auth_headers == {"X-Canopy-Access": access}
@@ -1244,8 +1494,13 @@ class TestKeyFiles:
         assert (
             set(sidecar_module.FRONT_MODULES) == set(sidecar_module.FRONT_CALLED_MODULES) & mounted
         )
-        assert sidecar_module.FRONT_MODULES == ("hare", "formula-engine", "mole", "converter")
-        assert "vole" not in sidecar_module.FRONT_MODULES
+        assert sidecar_module.FRONT_MODULES == (
+            "hare",
+            "formula-engine",
+            "mole",
+            "vole",
+            "converter",
+        )
 
     def test_no_secret_is_in_a_childs_environment_or_argv(self, deployment):
         sidecar = deployment.sidecar()
@@ -1434,17 +1689,20 @@ class TestPreflight:
         with pytest.raises(RuntimeError, match="OSPREY_CONFIG is not set"):
             deployment.sidecar().preflight()
 
-    def test_a_missing_viewer_is_named(self, deployment, monkeypatch):
+    @pytest.mark.parametrize(
+        ("missing", "match"),
+        [
+            pytest.param("index.html", "no built viewer under", id="viewer"),
+            # The widget catalog is the viewer's ir-map.json: without it there is no panel builder.
+            pytest.param(
+                "ir-map.json", "no widget catalog: .*ir-map.json does not exist", id="ir-map"
+            ),
+        ],
+    )
+    def test_a_missing_viewer_file_is_named(self, deployment, monkeypatch, missing, match):
         monkeypatch.setattr(sidecar_module.importlib.util, "find_spec", lambda name: object())
-        (deployment.payload / "viewer" / "index.html").unlink()
-        with pytest.raises(RuntimeError, match="no built viewer under"):
-            deployment.sidecar().preflight()
-
-    def test_a_viewer_without_its_ir_map_is_named(self, deployment, monkeypatch):
-        """The widget catalog is the viewer's ir-map.json: without it there is no panel builder."""
-        monkeypatch.setattr(sidecar_module.importlib.util, "find_spec", lambda name: object())
-        (deployment.payload / "viewer" / "ir-map.json").unlink()
-        with pytest.raises(RuntimeError, match="no widget catalog: .*ir-map.json does not exist"):
+        (deployment.payload / "viewer" / missing).unlink()
+        with pytest.raises(RuntimeError, match=match):
             deployment.sidecar().preflight()
 
     def test_a_payload_without_a_widgets_directory_passes(self, deployment, monkeypatch):
@@ -1465,3 +1723,31 @@ class TestPreflight:
     def test_the_payload_is_found_beside_the_config(self, deployment):
         sidecar = CanopySidecar(deployment.root, "", None)
         assert sidecar.payload_dir == deployment.payload
+
+    @staticmethod
+    def _payload_for(config: Path, monkeypatch) -> Path:
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_text("{}\n", encoding="utf-8")
+        monkeypatch.setenv("OSPREY_CONFIG", str(config))
+        return CanopySidecar(config.parent / "agent-data", "", None).payload_dir
+
+    def test_a_host_deployment_render_finds_the_payload_the_build_staged(
+        self, tmp_path, monkeypatch
+    ):
+        repo = tmp_path / "repo"
+        (repo / "build" / "canopy_payload").mkdir(parents=True)
+        (repo / "canopy_payload").mkdir()  # an older build's root copy loses
+        found = self._payload_for(repo / "build" / "config.yml", monkeypatch)
+        assert found == repo / "build" / "canopy_payload"
+
+    def test_a_host_tier_render_finds_the_deployments_payload(self, tmp_path, monkeypatch):
+        repo = tmp_path / "repo"
+        (repo / "build" / "canopy_payload").mkdir(parents=True)
+        found = self._payload_for(repo / "build" / "demo-readonly" / "config.yml", monkeypatch)
+        assert found == repo / "build" / "canopy_payload"
+
+    def test_an_image_finds_the_payload_at_its_context_root(self, tmp_path, monkeypatch):
+        image = tmp_path / "app" / "demo"
+        (image / "canopy_payload").mkdir(parents=True)
+        found = self._payload_for(image / "build" / "config.yml", monkeypatch)
+        assert found == image / "canopy_payload"

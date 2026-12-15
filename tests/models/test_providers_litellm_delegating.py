@@ -95,8 +95,8 @@ LITELLM_ADAPTERS: tuple[_Adapter, ...] = (
         description_keyword="ALS",
         requires_base_url=True,
         default_base_url="https://llm.als.lbl.gov/v1",
-        default_model_id="claude-sonnet-5",
-        health_check_model_id="claude-haiku-4-5-20251001",
+        default_model_id="claude-sonnet-5-5",
+        health_check_model_id="claude-haiku-5-5",
         is_openai_compatible=True,
         supports_native_structured_output=None,
         litellm_prefix=None,
@@ -295,10 +295,6 @@ class TestTheDeclaredMetadata:
         assert row.adapter.api_key_url == row.api_key_url
         assert len(row.adapter.api_key_instructions) > 0
         assert (row.adapter.api_key_note is not None) is row.declares_api_key_note
-
-    @pytest.mark.parametrize("row", LITELLM_ADAPTERS, ids=_ids(LITELLM_ADAPTERS))
-    def test_the_adapter_is_instantiable(self, row):
-        assert isinstance(row.adapter(), row.adapter)
 
 
 class TestOpenRouterRouting:

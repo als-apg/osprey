@@ -44,6 +44,7 @@ layer reads both from it and puts the code on the wire.
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import json
 import logging
@@ -131,6 +132,30 @@ def _external_parameter_schemas() -> dict[str, dict[str, Any]]:
         except Exception as exc:
             logger.warning("parameter schema for %r unreadable (%s); serving un-grafted", key, exc)
     return schemas
+
+
+def _decoded_default(text: Any) -> dict[str, Any]:
+    """The schema keywords stating a manager-encoded default, or none.
+
+    The manager sends each default as Python literal text. A string, boolean
+    or number decodes to its value and JSON type, so a form shows and sends
+    what the plan declared. Anything else — text that is not a literal, a
+    value that is not text, ``None`` or a container — states nothing, and the
+    plan applies its own default when the field is left blank.
+    """
+    if not isinstance(text, str):
+        return {}
+    try:
+        value = ast.literal_eval(text)
+    except Exception:
+        return {}
+    if isinstance(value, bool):
+        return {"default": value, "type": "boolean"}
+    if isinstance(value, int | float):
+        return {"default": value, "type": "number"}
+    if isinstance(value, str):
+        return {"default": value, "type": "string"}
+    return {}
 
 
 # The item-metadata key carrying OSPREY's own run id through queueserver and
@@ -247,8 +272,15 @@ REASON_INTERRUPTED_ITEM_IN_QUEUE = "interrupted_item_in_queue"
 REASON_MANAGER_NOT_IDLE = "manager_not_idle"
 REASON_QUEUE_CHANGED_SINCE_APPROVAL = "queue_changed_since_approval"
 REASON_UNKNOWN_DEVICE = "unknown_device"
+REASON_PLAN_REGISTRY_UNREADABLE = "plan_registry_unreadable"
 REASON_STALE_DRAFT_REVISION = "stale_draft_revision"
 REASON_DRAFT_REVISION_ALREADY_LAUNCHED = "draft_revision_already_launched"
+# An add the manager did not answer, on a queue that could not be read after
+# it: the item may or may not be queued, so the revision stays reserved.
+REASON_ENQUEUE_OUTCOME_UNKNOWN = "enqueue_outcome_unknown"
+# An add into a queue that runs by itself, from a caller that holds the launch
+# token and did not state that a person confirmed the request.
+REASON_CONFIRMATION_REQUIRED = "confirmation_required"
 REASON_SESSION_PLAN_UNVALIDATED = "session_plan_unvalidated"
 REASON_SESSION_PLAN_NOT_IN_NAMESPACE = "session_plan_not_in_namespace"
 REASON_PLAN_NAME_MISMATCH = "plan_name_mismatch"
@@ -305,8 +337,11 @@ REFUSAL_REASONS: Mapping[str, ReasonRecord] = MappingProxyType(
         REASON_MANAGER_NOT_IDLE: ReasonRecord(409, False),
         REASON_QUEUE_CHANGED_SINCE_APPROVAL: ReasonRecord(409, False),
         REASON_UNKNOWN_DEVICE: ReasonRecord(400, False),
+        REASON_PLAN_REGISTRY_UNREADABLE: ReasonRecord(503, True),
         REASON_STALE_DRAFT_REVISION: ReasonRecord(409, False),
         REASON_DRAFT_REVISION_ALREADY_LAUNCHED: ReasonRecord(409, False),
+        REASON_ENQUEUE_OUTCOME_UNKNOWN: ReasonRecord(504, False),
+        REASON_CONFIRMATION_REQUIRED: ReasonRecord(409, False),
         REASON_SESSION_PLAN_UNVALIDATED: ReasonRecord(409, False),
         REASON_SESSION_PLAN_NOT_IN_NAMESPACE: ReasonRecord(409, False),
         REASON_PLAN_NAME_MISMATCH: ReasonRecord(409, False),
@@ -909,7 +944,10 @@ class QueueBackend:
         scanned from disk. Upstream *describes* parameters (name, default,
         per-parameter docs) but publishes no typed model, so the schema here
         is derived: an object whose properties carry those descriptions, with
-        a parameter that declares no default listed as required. Provenance is
+        a parameter that declares no default listed as required. Upstream
+        sends each default as Python literal text, decoded here into a value
+        and its type; a default the form cannot carry is left to the plan,
+        and that parameter stays optional. Provenance is
         ``"facility"`` — the facility authored these plans, whatever host they
         run on.
 
@@ -933,7 +971,7 @@ class QueueBackend:
                 if param.get("description"):
                     prop["description"] = str(param["description"])
                 if "default" in param:
-                    prop["default"] = param["default"]
+                    prop.update(_decoded_default(param["default"]))
                 else:
                     required.append(pname)
                 properties[pname] = prop
@@ -988,6 +1026,27 @@ class QueueBackend:
     async def history(self) -> dict[str, Any]:
         """Recent completed items, newest last, as the manager holds them."""
         return await self._call("history_get")
+
+    async def find_run_item(self, run_id: str) -> dict[str, Any] | None:
+        """The item that carries *run_id*, wherever the manager holds it, or ``None``.
+
+        Looks through the pending items, the running item and then the
+        history, each read with ``reload=True`` so a cached answer cannot hide
+        an item. The queue is read first: an item that leaves it before the
+        history is read was already in it when the queue was read.
+
+        Raises:
+            QueueBackendError: The manager could not be read, so whether it
+                holds the item is not known.
+        """
+        queue_state = await self._call("queue_get", reload=True)
+        candidates = [*(queue_state.get("items") or []), queue_state.get("running_item")]
+        history = await self._call("history_get", reload=True)
+        candidates.extend(history.get("items") or [])
+        for item in candidates:
+            if isinstance(item, dict) and run_id_of(item) == run_id:
+                return item
+        return None
 
     async def clear_history(self) -> dict[str, Any]:
         """Drop every history entry. The running item and the queue are untouched.
@@ -1224,8 +1283,12 @@ class QueueBackend:
            would not answer this read would not answer ``re_abort`` either.
         5. ``re_abort`` — the plan's remaining points are discarded and the
            queue is left stopped.
-        6. One final ``status(reload=True)`` purely to report the state. A
-           failure here is swallowed: the abort has already been accepted, and
+        6. ``status(reload=True)`` polled over the same bounded window until
+           the manager leaves the active state, purely to report it. An
+           ordinary unwind settles inside the window; a manager still active
+           at its end is still running the plan (one that swallowed the abort,
+           say), and the answer reports that rather than a settled abort. A
+           failed read is swallowed: the abort has already been accepted, and
            turning a reporting failure into a 503 would tell the operator the
            machine did not stop when it did.
 
@@ -1238,8 +1301,9 @@ class QueueBackend:
         Returns:
             ``{"aborted": True, "abort_pending", "paused_first", "manager_state",
             "msg", "stopped_item"}``. ``abort_pending`` is True when the manager
-            had not yet settled out of an active state at the moment of the
-            final read — the abort is accepted and unwinding, not finished.
+            was still active when the window of step 6 closed, or its state
+            could not be read: the abort was accepted but the plan has not
+            been seen to end, and it may still be running.
             ``msg`` is the manager's own sentence, relayed rather than
             rewritten. ``stopped_item`` is the manager's own object for the
             plan this abort stopped, or ``None`` when step 4 did not name one;
@@ -1282,13 +1346,7 @@ class QueueBackend:
 
         result = await self._call("re_abort")
 
-        try:
-            final_state = (await self.status(reload=True)).get("manager_state")
-        except QueueBackendError as exc:  # pragma: no cover - narrow race
-            # The abort is already accepted. Reporting is best-effort; a raise
-            # here would report a delivered halt as a failure.
-            logger.warning("abort accepted but the follow-up status read failed: %s", exc)
-            final_state = None
+        final_state = await self._settle_after_abort()
 
         return {
             "aborted": True,
@@ -1298,6 +1356,41 @@ class QueueBackend:
             "msg": str(result.get("msg") or ""),
             "stopped_item": stopped_item,
         }
+
+    async def _settle_after_abort(self) -> str | None:
+        """Wait for the manager to leave the active state after ``re_abort``.
+
+        Polls ``status(reload=True)`` every ``abort_poll_interval`` for up to
+        ``abort_pause_polls`` polls, the same bounded window the pause gets.
+        An ordinary unwind settles inside it; a manager still active at its
+        end is still running the plan, and the answer must say so rather than
+        read as a settled abort.
+
+        Returns:
+            The first non-active manager state seen, the last state read when
+            the window closed with the manager still active, or ``None`` when
+            a status read failed. A failure is logged, never raised: the abort
+            is already accepted, and a raise here would report a delivered
+            halt as a failure.
+        """
+        state: str | None = None
+        for _ in range(self._abort_pause_polls):
+            await asyncio.sleep(self._abort_poll_interval)
+            try:
+                status = await self.status(reload=True)
+            except QueueBackendError as exc:
+                logger.warning("abort accepted but the follow-up status read failed: %s", exc)
+                return None
+            state = status.get("manager_state")
+            if not is_queue_active(status):
+                return state
+        if state is not None:
+            logger.warning(
+                "abort accepted but the manager is still %r after %gs; the plan may still be running",
+                state,
+                self._abort_pause_polls * self._abort_poll_interval,
+            )
+        return state
 
     async def _running_item_for_abort(self) -> dict[str, Any] | None:
         """The paused plan, for naming it afterwards. Never raises.

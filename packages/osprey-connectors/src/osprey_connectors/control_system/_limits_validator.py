@@ -305,6 +305,15 @@ class LimitsValidator:
         # one — the two conditions need different operator responses.
         self.failsafe_reason = failsafe_reason
 
+    @property
+    def database_version(self) -> object:
+        """The ``_version`` the loaded limits database states, as written.
+
+        ``None`` when the database states none, and on a validator that loaded
+        no database (a fail-safe one, or one enforcing over an empty database).
+        """
+        return self._raw_db.get("_version")
+
     @staticmethod
     def resolve_database_path(
         db_path: str, project_root: str | None, config_path: str | None = None

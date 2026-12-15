@@ -133,6 +133,22 @@ def test_an_application_container_on_the_bridge_names_the_machines(
     assert _gateways(staged["trajectory"], "virtual_accelerator") == {"virtual-accelerator"}
 
 
+def test_an_application_container_that_reads_the_target_names_the_machines(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A projected app that only reads the target reaches the machines by service name too."""
+    staged = _stage(tmp_path, monkeypatch, {"lattice": {"reads_target": True}})
+    assert _gateways(staged["lattice"], "live_standin") == {"live-standin"}
+    assert _gateways(staged["lattice"], "virtual_accelerator") == {"virtual-accelerator"}
+
+
+def test_a_container_that_reads_the_target_on_the_host_network_keeps_loopback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    staged = _stage(tmp_path, monkeypatch, {"lattice": {"reads_target": True, "network": "host"}})
+    assert _gateways(staged["lattice"], "live_standin") == {"localhost"}
+
+
 def test_a_container_on_the_host_network_keeps_loopback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -148,3 +164,23 @@ def test_a_container_that_does_not_drive_the_target_is_left_alone(
 ) -> None:
     staged = _stage(tmp_path, monkeypatch, {"worker": {}})
     assert _gateways(staged["worker"], "virtual_accelerator") == {"localhost"}
+
+
+@pytest.mark.parametrize(("role", "staged_map"), [("reads_target", False), ("drives_target", True)])
+def test_only_a_container_that_drives_the_target_is_staged_the_login_map(
+    tmp_path: Path, role: str, staged_map: bool
+) -> None:
+    """The login→tier map an owned write is judged by never reaches a reading container."""
+    from osprey.deployment.compose_generator import _stage_login_tiers
+
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    before = yaml.safe_dump({"project_name": "p", **_config()})
+    (out_dir / "config.yml").write_text(before)
+    config = {"services": {"lattice": {role: True}}}
+
+    _stage_login_tiers(
+        config, str(tmp_path / "services" / "lattice"), str(out_dir), {"ops": "allowed"}
+    )
+
+    assert ((out_dir / "config.yml").read_text() != before) is staged_map

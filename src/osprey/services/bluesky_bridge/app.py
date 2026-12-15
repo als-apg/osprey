@@ -56,14 +56,22 @@ from .figure import (
     rows_from_columnar,
 )
 from .history_removals import removed_runs
+from .live_rows import RunSnapshot
 from .models import (
     PlanSessionWriteRequest,
     PlanValidateRequest,
 )
-from .plan_fields import MOVABLE_ROLE, READABLE_ROLE, collect_channels
+from .plan_fields import (
+    DEVICE_KINDS,
+    MOVABLE_ROLE,
+    READABLE_ROLE,
+    TRIGGERED_ROLE,
+    collect_channels,
+    resolve_plan_args,
+)
 from .plan_metadata import extract_plan_name_from_source
 from .plan_types import PlanSpec, Provenance
-from .plan_validation import hash_plan_body, validate_plan
+from .plan_validation import described_devices, hash_plan_body, validate_plan
 from .queue_backend import (
     PLAN_META_KEY,
     REASON_AMBIGUOUS_TABLE,
@@ -246,7 +254,7 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
       at all, and a gated guard leaves whole classes of deployment unchecked.
       Alongside it, `queue.device_page_size()` and the two `live_rows` caps are
       parsed once so a malformed `BLUESKY_DEVICE_PAGE_SIZE`,
-      `BLUESKY_LIVE_MAX_RUNS` or `BLUESKY_LIVE_MAX_ROWS_PER_RUN` fails the boot
+      `BLUESKY_LIVE_MAX_RUNS` or `BLUESKY_LIVE_MAX_BYTES_PER_RUN` fails the boot
       instead of the first request.
     - The document plane: the 0MQ proxy the queueserver's Publisher connects
       to, and the dispatcher that turns that stream into live rows.
@@ -277,7 +285,7 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
     # value there would silently drop every run buffer instead of announcing
     # itself. Parsing both here makes an unusable value fail the start.
     live_rows.max_runs()
-    live_rows.max_rows_per_run()
+    live_rows.max_bytes_per_run()
 
     # The document plane's 0MQ proxy — the binding element the queueserver's
     # Publisher connects to, and the RemoteDispatcher that turns that stream
@@ -627,23 +635,48 @@ async def list_plans() -> list:
 
 
 # The per-device keys `GET /devices` republishes from the manager's own device
-# description. The rest of what it carries (`classname`, `module`, the
-# component tree) is worker-internal detail nothing can be done with from
-# outside the worker; these three protocol flags are the part that answers the
-# question a caller actually has — whether a device can be driven as a
+# description: three protocol flags, whether a device can be driven as a
 # setpoint or only read as a readback. Absent keys stay absent rather than
-# defaulting to False: "the manager did not say" is not "no".
+# defaulting to False: "the manager did not say" is not "no". Beside them an
+# entry states `kind`, what a plan does to the device, read from the manager's
+# `classname` through `plan_fields.DEVICE_KINDS`, and a detector's `records`,
+# the columns its run records, from the worker (`describe_devices`). The rest
+# of the manager's description (`module`, the component tree) is
+# worker-internal detail nothing can be done with from outside the worker.
 _DEVICE_FLAG_KEYS = ("is_movable", "is_readable", "is_flyable")
 
 
 def _device_entry(name: str, description: Any) -> dict[str, Any]:
-    """One `GET /devices` entry: the name, plus whichever flags the manager gave it."""
+    """One `GET /devices` entry: the name, whichever flags the manager gave it,
+    and its ``kind`` when its class has one."""
     if not isinstance(description, dict):
         return {"name": name}
-    return {
+    entry = {
         "name": name,
         **{key: description[key] for key in _DEVICE_FLAG_KEYS if key in description},
     }
+    classname = description.get("classname")
+    if isinstance(classname, str) and classname in DEVICE_KINDS:
+        entry["kind"] = DEVICE_KINDS[classname]
+    return entry
+
+
+async def _with_records(entries: list[dict[str, Any]]) -> str | None:
+    """Give each detector entry its ``records``, read with one worker call;
+    the sentence naming those the worker did not describe, or ``None``."""
+    detectors = [entry for entry in entries if entry.get("kind") == "detector"]
+    if not detectors:
+        return None
+    described = described_devices(await _describe_devices([entry["name"] for entry in detectors]))
+    missing = []
+    for entry in detectors:
+        if entry["name"] in described:
+            entry["records"] = list(described[entry["name"]]["data_keys"])
+        else:
+            missing.append(entry["name"])
+    if not missing:
+        return None
+    return f"The worker did not state what {', '.join(missing)} records."
 
 
 @app.get("/devices")
@@ -665,7 +698,12 @@ async def list_devices(
     was cut, so a caller can tell "that is all of them" from "there is more".
     Each entry is `{"name", ...}` plus whatever of `is_movable`/`is_readable`/
     `is_flyable` the manager reported for it, which is how a caller tells a
-    drivable setpoint from a read-only readback.
+    drivable setpoint from a read-only readback, and `kind`: what a plan does
+    to it (`settable`, `readable`, `triggerable` or `detector`), read from the
+    class the worker built it from. A detector entry also carries `records`,
+    the columns its run records, from one `describe_devices` call over the
+    page's detectors; a detector the worker did not describe carries none, and
+    the response's `note` names it.
 
     `prefix` filters by literal, case-sensitive `str.startswith` — device names
     come out of the worker's namespace verbatim, so folding case here would
@@ -704,12 +742,17 @@ async def list_devices(
         for name, description in sorted(allowed.items())
         if name.startswith(prefix)
     ]
-    return {
-        "devices": matches[start : start + bound],
+    page = matches[start : start + bound]
+    body: dict[str, Any] = {
+        "devices": page,
         "total": len(matches),
         "offset": start,
         "limit": bound,
     }
+    note = await _with_records(page)
+    if note is not None:
+        body["note"] = note
+    return body
 
 
 # ---------------------------------------------------------------------------
@@ -783,7 +826,7 @@ def write_session_plan(request: PlanSessionWriteRequest) -> dict:
     """Author a session-tier plan file. NEVER imports or execs it.
 
     Assembles the final file content as ONE string — a generated
-    `PLAN_METADATA = {...}` block carrying exactly the three declared fields
+    `PLAN_METADATA = {...}` block carrying the three required fields
     (``name``/``description``/``writes``), followed by the author's own
     ``body`` — and writes exactly that string to ``resolve_session_plan_dir()/<name>.py``,
     overwriting any existing file of the same name (a name reused for
@@ -852,6 +895,33 @@ def list_session_plans() -> list[dict[str, Any]]:
     return entries
 
 
+def _named_strings(value: Any) -> list[str]:
+    """Every string *value* holds, at any depth, once each, in first-seen order."""
+    found: dict[str, None] = {}
+    stack = [value]
+    while stack:
+        item = stack.pop(0)
+        if isinstance(item, str):
+            found.setdefault(item, None)
+        elif isinstance(item, Mapping):
+            stack[:0] = list(item.values())
+        elif isinstance(item, (list, tuple)):
+            stack[:0] = list(item)
+    return list(found)
+
+
+async def _describe_devices(names: list[str]) -> Any:
+    """The worker's description of the devices among *names*, or ``None``
+    when no worker answers (`qserver_startup.describe_devices`)."""
+    if not names:
+        return None
+    try:
+        return await get_queue_backend().function_execute(_DESCRIBE_FUNCTION, names)
+    except Exception as exc:
+        logger.debug("the worker described no devices: %s", exc)
+        return None
+
+
 @app.post("/plans/validate")
 async def validate_session_plan(request: PlanValidateRequest) -> dict:
     """Validate the CURRENT on-disk content of a session plan file.
@@ -878,6 +948,13 @@ async def validate_session_plan(request: PlanValidateRequest) -> dict:
     would give, and nothing is recorded or uploaded. With no manager, or one
     that cannot be read, the pass stands.
 
+    The dry run rehearses each device the sample arguments name with what the
+    worker says that device records (`qserver_startup.describe_devices`, asked
+    for every string the sample arguments hold), so a detector's stand-in
+    records the run's own columns. ``stand_ins`` names each declared channel
+    the worker did not describe — every one, when no worker answers — whose
+    rehearsal recorded under its own name instead.
+
     Raises 404 if no session plan named ``request.name`` has been written, and
     400 ``unknown_device`` if the sample arguments name a device the worker did
     not build.
@@ -893,6 +970,7 @@ async def validate_session_plan(request: PlanValidateRequest) -> dict:
         plan_name=name,
         sample_args=request.sample_args,
         dry_run_timeout=request.dry_run_timeout,
+        described=await _describe_devices(_named_strings(request.sample_args)),
     )
     upload: dict[str, Any] = {"uploaded": False, "reason": None, "detail": None}
     if result.passed:
@@ -905,7 +983,7 @@ async def validate_session_plan(request: PlanValidateRequest) -> dict:
             await queue._check_channel_names_built(
                 backend,
                 name,
-                set(result.movable_channels),
+                set(result.movable_channels) | set(result.triggered_channels),
                 set(result.readable_channels),
                 status,
                 session_tier=True,
@@ -918,6 +996,7 @@ async def validate_session_plan(request: PlanValidateRequest) -> dict:
         "reasons": result.reasons,
         "content_hash": result.content_hash,
         "upload": upload,
+        "stand_ins": list(result.stand_ins),
     }
 
 
@@ -1169,18 +1248,21 @@ async def get_plan_source(
 # ---------------------------------------------------------------------------
 # The other half of the launch-approval hook's evidence. `GET /plans/{name}/source`
 # shows a human the code they are approving; this route shows them its
-# consequences — the channels the plan declares it will move and read, and the
-# values it would drive them to, for the exact parameters about to be launched.
+# consequences — the channels the plan declares it will move and read, the
+# values it would drive them to, and every channel write the launch makes as its
+# devices state them, for the exact parameters about to be launched.
 #
 # Nothing here moves anything. The worker builds the plan and walks its
 # instruction stream without a RunEngine consuming it (`qserver_startup.py`'s
 # `preview_plan`), which reads the trajectory without driving it, and this
 # process only relays the summary.
 
-# The worker-namespace function that produces the trajectory summary. Called by
-# name, and permitted by name in the manager's function permissions — the one
-# deliberate exception in an otherwise deny-all list.
+# The worker-namespace functions that produce the trajectory summary and the
+# description of each named plan device. Called by name, and permitted by name
+# in the manager's function permissions — the two deliberate exceptions in an
+# otherwise deny-all list.
 _PREVIEW_FUNCTION = "preview_plan"
+_DESCRIBE_FUNCTION = "describe_devices"
 
 # Length bound on any explanatory sentence this route puts on the wire. The
 # approval hook embeds the response verbatim in a prompt a human reads, so an
@@ -1217,14 +1299,15 @@ def _declared_channels(spec: PlanSpec[Any], params: Any) -> list[dict[str, str]]
     roles at all contributes nothing rather than having its parameters guessed
     at by field name.
 
-    Movable entries come first — the channels a launch would drive are what an
-    approver needs to see before the ones it would merely record.
+    Movable entries come first, then triggered ones — the channels a launch
+    would write are what an approver needs to see before the ones it would
+    merely record.
     """
     if not spec.roles:
         return []
     return [
         {"channel": name, "role": role}
-        for role in (MOVABLE_ROLE, READABLE_ROLE)
+        for role in (MOVABLE_ROLE, TRIGGERED_ROLE, READABLE_ROLE)
         for name in collect_channels(spec.schema, params, role)
     ]
 
@@ -1250,15 +1333,20 @@ def _preview_params(body: bytes) -> dict[str, Any] | None:
 
 
 def _preview_unavailable(
-    name: str, channels: list[dict[str, str]], reason: str, detail: str
+    name: str,
+    channels: list[dict[str, str]],
+    reason: str,
+    detail: str,
+    *,
+    plan_args: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The answer when no trajectory could be summarized: same keys, no moves.
 
     Deliberately identical in shape to a successful summary. Whatever went
-    wrong, the caller reads one payload — and keeps whatever channel list could
-    still be derived, because "these are the channels this launch declares it
-    would move" stays true and stays worth showing even when the trajectory
-    behind them is unavailable.
+    wrong, the caller reads one payload — and keeps whatever channel list and
+    resolved argument set could still be derived, because "these are the
+    channels this launch declares it would move" stays true and stays worth
+    showing even when the trajectory behind them is unavailable.
 
     ``reason`` is one of the pre-flight's own words or a backend reason; any
     other code fails here, where it is made. ``retryable`` is the backend row's
@@ -1275,9 +1363,13 @@ def _preview_unavailable(
         "total_moves": 0,
         "truncated": False,
         "move_cap": None,
+        "writes": [],
+        "total_writes": None,
+        "stop_writes": [],
         "reason": reason,
         "detail": detail[:_PREVIEW_DETAIL_CHARS],
         "retryable": REFUSAL_REASONS[reason].retryable if reason in REFUSAL_REASONS else False,
+        "plan_args": plan_args,
     }
 
 
@@ -1291,7 +1383,7 @@ def _preview_unavailable(
     },
 )
 async def preview_plan(name: str, request: Request) -> dict:
-    """The moves running ``name`` with the posted parameters would make. Moves nothing.
+    """The moves and writes running ``name`` with the posted parameters would make. Moves nothing.
 
     POST, and the request body is the plan's parameters exactly as the queue
     item carries them — one nested JSON object, the same mapping
@@ -1332,12 +1424,34 @@ async def preview_plan(name: str, request: Request) -> dict:
       step earlier, and it is answered before the plan is even looked up, so it
       is what a request with both a bad body and an unknown name reports.
 
+    The posted parameters are first resolved against the plan's own model
+    (`plan_fields.resolve_plan_args`), the step the enqueue takes: defaults
+    filled, factories called. ``plan_args`` is that complete set, and both
+    ``channels`` and the worker's walk read it, so the channels and the moves
+    describe the one argument set a queued item would carry. Parameters that do
+    not resolve are previewed as posted and ``plan_args`` is ``None``: the
+    worker then judges them, and its own reason arrives as ``plan_error``. On
+    an external-worker lane nothing is resolved: the enqueue there queues the
+    arguments as typed, so they are previewed as posted and ``plan_args`` is
+    ``None``.
+    ``plan_args`` is present on every answer. A default factory whose value
+    changes from call to call is resolved again when the plan is queued, and
+    the queued item is the authority on what runs.
+
     On success the payload carries the worker's summary — ``moves`` (each
     ``{"channel", "target"}``, in the order the run would make them),
     ``total_moves`` (the exact count, whether or not the list holds them all),
-    ``truncated``, and the ``move_cap`` the worker collected up to — plus
-    ``channels``, this process's own reading of the plan's role declaration
-    against these parameters. ``channels`` is present on every answer, success
+    ``truncated``, the ``move_cap`` the worker collected up to, ``writes`` (one
+    ``{"channel", "device", "value", "count"}`` per channel address the launch
+    writes, in first-write order; ``value`` is ``None`` when the writes to that
+    channel carry differing values) and ``total_writes`` (the exact number of
+    writes, 0 for a launch that writes nothing) and ``stop_writes`` (one
+    ``{"channel", "device", "value"}`` per channel a stop may write if the run
+    stops a positioner mid-move, never counted in ``total_writes``) — plus
+    ``channels``, this
+    process's own reading of the plan's role declaration against these
+    parameters. ``total_writes`` is ``None`` on every answer where no walk
+    completed, so 0 always means a walked launch that writes nothing. ``channels`` is present on every answer, success
     or not, whenever the plan is known. ``retryable`` is present on every
     answer: false on success and for the pre-flight's own words.
     """
@@ -1372,7 +1486,26 @@ async def preview_plan(name: str, request: Request) -> dict:
         )
 
     try:
-        channels = _declared_channels(spec, plan_params)
+        # An external-worker lane queues the arguments as typed, so the
+        # preview resolves none there either.
+        resolves = not getattr(get_queue_backend(), "external_worker", False)
+    except Exception:
+        # A queue connection that cannot be built is answered by the worker
+        # call below, in its own words.
+        resolves = False
+    resolved: dict[str, Any] | None = None
+    if resolves:
+        try:
+            resolved = resolve_plan_args(spec.schema, plan_params)
+        except Exception:
+            # Not a set the plan accepts, or a model that raised while judging
+            # it: the worker judges the posted set and its reason is the
+            # answer, so the route stays total.
+            resolved = None
+    previewed = plan_params if resolved is None else resolved
+
+    try:
+        channels = _declared_channels(spec, previewed)
     except Exception:
         # The parameters are whatever the caller sent, and reading a channel
         # list out of them is a description of the launch — a description must
@@ -1381,16 +1514,20 @@ async def preview_plan(name: str, request: Request) -> dict:
         channels = []
 
     try:
-        payload = await get_queue_backend().function_execute(_PREVIEW_FUNCTION, name, plan_params)
+        payload = await get_queue_backend().function_execute(_PREVIEW_FUNCTION, name, previewed)
     except QueueBackendError as exc:
-        return _preview_unavailable(name, channels, exc.reason, str(exc))
+        return _preview_unavailable(name, channels, exc.reason, str(exc), plan_args=resolved)
     except Exception as exc:
         # The ladder ends on a rung that cannot be fallen off, and that rung
         # names no cause: a failure outside the backend's vocabulary is relayed
         # in its own text and never reaches an approver as a 500.
         logger.warning("pre-flight: the queue call for %r failed", name, exc_info=True)
         return _preview_unavailable(
-            name, channels, PREVIEW_REASON_FAILED, str(exc) or type(exc).__name__
+            name,
+            channels,
+            PREVIEW_REASON_FAILED,
+            str(exc) or type(exc).__name__,
+            plan_args=resolved,
         )
 
     if not isinstance(payload, dict):
@@ -1399,6 +1536,7 @@ async def preview_plan(name: str, request: Request) -> dict:
             channels,
             PREVIEW_REASON_FAILED,
             f"The pre-flight answered with {type(payload).__name__}, not a summary.",
+            plan_args=resolved,
         )
     if not payload.get("ok"):
         return _preview_unavailable(
@@ -1406,6 +1544,7 @@ async def preview_plan(name: str, request: Request) -> dict:
             channels,
             PREVIEW_REASON_PLAN_ERROR,
             str(payload.get("error") or "The pre-flight reported no reason."),
+            plan_args=resolved,
         )
 
     moves = payload.get("moves")
@@ -1422,6 +1561,26 @@ async def preview_plan(name: str, request: Request) -> dict:
             channels,
             PREVIEW_REASON_FAILED,
             "The pre-flight answered without the moves it would make.",
+            plan_args=resolved,
+        )
+
+    writes = payload.get("writes")
+    total_writes = payload.get("total_writes")
+    stop_writes = payload.get("stop_writes")
+    if (
+        not isinstance(writes, list)
+        or not isinstance(total_writes, int)
+        or isinstance(total_writes, bool)
+        or not isinstance(stop_writes, list)
+    ):
+        # A write total that is not one would let the gate tell an approver a
+        # launch is read-only, or writes a count it does not.
+        return _preview_unavailable(
+            name,
+            channels,
+            PREVIEW_REASON_FAILED,
+            "The pre-flight answered without the writes it would make.",
+            plan_args=resolved,
         )
 
     return {
@@ -1432,9 +1591,13 @@ async def preview_plan(name: str, request: Request) -> dict:
         "total_moves": total_moves,
         "truncated": bool(payload.get("truncated")),
         "move_cap": payload.get("move_cap"),
+        "writes": writes,
+        "total_writes": total_writes,
+        "stop_writes": stop_writes,
         "reason": None,
         "detail": None,
         "retryable": False,
+        "plan_args": resolved,
     }
 
 
@@ -1649,41 +1812,29 @@ def _data_columns(table: Any) -> list[str]:
     return [c for c in table.columns if c != "seq_num" and c != "time" and not c.startswith("ts_")]
 
 
-def _json_cell(value: Any) -> Any:
-    """One stored cell as something JSON can carry losslessly.
-
-    Only ever called for cells that came out of an object-dtype column, which
-    is the only place a non-scalar reading can be. A waveform signal is stored
-    as an arrow ``list<double>`` column and reads back as a one-dimensional
-    object array whose every cell is itself a `numpy.ndarray`; ``tolist()``
-    turns one into a plain nested list of Python floats, which is what a JSON
-    array is made of. Anything else in an object column — a string status, a
-    ``None``, a Python float — has no ``tolist`` and passes through untouched.
-
-    ``tolist()`` rather than ``list()`` on purpose: it recurses (an image cell
-    is a nested list, not a list of arrays) and it converts numpy scalars to
-    Python ones, so nothing downstream has to know a numpy type ever existed.
-    """
-    to_list = getattr(value, "tolist", None)
-    return to_list() if callable(to_list) else value
-
-
 def _json_rows(frame: Any) -> list[list[Any]]:
     """The frame's rows as JSON-ready lists — arrays become arrays, not text.
 
-    ``frame.values.tolist()`` alone is right for a frame of numbers and wrong
-    for one carrying a waveform: a mixed frame's ``.values`` is object-dtype, so
-    each waveform cell survives as a `numpy.ndarray`, and an ndarray reaching
+    A waveform column's cells are each a `numpy.ndarray`, and an ndarray reaching
     the response encoder comes out as the TEXT ``'[0. 1. 2.]'`` — not a JSON
     array, not round-trippable, and indistinguishable from a signal that really
-    did record that string. So the array cells are converted here, at the one
-    place rows are built, rather than left for whatever encoder happens to see
-    them last.
+    did record that string. So every cell that is not a plain number goes
+    through `live_rows.json_cell` here, at the one place rows are built, rather
+    than being left for whatever encoder happens to see it last: the rule the
+    live buffer applies to every cell it stores, so both sources serve the same
+    cell — a JSON reading value or a refusal.
 
-    Which cells those are is decided per COLUMN, from the frame's own dtypes,
-    not per cell: a scalar-only run is the common case and this route is polled
-    at 1 Hz over runs that reach six figures of rows, so a run with no object
-    column pays nothing beyond the ``tolist()`` it already paid.
+    Rows are built column by column, each from its own ``tolist()``: the
+    frame's ``.values`` would upcast a frame of integer and float columns to
+    float64, so an integer column would read ``1.0`` and an integer past 2**53
+    would lose digits. Which cells go through `live_rows.json_cell` is decided
+    per COLUMN, from the frame's own dtypes, not per cell: a column whose dtype
+    is a numpy boolean, integer or floating dtype holds plain numbers already,
+    and every other column (an object column of waveforms or text, a date, a
+    complex number) is converted element by element. A scalar-only run is the
+    common case and this route is polled at 1 Hz over runs that reach six
+    figures of rows, so a run of plain numeric columns pays one ``tolist()``
+    per column and nothing more.
 
     NaN and infinity inside a waveform end up as Python floats, exactly as they
     do in a scalar column, and the response encoder renders both as ``null``
@@ -1691,18 +1842,17 @@ def _json_rows(frame: Any) -> list[list[Any]]:
     not measure. A waveform is not a special case in the wire format; it is a
     cell whose value happens to be a list.
     """
-    rows: list[list[Any]] = frame.values.tolist()
-    object_columns = [
-        position
-        for position, dtype in enumerate(frame.dtypes)
-        if dtype == object  # noqa: E721
-    ]
-    if not object_columns:
-        return rows
-    for row in rows:
-        for position in object_columns:
-            row[position] = _json_cell(row[position])
-    return rows
+    import numpy as np
+
+    columns: list[list[Any]] = []
+    for position, dtype in enumerate(frame.dtypes):
+        cells = frame.iloc[:, position].tolist()
+        if not (isinstance(dtype, np.dtype) and dtype.kind in "biuf"):
+            cells = [live_rows.json_cell(cell) for cell in cells]
+        columns.append(cells)
+    if not columns:
+        return [[] for _ in range(len(frame))]
+    return [list(row) for row in zip(*columns, strict=True)]
 
 
 def _stream_units(stream: Any, columns: Sequence[str]) -> dict[str, str]:
@@ -1718,7 +1868,33 @@ def _stream_units(stream: Any, columns: Sequence[str]) -> dict[str, str]:
     return {column: declared[column] for column in columns if column in declared}
 
 
-def _tiled_run_snapshot(run_id: str) -> dict[str, Any] | None:
+def _stream_shapes(stream: Any, columns: Sequence[str]) -> dict[str, list[int | None]]:
+    """Each of ``columns``' shapes as the stream's stored descriptors declare them.
+
+    The sibling of `_stream_units`, read through the rule the live recorder
+    applies (`live_rows.declared_shapes`). A column no descriptor gives a
+    shape has none.
+    """
+    declared: dict[str, list[int | None]] = {}
+    for descriptor in stream.descriptors:
+        declared.update(live_rows.declared_shapes(descriptor))
+    return {column: declared[column] for column in columns if column in declared}
+
+
+def _stream_objects(stream: Any) -> dict[str, list[str]]:
+    """The columns each device recorded, as the stream's stored descriptors state them.
+
+    The sibling of `_stream_units`, read through the rule and the merge the
+    live recorder applies (`live_rows.declared_objects`,
+    `live_rows.merge_objects`).
+    """
+    declared: dict[str, list[str]] = {}
+    for descriptor in stream.descriptors:
+        live_rows.merge_objects(declared, live_rows.declared_objects(descriptor))
+    return declared
+
+
+def _tiled_run_snapshot(run_id: str) -> RunSnapshot | None:
     """One run's full stored state, read from the durable Tiled catalog.
 
     The single Tiled read in this module: `_from_tiled` windows this for the
@@ -1738,13 +1914,15 @@ def _tiled_run_snapshot(run_id: str) -> dict[str, Any] | None:
     whole run (a windowed ORM fit is silently wrong), and the data route does
     its own bounding afterwards. Rows come back sorted by ``seq_num`` — emission
     order, however the catalog chose to return them — and projected onto the
-    live-buffer column set exactly as the live path serves it. Cells are plain
-    JSON values: a scalar reading is a number, a waveform reading is a list of
-    numbers (`_json_rows`), and neither is ever text describing itself.
+    live-buffer column set exactly as the live path serves it. Each cell is a
+    JSON reading value or a refusal (`live_rows.json_cell`, through
+    `_json_rows`): a scalar reading is a number, a waveform reading is a list
+    of numbers, and neither is ever text describing itself.
 
-    ``units`` is each column's unit as the stream's stored descriptors declare
-    it (`_stream_units`), the same map the live buffer keeps from the
-    descriptors it was sent.
+    ``units`` and ``shapes`` are each column's unit and shape as the stream's
+    stored descriptors declare them (`_stream_units`, `_stream_shapes`), the
+    same maps the live buffer keeps from the descriptors it was sent.
+    ``objects`` is the columns each device recorded (`_stream_objects`).
 
     ``partial`` is the absence of a stop document, the same signal ``partial``
     means everywhere else, and never the run record: a run still executing
@@ -1783,6 +1961,8 @@ def _tiled_run_snapshot(run_id: str) -> dict[str, Any] | None:
         rows: list[Any] = []
         total_seen = 0
         units: dict[str, str] = {}
+        shapes: dict[str, list[int | None]] = {}
+        objects: dict[str, list[str]] = {}
     else:
         table = _primary_table(run_node)
         if "seq_num" in table.columns:
@@ -1791,20 +1971,24 @@ def _tiled_run_snapshot(run_id: str) -> dict[str, Any] | None:
         rows = _json_rows(table[columns])
         total_seen = len(table)
         units = _stream_units(run_node["primary"], columns)
+        shapes = _stream_shapes(run_node["primary"], columns)
+        objects = _stream_objects(run_node["primary"])
 
-    return {
-        "columns": columns,
-        "rows": rows,
-        "total_seen": total_seen,
-        "units": units,
-        "partial": metadata.get("stop") is None,
-        "plan": start.get(PLAN_META_KEY),
-        "run_uid": start.get("uid"),
-    }
+    return RunSnapshot(
+        columns=columns,
+        rows=rows,
+        total_seen=total_seen,
+        units=units,
+        shapes=shapes,
+        objects=objects,
+        partial=metadata.get("stop") is None,
+        plan=start.get(PLAN_META_KEY),
+        run_uid=start.get("uid"),
+    )
 
 
 def _compute_analysis(
-    columns: list[str], rows: list[Any], plan_stamp: Any
+    columns: list[str], rows: list[Any], plan_stamp: Any, objects: Mapping[str, Sequence[str]]
 ) -> tuple[dict[str, Any], bool]:
     """One settled run's peak statistics, plus whether they may be cached.
 
@@ -1817,7 +2001,8 @@ def _compute_analysis(
     Which channels the statistics are computed for comes from the plan the run
     was stamped with, read through the same `_role_channels` the default figure
     reads: the movable channel is the independent variable, the readable ones
-    are what is fitted against it. A run with no usable stamp, or whose stamped
+    are what is fitted against it, each found through *objects*, the columns
+    each device recorded (`plan_fields.device_columns`). A run with no usable stamp, or whose stamped
     name has no current owner in the catalog, has no declaration to read and
     comes back absent with `analysis.REASON_PLAN_IDENTITY_UNAVAILABLE` — the
     same word the figure route uses for the same situation.
@@ -1840,7 +2025,7 @@ def _compute_analysis(
         return analysis.absent(analysis.REASON_PLAN_IDENTITY_UNAVAILABLE), True
 
     movable, readable = _role_channels(spec, plan_stamp.get("kwargs"))
-    return analysis.analyze(columns, rows, movable, readable), True
+    return analysis.analyze(columns, rows, movable, readable, objects), True
 
 
 def _run_analysis(
@@ -1851,6 +2036,7 @@ def _run_analysis(
     total_seen: int,
     partial: bool,
     plan_stamp: Any,
+    objects: Mapping[str, Sequence[str]],
     source: str,
     generation: int,
 ) -> dict[str, Any]:
@@ -1874,17 +2060,16 @@ def _run_analysis(
     if hit is not None:
         return hit
 
-    payload, cacheable = _compute_analysis(columns, rows, plan_stamp)
+    payload, cacheable = _compute_analysis(columns, rows, plan_stamp, objects)
     if cacheable:
         analysis.store(run_id, source, generation, total_seen, payload)
     return payload
 
 
 def _data_response(
-    held: Mapping[str, Any],
+    held: RunSnapshot,
     *,
     run_id: str,
-    run_uid: str | None,
     source: str,
     generation: int,
     max_rows: int,
@@ -1893,13 +2078,12 @@ def _data_response(
 ) -> dict[str, Any]:
     """`get_run_data`'s body, built from whichever source is holding the run.
 
-    *held* is everything one source knows about the run — ``columns``,
-    ``rows``, ``total_seen``, ``partial``, ``units`` and the ``plan`` stamp — as the live
-    buffer (`live_rows.get`) and the catalog snapshot (`_tiled_run_snapshot`)
-    both spell it. That shared spelling is what lets one function shape both
-    answers, and shaping both here is the point: the route's promise is that a
-    run reads the same whichever source served it, and a promise kept by two
-    copies of the same code is kept only until one of them is edited.
+    *held* is the `RunSnapshot` of whichever source holds the run — the live
+    buffer (`live_rows.get`) or the catalog snapshot (`_tiled_run_snapshot`).
+    That shared type is what lets one function shape both answers, and
+    shaping both here is the point: the route's promise is that a run reads
+    the same whichever source served it, and a promise kept by two copies of
+    the same code is kept only until one of them is edited.
 
     The rules the two sources must not diverge on:
 
@@ -1912,31 +2096,36 @@ def _data_response(
       window `_window` cuts — statistics over a page of a run describe the
       page.
     - ``columns`` states each column once, in row order, as ``{"name",
-      "unit"}``: ``unit`` is what the run declared for it and ``None`` when
-      it declared none, so a row's values are read by position against it.
+      "unit", "shape"}``: ``unit`` is what the run declared for it and
+      ``None`` when it declared none; ``shape`` is the size per axis it
+      declared (``[]`` for a scalar) and ``None`` when it declared none, never
+      a guess from the cells. A row's values are read by position against it.
+    - Each cell is a JSON reading value or a refusal (`live_rows.json_cell`):
+      a scalar reading is a number, an array reading is a list of numbers, and
+      a value with no reading spelling is ``{"refused": "<reason>"}``.
 
     *generation* is the caller's, read BEFORE the source, as the figure route
     reads it: an eviction landing between the two reads then leaves a cache
     entry that can never match again rather than one holding the previous
     occupant's peak.
     """
-    result: dict[str, Any] = {"run_uid": run_uid}
-    result.update(
-        _window(held["columns"], held["rows"], held["total_seen"], max_rows, offset, tail)
-    )
-    declared = held["units"]
+    result: dict[str, Any] = {"run_uid": held.run_uid}
+    result.update(_window(held.columns, held.rows, held.total_seen, max_rows, offset, tail))
+    units, shapes = held.units, held.shapes
     result["columns"] = [
-        {"name": column, "unit": declared.get(column)} for column in result["columns"]
+        {"name": column, "unit": units.get(column), "shape": shapes.get(column)}
+        for column in result["columns"]
     ]
-    if held["partial"]:
+    if held.partial:
         result["partial"] = True
     result["analysis"] = _run_analysis(
         run_id=run_id,
-        columns=held["columns"],
-        rows=held["rows"],
-        total_seen=held["total_seen"],
-        partial=bool(held["partial"]),
-        plan_stamp=held["plan"],
+        columns=held.columns,
+        rows=held.rows,
+        total_seen=held.total_seen,
+        partial=bool(held.partial),
+        plan_stamp=held.plan,
+        objects=held.objects,
         source=source,
         generation=generation,
     )
@@ -1962,7 +2151,6 @@ def _from_tiled(
     return _data_response(
         snapshot,
         run_id=run_id,
-        run_uid=snapshot["run_uid"],
         source="tiled",
         generation=generation,
         max_rows=max_rows,
@@ -2027,8 +2215,10 @@ def get_run_data(
     has none carries the reason it has none. See `_run_analysis`.
 
     ``columns`` lists each column once, in the order every row's values
-    follow, as ``{"name", "unit"}``; ``unit`` is the one the run's descriptors
-    declared for it, ``None`` when they declared none.
+    follow, as ``{"name", "unit", "shape"}``; ``unit`` is the one the run's
+    descriptors declared for it, ``None`` when they declared none; ``shape``
+    is the size per axis they declared (``[]`` for a scalar, ``[1024]`` for a
+    waveform), ``None`` when they declared none.
     """
     generation = figure_cache.snapshot_generation(run_id)
     buf = live_rows.get(run_id)
@@ -2037,7 +2227,6 @@ def get_run_data(
         return _data_response(
             buf,
             run_id=run_id,
-            run_uid=None,
             source="live",
             generation=generation,
             max_rows=max_rows,
@@ -2081,15 +2270,16 @@ def get_run_data(
 # ---------------------------------------------------------------------------
 
 # The formats `GET /runs/{id}/export` offers, each mapped to the media type
-# Tiled's own format GET is asked for. Both were verified against the pinned
-# server image (`ghcr.io/bluesky/tiled:0.2.18`, the tag the compose template
-# pins) rather than read off Tiled's serializer registry: the registry lists
-# what the library *can* register, and the image's table family registers
-# several entries — `application/x-hdf5` among them — whose GET answers 500.
+# the response carries. CSV is written by this process; parquet is Tiled's own
+# format GET, relayed. The binary entry was verified against the pinned server
+# image (`ghcr.io/bluesky/tiled:0.2.18`, the tag the compose template pins)
+# rather than read off Tiled's serializer registry: the registry lists what the
+# library *can* register, and the image's table family registers several
+# entries — `application/x-hdf5` among them — whose GET answers 500.
 # `application/json` and `application/json-seq` are registered and answer for a
 # scalar-only table but 500 for one carrying a list-valued column, which any
-# run with a waveform signal has. So this map holds only what the image serves
-# for every table a run can produce: one text format and one binary one.
+# run with a waveform signal has. So the one relayed format is one the image
+# serves for every table a run can produce.
 #
 # Keys are the short aliases a caller passes as `?format=`; a media type is
 # never accepted on the wire, so the set of answers this route can give is the
@@ -2261,14 +2451,17 @@ def _stored_table_node(run_id: str) -> Any:
 
 @app.get("/runs/{run_id}/export")
 def export_run_data(run_id: str, format: str = "csv") -> Response:
-    """Download one stored run's rows as a file. Serialized by Tiled, not here.
+    """Download one stored run's rows as a file: CSV written here, parquet relayed.
 
-    The bytes come from the catalog's own format GET — this route resolves which
-    node holds the run's rows, asks Tiled to serialize it, and relays the result.
-    Nothing about the file's contents is decided in this process: no reformatting,
-    no row limit, no column filter. A caller that wants the parsed, bounded,
-    live-comparable view of a run reads `GET /runs/{id}/data`; this route is for
-    getting the recorded run *out*, whole, into a tool that reads files.
+    This route resolves which node holds the run's rows. CSV is written here
+    (`_csv_export`): the table is read from the catalog and every cell is
+    spelled by the data route's rule (`_json_rows`), one field per column, so a
+    run as CSV reads the same whichever button produced it. Parquet is Tiled's
+    own serializer, asked for through the catalog's format GET and relayed.
+    Neither path has a row limit or a column filter. A caller that wants the
+    parsed, bounded, live-comparable view of a run reads `GET /runs/{id}/data`;
+    this route is for getting the recorded run *out*, whole, into a tool that
+    reads files.
 
     Two consequences of that division are worth stating, because they are the
     two ways this answer legitimately differs from the data route's:
@@ -2277,8 +2470,9 @@ def export_run_data(run_id: str, format: str = "csv") -> Response:
       per-signal `ts_*` timestamps that `_data_columns` projects away. Those
       columns exist in the archive and an export is the archive.
     - **Non-scalar signals survive.** A waveform is stored as a list-valued
-      column, and Tiled serializes it — as a bracketed cell in CSV, as a native
-      list column in parquet.
+      column. In CSV it is one field holding its whole JSON list, a gap inside
+      it ``null``; in parquet it is a native list column. A refused cell reads
+      ``refused: <reason>`` in CSV.
 
     ``format`` is a short alias, ``csv`` or ``parquet`` — the two the pinned
     server image serves for every table a run can produce (see
@@ -2302,9 +2496,11 @@ def export_run_data(run_id: str, format: str = "csv") -> Response:
     that call can fail are not this module's to enumerate.
 
     Serving is unbounded by design and the payload is held in memory — more than
-    once at peak, not once: Tiled's client reads the whole response body into
-    `bytes` before writing it into this route's buffer, and the buffer is copied
-    again on the way into the response. Roughly three times the file, briefly.
+    once at peak, not once: for parquet, Tiled's client reads the whole response
+    body into `bytes` before writing it into this route's buffer; for CSV, the
+    read table and the document text are both held before the encoded bytes go
+    into it; and the buffer is copied again on the way into the response.
+    Roughly three times the file, briefly.
     That is affordable because a run is bounded, not a stream — the same bound the
     rest of this module relies on — but the multiplier is what to size against,
     not the file.
@@ -2325,7 +2521,10 @@ def export_run_data(run_id: str, format: str = "csv") -> Response:
 
     buffer = io.BytesIO()
     try:
-        node.export(buffer, format=media_type)
+        if format == "csv":
+            buffer.write(_csv_export(node).encode())
+        else:
+            node.export(buffer, format=media_type)
     except Exception as exc:
         logger.warning("export: serializing run %r as %s failed", run_id, format, exc_info=True)
         raise refusal(
@@ -2338,6 +2537,106 @@ def export_run_data(run_id: str, format: str = "csv") -> Response:
         media_type=media_type,
         headers={"Content-Disposition": _content_disposition(run_id, format)},
     )
+
+
+def _csv_export(node: Any) -> str:
+    """One stored table part as a CSV document, every cell by the data route's rule.
+
+    The table is read with dask's ``dataframe.convert-string`` off, for the
+    reason `_primary_table` gives: with it on, an array cell reaches this
+    process as numpy's text of the array, which past 1000 samples is the
+    shortened ``[0. 1. ... 1023.]`` form. Every stored column is kept, in the
+    order the catalog declares.
+    """
+    import dask
+
+    with dask.config.set({"dataframe.convert-string": False}):
+        frame = node.read()
+    return _csv_document([str(column) for column in frame.columns], _json_rows(frame))
+
+
+def _csv_document(columns: Sequence[str], rows: Sequence[Sequence[Any]]) -> str:
+    """A header row and one row per record, RFC 4180 quoting, CRLF line ends."""
+    import csv
+
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\r\n")
+    writer.writerow(columns)
+    writer.writerows([_csv_field(cell) for cell in row] for row in rows)
+    return out.getvalue()
+
+
+def _csv_field(cell: Any) -> str:
+    """One JSON reading value or refusal as the unquoted text of its CSV field.
+
+    The spelling the panel's own CSV export writes for the same wire value: no
+    value is an empty field, a refusal is ``refused: <reason>``, text is
+    itself, and anything else is its JSON (`_csv_json`) — an array as its whole
+    list, a gap inside it ``null``, a boolean ``true``/``false``, a number as
+    `_csv_number` spells it. The panel names a non-finite number only when it
+    holds one, and the data route never hands it one: its encoder writes NaN
+    and infinity as ``null``, the value the panel receives. So both files
+    write a non-finite scalar as an empty field and a non-finite sample inside
+    an array as ``null``.
+    """
+    if cell is None:
+        return ""
+    if isinstance(cell, dict) and isinstance(cell.get("refused"), str):
+        return f"refused: {cell['refused']}"
+    if isinstance(cell, str):
+        return cell
+    text = _csv_json(cell)
+    return "" if text == "null" else text
+
+
+def _csv_json(value: Any) -> str:
+    """*value* as JSON text whose every number is spelled by `_csv_number`."""
+    from pydantic_core import to_json
+
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return _csv_number(value)
+    if isinstance(value, (list, tuple)):
+        return "[" + ",".join(_csv_json(element) for element in value) + "]"
+    return to_json(value, inf_nan_mode="null").decode()
+
+
+def _csv_number(value: int | float) -> str:
+    """One number of a CSV field, spelled as the panel's JavaScript spells it.
+
+    The panel receives every number as a JavaScript number, one type for
+    integers and floats alike, and writes it as ECMAScript's Number-to-String
+    does; so a float here is spelled the same way: the shortest digits that
+    read back to the same float (the digits `repr` finds), laid out without a
+    trailing ``.0`` (``2``), negative zero as ``0``, plain notation from
+    ``0.000001`` up to below ``1e21`` (``100000000000000000000``) and exponent
+    notation outside it with an explicit sign (``1e-7``, ``1e+21``,
+    ``1.5e+300``). NaN and infinity are ``null``. An integer is all its
+    digits, past 2**53 too; the panel cannot keep those, as a JavaScript
+    number rounds an integer that large.
+    """
+    import math
+
+    if isinstance(value, int):
+        return str(value)
+    if not math.isfinite(value):
+        return "null"
+    if value == 0:
+        return "0"
+    mantissa, _, exponent = repr(abs(value)).partition("e")
+    whole, _, fraction = mantissa.partition(".")
+    digits = (whole + fraction).lstrip("0")
+    point = len(whole) + int(exponent or 0) - (len(whole + fraction) - len(digits))
+    digits = digits.rstrip("0")
+    sign = "-" if value < 0 else ""
+    if len(digits) <= point <= 21:
+        return sign + digits + "0" * (point - len(digits))
+    if 0 < point <= 21:
+        return f"{sign}{digits[:point]}.{digits[point:]}"
+    if -6 < point <= 0:
+        return f"{sign}0.{'0' * -point}{digits}"
+    scale = point - 1
+    head = digits[0] + (f".{digits[1:]}" if len(digits) > 1 else "")
+    return f"{sign}{head}e{'+' if scale >= 0 else '-'}{abs(scale)}"
 
 
 # ---------------------------------------------------------------------------
@@ -2418,13 +2717,14 @@ def _stamp_name(plan_stamp: Any) -> str | None:
 
 
 def _role_channels(spec: PlanSpec[Any], params: Any) -> tuple[list[str], list[str]]:
-    """The movable and the readable channels *params* supplies, as two lists.
+    """The movable and the recorded channels *params* supplies, as two lists.
 
-    `_declared_channels`' counterpart for the read routes, which need the two
-    roles apart rather than interleaved and labelled: the movable channels pick
-    the default figure's x axis and the run's independent variable for
-    `analysis`, the readable ones order the figure's panels and are what the
-    statistics are computed for. Same single authority — `PlanSpec.roles` says
+    `_declared_channels`' counterpart for the read routes, which need the
+    channels apart rather than interleaved and labelled: the movable channels
+    pick the default figure's x axis and the run's independent variable for
+    `analysis`; the recorded ones -- readable, then triggered, since the run
+    records both -- order the figure's panels and are what the statistics are
+    computed for. Same single authority — `PlanSpec.roles` says
     whether the plan declared anything at all, `plan_fields.collect_channels`
     says which names the parameters put in the declared fields.
 
@@ -2441,10 +2741,13 @@ def _role_channels(spec: PlanSpec[Any], params: Any) -> tuple[list[str], list[st
         walked: Any = params
         with suppress(ValidationError):
             walked = spec.schema.model_validate({} if params is None else params)
-        return (
-            collect_channels(spec.schema, walked, MOVABLE_ROLE),
-            collect_channels(spec.schema, walked, READABLE_ROLE),
-        )
+        recorded = collect_channels(spec.schema, walked, READABLE_ROLE)
+        recorded += [
+            name
+            for name in collect_channels(spec.schema, walked, TRIGGERED_ROLE)
+            if name not in recorded
+        ]
+        return collect_channels(spec.schema, walked, MOVABLE_ROLE), recorded
     except Exception:
         logger.warning(
             "could not read plan %r's declared channels; the default figure falls back to "
@@ -2464,6 +2767,7 @@ def _compose_figure(
     partial: bool,
     source: Literal["live", "tiled"],
     units: Mapping[str, str],
+    objects: Mapping[str, Sequence[str]],
 ) -> tuple[Figure, bool]:
     """One source snapshot in, one servable figure out — total, never raises.
 
@@ -2491,7 +2795,8 @@ def _compose_figure(
     ``units`` is each column's declared unit as the source holds it; the
     `RowWindow` a render is handed carries it, and every figure served from
     here has its axes' units stated from it by `bind_units`, before
-    decimation, on every path.
+    decimation, on every path. ``objects`` is the columns each device recorded,
+    through which a default figure finds a declared detector's results.
 
     The reason ladder, in the order it is walked:
 
@@ -2546,6 +2851,7 @@ def _compose_figure(
                     source=source,
                     movable=movable,
                     readable=readable,
+                    objects=objects,
                 ),
                 window,
             )
@@ -2639,24 +2945,25 @@ def get_run_figure(run_id: str) -> dict:
 
     buf = live_rows.get(run_id)
     if buf is not None:
-        plan_stamp = buf["plan"]
-        partial = bool(buf["partial"])
+        plan_stamp = buf.plan
+        partial = bool(buf.partial)
         key = figure_cache.make_key(run_id, _stamp_name(plan_stamp), "live")
         if not partial:
             cached = figure_cache.get(key)
-            if isinstance(cached, _CachedFigure) and cached.total_seen == buf["total_seen"]:
+            if isinstance(cached, _CachedFigure) and cached.total_seen == buf.total_seen:
                 return cached.figure.model_dump()
         figure, cacheable = _compose_figure(
-            columns=buf["columns"],
-            rows=buf["rows"],
-            total_seen=buf["total_seen"],
+            columns=buf.columns,
+            rows=buf.rows,
+            total_seen=buf.total_seen,
             plan_stamp=plan_stamp,
             partial=partial,
             source="live",
-            units=buf["units"],
+            units=buf.units,
+            objects=buf.objects,
         )
         if not partial and cacheable:
-            figure_cache.put(key, _CachedFigure(figure, buf["total_seen"], None), generation)
+            figure_cache.put(key, _CachedFigure(figure, buf.total_seen, None), generation)
         return figure.model_dump()
 
     cached = figure_cache.get_for_source(run_id, "tiled")
@@ -2686,20 +2993,21 @@ def get_run_figure(run_id: str) -> dict:
     if snapshot is None:
         raise HTTPException(status_code=404, detail=f"unknown run {run_id!r}")
 
-    plan_stamp = snapshot["plan"]
+    plan_stamp = snapshot.plan
     figure, cacheable = _compose_figure(
-        columns=snapshot["columns"],
-        rows=snapshot["rows"],
-        total_seen=snapshot["total_seen"],
+        columns=snapshot.columns,
+        rows=snapshot.rows,
+        total_seen=snapshot.total_seen,
         plan_stamp=plan_stamp,
-        partial=snapshot["partial"],
+        partial=snapshot.partial,
         source="tiled",
-        units=snapshot["units"],
+        units=snapshot.units,
+        objects=snapshot.objects,
     )
-    if not snapshot["partial"] and cacheable:
+    if not snapshot.partial and cacheable:
         figure_cache.put(
             figure_cache.make_key(run_id, _stamp_name(plan_stamp), "tiled"),
-            _CachedFigure(figure, snapshot["total_seen"], snapshot["run_uid"]),
+            _CachedFigure(figure, snapshot.total_seen, snapshot.run_uid),
             generation,
         )
     return figure.model_dump()

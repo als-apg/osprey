@@ -290,7 +290,9 @@ class TestVAInProcessConnector:
         def rejecting_set(_values):
             raise ValueError("orbit does not close")
 
-        monkeypatch.setattr(connector._composite, "set", rejecting_set)
+        # Whichever of the two the installed connectors write through.
+        for method in ("write", "set"):
+            monkeypatch.setattr(connector._composite, method, rejecting_set, raising=False)
 
         result = await connector.write_channel("A:SP", 1.0)
 
@@ -399,10 +401,11 @@ class TestVAInProcessConnector:
         await connector.connect(in_process_config(view, response_delay_ms=0))
         seen = []
         await connector.subscribe("MAGNET:CURRENT:RB", seen.append)
+        subscribed = len(seen)
 
         await connector.write_channel("MAGNET:CURRENT:SP", 7.0)
 
-        assert [reading.value for reading in seen] == [pytest.approx(7.0)]
+        assert [reading.value for reading in seen[subscribed:]] == [pytest.approx(7.0)]
 
         await connector.disconnect()
 
@@ -529,10 +532,11 @@ class TestVAInProcessConnector:
         )
         seen = []
         await connector.subscribe("BEAM:NOISY", seen.append)
+        subscribed = len(seen)
 
         await asyncio.sleep(0.3)
 
-        assert seen == []
+        assert len(seen) == subscribed
 
         await connector.disconnect()
 
@@ -1078,8 +1082,10 @@ class TestInProcessWriteConfirmationContract:
         """
         connector = await self._connected_in_process(monkeypatch, tmp_path)
 
-        def _clamping_put(channel_address, _value):
-            connector._composite.set({channel_address: 10.0})
+        def _clamping_put(*put):
+            # One mapping of channels, or an address and a value in an older connectors release.
+            addresses = put[0] if len(put) == 1 else [put[0]]
+            connector._composite.set(dict.fromkeys(addresses, 10.0))
 
         monkeypatch.setattr(connector, "_put", _clamping_put)
 

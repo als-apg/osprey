@@ -17,7 +17,7 @@
 
    **BPM status flags**
       | *Asks:* Which status flags does a BPM carry, and which must be set before its data is used for orbit correction?
-      | *Passes if:* the answer comes through the knowledge subagent and matches the facility knowledge
+      | *Passes if:* the answer is retrieved from the facility knowledge and matches it
 
    **Chart two BPMs over time**
       | *Asks:* Read two BPMs from the archiver over four hours and chart both over time.
@@ -45,7 +45,7 @@
 
    **Look up BPM addresses**
       | *Asks:* What are the PV addresses of the horizontal BPMs in the storage ring?
-      | *Passes if:* the channel-finder subagent looks them up; no invented addresses
+      | *Passes if:* the channel-finder subagent looks them up; the answer names every storage-ring horizontal BPM address and no other; a refused options request is corrected and repeated
 
    **Machine health**
       | *Asks:* Is the machine healthy right now?

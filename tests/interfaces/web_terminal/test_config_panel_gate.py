@@ -324,29 +324,41 @@ class TestPanelsPayload:
         assert payload["default"] == "config"
 
 
+def _spelling_id(spelling: str) -> str:
+    """A node-id-safe name for a quoted spelling: ``" off "`` is ``off_padded``."""
+    stripped = spelling.strip()
+    return stripped if stripped == spelling else f"{stripped}_padded"
+
+
 class TestCoerceConfigFlag:
     """The pure coercion: what a config file is allowed to say."""
 
-    def test_real_booleans_pass_through(self):
-        assert coerce_config_flag(CONFIG_PANEL_KEY, False, True) is False
-        assert coerce_config_flag(CONFIG_PANEL_KEY, True, False) is True
-
-    def test_absent_key_takes_the_default(self):
-        assert coerce_config_flag(CONFIG_PANEL_KEY, None, True) is True
-        assert coerce_config_flag(CONFIG_PANEL_KEY, None, False) is False
-
-    def test_quoted_false_is_honoured(self):
-        """The case a plain ``bool()`` gets wrong on a default-ON switch.
-
-        ``bool("false")`` is ``True``: a deployment that wrote the switch OFF
-        in quotes would read as having asked for it ON.
-        """
-        for spelling in ("false", "False", " off ", "no", "0"):
-            assert coerce_config_flag(CONFIG_PANEL_KEY, spelling, True) is False
-
-    def test_quoted_true_is_honoured(self):
-        for spelling in ("true", "TRUE", "on", "yes", "1"):
-            assert coerce_config_flag(CONFIG_PANEL_KEY, spelling, False) is True
+    @pytest.mark.parametrize(
+        ("raw", "default", "expected"),
+        [
+            pytest.param(False, True, False, id="real_booleans_pass_through-False"),
+            pytest.param(True, False, True, id="real_booleans_pass_through-True"),
+            pytest.param(None, True, True, id="absent_key_takes_the_default-True"),
+            pytest.param(None, False, False, id="absent_key_takes_the_default-False"),
+            # The quoted-false cases are the ones a plain ``bool()`` gets wrong on a
+            # default-ON switch: ``bool("false")`` is ``True``, so a deployment that
+            # wrote the switch OFF in quotes would read as having asked for it ON.
+            *(
+                pytest.param(
+                    spelling, True, False, id=f"quoted_false_is_honoured-{_spelling_id(spelling)}"
+                )
+                for spelling in ("false", "False", " off ", "no", "0")
+            ),
+            *(
+                pytest.param(
+                    spelling, False, True, id=f"quoted_true_is_honoured-{_spelling_id(spelling)}"
+                )
+                for spelling in ("true", "TRUE", "on", "yes", "1")
+            ),
+        ],
+    )
+    def test_a_flag_is_coerced(self, raw, default, expected):
+        assert coerce_config_flag(CONFIG_PANEL_KEY, raw, default) is expected
 
     def test_uninterpretable_value_warns_and_takes_the_default(self, caplog):
         with caplog.at_level(logging.WARNING):
@@ -399,7 +411,7 @@ class TestResolvePrivilegeGates:
         [
             ("${OSPREY_TEST_CONFIG_PANEL:-false}", None, False),
             ("${OSPREY_TEST_CONFIG_PANEL}", "false", False),
-            ("${OSPREY_TEST_CONFIG_PANEL}", None, True),
+            ("${OSPREY_TEST_CONFIG_PANEL}", None, False),
         ],
     )
     def test_a_variable_reference_is_expanded(
@@ -470,13 +482,13 @@ class TestResolvePrivilegeGates:
             == "/srv/p/config.yml could not be read; fix it and restart the server"
         )
 
-    def test_an_uninterpretable_value_still_takes_the_default(self, tmp_path, caplog):
+    def test_an_uninterpretable_value_takes_the_closed_default(self, tmp_path, caplog):
         config_file = self._write(tmp_path, {"nested": 1})
 
         with caplog.at_level(logging.WARNING):
             gates = resolve_privilege_gates(config_file)
 
-        assert gates.config_panel_enabled is True
+        assert gates.config_panel_enabled is False
         assert gates.config_unreadable_path is None
         assert any(
             CONFIG_PANEL_KEY in record.message and record.levelno == logging.WARNING
@@ -530,12 +542,12 @@ def _started_app(
 @pytest.mark.parametrize(
     ("configured", "expected"),
     [
-        (None, True),
+        (None, False),
         (True, True),
         (False, False),
         ("false", False),
         ("true", True),
-        (["not", "a", "flag"], True),
+        (["not", "a", "flag"], False),
     ],
 )
 def test_lifespan_resolves_the_flag(workspace_dir, configured, expected):
@@ -574,12 +586,13 @@ def test_lifespan_closes_both_gates_on_an_unreadable_config(workspace_dir):
         next(generator, None)
 
 
-def test_lifespan_keeps_the_defaults_when_no_config_file_exists(workspace_dir, monkeypatch):
+def test_lifespan_keeps_both_gates_closed_when_no_config_file_exists(workspace_dir, monkeypatch):
+    """No config is not an admin's say-so: both surfaces stay closed, and nothing is unreadable."""
     generator = _started_app(workspace_dir, None, no_config_file=True, monkeypatch=monkeypatch)
     client = next(generator)
     try:
-        assert client.app.state.config_panel_enabled is True
-        assert client.app.state.scaffold_write_enabled is True
+        assert client.app.state.config_panel_enabled is False
+        assert client.app.state.scaffold_write_enabled is False
         assert client.app.state.config_unreadable_path is None
         assert client.get("/api/panels").json()["config_unreadable_path"] is None
     finally:

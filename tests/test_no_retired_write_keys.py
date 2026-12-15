@@ -122,9 +122,9 @@ Scope = Callable[[str], set[int]] | None
 # Closed allow-list: repo-relative path (file, or directory covering its tree)
 # -> (why, scope). A scope of None allows the whole file.
 ALLOWED: dict[str, tuple[str, Scope]] = {
-    # Migration code: the PR-3 readers, the normalizer, revalidate, and the
-    # lint that names the retired leaf it warns on.
-    "src/osprey/cli/build_profile_document.py": ("migration normalizer (PR-3)", None),
+    # Migration code: the parse point that refuses the retired leaf, revalidate
+    # that rewrites it, and the lint that names it.
+    "src/osprey/cli/build_profile_document.py": ("parse-point refusal", None),
     "src/osprey/cli/init_revalidate.py": ("osprey init --revalidate rewrite", None),
     "src/osprey/deployment/web_terminals/lint.py": ("retired-leaf lint (PR-3)", None),
     # Migration tests.

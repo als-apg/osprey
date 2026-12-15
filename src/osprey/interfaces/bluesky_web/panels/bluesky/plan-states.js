@@ -34,7 +34,8 @@
  * action these states offer.
  *
  * @typedef {object} PlanState
- * @property {string} icon An `icons.js` name.
+ * @property {string} [icon] An `icons.js` name; absent on a loading state.
+ * @property {boolean} [loading] The pane waits for its first data.
  * @property {string} message
  * @property {string} [detail]
  * @property {boolean} [retry]
@@ -42,8 +43,8 @@
 
 /** @type {Readonly<PlanState>} */
 const CONNECTING = Object.freeze({
-  icon: 'radio',
-  message: 'Connecting to the queue server…',
+  loading: true,
+  message: 'Connecting to the queue server',
   detail: 'Stop and Abort are live while this connects.',
   retry: true,
 });
@@ -80,7 +81,7 @@ export function queueReach(status) {
  * @returns {PlanState|null}
  */
 export function planListState({ load, total, shown }) {
-  if (load === 'loading') return { icon: 'refresh', message: 'Loading plans…' };
+  if (load === 'loading') return { loading: true, message: 'Loading plans' };
   if (load === 'error' || total === 0) return { icon: 'file-text', message: 'No plans available.' };
   if (shown === 0) return { icon: 'search', message: 'No plan matches the filter.' };
   return null;
@@ -107,6 +108,6 @@ export function planDetailState({ load, total, queue }) {
     return { icon: 'triangle-alert', message: 'Plans could not be loaded.', retry: true };
   }
   if (queue === 'connecting') return CONNECTING;
-  if (load === 'loading') return { icon: 'refresh', message: 'Loading plans…' };
+  if (load === 'loading') return { loading: true, message: 'Loading plans' };
   return { icon: 'file-text', message: 'No plans available.' };
 }

@@ -79,7 +79,7 @@ if importlib.util.find_spec("aioca") is None:
 #: stub view again for a start-up pass that fails. ``stop`` and ``fleet`` are
 #: the servers of ``test_stopped_servers_live.py`` and ``test_server_fleet_live.py``,
 #: which serve through this harness.
-SERVERS = ("names", "demo", "stub", "first_pass", "stop", "fleet")
+SERVERS = ("names", "demo", "stub", "first_pass", "stop", "fleet", "ca_only")
 
 #: Whether this is the pytest process rather than a server it spawns. A spawned
 #: server re-imports this module and takes its ports from the spec its parent
@@ -124,6 +124,7 @@ if importlib.util.find_spec("pcaspy") is None:
 
 from p4p.client.thread import Context  # noqa: E402
 
+from osprey import repo_layout  # noqa: E402
 from osprey.services.virtual_accelerator.serving.model_rpc import (  # noqa: E402
     ERR_TIMEOUT,
     RPC_PV,
@@ -462,7 +463,7 @@ def _count_physics(observed: _Observed) -> None:
 
 
 def _inject_pass_fault(composite: Any, fault: _PassFault) -> None:
-    """Make the composite's next read after a write raise ``fault.text``, once."""
+    """Make the composite's next read after a ``model.set`` raise ``fault.text``, once."""
     real_get, real_set = composite.get, composite.set
 
     def set_(values: dict[str, Any]) -> None:
@@ -478,6 +479,22 @@ def _inject_pass_fault(composite: Any, fault: _PassFault) -> None:
 
     composite.set = set_
     composite.get = get_
+
+
+def _fault_periodic_passes(runner: Any, fault: _PassFault) -> None:
+    """Make a fault that is not for values alone fail the next periodic pass's read.
+
+    A periodic pass writes nothing, so no ``model.set`` arms the fault for it:
+    its slice does.
+    """
+    periodic_slice = runner._periodic_slice
+
+    def faulted_slice(*args: Any) -> None:
+        if fault.text is not None and not fault.values_only:
+            fault.after_set = True
+        periodic_slice(*args)
+
+    runner._periodic_slice = faulted_slice
 
 
 def _inject_undeliverable_reply(fault: _ReplyFault) -> None:
@@ -500,8 +517,9 @@ def _inject_undeliverable_reply(fault: _ReplyFault) -> None:
 def _instrument(runner: Any, observed: _Observed) -> None:
     """Count the run loop's passes and how many each value-carrying item waited.
 
-    A put's cycle can be held open once its put has completed, until a tick is
-    queued: the place a cycle is in while it records its outcome.
+    A put's cycle can be held open once its put has completed, until a
+    periodic pass is queued: the place a cycle is in while it records its
+    outcome.
     """
     run_cycle = runner._run_cycle
     put = runner.queue.put
@@ -526,7 +544,7 @@ def _instrument(runner: Any, observed: _Observed) -> None:
         if item.get("values"):
             with observed.lock:
                 item["_enqueued_at"] = observed.passes_started
-        if item.get("tick"):
+        if runner._periodic_slice in item.get("jobs", ()):
             observed.tick_queued.set()
         put(item, *args, **kwargs)
 
@@ -606,7 +624,9 @@ def _serve(spec: dict[str, Any], conn: Any) -> None:
             model_write_token=TOKEN,
             tick_interval_s=spec["tick"],
             health_file=Path(spec["health_file"]),
+            pvaccess=spec["pvaccess"],
         )
+        _fault_periodic_passes(runner, fault)
         _instrument(runner, observed)
         started: dict[str, Any] | None = None
         if spec["first_pass_fault"] is not None:
@@ -658,9 +678,11 @@ def _serve(spec: dict[str, Any], conn: Any) -> None:
         reply_fault.armed = armed
 
     def tick_and_wait() -> None:
-        # The queue is served in order, so a job queued behind the tick runs
-        # only once the tick's whole cycle is over, its recorded outcome too.
-        runner._tick()
+        # A pass already under way read some channels before this call, so
+        # the pass waited for is one started here, to its recorded outcome.
+        while not runner._start_periodic():
+            assert runner._periodic_idle.wait(COMMAND_TIMEOUT_S)
+        assert runner._periodic_idle.wait(COMMAND_TIMEOUT_S)
         _on_loop(runner, lambda: None)
 
     def hold_next_put_cycle() -> None:
@@ -668,9 +690,16 @@ def _serve(spec: dict[str, Any], conn: Any) -> None:
         with observed.lock:
             observed.hold_put_cycle = True
 
+    def bound_ports() -> list[int]:
+        # Every local port a socket of this process is bound to, TCP and UDP.
+        import psutil
+
+        sockets = psutil.Process().net_connections(kind="inet")
+        return sorted({sock.laddr.port for sock in sockets if sock.laddr})
+
     commands: dict[str, Callable[..., Any]] = {
         "config": lambda: json.loads(json.dumps(runner.config)),
-        "tick": runner._tick,
+        "tick": runner._start_periodic,
         "tick_and_wait": tick_and_wait,
         "counts": counts,
         "held": lambda names: _on_loop(runner, lambda: composite.held(names)),
@@ -679,6 +708,7 @@ def _serve(spec: dict[str, Any], conn: Any) -> None:
         "fail_next_pass": fail_next_pass,
         "undeliverable_next_reply": undeliverable_next_reply,
         "hold_next_put_cycle": hold_next_put_cycle,
+        "bound_ports": bound_ports,
     }
     while True:
         try:
@@ -703,6 +733,8 @@ class _Server:
         self.channels = {str(c["address"]): c for c in view["channels"]}
         self.started: dict[str, Any] | None = None
         self.health_file = Path(spec["health_file"])
+        #: The PVAccess server port and search port this server was given.
+        self.pva_ports = (int(spec["pva_port"]), int(spec["pva_broadcast"]))
         context = multiprocessing.get_context("spawn")
         self._conn, child = context.Pipe()
         self._proc = context.Process(target=_serve, args=(spec, child), daemon=True)
@@ -773,6 +805,7 @@ def _served(
     physics: bool = False,
     stub: bool = False,
     first_pass_fault: str | None = None,
+    pvaccess: bool = True,
 ) -> Iterator[_Server]:
     from osprey_connectors.control_system._ca_loop import get_ca_loop
 
@@ -787,6 +820,7 @@ def _served(
             "physics": physics,
             "stub": stub,
             "first_pass_fault": first_pass_fault,
+            "pvaccess": pvaccess,
             "health_file": str(view_dir.parent / f"{server}-health" / "health.json"),
         }
         view = json.loads((view_dir / "variables.json").read_text(encoding="utf-8"))
@@ -1070,7 +1104,7 @@ def _limits_records(document: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]
 def names_build(tmp_path_factory: pytest.TempPathFactory) -> BuiltProject:
     """The names tree built through ``osprey build`` under a mock control system."""
     repo = init_project(tmp_path_factory.mktemp("names"), "hello-world", "names")
-    facility_dir = repo / "data" / "facility"
+    facility_dir = repo / repo_layout.entry("facility").path
     shutil.rmtree(facility_dir)
     write_tree(facility_dir, NAMES_TREE)
     profile_file = repo / "profile.yml"
@@ -1409,6 +1443,55 @@ class TestDemoComposite:
         assert _pva_alarm(pva) == PVA_UDF
         assert status != "ok"
 
+    def test_a_put_that_loses_the_closed_orbit_lands_and_alarms_the_readings_on_both_wires(
+        self, demo_server: _Server
+    ) -> None:
+        ((quadrupole, unstable),) = UNSTABLE_QUADRUPOLE.items()
+        held = _ca(quadrupole)["value"]
+        health_before = demo_server.rpc("status")["health"]
+
+        try:
+            taken = _caput(quadrupole, unstable)
+            setpoint = _ca(quadrupole)
+            reading = _ca(BPM_X)
+            pva = demo_server.pva_get(BPM_X)
+            status = _ca_text(SR_STATUS)
+            # A further put is taken while there is no closed orbit.
+            target = 0.75 if abs(_ca(CORRECTOR)["value"] - 0.75) > 0.1 else -0.75
+            corrector_before = _ca(CORRECTOR)["value"]
+            middle = _caput(CORRECTOR, target)
+            corrector = _ca(CORRECTOR)
+            still = _ca(BPM_X)
+            _caput(CORRECTOR, corrector_before)
+        finally:
+            back = _caput(quadrupole, held)
+        restored = _ca(BPM_X)
+        restored_pva = demo_server.pva_get(BPM_X)
+        health_after = demo_server.rpc("status")["health"]
+
+        # The put landed: the setpoint holds what was written and carries no alarm.
+        assert taken and middle and back
+        assert setpoint["value"] == pytest.approx(unstable)
+        assert (setpoint["severity"], setpoint["status"]) == NO_ALARM
+        assert corrector["value"] == pytest.approx(target)
+        assert (corrector["severity"], corrector["status"]) == NO_ALARM
+        # The beam reading has no value and says so on both wires, not a bare NaN.
+        assert math.isnan(reading["value"])
+        assert (reading["severity"], reading["status"]) == CA_UDF
+        assert math.isnan(pva["value"])
+        assert _pva_alarm(pva) == PVA_UDF
+        assert math.isnan(still["value"])
+        assert (still["severity"], still["status"]) == CA_UDF
+        # The status channel carries the reason; no pass failed on the way.
+        assert status != "ok"
+        assert "one-turn" in status or "closed orbit" in status
+        assert health_after["passes_failed"] == health_before["passes_failed"]
+        # The next good pass clears it.
+        assert math.isfinite(restored["value"])
+        assert (restored["severity"], restored["status"]) == NO_ALARM
+        assert _pva_alarm(restored_pva) == NO_ALARM
+        assert _ca_text(SR_STATUS) == "ok"
+
     def test_a_rejected_write_on_a_failed_child_costs_no_solve(self, demo_server: _Server) -> None:
         with _sr_failed(demo_server):
             before = demo_server.ask("counts")
@@ -1470,6 +1553,11 @@ class TestStubComposite:
         assert int(stub_server.pva_get(STUB_RANGE)["display.precision"]) == STUB_PRECISION
         # A float channel stating no precision is served the default, not CA's 0.
         assert _ca_precision(STUB_SETPOINT) == FLOAT_PRECISION
+
+    def test_both_transports_bind_the_pvaccess_ports(self, stub_server: _Server) -> None:
+        # The counterpart of the Channel Access only server below: the probe
+        # that finds no PVAccess socket there finds both of them here.
+        assert set(stub_server.pva_ports) <= set(stub_server.ask("bound_ports"))
 
     def test_a_child_failed_at_build_names_its_error_on_its_status_channel(
         self, stub_server: _Server
@@ -1607,3 +1695,34 @@ def test_a_failing_start_up_pass_is_what_first_pass_returns(
     assert started["health"]["state"] == "degraded"
     assert started["health"]["passes_failed"] == 1
     assert started["health"]["last_pass"]["outcome"] == "failed"
+
+
+def test_channel_access_alone_serves_without_a_pvaccess_socket(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> None:
+    view_dir = _write_stub_view(tmp_path_factory.mktemp("ca_only"))
+
+    with _served(
+        view_dir, "ca_only", tick_interval_s=STUB_TICK_S, stub=True, pvaccess=False
+    ) as served:
+        config = served.ask("config")
+        setpoint = _ca(STUB_SETPOINT)
+        assert _caput(STUB_SETPOINT, STUB_SETPOINT_START + 1.0)
+        written = _wait_until(
+            lambda: _ca(STUB_SETPOINT)["value"] == pytest.approx(STUB_SETPOINT_START + 1.0)
+        )
+        served.ask("tick_and_wait")
+        bound = set(served.ask("bound_ports"))
+        health = json.loads(served.health_file.read_text(encoding="utf-8"))
+        with pytest.raises(TimeoutError):
+            served.rpc("status", timeout=2.0)
+
+    assert config["protocol"] == ["ca"]
+    assert setpoint["value"] == pytest.approx(STUB_SETPOINT_START)
+    assert written
+    # Channel Access is served, and neither PVAccess port is bound.
+    assert int(CA_PORTS["ca_only"]) in bound
+    assert not bound & set(served.pva_ports)
+    # The health record is kept without the PVAccess side.
+    assert health["state"] == "serving"
+    assert health["passes_failed"] == 0

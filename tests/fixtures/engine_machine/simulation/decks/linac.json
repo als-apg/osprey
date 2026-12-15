@@ -1,0 +1,17 @@
+{
+  "elements": [
+    {"name": "HCM1", "kind": "corrector"},
+    {"name": "D1", "kind": "drift", "length": 1.0},
+    {"name": "QF", "kind": "quadrupole", "length": 0.2, "k1": 1.5},
+    {"name": "D2", "kind": "drift", "length": 1.0},
+    {"name": "BPM1", "kind": "monitor"},
+    {"name": "D3", "kind": "drift", "length": 0.5},
+    {"name": "HCM2", "kind": "corrector"},
+    {"name": "D4", "kind": "drift", "length": 1.0},
+    {"name": "QD", "kind": "quadrupole", "length": 0.2, "k1": -1.5},
+    {"name": "D5", "kind": "drift", "length": 1.0},
+    {"name": "BPM2", "kind": "monitor"},
+    {"name": "D6", "kind": "drift", "length": 1.5},
+    {"name": "BPM3", "kind": "monitor"}
+  ]
+}

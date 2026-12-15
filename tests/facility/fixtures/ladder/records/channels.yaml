@@ -1,0 +1,14 @@
+# The ladder's commands, then its state bits.
+- {id: DEV:OFF:CMD, role: setpoint}
+- {id: DEV:STANDBY:CMD, role: setpoint}
+- {id: DEV:RUN:CMD, role: setpoint}
+- {id: DEV:STANDBY:ON}
+- {id: DEV:READY:ON}
+- {id: DEV:RUN:ON}
+# Two channels no model wires, which refuse the commands: a mode switch under
+# its label Local, and a permit under 0.
+- id: DEV:MODE
+  role: setpoint
+  value_type: enum
+  options: [Remote, Local]
+- {id: DEV:PERMIT, role: setpoint}

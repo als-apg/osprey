@@ -16,7 +16,9 @@ roster's. Membership is the ``channels`` list verbatim --- the addresses a
 simulator serves for its own models' status are not channel records and are
 never listed. Direction is the record's ``role``: a ``setpoint`` is settable,
 a ``readback`` is readable, and ``none`` states no direction. A setpoint's
-readback is its ``pair``, unless the pair is the setpoint itself.
+readback is its ``pair``, unless the pair is the setpoint itself. A further
+address of a wiring record (under ``also``) takes its record's ``pair``,
+``timeout_s``, ``idle``, ``started_by`` and ``stopped_by``.
 
 Failure is data, never an exception: a file no build has written is a
 :attr:`~osprey.channel_roster.records.RosterAbsenceReason.FACILITY_NOT_BUILT`
@@ -31,7 +33,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from osprey.channel_roster.records import (
     ChannelDirection,
@@ -42,8 +44,11 @@ from osprey.channel_roster.records import (
     RosterSource,
     RosterSourceKind,
 )
-from osprey.facility import FACILITY_FILE
 from osprey_connectors.logger import get_logger
+from osprey_facility import FACILITY_FILE
+
+if TYPE_CHECKING:
+    from osprey_facility.records import FacilityRecords
 
 logger = get_logger("channel_roster.sources")
 
@@ -163,7 +168,8 @@ def read_facility_roster(source: RosterSource) -> RosterResult:
         absence when the file is not there, a
         :attr:`~osprey.channel_roster.records.RosterAbsenceReason.CORRUPT_SOURCE`
         one when it is there and is not a facility file this reader can turn
-        into records, or an
+        into records (a document whose ``schema`` header it does not read among
+        them, the detail naming the rebuild), or an
         :attr:`~osprey.channel_roster.records.RosterAbsenceReason.FACILITY_EMPTY`
         one when it holds no channel.
     """
@@ -189,8 +195,13 @@ def read_facility_roster(source: RosterSource) -> RosterResult:
         return _corrupt(source, str(e))
     except ValueError as e:
         return _corrupt(source, _failure(e))
+    from osprey_facility.records import FacilityRecords
+
     try:
-        records = tuple(channel_record(channel, source) for channel in document["channels"])
+        facility = FacilityRecords(document)
+        records = tuple(
+            channel_record(channel, source, facility) for channel in document["channels"]
+        )
     except (ValueError, KeyError, TypeError) as e:
         return _corrupt(source, _failure(e))
 
@@ -227,31 +238,56 @@ def _failure(error: Exception) -> str:
     return str(error).rstrip(".") or type(error).__name__
 
 
-def channel_record(channel: Mapping[str, Any], source: RosterSource) -> ChannelRecord:
+def channel_record(
+    channel: Mapping[str, Any], source: RosterSource, records: FacilityRecords
+) -> ChannelRecord:
     """Turn one facility-file channel record into the roster's.
+
+    A further address of a wiring record (under ``also``) is that record under
+    another name, read through :meth:`FacilityRecords.channel`: its readback,
+    kind, ``timeout_s``, ``start_window_s``, ``idle``, ``started_by``,
+    ``stopped_by``, ``unit`` and ``tolerance`` are the record's.
+
+    Args:
+        channel: The channel record.
+        source: The facility file the record is read from.
+        records: The facility file's records, which name each address's wiring
+            record.
 
     Raises:
         KeyError: The record has no ``id`` or no ``role``.
         ValueError: The record's ``role`` is not one the facility file allows,
             or the record is not one :class:`ChannelRecord` accepts.
         TypeError: The record, or its ``on``, is not a mapping, or its
-            ``options`` is not a list.
+            ``options`` or ``shape`` is not a list.
     """
     address = channel["id"]
-    role = channel["role"]
+    own = records.record_address(address)
+    read = channel if own == address else records.channel(address) or channel
+    role = read["role"]
     if role not in _ROLE_DIRECTIONS:
         raise ValueError(f"channel {address} has the role {role!r}")
-    pair = channel.get("pair")
+    pair = read.get("pair")
+    unit, tolerance = read.get("unit"), read.get("tolerance")
     return ChannelRecord(
         address=address,
         source=source,
         direction=_ROLE_DIRECTIONS[role],
-        readback=pair if role == "setpoint" and pair != address else None,
+        readback=pair if role == "setpoint" and pair != own else None,
         role=role,
-        value_type=channel.get("value_type"),
-        description=channel.get("description"),
-        on=_on(channel.get("on")),
-        options=_options(channel.get("options")),
+        value_type=read.get("value_type"),
+        description=read.get("description"),
+        on=_on(read.get("on")),
+        options=_options(read.get("options")),
+        shape=_shape(read.get("shape")),
+        command=read.get("command") is True,
+        timeout_s=read.get("timeout_s"),
+        start_s=read.get("start_window_s"),
+        idle=read.get("idle"),
+        started_by=read.get("started_by"),
+        stopped_by=read.get("stopped_by"),
+        unit=unit if isinstance(unit, str) and unit else None,
+        tolerance=dict(tolerance) if tolerance else None,
     )
 
 
@@ -266,6 +302,19 @@ def _options(options: Any) -> tuple[str, ...] | None:
     if not isinstance(options, list | tuple):
         raise TypeError(f"options must be a list of labels, got {type(options).__name__}")
     return tuple(str(label) for label in options)
+
+
+def _shape(shape: Any) -> tuple[int, ...] | None:
+    """A waveform channel's dimensions, in order.
+
+    Raises:
+        TypeError: The record's ``shape`` is not a list of dimensions.
+    """
+    if shape is None:
+        return None
+    if not isinstance(shape, list | tuple):
+        raise TypeError(f"shape must be a list of dimensions, got {type(shape).__name__}")
+    return tuple(int(n) for n in shape)
 
 
 def _on(target: Mapping[str, Any] | None) -> tuple[str, str] | None:

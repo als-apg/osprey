@@ -65,6 +65,10 @@ from tests._simulator_view import write_scenarios_view, write_texture_view
 # own worker. A new test that takes ``mongo_store`` goes in a marked class.
 STORE_BACKED = pytest.mark.xdist_group("docker")
 
+# The rewrite is the archive job's work. A deployment runs the job in the virtual
+# accelerator's image; here it runs in process, on the same request and answer.
+pytestmark = pytest.mark.usefixtures("archive_jobs_in_process")
+
 PRESSURE = "SR:VAC:IP07:PRESSURE"
 TEMPERATURE = "SR:RF:CAV01:TEMP:BODY"
 FAULT = "SR:VAC:IP07:STATUS:FAULT"

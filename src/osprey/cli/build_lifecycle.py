@@ -25,11 +25,13 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import IO, Any
 
 from rich.text import Text
 
+from osprey.integrations.canopy.stage import STAGE_DIR_ENV
 from osprey_connectors.config import apply_env_chain
 from osprey_connectors.dotenv import chain_files
 from osprey_connectors.errors import BuildProfileError
@@ -253,6 +255,7 @@ def _run_lifecycle_phase(
     repo_root: Path,
     abort_on_failure: bool = True,
     stream: bool = False,
+    step_env: Mapping[str, str] | None = None,
 ) -> None:
     """Run lifecycle commands for a build phase.
 
@@ -260,7 +263,8 @@ def _run_lifecycle_phase(
         phase_name: Phase name for display (pre_build, post_build, validate).
         steps: List of LifecycleStep objects.
         default_cwd: Default working directory for steps without explicit cwd.
-        project_path: Project root path, substituted for `{project_root}` and the
+        project_path: Project root path, substituted for `{project_root}`,
+            exported to every step as ``OSPREY_BUILD_STAGE_DIR``, and the
             directory the JUnit results file is read from. A step's `run` may
             also name `{python}`, replaced with `sys.executable`; the
             replacement is plain text, so a step quotes it (`"{python}" -m ...`).
@@ -271,6 +275,8 @@ def _run_lifecycle_phase(
         abort_on_failure: If True, raise BuildProfileError on failure.
             If False, warn and continue (used for validate phase).
         stream: If True, stream stdout/stderr in real-time instead of capturing.
+        step_env: What the build tells every step of the profile it builds,
+            as variables set over the env chain; an empty value sets none.
     """
     # Apply the repository's env chain to the subprocess environment through
     # the one loader every launch path uses: `.env` wins over `.env.shared`,
@@ -284,6 +290,17 @@ def _run_lifecycle_phase(
             len(applied),
             ", ".join(str(path) for path in env_files),
         )
+
+    # Every step learns the stage directory of the render being built, the one
+    # place a step may write into the render: the swap makes it `build/`.
+    sub_env[STAGE_DIR_ENV] = str(project_path)
+    # What the build itself states wins over the shell and the env chain: a
+    # step reads the profile being built, not a value left in the environment.
+    for name, value in (step_env or {}).items():
+        if value:
+            sub_env[name] = value
+        else:
+            sub_env.pop(name, None)
 
     # The caller names the venv, and nothing here looks for one: with a venv
     # named, its `bin/` leads PATH so `python` is that venv's interpreter.

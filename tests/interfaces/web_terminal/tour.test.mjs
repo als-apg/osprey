@@ -213,15 +213,60 @@ describe('invite policy', () => {
     expect(document.querySelector('.tour-card')).toBe(null);
   });
 
-  test('once: Esc mid-tour does NOT dismiss — the invite returns', () => {
+  test('once: Skip is an answer — the invite does not return', () => {
+    document.body.innerHTML = '<div class="terminal-card"></div>';
+    invite('once');
+    // One decision on the card, not a second one about remembering it.
+    expect(document.querySelector('.tour-card input')).toBe(null);
+
+    click('.tour-invite-actions .tour-btn:not(.primary)');
+
+    expect(document.querySelector('.tour-card')).toBe(null);
+    expect(localStorage.getItem('osprey-tour-dismissed-v2')).toBe('1');
+    invite('once');
+    expect(document.querySelector('.tour-card')).toBe(null);
+  });
+
+  test('once: Esc on the invite is an answer too', () => {
+    document.body.innerHTML = '<div class="terminal-card"></div>';
+    invite('once');
+    closeTour();
+
+    expect(localStorage.getItem('osprey-tour-dismissed-v2')).toBe('1');
+    invite('once');
+    expect(document.querySelector('.tour-card')).toBe(null);
+  });
+
+  test.each([
+    ['Esc', () => closeTour()],
+    ['✕', () => click('.tour-x')],
+  ])('once: leaving the tour midway with %s does not bring the invite back', (_name, leave) => {
     document.body.innerHTML = '<div class="terminal-card"></div>';
     invite('once');
     click('.tour-invite-actions .tour-btn.primary');
-    closeTour();
+    leave();
 
-    expect(localStorage.getItem('osprey-tour-dismissed-v2')).toBe(null);
+    expect(localStorage.getItem('osprey-tour-dismissed-v2')).toBe('1');
+    invite('once');
+    expect(document.querySelector('.tour-card')).toBe(null);
+  });
+
+  test('once: an invite still open is not an answer', () => {
+    document.body.innerHTML = '<div class="terminal-card"></div>';
     invite('once');
     expect(cardTitle()).toBe('New here?');
+    expect(localStorage.getItem('osprey-tour-dismissed-v2')).toBe(null);
+  });
+
+  test('once: a tour taken from the menu counts as seen', () => {
+    document.body.innerHTML = '<div class="terminal-card"></div>';
+    applyTourConfig({ tour: { policy: 'once' } });
+    startTour();
+    closeTour();
+    vi.advanceTimersByTime(INVITE_DELAY_MS + 1);
+
+    expect(localStorage.getItem('osprey-tour-dismissed-v2')).toBe('1');
+    expect(document.querySelector('.tour-card')).toBe(null);
   });
 
   test('always: invites despite a dismissal flag, offers Not now and no checkbox', () => {
@@ -230,9 +275,28 @@ describe('invite policy', () => {
     invite('always');
 
     expect(cardTitle()).toBe('New here?');
-    expect(document.querySelector('.tour-remember')).toBe(null);
     const skip = document.querySelector('.tour-invite-actions .tour-btn:not(.primary)');
     expect(skip?.textContent).toBe('Not now');
+  });
+
+  test('always: Not now records nothing', () => {
+    document.body.innerHTML = '<div class="terminal-card"></div>';
+    invite('always');
+    click('.tour-invite-actions .tour-btn:not(.primary)');
+
+    expect(document.querySelector('.tour-card')).toBe(null);
+    expect(localStorage.getItem('osprey-tour-dismissed-v2')).toBe(null);
+    invite('always');
+    expect(cardTitle()).toBe('New here?');
+  });
+
+  test('never: a tour taken from the menu records nothing', () => {
+    document.body.innerHTML = '<div class="terminal-card"></div>';
+    invite('never');
+    startTour();
+    closeTour();
+
+    expect(localStorage.getItem('osprey-tour-dismissed-v2')).toBe(null);
   });
 
   test('never: no automatic invite; startTour still works', () => {

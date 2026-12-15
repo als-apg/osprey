@@ -1986,19 +1986,6 @@ def test_renders_needing_dispatcher_token_selects_only_the_declaring_render(tmp_
     assert result == {"readwrite"}
 
 
-def test_renders_needing_dispatcher_token_skips_unrendered_render_projects(tmp_path) -> None:
-    """A render whose project isn't on disk contributes nothing: a credential is
-    never granted on a guess."""
-    # Arrange
-    config = _catalog_config(
-        {"ghost": {"project": "ghost", "project_path": "../never-rendered"}},
-        [{"name": "alice", "index": 0, "tier": "ghost"}],
-    )
-
-    # Act / Assert
-    assert renders_needing_dispatcher_token(config, tmp_path) == set()
-
-
 # ---------------------------------------------------------------------------
 # ARIEL config -> per-user database credential
 #
@@ -2070,19 +2057,6 @@ def test_renders_needing_ariel_password_selects_only_the_ariel_render(tmp_path) 
 
     # Assert
     assert result == {"readwrite"}
-
-
-def test_renders_needing_ariel_password_skips_unrendered_render_projects(tmp_path) -> None:
-    """A render whose project isn't on disk contributes nothing: a credential is
-    never granted on a guess."""
-    # Arrange
-    config = _catalog_config(
-        {"ghost": {"project": "ghost", "project_path": "../never-rendered"}},
-        [{"name": "alice", "index": 0, "tier": "ghost"}],
-    )
-
-    # Act / Assert
-    assert renders_needing_ariel_password(config, tmp_path) == set()
 
 
 # ---------------------------------------------------------------------------
@@ -2320,19 +2294,6 @@ def test_renders_needing_launch_token_selects_only_the_readwrite_render(tmp_path
 
     # Assert
     assert result == {"bluesky": {"readwrite"}}
-
-
-def test_renders_needing_launch_token_skips_unrendered_render_projects(tmp_path) -> None:
-    """A render whose project isn't on disk contributes nothing: a credential is
-    never granted on a guess."""
-    # Arrange
-    config = _catalog_config(
-        {"ghost": {"project": "ghost", "project_path": "../never-rendered"}},
-        [{"name": "alice", "index": 0, "tier": "ghost"}],
-    )
-
-    # Act / Assert
-    assert renders_needing_launch_token_by_lane(config, tmp_path) == {}
 
 
 # ---------------------------------------------------------------------------
@@ -2637,19 +2598,6 @@ def test_renders_needing_graphdb_password_spans_both_tiers(tmp_path) -> None:
 
     # Assert
     assert result == {"readwrite", "readonly"}
-
-
-def test_renders_needing_graphdb_password_skips_unrendered_render_projects(tmp_path) -> None:
-    """A render whose project isn't on disk contributes nothing: a credential is
-    never granted on a guess."""
-    # Arrange
-    config = _catalog_config(
-        {"ghost": {"project": "ghost", "project_path": "../never-rendered"}},
-        [{"name": "alice", "index": 0, "tier": "ghost"}],
-    )
-
-    # Act / Assert
-    assert renders_needing_graphdb_password(config, tmp_path) == set()
 
 
 # ---------------------------------------------------------------------------
@@ -3140,19 +3088,6 @@ def test_renders_needing_archiver_credentials_maps_each_render_to_its_variables(
     assert result == {"readwrite": ("MONGO_ROOT_PASSWORD",), "facility": ("OTHER_TOKEN",)}
 
 
-def test_renders_needing_archiver_credentials_skips_unrendered_render_projects(
-    tmp_path,
-) -> None:
-    """A render whose project isn't on disk contributes nothing: a credential is
-    never granted on a guess."""
-    config = _catalog_config(
-        {"ghost": {"project": "ghost", "project_path": "../never-rendered"}},
-        [{"name": "alice", "index": 0, "tier": "ghost"}],
-    )
-
-    assert renders_needing_archiver_credentials(config, tmp_path) == {}
-
-
 # ---------------------------------------------------------------------------
 # channel directory services -> the variables their blocks name, and their CA files
 # ---------------------------------------------------------------------------
@@ -3395,15 +3330,35 @@ def test_renders_needing_archiver_ca_bundles_maps_each_render_to_its_file(tmp_pa
     assert result == {"facility": (str(ca),)}
 
 
-def test_renders_needing_archiver_ca_bundles_skips_unrendered_render_projects(
-    tmp_path,
+# ---------------------------------------------------------------------------
+# Every per-render credential reader skips a render that was never rendered
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("renders_needing", "empty"),
+    [
+        pytest.param(renders_needing_dispatcher_token, set(), id="dispatcher-token"),
+        pytest.param(renders_needing_ariel_password, set(), id="ariel-password"),
+        pytest.param(renders_needing_graphdb_password, set(), id="graphdb-password"),
+        pytest.param(renders_needing_launch_token_by_lane, {}, id="launch-token-by-lane"),
+        pytest.param(renders_needing_archiver_credentials, {}, id="archiver-credentials"),
+        pytest.param(renders_needing_archiver_ca_bundles, {}, id="archiver-ca-bundles"),
+    ],
+)
+def test_renders_needing_a_credential_skips_unrendered_render_projects(
+    tmp_path, renders_needing, empty
 ) -> None:
+    """A render whose project isn't on disk contributes nothing: a credential is
+    never granted on a guess."""
+    # Arrange
     config = _catalog_config(
         {"ghost": {"project": "ghost", "project_path": "../never-rendered"}},
         [{"name": "alice", "index": 0, "tier": "ghost"}],
     )
 
-    assert renders_needing_archiver_ca_bundles(config, tmp_path) == {}
+    # Act / Assert
+    assert renders_needing(config, tmp_path) == empty
 
 
 # ---------------------------------------------------------------------------
@@ -4003,3 +3958,94 @@ def test_control_identity_builders_tolerate_a_non_list_roster() -> None:
     for raw in (None, "alice", {"name": "alice"}):
         assert control_identity_problems(raw) == []
         assert control_identity_collision_warnings(raw) == []
+
+
+# ---------------------------------------------------------------------------
+# A roster entry's published password
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("value", [1234, True, None, ["a"], {"a": "b"}])
+def test_roster_password_problem_refuses_a_non_string(value: Any) -> None:
+    assert "must be a string" in (renders_module.roster_password_problem(value) or "")
+
+
+@pytest.mark.parametrize("value", ["", "  "])
+def test_roster_password_problem_refuses_an_empty_string(value: str) -> None:
+    assert renders_module.roster_password_problem(value) == "is empty"
+
+
+def test_roster_password_problem_accepts_a_string() -> None:
+    assert renders_module.roster_password_problem("alice") is None
+
+
+def test_published_roster_passwords_reads_only_the_usable_entries() -> None:
+    web_terminals = {
+        "users": [
+            {"name": "alice", "index": 0, "password": "  alice  "},
+            {"name": "bob", "index": 1},
+            "carol",
+            {"name": "dave", "index": 3, "password": 1234},
+            {"name": "erin", "index": 4, "password": ""},
+            {"name": "alice", "index": 5, "password": "second-entry"},
+        ]
+    }
+
+    assert renders_module.published_roster_passwords(web_terminals) == {"alice": "alice"}
+
+
+@pytest.mark.parametrize("web_terminals", [None, {}, {"users": "alice"}, {"users": None}])
+def test_published_roster_passwords_of_no_roster_is_empty(web_terminals: Any) -> None:
+    assert renders_module.published_roster_passwords(web_terminals) == {}
+
+
+_PUBLISHING_USERS = [
+    {"name": "alice", "index": 0, "password": "alice"},
+    "bob",
+    {"name": "carol", "index": 2},
+]
+_STRIPPED_USERS = [{"name": "alice", "index": 0}, "bob", {"name": "carol", "index": 2}]
+
+
+@pytest.mark.parametrize(
+    ("config", "expected"),
+    [
+        (
+            {"modules.web_terminals.users": _PUBLISHING_USERS, "system.timezone": "UTC"},
+            {"modules.web_terminals.users": _STRIPPED_USERS, "system.timezone": "UTC"},
+        ),
+        (
+            {"modules.web_terminals": {"enabled": True, "users": _PUBLISHING_USERS}},
+            {"modules.web_terminals": {"enabled": True, "users": _STRIPPED_USERS}},
+        ),
+        (
+            {"modules": {"web_terminals": {"users": _PUBLISHING_USERS}}},
+            {"modules": {"web_terminals": {"users": _STRIPPED_USERS}}},
+        ),
+        (
+            {"modules": {"web_terminals.users": _PUBLISHING_USERS}},
+            {"modules": {"web_terminals.users": _STRIPPED_USERS}},
+        ),
+    ],
+    ids=["dotted", "subtree", "nested", "mixed"],
+)
+def test_without_roster_passwords_covers_every_spelling_of_the_roster(
+    config: dict[str, Any], expected: dict[str, Any]
+) -> None:
+    import copy
+
+    before = copy.deepcopy(config)
+
+    assert renders_module.without_roster_passwords(config) == expected
+    assert config == before, "the input is never mutated"
+
+
+def test_without_roster_passwords_leaves_other_password_keys_alone() -> None:
+    """Only the roster's key is a published login password."""
+    config = {
+        "modules.web_terminals.users": [{"name": "alice", "index": 0}],
+        "services": {"postgresql": {"password": "${PG_PASSWORD}"}},
+        "modules": {"web_terminals": {"auth": {"password": "kept"}}},
+    }
+
+    assert renders_module.without_roster_passwords(config) is config
