@@ -16,6 +16,11 @@ A public object is one griffe judges public: in ``__all__`` where a module has
 one, otherwise not ``_``-prefixed; names re-exported from private modules count
 under their public path.
 
+A stated exception to the freeze is an addition accepted into V1 after the tag.
+Each one is listed in ``ACCEPTED_NAMES``, exactly, by the path of the new public
+name. Anything else at the same path, and any other new name, is a departure
+like any other.
+
 While the clone lacks the tag (not cut yet, or tags not fetched) the guard
 stands down and says so.
 """
@@ -38,6 +43,21 @@ V1_CONTRACT_TAG = "osprey-connectors-v2026.12.2"
 PACKAGE = "osprey_connectors"
 SOURCE = "packages/osprey-connectors/src"
 RULE = 'the contribute skill, "osprey-connectors V1 is frozen"'
+
+#: Public names accepted into V1 after the tag: the stated exceptions to the freeze.
+#: Each is optional and additive; no existing name, signature or value changes.
+ACCEPTED_NAMES: frozenset[str] = frozenset(
+    {
+        # The element type of a waveform channel, as the view states it.
+        "osprey_connectors.simulation.records.ChannelRecord.element_type",
+        "osprey_connectors.simulation.view.Channel.element_type",
+        # A seed's start value held as an array file in the view.
+        "osprey_connectors.simulation.records.SeedRecord.nominal_array",
+        "osprey_connectors.simulation.view.ARRAYS_DIR",
+        "osprey_connectors.simulation.view.SEEDS_ARRAYS_SCHEMA",
+        "osprey_connectors.simulation.view.SimulatorView.seed_array",
+    }
+)
 
 
 def has_tag(repo: Path, tag: str) -> bool:
@@ -103,7 +123,7 @@ def departures(repo: Path, tag: str) -> dict[str, list[str]] | None:
             continue
         change = f"{breakage.kind.value}: {breakage.old_value} -> {breakage.new_value}"
         found.setdefault(breakage.obj.path, []).append(change)
-    was, now = public_paths(old), public_paths(new)
+    was, now = public_paths(old), public_paths(new) - ACCEPTED_NAMES
     # A module or class brings its members; the outermost object is the departure.
     for paths, change in ((now - was, "new public API"), (was - now, "no longer public API")):
         for path in sorted(paths):

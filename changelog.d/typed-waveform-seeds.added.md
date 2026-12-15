@@ -6,4 +6,4 @@ build copies it into the simulator view under `arrays/` and the seed names the
 copy, so a large frame is never written into `seeds.json`. `seeds.json` states
 schema `osprey.facility.seeds/3` only when a seed names an array; any other
 view is written byte for byte as before. `max_array_bytes` counts a sample of
-an integer waveform as the 4 bytes Channel Access carries it in.
+an integer waveform as 4 bytes on Channel Access, and one of `uint32` as 8.

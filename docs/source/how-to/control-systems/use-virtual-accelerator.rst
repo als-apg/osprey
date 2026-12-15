@@ -1642,7 +1642,7 @@ over a deck with no RF cavity. The container refuses to start when an array
 is larger than the configuration's ``max_array_bytes``, naming the channel and
 both sizes. A sample counts as Channel Access carries it: 8 bytes for a
 waveform of a float ``element_type``, which is every waveform that states
-none, and 4 bytes for one of an integer type.
+none, and of ``uint32``, and 4 bytes for one of any other integer type.
 
 **The response matrix.** ``model_response_matrix`` takes ``kind``, in the
 Python executor tool (:doc:`/reference/contracts/python-executor`) and in

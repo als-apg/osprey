@@ -162,6 +162,24 @@ def test_new_public_api_fails_at_its_outermost_object(repo: Path) -> None:
     ]
 
 
+def test_an_accepted_name_passes_and_brings_nothing_else(repo: Path, monkeypatch) -> None:
+    monkeypatch.setattr(guard, "ACCEPTED_NAMES", frozenset({"osprey_connectors.factory.Other"}))
+    _write(
+        repo,
+        {
+            "factory.py": FROZEN["factory.py"].replace('"Thing"]', '"Thing", "Other", "More"]')
+            + "class Other:\n    pass\nclass More:\n    pass\n"
+        },
+    )
+    assert _changed(repo) == ["osprey_connectors.factory.More: new public API"]
+
+
+def test_every_accepted_name_is_public_api_of_the_tree() -> None:
+    """An exception that names nothing in the tree is stale and is taken out."""
+    tree = guard.public_paths(guard._load(guard.REPO_ROOT, None))
+    assert guard.ACCEPTED_NAMES <= tree, sorted(guard.ACCEPTED_NAMES - tree)
+
+
 def test_the_guard_stands_down_without_the_tag(repo: Path) -> None:
     _write(repo, {"added.py": ""})
     assert guard.check(repo, "osprey-connectors-v2000.2.0") is None

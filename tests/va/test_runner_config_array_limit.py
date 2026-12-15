@@ -1,8 +1,8 @@
 """The runner configuration refuses an array channel larger than its array byte limit.
 
 A waveform channel is served on Channel Access as an array of ``prod(shape)``
-elements: doubles, of 8 bytes each, for a float element type, and 32-bit
-integers, of 4 bytes each, for an integer one. A channel whose array exceeds the configuration's
+elements: doubles, of 8 bytes each, for a float element type and ``uint32``,
+and 32-bit integers, of 4 bytes each, for any other integer type. A channel whose array exceeds the configuration's
 ``max_array_bytes`` would be served truncated, so ``apply_safety`` refuses
 the view instead, naming the channel, its size and the limit. Channels within
 the limit, and scalar channels, are configured as before.
@@ -161,7 +161,15 @@ def test_size_check_uses_element_size(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("element_type", "size"),
-    [("uint8", 404), ("int16", 404), ("uint32", 404), ("float32", 808), ("float64", 808)],
+    [
+        ("uint8", 404),
+        ("int16", 404),
+        ("uint16", 404),
+        ("int32", 404),
+        ("uint32", 808),
+        ("float32", 808),
+        ("float64", 808),
+    ],
 )
 def test_an_array_over_the_limit_is_refused_at_the_size_of_its_element_type(
     tmp_path: Path, element_type: str, size: int

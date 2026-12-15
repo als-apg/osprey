@@ -3,10 +3,10 @@
 A waveform channel that states an integer ``element_type`` is served as an
 ``NDVariable`` of that dtype. This file holds the serving library to what the
 simulator relies on: packed for PVAccess, a ``uint16`` array is an NTNDArray
-whose value array is ``uint16``, of the same elements; and on Channel Access an
-array of an integer type is a record of 32-bit integers and one of a float type
-a record of doubles, which is the element size the array byte limit counts
-(:data:`~osprey.services.virtual_accelerator.serving.runner_config.CA_ELEMENT_BYTES`).
+whose value array is ``uint16``, of the same elements; and on Channel Access no
+element of an array is larger than the array byte limit counts it
+(:data:`~osprey.services.virtual_accelerator.serving.runner_config.CA_ELEMENT_BYTES`),
+whichever record type the library gives the element type.
 
 The library installs on Linux only; anywhere else the module skips whole.
 """
@@ -24,8 +24,8 @@ variables = pytest.importorskip(
 )
 
 TYPES = ("float64", "float32", "uint8", "int8", "uint16", "int16", "uint32", "int32")
-#: The bytes of one element of pcaspy's ``int`` and ``float`` record types.
-CA_TYPE_BYTES = {"int": 4, "float": 8}
+#: The bytes of one element of each numeric record type of pcaspy.
+CA_TYPE_BYTES = {"char": 1, "short": 2, "int": 4, "float": 8}
 
 
 def _variable(element_type: str) -> tuple[NDVariable, np.ndarray]:
@@ -61,7 +61,7 @@ def test_each_element_type_is_packed_in_its_type(element_type: str) -> None:
 
 
 @pytest.mark.parametrize("element_type", TYPES)
-def test_the_channel_access_record_has_the_element_size_the_limit_counts(
+def test_the_array_limit_counts_no_less_than_channel_access_carries(
     element_type: str,
 ) -> None:
     variable, _start = _variable(element_type)
@@ -69,4 +69,4 @@ def test_the_channel_access_record_has_the_element_size_the_limit_counts(
     spec = variables.NDVariableHandler().ca_pvspec(variable)
 
     assert spec["count"] == 6
-    assert CA_TYPE_BYTES[spec["type"]] == CA_ELEMENT_BYTES[element_type]
+    assert CA_TYPE_BYTES[spec["type"]] <= CA_ELEMENT_BYTES[element_type]

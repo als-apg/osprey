@@ -105,10 +105,13 @@ FLOAT_PRECISION = 4
 #: of a waveform that states none.
 ARRAY_ELEMENT_BYTES = 8
 
-#: The bytes of one element of a served waveform on Channel Access, by its
-#: element type. The serving library gives an array of a float type a record
-#: of doubles and an array of an integer type a record of 32-bit integers,
-#: whatever the width of the type; ``max_array_bytes`` limits that record.
+#: The bytes one element of a served waveform is counted as on Channel Access,
+#: by its element type; ``max_array_bytes`` limits the record. Channel Access
+#: has no unsigned 16-bit or 32-bit type and no 32-bit float the serving
+#: library uses: ``uint16`` and ``int32`` are 32-bit integers, ``uint32``,
+#: ``float32`` and ``float64`` doubles. A serving library that gives every
+#: integer type a record of 32-bit integers is covered too, so the 8-bit types
+#: and ``int16`` count 4 bytes: the count is never under what is served.
 CA_ELEMENT_BYTES: Mapping[str, int] = {
     "float64": ARRAY_ELEMENT_BYTES,
     "float32": ARRAY_ELEMENT_BYTES,
@@ -116,7 +119,7 @@ CA_ELEMENT_BYTES: Mapping[str, int] = {
     "int8": 4,
     "uint16": 4,
     "int16": 4,
-    "uint32": 4,
+    "uint32": ARRAY_ELEMENT_BYTES,
     "int32": 4,
 }
 
