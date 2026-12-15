@@ -79,6 +79,7 @@ from osprey_facility.seed_files import (
     ELEMENT_BYTES,
     ELEMENT_TYPE,
     NOMINAL_FILE,
+    ArrayHeader,
     array_header,
     element_problem,
     element_type,
@@ -1545,7 +1546,7 @@ def _array_file_problem(path: Path, shape: list[int], stated: str) -> tuple[str 
         "save the file with NumPy as an array in C order, of the channel's shape and element type"
     )
     try:
-        header = array_header(path)
+        header: ArrayHeader = array_header(path)
     except ValueError as refusal:
         return str(refusal), remedy
     if list(header.shape) not in (shape, [math.prod(shape)]):

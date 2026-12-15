@@ -30,6 +30,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, NamedTuple
 
 __all__ = [
+    "ArrayHeader",
     "array_header",
     "element_problem",
     "is_float_type",
