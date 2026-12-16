@@ -170,16 +170,19 @@ def test_an_environment_wider_than_the_limits_database_is_narrowed_to_it(project
 
 
 def test_the_pool_kills_a_child_whose_write_timed_out(project, monkeypatch):
-    import osprey_connectors.ipc as ipc
+    # The defining module is patched, never the package: the package resolves
+    # the name lazily on each access, and an attribute monkeypatch restores on
+    # the package would shadow every later patch of the defining module.
+    from osprey_connectors.ipc import _pool as pool_module
 
     built: list[dict] = []
 
-    class _Recording(ipc.ConnectorHostPool):
+    class _Recording(pool_module.ConnectorHostPool):
         def __init__(self, *args, **kwargs):
             built.append(kwargs)
             super().__init__(*args, **kwargs)
 
-    monkeypatch.setattr(ipc, "ConnectorHostPool", _Recording)
+    monkeypatch.setattr(pool_module, "ConnectorHostPool", _Recording)
     project()
     iface_module.get_bridge()
     assert [kwargs.get("kill_on_write_timeout") for kwargs in built] == [True]
