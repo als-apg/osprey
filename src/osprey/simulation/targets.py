@@ -83,7 +83,9 @@ def require_simulator_target(target: object) -> str:
 def default_simulator_target(config: Mapping[str, Any] | None) -> str:
     """The simulator target a command or reader that names none acts on.
 
-    The deployment's own target when that is a simulator instance, else ``va``.
+    The default target when that is a simulator target, else ``va``. A
+    command refuses a ``standin`` answer on a deployment that runs no stand-in
+    rather than act on ``va`` in its place.
 
     Args:
         config: The project's loaded ``config.yml``.
