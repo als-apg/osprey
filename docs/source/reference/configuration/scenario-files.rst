@@ -25,10 +25,10 @@ Every key is optional.
      - ``{<address>: <value>}``, the value each channel reads live while the
        scenario is active. On an injection chain's setpoint it is the value
        the chain starts at, and an override of the request starts no shot.
-   * - ``faults``
-     - ``{<model>: {<address or engine variable>: <value>}}``, faults written
-       into a physics model. A value is a scalar or a map
-       ``{<fault field>: <value>}`` such as ``{polarity: -1}``.
+   * - ``errors``
+     - What is physically wrong in the simulated machine, by where it sits:
+       ``channels``, ``devices``, ``elements`` and ``places``. `Errors`_ says
+       what each block takes.
    * - ``channel_faults``
      - ``{<address>: stuck | frozen | disconnected}``, faults of the channel
        itself. They work on any simulated channel, wired to a model or not.
@@ -69,7 +69,7 @@ Every key is optional.
    * - ``still``
      - ``all``, or a list of addresses and selections (see
        `Select readings to still`_). While the scenario is active, those
-       readings serve without drift, couplings or noise; readout faults
+       readings serve without drift, couplings or noise; readout errors
        still apply.
    * - ``clock``
      - ``wall`` (the default) or ``passes``. On ``passes`` the motion of the
@@ -108,6 +108,57 @@ Every key is optional.
        first deploy and every ``osprey sim apply`` on ``va`` lay down the
        sessions of the active set, in place of those an earlier set laid
        down; sessions the operators started are kept.
+
+.. _scenario-errors:
+
+Errors
+======
+
+An error is stated where it physically sits, so a scenario reads like the
+machine and names no model. The build finds the model that simulates each
+error and stops on one it cannot place, naming the fix.
+
+.. code-block:: yaml
+
+   errors:
+     channels:                      # an error of one channel's readout or supply
+       SR:DIAG:BPM:17:POSITION:X: {polarity: -1}
+       SR:MAG:HCM:01:CURRENT:SP: {cal_factor: 0.5}
+     devices:                       # an error of a device's lattice element
+       SR/QF: {dx: 5.0e-5}
+       SR/BPM17: {roll: 0.002}
+     elements:                      # one element, by name, under a place
+       SR: {QD3: {dy: 3.0e-5}}
+     places:                        # an error of the whole lattice at a place
+       SR: {circumference_error: 1.0e-4}
+
+Every error is a map of fields to values. A bare value is refused: a start
+value is an override, so state it under ``overrides``.
+
+- ``channels``: a readout error on a reading (``polarity``, a turn-by-turn sum
+  ``gain``) or a supply error on a setpoint (``cal_factor``, ``cal_offset``,
+  ``polarity``). A setpoint's supply error and its element's misalignment are
+  different errors and can both be stated.
+- ``devices``: a misalignment (``dx``, ``dy``, ``roll``) or a field error
+  (``dB<n>``, ``dA<n>``) of the device's element, or of each of its elements.
+  A monitor's ``roll`` goes here; a monitor takes no ``dx`` or ``dy``, since its
+  offset is a readout error. A monitor read only turn by turn takes none.
+- ``elements``: the same errors on one lattice element, for an element no
+  single device names. The place says which lattice the name is in.
+- ``places``: an error of a whole lattice, such as ``circumference_error``,
+  under the place that holds that lattice.
+
+The fields a model takes are its engine's. The build stops on a field the
+element or channel does not take, and lists the ones it does.
+
+An error on a model the deployment does not simulate is accepted and has
+no effect there. An error that names nothing on the facility stops the
+build.
+
+Two errors conflict when they reach the same channel or element: a device
+error and an element error on one of its elements, or two scenarios that both
+state an error there. An override on a setpoint conflicts with a supply
+error on it. A monitor's readout error and its roll do not conflict.
 
 Select readings to still
 ========================
@@ -247,9 +298,9 @@ current ones.
        models may each hold a variable of one name.
      - model, served model, physics model
    * - errors
-     - What is wrong inside a machine, stated per model: a misalignment, a
+     - What is wrong inside a machine, stated where it sits: a misalignment, a
        field error, a wrong polarity.
-     - ``faults``, fault write, fault seed, engine variable, ``writes``
+     - ``errors``, error target, error seed, engine variable
    * - channel fault
      - A channel that is stuck, frozen or disconnected. The only meaning of
        "fault".

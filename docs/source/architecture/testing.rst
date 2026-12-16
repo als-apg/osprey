@@ -200,8 +200,8 @@ training sessions on the :doc:`Virtual Accelerator <virtual-accelerator>`.
 
 **The scenario file.** A scenario is one YAML file,
 ``facility/simulation/scenarios/<name>.yaml``, and says how the machine departs from
-its baseline: ``overrides`` set live values, ``faults`` write a fault into a
-physics model, ``channel_faults`` make a channel stuck, frozen or disconnected,
+its baseline: ``overrides`` set live values, ``errors`` state what is
+physically wrong where it sits, ``channel_faults`` make a channel stuck, frozen or disconnected,
 ``archiver`` events shape a channel's history, ``drivers`` and ``couple`` give
 several channels one slow shared cause, and ``logbook`` entries narrate it, dated
 in days ago and not on a calendar. ``osprey build`` puts the scenarios into the
@@ -210,9 +210,9 @@ simulator view under ``build/data/simulator/``. Every key is in
 
 **Composition and one clock.** ``osprey sim apply <names>`` makes the names the
 active set; ``nominal`` is always in it. Two scenarios compose only when no two
-of them write the same target, a channel or a model's fault, and a set that
-breaks the rule is refused before anything is written. A fault write is a
-target of its model: two models that each hold a variable of one name are two
+of them write the same target, a channel or an element's error, and a set that
+breaks the rule is refused before anything is written. An error target is a
+target of its model: two models that each hold an element of one name are two
 machines, and a scenario of each composes with the other. Archive events are not a
 target, so ``vacuum-burst`` and ``rf-thermal``, which both script the beam
 current, compose. Apply fixes one anchor time and resolves everything against
@@ -297,7 +297,7 @@ never the prompt.
      - BPM 17 reads inverted. No single channel is out of range.
      - ``tests/simulation/test_sim_apply_live.py``,
        ``tests/va/e2e/test_sim_apply_va.py``
-   * - ``orm-dual-fault``
+   * - ``orm-dual-error``
      - The BPM inversion and corrector HCM01 at half gain at once.
      - ``tests/facility/test_scenarios.py``
    * - ``demo-history``
