@@ -1,0 +1,341 @@
+"""What each part of a pyAML configuration maps to, on configurations read by hand.
+
+:func:`map_configuration` is pure: each case builds the
+:class:`Configuration` that reading would return, with a lattice of a few
+elements, and checks the records and the report. Reading through pyAML and
+the round trip through the pyAML view are proved in the framework's
+``tests/facility/test_pyaml_import.py``.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from osprey_facility.layers.pyaml import mapping
+from osprey_facility.layers.pyaml.mapping import (
+    Reference,
+    map_configuration,
+    parse_reference,
+    safe_identifier,
+)
+from osprey_facility.layers.pyaml.reading import CatalogEntry, Configuration, DeckElement
+
+ENERGY = 3.0e9
+BRHO = ENERGY / 299792458.0
+
+#: A quadrupole of two slices, a thin corrector, a BPM and a cavity.
+ELEMENTS = [
+    DeckElement("Q1", 0.2, False),
+    DeckElement("Q1", 0.3, False),
+    DeckElement("HC1", 0.0, False),
+    DeckElement("BPM1", 0.0, False),
+    DeckElement("CAV", 0.0, True),
+]
+
+
+#: Each lattice name's deck positions.
+_AT = {"Q1": (0, 1), "HC1": (2,), "BPM1": (3,)}
+
+
+def _quad(name: str = "Q1", **model: Any) -> dict[str, Any]:
+    return {
+        "type": "pyaml.magnet.quadrupole",
+        "name": name,
+        "lattice_names": "Q1",
+        "model": {
+            "type": "pyaml.magnet.linear_model",
+            "unit": "1/m",
+            "hardware_unit": "A",
+            "powerconverter": "Q1",
+            "calibration_factor": 0.02,
+            "calibration_offset": 1.5,
+            **model,
+        },
+    }
+
+
+def _configuration(*devices: dict[str, Any], **read: Any) -> Configuration:
+    document = {
+        "type": "pyaml.accelerator",
+        "facility": "Test Ring",
+        "machine": "sr",
+        "energy": ENERGY,
+        "simulators": [{"type": "pyaml.lattice.simulator", "name": "design", "lattice": "x"}],
+        "devices": list(devices),
+    }
+    configuration = Configuration(
+        path=Path("configuration.yaml"),
+        document=document,
+        energy=ENERGY,
+        deck=object(),
+        simulator=document["simulators"][0],
+        devices=list(devices),
+        elements=list(ELEMENTS),
+        positions={
+            str(d["name"]): _AT[d["lattice_names"]]
+            for d in devices
+            if d.get("lattice_names") in _AT
+        },
+    )
+    for key, value in read.items():
+        setattr(configuration, key, value)
+    return configuration
+
+
+def _gaps(plan: Any) -> list[tuple[str, str]]:
+    return [(item.gap, item.element) for item in plan.report.unexpressed]
+
+
+# -- references -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "parsed"),
+    [
+        ("SR:Q1:I", Reference("SR:Q1:I", None, None, None)),
+        ("SR:Q1:I[A]", Reference("SR:Q1:I", None, "A", None)),
+        ("(RB, SP)[A]", Reference("SP", "RB", "A", None)),
+        ("(WO)", Reference("WO", None, None, None)),
+        ("ORBIT:X@4[mm]", Reference("ORBIT:X", None, "mm", 4)),
+        ("srmag/vps-qf1/c04-e/current", Reference("srmag/vps-qf1/c04-e/current", None, None, None)),
+    ],
+)
+def test_each_reference_form_parses(text: str, parsed: Reference) -> None:
+    assert parse_reference(text) == parsed
+
+
+@pytest.mark.parametrize("text", [None, 3, "(A, B, C)", "a b"])
+def test_a_reference_that_follows_no_form_is_none(text: Any) -> None:
+    assert parse_reference(text) is None
+
+
+def test_an_identifier_is_made_from_any_name() -> None:
+    assert safe_identifier("Test Ring-2") == "Test_Ring_2"
+    assert safe_identifier("2nd ring") == "_2nd_ring"
+
+
+# -- magnets --------------------------------------------------------------------
+
+
+def test_a_linear_model_inverts_to_the_curve_the_view_reads_back() -> None:
+    plan = map_configuration(_configuration(_quad()))
+
+    (record,) = plan.wiring
+    gain = 0.02 / (0.5 * BRHO)
+    assert record["slices"] == [{"element": "Q1_1"}, {"element": "Q1_2"}]
+    assert record["engine"] == {"attribute": "PolynomB", "index": 1}
+    linear = record["calibration"]["curve"]["linear"]
+    assert linear["gain"] == pytest.approx(gain)
+    assert linear["offset"] == pytest.approx(-1.5 * gain)
+    assert plan.deck_names == {0: "Q1_1", 1: "Q1_2"}
+    assert plan.devices["Q1"]["class"] == "Quadrupole"
+    assert plan.channels["Q1"] == {
+        "id": "Q1",
+        "role": "setpoint",
+        "unit": "A",
+        "on": {"device": "Q1"},
+    }
+
+
+def test_a_curve_becomes_a_table_and_its_inverse() -> None:
+    quad = _quad(curve={"type": "pyaml.magnet.inline_curve", "mat": []})
+    plan = map_configuration(_configuration(quad, curves={"Q1": [(0.0, 0.0), (10.0, 2.0)]}))
+
+    calibration = plan.wiring[0]["calibration"]
+    value = (2.0 * 0.02 + 1.5) / (0.5 * BRHO)
+    assert calibration["curve"]["table"]["grid"] == [0.0, 10.0]
+    assert calibration["curve"]["table"]["values"] == pytest.approx([1.5 / (0.5 * BRHO), value])
+    assert calibration["inverse"]["table"]["values"] == [0.0, 10.0]
+
+
+def test_a_corrector_is_scaled_by_its_count_and_an_identity_model_is_one_over_it() -> None:
+    corrector = {
+        "type": "pyaml.magnet.hcorrector",
+        "name": "HC1",
+        "lattice_names": "HC1",
+        "model": {"type": "pyaml.magnet.identity_model", "unit": "rad", "physics": "HC1:K"},
+    }
+
+    plan = map_configuration(_configuration(corrector))
+
+    (record,) = plan.wiring
+    assert record["element"] == "HC1"
+    assert record["engine"] == {"attribute": "KickAngle", "index": 0}
+    assert record["calibration"] == {"curve": {"linear": {"gain": 1.0, "offset": 0.0}}}
+    assert plan.channels["HC1:K"]["unit"] == "rad"
+
+
+def test_a_readback_is_paired_and_wired_beside_its_setpoint() -> None:
+    plan = map_configuration(_configuration(_quad(powerconverter="(Q1:RB, Q1:SP)[A]")))
+
+    assert plan.channels["Q1:SP"]["pair"] == "Q1:RB"
+    assert "role" not in plan.channels["Q1:RB"]
+    assert [record["address"] for record in plan.wiring] == ["Q1:SP", "Q1:RB"]
+
+
+def test_a_catalog_key_stands_for_its_address_unit_and_range() -> None:
+    catalog = {"Q1": CatalogEntry("sr/q1/current", "A", -10.0, 10.0)}
+
+    plan = map_configuration(_configuration(_quad(name="sr/q1/current"), catalog=catalog))
+
+    assert plan.wiring[0]["address"] == "sr/q1/current"
+    assert plan.bands == {"sr/q1/current": (-10.0, 10.0)}
+
+
+def test_a_magnet_named_otherwise_than_its_setpoint_is_a_view_name_gap() -> None:
+    plan = map_configuration(_configuration(_quad(name="QF")))
+
+    assert (mapping.VIEW_NAME, "QF") in _gaps(plan)
+    assert "QF" in plan.devices
+
+
+@pytest.mark.parametrize(
+    ("change", "gap"),
+    [
+        ({"crosstalk": 0.98}, mapping.CROSSTALK),
+        ({"powerconverter": "Q1:I@2"}, mapping.WAVEFORM_INDEX),
+        ({"type": "pyaml.magnet.spline_model"}, mapping.CURVE_MODEL),
+        ({"curve": {"type": "pyaml.magnet.csv_curve"}}, mapping.CURVE_MODEL),
+    ],
+)
+def test_a_model_the_file_cannot_hold_writes_no_magnet(change: dict[str, Any], gap: str) -> None:
+    plan = map_configuration(_configuration(_quad(**change)))
+
+    assert (gap, "Q1") in _gaps(plan)
+    assert plan.devices == {}
+    assert plan.wiring == []
+
+
+def test_a_second_magnet_on_one_setpoint_is_not_written() -> None:
+    plan = map_configuration(_configuration(_quad(), _quad(name="Q1B")))
+
+    assert (mapping.SHARED_SETPOINT, "Q1B") in _gaps(plan)
+    assert list(plan.devices) == ["Q1"]
+
+
+def test_an_unlocated_magnet_is_reported_with_pyamls_reason() -> None:
+    read = _configuration(_quad(), unlocated={"Q1": "Q1 not found"}, positions={})
+
+    plan = map_configuration(read)
+
+    assert (mapping.UNSUPPORTED, "Q1") in _gaps(plan)
+    assert str(plan.report.unexpressed[0]) == "Q1: lattice: Q1 not found [unsupported]"
+
+
+# -- other devices ----------------------------------------------------------------
+
+
+def test_a_bpm_wires_its_planes_and_reports_offsets_it_drops() -> None:
+    bpm = {
+        "type": "pyaml.diagnostics.bpm",
+        "name": "BPM1",
+        "lattice_names": "BPM1",
+        "x_pos": "BPM1:X[mm]",
+        "y_pos": "BPM1:Y[mm]",
+        "tilt": "BPM1:TILT",
+    }
+
+    plan = map_configuration(_configuration(bpm))
+
+    assert [record["engine"] for record in plan.wiring] == [{"axis": "x"}, {"axis": "y"}]
+    assert plan.channels["BPM1:X"]["unit"] == "mm"
+    assert (mapping.BPM_OFFSET, "BPM1") in _gaps(plan)
+
+
+def test_the_rf_plant_drives_every_cavity_in_hz() -> None:
+    rf = {"type": "pyaml.rf.rf_plant", "name": "DEFAULT_RF_PLANT", "masterclock": "RF:F[MHz]"}
+
+    plan = map_configuration(_configuration(rf))
+
+    (record,) = plan.wiring
+    assert record == {
+        "address": "RF:F",
+        "element": "CAV",
+        "engine": {"attribute": "Frequency"},
+        "calibration": {"curve": {"linear": {"gain": 1.0e6, "offset": 0.0}}},
+    }
+    assert plan.instruments == {"rf": "RF:F"}
+    assert _gaps(plan) == []
+
+
+def test_the_tune_monitor_wires_the_models_tune() -> None:
+    tune = {
+        "type": "pyaml.diagnostics.tune_monitor",
+        "name": "BETATRON_TUNE",
+        "tune_h": "TUNE:H",
+        "tune_v": "TUNE:V",
+    }
+
+    plan = map_configuration(_configuration(tune))
+
+    assert [record["engine"] for record in plan.wiring] == [
+        {"attribute": "tune", "axis": "x"},
+        {"attribute": "tune", "axis": "y"},
+    ]
+    assert plan.instruments == {"tune": "TUNE:H"}
+
+
+@pytest.mark.parametrize(
+    ("section", "gap"),
+    [
+        ({"type": "pyaml.magnet.octupole", "name": "O1"}, mapping.MAGNET_ROLE),
+        (
+            {"type": "pyaml.magnet.cfm_magnet", "name": "O1", "mapping": []},
+            mapping.COMBINED_FUNCTION,
+        ),
+        ({"type": "pyaml.tuning_tools.bba", "name": "O1"}, mapping.MEASUREMENT_TOOL),
+        ({"type": "my.own.thing", "name": "O1"}, mapping.UNSUPPORTED),
+    ],
+)
+def test_a_section_with_no_record_is_named_under_its_gap(section: dict[str, Any], gap: str) -> None:
+    plan = map_configuration(_configuration(section))
+
+    assert _gaps(plan) == [(gap, "O1")]
+
+
+# -- arrays, tools and the report -------------------------------------------------
+
+
+def test_a_tool_names_its_arrays_as_roles_and_its_steps() -> None:
+    tool = {
+        "type": "pyaml.tuning_tools.tune_response_matrix",
+        "name": "DEFAULT_TUNE_RESPONSE_MATRIX",
+        "quad_array_name": "Q",
+        "betatron_tune_name": "BETATRON_TUNE",
+        "quad_delta": 1.0e-3,
+    }
+    tune = {
+        "type": "pyaml.diagnostics.tune_monitor",
+        "name": "BETATRON_TUNE",
+        "tune_h": "TUNE:H",
+        "tune_v": "TUNE:V",
+    }
+    read = _configuration(_quad(), tune, tool)
+    read.arrays = {"Q": ["Q1"]}
+
+    plan = map_configuration(read)
+
+    assert plan.groups == {"Q": {"id": "Q", "members": ["Q1"]}}
+    assert plan.kinds == ["trm"]
+    assert plan.roles == {"quad": "Q"}
+    assert plan.steps == {"quad_delta": 1.0e-3}
+    assert _gaps(plan) == []
+
+
+def test_a_magnet_in_no_role_group_is_outside_the_view() -> None:
+    plan = map_configuration(_configuration(_quad()))
+
+    assert (mapping.VIEW_SCOPE, "Q1") in _gaps(plan)
+
+
+def test_the_report_lists_each_gap_under_its_heading() -> None:
+    plan = map_configuration(_configuration(_quad(crosstalk=0.9), _quad(name="Q2", crosstalk=0.8)))
+
+    lines = plan.report.lines()
+
+    at = lines.index("could not express: 2")
+    assert lines[at + 1 :] == ["  crosstalk: 2", "    Q1: crosstalk 0.9", "    Q2: crosstalk 0.8"]
+    assert plan.report.gaps() == {mapping.CROSSTALK: 2}
