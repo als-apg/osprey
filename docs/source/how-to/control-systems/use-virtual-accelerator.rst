@@ -1915,12 +1915,11 @@ happens to a larger waveform:
 The seed and the recorder apply the same rule, so the history is the same on
 both sides of the first deploy. Neither mode is silent: ``osprey build``, the
 seed job's log and the recorder's log each name every such channel with its
-size, the limit and, for a reduced one, the factors::
+size, the limit and, for a reduced one, the factors:
 
-   waveform CAM:image (1,442,820 elements, shape [1038, 1390]) is above
-   va_archiver.waveform_max_elements (500,000) and is archived as block means:
-   factors [2, 2], stored shape [519, 695], 360,705 elements
-   (va_archiver.waveform_oversize: downsample)
+.. code-block:: text
+
+   waveform CAM:image (1,442,820 elements, shape [1038, 1390]) is above va_archiver.waveform_max_elements (500,000) and is archived as block means: factors [2, 2], stored shape [519, 695], 360,705 elements (va_archiver.waveform_oversize: downsample)
 
 **How a waveform is reduced.** The channel's ``shape`` is cut into blocks of
 the same length along every axis, and each block is stored as the mean of its

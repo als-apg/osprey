@@ -1542,10 +1542,11 @@ presence is the decision, not its contents.
      - The most elements a waveform channel may have to be archived as it is.
        The archive stores a trace as one document, and one document holds
        1,000,000 elements, which is also the largest value this key takes; the
-       default is half of that. The build names every channel above the limit.
+       default is half of that. The build names every channel that exceeds
+       the limit.
    * - ``waveform_oversize``
      - ``omit``
-     - What happens to a waveform above ``waveform_max_elements``. ``omit``
+     - What happens to a waveform larger than ``waveform_max_elements``. ``omit``
        leaves the channel out of the archive. ``downsample`` stores it as block
        means over its ``shape``, and every read reports the stored shape and the
        reduction (see :ref:`va-archive-waveform-size`).
