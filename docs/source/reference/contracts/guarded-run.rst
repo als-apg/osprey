@@ -4,10 +4,12 @@
 Guarded Run Contract
 ====================
 
-A guarded run is the lock a read-write ``execute`` or ``execute_file`` run and
-a ``pyaml_measure`` run hold on their control target, so two runs never drive
-one machine at once. No other write path takes part, except the command write,
-which fires only under a held lock.
+A guarded run is the lock a read-write ``execute`` or ``execute_file`` run, a
+``pyaml_measure`` run and a Bluesky plan that writes hold on their control
+target, so two runs never drive one machine at once. A run, which owns its
+target for a stretch of many writes, takes the lock; a single write does not.
+A channel write, a panel write, a notebook cell and an optimizer run take no
+part. The command write fires only under a held lock.
 :ref:`Guarded Runs <architecture-safety-chain-guarded-run>` places it among
 the write paths and says what it does not cover. This page is the exact
 behaviour: where the lock lives, who holds it, whose run its record names,
@@ -43,13 +45,13 @@ One run per target
      - ``run.lock`` only
 
 The directory is deployment-wide: the deploy provisions it on the host and
-binds it at the same place in every container that runs the agent, so a run
-started from a web terminal, a dispatched job or a local ``osprey chat``
-contends for the same lock. The setgid directories let every identity of the
+binds it at the same place in every container that runs the agent, and into
+each lane's ``queueserver``, so a run started from a web terminal, a dispatched job,
+a local ``osprey chat`` or the Bluesky queue contends for the same lock. The setgid directories let every identity of the
 deployment sharing their group take the lock.
 
 The lock is taken without waiting and held until the run ends. A second run
-on the same target, of either kind, is refused before it starts (see
+on the same target, of any kind, is refused (see
 `Refusals`_). A read-only run is refused before the lock is taken.
 
 Who holds it
@@ -71,6 +73,19 @@ Who holds it
        measurement
      - Runs under the lock the process already holds and never takes it.
        With none held, the tool is not called.
+   * - A Bluesky plan in a lane's ``queueserver``
+     - Takes it at the plan's first write, before that write is sent, and
+       releases it when the RunEngine is done with the plan: completed,
+       stopped, aborted, halted or failed, after the RunEngine's own stop of
+       what the plan moved. A paused plan keeps it. A plan that writes nothing never takes
+       it, and in a read-only run the connector refuses the write instead.
+
+Every plan the lane's RunEngine runs takes part, whether the bridge, a panel or
+an armed queue started it. A plan refused at its first write fails like any
+failed plan: the queue stops, the item goes back to the front of the queue and
+autostart is turned off. The lock is keyed by the lane's target. A degraded
+lane, whose writes the connector refuses, takes no lock. An external-worker
+lane runs on the facility's own RunEngine, so its plans take no lock.
 
 Whose run it is
 ===============
@@ -96,6 +111,10 @@ anything is opened.
   target's limits posture, and the tool the executor admitted the call for.
   The executor writes the tool into the sandbox; the script does not choose
   it.
+- A Bluesky plan fills it at its first write: the lane's target, the account
+  the queue item carries (nobody when it carries none), that same target as
+  the admitted one, the target's limits posture, and the tool
+  ``bluesky_plan``.
 - A pyAML write is accepted only under a record whose tool is
   ``pyaml_measure``. Under any other record, ``execute`` included, or with no
   lock held, it is refused before anything is read or written:
@@ -186,9 +205,15 @@ object with these keys. The record is emptied on release.
      - The name the process writes under on the control system, from
        ``OSPREY_CONTROL_IDENTITY``
      - The process sets none
+   * - ``tool``
+     - The tool the run was admitted for: ``execute``, ``execute_file``,
+       ``pyaml_measure`` or ``bluesky_plan``
+     - The lock was taken without a record
 
-A refusal of a held target names each key, and a key reads ``unknown`` when
-the holder's record does not name it.
+A refusal of a held target names each key the holder's record names, one
+line each; a key the record does not name has no line. The tool is named in
+the operator's words: a script (``execute``, ``execute_file``), a pyAML measurement, a
+Bluesky plan, or another guarded run when the record names no tool.
 
 ``run.lock`` is a regular file with one name, opened inside the target's
 directory without following a link at ``guarded_run``, at the target's
@@ -203,8 +228,9 @@ code starts and with nothing moved.
 Refusals
 ========
 
-Each refusal is raised before the run's code starts. In the texts, ``<…>``
-stands for a value the refusal fills in. A refusal of the operating system
+Each refusal is raised before the run's code starts, or, for a Bluesky plan,
+before its first write is sent. In the texts, ``<…>`` stands for a value the
+refusal fills in. A refusal of the operating system
 itself (an ``OSError`` the lock file's open raises) is passed on as it is.
 
 .. list-table:: Refusals
@@ -214,7 +240,12 @@ itself (an ``OSError`` the lock file's open raises) is passed on as it is.
    * - Case
      - Text
    * - Second run on a held target
-     - ``another guarded run is live under <directory> (pid <pid>, since <time>, owner <owner>, target <target>, identity <identity>)``
+     - | ``target <target> is busy: <holder> is running on it``
+       | ``owner <owner>``
+       | ``since <time>``
+       | ``pid <pid>``
+       | ``identity <identity>``
+       | ``lock <directory>``
    * - Another target while the process holds one
      - ``this process holds the run lock on <held>; it cannot take one on <asked>``
    * - Read-only run
