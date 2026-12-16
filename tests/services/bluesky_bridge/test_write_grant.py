@@ -1149,14 +1149,11 @@ def _answering(survey: Any) -> write_grant.WriteSurvey:
         reply = {"setpoint": 0.0, "readback": 0.0} if msg.command == "locate" else None
 
 
-def test_a_full_ring_orm_is_surveyed_to_its_last_write(monkeypatch: pytest.MonkeyPatch) -> None:
+def _full_ring_orm() -> tuple[Any, list[str]]:
+    """The full-ring ORM on the device classes a deployment builds: its plan and its correctors."""
     from osprey.services.bluesky_bridge.devices.connector import ConnectorReadable
-    from osprey.services.bluesky_bridge.plan_writes import held_to_declaration
     from osprey.services.bluesky_bridge.plans_core import orm
 
-    # The same message, without the stub's stack capture for its never-iterated
-    # warning: at 288 reads a point that capture alone takes minutes.
-    monkeypatch.setattr(bps, "read", bps.read.__wrapped__)
     correctors = [f"C{i}" for i in range(RING)]
     bpms = [f"B{i}" for i in range(RING)]
     connector = _Connector()
@@ -1168,16 +1165,41 @@ def test_a_full_ring_orm_is_surveyed_to_its_last_write(monkeypatch: pytest.Monke
     params = orm.PARAMS(
         correctors=correctors, readbacks=bpms, span=1.0, num=ORM_NUM, sweep="bidirectional"
     )
+    return (lambda: orm.build_plan(devices, params)), correctors
+
+
+def test_a_full_ring_orm_reads_each_point_in_one_message() -> None:
+    build, _ = _full_ring_orm()
+    plan = build()
+    reads: list[Any] = []
+    reply = None
+    while True:
+        try:
+            msg = plan.send(reply)
+        except StopIteration:
+            break
+        if msg.command == "read":
+            reads.append(msg)
+        reply = {"setpoint": 0.0, "readback": 0.0} if msg.command == "locate" else None
+
+    # One message per point carries every corrector and every BPM, as
+    # ``trigger_and_read`` reads them, not one message per device.
+    assert len(reads) == RING * ORM_NUM
+    assert {len((msg.obj, *msg.args)) for msg in reads} == {2 * RING}
+
+
+def test_a_full_ring_orm_is_surveyed_to_its_last_write() -> None:
+    from osprey.services.bluesky_bridge.plan_writes import held_to_declaration
+
+    build, correctors = _full_ring_orm()
 
     survey = _answering(
-        write_grant.survey_writes(
-            lambda: held_to_declaration("orm", True, orm.build_plan(devices, params))
-        )
+        write_grant.survey_writes(lambda: held_to_declaration("orm", True, build()))
     )
 
-    # 288 reads at each of 720 points: more messages than the survey once
-    # stepped in all, and none of them can write. Every corrector takes its
-    # kicks and its restore, and every one of them is in the grant.
+    # 288 devices read at each of 720 points, and none of the reads can
+    # write. Every corrector takes its kicks and its restore, and every one
+    # of them is in the grant.
     assert survey.steps == RING * (ORM_NUM + 1)
     assert survey.ranges == {f"{name}:SP": [-1.0, 1.0] for name in correctors}
     # It reads, so it may branch on readings that change once it moves.
