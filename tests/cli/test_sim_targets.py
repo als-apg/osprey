@@ -105,19 +105,38 @@ def test_the_default_target_is_the_deployments_own(lifecycle_repo: Path) -> None
     assert active_scenarios(config, lifecycle_repo, "standin") == ["cold"]
 
 
-def test_a_standin_baseline_that_runs_no_standin_here_acts_on_va(lifecycle_repo: Path) -> None:
-    """The deployment's own target is the stand-in, served elsewhere: the one set here is va's."""
+@pytest.mark.parametrize("verb", [("apply", "--yes", "--no-seed", "warm"), ("list",)])
+def test_a_standin_default_target_that_runs_no_standin_here_is_refused(
+    lifecycle_repo: Path, verb: tuple[str, ...]
+) -> None:
+    """The default target is the stand-in, served elsewhere: naming no target is refused."""
     config = _deployment(
         lifecycle_repo,
         ONE_INSTANCE
         + "control_system:\n  type: live_standin\n  connector:\n    live_standin: {}\n",
     )
 
-    result = _apply(lifecycle_repo, "warm")
+    result = _sim(lifecycle_repo, *verb)
+
+    assert result.exit_code == 1, result.output
+    assert "default target is the stand-in" in result.output
+    assert "--target va" in result.output
+    assert active_scenarios(config, lifecycle_repo, "va") == []
+    assert active_scenarios(config, lifecycle_repo, "standin") == []
+
+
+def test_a_standin_default_target_that_runs_no_standin_here_takes_va_by_name(
+    lifecycle_repo: Path,
+) -> None:
+    config = _deployment(
+        lifecycle_repo,
+        ONE_INSTANCE
+        + "control_system:\n  type: live_standin\n  connector:\n    live_standin: {}\n",
+    )
+
+    result = _apply(lifecycle_repo, "--target", "va", "warm")
 
     assert result.exit_code == 0, result.output
-    assert "✓ Active scenarios: nominal, warm" in result.output.splitlines()
-    assert "telemetry only" not in result.output
     assert active_scenarios(config, lifecycle_repo, "va") == ["warm"]
 
 
