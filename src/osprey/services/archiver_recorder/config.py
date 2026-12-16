@@ -36,7 +36,8 @@ disagree with it, and the disagreement is the bypass.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+import logging
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, overload
@@ -79,6 +80,8 @@ _AUTH_PREFIX = (*_CONNECTION_PREFIX, "auth")
 #: Rendered-config subtree holding the archive-shape knobs (mirrors
 #: ``build_profile_archiver.KNOBS_CONFIG_PREFIX``).
 _KNOBS_PREFIX = ("va_archiver",)
+
+logger = logging.getLogger(__name__)
 
 
 class RecorderConfigError(RuntimeError):
@@ -240,16 +243,33 @@ class ChannelSet(Sequence[str]):
     into the per-timestamp snapshot documents, a waveform channel is a trace
     and goes into the waveform collection beside them, one document per
     channel per instant. Neither is ever written into the other's documents.
+
+    The archive's size rule (``va_archiver.waveform_max_elements`` and
+    ``waveform_oversize``) decides how a waveform is stored. ``stored`` holds
+    its answer per waveform channel, and a waveform channel it leaves out is
+    in ``left_out`` and in neither partition: it is not recorded.
     """
 
-    def __init__(self, addresses: Sequence[str], waveforms: Sequence[str] = ()) -> None:
+    def __init__(
+        self,
+        addresses: Sequence[str],
+        waveforms: Sequence[str] = (),
+        *,
+        stored: Mapping[str, Any] | None = None,
+        left_out: Sequence[str] = (),
+    ) -> None:
         self._addresses = tuple(addresses)
         traced = set(waveforms)
         unknown = traced.difference(self._addresses)
         if unknown:
             raise ValueError(f"waveform channels not in the channel set: {sorted(unknown)}")
-        self._waveforms = tuple(a for a in self._addresses if a in traced)
+        omitted = set(left_out)
+        if not omitted <= traced:
+            raise ValueError(f"left out, but not waveform channels: {sorted(omitted - traced)}")
+        self._waveforms = tuple(a for a in self._addresses if a in traced - omitted)
+        self._left_out = tuple(a for a in self._addresses if a in omitted)
         self._scalars = tuple(a for a in self._addresses if a not in traced)
+        self._stored = {a: plan for a, plan in (stored or {}).items() if a in self._waveforms}
 
     @property
     def scalars(self) -> tuple[str, ...]:
@@ -260,6 +280,21 @@ class ChannelSet(Sequence[str]):
     def waveforms(self) -> tuple[str, ...]:
         """The channels recorded as traces, in view order."""
         return self._waveforms
+
+    @property
+    def left_out(self) -> tuple[str, ...]:
+        """The waveform channels the archive's size rule leaves out, in view order."""
+        return self._left_out
+
+    @property
+    def stored(self) -> Mapping[str, Any]:
+        """How each recorded waveform is stored, where the size rule was applied.
+
+        The values are what ``SeedKnobs.stored_waveform`` of
+        ``osprey_connectors.simulation.archive`` returns; the store hands them
+        to ``waveform_document``.
+        """
+        return self._stored
 
     @overload
     def __getitem__(self, index: int) -> str: ...
@@ -276,7 +311,12 @@ class ChannelSet(Sequence[str]):
 
     def __eq__(self, other: object) -> bool:
         if isinstance(other, ChannelSet):
-            return self._addresses == other._addresses and self._waveforms == other._waveforms
+            return (
+                self._addresses == other._addresses
+                and self._waveforms == other._waveforms
+                and self._left_out == other._left_out
+                and self._stored == other._stored
+            )
         if isinstance(other, list | tuple):
             return list(self._addresses) == list(other)
         return NotImplemented
@@ -287,7 +327,9 @@ class ChannelSet(Sequence[str]):
         return f"ChannelSet({list(self._addresses)!r}, waveforms={list(self._waveforms)!r})"
 
 
-def resolve_channel_addresses(data_dir: Path | None = None) -> ChannelSet:
+def resolve_channel_addresses(
+    data_dir: Path | None = None, config_path: Path | None = None
+) -> ChannelSet:
     """The addresses to record, in the order the simulator view lists them.
 
     The source is the ``channels`` list of the build's simulator view,
@@ -306,14 +348,23 @@ def resolve_channel_addresses(data_dir: Path | None = None) -> ChannelSet:
     or a view with no ``variables.json`` at all — carries the default value
     type, which is a number.
 
+    With ``config_path``, the archive's size rule is applied as the seed
+    applies it, so the recorded history continues the seeded one: a waveform
+    above ``va_archiver.waveform_max_elements`` is left out or recorded as
+    block means, as ``va_archiver.waveform_oversize`` says, and one log line
+    names each such channel with its size, the limit and the factors.
+
     Args:
         data_dir: The simulator view's directory; :data:`DEFAULT_DATA_DIR`
             when ``None``.
+        config_path: The rendered ``config.yml`` whose ``va_archiver`` block
+            states the size rule; ``None`` records every waveform whole.
 
     Raises:
         RecorderConfigError: if ``addresses.json`` cannot be read or holds no
             ``channels`` list of strings, or if ``variables.json`` is present
-            but unreadable.
+            but unreadable, or if the size rule in ``config_path`` is invalid
+            or cannot store one of the view's waveforms.
     """
     root = Path(data_dir) if data_dir is not None else Path(DEFAULT_DATA_DIR)
     path = root / ADDRESSES_FILE
@@ -331,7 +382,47 @@ def resolve_channel_addresses(data_dir: Path | None = None) -> ChannelSet:
             f"`channels` list of addresses. Rebuild the project with `osprey build`."
         )
     addresses = list(view.channels())
-    return ChannelSet(addresses, _waveform_addresses(view, addresses, root))
+    waveforms = _waveform_addresses(view, addresses, root)
+    if config_path is None:
+        return ChannelSet(addresses, waveforms)
+    stored, left_out = _stored_waveforms(view, waveforms, config_path)
+    return ChannelSet(addresses, waveforms, stored=stored, left_out=left_out)
+
+
+def _stored_waveforms(
+    view: SimulatorView, waveforms: Sequence[str], config_path: Path
+) -> tuple[dict[str, Any], list[str]]:
+    """How the size rule stores each waveform, and the ones it leaves out.
+
+    The rule is the seed's own, ``SeedKnobs`` of the config's ``va_archiver``
+    block, so the two writers of the archive cannot come to differ on it.
+    """
+    from osprey_connectors.simulation.archive import SeedKnobs
+
+    stored: dict[str, Any] = {}
+    left_out: list[str] = []
+    try:
+        knobs = SeedKnobs.from_config(_load_mapping(config_path))
+        # An osprey-connectors from before the size rule has none to apply:
+        # every waveform is recorded whole, as that seed stores it.
+        if not hasattr(knobs, "stored_waveform"):
+            return stored, left_out
+        for address in waveforms:
+            shape = list(view.channel(address).shape or ())
+            plan = knobs.stored_waveform(address, shape)
+            note = knobs.waveform_note(address, shape)
+            if note is not None:
+                logger.info("%s", note)
+            if plan is None:
+                left_out.append(address)
+            else:
+                stored[address] = plan
+    except ValueError as exc:
+        raise RecorderConfigError(
+            f"cannot record: {config_path}: {exc}. Fix the build profile's `va_archiver` "
+            "block and rebuild the project with `osprey build`."
+        ) from exc
+    return stored, left_out
 
 
 def _waveform_addresses(view: SimulatorView, addresses: Sequence[str], root: Path) -> list[str]:

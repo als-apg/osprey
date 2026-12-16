@@ -1537,6 +1537,18 @@ presence is the decision, not its contents.
      - How often the recorder re-reads the deployment's config to decide whether
        to record at all. It records only for a ``virtual_accelerator`` control
        system, and this is what lets that flip take effect without a restart.
+   * - ``waveform_max_elements``
+     - ``500000``
+     - The most elements a waveform channel may have to be archived as it is.
+       The archive stores a trace as one document, and one document holds
+       1,000,000 elements, which is also the largest value this key takes; the
+       default is half of that. The build names every channel above the limit.
+   * - ``waveform_oversize``
+     - ``omit``
+     - What happens to a waveform above ``waveform_max_elements``. ``omit``
+       leaves the channel out of the archive. ``downsample`` stores it as block
+       means over its ``shape``, and every read reports the stored shape and the
+       reduction (see :ref:`va-archive-waveform-size`).
    * - ``freshness_channel``
      - derived
      - Canary channel for a derived ``archiver_freshness`` health check. The
