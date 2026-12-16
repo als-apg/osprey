@@ -601,7 +601,8 @@ Checklist for a new test area:
 - [ ] **No new `xdist_group`** unless separate files contend for one external
       resource, and then only with a comment saying which resource and why.
 - [ ] **Almost no flaky markers.** `@pytest.mark.flaky` reruns are routine in
-      `tests/e2e`. In the unit suite they are a near-absolute no: a
+      `tests/e2e`, except on a Tier 1 agentic test, which is scored on its
+      first attempt (collection refuses the marker there). In the unit suite they are a near-absolute no: a
       non-deterministic unit test is usually a leak that has not been found yet,
       and a rerun hides it. The bar for an exception is that the
       nondeterminism is genuinely outside the process and cannot be waited on.
