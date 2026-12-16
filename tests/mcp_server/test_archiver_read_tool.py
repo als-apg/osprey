@@ -1650,14 +1650,28 @@ class TestReducedWaveformRead:
 
     @pytest.fixture
     def reduced_tool(self, archiver_project):  # noqa: ARG002 - wires the project CWD
+        import numpy as np
+
+        from osprey_connectors.simulation.archive import SeedKnobs, waveform_document
         from tests.connectors.test_mongodb_archiver_connector import (
+            WAVEFORM_EXPIRES,
             WAVEFORM_T0,
-            _image_documents,
             _sek_documents,
             _waveform_connector,
         )
 
-        connector = _waveform_connector(waveforms=_image_documents(3) + _sek_documents(1))
+        knobs = SeedKnobs(waveform_max_elements=6, waveform_oversize="downsample")
+        images = [
+            waveform_document(
+                self._IMAGE,
+                WAVEFORM_T0 + timedelta(minutes=i),
+                np.arange(15, dtype=np.uint16) + i,
+                expire_at=WAVEFORM_EXPIRES,
+                stored=knobs.stored_waveform(self._IMAGE, [3, 5]),
+            )
+            for i in range(3)
+        ]
+        connector = _waveform_connector(waveforms=images + _sek_documents(1))
         with patch(
             "osprey_connectors.factory.ConnectorFactory.create_archiver_connector",
             new_callable=AsyncMock,
