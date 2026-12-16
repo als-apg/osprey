@@ -270,10 +270,16 @@ class _ArchiverEntry(TypedDict):
     events: NotRequired[Sequence[ArchiverEvent]]
 
 
-class _FaultRecord(TypedDict):
-    """One model's fault in a scenario's ``faults`` block."""
+class _ErrorRecord(TypedDict):
+    """One model's errors in a scenario's ``errors`` block.
 
-    writes: Mapping[str, object]
+    ``targets`` maps each error target, a record address, an element name or
+    ``lattice``, to its fields; ``stated`` names where the scenario stated
+    them; ``inactive`` says why they change nothing served.
+    """
+
+    targets: Mapping[str, Mapping[str, float]]
+    stated: Sequence[str]
     inactive: NotRequired[str]
 
 
@@ -292,7 +298,7 @@ class ScenarioRecord(TypedDict, total=False):
     channel_faults: Mapping[str, str]
     stopped_servers: Sequence[str]
     still: Sequence[str]
-    faults: Mapping[str, _FaultRecord]
+    errors: Mapping[str, _ErrorRecord]
 
 
 class ServedModelsDocument(TypedDict):

@@ -109,7 +109,7 @@ def build(model, wiring, deck, settings, active=None):
     raise Diverged("no closed orbit")
 
 
-def fault_variables(*args):
+def error_variables(*args):
     raise ValueError("plain value error")
 
 
@@ -262,13 +262,13 @@ def test_a_refusal_that_is_a_value_error_is_caught_by_except_value_error(engine:
 
 def test_a_plain_value_error_is_an_engine_host_error_and_a_value_error(engine: Any) -> None:
     with pytest.raises(ValueError, match="plain value error") as caught:
-        engine.fault_variables("deck")
+        engine.error_variables("deck")
 
     error = caught.value
     assert isinstance(error, _EngineHostError)
     assert isinstance(error, RuntimeError)
     assert not isinstance(error, _RemoteRefusal | _RemoteSolveError | FacilityDefectError)
-    assert "Traceback" in str(error) and "in fault_variables" in str(error)
+    assert "Traceback" in str(error) and "in error_variables" in str(error)
 
 
 def test_a_solve_failure_is_the_proxy_solve_error(engine: Any) -> None:

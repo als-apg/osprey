@@ -86,7 +86,7 @@ def build(model, wiring, deck, settings, active=None):
     raise Diverged("no closed orbit")
 
 
-def fault_variables(*args):
+def error_variables(*args):
     raise ValueError("plain value error")
 
 
@@ -437,7 +437,7 @@ def test_an_element_stop_carries_every_public_attribute_through_the_wire(host: _
 
 def test_a_solve_failure_and_a_plain_value_error(host: _Host) -> None:
     solve = host.call(6, "build", "m", {}, "deck", {})["error"]
-    plain = host.call(7, "fault_variables", "deck")["error"]
+    plain = host.call(7, "error_variables", "deck")["error"]
 
     assert solve["is"] == ["solve"]
     assert plain["is"] == ["value"]
