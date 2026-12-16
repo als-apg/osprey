@@ -11,8 +11,10 @@ takes :func:`osprey.runtime.guarded_run.lock` on the lane's target, as
 wrapper bound. Another holder, a script or a pyAML measurement on that target,
 makes the plan fail with :class:`~osprey.runtime.guarded_run.OspreyRunBusy`
 before that message reaches the RunEngine, so nothing is written. The plan
-then keeps the lock until it ends: a paused plan keeps it, and its own return,
-a stop, an abort, a halt or a failure releases it.
+then keeps the lock until the RunEngine is done with it (:func:`attach`): a
+paused plan keeps it, and the RunEngine's return to idle after the plan's own
+return, a stop, an abort, a halt or a failure releases it, after the
+RunEngine's own stop of what the plan moved.
 
 A plan that writes nothing never takes the lock. A read-only run takes none
 either; the connector refuses its writes in its own words.
@@ -67,20 +69,27 @@ def _enter_lock(target: str, stack: contextlib.ExitStack) -> None:
     stack.enter_context(lock(name, context=context))
 
 
-def holding_run_lock(target: str, plan: Any) -> Generator[Any, Any, Any]:
+def holding_run_lock(
+    target: str, plan: Any, *, held_on: contextlib.ExitStack | None = None
+) -> Generator[Any, Any, Any]:
     """Forward *plan* as ``yield from plan`` would, holding *target*'s run lock from its first write.
 
     The lock is taken before the first message that writes is yielded; a
     refusal to take it closes *plan* and is raised out of this generator,
-    never thrown into *plan*, so a plan body cannot catch it and write. The
-    lock is released when this generator ends, however it ends. Replies,
-    thrown exceptions and ``close`` are forwarded as ``yield from`` forwards
-    them, and the plan's return value is this generator's.
+    never thrown into *plan*, so a plan body cannot catch it and write.
+    Replies, thrown exceptions and ``close`` are forwarded as ``yield from``
+    forwards them, and the plan's return value is this generator's.
+
+    The lock is entered onto *held_on* and released when its owner closes it
+    (:class:`RunEngineHold` closes it when the RunEngine is done with the
+    plan). Without one it is released when this generator ends, however it
+    ends.
     """
     from osprey_connectors.posture_env import is_readonly_run
 
     iterator = iter(plan)
-    with contextlib.ExitStack() as stack:
+    with contextlib.ExitStack() as own:
+        stack = own if held_on is None else held_on
         held = is_readonly_run()
 
         def checked(message: Any) -> Any:
@@ -122,10 +131,60 @@ def holding_run_lock(target: str, plan: Any) -> Generator[Any, Any, Any]:
                     return stop.value
 
 
-def run_lock_preprocessor(target: str) -> Callable[[Any], Generator[Any, Any, Any]]:
+#: The RunEngine states in which it is done with a plan. It enters ``idle``
+#: only after its own cleanup: the ``stop()`` of every object the plan moved,
+#: which writes a positioner's stop command when a move was left unfinished.
+#: ``panicked`` ends the RunEngine itself.
+_DONE_STATES = frozenset({"idle", "panicked"})
+
+
+class RunEngineHold:
+    """A plan's run lock, released when the RunEngine is done with the plan.
+
+    The plan generator ends before the RunEngine's cleanup, and that cleanup
+    can write: ``RunEngine._run`` calls ``stop()`` on every object the plan
+    set, and a positioner left mid-move by a halt writes its stop command
+    there. Holding the lock until the RunEngine's state is done keeps those
+    writes under it.
+    """
+
+    def __init__(self) -> None:
+        self.stack = contextlib.ExitStack()
+
+    def on_state(self, new_state: Any) -> None:
+        """Release the lock when *new_state* is one in which the RunEngine is done."""
+        if str(new_state) in _DONE_STATES:
+            self.stack.close()
+
+
+def attach(run_engine: Any, target: str) -> RunEngineHold:
+    """Make every plan *run_engine* executes hold *target*'s run lock from its first write.
+
+    Appends the preprocessor and chains the RunEngine's ``state_hook``, so the
+    lock is released only once the RunEngine is done with the plan. A
+    ``state_hook`` already set is still called, after the release.
+    """
+    hold = RunEngineHold()
+    previous = getattr(run_engine, "state_hook", None)
+
+    def state_hook(new_state: Any, old_state: Any) -> None:
+        try:
+            hold.on_state(new_state)
+        finally:
+            if previous is not None:
+                previous(new_state, old_state)
+
+    run_engine.state_hook = state_hook
+    run_engine.preprocessors.append(run_lock_preprocessor(target, held_on=hold.stack))
+    return hold
+
+
+def run_lock_preprocessor(
+    target: str, *, held_on: contextlib.ExitStack | None = None
+) -> Callable[[Any], Generator[Any, Any, Any]]:
     """The RunEngine preprocessor that runs every plan under :func:`holding_run_lock` on *target*."""
 
     def preprocess(plan: Any) -> Generator[Any, Any, Any]:
-        return holding_run_lock(target, plan)
+        return holding_run_lock(target, plan, held_on=held_on)
 
     return preprocess

@@ -133,6 +133,7 @@ class FakeRunEngine:
     def __init__(self) -> None:
         self.subscriptions: list[Any] = []
         self.preprocessors: list[Any] = []
+        self.state_hook: Any = None
 
     def subscribe(self, callback: Any) -> int:
         self.subscriptions.append(callback)
@@ -1331,9 +1332,13 @@ def test_a_worker_with_plans_runs_each_under_the_lanes_run_lock(
     monkeypatch.setattr(queue_backend, "resolve_lane_connector_type", lambda: ("epics", None))
     monkeypatch.setattr(queue_backend, "resolve_lane_identity", lambda: ("bluesky_va", "va"))
     taken: list[str] = []
-    monkeypatch.setattr(
-        run_lock, "run_lock_preprocessor", lambda target: taken.append(target) or "preprocess"
-    )
+    real_preprocessor = run_lock.run_lock_preprocessor
+
+    def preprocessor(target: str, **kwargs: Any) -> Any:
+        taken.append(target)
+        return real_preprocessor(target, **kwargs)
+
+    monkeypatch.setattr(run_lock, "run_lock_preprocessor", preprocessor)
     run_engine = FakeRunEngine()
 
     qserver_startup.build_namespace(
@@ -1344,7 +1349,8 @@ def test_a_worker_with_plans_runs_each_under_the_lanes_run_lock(
     )
 
     assert taken == ["va"]
-    assert run_engine.preprocessors == ["preprocess"]
+    assert len(run_engine.preprocessors) == 1
+    assert callable(run_engine.state_hook), "the lock is released when the engine is done"
 
 
 def test_a_degraded_lane_and_a_device_less_worker_take_no_run_lock(

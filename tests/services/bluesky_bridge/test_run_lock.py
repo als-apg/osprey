@@ -29,7 +29,11 @@ from osprey.runtime.guarded_run import (
 )
 from osprey.services.bluesky_bridge.devices.connector import ConnectorSettable
 from osprey.services.bluesky_bridge.plan_writes import ChannelWrite
-from osprey.services.bluesky_bridge.run_lock import holding_run_lock, run_lock_preprocessor
+from osprey.services.bluesky_bridge.run_lock import (
+    attach,
+    holding_run_lock,
+    run_lock_preprocessor,
+)
 from tests._guarded_run import HELD_STARTED, held_lock, reset_run_state, write_config
 from tests.services.bluesky_bridge._fake_connector import FakeConnector
 
@@ -197,8 +201,40 @@ def test_a_plan_on_a_held_target_fails_at_its_first_write_naming_the_holder(repo
 
 def _engine() -> RunEngine:
     run_engine = RunEngine(context_managers=[])
-    run_engine.preprocessors.append(run_lock_preprocessor("live"))
+    attach(run_engine, "live")
     return run_engine
+
+
+class _HoldRecorder(FakeConnector):
+    """A connector that notes, for every write, which tool held the run lock then."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.held_by: list[tuple[str, str | None]] = []
+
+    async def write_channel_checked(self, channel_address: str, value: Any, **kwargs: Any):
+        hold = _hold()
+        self.held_by.append((channel_address, None if hold is None else hold.context.tool))
+        return await super().write_channel_checked(channel_address, value, **kwargs)
+
+
+_STOP = "SR:BEND:STOP"
+
+
+class _StoppingSettable(ConnectorSettable):
+    """A settable whose ``stop()`` writes, as a positioner left mid-move writes its stop.
+
+    The RunEngine calls ``stop()`` on every object a plan set, in its own
+    cleanup after the plan generator has ended.
+    """
+
+    async def stop(self, *, success: bool = True) -> None:  # noqa: ARG002 - the bluesky verb signature
+        await self._osprey_connector.write_channel_checked(_STOP, 1)
+
+
+def _every_write_under_the_plan_lock(connector: _HoldRecorder) -> None:
+    assert connector.held_by, "the plan wrote"
+    assert all(tool == BLUESKY_PLAN_TOOL for _, tool in connector.held_by), connector.held_by
 
 
 def test_a_busy_plan_puts_nothing_on_the_machine(repo: Path) -> None:
@@ -263,6 +299,91 @@ def test_a_paused_plan_keeps_the_lock_until_it_is_aborted() -> None:
     assert _hold() is not None and _hold().context.tool == BLUESKY_PLAN_TOOL
 
     run_engine.abort()
+
+    assert _hold() is None
+
+
+@pytest.mark.usefixtures("repo")
+@pytest.mark.parametrize("end", ["return", "halt"])
+def test_the_engines_own_stop_after_the_plan_writes_under_the_lock(end: str) -> None:
+    """The RunEngine's ``stop()`` of what a plan moved runs after the plan has ended."""
+    connector = _HoldRecorder()
+    device = _StoppingSettable(connector, _CHANNEL, name="bend")
+    run_engine = _engine()
+
+    def plan() -> Iterator[Any]:
+        yield from bps.mv(device, 2.0)
+        if end == "halt":
+            yield Msg("checkpoint")
+            yield Msg("pause")
+
+    if end == "halt":
+        with pytest.raises(RunEngineInterrupted):
+            run_engine(plan())
+        connector.held_by.clear()
+        run_engine.halt()
+        assert [address for address, _ in connector.held_by] == [_STOP]
+    else:
+        run_engine(plan())
+        assert [address for address, _ in connector.held_by] == [_CHANNEL, _STOP]
+
+    _every_write_under_the_plan_lock(connector)
+    assert _hold() is None
+
+
+@pytest.mark.usefixtures("repo")
+def test_an_abort_during_the_restore_writes_every_restore_under_the_lock() -> None:
+    """A plan that restores its setpoint on an abort, as the ORM plan does.
+
+    The abort lands while the plan is paused mid-sweep; the restore in the
+    plan's ``finally`` is cut by a second control exception and issued once
+    more, and the RunEngine's own stop follows. Every write is under the
+    plan's lock, and nothing is written once it is released.
+    """
+    from bluesky.preprocessors import RunEngineControlException
+    from bluesky.utils import RequestAbort
+
+    connector = _HoldRecorder()
+    device = _StoppingSettable(connector, _CHANNEL, name="bend")
+    run_engine = _engine()
+    restores: list[str] = []
+
+    def sweep() -> Iterator[Any]:
+        try:
+            yield from bps.mv(device, 2.0)
+            yield Msg("checkpoint")
+            yield Msg("pause")
+            yield from bps.mv(device, 3.0)
+        finally:
+            try:
+                restores.append("first")
+                if len(restores) == 1:
+                    raise RequestAbort()  # the abort landing during the restore
+                yield from bps.mv(device, 1.0)
+            except RunEngineControlException:
+                restores.append("again")
+                yield from bps.mv(device, 1.0)
+                raise
+
+    with pytest.raises(RunEngineInterrupted):
+        run_engine(sweep())
+    run_engine.abort()
+
+    assert restores == ["first", "again"]
+    assert [address for address, _ in connector.held_by] == [_CHANNEL, _STOP, _CHANNEL, _STOP]
+    _every_write_under_the_plan_lock(connector)
+    assert _hold() is None
+    writes = len(connector.write_calls)
+    _engine()(bps.null())
+    assert len(connector.write_calls) == writes, "nothing is written once the lock is released"
+
+
+@pytest.mark.usefixtures("repo")
+def test_a_plan_driven_without_an_engine_releases_at_its_end() -> None:
+    """Without :func:`attach`, the preprocessor's lock ends with the plan generator."""
+    run = run_lock_preprocessor("live")(_Plan())
+    for _ in run:
+        pass
 
     assert _hold() is None
 

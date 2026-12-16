@@ -1107,26 +1107,26 @@ def stage_startup_script() -> Path:
 def install_run_lock(run_engine: Any) -> str | None:
     """Make every plan ``run_engine`` executes hold this lane's run lock from its first write.
 
-    Appends :func:`~osprey.services.bluesky_bridge.run_lock.run_lock_preprocessor`
-    for the lane's target (:func:`~osprey.services.bluesky_bridge.queue_backend.resolve_lane_identity`),
+    Attaches :func:`~osprey.services.bluesky_bridge.run_lock.attach` for the
+    lane's target (:func:`~osprey.services.bluesky_bridge.queue_backend.resolve_lane_identity`),
     so a plan and a script or pyAML measurement on that target exclude each
     other. A degraded lane gets none: the connector refuses each of its writes.
 
     Returns:
         The target the plans lock, ``None`` when none is installed.
     """
+    from osprey.services.bluesky_bridge import run_lock
     from osprey.services.bluesky_bridge.queue_backend import (
         resolve_lane_connector_type,
         resolve_lane_identity,
     )
-    from osprey.services.bluesky_bridge.run_lock import run_lock_preprocessor
 
     degraded = resolve_lane_connector_type()[1]
     if degraded:
         logger.info("qserver_startup: degraded lane, plans take no run lock: %s", degraded)
         return None
     target = resolve_lane_identity()[1]
-    run_engine.preprocessors.append(run_lock_preprocessor(target))
+    run_lock.attach(run_engine, target)
     logger.info("qserver_startup: plans hold the %s run lock from their first write", target)
     return target
 
