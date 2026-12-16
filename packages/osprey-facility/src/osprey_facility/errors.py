@@ -224,18 +224,21 @@ class LayerSourceInvalid(FacilityError):
 
 
 class ImportStop(FacilityError):
-    """An importer stop: ``import mml: <problem>: <what>``, one line per finding.
+    """An importer stop: ``import <layer>: <problem>: <what>``, one line per finding.
 
     Args:
         problem: The stop's word: ``mapping-draft``, ``mapping-undecided``,
-            ``mapping-invalid``, ``export-invalid`` or ``reference-missing``.
+            ``mapping-invalid``, ``export-invalid`` or ``reference-missing``
+            for the mml layer; ``configuration-invalid`` or ``not-expressed``
+            for the pyaml layer.
         lines: What stopped the import, one entry per printed line.
+        layer: The importing layer, which opens each line.
     """
 
-    def __init__(self, problem: str, lines: list[str]) -> None:
+    def __init__(self, problem: str, lines: list[str], *, layer: str = "mml") -> None:
         self.problem = problem
         self.lines = tuple(lines)
-        super().__init__("\n".join(f"import mml: {problem}: {line}" for line in lines))
+        super().__init__("\n".join(f"import {layer}: {problem}: {line}" for line in lines))
 
 
 class MappingProblems(FacilityError):

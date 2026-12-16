@@ -5526,6 +5526,10 @@ mml = [
     { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "scipy", version = "1.18.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
 ]
+pyaml = [
+    { name = "accelerator-middle-layer-apg" },
+    { name = "accelerator-toolbox" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -5538,7 +5542,9 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "accelerator-middle-layer-apg", marker = "extra == 'pyaml'", specifier = "==0.4.0.post1" },
     { name = "accelerator-toolbox", marker = "extra == 'mml'", specifier = ">=0.8.0" },
+    { name = "accelerator-toolbox", marker = "extra == 'pyaml'", specifier = ">=0.8.0" },
     { name = "numpy", specifier = ">=2.2.6" },
     { name = "osprey-connectors", editable = "packages/osprey-connectors" },
     { name = "packaging", specifier = ">=26.3" },
@@ -5546,7 +5552,7 @@ requires-dist = [
     { name = "pyyaml", specifier = ">=6.0.2" },
     { name = "scipy", marker = "extra == 'mml'", specifier = ">=1.17.1" },
 ]
-provides-extras = ["mml"]
+provides-extras = ["mml", "pyaml"]
 
 [package.metadata.requires-dev]
 dev = [
