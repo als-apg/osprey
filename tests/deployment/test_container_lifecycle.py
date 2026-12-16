@@ -3932,6 +3932,10 @@ def test_reapply_anchors_on_the_persisted_t0_not_a_fresh_one(monkeypatch, tmp_pa
     # The logbook is a knob change's business only if the narrative changed, and
     # it did not — purging ARIEL here would destroy history nobody asked to touch.
     assert forwarded["seed_logbook"] is False
+    # The base was just rebuilt by this deploy: only the set's event windows go
+    # onto it, and the past sessions are not this deploy's to replace.
+    assert forwarded["windows_only"] is True
+    assert forwarded["seed_sessions"] is False
     # The deploy states its own time for a store open and hands it down here too.
     assert forwarded["store_deadline_s"] == container_lifecycle._ARIEL_STORE_DEADLINE_S
 

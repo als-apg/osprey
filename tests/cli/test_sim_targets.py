@@ -154,6 +154,47 @@ def test_the_standin_set_is_refused_where_no_standin_runs(
     assert active_scenarios(config, lifecycle_repo, "standin") == []
 
 
+def _session_seeds(repo: Path) -> list[Path]:
+    from osprey.simulation.apply import SCENARIO_SESSIONS_FILENAME
+
+    return sorted(repo.rglob(SCENARIO_SESSIONS_FILENAME))
+
+
+#: A build stamps the host identity, the one every deployment gives a sidebar history.
+WITH_HOST = ONE_INSTANCE + "deployment:\n  host_identity: deployer\n"
+
+
+def test_apply_on_va_replaces_the_past_sessions_and_says_so(lifecycle_repo: Path) -> None:
+    _deployment(lifecycle_repo, WITH_HOST)
+
+    result = _sim(
+        lifecycle_repo, "apply", "--yes", "--no-seed-logbook", "--no-seed-archiver", "warm"
+    )
+
+    assert result.exit_code == 0, result.output
+    assert _session_seeds(lifecycle_repo)
+    assert any(line.startswith("✓ Past sessions replaced") for line in result.output.splitlines())
+
+
+def test_no_seed_leaves_the_past_sessions_alone(lifecycle_repo: Path) -> None:
+    _deployment(lifecycle_repo, WITH_HOST)
+
+    result = _apply(lifecycle_repo, "warm")
+
+    assert result.exit_code == 0, result.output
+    assert _session_seeds(lifecycle_repo) == []
+    assert "(past sessions unchanged)" in [line.strip() for line in result.output.splitlines()]
+
+
+def test_apply_to_the_standin_leaves_the_past_sessions_alone(lifecycle_repo: Path) -> None:
+    _deployment(lifecycle_repo, TWO_INSTANCES + "deployment:\n  host_identity: deployer\n")
+
+    result = _sim(lifecycle_repo, "apply", "--yes", "--target", "standin", "cold")
+
+    assert result.exit_code == 0, result.output
+    assert _session_seeds(lifecycle_repo) == []
+
+
 def test_an_unknown_target_is_a_usage_error(lifecycle_repo: Path) -> None:
     _deployment(lifecycle_repo, TWO_INSTANCES)
 

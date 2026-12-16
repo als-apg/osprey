@@ -21,9 +21,10 @@ from tests._simulator_view import write_scenarios_view
 from tests.cli._lifecycle_build import STUB_CONFIG, stub_build
 
 # ``archiver`` is None here for the same reason ``load_config`` returns {}: this
-# project declares no stored archive, so the rewrite has nothing to report.
+# project declares no stored archive, so the rebuild has nothing to report, and
+# no identity gets a sidebar history, so no session seed is written.
 _FAKE_RESULT = SimpleNamespace(
-    active=["nominal"], logbook_seeded=0, ingested_entries=0, archiver=None
+    active=["nominal"], logbook_seeded=0, ingested_entries=0, archiver=None, session_seeds=()
 )
 
 
