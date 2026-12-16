@@ -881,6 +881,7 @@ class _Mapper:
         report.mapped.append(
             f"lattice: {len(self.read.elements)} elements, energy from the configuration"
         )
+        self.summarise_limits()
         setpoints = sum(1 for record in self.plan.channels.values() if record.get("role"))
         report.empty += [
             f"step limits: {setpoints} setpoints (pyAML states none)",
@@ -888,6 +889,29 @@ class _Mapper:
             "device classes: each device takes the shared class of its pyAML type; "
             "pyAML states no facility class",
         ]
+
+    def summarise_limits(self) -> None:
+        """Name each wired setpoint's limit: from the catalog's range, or left empty.
+
+        A side the range does not state stays empty in the seeded record; no
+        default fills it.
+        """
+        report = self.plan.report
+        wired = {str(record["address"]) for record in self.plan.wiring}
+        for address in sorted(wired & set(self.plan.channels)):
+            if self.plan.channels[address].get("role") != "setpoint":
+                continue
+            sides = tuple(
+                zip(("min", "max"), self.plan.bands.get(address, (None, None)), strict=True)
+            )
+            stated = [f"{side} {value:g}" for side, value in sides if value is not None]
+            if stated:
+                report.mapped.append(f"limit from the catalog range: {address} {', '.join(stated)}")
+            missing = [side for side, value in sides if value is None]
+            if missing:
+                report.empty.append(
+                    f"limit {' and '.join(missing)}: {address} (the catalog states no range)"
+                )
 
 
 def _device(name: str, klass: str, section: Mapping[str, Any]) -> dict[str, Any]:

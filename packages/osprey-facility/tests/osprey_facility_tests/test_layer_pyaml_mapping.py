@@ -185,6 +185,48 @@ def test_a_catalog_key_stands_for_its_address_unit_and_range() -> None:
     assert plan.bands == {"sr/q1/current": (-10.0, 10.0)}
 
 
+def _seeded_limit(plan: Any, facility_dir: Path) -> dict[str, Any]:
+    from osprey_connectors import yaml_loader
+    from osprey_facility.layers.pyaml.seed import LIMITS_FILE, seed_once
+
+    seed_once(plan, facility_dir)
+    (record,) = yaml_loader.safe_load((facility_dir / LIMITS_FILE).read_text())["records"]
+    return record
+
+
+@pytest.mark.parametrize(
+    ("low", "high", "mapped", "empty"),
+    [
+        (-10.0, 10.0, ["sr/q1/current min -10, max 10"], []),
+        (-10.0, None, ["sr/q1/current min -10"], ["max: sr/q1/current"]),
+        (None, None, [], ["min and max: sr/q1/current"]),
+    ],
+)
+def test_a_seeded_limit_names_the_catalog_range_and_a_missing_side_stays_empty(
+    tmp_path: Path, low: float | None, high: float | None, mapped: list[str], empty: list[str]
+) -> None:
+    catalog = {"Q1": CatalogEntry("sr/q1/current", "A", low, high)}
+
+    plan = map_configuration(_configuration(_quad(name="sr/q1/current"), catalog=catalog))
+    record = _seeded_limit(plan, tmp_path)
+
+    assert [
+        line.removeprefix("limit from the catalog range: ")
+        for line in plan.report.mapped
+        if line.startswith("limit ")
+    ] == mapped
+    assert [
+        line.removeprefix("limit ").removesuffix(" (the catalog states no range)")
+        for line in plan.report.empty
+        if line.startswith("limit ")
+    ] == empty
+    stated = {
+        key: value for key, value in (("min_value", low), ("max_value", high)) if value is not None
+    }
+    assert {key: record[key] for key in ("min_value", "max_value") if key in record} == stated
+    assert record["writable"] is (low is not None and high is not None)
+
+
 def test_a_magnet_named_otherwise_than_its_setpoint_is_a_view_name_gap() -> None:
     plan = map_configuration(_configuration(_quad(name="QF")))
 
