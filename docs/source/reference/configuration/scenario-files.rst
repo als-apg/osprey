@@ -104,7 +104,10 @@ Every key is optional.
        facility channels, and ``logbook_ids`` entries of ``nominal`` or the
        scenario itself, or the build stops. The scenario must also state the
        events its sessions tell of, under ``archiver`` and ``logbook``. A
-       resumed session that reads the archive then sees the same story.
+       resumed session that reads the archive then sees the same story. The
+       first deploy and every ``osprey sim apply`` on ``va`` lay down the
+       sessions of the active set, in place of those an earlier set laid
+       down; sessions the operators started are kept.
 
 Select readings to still
 ========================
