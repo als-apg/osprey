@@ -13,8 +13,10 @@ What maps, by pyAML type:
   (``KickAngle`` 0 or 1, ``PolynomB`` 1 or 2). A ``linear_model`` becomes a
   linear curve, ``gain = calibration_factor / (scale * brho)`` and
   ``offset = -calibration_offset * gain``; its ``curve`` (CSV or inline, read
-  by pyAML) a table of the same points over ``scale * brho``. An
-  ``identity_model`` is the linear curve of gain ``1 / scale``. ``scale`` is
+  by pyAML) a table of the same points over ``scale * brho``, with the table
+  the other way round as its inverse. An ``identity_model``, on a power
+  converter or on a strength channel, is the linear curve of gain
+  ``1 / scale``. ``scale`` is
   the sum of the lattice elements' lengths, or their count for a corrector
   or a magnet of zero-length elements, as the pyAML view scales it back, and
   ``brho`` the configuration's energy over the speed of light.
@@ -29,6 +31,11 @@ What maps, by pyAML type:
 * the orbit response, dispersion, tune response, chromaticity response and
   chromaticity monitor tools: the measurement kind of each, the arrays they
   name as its group roles and the step keys they state.
+* ``controls``, ``data_folder`` and ``description``: replaced by the
+  deployment, which serves every channel.
+
+Not mapped: a simulator's ``twiss_in`` (a transfer line) and the stated
+``alphac`` and ``harmonic_number``, which the view derives from the lattice.
 
 A channel reference reads ``ADDR``, ``(RB, SP)`` or ``(ADDR)``, with
 ``@index`` and ``[unit]`` after it; a static catalog key stands for the
@@ -304,7 +311,6 @@ class Plan:
         wiring: The model's wiring records, in configuration order.
         deck_names: The new ``FamName`` of each lattice element the wiring
             names, by deck position.
-        settings: The model's engine settings, ``None`` for a ring.
         roles: Each group role the measurement file names, and its group.
         instruments: Each instrument role and its address.
         kinds: The measurement kinds, in configuration order.
@@ -320,7 +326,6 @@ class Plan:
     groups: dict[str, dict[str, Any]] = field(default_factory=dict)
     wiring: list[dict[str, Any]] = field(default_factory=list)
     deck_names: dict[int, str] = field(default_factory=dict)
-    settings: dict[str, Any] | None = None
     roles: dict[str, str] = field(default_factory=dict)
     instruments: dict[str, str] = field(default_factory=dict)
     kinds: list[str] = field(default_factory=list)

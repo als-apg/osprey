@@ -137,10 +137,8 @@ def write_records(plan: Plan, deck: Any, facility_dir: Path) -> list[Path]:
         "name": plan.model,
         "engine": ENGINE,
         "deck": f"{DECKS_DIR}/{plan.model}.json",
+        "wiring": plan.wiring,
     }
-    if plan.settings is not None:
-        model["settings"] = plan.settings
-    model["wiring"] = plan.wiring
     written = [
         _dump(_entry(facility_dir, "devices"), _sorted(plan.devices.values())),
         _dump(_entry(facility_dir, "channels"), _sorted(plan.channels.values())),
