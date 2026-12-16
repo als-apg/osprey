@@ -151,7 +151,7 @@ from typing_extensions import override
 
 from osprey_connectors.config import default_config_path
 from osprey_connectors.logger import get_logger
-from osprey_connectors.simulation import values
+from osprey_connectors.simulation import _typed_arrays, values
 from osprey_connectors.simulation.channel_faults import CHANNEL_FAULTS, ChannelFault
 from osprey_connectors.simulation.engine_runtime import lookup_engine
 from osprey_connectors.simulation.engines import ENGINE_GROUP
@@ -264,17 +264,47 @@ def _default_log_dir() -> Path | None:
     return log_dir()
 
 
-def _plain(value: object) -> object:
-    """A child's output in its stored representation: a waveform as a flat list."""
+def _plain(value: object, channel: ChannelRecord) -> object:
+    """A model's output of ``channel`` in its stored representation.
+
+    A waveform is a flat list, and for a channel that states its element type
+    the flat read-only array of that type: the array a model holds read-only
+    is taken as it is, any other is copied once.
+    """
     if isinstance(value, np.ndarray):
         if value.ndim == 0:
             item: object = value.item()
             return item
+        if _typed_arrays.is_typed(channel):
+            return _typed_arrays.as_stored(value, channel["element_type"])
         return [float(item) for item in value.reshape(-1)]
     if isinstance(value, np.generic):
         scalar: object = value.item()
         return scalar
     return value
+
+
+def _stored(value: object, channel: ChannelRecord) -> values.StoredValue:
+    """``value`` in the stored representation of ``channel``.
+
+    Raises:
+        ValueError: The value is refused for the channel.
+    """
+    if _typed_arrays.is_typed(channel):
+        return _typed_arrays.stored(value, channel.get("shape"), channel["element_type"])
+    return values.coerce(
+        value.tolist() if isinstance(value, np.ndarray) else value,
+        channel.get("value_type"),
+        channel.get("options"),
+        channel.get("shape"),
+    )
+
+
+def _zero(channel: ChannelRecord) -> values.StoredValue:
+    """The zero value of ``channel`` in its stored representation."""
+    if _typed_arrays.is_typed(channel):
+        return _typed_arrays.zeros(channel.get("shape"), channel["element_type"])
+    return values.zero(channel.get("value_type"), channel.get("options"), channel.get("shape"))
 
 
 def _for_variable(variable: Variable, value: object) -> object:
@@ -565,15 +595,12 @@ class Composite(LUMEModel):
     def _start_value(self, child: _Child, address: str) -> values.StoredValue:
         """A physics channel's start value: its active write, its wiring default, or zero."""
         channel = self._channels[address]
-        value_type = channel.get("value_type")
         if address in child.active:
-            return values.coerce(
-                child.active[address], value_type, channel.get("options"), channel.get("shape")
-            )
+            return _stored(child.active[address], channel)
         default = child.defaults.get(address)
         if default is not None:
-            return values.coerce(default, value_type, channel.get("options"), channel.get("shape"))
-        return values.zero(value_type, channel.get("options"), channel.get("shape"))
+            return _stored(default, channel)
+        return _zero(channel)
 
     def _start_inputs(self, child: _Child) -> dict[str, values.StoredValue]:
         """A child's setpoints at their start values."""
@@ -731,7 +758,7 @@ class Composite(LUMEModel):
     def _input_value(self, producer: str, address: str) -> tuple[bool, object]:
         """A producer's plain value of ``address``: ``(False, None)`` when it failed."""
         if producer == TEXTURE_OWNER:
-            return True, _plain(self._texture.get([address])[address])
+            return True, _plain(self._texture.get([address])[address], self._channels[address])
         read = self._plain_get(self._children[producer], [address])
         if read is None:
             return False, None
@@ -1153,7 +1180,10 @@ class Composite(LUMEModel):
         outputs, texture, physics = self._partition(names)
         if texture:
             outputs.update(
-                {name: _plain(value) for name, value in self._texture.get(texture).items()}
+                {
+                    name: _plain(value, self._channels[name])
+                    for name, value in self._texture.get(texture).items()
+                }
             )
         for model, owned in physics.items():
             outputs.update(self._read(self._children[model], owned, t_s))
@@ -1246,7 +1276,10 @@ class Composite(LUMEModel):
         if child.model is None:
             return None
         try:
-            read = {name: _plain(value) for name, value in child.model.get(names).items()}
+            read = {
+                name: _plain(value, self._channels[name])
+                for name, value in child.model.get(names).items()
+            }
         except Exception as exc:
             self._fail(child, exc)
             return None
@@ -1268,9 +1301,7 @@ class Composite(LUMEModel):
             elif name in child.last_good:
                 outputs[name] = child.last_good[name]
             else:
-                outputs[name] = values.zero(
-                    value_type, channel.get("options"), channel.get("shape")
-                )
+                outputs[name] = _zero(channel)
         return outputs
 
     def readout_group(self, address: str) -> tuple[str, ...]:
@@ -1524,13 +1555,7 @@ class Composite(LUMEModel):
             raise ReadOnlyError(f"Variable '{name}' is read-only. Cannot be set.")
         channel = self._channels[name]
         try:
-            stored = values.coerce(
-                value.tolist() if isinstance(value, np.ndarray) else value,
-                channel.get("value_type"),
-                channel.get("options"),
-                channel.get("shape"),
-                channel.get("element_type"),
-            )
+            stored = _stored(value, channel)
             variable.validate_value(_for_variable(variable, stored))
         except ValueError as exc:
             raise WriteRefusedError(str(exc), address=name) from exc

@@ -174,6 +174,32 @@ def test_an_accepted_name_passes_and_brings_nothing_else(repo: Path, monkeypatch
     assert _changed(repo) == ["osprey_connectors.factory.More: new public API"]
 
 
+def test_an_accepted_change_passes_and_any_other_change_at_its_path_fails(
+    repo: Path, monkeypatch
+) -> None:
+    was, now = (f"[positional or keyword] timeout: None = {value}" for value in ("1.0", "5.0"))
+    change = f"Parameter default was changed: {was} -> {now}"
+    monkeypatch.setattr(guard, "ACCEPTED_CHANGES", {"osprey_connectors.factory.build": change})
+    _write(repo, {"factory.py": FROZEN["factory.py"].replace("timeout=1.0", "timeout=5.0")})
+    assert _changed(repo) == []
+
+    _write(repo, {"factory.py": FROZEN["factory.py"].replace("timeout=1.0", "timeout=9.0")})
+    assert _changed(repo) == [f"osprey_connectors.factory.build: {change.replace('5.0', '9.0')}"]
+
+
+def test_every_accepted_change_is_a_change_of_the_tree(monkeypatch) -> None:
+    """An exception the tree no longer makes is stale and is taken out."""
+    if not guard.has_tag(guard.REPO_ROOT, guard.V1_CONTRACT_TAG):
+        pytest.skip("the clone lacks the V1 contract tag")
+    accepted = dict(guard.ACCEPTED_CHANGES)
+    monkeypatch.setattr(guard, "ACCEPTED_CHANGES", {})
+    found = guard.departures(guard.REPO_ROOT, guard.V1_CONTRACT_TAG)
+    assert found is not None
+    assert {path: found.get(path) for path in accepted} == {
+        path: [change] for path, change in accepted.items()
+    }
+
+
 def test_every_accepted_name_is_public_api_of_the_tree() -> None:
     """An exception that names nothing in the tree is stale and is taken out."""
     tree = guard.public_paths(guard._load(guard.REPO_ROOT, None))
