@@ -5187,9 +5187,11 @@ def _reapply_active_scenarios(
     The set is the one the scenario state file records, re-applied at the anchor
     it records. A render with no simulator view has no scenarios to re-apply.
 
-    The logbook is deliberately left alone: a knob change rebuilds the archive,
-    not the narrative, and purging ARIEL's entries here would destroy history
-    this deploy was never asked to touch.
+    The base was just rebuilt here, so only the set's event windows are
+    rewritten onto it. The logbook and the past sessions are deliberately left
+    alone: a knob change rebuilds the archive, not the narrative, and purging
+    ARIEL's entries here would destroy history this deploy was never asked to
+    touch.
 
     A failure here is not recoverable by retrying the deploy, and the error says
     so. By this point the seeder has written the manifest, so the next
@@ -5226,6 +5228,8 @@ def _reapply_active_scenarios(
             project_dir,
             names,
             seed_logbook=False,
+            seed_sessions=False,
+            windows_only=True,
             now=anchor,
             store_deadline_s=_ARIEL_STORE_DEADLINE_S,
             archive_job=archive_job,
@@ -5447,7 +5451,7 @@ def _stage_archiver_store(
     :raises RuntimeError: if the store cannot be reached or authenticated, the
         render holds no archive job, or the job fails.
     """
-    from osprey.simulation.apply import archiver_collection
+    from osprey.simulation.apply import archive_compression, archiver_collection
     from osprey.simulation.archive_job import seed_base_request
     from osprey_connectors.simulation.archive import (
         SeedKnobs,
@@ -5481,8 +5485,7 @@ def _stage_archiver_store(
         )
 
     knobs = SeedKnobs.from_config(config)
-    services = config.get("services") or {}
-    compression = str((services.get(_ARCHIVER_STORE_SERVICE) or {}).get("compression") or "zstd")
+    compression = archive_compression(config)
     addresses, names, anchor_s = _archive_seed_state(config, project_dir)
     fingerprint = seed_fingerprint(knobs, addresses, compression=compression)
 

@@ -114,12 +114,16 @@ class ApplyResult:
     logbook_seeded: int
     purged: bool
     archiver: ArchiverSeedResult | None = None
-    """What the archive rewrite did, or ``None`` when it was skipped."""
+    """What the archive rebuild or rewrite did, or ``None`` when it was skipped."""
     target: str = "va"
     """The simulator target whose set was activated."""
     telemetry_only: bool = False
     """The target is not the one the deployment's stored data follows, so the
-    logbook and the stored archive were left as they were, whatever was asked."""
+    logbook, the stored archive and the past sessions were left as they were,
+    whatever was asked."""
+    session_seeds: tuple[Path, ...] = ()
+    """The session seed files written, one per identity with a sidebar history;
+    empty when the past sessions were left alone."""
     ingested_entries: int = 0
     """Entries from a facility logbook the logbook held; when non-zero the
     logbook was neither purged nor seeded."""
@@ -167,6 +171,11 @@ class ArchiverSeedResult:
     here instead of silently disappearing.
     """
 
+    generated: int = 0
+    """Documents of generated history a rebuild wrote, before its event windows.
+
+    Zero for a rewrite of the event windows alone."""
+
     skipped: str | None = None
 
     def as_report(self) -> dict[str, Any]:
@@ -184,6 +193,14 @@ class ArchiverSeedResult:
         """A one-line summary for the CLI."""
         if self.skipped:
             return f"archive not rewritten: {self.skipped}"
+        if self.generated:
+            line = (
+                f"{self.generated:,} samples of generated history, "
+                f"+{self.inserted:,} dense across {len(self.channels)} event channel(s)"
+            )
+            if self.uncovered:
+                line += f"; left {self.uncovered:,} uncovered instant(s) empty"
+            return line
         line = (
             f"rewrote {self.updated:,} archived samples across {len(self.channels)} channel(s) "
             f"(+{self.inserted:,} dense, restored {self.restored:,}, removed {self.removed:,})"
@@ -200,11 +217,13 @@ def apply_scenarios(
     target: str | None = None,
     seed_logbook: bool = True,
     seed_archive: bool = True,
+    seed_sessions: bool = True,
+    windows_only: bool = False,
     now: datetime | None = None,
     store_deadline_s: float | None = None,
     archive_job: ArchiveJob | None = None,
 ) -> ApplyResult:
-    """Compose and activate scenarios on one simulator target; optionally seed its logbook.
+    """Compose and activate scenarios on one simulator target, and lay down its stores.
 
     The set is judged against the scenarios of the render's simulator view and
     written to the target's scenario state file (see
@@ -226,10 +245,17 @@ def apply_scenarios(
             ``logbook`` blocks in the simulator view, so the narrative matches
             the telemetry. A logbook holding entries from a facility logbook
             is left as it is (see :func:`_seed_logbook`).
-        seed_archive: When True (and the project has a stored archive), rewrite
-            the event windows of that archive so its history matches the
-            telemetry too. A project whose history is synthesized at read time
-            has nothing to rewrite and is unaffected either way.
+        seed_archive: When True (and the project has a stored archive), rebuild
+            that archive for the set (see :func:`rebuild_archive`): generated
+            history is recomputed up to ``now``, which becomes the
+            generated-until instant, and recorded history is deleted. A project
+            whose history is generated at read time has nothing to rebuild and
+            is unaffected either way.
+        seed_sessions: When True, replace the past sessions with the set's
+            (see :func:`write_scenario_sessions`).
+        windows_only: Rewrite only the event windows of the stored archive
+            instead of rebuilding it (see :func:`seed_archiver`); for a deploy
+            that has just rebuilt the base itself.
         now: Apply-time anchor T0 (injectable for tests). Defaults to the
             current time in the facility timezone, so seeded logbook entries
             resolve their time-of-day on the same clock as the telemetry.
@@ -255,7 +281,7 @@ def apply_scenarios(
     target = require_simulator_target(HISTORY_TARGET if target is None else target)
     telemetry_only = target != HISTORY_TARGET
     if telemetry_only:
-        seed_logbook = seed_archive = False
+        seed_logbook = seed_archive = seed_sessions = False
 
     view = SimulatorView.find(project_dir)
     if view is None:
@@ -311,11 +337,18 @@ def apply_scenarios(
         else:
             logger.info("No 'ariel' config in project; skipped logbook seeding")
 
-    # After activation, never before: the rewrite reads the set and the anchor
+    session_seeds: list[Path] = []
+    if seed_sessions:
+        session_seeds = write_scenario_sessions(
+            config, project_dir, active, t0, archive_job=archive_job
+        )
+
+    # After activation, never before: the rebuild reads the set and the anchor
     # the state file now records (see :func:`seed_archiver`).
     archiver = None
     if seed_archive:
-        archiver = seed_archiver(project_dir, config, list(names), t0, archive_job=archive_job)
+        rewrite = seed_archiver if windows_only else rebuild_archive
+        archiver = rewrite(project_dir, config, list(names), t0, archive_job=archive_job)
 
     return ApplyResult(
         active=tuple(active),
@@ -325,6 +358,7 @@ def apply_scenarios(
         target=target,
         telemetry_only=telemetry_only,
         ingested_entries=ingested,
+        session_seeds=tuple(session_seeds),
     )
 
 
@@ -550,6 +584,7 @@ def activate_default_scenarios(
         target=target,
         seed_logbook=False,
         seed_archive=False,
+        seed_sessions=False,
         store_deadline_s=store_deadline_s,
     )
     if target == HISTORY_TARGET:
@@ -700,11 +735,20 @@ def scenario_sessions_dir(config: Mapping[str, Any], project_dir: Path, identity
     return anchored_path(agent_data_base_dir(config), Path(project_dir)) / STATE_DIR_NAME / identity
 
 
-def _stable_id(identity: str, scenario: str, slug: str, leaf: str | int) -> uuid.UUID:
-    return uuid.uuid5(DEMO_HISTORY_NS, f"{identity}/{scenario}/{slug}/{leaf}")
+def _stable_id(
+    anchor: datetime, identity: str, scenario: str, slug: str, leaf: str | int
+) -> uuid.UUID:
+    """The id of one seeded item: the same for the same anchor, fresh for another.
+
+    The hub only fills what is absent, so a session laid down again at a new
+    anchor must not carry the id of the one it replaces.
+    """
+    instant = anchor.astimezone(UTC).isoformat()
+    return uuid.uuid5(DEMO_HISTORY_NS, f"{instant}/{identity}/{scenario}/{slug}/{leaf}")
 
 
 def _seed_session(
+    anchor: datetime,
     identity: str,
     scenario: str,
     rs: ResolvedSession,
@@ -718,11 +762,11 @@ def _seed_session(
     parts: list[dict[str, Any]] = []
     artifacts: list[dict[str, Any]] = []
     for index, (rp, part) in enumerate(zip(rs.parts, plain.pop("parts"), strict=True)):
-        transcript_id = str(_stable_id(identity, scenario, slug, index))
+        transcript_id = str(_stable_id(anchor, identity, scenario, slug, index))
         parts.append({"transcript_id": transcript_id, **part})
         artifacts.extend(
             {
-                "entry_id": _stable_id(identity, scenario, slug, ra.spec.slug).hex[:12],
+                "entry_id": _stable_id(anchor, identity, scenario, slug, ra.spec.slug).hex[:12],
                 "transcript_id": transcript_id,
                 "at": ra.at.isoformat(),
                 **payloads[(slug, ra.spec.slug)].fields(),
@@ -750,12 +794,15 @@ def write_scenario_sessions(
     """Write ``scenario-sessions.json`` for every identity of :func:`history_identities`.
 
     Each active scenario's ``sessions`` block is resolved against ``anchor`` and
-    its artifacts rendered; ids are derived stably from identity, scenario and
-    slug. A ``plot`` is drawn from the archive that anchor writes, which takes
-    the machine's model, so the plots of every scenario are rendered by one
-    archive job (:mod:`osprey.simulation.archive_job`); a ``note`` and a ``data``
-    record state their own content and are rendered here. Nothing is written
-    when no active scenario holds sessions.
+    its artifacts rendered; ids are derived stably from anchor, identity,
+    scenario and slug. A ``plot`` is drawn from the archive that anchor writes,
+    which takes the machine's model, so the plots of every scenario are rendered
+    by one archive job (:mod:`osprey.simulation.archive_job`); a ``note`` and a
+    ``data`` record state their own content and are rendered here.
+
+    The file states the whole session history of the set: the hub replaces the
+    sessions earlier scenarios laid down with the ones it lists, so a set that
+    holds no sessions is written as an empty list.
 
     Args:
         config: The project's loaded ``config.yml``.
@@ -799,8 +846,6 @@ def write_scenario_sessions(
             project_dir, list(active), resolved, anchor, forms=STATED_FORMS
         )
         held.append((name, resolved, payloads))
-    if not held:
-        return []
     plotted = [
         name
         for name, resolved, _ in held
@@ -824,12 +869,10 @@ def write_scenario_sessions(
     written: list[Path] = []
     for identity in history_identities(config):
         sessions = [
-            _seed_session(identity, name, rs, payloads)
+            _seed_session(anchor, identity, name, rs, payloads)
             for name, resolved, payloads in held
             for rs in resolved
         ]
-        if not sessions:
-            continue
         target = scenario_sessions_dir(config, project_dir, identity)
         try:
             ensure_control_target_dir(config, project_dir)
@@ -1559,8 +1602,86 @@ def seed_archiver(
     return result
 
 
+def rebuild_archive(
+    project_dir: Path,
+    config: dict,
+    names: Sequence[str],
+    anchor: datetime,
+    *,
+    archive_job: ArchiveJob | None = None,
+) -> ArchiverSeedResult:
+    """Have the stored archive rebuilt for a newly applied set.
+
+    Call this *after* the set has been activated. The archive job drops the
+    store's samples and their waveform sibling, writes the generated history of
+    the set up to ``anchor``, which becomes the generated-until instant (the
+    manifest's ``seeded_at``), and then rewrites the set's event windows as
+    :func:`rewrite_event_windows` does. Every sample recorded before the apply
+    goes with the drop. The archive's shape is the one a deploy seeds, so the
+    next ``osprey up`` finds the store matching and leaves it alone.
+
+    Args:
+        project_dir: Root of the built project; supplies ``.env``.
+        config: The project's loaded ``config.yml``.
+        names: The requested scenario names.
+        anchor: The apply-time anchor T0, the one written into the scenario
+            state file.
+        archive_job: How the job is run; ``None`` starts it through the built
+            project's own compose invocation.
+
+    Returns:
+        What was written, or a result carrying ``skipped`` when the project has
+        no stored archive, or the store has not been seeded yet.
+
+    Raises:
+        RuntimeError: If the store is configured but its password is not in the
+            project's ``.env``, or the job could not be run.
+        ValueError: If the archive knobs are malformed, or an active scenario
+            positions an archiver event by window fraction.
+    """
+    from osprey_connectors.simulation.archive import SeedKnobs
+
+    store = archiver_store_config(config, project_dir)
+    if store is None:
+        return ArchiverSeedResult(skipped="project declares no MongoDB archive")
+    if not store["password"]:
+        raise RuntimeError(_missing_password_message(project_dir, store))
+
+    knobs = SeedKnobs.from_config(config)
+    if archive_job is None:
+        archive_job = _project_archive_job(project_dir, config)
+    report = archive_job(
+        {
+            "op": REBUILD_ARCHIVE_OP,
+            "names": list(names),
+            "anchor_s": anchor.timestamp(),
+            "knobs": dataclasses.asdict(knobs),
+            "compression": archive_compression(config),
+        }
+    )
+    result = ArchiverSeedResult.from_report(report)
+    if result.uncovered:
+        logger.warning(
+            f"{result.uncovered} dense sample(s) an event window called for were left out: "
+            f"the archive has no coverage there to densify."
+        )
+    return result
+
+
+def archive_compression(config: Mapping[str, Any]) -> str:
+    """The block compressor the stored archive is seeded with, ``zstd`` unless stated."""
+    services = config.get("services") or {}
+    return str((services.get(ARCHIVER_STORE_SERVICE) or {}).get("compression") or "zstd")
+
+
+#: The compose service of the stored archive, whose block states its compressor.
+ARCHIVER_STORE_SERVICE = "mongodb"
+
 #: The archive job's operation that rewrites the event windows of a stored archive.
 REWRITE_WINDOWS_OP = "rewrite-windows"
+
+#: The archive job's operation that rebuilds a stored archive for an applied set.
+REBUILD_ARCHIVE_OP = "rebuild-archive"
 
 #: Why a store with no seed manifest is left alone by the rewrite.
 UNSEEDED_ARCHIVE = "the archive has not been seeded yet — run 'osprey up'"

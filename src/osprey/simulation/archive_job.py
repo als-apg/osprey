@@ -23,6 +23,13 @@ One request, a JSON object, names one operation:
     (:func:`osprey.simulation.apply.rewrite_event_windows`). ``names`` are the
     requested scenarios, ``anchor_s`` the apply-time anchor and
     ``persisted_anchor_s`` the anchor the state file records.
+``rebuild-archive``
+    Rebuild the stored archive for an applied set
+    (:func:`osprey.simulation.apply.rebuild_archive`): as ``seed-base`` with the
+    window ending at ``anchor_s``, then ``rewrite-windows`` onto the fresh base.
+    ``names`` are the applied scenarios, ``anchor_s`` the apply time, ``knobs``
+    and ``compression`` the archive's shape. A store with no manifest is left
+    alone.
 ``session-plots``
     Render the plots of the ``scenarios``' session histories
     (:func:`osprey.simulation.session_artifacts.session_plots_request`). It
@@ -59,11 +66,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from osprey.simulation.apply import REWRITE_WINDOWS_OP
+from osprey.simulation.apply import REBUILD_ARCHIVE_OP, REWRITE_WINDOWS_OP
 from osprey.simulation.session_artifacts import SESSION_PLOTS_OP
 
 if TYPE_CHECKING:
-    from osprey_connectors.simulation.archive import ArchiveComposite
+    from osprey_connectors.simulation.archive import ArchiveComposite, SeedKnobs, SeedReport
 
 __all__ = [
     "DEFAULT_CONFIG_FILE",
@@ -311,13 +318,7 @@ def _seed_base(
 ) -> dict[str, Any]:
     """Drop the store's two collections and write the base series and its manifest."""
     del config
-    from osprey.simulation.apply import archiver_collection
-    from osprey_connectors.simulation.archive import (
-        SeedKnobs,
-        SeedReport,
-        seed_base,
-        waveform_collection,
-    )
+    from osprey_connectors.simulation.archive import SeedKnobs
 
     knobs = SeedKnobs(**_knobs_this_seed_takes(request["knobs"], SeedKnobs))
     knobs.validate()
@@ -335,14 +336,8 @@ def _seed_base(
         open_archive(project_dir, request["names"], request.get("anchor_s")) as archive,
         _store_collection(parameters) as collection,
     ):
-        # Both collections: the recorder writes traces into the waveform sibling
-        # as well, and a base rebuilt beside a stale waveform history would
-        # serve two worlds.
-        collection.drop()
-        sibling = {**parameters, "collection": waveform_collection(parameters["collection"])}
-        with archiver_collection(sibling) as waveforms:
-            waveforms.drop()
-        report = seed_base(
+        report = _drop_and_seed(
+            parameters,
             collection,
             archive,
             knobs,
@@ -358,6 +353,76 @@ def _seed_base(
         "elapsed_s": report.elapsed_s,
         "chunks": report.chunks,
     }
+
+
+def _drop_and_seed(
+    parameters: Mapping[str, Any],
+    collection: Any,
+    archive: ArchiveComposite,
+    knobs: SeedKnobs,
+    *,
+    t0: datetime,
+    compression: str,
+    progress: Callable[[SeedReport], None] | None = None,
+) -> SeedReport:
+    """Drop the store's two collections and write the base series up to ``t0``."""
+    from osprey.simulation.apply import archiver_collection
+    from osprey_connectors.simulation.archive import seed_base, waveform_collection
+
+    # Both collections: the recorder writes traces into the waveform sibling
+    # as well, and a base rebuilt beside a stale waveform history would
+    # serve two worlds.
+    collection.drop()
+    sibling = {**parameters, "collection": waveform_collection(parameters["collection"])}
+    with archiver_collection(sibling) as waveforms:
+        waveforms.drop()
+    return seed_base(collection, archive, knobs, t0=t0, compression=compression, progress=progress)
+
+
+def _rebuild_archive(
+    request: Mapping[str, Any],
+    project_dir: Path,
+    config: Mapping[str, Any],
+    store: Callable[[], dict[str, Any]],
+    emit: Emit,
+) -> dict[str, Any]:
+    """Rebuild the stored archive for the applied set, then rewrite its event windows."""
+    del emit
+    from osprey.simulation.apply import UNSEEDED_ARCHIVE, ArchiverSeedResult, rewrite_event_windows
+    from osprey_connectors.simulation.archive import MANIFEST_ID, SeedKnobs
+
+    knobs = SeedKnobs(**request["knobs"])
+    knobs.validate()
+    names = list(request["names"])
+    anchor_s = float(request["anchor_s"])
+    parameters = store()
+    with _store_collection(parameters) as collection:
+        # Before the composite is built: a store no deploy has seeded is the
+        # deploy's to seed, and saying so must not cost a solve of every model.
+        if collection.find_one({"_id": MANIFEST_ID}) is None:
+            return ArchiverSeedResult(skipped=UNSEEDED_ARCHIVE).as_report()
+        # Built before the first drop: a model that cannot be solved leaves the
+        # archive the deployment had.
+        with open_archive(project_dir, names, anchor_s) as archive:
+            report = _drop_and_seed(
+                parameters,
+                collection,
+                archive,
+                knobs,
+                t0=datetime.fromtimestamp(anchor_s, UTC),
+                compression=str(request["compression"]),
+            )
+            result = rewrite_event_windows(
+                collection,
+                archive,
+                collection.find_one({"_id": MANIFEST_ID}),
+                project_dir=project_dir,
+                config=config,
+                names=names,
+                anchor_s=anchor_s,
+            )
+    result.generated = report.documents
+    return result.as_report()
 
 
 def _rewrite_windows(
@@ -441,6 +506,7 @@ OPERATIONS: Mapping[
 ] = {
     SEED_BASE_OP: _seed_base,
     REWRITE_WINDOWS_OP: _rewrite_windows,
+    REBUILD_ARCHIVE_OP: _rebuild_archive,
     SESSION_PLOTS_OP: _session_plots,
 }
 
