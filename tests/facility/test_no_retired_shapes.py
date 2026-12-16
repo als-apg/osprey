@@ -149,7 +149,6 @@ RETIRED: tuple[str, ...] = (
     "pairing.py",
     "parse_direction_source",
     "prune_csv_build_artifacts",
-    "pyaml.configuration",
     "read_database_roster",
     "read_direction_source",
     "read_graph_roster",
