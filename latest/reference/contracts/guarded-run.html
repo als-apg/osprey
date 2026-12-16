@@ -66,7 +66,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 15, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 16, 2026"/>
   </head>
   
   
@@ -573,8 +573,8 @@ same way.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pyaml_cs_osprey.run_tool</span></code>, which runs every pyAML tool of a
 measurement</p></td>
-<td><p>Runs under the lock the process already holds, and takes it when the
-process holds none.</p></td>
+<td><p>Runs under the lock the process already holds and never takes it.
+With none held, the tool is not called.</p></td>
 </tr>
 </tbody>
 </table>
@@ -583,7 +583,8 @@ process holds none.</p></td>
 <section id="whose-run-it-is">
 <h2>Whose run it is<a class="headerlink" href="#whose-run-it-is" title="Link to this heading">#</a></h2>
 <p>A run takes the lock with a record of whose run it is: the target it drives,
-the account it acts for (or nobody) and the target it was admitted on. A
+the account it acts for (or nobody), the target it was admitted on and the
+tool the executor admitted it for (none for a run no executor admitted). A
 record whose target or admitted target is not the target the lock resolves to
 is refused before anything is opened, so a run is never admitted on one target
 and driven on another. Joining the process’s hold with no record runs under
@@ -594,11 +595,20 @@ posture is complete and states <code class="docutils literal notranslate"><span 
 limits block is not off. A record that says otherwise is refused before
 anything is opened.</p>
 <ul class="simple">
-<li><p>A read-write <code class="docutils literal notranslate"><span class="pre">execute</span></code> or <code class="docutils literal notranslate"><span class="pre">execute_file</span></code> run fills the record once, as
-its sandbox starts: the stamped target, the account the write path names
-(nobody when it names none), that same target as the admitted one, which
-the executor checked before it started the sandbox, and the target’s limits
-posture. Nothing about the sandbox’s writes changes.</p></li>
+<li><p>A read-write <code class="docutils literal notranslate"><span class="pre">execute</span></code>, <code class="docutils literal notranslate"><span class="pre">execute_file</span></code> or <code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code> run fills
+the record once, as its sandbox starts: the stamped target, the account the
+write path names (nobody when it names none), that same target as the
+admitted one, which the executor checked before it started the sandbox, the
+target’s limits posture, and the tool the executor admitted the call for.
+The executor writes the tool into the sandbox; the script does not choose
+it.</p></li>
+<li><p>A pyAML write is accepted only under a record whose tool is
+<code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code>. Under any other record, <code class="docutils literal notranslate"><span class="pre">execute</span></code> included, or with no
+lock held, it is refused before anything is read or written:
+<code class="docutils literal notranslate"><span class="pre">OSPREY</span> <span class="pre">refused</span> <span class="pre">the</span> <span class="pre">write</span> <span class="pre">to</span> <span class="pre">'&lt;address&gt;':</span> <span class="pre">pyAML</span> <span class="pre">writes</span> <span class="pre">run</span> <span class="pre">only</span> <span class="pre">inside</span>
+<span class="pre">pyaml_measure</span></code>. Code in the sandbox runs in the same process as this check,
+so the check keeps pyAML writes on the measurement path; it does not stop
+code written to get around it.</p></li>
 </ul>
 </section>
 <section id="command-write">
