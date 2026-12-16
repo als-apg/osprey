@@ -200,17 +200,14 @@ class OspreyRunBusy(Exception):
         self.identity = identity
         self.tool = tool
 
-        def known(value: object) -> str:
-            return "unknown" if value is None else str(value)
-
+        # One line per fact the record names; a field it does not name has no line.
+        named = (("owner", owner), ("since", started), ("pid", pid), ("identity", identity))
+        subject = "the target" if target is None else f"target {target}"
         super().__init__(
             "\n".join(
                 (
-                    f"target {known(target)} is busy: {_holder_words(tool)} is running on it",
-                    f"owner {known(owner)}",
-                    f"since {known(started)}",
-                    f"pid {known(pid)}",
-                    f"identity {known(identity)}",
+                    f"{subject} is busy: {_holder_words(tool)} is running on it",
+                    *(f"{label} {value}" for label, value in named if value is not None),
                     f"lock {root}",
                 )
             )

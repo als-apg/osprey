@@ -142,11 +142,13 @@ def test_the_record_keys_are_the_ones_a_held_lock_writes(monkeypatch: pytest.Mon
     assert None not in named.values()
 
 
-def test_an_unread_record_field_reads_the_documented_word():
+def test_a_field_the_record_does_not_name_has_no_line():
     text = PAGE.read_text(encoding="utf-8")
-    word = re.search(r"a key reads ``(\w+)`` when", text)
-    assert word is not None
-    assert str(OspreyRunBusy("d")).count(word.group(1)) == 5
+    assert "a key the record does not name has no line" in text
+    assert str(OspreyRunBusy("d")).splitlines() == [
+        "the target is busy: another guarded run is running on it",
+        "lock d",
+    ]
 
 
 Trigger = Callable[[pytest.MonkeyPatch], None]
@@ -157,8 +159,9 @@ def _enter(target: str = "live") -> None:
         pass
 
 
-def _second_run(_: pytest.MonkeyPatch) -> None:
-    with lock("live"), lock("live"):
+def _second_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(ENV_CONTROL_IDENTITY, "osprey-ops")
+    with lock("live", context=ALICE_LIVE), lock("live"):
         pass
 
 
@@ -277,11 +280,11 @@ TRIGGERS: list[tuple[str, str, Trigger, Callable[[], list[str | None]]]] = [
         _second_run,
         lambda: [
             "live",
-            "another guarded run",
-            "unknown",
+            "a script",
+            "alice",
             None,
             str(os.getpid()),
-            "unknown",
+            "osprey-ops",
             _target_dir(),
         ],
     ),

@@ -427,7 +427,7 @@ def test_a_busy_run_in_process_names_the_holder() -> None:
         "live",
         None,
     )
-    assert "identity unknown" in str(caught.value)
+    assert "identity" not in str(caught.value), "a field the record does not name has no line"
 
 
 @pytest.mark.parametrize(
