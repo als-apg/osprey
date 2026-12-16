@@ -241,11 +241,6 @@ def present_of(tool):
     return np.asarray([finite(v, "the tune monitor's reading") for v in tool.readback()])
 
 
-def hardware(model, strength, address):
-    native = float(np.asarray(model.compute_hardware_values(np.array([strength])))[0])
-    return finite(native, f"the hardware value of {address}")
-
-
 def main():
     root = execution_root()
     try:
@@ -276,10 +271,7 @@ def main():
                     "address": address,
                     "strength_before": finite(before_k, f"the strength of {address}"),
                     "strength_after": finite(after_k, f"the corrected strength of {address}"),
-                    "after": finite(
-                        units.to_native(hardware(model, after_k, address), reference),
-                        f"the corrected setpoint of {address}",
-                    ),
+                    "after": setpoint_value(model, reference, after_k),
                 }
             )
         readings = osprey.runtime.read_channels([row["address"] for row in rows])
@@ -378,30 +370,66 @@ def first_line(exc):
     return type(exc).__name__
 
 
+def bounds_of(values):
+    """Each setpoint's settle bound: its tolerance, else on the simulator its motion band."""
+    try:
+        return osprey.runtime.settle_bounds(values)
+    except (OSError, ValueError) as exc:
+        refuse(f"the setpoints' bounds cannot be read: {exc}")
+
+
+def agrees(bounds, address, expected, number):
+    """Whether ``number`` is ``expected`` within the setpoint's bound.
+
+    With no bound stated, the connector's comparison rule decides.
+    """
+    bound = bounds.get(address)
+    if bound is None:
+        return osprey.runtime.values_match(expected, number)
+    return abs(number - expected) <= bound
+
+
+def written_values(array):
+    """The setpoint value pyAML writes for each row, checked against the row.
+
+    Each row's address is its magnet's setpoint, and the value its
+    ``strength_after`` writes there is its ``after`` within the setpoint's
+    bound; any row that disagrees refuses the record before anything is written.
+    """
+    after = {row["address"]: finite(row["after"], f"the setpoint {row['address']}") for row in SETPOINTS}
+    bounds = bounds_of(after)
+    disagree = []
+    for magnet, row in zip(array, SETPOINTS):
+        model, reference = setpoint_of(magnet)
+        if reference.address != row["address"]:
+            disagree.append(
+                f"{row['magnet']} is set at {reference.address}, the record names {row['address']}"
+            )
+            continue
+        strength = finite(row["strength_after"], f"the corrected strength of {row['address']}")
+        value = setpoint_value(model, reference, strength)
+        if not agrees(bounds, row["address"], after[row["address"]], value):
+            disagree.append(
+                f"{row['address']} would be written {value!r}, the record shows {after[row['address']]!r}"
+            )
+    return disagree
+
+
 def stale():
     """Each setpoint that no longer holds the record's starting value, as a sentence.
 
-    A setpoint holds it when it reads within its settle bound of it (its
-    tolerance, else on the simulator its readback's motion band), and, with no
-    bound stated, when the connector's comparison rule matches the two.
+    A setpoint holds it when it reads within its settle bound of it, the rule
+    :func:`agrees` states.
     """
     addresses = [row["address"] for row in SETPOINTS]
     before = {row["address"]: float(row["before"]) for row in SETPOINTS}
-    try:
-        bounds = osprey.runtime.settle_bounds(before)
-    except (OSError, ValueError) as exc:
-        refuse(f"the setpoints' bounds cannot be read: {exc}")
+    bounds = bounds_of(before)
     readings = osprey.runtime.read_channels(addresses)
     moved = []
     for address, reading in zip(addresses, readings):
         held = before[address]
         number = finite(reading, f"the setpoint {address}")
-        bound = bounds.get(address)
-        if bound is None:
-            holds = osprey.runtime.values_match(held, number)
-        else:
-            holds = abs(number - held) <= bound
-        if not holds:
+        if not agrees(bounds, address, held, number):
             moved.append(f"{address} reads {number!r}, the record started from {held!r}")
     return moved
 
@@ -420,6 +448,11 @@ def main():
         names = [magnet.get_name() for magnet in array]
         if names != [row["magnet"] for row in SETPOINTS]:
             refuse(f"the magnets of {ARRAY} are not the ones the correction was computed for")
+        disagree = written_values(array)
+        if disagree:
+            refuse(
+                "the record's setpoints are not what its strengths write: " + "; ".join(disagree)
+            )
         moved = stale()
         if moved:
             refuse(

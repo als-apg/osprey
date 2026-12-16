@@ -152,4 +152,15 @@ def finite(value, what):
     return number
 
 
+def setpoint_value(model, reference, strength):
+    """The setpoint value pyAML writes at ``reference`` for one magnet's ``strength``."""
+    address = reference.address
+    native = float(np.asarray(model.compute_hardware_values(np.array([strength])))[0])
+    try:
+        value = units.to_native(finite(native, f"the hardware value of {address}"), reference)
+    except units.UnitError as exc:
+        refuse(f"{address}: {exc}")
+    return finite(value, f"the setpoint value of {address}")
+
+
 '''

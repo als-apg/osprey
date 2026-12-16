@@ -294,6 +294,88 @@ def test_a_stale_record_is_refused_before_any_write(
     assert machine.values == held
 
 
+def _rows_changed(record: dict[str, Any], row: int, **changes: Any) -> dict[str, Any]:
+    rows = [dict(entry) for entry in record["setpoints"]]
+    rows[row].update(changes)
+    return {**record, "setpoints": rows}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        pytest.param(lambda row: {"after": row["after"] + 5.0}, id="after-shown-differs"),
+        pytest.param(
+            lambda row: {"strength_after": row["strength_after"] + 0.05}, id="strength-differs"
+        ),
+        pytest.param(lambda row: {"address": QUADS[1]}, id="address-not-the-magnets"),
+    ],
+)
+def test_a_row_whose_shown_setpoint_is_not_what_its_strength_writes_is_refused(
+    render,
+    tmp_path,
+    capsys,
+    machine,
+    record,
+    bounds,  # noqa: ARG001 - no bound stated: the comparison rule decides
+    guarded_repo,  # noqa: ARG001, F811 - the lock needs its repo
+    change,
+):
+    held = dict(machine.values)
+    edited = _rows_changed(record, 0, **change(record["setpoints"][0]))
+
+    with measure_hold(tool="pyaml_apply"):
+        result = _apply(edited, render, tmp_path, capsys)
+
+    assert result["refused"].startswith("the record's setpoints are not what its strengths write: ")
+    assert machine.writes == [] and machine.batch_writes == []
+    assert machine.values == held
+
+
+def test_a_shown_setpoint_within_its_bound_of_the_written_one_applies(
+    render,
+    tmp_path,
+    capsys,
+    machine,
+    record,
+    bounds,
+    guarded_repo,  # noqa: ARG001, F811 - the lock needs its repo
+):
+    bounds[QUADS[0]] = 0.05
+    edited = _rows_changed(record, 0, after=record["setpoints"][0]["after"] + 0.04)
+
+    with measure_hold(tool="pyaml_apply"):
+        result = _apply(edited, render, tmp_path, capsys)
+
+    assert result["completed"] is True
+    written = machine.values[QUADS[0]]
+    assert abs(written - edited["setpoints"][0]["after"]) <= 0.05
+    assert written == pytest.approx(record["setpoints"][0]["after"])
+
+
+def test_a_record_pyaml_correct_did_not_compute_writes_exactly_the_setpoints_it_shows(
+    render,
+    tmp_path,
+    capsys,
+    machine,
+    record,
+    bounds,  # noqa: ARG001 - no bound stated: the comparison rule decides
+    guarded_repo,  # noqa: ARG001, F811 - the lock needs its repo
+):
+    """A record authored by hand is held to the same rule: what it shows is what is written."""
+    rows = [
+        {**row, "strength_after": k, "after": k / GAIN}
+        for row, k in zip(record["setpoints"], (0.7, -0.6), strict=True)
+    ]
+    authored = {**record, "setpoints": rows, "predicted": [0.0, 0.0]}
+
+    with measure_hold(tool="pyaml_apply"):
+        result = _apply(authored, render, tmp_path, capsys)
+
+    assert result["completed"] is True
+    for row in rows:
+        assert machine.values[row["address"]] == pytest.approx(row["after"])
+
+
 def test_a_record_of_another_view_is_refused(
     render,
     tmp_path,
