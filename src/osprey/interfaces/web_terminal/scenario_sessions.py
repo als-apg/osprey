@@ -5,14 +5,23 @@ resolved conversations to ``scenario-sessions.json`` in this identity's state
 directory (:func:`osprey.simulation.apply.write_scenario_sessions`). The deploy
 cannot write the stores those conversations belong in: transcripts, the session
 ledger, the session meta, the transcript map and the artifact store are this
-hub's, sited by its own app state. So the hub lays them down itself, once, at
-startup, right after the ledger backfill and before it serves a request.
+hub's, sited by its own app state. So the hub lays them down itself: at
+startup, right after the ledger backfill and before it serves a request, and
+on the first page of a session listing, which picks up an ``osprey sim apply``
+made while the hub runs.
 
-The lay-down only fills what is absent, which makes it safe to repeat: a key
-interrupted part-way is completed by the next startup without duplicating a
-row or an artifact, and a transcript the operator has since extended is never
-rewritten. Nothing is ever overwritten or deleted but the seed file itself,
-which goes once every key in it is complete.
+The seed file states the whole session history of the applied set. Every
+session an earlier scenario laid down (marked by the ``scenario`` field of its
+session meta) that the file does not list is removed first, through the same
+steps as the operator's own delete; a session the operator started carries no
+such mark and is never touched. A session that cannot be removed now, because
+the Agent is on it or it runs, keeps the seed file for a later pass.
+
+The lay-down then only fills what is absent, which makes it safe to repeat: a
+key interrupted part-way is completed by the next pass without duplicating a
+row or an artifact, a transcript the operator has since extended is never
+rewritten, and a seeded session the operator deleted is not laid down again.
+The seed file goes once every key in it is complete.
 """
 
 from __future__ import annotations
@@ -21,6 +30,7 @@ import base64
 import json
 import logging
 import os
+import threading
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -51,13 +61,20 @@ class LayDownReport:
 
     Attributes:
         laid: Keys every store now holds completely.
-        incomplete: Keys a step failed for; the seed file stays for them.
+        incomplete: Keys a step failed for, and transcripts of an earlier
+            scenario that could not be removed; the seed file stays for them.
         seed_removed: Whether the seed file was deleted.
+        removed: Transcripts of an earlier scenario this pass removed.
     """
 
     laid: tuple[str, ...] = field(default=())
     incomplete: tuple[str, ...] = field(default=())
     seed_removed: bool = False
+    removed: tuple[str, ...] = field(default=())
+
+
+#: One lay-down at a time: the startup's and a listing's may meet.
+_LOCK = threading.Lock()
 
 
 def seed_file_path() -> Path | None:
@@ -69,9 +86,11 @@ def seed_file_path() -> Path | None:
 
 
 def lay_down_scenario_sessions(app, store: ArtifactStore | None = None) -> LayDownReport:
-    """Fill the hub's stores from the seed file, then delete it once all is complete.
+    """Replace the scenario sessions with the seed file's, then delete it once all is complete.
 
-    For each seeded session (key K): author each part's transcript into the
+    First every transcript an earlier scenario laid down that the file does not
+    list is removed, as the operator's delete removes one. Then for each seeded
+    session (key K) whose parts the operator has not deleted: author each part's transcript into the
     project's transcript directory when the file is absent, append one ledger
     row per part when the ledger holds none for K, mark each part's meta as
     seeded when unmarked, point K at its last part's transcript when it has
@@ -89,7 +108,8 @@ def lay_down_scenario_sessions(app, store: ArtifactStore | None = None) -> LayDo
         seed file for the next startup.
     """
     try:
-        return _lay_down(app, store)
+        with _LOCK:
+            return _lay_down(app, store)
     except Exception:
         logger.warning("The scenario-session lay-down failed", exc_info=True)
         return LayDownReport()
@@ -118,8 +138,16 @@ def _lay_down(app, store: ArtifactStore | None) -> LayDownReport:
             store = ArtifactStore(workspace_root=Path(root), auto_launch=False)
     cli_version = _cli_version(app)
 
+    listed = {
+        part.get("transcript_id")
+        for raw in sessions
+        if isinstance(raw, dict)
+        for part in raw.get("parts") or []
+        if isinstance(part, dict)
+    }
+    removed, incomplete = _remove_earlier(app, listed)
+
     laid: list[str] = []
-    incomplete: list[str] = []
     for index, raw in enumerate(sessions):
         key = raw.get("key") if isinstance(raw, dict) else None
         label = key if isinstance(key, str) and key else f"sessions[{index}]"
@@ -136,16 +164,44 @@ def _lay_down(app, store: ArtifactStore | None) -> LayDownReport:
         else:
             laid.append(label)
 
-    removed = False
+    seed_removed = False
     if not incomplete:
         try:
             path.unlink(missing_ok=True)
-            removed = True
+            seed_removed = True
         except OSError:
             logger.warning("The laid-down seed file %s could not be removed", path, exc_info=True)
+    if removed:
+        logger.info("Removed %d session(s) an earlier scenario laid down", len(removed))
     if laid:
         logger.info("Laid down %d scenario session(s) from %s", len(laid), path)
-    return LayDownReport(laid=tuple(laid), incomplete=tuple(incomplete), seed_removed=removed)
+    return LayDownReport(
+        laid=tuple(laid),
+        incomplete=tuple(incomplete),
+        seed_removed=seed_removed,
+        removed=tuple(removed),
+    )
+
+
+def _remove_earlier(app, listed: set[Any]) -> tuple[list[str], list[str]]:
+    """Remove the scenario transcripts *listed* does not name: those removed, those kept."""
+    from osprey.interfaces.web_terminal.routes.session import remove_seeded_session
+
+    removed: list[str] = []
+    kept: list[str] = []
+    for tid in sorted(session_meta.scenario_ids(app) - listed):
+        try:
+            refusal = remove_seeded_session(app, tid)
+        except Exception:
+            logger.warning("Scenario session %s could not be removed", tid, exc_info=True)
+            kept.append(tid)
+            continue
+        if refusal:
+            logger.info("Scenario session %s is kept for now: %s", tid, refusal)
+            kept.append(tid)
+        else:
+            removed.append(tid)
+    return removed, kept
 
 
 def _cli_version(app) -> str:
@@ -186,7 +242,16 @@ def _lay_down_session(
     plain = {k: v for k, v in raw.items() if k not in _SESSION_EXTRA_KEYS}
     plain["parts"] = [{k: v for k, v in p.items() if k != "transcript_id"} for p in parts_raw]
     resolved = from_dict(plain, prefix=f"session {key}")
-    parts = list(zip(resolved.parts, transcript_ids, strict=True))
+    # A part the operator deleted stays deleted.
+    deleted = session_meta.deleted_ids(app)
+    parts = [
+        (part, tid)
+        for part, tid in zip(resolved.parts, transcript_ids, strict=True)
+        if tid not in deleted
+    ]
+    if not parts:
+        return
+    transcript_ids = [tid for _, tid in parts]
 
     # 1. Transcripts, each written only when absent.
     cwd = getattr(app.state, "project_cwd", None)
@@ -227,6 +292,8 @@ def _lay_down_session(
     if store is None:
         raise RuntimeError(f"no artifact store to save the artifacts of {key} into")
     for artifact in artifacts:
+        if artifact["transcript_id"] in deleted:
+            continue
         if store.get_entry(artifact["entry_id"]) is not None:
             continue
         store.save_file(
