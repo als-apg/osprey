@@ -1993,3 +1993,101 @@ class TestStoreExtentWithoutDocker:
 
         assert metadata.description == "the MongoDB archive could not be read: ConnectionError"
         assert extent.reason == "the MongoDB archive could not be read: ConnectionError"
+
+
+# ---------------------------------------------------------------------------
+# Waveforms the archive stores as block means
+# ---------------------------------------------------------------------------
+
+IMAGE_CHANNEL = "CAM:image"
+
+
+def _image_documents(count: int, *, limit: int | None = 6, start: int = 0):
+    """``count`` archived frames of [3, 5], reduced to ``limit`` elements or whole."""
+    import numpy as np
+
+    from osprey_connectors.simulation.archive import SeedKnobs, waveform_document
+
+    knobs = SeedKnobs(waveform_max_elements=limit or 15, waveform_oversize="downsample")
+    stored = knobs.stored_waveform(IMAGE_CHANNEL, [3, 5])
+    return [
+        waveform_document(
+            IMAGE_CHANNEL,
+            WAVEFORM_T0 + timedelta(minutes=start + i),
+            np.arange(15, dtype=np.uint16) + i,
+            expire_at=WAVEFORM_EXPIRES,
+            stored=stored,
+        )
+        for i in range(count)
+    ]
+
+
+class TestReducedWaveformRead:
+    """A read reports the stored shape and the reduction, never the channel's shape."""
+
+    WINDOW = {
+        "start_date": WAVEFORM_T0 - timedelta(minutes=1),
+        "end_date": WAVEFORM_T0 + timedelta(hours=1),
+    }
+
+    @pytest.mark.asyncio
+    async def test_the_frame_states_the_reduction_of_a_reduced_channel(self):
+        connector = _waveform_connector(waveforms=_image_documents(2) + _sek_documents(2))
+
+        df = await connector.get_data(channels=[IMAGE_CHANNEL, WAVEFORM_CHANNEL], **self.WINDOW)
+
+        assert df.attrs["waveform_reductions"] == {
+            IMAGE_CHANNEL: {
+                "shape": [3, 5],
+                "stored_shape": [2, 3],
+                "factors": [2, 2],
+                "values": "mean",
+            }
+        }
+        traces = list(df[df["channel"] == IMAGE_CHANNEL]["value"])
+        assert traces == [
+            [3.0, 5.0, 6.5, 10.5, 12.5, 14.0],
+            [4.0, 6.0, 7.5, 11.5, 13.5, 15.0],
+        ]
+
+    @pytest.mark.asyncio
+    async def test_a_read_of_whole_traces_states_no_reduction(self):
+        connector = _waveform_connector(
+            scalars=_scalar_documents(), waveforms=_image_documents(2, limit=None)
+        )
+
+        df = await connector.get_data(channels=[IMAGE_CHANNEL, "BEAM:CURRENT"], **self.WINDOW)
+
+        assert df.attrs["waveform_reductions"] == {}
+        assert [len(v) for v in df[df["channel"] == IMAGE_CHANNEL]["value"]] == [15, 15]
+
+    @pytest.mark.asyncio
+    async def test_a_window_holding_one_channel_under_two_reductions_is_refused(self):
+        documents = _image_documents(2) + _image_documents(2, limit=None, start=10)
+        connector = _waveform_connector(waveforms=documents)
+
+        with pytest.raises(ValueError, match="more than one reduction") as excinfo:
+            await connector.get_data(channels=[IMAGE_CHANNEL], **self.WINDOW)
+
+        assert IMAGE_CHANNEL in str(excinfo.value)
+
+    @pytest.mark.asyncio
+    async def test_the_reduction_is_asked_of_the_waveform_store_only(self):
+        connector = _waveform_connector(scalars=_scalar_documents(), waveforms=_image_documents(1))
+        asked: dict[str, dict] = {}
+        for name, store in (
+            ("scalars", connector._collection),
+            ("waveforms", connector._waveforms),
+        ):
+            find = store.find
+
+            def recording(query, projection, _name=name, _find=find):
+                asked[_name] = dict(projection)
+                return _find(query, projection)
+
+            store.find = recording
+
+        await connector.get_data(channels=[IMAGE_CHANNEL, "BEAM:CURRENT"], **self.WINDOW)
+
+        assert asked["waveforms"]["reduction"] == 1
+        assert "reduction" not in asked["scalars"]
