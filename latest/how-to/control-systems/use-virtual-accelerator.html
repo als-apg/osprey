@@ -2231,8 +2231,11 @@ turn record that is not a float, and an input whose
 <code class="docutils literal notranslate"><span class="pre">engine</span></code> is not one <code class="docutils literal notranslate"><span class="pre">{signal:</span> <span class="pre">...}</span></code> the ring reads. The model fails to
 build, with the text in its status channel, when an <code class="docutils literal notranslate"><span class="pre">rf_switch</span></code> is wired
 over a deck with no RF cavity. The container refuses to start when an array
-is larger than the configuration’s <code class="docutils literal notranslate"><span class="pre">max_array_bytes</span></code> at 8 bytes a sample,
-naming the channel and both sizes.</p>
+is larger than the configuration’s <code class="docutils literal notranslate"><span class="pre">max_array_bytes</span></code>, naming the channel and
+both sizes. A sample counts as Channel Access carries it: 8 bytes for a
+waveform of a float <code class="docutils literal notranslate"><span class="pre">element_type</span></code>, which is every waveform that states
+none, and of <code class="docutils literal notranslate"><span class="pre">uint32</span></code>; 4 bytes for <code class="docutils literal notranslate"><span class="pre">uint16</span></code> and <code class="docutils literal notranslate"><span class="pre">int32</span></code>; 2 for
+<code class="docutils literal notranslate"><span class="pre">int16</span></code>; 1 for <code class="docutils literal notranslate"><span class="pre">uint8</span></code> and <code class="docutils literal notranslate"><span class="pre">int8</span></code>.</p>
 <p><strong>The response matrix.</strong> <code class="docutils literal notranslate"><span class="pre">model_response_matrix</span></code> takes <code class="docutils literal notranslate"><span class="pre">kind</span></code>, in the
 Python executor tool (<a class="reference internal" href="../../reference/contracts/python-executor.html"><span class="doc">Python Executor Contract</span></a>) and in
 <code class="docutils literal notranslate"><span class="pre">osprey.apps.sdk</span></code>: <code class="docutils literal notranslate"><span class="pre">orbit</span></code> (the default) or <code class="docutils literal notranslate"><span class="pre">trajectory</span></code>. The

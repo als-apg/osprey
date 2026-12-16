@@ -597,9 +597,14 @@
 <div class="viewcode-block" id="SeedRecord">
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.records.SeedRecord">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">SeedRecord</span><span class="p">(</span><span class="n">TypedDict</span><span class="p">,</span> <span class="n">total</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;One channel&#39;s seed in ``seeds.json``.&quot;&quot;&quot;</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;One channel&#39;s seed in ``seeds.json``.</span>
+
+<span class="sd">    A waveform&#39;s start value is ``nominal``, a list, or ``nominal_array``, the</span>
+<span class="sd">    path under the view of a NumPy array file; a seed states at most one.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="n">nominal</span><span class="p">:</span> <span class="nb">object</span>
+    <span class="n">nominal_array</span><span class="p">:</span> <span class="nb">str</span>
     <span class="n">noise</span><span class="p">:</span> <span class="n">NoiseRecord</span>
     <span class="n">drift</span><span class="p">:</span> <span class="n">_WanderRecord</span>
     <span class="n">clamp</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span>
@@ -621,7 +626,8 @@
 <span class="sd">    ``value_range`` is ``[min, max]`` when the channel&#39;s limits record states</span>
 <span class="sd">    both, else ``None``. ``started_by`` names the command whose write moves a</span>
 <span class="sd">    setpoint&#39;s readback to the setpoint&#39;s held value; only a setpoint the</span>
-<span class="sd">    texture serves states it.</span>
+<span class="sd">    texture serves states it. ``element_type`` is the type of a waveform&#39;s</span>
+<span class="sd">    elements, stated unless it is ``float64``.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="n">address</span><span class="p">:</span> <span class="nb">str</span>
@@ -637,7 +643,8 @@
     <span class="n">options</span><span class="p">:</span> <span class="n">NotRequired</span><span class="p">[</span><span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>
     <span class="n">shape</span><span class="p">:</span> <span class="n">NotRequired</span><span class="p">[</span><span class="n">Sequence</span><span class="p">[</span><span class="nb">int</span><span class="p">]]</span>
     <span class="n">precision</span><span class="p">:</span> <span class="n">NotRequired</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>
-    <span class="n">started_by</span><span class="p">:</span> <span class="n">NotRequired</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span></div>
+    <span class="n">started_by</span><span class="p">:</span> <span class="n">NotRequired</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
+    <span class="n">element_type</span><span class="p">:</span> <span class="n">NotRequired</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span></div>
 
 
 

@@ -1446,6 +1446,39 @@ facility tree, names no file there, or sits beside <code class="docutils literal
 channel, and with <code class="docutils literal notranslate"><span class="pre">value-invalid</span></code> when the channel is no waveform, the file
 holds a word that is no finite number, or it holds another count of numbers
 than the channel’s <code class="docutils literal notranslate"><span class="pre">shape</span></code> takes.</p>
+<p>A waveform channel holds 64-bit floats unless its record states
+<code class="docutils literal notranslate"><span class="pre">element_type</span></code>: one of <code class="docutils literal notranslate"><span class="pre">float64</span></code>, <code class="docutils literal notranslate"><span class="pre">float32</span></code>, <code class="docutils literal notranslate"><span class="pre">uint8</span></code>, <code class="docutils literal notranslate"><span class="pre">int8</span></code>,
+<code class="docutils literal notranslate"><span class="pre">uint16</span></code>, <code class="docutils literal notranslate"><span class="pre">int16</span></code>, <code class="docutils literal notranslate"><span class="pre">uint32</span></code> and <code class="docutils literal notranslate"><span class="pre">int32</span></code>. The simulator serves the
+channel in that type. A spectrum of counts, each a 32-bit unsigned integer,
+as its channel record:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ES1:DET:MCA:01:SPECTRUM:WAVEFORM</span>
+<span class="w">  </span><span class="s">&#39;on&#39;</span><span class="p p-Indicator">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">device</span><span class="p">:</span><span class="w"> </span><span class="nv">ES1-MCA01</span><span class="p p-Indicator">}</span>
+<span class="w">  </span><span class="nt">signal</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">spectrum_readback</span>
+<span class="w">  </span><span class="nt">value_type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">waveform</span>
+<span class="w">  </span><span class="nt">element_type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">uint32</span>
+<span class="w">  </span><span class="nt">shape</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">1024</span><span class="p p-Indicator">]</span>
+</pre></div>
+</div>
+<p>and its seed, which names an array file:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="c1"># the same channel, seeded from an array file</span>
+<span class="nt">ES1:DET:MCA:01:SPECTRUM:WAVEFORM</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">nominal_file</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">simulation/values/mca_spectrum.npy</span>
+</pre></div>
+</div>
+<p>A <code class="docutils literal notranslate"><span class="pre">nominal_file</span></code> whose name ends in <code class="docutils literal notranslate"><span class="pre">.npy</span></code> is a NumPy array file, as
+<code class="docutils literal notranslate"><span class="pre">numpy.save</span></code> writes it. The build reads its header only and copies the file
+into the simulator view, so a camera frame of a million pixels is never a list. The
+file’s array has the channel’s <code class="docutils literal notranslate"><span class="pre">shape</span></code>, or one dimension of as many
+elements, and the channel’s <code class="docutils literal notranslate"><span class="pre">element_type</span></code>; the build stops with
+<code class="docutils literal notranslate"><span class="pre">value-invalid</span></code> when it has another, or when the file is in Fortran order,
+in another byte order than the machine’s, holds Python objects or records, or
+is cut short. A text file or an inline <code class="docutils literal notranslate"><span class="pre">nominal</span></code> seeds a typed waveform as
+well: for an integer type every number is whole and inside the type’s range,
+or the build stops with <code class="docutils literal notranslate"><span class="pre">value-invalid</span></code>. <code class="docutils literal notranslate"><span class="pre">pulse</span></code> on a waveform of an
+integer type stops the build with <code class="docutils literal notranslate"><span class="pre">seed-invalid</span></code>, and <code class="docutils literal notranslate"><span class="pre">noise</span></code> and
+<code class="docutils literal notranslate"><span class="pre">drift</span></code> are for float channels, not waveforms. A client’s write to a typed
+waveform is refused whole when one element is no whole number or lies outside
+the type’s range; nothing is wrapped.</p>
 <p><code class="docutils literal notranslate"><span class="pre">pulse</span></code> gives a waveform channel its trace. It names two other channels:
 <code class="docutils literal notranslate"><span class="pre">driver</span></code>, whose reading scales the trace, and <code class="docutils literal notranslate"><span class="pre">enable</span></code>, which switches it
 on. The trace’s shape is fixed in code, not in the seed; with <code class="docutils literal notranslate"><span class="pre">enable</span></code> off

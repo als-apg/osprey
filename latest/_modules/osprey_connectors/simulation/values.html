@@ -444,6 +444,12 @@
 <span class="sd">* ``string`` -&gt; ``str``;</span>
 <span class="sd">* ``waveform`` -&gt; a flat, row-major ``list[float]`` whose length is the</span>
 <span class="sd">  product of ``shape``.</span>
+
+<span class="sd">A waveform channel states the type of its elements as ``element_type``, one of</span>
+<span class="sd">eight numeric types; one that states none holds 64-bit floats. The stored</span>
+<span class="sd">representation is the same list for every element type; an integer type takes</span>
+<span class="sd">whole numbers inside its range, and ``float32`` numbers a 32-bit float holds</span>
+<span class="sd">as finite.</span>
 <span class="sd">&quot;&quot;&quot;</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
@@ -451,6 +457,7 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">math</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">numbers</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Mapping</span><span class="p">,</span> <span class="n">Sequence</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">types</span><span class="w"> </span><span class="kn">import</span> <span class="n">MappingProxyType</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">TYPE_CHECKING</span><span class="p">,</span>
     <span class="n">Literal</span><span class="p">,</span>
@@ -480,6 +487,24 @@
 <span class="c1">#: A channel value in its stored representation.</span>
 <span class="n">StoredValue</span><span class="p">:</span> <span class="n">TypeAlias</span> <span class="o">=</span> <span class="nb">float</span> <span class="o">|</span> <span class="nb">int</span> <span class="o">|</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span>
 
+<span class="c1">#: The element type of a waveform channel that states none.</span>
+<span class="n">_DEFAULT_ELEMENT_TYPE</span> <span class="o">=</span> <span class="s2">&quot;float64&quot;</span>
+<span class="c1">#: The element types a waveform channel may state, each with the bytes of one element.</span>
+<span class="n">_ELEMENT_BYTES</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="n">MappingProxyType</span><span class="p">(</span>
+    <span class="p">{</span>
+        <span class="s2">&quot;float64&quot;</span><span class="p">:</span> <span class="mi">8</span><span class="p">,</span>
+        <span class="s2">&quot;float32&quot;</span><span class="p">:</span> <span class="mi">4</span><span class="p">,</span>
+        <span class="s2">&quot;uint8&quot;</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span>
+        <span class="s2">&quot;int8&quot;</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span>
+        <span class="s2">&quot;uint16&quot;</span><span class="p">:</span> <span class="mi">2</span><span class="p">,</span>
+        <span class="s2">&quot;int16&quot;</span><span class="p">:</span> <span class="mi">2</span><span class="p">,</span>
+        <span class="s2">&quot;uint32&quot;</span><span class="p">:</span> <span class="mi">4</span><span class="p">,</span>
+        <span class="s2">&quot;int32&quot;</span><span class="p">:</span> <span class="mi">4</span><span class="p">,</span>
+    <span class="p">}</span>
+<span class="p">)</span>
+<span class="c1">#: The largest finite 32-bit float.</span>
+<span class="n">_FLOAT32_MAX</span> <span class="o">=</span> <span class="mf">3.4028234663852886e38</span>
+
 <span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span>
     <span class="s2">&quot;DEFAULT_BOOL_OPTIONS&quot;</span><span class="p">,</span>
     <span class="s2">&quot;DEFAULT_VALUE_TYPE&quot;</span><span class="p">,</span>
@@ -499,6 +524,24 @@
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Whether a channel of ``value_type`` carries a trace rather than a scalar.&quot;&quot;&quot;</span>
     <span class="k">return</span> <span class="n">value_type</span> <span class="o">==</span> <span class="n">_WAVEFORM</span></div>
 
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_element_span</span><span class="p">(</span><span class="n">element_type</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="nb">bool</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The least and greatest number ``element_type`` takes, and whether only whole ones.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        ValueError: ``element_type`` is none of the eight.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="n">element_type</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">_ELEMENT_BYTES</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">&quot;unknown element_type </span><span class="si">{</span><span class="n">element_type</span><span class="si">!r}</span><span class="s2"> (expected one of </span><span class="si">{</span><span class="nb">list</span><span class="p">(</span><span class="n">_ELEMENT_BYTES</span><span class="p">)</span><span class="si">}</span><span class="s2">)&quot;</span>
+        <span class="p">)</span>
+    <span class="k">if</span> <span class="n">element_type</span> <span class="o">==</span> <span class="s2">&quot;float32&quot;</span><span class="p">:</span>
+        <span class="k">return</span> <span class="o">-</span><span class="n">_FLOAT32_MAX</span><span class="p">,</span> <span class="n">_FLOAT32_MAX</span><span class="p">,</span> <span class="kc">False</span>
+    <span class="n">bits</span> <span class="o">=</span> <span class="mi">8</span> <span class="o">*</span> <span class="n">_ELEMENT_BYTES</span><span class="p">[</span><span class="n">element_type</span><span class="p">]</span>
+    <span class="k">if</span> <span class="n">element_type</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">&quot;u&quot;</span><span class="p">):</span>
+        <span class="k">return</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">2</span><span class="o">**</span><span class="n">bits</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="kc">True</span>
+    <span class="k">return</span> <span class="o">-</span><span class="p">(</span><span class="mi">2</span> <span class="o">**</span> <span class="p">(</span><span class="n">bits</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)),</span> <span class="mi">2</span> <span class="o">**</span> <span class="p">(</span><span class="n">bits</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="kc">True</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_refuse</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span> <span class="n">value_type</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">reason</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="ne">ValueError</span><span class="p">:</span>
@@ -616,6 +659,7 @@
     <span class="n">value_type</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;float&quot;</span><span class="p">],</span>
     <span class="n">options</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">shape</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">element_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span> <span class="o">...</span>
 <span class="nd">@overload</span>
 <span class="k">def</span><span class="w"> </span><span class="nf">coerce</span><span class="p">(</span>
@@ -623,6 +667,7 @@
     <span class="n">value_type</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;int&quot;</span><span class="p">],</span>
     <span class="n">options</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">shape</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">element_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span> <span class="o">...</span>
 <span class="nd">@overload</span>
 <span class="k">def</span><span class="w"> </span><span class="nf">coerce</span><span class="p">(</span>
@@ -630,6 +675,7 @@
     <span class="n">value_type</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;bool&quot;</span><span class="p">,</span> <span class="s2">&quot;enum&quot;</span><span class="p">,</span> <span class="s2">&quot;string&quot;</span><span class="p">],</span>
     <span class="n">options</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">shape</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">element_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span> <span class="o">...</span>
 <span class="nd">@overload</span>
 <span class="k">def</span><span class="w"> </span><span class="nf">coerce</span><span class="p">(</span>
@@ -637,6 +683,7 @@
     <span class="n">value_type</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;waveform&quot;</span><span class="p">],</span>
     <span class="n">options</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">shape</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">element_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">]:</span> <span class="o">...</span>
 <span class="nd">@overload</span>
 <span class="k">def</span><span class="w"> </span><span class="nf">coerce</span><span class="p">(</span>
@@ -644,6 +691,7 @@
     <span class="n">value_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">options</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">shape</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">element_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">StoredValue</span><span class="p">:</span> <span class="o">...</span>
 <div class="viewcode-block" id="coerce">
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.values.coerce">[docs]</a>
@@ -652,6 +700,7 @@
     <span class="n">value_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">options</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">shape</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">element_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">StoredValue</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Coerce ``value`` to the stored representation of ``value_type``.</span>
 
@@ -663,13 +712,18 @@
 <span class="sd">        shape: The dimensions of a ``waveform`` channel, or the length of a</span>
 <span class="sd">            long-text ``string`` channel; a ``string`` channel without it</span>
 <span class="sd">            is short text.</span>
+<span class="sd">        element_type: The element type of a ``waveform`` channel, one of</span>
+<span class="sd">            ``float64``, ``float32``, ``uint8``, ``int8``, ``uint16``, ``int16``,</span>
+<span class="sd">            ``uint32`` and ``int32``; ``None`` means ``float64``. Read for a</span>
+<span class="sd">            waveform only.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        The coerced value in its stored representation.</span>
 
 <span class="sd">    Raises:</span>
 <span class="sd">        ValueError: The value is refused for the type; the message names the</span>
-<span class="sd">            type and the value.</span>
+<span class="sd">            type and the value. A waveform element its ``element_type`` does</span>
+<span class="sd">            not take is named alone, without the array.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="n">value_type</span> <span class="o">=</span> <span class="n">value_type</span> <span class="ow">or</span> <span class="n">DEFAULT_VALUE_TYPE</span>
     <span class="k">if</span> <span class="n">value_type</span> <span class="o">==</span> <span class="s2">&quot;float&quot;</span><span class="p">:</span>
@@ -712,7 +766,21 @@
             <span class="k">raise</span> <span class="n">_refuse</span><span class="p">(</span>
                 <span class="n">value</span><span class="p">,</span> <span class="n">value_type</span><span class="p">,</span> <span class="sa">f</span><span class="s2">&quot;expected </span><span class="si">{</span><span class="n">size</span><span class="si">}</span><span class="s2"> values for shape </span><span class="si">{</span><span class="nb">list</span><span class="p">(</span><span class="n">shape</span><span class="w"> </span><span class="ow">or</span><span class="w"> </span><span class="p">())</span><span class="si">}</span><span class="s2">&quot;</span>
             <span class="p">)</span>
-        <span class="k">return</span> <span class="p">[</span><span class="nb">float</span><span class="p">(</span><span class="n">item</span><span class="p">)</span> <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">reals</span><span class="p">]</span>
+        <span class="n">stored</span> <span class="o">=</span> <span class="p">[</span><span class="nb">float</span><span class="p">(</span><span class="n">item</span><span class="p">)</span> <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">reals</span><span class="p">]</span>
+        <span class="k">if</span> <span class="n">element_type</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">element_type</span> <span class="o">!=</span> <span class="n">_DEFAULT_ELEMENT_TYPE</span><span class="p">:</span>
+            <span class="n">low</span><span class="p">,</span> <span class="n">high</span><span class="p">,</span> <span class="n">whole</span> <span class="o">=</span> <span class="n">_element_span</span><span class="p">(</span><span class="n">element_type</span><span class="p">)</span>
+            <span class="k">for</span> <span class="n">number</span> <span class="ow">in</span> <span class="n">stored</span><span class="p">:</span>
+                <span class="k">if</span> <span class="n">whole</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">number</span><span class="o">.</span><span class="n">is_integer</span><span class="p">():</span>
+                    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                        <span class="sa">f</span><span class="s2">&quot;a waveform of </span><span class="si">{</span><span class="n">element_type</span><span class="si">}</span><span class="s2"> takes whole numbers, and </span><span class="si">{</span><span class="n">number</span><span class="si">!r}</span><span class="s2"> is &quot;</span>
+                        <span class="s2">&quot;no whole number&quot;</span>
+                    <span class="p">)</span>
+                <span class="k">if</span> <span class="ow">not</span> <span class="n">low</span> <span class="o">&lt;=</span> <span class="n">number</span> <span class="o">&lt;=</span> <span class="n">high</span><span class="p">:</span>
+                    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                        <span class="sa">f</span><span class="s2">&quot;a waveform of </span><span class="si">{</span><span class="n">element_type</span><span class="si">}</span><span class="s2"> takes </span><span class="si">{</span><span class="n">low</span><span class="si">}</span><span class="s2"> to </span><span class="si">{</span><span class="n">high</span><span class="si">}</span><span class="s2">, and &quot;</span>
+                        <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="nb">int</span><span class="p">(</span><span class="n">number</span><span class="p">)</span><span class="w"> </span><span class="k">if</span><span class="w"> </span><span class="n">whole</span><span class="w"> </span><span class="k">else</span><span class="w"> </span><span class="n">number</span><span class="si">!r}</span><span class="s2"> is outside </span><span class="si">{</span><span class="n">element_type</span><span class="si">}</span><span class="s2">&quot;</span>
+                    <span class="p">)</span>
+        <span class="k">return</span> <span class="n">stored</span>
     <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;unknown value_type </span><span class="si">{</span><span class="n">value_type</span><span class="si">!r}</span><span class="s2"> (expected one of </span><span class="si">{</span><span class="nb">list</span><span class="p">(</span><span class="n">_VALUE_TYPES</span><span class="p">)</span><span class="si">}</span><span class="s2">)&quot;</span><span class="p">)</span></div>
 
 

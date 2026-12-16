@@ -509,6 +509,7 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">math</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callable</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">,</span> <span class="n">Sequence</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span><span class="p">,</span> <span class="n">Final</span><span class="p">,</span> <span class="n">Literal</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
@@ -570,6 +571,11 @@
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;A channel record&#39;s ``value_type``, ``float`` when it states none.&quot;&quot;&quot;</span>
     <span class="k">return</span> <span class="n">channel</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;value_type&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="n">values</span><span class="o">.</span><span class="n">DEFAULT_VALUE_TYPE</span></div>
 
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_channel_dtype</span><span class="p">(</span><span class="n">channel</span><span class="p">:</span> <span class="n">ChannelRecord</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">dtype</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">generic</span><span class="p">[</span><span class="nb">object</span><span class="p">]]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The dtype of a waveform channel&#39;s array: its ``element_type``, ``float64`` without one.&quot;&quot;&quot;</span>
+    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">dtype</span><span class="p">(</span><span class="n">channel</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;element_type&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="s2">&quot;float64&quot;</span><span class="p">)</span>
 
 
 <div class="viewcode-block" id="is_float_channel">
@@ -649,8 +655,8 @@
 <span class="sd">    A setpoint the view marks writable is settable; every other channel is</span>
 <span class="sd">    read-only. ``value_type`` picks the class: an ``EnumVariable`` over the</span>
 <span class="sd">    channel&#39;s labels for ``bool`` and ``enum``, a ``StrVariable`` for</span>
-<span class="sd">    ``string``, an ``NDVariable`` of the channel&#39;s ``shape`` for</span>
-<span class="sd">    ``waveform``, an ``IntVariable`` for ``int`` and a ``ScalarVariable``</span>
+<span class="sd">    ``string``, an ``NDVariable`` of the channel&#39;s ``shape`` and</span>
+<span class="sd">    ``element_type`` for ``waveform``, an ``IntVariable`` for ``int`` and a ``ScalarVariable``</span>
 <span class="sd">    otherwise, each bounded by the view&#39;s ``value_range``.</span>
 
 <span class="sd">    Args:</span>
@@ -678,10 +684,12 @@
         <span class="p">)</span>
     <span class="k">if</span> <span class="n">value_type</span> <span class="o">==</span> <span class="s2">&quot;waveform&quot;</span><span class="p">:</span>
         <span class="n">shape</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">size</span><span class="p">)</span> <span class="k">for</span> <span class="n">size</span> <span class="ow">in</span> <span class="n">channel</span><span class="p">[</span><span class="s2">&quot;shape&quot;</span><span class="p">])</span>
+        <span class="n">dtype</span> <span class="o">=</span> <span class="n">_channel_dtype</span><span class="p">(</span><span class="n">channel</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">NDVariable</span><span class="p">(</span>
             <span class="n">name</span><span class="o">=</span><span class="n">address</span><span class="p">,</span>
             <span class="n">shape</span><span class="o">=</span><span class="n">shape</span><span class="p">,</span>
-            <span class="n">default_value</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">nominal</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">shape</span><span class="p">),</span>
+            <span class="n">dtype</span><span class="o">=</span><span class="n">dtype</span><span class="p">,</span>
+            <span class="n">default_value</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">nominal</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">dtype</span><span class="p">)</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">shape</span><span class="p">),</span>
             <span class="n">unit</span><span class="o">=</span><span class="n">unit</span><span class="p">,</span>
             <span class="n">read_only</span><span class="o">=</span><span class="n">read_only</span><span class="p">,</span>
         <span class="p">)</span>
@@ -717,6 +725,13 @@
 <span class="sd">            ``channels[]``).</span>
 <span class="sd">        seeds: The view&#39;s ``seeds.json`` document (``seeds`` by address).</span>
 <span class="sd">        clock: Returns the current instant in epoch seconds.</span>
+<span class="sd">        view_dir: The view&#39;s directory, which a seed&#39;s ``nominal_array`` is</span>
+<span class="sd">            read from; ``None`` for a view whose seeds name no array.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        ValueError: A seed&#39;s ``nominal_array`` is not its channel&#39;s array: it</span>
+<span class="sd">            is no NumPy array file, or of another shape or element type; or a</span>
+<span class="sd">            seed names one and ``view_dir`` is ``None``.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
 <div class="viewcode-block" id="TextureModel.__init__">
@@ -727,8 +742,10 @@
         <span class="n">seeds</span><span class="p">:</span> <span class="n">SeedsDocument</span><span class="p">,</span>
         <span class="o">*</span><span class="p">,</span>
         <span class="n">clock</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[],</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">,</span>
+        <span class="n">view_dir</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_clock</span> <span class="o">=</span> <span class="n">clock</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_view_dir</span> <span class="o">=</span> <span class="n">view_dir</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_motion_clock</span> <span class="o">=</span> <span class="n">clock</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_seeds</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">SeedRecord</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
             <span class="nb">str</span><span class="p">(</span><span class="n">address</span><span class="p">):</span> <span class="n">seed</span> <span class="k">for</span> <span class="n">address</span><span class="p">,</span> <span class="n">seed</span> <span class="ow">in</span> <span class="p">(</span><span class="n">seeds</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;seeds&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
@@ -834,8 +851,54 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">_coerce</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">address</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">values</span><span class="o">.</span><span class="n">StoredValue</span><span class="p">:</span>
         <span class="n">channel</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_channels</span><span class="p">[</span><span class="n">address</span><span class="p">]</span>
         <span class="k">return</span> <span class="n">values</span><span class="o">.</span><span class="n">coerce</span><span class="p">(</span>
-            <span class="n">value</span><span class="p">,</span> <span class="n">channel_value_type</span><span class="p">(</span><span class="n">channel</span><span class="p">),</span> <span class="n">channel</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;options&quot;</span><span class="p">),</span> <span class="n">channel</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;shape&quot;</span><span class="p">)</span>
+            <span class="n">value</span><span class="p">,</span>
+            <span class="n">channel_value_type</span><span class="p">(</span><span class="n">channel</span><span class="p">),</span>
+            <span class="n">channel</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;options&quot;</span><span class="p">),</span>
+            <span class="n">channel</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;shape&quot;</span><span class="p">),</span>
+            <span class="n">channel</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;element_type&quot;</span><span class="p">),</span>
         <span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_seed_array</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">address</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">named</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;The array file ``named`` under the view, as the start value of ``address``.</span>
+
+<span class="sd">        The file is the channel&#39;s array: of its element type, and of its shape</span>
+<span class="sd">        or as many elements in one dimension. It is loaded without unpickling.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            ValueError: The file is not that array, or the model has no view</span>
+<span class="sd">                directory to read it from.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">channel</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_channels</span><span class="p">[</span><span class="n">address</span><span class="p">]</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_view_dir</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;the seed of </span><span class="si">{</span><span class="n">address</span><span class="si">}</span><span class="s2"> names the array </span><span class="si">{</span><span class="n">named</span><span class="si">}</span><span class="s2">, and the model was given &quot;</span>
+                <span class="s2">&quot;no view directory to read it from&quot;</span>
+            <span class="p">)</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">array</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_view_dir</span> <span class="o">/</span> <span class="n">named</span><span class="p">,</span> <span class="n">allow_pickle</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+        <span class="k">except</span> <span class="p">(</span><span class="ne">OSError</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">)</span> <span class="k">as</span> <span class="n">refusal</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;the seed of </span><span class="si">{</span><span class="n">address</span><span class="si">}</span><span class="s2"> names </span><span class="si">{</span><span class="n">named</span><span class="si">}</span><span class="s2">, which is no NumPy array file of &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;numbers: </span><span class="si">{</span><span class="n">refusal</span><span class="si">}</span><span class="s2">&quot;</span>
+            <span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="kc">None</span>
+        <span class="n">shape</span> <span class="o">=</span> <span class="p">[</span><span class="nb">int</span><span class="p">(</span><span class="n">size</span><span class="p">)</span> <span class="k">for</span> <span class="n">size</span> <span class="ow">in</span> <span class="n">channel</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;shape&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">()]</span>
+        <span class="n">dtype</span> <span class="o">=</span> <span class="n">_channel_dtype</span><span class="p">(</span><span class="n">channel</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">array</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">)</span> <span class="ow">or</span> <span class="n">array</span><span class="o">.</span><span class="n">dtype</span> <span class="o">!=</span> <span class="n">dtype</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;the seed of </span><span class="si">{</span><span class="n">address</span><span class="si">}</span><span class="s2"> names </span><span class="si">{</span><span class="n">named</span><span class="si">}</span><span class="s2">, which holds &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="nb">getattr</span><span class="p">(</span><span class="n">array</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;dtype&#39;</span><span class="p">,</span><span class="w"> </span><span class="nb">type</span><span class="p">(</span><span class="n">array</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">)</span><span class="si">}</span><span class="s2">, and the channel is </span><span class="si">{</span><span class="n">dtype</span><span class="si">}</span><span class="s2">&quot;</span>
+            <span class="p">)</span>
+        <span class="k">if</span> <span class="nb">list</span><span class="p">(</span><span class="n">array</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="n">shape</span><span class="p">,</span> <span class="p">[</span><span class="n">math</span><span class="o">.</span><span class="n">prod</span><span class="p">(</span><span class="n">shape</span><span class="p">)]):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;the seed of </span><span class="si">{</span><span class="n">address</span><span class="si">}</span><span class="s2"> names </span><span class="si">{</span><span class="n">named</span><span class="si">}</span><span class="s2">, which holds an array of shape &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">array</span><span class="o">.</span><span class="n">shape</span><span class="si">}</span><span class="s2">, and the channel&#39;s shape is </span><span class="si">{</span><span class="n">shape</span><span class="si">}</span><span class="s2">&quot;</span>
+            <span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">array</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">():</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;the seed of </span><span class="si">{</span><span class="n">address</span><span class="si">}</span><span class="s2"> names </span><span class="si">{</span><span class="n">named</span><span class="si">}</span><span class="s2">, which holds a number that is not finite&quot;</span>
+            <span class="p">)</span>
+        <span class="n">stored</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="n">array</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span>
+        <span class="k">return</span> <span class="n">stored</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_nominal</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">address</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">wiring_default</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">values</span><span class="o">.</span><span class="n">StoredValue</span><span class="p">:</span>
         <span class="n">channel</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_channels</span><span class="p">[</span><span class="n">address</span><span class="p">]</span>
@@ -845,6 +908,8 @@
             <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_coerce</span><span class="p">(</span><span class="n">address</span><span class="p">,</span> <span class="n">held</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">seed</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;nominal&quot;</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_coerce</span><span class="p">(</span><span class="n">address</span><span class="p">,</span> <span class="n">seed</span><span class="p">[</span><span class="s2">&quot;nominal&quot;</span><span class="p">])</span>
+        <span class="k">if</span> <span class="n">seed</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;nominal_array&quot;</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_seed_array</span><span class="p">(</span><span class="n">address</span><span class="p">,</span> <span class="n">seed</span><span class="p">[</span><span class="s2">&quot;nominal_array&quot;</span><span class="p">])</span>
         <span class="k">if</span> <span class="n">wiring_default</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_coerce</span><span class="p">(</span><span class="n">address</span><span class="p">,</span> <span class="n">wiring_default</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">values</span><span class="o">.</span><span class="n">zero</span><span class="p">(</span>
@@ -1236,7 +1301,7 @@
             <span class="k">elif</span> <span class="n">values</span><span class="o">.</span><span class="n">is_waveform</span><span class="p">(</span><span class="n">channel_value_type</span><span class="p">(</span><span class="n">channel</span><span class="p">)):</span>
                 <span class="n">record</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_pulse</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
                 <span class="n">array</span> <span class="o">=</span> <span class="n">held</span> <span class="k">if</span> <span class="n">record</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="bp">self</span><span class="o">.</span><span class="n">_pulse_trace</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">record</span><span class="p">,</span> <span class="n">t_s</span><span class="p">)</span>
-                <span class="n">outputs</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">array</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span>
+                <span class="n">outputs</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">array</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">_channel_dtype</span><span class="p">(</span><span class="n">channel</span><span class="p">))</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span>
                     <span class="nb">tuple</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">size</span><span class="p">)</span> <span class="k">for</span> <span class="n">size</span> <span class="ow">in</span> <span class="n">channel</span><span class="p">[</span><span class="s2">&quot;shape&quot;</span><span class="p">])</span>
                 <span class="p">)</span>
             <span class="k">else</span><span class="p">:</span>

@@ -464,6 +464,14 @@
 <span class="sd">reader refuses one that is not ``{for_s}``, times nothing, or sits on a</span>
 <span class="sd">channel that is no setpoint of the view.</span>
 
+<span class="sd">A waveform&#39;s seed states its start value as ``nominal``, a list, or as</span>
+<span class="sd">``nominal_array``, the path under the view of a NumPy array file the build</span>
+<span class="sd">copied into :data:`ARRAYS_DIR`. A ``seeds.json`` that carries one states</span>
+<span class="sd">:data:`SEEDS_ARRAYS_SCHEMA`; one that carries none states :data:`SEEDS_SCHEMA`</span>
+<span class="sd">as before, and this OSPREY reads both. The reader refuses a ``nominal_array``</span>
+<span class="sd">that sits beside a ``nominal`` or names no file of the view&#39;s</span>
+<span class="sd">:data:`ARRAYS_DIR`.</span>
+
 <span class="sd">The module imports only the standard library and ``osprey_connectors``, so a</span>
 <span class="sd">reader that must not load a model can open a view.</span>
 <span class="sd">&quot;&quot;&quot;</span>
@@ -496,6 +504,7 @@
 <span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span>
     <span class="s2">&quot;ADDRESSES_FILE&quot;</span><span class="p">,</span>
     <span class="s2">&quot;ADDRESSES_SCHEMA&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;ARRAYS_DIR&quot;</span><span class="p">,</span>
     <span class="s2">&quot;COMMAND_MARK&quot;</span><span class="p">,</span>
     <span class="s2">&quot;DECKS_DIR&quot;</span><span class="p">,</span>
     <span class="s2">&quot;ENGINEER&quot;</span><span class="p">,</span>
@@ -517,6 +526,7 @@
     <span class="s2">&quot;SERVED_SIGNAL_PROPERTY&quot;</span><span class="p">,</span>
     <span class="s2">&quot;SERVER_HEALTH_SIGNALS&quot;</span><span class="p">,</span>
     <span class="s2">&quot;SCHEMAS&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;SEEDS_ARRAYS_SCHEMA&quot;</span><span class="p">,</span>
     <span class="s2">&quot;SEEDS_FILE&quot;</span><span class="p">,</span>
     <span class="s2">&quot;SEEDS_SCHEMA&quot;</span><span class="p">,</span>
     <span class="s2">&quot;SERVED_MODELS_FILE&quot;</span><span class="p">,</span>
@@ -548,6 +558,10 @@
 <span class="n">VARIABLES_SCHEMA</span> <span class="o">=</span> <span class="s2">&quot;osprey.facility.simulator/4&quot;</span>
 <span class="n">SEEDS_FILE</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="s2">&quot;seeds.json&quot;</span>
 <span class="n">SEEDS_SCHEMA</span> <span class="o">=</span> <span class="s2">&quot;osprey.facility.seeds/2&quot;</span>
+<span class="c1">#: The schema of a ``seeds.json`` in which a seed states ``nominal_array``. A</span>
+<span class="c1">#: reader from before array seeds refuses it; read as ``/2``, such a seed would</span>
+<span class="c1">#: start its channel at zeros.</span>
+<span class="n">SEEDS_ARRAYS_SCHEMA</span> <span class="o">=</span> <span class="s2">&quot;osprey.facility.seeds/3&quot;</span>
 <span class="n">SCENARIOS_FILE</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="s2">&quot;scenarios.json&quot;</span>
 <span class="n">SCENARIOS_SCHEMA</span> <span class="o">=</span> <span class="s2">&quot;osprey.facility.scenarios/3&quot;</span>
 <span class="c1">#: The view&#39;s directory holding a byte copy of each deck-bearing model&#39;s deck.</span>
@@ -557,6 +571,9 @@
 <span class="c1">#: ``scenarios/&lt;name&gt;/``. An output name of the view, not the facility tree&#39;s</span>
 <span class="c1">#: scenarios source path.</span>
 <span class="n">SCENARIOS_DIR</span> <span class="o">=</span> <span class="s2">&quot;scenarios&quot;</span>
+<span class="c1">#: The view&#39;s directory holding a byte copy of each NumPy array file a seed</span>
+<span class="c1">#: names, ``arrays/&lt;first 16 hex digits of the file&#39;s SHA-256&gt;.npy``.</span>
+<span class="n">ARRAYS_DIR</span> <span class="o">=</span> <span class="s2">&quot;arrays&quot;</span>
 
 <span class="c1">#: Each view file and the schema it carries.</span>
 <span class="n">SCHEMAS</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">MappingProxyType</span><span class="p">(</span>
@@ -569,10 +586,14 @@
     <span class="p">}</span>
 <span class="p">)</span>
 
-<span class="c1">#: The schemas this OSPREY reads besides the one it writes, per file: a released</span>
-<span class="c1">#: ``/3`` facility file reads as one whose models declare no inputs.</span>
+<span class="c1">#: The schemas this OSPREY reads besides the one :data:`SCHEMAS` names, per</span>
+<span class="c1">#: file: a released ``/3`` facility file reads as one whose models declare no</span>
+<span class="c1">#: inputs, and a ``seeds.json`` with an array seed states its own schema.</span>
 <span class="n">_ALSO_READ</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">frozenset</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="n">MappingProxyType</span><span class="p">(</span>
-    <span class="p">{</span><span class="n">VARIABLES_FILE</span><span class="p">:</span> <span class="nb">frozenset</span><span class="p">({</span><span class="s2">&quot;osprey.facility.simulator/3&quot;</span><span class="p">})}</span>
+    <span class="p">{</span>
+        <span class="n">VARIABLES_FILE</span><span class="p">:</span> <span class="nb">frozenset</span><span class="p">({</span><span class="s2">&quot;osprey.facility.simulator/3&quot;</span><span class="p">}),</span>
+        <span class="n">SEEDS_FILE</span><span class="p">:</span> <span class="nb">frozenset</span><span class="p">({</span><span class="n">SEEDS_ARRAYS_SCHEMA</span><span class="p">}),</span>
+    <span class="p">}</span>
 <span class="p">)</span>
 
 <span class="c1">#: The engine of the model that serves every channel no physics model wires.</span>
@@ -718,6 +739,8 @@
 <span class="sd">        options: An enum channel&#39;s options, or ``None``.</span>
 <span class="sd">        shape: A waveform channel&#39;s shape, or ``None``.</span>
 <span class="sd">        precision: A float channel&#39;s display precision, or ``None``.</span>
+<span class="sd">        element_type: The type of a waveform channel&#39;s elements when it is</span>
+<span class="sd">            not ``float64``, else ``None``.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="n">address</span><span class="p">:</span> <span class="nb">str</span>
@@ -733,6 +756,7 @@
     <span class="n">options</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span>
     <span class="n">shape</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span>
     <span class="n">precision</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span>
+    <span class="n">element_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
 
 <div class="viewcode-block" id="Channel.from_entry">
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.view.Channel.from_entry">[docs]</a>
@@ -759,6 +783,7 @@
                 <span class="n">options</span><span class="o">=</span><span class="nb">tuple</span><span class="p">(</span><span class="n">entry</span><span class="p">[</span><span class="s2">&quot;options&quot;</span><span class="p">])</span> <span class="k">if</span> <span class="s2">&quot;options&quot;</span> <span class="ow">in</span> <span class="n">entry</span> <span class="k">else</span> <span class="kc">None</span><span class="p">,</span>
                 <span class="n">shape</span><span class="o">=</span><span class="nb">tuple</span><span class="p">(</span><span class="n">entry</span><span class="p">[</span><span class="s2">&quot;shape&quot;</span><span class="p">])</span> <span class="k">if</span> <span class="s2">&quot;shape&quot;</span> <span class="ow">in</span> <span class="n">entry</span> <span class="k">else</span> <span class="kc">None</span><span class="p">,</span>
                 <span class="n">precision</span><span class="o">=</span><span class="n">entry</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;precision&quot;</span><span class="p">),</span>
+                <span class="n">element_type</span><span class="o">=</span><span class="n">entry</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;element_type&quot;</span><span class="p">),</span>
             <span class="p">)</span>
         <span class="k">except</span> <span class="ne">KeyError</span> <span class="k">as</span> <span class="n">missing</span><span class="p">:</span>
             <span class="k">raise</span> <span class="n">ViewSchemaError</span><span class="p">(</span>
@@ -1050,6 +1075,7 @@
                     <span class="k">elif</span> <span class="n">name</span> <span class="o">==</span> <span class="n">SEEDS_FILE</span><span class="p">:</span>
                         <span class="bp">self</span><span class="o">.</span><span class="n">_check_responds</span><span class="p">(</span><span class="n">document</span><span class="p">)</span>
                         <span class="bp">self</span><span class="o">.</span><span class="n">_check_momentary</span><span class="p">(</span><span class="n">document</span><span class="p">)</span>
+                        <span class="bp">self</span><span class="o">.</span><span class="n">_check_nominal_array</span><span class="p">(</span><span class="n">document</span><span class="p">)</span>
                     <span class="bp">self</span><span class="o">.</span><span class="n">_documents</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="n">_freeze</span><span class="p">(</span><span class="n">document</span><span class="p">)</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_documents</span><span class="p">[</span><span class="n">name</span><span class="p">]</span></div>
 
@@ -1160,6 +1186,45 @@
                     <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">SEEDS_FILE</span><span class="si">}</span><span class="s2">: the seed of </span><span class="si">{</span><span class="n">address</span><span class="si">!r}</span><span class="s2"> states `momentary`, &quot;</span>
                     <span class="sa">f</span><span class="s2">&quot;but </span><span class="si">{</span><span class="n">refusal</span><span class="si">}</span><span class="s2">: rebuild with osprey build&quot;</span>
                 <span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_check_nominal_array</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">document</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Refuse a seed whose ``nominal_array`` sits beside a ``nominal`` or names no array of the view.&quot;&quot;&quot;</span>
+        <span class="n">seeds</span> <span class="o">=</span> <span class="n">document</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;seeds&quot;</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">seeds</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">):</span>
+            <span class="k">return</span>
+        <span class="k">for</span> <span class="n">address</span><span class="p">,</span> <span class="n">seed</span> <span class="ow">in</span> <span class="n">seeds</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">seed</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">)</span> <span class="ow">or</span> <span class="s2">&quot;nominal_array&quot;</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">seed</span><span class="p">:</span>
+                <span class="k">continue</span>
+            <span class="n">named</span> <span class="o">=</span> <span class="n">seed</span><span class="p">[</span><span class="s2">&quot;nominal_array&quot;</span><span class="p">]</span>
+            <span class="n">refusal</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+            <span class="k">if</span> <span class="s2">&quot;nominal&quot;</span> <span class="ow">in</span> <span class="n">seed</span><span class="p">:</span>
+                <span class="n">refusal</span> <span class="o">=</span> <span class="s2">&quot;it states `nominal` too&quot;</span>
+            <span class="k">elif</span> <span class="p">(</span>
+                <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">named</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span>
+                <span class="ow">or</span> <span class="n">PurePosixPath</span><span class="p">(</span><span class="n">named</span><span class="p">)</span><span class="o">.</span><span class="n">parent</span> <span class="o">!=</span> <span class="n">PurePosixPath</span><span class="p">(</span><span class="n">ARRAYS_DIR</span><span class="p">)</span>
+                <span class="ow">or</span> <span class="n">PurePosixPath</span><span class="p">(</span><span class="n">named</span><span class="p">)</span><span class="o">.</span><span class="n">name</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;&quot;</span><span class="p">,</span> <span class="s2">&quot;.&quot;</span><span class="p">,</span> <span class="s2">&quot;..&quot;</span><span class="p">)</span>
+            <span class="p">):</span>
+                <span class="n">refusal</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">named</span><span class="si">!r}</span><span class="s2"> is no file of the view&#39;s </span><span class="si">{</span><span class="n">ARRAYS_DIR</span><span class="si">}</span><span class="s2">/&quot;</span>
+            <span class="k">elif</span> <span class="ow">not</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span> <span class="o">/</span> <span class="n">named</span><span class="p">)</span><span class="o">.</span><span class="n">is_file</span><span class="p">():</span>
+                <span class="n">refusal</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">&quot;the view holds no </span><span class="si">{</span><span class="n">named</span><span class="si">}</span><span class="s2">&quot;</span>
+            <span class="k">if</span> <span class="n">refusal</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="n">ViewSchemaError</span><span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">SEEDS_FILE</span><span class="si">}</span><span class="s2">: the seed of </span><span class="si">{</span><span class="n">address</span><span class="si">!r}</span><span class="s2"> states `nominal_array`, &quot;</span>
+                    <span class="sa">f</span><span class="s2">&quot;but </span><span class="si">{</span><span class="n">refusal</span><span class="si">}</span><span class="s2">: rebuild with osprey build&quot;</span>
+                <span class="p">)</span>
+
+<div class="viewcode-block" id="SimulatorView.seed_array">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.view.SimulatorView.seed_array">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">seed_array</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">address</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;The NumPy array file the seed of the channel at ``address`` starts from.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            The file, under the view&#39;s :data:`ARRAYS_DIR`, or ``None`` when</span>
+<span class="sd">            the channel has no seed or its seed states no ``nominal_array``.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">named</span> <span class="o">=</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">seed</span><span class="p">(</span><span class="n">address</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;nominal_array&quot;</span><span class="p">)</span>
+        <span class="k">return</span> <span class="kc">None</span> <span class="k">if</span> <span class="n">named</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="bp">self</span><span class="o">.</span><span class="n">path</span> <span class="o">/</span> <span class="n">named</span></div>
+
 
 <div class="viewcode-block" id="SimulatorView.warm_project">
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.view.SimulatorView.warm_project">[docs]</a>
