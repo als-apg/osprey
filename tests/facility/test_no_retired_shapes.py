@@ -46,7 +46,9 @@ SCAN_ROOTS: tuple[str, ...] = (
 #: History records that the retired names existed and when they went.
 EXCLUDED: tuple[str, ...] = ("changelog.d/", "CHANGELOG.md")
 
-#: Files that spell retired tokens as data.
+#: Files that spell retired tokens as data. ``tests/facility/test_pyaml_import.py``
+#: imports pyAML's own ``pyaml.configuration`` package, whose name the retired
+#: configuration key of that spelling shares.
 SELF_EXEMPT: tuple[str, ...] = (
     "src/osprey/profiles/config_key_manifest.yml",
     "tests/config/test_facility_keys_retired.py",
@@ -60,6 +62,7 @@ SELF_EXEMPT: tuple[str, ...] = (
     "tests/facility/golden/in_context_size.json",
     "tests/facility/test_deleted_surfaces.py",
     "tests/facility/test_no_retired_shapes.py",
+    "tests/facility/test_pyaml_import.py",
     "tests/facility/test_schema_loosenings.py",
     "tests/simulation/test_apply_imports.py",
     "tests/utils/fixtures/legacy_config_all_deleted_keys.yml",
@@ -149,6 +152,7 @@ RETIRED: tuple[str, ...] = (
     "pairing.py",
     "parse_direction_source",
     "prune_csv_build_artifacts",
+    "pyaml.configuration",
     "read_database_roster",
     "read_direction_source",
     "read_graph_roster",
