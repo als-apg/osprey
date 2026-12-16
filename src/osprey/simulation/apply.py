@@ -120,6 +120,9 @@ class ApplyResult:
     telemetry_only: bool = False
     """The target is not the one the deployment's stored data follows, so the
     logbook and the stored archive were left as they were, whatever was asked."""
+    ingested_entries: int = 0
+    """Entries from a facility logbook the logbook held; when non-zero the
+    logbook was neither purged nor seeded."""
 
 
 @dataclass
@@ -221,7 +224,8 @@ def apply_scenarios(
         seed_logbook: When True (and the project has an ``ariel`` config),
             purge and reseed the ARIEL logbook from the active scenarios'
             ``logbook`` blocks in the simulator view, so the narrative matches
-            the telemetry.
+            the telemetry. A logbook holding entries from a facility logbook
+            is left as it is (see :func:`_seed_logbook`).
         seed_archive: When True (and the project has a stored archive), rewrite
             the event windows of that archive so its history matches the
             telemetry too. A project whose history is synthesized at read time
@@ -284,6 +288,7 @@ def apply_scenarios(
 
     seeded = 0
     purged = False
+    ingested = 0
     if seed_logbook:
         ariel_config = config.get("ariel")
         if ariel_config:
@@ -294,12 +299,15 @@ def apply_scenarios(
                 )
             logbook = _view_logbook(scenarios, active, view.path / SCENARIOS_DIR)
             with seed_payload(logbook, t0) as (entries, pictures):
-                seeded, purged = _run_coro(
+                seeded, purged, ingested = _run_coro(
                     lambda: _seed_logbook(
                         ariel_config, entries, pictures, store_deadline_s=store_deadline_s
                     )
                 )
-            logger.info(f"Seeded {seeded} logbook entries (logbook purged and reseeded)")
+            if purged:
+                logger.info(f"Seeded {seeded} logbook entries (logbook purged and reseeded)")
+            else:
+                logger.info(f"Logbook left as it is: it holds {ingested} ingested entries")
         else:
             logger.info("No 'ariel' config in project; skipped logbook seeding")
 
@@ -316,6 +324,7 @@ def apply_scenarios(
         archiver=archiver,
         target=target,
         telemetry_only=telemetry_only,
+        ingested_entries=ingested,
     )
 
 
@@ -2293,27 +2302,39 @@ async def _seed_logbook(
     pictures: Mapping[str, Sequence[Path]],
     *,
     store_deadline_s: float | None = None,
-) -> tuple[int, bool]:
-    """Migrate, purge, migrate again, then seed the ARIEL logbook. Returns (seeded, purged).
+) -> tuple[int, bool, int]:
+    """Migrate, purge, migrate again, then seed the ARIEL logbook.
 
     Migrate first so the schema exists before the purge truncates it; purge so
     the seeded narrative is the only narrative (no stale incident bleed-through).
+    The purge also removes what the agent or a person wrote on the simulated
+    deployment. A logbook that holds entries from a facility logbook
+    (:func:`~osprey.services.ariel_search.cli_operations.ingested_entry_count`)
+    is not a simulated one: it is neither purged nor seeded.
     The purge drops the text and image embedding tables, and a running ingest
     watcher only re-migrates while it has busy migrations to retry, so a second
     migrate recreates them here: picture and vector search work on the reseeded
     logbook without a manual ``osprey ariel migrate``.
+
+    Returns:
+        ``(seeded, purged, ingested)``: entries seeded, whether the logbook was
+        purged, and the facility entries that kept it from being reset.
     """
     from osprey.services.ariel_search.cli_operations import (
         execute_purge,
+        ingested_entry_count,
         run_migrate,
         seed_logbook_entries,
     )
 
     await run_migrate(ariel_config, store_deadline_s=store_deadline_s)
+    ingested = await ingested_entry_count(ariel_config, store_deadline_s=store_deadline_s)
+    if ingested:
+        return 0, False, ingested
     await execute_purge(ariel_config, embeddings_only=False, store_deadline_s=store_deadline_s)
     await run_migrate(ariel_config, store_deadline_s=store_deadline_s)
     seeded = await seed_logbook_entries(
         ariel_config, entries, pictures=pictures, store_deadline_s=store_deadline_s
     )
     await _export_qmd_mirror(ariel_config, store_deadline_s=store_deadline_s)
-    return seeded, True
+    return seeded, True, 0
