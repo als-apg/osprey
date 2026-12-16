@@ -16,12 +16,12 @@ A public object is one griffe judges public: in ``__all__`` where a module has
 one, otherwise not ``_``-prefixed; names re-exported from private modules count
 under their public path.
 
-A stated exception to the freeze is an addition accepted into V1 after the tag.
-Each one is listed in ``ACCEPTED_NAMES``, exactly, by the path of the new public
-name. Anything else at the same path, and any other new name, is a departure
-like any other. A type that was widened is listed in ``ACCEPTED_CHANGES``, by its
-path and the change in the guard's own words; any other change at the path is a
-departure.
+A stated exception to the freeze is a change accepted into V1 after the tag.
+Each one is listed exactly, with a one-line reason: a new public name in
+``ACCEPTED_NAMES`` by its path, a removed one in ``ACCEPTED_REMOVALS``, and a
+changed one in ``ACCEPTED_CHANGES`` by its path and the change in the guard's
+own words. Anything else at the same path, and any other name, is a departure
+like any other.
 
 While the clone lacks the tag (not cut yet, or tags not fetched) the guard
 stands down and says so.
@@ -47,9 +47,15 @@ SOURCE = "packages/osprey-connectors/src"
 RULE = 'the contribute skill, "osprey-connectors V1 is frozen"'
 
 #: Public names accepted into V1 after the tag: the stated exceptions to the freeze.
-#: Each is optional and additive; no existing name, signature or value changes.
 ACCEPTED_NAMES: frozenset[str] = frozenset(
     {
+        # The target a deployment starts on is its default target (was baseline_target).
+        "osprey_connectors.types.default_target",
+        # The venue value "container" (was "served"), and the refusal naming the new spelling.
+        "osprey_connectors.types.CONTAINER",
+        "osprey_connectors.types.serving_value_error",
+        # The one target kind every reader asks of the config.
+        "osprey_connectors.types.target_kind",
         # The element type of a waveform channel, as the view states it.
         "osprey_connectors.simulation.records.ChannelRecord.element_type",
         "osprey_connectors.simulation.view.Channel.element_type",
@@ -61,14 +67,48 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
     }
 )
 
-#: Changes to what the tag has, accepted into V1 after it: path -> the change, as
-#: the guard words it. Each widens a type; every value the tag's type takes stays one.
-ACCEPTED_CHANGES: dict[str, str] = {
+#: Public names the tag has, removed after it. Each is a rename: its new name is in
+#: ACCEPTED_NAMES, and the old spelling is refused rather than kept as an alias.
+ACCEPTED_REMOVALS: frozenset[str] = frozenset(
+    {
+        # Renamed default_target.
+        "osprey_connectors.types.baseline_target",
+        # The venue value "served" is now CONTAINER, "container".
+        "osprey_connectors.types.SERVED",
+    }
+)
+
+#: Changes to what the tag has, accepted into V1 after it: path -> the changes, as
+#: the guard words them.
+ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
     # The value a simulator model holds for a waveform that states its element
     # type: the flat array of that type, beside the list of every other waveform.
     "osprey_connectors.simulation.values.StoredValue": (
         "Attribute value was changed: float | int | str | list[float] -> "
-        "'float | int | str | list[float] | npt.NDArray[np.generic[object]]'"
+        "'float | int | str | list[float] | npt.NDArray[np.generic[object]]'",
+    ),
+    # The venue values are "container" and "in_process".
+    "osprey_connectors.types.SERVING_MODES": (
+        "Attribute value was changed: (SERVED, IN_PROCESS) -> (CONTAINER, IN_PROCESS)",
+    ),
+    # The in-process instance is named "in_process" in journal folders and log records.
+    "osprey_connectors.simulation.composite.Composite.__init__": (
+        "Parameter default was changed: [keyword-only] instance: str = 'inprocess' -> "
+        "[keyword-only] instance: str = 'in_process'",
+    ),
+    # The kinds are real, rehearsal and virtual (was simulator); a refusal names the
+    # stand-in and the virtual accelerator rather than calling either a machine.
+    "osprey_connectors.refusals.KIND_WORDS": (
+        "Attribute value was changed: {'real': 'the live machine', 'rehearsal': "
+        "'the rehearsal machine', 'simulator': 'the simulator'} -> {'real': "
+        "'the live machine', 'rehearsal': 'the stand-in', 'virtual': 'the virtual accelerator'}",
+    ),
+    # The virtual kind's banner says Virtual.
+    "osprey_connectors.write_target.KIND_BANNERS": (
+        "Attribute value was changed: {'real': 'Live — writes move hardware', 'rehearsal': "
+        "'Rehearsal — nothing moves', 'simulator': 'Simulator — nothing moves'} -> {'real': "
+        "'Live — writes move hardware', 'rehearsal': 'Rehearsal — nothing moves', "
+        "'virtual': 'Virtual — nothing moves'}",
     ),
 }
 
@@ -135,14 +175,18 @@ def departures(repo: Path, tag: str) -> dict[str, list[str]] | None:
         if breakage.kind is griffe.BreakageKind.OBJECT_REMOVED:
             continue
         change = f"{breakage.kind.value}: {breakage.old_value} -> {breakage.new_value}"
-        if ACCEPTED_CHANGES.get(breakage.obj.path) == change:
+        if change in ACCEPTED_CHANGES.get(breakage.obj.path, ()):
             continue
         found.setdefault(breakage.obj.path, []).append(change)
     was, now = public_paths(old), public_paths(new) - ACCEPTED_NAMES
-    # A module or class brings its members; the outermost object is the departure.
-    for paths, change in ((now - was, "new public API"), (was - now, "no longer public API")):
+    # A module or class brings its members; the outermost object is the departure,
+    # and an accepted removal takes its members with it.
+    for paths, change, accepted in (
+        (now - was, "new public API", frozenset()),
+        (was - now, "no longer public API", ACCEPTED_REMOVALS),
+    ):
         for path in sorted(paths):
-            if path.rpartition(".")[0] not in paths:
+            if path.rpartition(".")[0] not in paths and path not in accepted:
                 found.setdefault(path, []).append(change)
     return found
 

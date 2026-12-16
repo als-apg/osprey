@@ -179,7 +179,7 @@ def test_an_accepted_change_passes_and_any_other_change_at_its_path_fails(
 ) -> None:
     was, now = (f"[positional or keyword] timeout: None = {value}" for value in ("1.0", "5.0"))
     change = f"Parameter default was changed: {was} -> {now}"
-    monkeypatch.setattr(guard, "ACCEPTED_CHANGES", {"osprey_connectors.factory.build": change})
+    monkeypatch.setattr(guard, "ACCEPTED_CHANGES", {"osprey_connectors.factory.build": (change,)})
     _write(repo, {"factory.py": FROZEN["factory.py"].replace("timeout=1.0", "timeout=5.0")})
     assert _changed(repo) == []
 
@@ -196,7 +196,7 @@ def test_every_accepted_change_is_a_change_of_the_tree(monkeypatch) -> None:
     found = guard.departures(guard.REPO_ROOT, guard.V1_CONTRACT_TAG)
     assert found is not None
     assert {path: found.get(path) for path in accepted} == {
-        path: [change] for path, change in accepted.items()
+        path: list(changes) for path, changes in accepted.items()
     }
 
 
@@ -204,6 +204,21 @@ def test_every_accepted_name_is_public_api_of_the_tree() -> None:
     """An exception that names nothing in the tree is stale and is taken out."""
     tree = guard.public_paths(guard._load(guard.REPO_ROOT, None))
     assert guard.ACCEPTED_NAMES <= tree, sorted(guard.ACCEPTED_NAMES - tree)
+
+
+def test_an_accepted_removal_passes_and_any_other_removal_fails(repo: Path, monkeypatch) -> None:
+    monkeypatch.setattr(guard, "ACCEPTED_REMOVALS", frozenset({"osprey_connectors.factory.Thing"}))
+    _write(repo, {"factory.py": FROZEN["factory.py"].replace('"Thing"]', "]")})
+    assert _changed(repo) == []
+
+    monkeypatch.setattr(guard, "ACCEPTED_REMOVALS", frozenset())
+    assert _changed(repo) == ["osprey_connectors.factory.Thing: no longer public API"]
+
+
+def test_every_accepted_removal_is_gone_from_the_tree() -> None:
+    """A removal the tree still has public is stale and is taken out."""
+    tree = guard.public_paths(guard._load(guard.REPO_ROOT, None))
+    assert not guard.ACCEPTED_REMOVALS & tree, sorted(guard.ACCEPTED_REMOVALS & tree)
 
 
 def test_the_guard_stands_down_without_the_tag(repo: Path) -> None:
