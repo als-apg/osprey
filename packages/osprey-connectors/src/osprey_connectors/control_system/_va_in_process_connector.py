@@ -38,7 +38,7 @@ its entry was journalled at.
 the limits validator and a successful put it appends ``[seq, address, value,
 t_s]``, ``t_s`` the instant the composite wrote it at
 (:meth:`~osprey_connectors.simulation.composite.Composite.write`), to
-``<simulation state dir>/inprocess/writes.json``, a document
+``<simulation state dir>/in_process/writes.json``, a document
 ``{active_set_sha256, seq, writes}`` updated under ``flock`` on
 ``writes.json.lock`` and replaced atomically; an entry ``[seq, address,
 value]`` reads as a write with no time. Every operation reads the active
@@ -149,7 +149,7 @@ UDF_STATUS = "UDF"
 _RENDERED_CONFIG = "config.yml"
 
 #: The session-writes journal, under the simulation state directory.
-JOURNAL_DIR = "inprocess"
+JOURNAL_DIR = "in_process"
 JOURNAL_FILE = "writes.json"
 _JOURNAL_LOCK = f"{JOURNAL_FILE}.lock"
 
@@ -466,7 +466,7 @@ class VAInProcessConnector(ControlSystemConnector):
                 from osprey_connectors.simulation.composite import Composite
 
                 return Composite(
-                    view, state_dir=state_dir, instance="inprocess", evolve=self._evolve
+                    view, state_dir=state_dir, instance="in_process", evolve=self._evolve
                 )
 
             self._composite = await asyncio.to_thread(build)
@@ -1168,7 +1168,7 @@ class VAInProcessConnector(ControlSystemConnector):
         """
         composite = self._require(channel_address)
         self._sync()
-        sub_id = f"inprocess_{channel_address}_{id(callback)}"
+        sub_id = f"in_process_{channel_address}_{id(callback)}"
         connected = channel_address not in composite.stopped()
         self._subscriptions[sub_id] = _Subscription(
             channel_address, callback, on_connection, connected

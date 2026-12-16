@@ -69,7 +69,7 @@ def test_the_skill_reads_the_model_log_of_each_target(skill_text: str) -> None:
     assert "`standin`" in skill_text
     assert "var/simulator/<model>.log" in skill_text
     assert "`virtual_accelerator`" in skill_text
-    assert "`inprocess`" in skill_text
+    assert "`in_process`" in skill_text
 
 
 def test_the_skill_names_the_terminal_equivalent_and_the_log_paths_it_prints(

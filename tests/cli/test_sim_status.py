@@ -42,7 +42,9 @@ from tests.cli._simulator_view import (
     write_simulator_view,
 )
 
-OVERLAP_LINE = "SR (log, instance inprocess, pid 123): scenario-overlap on SR:MAG:HCM:01:CURRENT:SP"
+OVERLAP_LINE = (
+    "SR (log, instance in_process, pid 123): scenario-overlap on SR:MAG:HCM:01:CURRENT:SP"
+)
 
 
 @pytest.fixture(autouse=True)
@@ -170,7 +172,7 @@ def test_the_printed_log_is_the_file_the_composite_appended_to(deployment: Path)
     assert printed.is_absolute()
     assert printed.samefile(deployment / "var" / "simulator" / "SR.log")
     last = json.loads(printed.read_text(encoding="utf-8").splitlines()[-1])
-    assert (last["instance"], last["pid"], last["model"]) == ("inprocess", os.getpid(), "SR")
+    assert (last["instance"], last["pid"], last["model"]) == ("in_process", os.getpid(), "SR")
 
 
 def test_an_overlap_record_prints_on_its_own_line_and_nothing_else_from_the_log(
@@ -179,10 +181,10 @@ def test_an_overlap_record_prints_on_its_own_line_and_nothing_else_from_the_log(
     log = deployment / "var" / "simulator" / "SR.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     records = [
-        {"instance": "inprocess", "pid": 120, "model": "SR", "event": "built", "status": "ok"},
-        {"instance": "inprocess", "pid": 121, "model": "SR", "event": "failed", "error": "boom"},
+        {"instance": "in_process", "pid": 120, "model": "SR", "event": "built", "status": "ok"},
+        {"instance": "in_process", "pid": 121, "model": "SR", "event": "failed", "error": "boom"},
         {
-            "instance": "inprocess",
+            "instance": "in_process",
             "pid": 122,
             "model": "SR",
             "event": JOURNAL_REJECTED_EVENT,
@@ -190,7 +192,7 @@ def test_an_overlap_record_prints_on_its_own_line_and_nothing_else_from_the_log(
             "reason": "not writable",
         },
         {
-            "instance": "inprocess",
+            "instance": "in_process",
             "pid": 123,
             "model": "SR",
             "event": OVERLAP_EVENT,
@@ -316,7 +318,7 @@ def test_the_standin_target_names_and_reads_the_standins_own_log(
     (simulator_logs / "SR.log").write_text(
         json.dumps(
             {
-                "instance": "inprocess",
+                "instance": "in_process",
                 "pid": 999,
                 "model": "SR",
                 "event": OVERLAP_EVENT,

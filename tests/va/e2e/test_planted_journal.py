@@ -76,7 +76,7 @@ REPORT_MARK = "REPORT "
 CA_CHILD_TIMEOUT_S = 120.0
 
 #: The mock connector's journal, under the state directory.
-JOURNAL = ("inprocess", "writes.json")
+JOURNAL = ("in_process", "writes.json")
 
 
 #: Floor for this module's own test count -- a guard against a refactor that

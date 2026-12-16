@@ -24,6 +24,7 @@ import pytest
 from osprey_connectors.types import (
     _ONE_REAL_MACHINE,
     _TRANSPORT_DOOCS,
+    CONTAINER,
     CONTROL_TARGETS,
     DOOCS,
     EPICS,
@@ -171,7 +172,7 @@ def test_live_passes_an_unknown_baseline_type_through_unjudged():
 
 
 @pytest.mark.parametrize(
-    "serving", ["served", IN_PROCESS], ids=["va-baseline", "in-process-baseline"]
+    "serving", [CONTAINER, IN_PROCESS], ids=["va-baseline", "in-process-baseline"]
 )
 def test_live_on_a_simulated_baseline_is_the_one_configured_live_block(serving: str):
     section = _section(

@@ -471,7 +471,7 @@ config:
   # login's own switch for each machine decides, so a ceiling arms nothing.
   control_system.writes: asked
   # Operator-facing names for the control targets on the web terminal's
-  # control-target chip. Defaults: "Live", "Rehearsal", "Simulator".
+  # control-target chip. Defaults: "Live", "Rehearsal", "Virtual".
   # control_system.target_display_names.live: Live
   # control_system.target_display_names.standin: Rehearsal
   # control_system.target_display_names.va: Simulator
@@ -506,7 +506,7 @@ config:
   # Channel Access timeout in seconds.
   control_system.connector.virtual_accelerator.timeout_s: 5.0
   # Where the simulator runs: `served` is its container over Channel Access; `in_process` is inside this process, with no container.
-  # control_system.connector.virtual_accelerator.serving: served
+  # control_system.connector.virtual_accelerator.serving: container
   # Milliseconds each read and write takes when the simulator is served in process; unread when served.
   # control_system.connector.virtual_accelerator.response_delay_ms: 10
   # The build derives `probe_channel`, the channel the target switch reads, from

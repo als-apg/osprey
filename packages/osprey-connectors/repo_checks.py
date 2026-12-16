@@ -202,7 +202,7 @@ EXTENSION_POINTS: Mapping[str, str] = {
     "osprey_connectors.types.LIMITS_MODE_EXCLUSIVE": (
         "a word of the limits-mode vocabulary a config states"
     ),
-    "osprey_connectors.types.SERVED": "a word of the serving vocabulary a config states",
+    "osprey_connectors.types.CONTAINER": "a word of the serving vocabulary a config states",
     "osprey_connectors.types.reset_second_real_block_warnings": (
         "a test process forgets the once-per-shape warning between tests"
     ),

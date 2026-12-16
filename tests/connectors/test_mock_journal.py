@@ -33,7 +33,7 @@ from tests._builds import FRAMEWORK_CHECKS
 from tests.facility.served_tree import IN_PROCESS_RENDER_CONFIG, in_process_config, served_tree
 
 REPO = Path(__file__).resolve().parents[2]
-JOURNAL = ("inprocess", "writes.json")
+JOURNAL = ("in_process", "writes.json")
 
 
 @pytest.fixture(autouse=True)
@@ -515,7 +515,7 @@ async def test_a_rejected_journal_is_appended_to_every_physics_models_log(
         {
             "address": "A:SP",
             "event": "journal-rejected",
-            "instance": "inprocess",
+            "instance": "in_process",
             "model": "M",
             "pid": os.getpid(),
             "reason": "written under another active scenario set",

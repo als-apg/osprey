@@ -426,7 +426,7 @@ def test_a_served_model_on_a_declared_engine_in_process_is_refused(
     [
         _section(type="virtual_accelerator"),
         _section(
-            type="virtual_accelerator", connector={"virtual_accelerator": {"serving": "served"}}
+            type="virtual_accelerator", connector={"virtual_accelerator": {"serving": "container"}}
         ),
         _section(
             type="epics",
