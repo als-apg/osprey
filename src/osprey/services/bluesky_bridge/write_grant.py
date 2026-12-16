@@ -245,9 +245,15 @@ def survey_writes(build: Callable[[], Iterable[Any]]) -> Generator[Any, Any, Wri
         survey.complete = False
         return survey
     finally:
+        # The surveyed copy is never run, so how it takes being closed is not
+        # the launch's business: a plan that yields from a ``finally`` (a
+        # restore, an unstage) raises "generator ignored GeneratorExit" here.
         close = getattr(plan, "close", None)
         if close is not None:
-            close()
+            try:
+                close()
+            except Exception:
+                logger.debug("write survey: closing the surveyed copy failed", exc_info=True)
 
 
 def _wait_s() -> float:

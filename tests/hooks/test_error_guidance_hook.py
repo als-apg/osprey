@@ -443,6 +443,7 @@ EXPECTED_ERROR_CLASSES = {
     "no_draft": "Data",
     "unknown_plan": "Data",
     "unknown_run": "Data",
+    "no_run_data": "Data",
     "no_longer_available": "Data",
     "unknown_session_plan": "Data",
     "window_not_found": "Data",

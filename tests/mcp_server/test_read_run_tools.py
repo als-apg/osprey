@@ -28,21 +28,6 @@ def _fn(name):
         ),
         pytest.param("get_run", 500, "boom", "bluesky_bridge_error", id="get_run-bridge_error"),
         pytest.param(
-            "get_run_data",
-            404,
-            "unknown run 'abc123'",
-            "unknown_run",
-            id="get_run_data-unknown_run",
-        ),
-        # 404 maps to unknown_run exactly as get_run_data does.
-        pytest.param(
-            "get_run_figure",
-            404,
-            "unknown run 'abc123'",
-            "unknown_run",
-            id="get_run_figure-unknown_run",
-        ),
-        pytest.param(
             "get_run_figure", 503, "boom", "bluesky_bridge_error", id="get_run_figure-bridge_error"
         ),
     ],
@@ -53,6 +38,66 @@ async def test_a_run_read_translates_a_bridge_status(tool, status, detail, error
         with assert_raises_error(error_type=error_type) as ctx:
             await _fn(tool)(run_id="abc123")
     assert detail in ctx["envelope"]["error_message"]
+
+
+# ── get_run_data: a 404 read against what the manager knows ─────────────
+def _bridge(routes):
+    """A bridge answering each path prefix with its (status, body); others 404."""
+
+    def get(path, *args, **kwargs):
+        for prefix, answer in routes.items():
+            if path.split("?")[0] == prefix:
+                return answer
+        return 404, {"detail": f"unknown run '{path}'"}
+
+    return get
+
+
+_DATA_READS = pytest.mark.parametrize(
+    ("tool", "route"),
+    [
+        pytest.param("get_run_data", "/runs/abc123/data", id="get_run_data"),
+        pytest.param("get_run_figure", "/runs/abc123/figure", id="get_run_figure"),
+    ],
+)
+
+
+@_DATA_READS
+async def test_a_data_read_of_a_run_nobody_knows_is_unknown_run(tool, route):
+    """Neither the bridge's data nor the manager knows the id: unknown_run, never "try get_run_data"."""
+    with patch(f"{_MOD}._http_get_json", side_effect=_bridge({})) as get:
+        with assert_raises_error(error_type="unknown_run") as ctx:
+            await _fn(tool)(run_id="abc123")
+    asked = [call.args[0].split("?")[0] for call in get.call_args_list]
+    assert asked == [route, "/runs/abc123"]  # the data route, then the manager
+    envelope = ctx["envelope"]
+    assert "unknown run" in envelope["error_message"]
+    assert not any("get_run_data" in hint for hint in envelope["suggestions"])
+
+
+@_DATA_READS
+async def test_a_data_read_of_a_known_run_that_recorded_nothing_says_so(tool, route):
+    """The manager knows the run (it died before opening one): no_run_data, with its status and error."""
+    record = {
+        "id": "abc123",
+        "status": "error",
+        "plan_name": "orm",
+        "plan_args": {},
+        "error": "Plan failed: generator ignored GeneratorExit",
+    }
+    routes = {
+        route: (404, {"detail": "unknown run 'abc123'"}),
+        "/runs/abc123": (200, record),
+    }
+    with patch(f"{_MOD}._http_get_json", side_effect=_bridge(routes)):
+        with assert_raises_error(error_type="no_run_data") as ctx:
+            await _fn(tool)(run_id="abc123")
+    envelope = ctx["envelope"]
+    assert envelope["error_message"] == (
+        "run abc123 ended with status error before recording any data: "
+        "Plan failed: generator ignored GeneratorExit"
+    )
+    assert not any("get_run_data" in hint for hint in envelope["suggestions"])
 
 
 # ── list_plans ──────────────────────────────────────────────────────────
