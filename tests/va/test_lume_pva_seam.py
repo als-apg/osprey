@@ -244,6 +244,9 @@ STUB_READING = 4.0
 STUB_SETPOINT_START = 1.0
 STUB_COUNT_NOMINAL = 7
 STUB_WAVE_NOMINAL = [0.13, 0.22, 0.0086]
+STUB_FRAME = "ZZSEAM:T:FRAME"  # a uint16 waveform of rows and columns, seeded from an array file
+STUB_FRAME_ROWS, STUB_FRAME_COLUMNS = 4, 6
+STUB_FRAME_FILE = "arrays/0123456789abcdef.npy"
 #: The periodic pass of the stub view's runner.
 STUB_TICK_S = 0.05
 #: How long each read of the slow stub takes.
@@ -327,7 +330,9 @@ _DESCRIBED_READBACK = {"engine_role": "readback", "plane": None, "refresh": "pas
 
 def _write_stub_view(root: Path) -> Path:
     """A view of two stub children and the texture; returns its directory."""
-    from osprey_connectors.simulation.view import SCHEMAS
+    import numpy as np
+
+    from osprey_connectors.simulation.view import SCHEMAS, SEEDS_ARRAYS_SCHEMA, SEEDS_FILE
 
     channels = [
         _stub_channel(STUB_RANGE, "M", value_range=[0.0, 1.0], precision=STUB_PRECISION),
@@ -336,6 +341,13 @@ def _write_stub_view(root: Path) -> Path:
         _stub_channel(STUB_MODE, "F", value_type="enum", options=["IDLE", "RUN", "FAULT"]),
         _stub_channel(STUB_COUNT, "texture", value_type="int"),
         _stub_channel(STUB_WAVE, "texture", value_type="waveform", shape=[3]),
+        _stub_channel(
+            STUB_FRAME,
+            "texture",
+            value_type="waveform",
+            element_type="uint16",
+            shape=[STUB_FRAME_ROWS, STUB_FRAME_COLUMNS],
+        ),
     ]
     stub_models: dict[str, dict[str, Any]] = {
         "M": {
@@ -388,17 +400,29 @@ def _write_stub_view(root: Path) -> Path:
             "seeds": {
                 STUB_COUNT: {"nominal": STUB_COUNT_NOMINAL},
                 STUB_WAVE: {"nominal": STUB_WAVE_NOMINAL},
+                STUB_FRAME: {"nominal_array": STUB_FRAME_FILE},
             }
         },
         "scenarios.json": {"scenarios": [{"name": "nominal"}]},
     }
     view = root / "data" / "simulator"
     view.mkdir(parents=True)
+    schemas = {**SCHEMAS, SEEDS_FILE: SEEDS_ARRAYS_SCHEMA}
     for name, document in documents.items():
         (view / name).write_text(
-            json.dumps({"schema": SCHEMAS[name], **document}), encoding="utf-8"
+            json.dumps({"schema": schemas[name], **document}), encoding="utf-8"
         )
+    (view / STUB_FRAME_FILE).parent.mkdir()
+    np.save(view / STUB_FRAME_FILE, _stub_frame())
     return view
+
+
+def _stub_frame() -> Any:
+    """The frame the stub view seeds: every pixel another number, the last above 32767."""
+    import numpy as np
+
+    pixels = np.arange(STUB_FRAME_ROWS * STUB_FRAME_COLUMNS, dtype=np.uint16) * 2800
+    return pixels.reshape(STUB_FRAME_ROWS, STUB_FRAME_COLUMNS)
 
 
 # =============================================================================
@@ -1629,6 +1653,30 @@ class TestStubComposite:
         assert list(pva) == pytest.approx(STUB_WAVE_NOMINAL)
         assert _caput(STUB_SETPOINT, target)
         assert _ca(STUB_SETPOINT)["value"] == pytest.approx(target)
+
+    def test_a_uint16_frame_from_an_array_file_is_served_in_its_type_and_shape(
+        self, stub_server: _Server
+    ) -> None:
+        import aioca
+        import numpy as np
+
+        frame = _stub_frame()
+        pva = stub_server.pva_get(STUB_FRAME)
+        info = _on_ca_loop(aioca.cainfo(STUB_FRAME, timeout=CA_TIMEOUT_S, throw=False))
+
+        assert stub_server.channels[STUB_FRAME]["element_type"] == "uint16"
+        # PVAccess: the union member is the element type, and the dimensions run
+        # fastest first, columns before rows, as a standard client reads them.
+        assert np.asarray(pva["value"]).dtype == np.uint16
+        assert np.asarray(pva["value"]).tolist() == frame.reshape(-1).tolist()
+        assert [int(dimension["size"]) for dimension in pva["dimension"]] == [
+            STUB_FRAME_COLUMNS,
+            STUB_FRAME_ROWS,
+        ]
+        # Channel Access has no unsigned 16-bit type: the frame is an array of longs.
+        assert info.ok and info.datatype == aioca.DBR_LONG
+        assert info.count == frame.size
+        assert _ca(STUB_FRAME)["value"] == frame.reshape(-1).tolist()
 
     def test_ticks_coalesce_under_a_slow_stub_and_a_put_lands_within_two_passes(
         self, stub_server: _Server

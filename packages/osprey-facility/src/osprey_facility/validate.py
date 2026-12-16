@@ -75,7 +75,19 @@ from osprey_facility.records import ChannelSelection, FacilityRecords
 from osprey_facility.relations import shape_problems
 from osprey_facility.retired import refuse_retired
 from osprey_facility.scenarios import FaultRoster, fault_roster, map_fault_errors
-from osprey_facility.seed_files import NOMINAL_FILE, read_numbers, tree_file
+from osprey_facility.seed_files import (
+    ELEMENT_BYTES,
+    ELEMENT_TYPE,
+    NOMINAL_FILE,
+    ArrayHeader,
+    array_header,
+    element_problem,
+    element_type,
+    is_array_file,
+    is_float_type,
+    read_numbers,
+    tree_file,
+)
 from osprey_facility.sources import Sources, group_families, load_sources
 from osprey_facility.start import START_SPELLINGS, start_error
 
@@ -1335,6 +1347,15 @@ def check_records(
     ``seed-invalid`` for the path or what the slot sits beside and
     ``value-invalid`` for the type or the file's contents.
 
+    A waveform's ``element_type`` is one of the eight element types and sits on
+    a waveform channel only. A start value, inline or in a text file, holds
+    numbers of that type: whole numbers inside the range of an integer type. A
+    ``nominal_file`` whose name ends in ``.npy`` is a NumPy array file in C
+    order and the machine's byte order, of the channel's shape, or as many
+    elements in one dimension, and of its element type. These stop with
+    ``value-invalid``; a ``pulse`` on a waveform of an integer type stops with
+    ``seed-invalid``.
+
     Args:
         document: The document S3 validated.
         facility_dir: The facility tree a ``nominal_file`` is read from;
@@ -1513,6 +1534,34 @@ def check_detectors(document: Mapping[str, Any]) -> list[FacilityBuildError]:
                     "results",
                 )
     return errors
+
+
+def _array_file_problem(path: Path, shape: list[int], stated: str) -> tuple[str | None, str]:
+    """Why the array file at *path* is not a waveform's start value, and the remedy.
+
+    The file holds the channel's ``shape``, or as many elements in one
+    dimension, in the channel's element type *stated*.
+    """
+    remedy = (
+        "save the file with NumPy as an array in C order, of the channel's shape and element type"
+    )
+    try:
+        header: ArrayHeader = array_header(path)
+    except ValueError as refusal:
+        return str(refusal), remedy
+    if list(header.shape) not in (shape, [math.prod(shape)]):
+        return (
+            f"it holds an array of shape {header.shape}, and shape {shape} takes that shape or "
+            f"{math.prod(shape)} elements in one dimension",
+            remedy,
+        )
+    if header.element_type != stated:
+        return (
+            f"it holds {header.element_type}, and the channel states {stated}",
+            f"state `{ELEMENT_TYPE}: {header.element_type}` on the channel, or save the file "
+            f"as {stated}",
+        )
+    return None, remedy
 
 
 class _Records:
@@ -2218,6 +2267,26 @@ class _Records:
                     problem = "a string channel's `shape` is not one int above 0, its length"
             elif shape is not None:
                 problem = f"a {value_type} channel carries `shape`"
+        if problem is None and ELEMENT_TYPE in channel:
+            stated = channel[ELEMENT_TYPE]
+            remedy = None
+            if not is_waveform(value_type):
+                problem = f"a {value_type} channel carries `{ELEMENT_TYPE}`"
+                remedy = f"state `{ELEMENT_TYPE}` on a waveform channel"
+            elif stated not in ELEMENT_BYTES:
+                problem = f"`{ELEMENT_TYPE}` is {stated}, none of {', '.join(ELEMENT_BYTES)}"
+                remedy = f"state one of them, or remove `{ELEMENT_TYPE}` for float64"
+            if problem is not None and remedy is not None:
+                self.broken.add(address)
+                yield self._error(
+                    "value-invalid",
+                    "channel",
+                    address,
+                    stating_files(channel, ELEMENT_TYPE),
+                    problem,
+                    remedy,
+                )
+                return
         precision = channel.get("precision")
         if problem is None and precision is not None:
             if value_type != "float":
@@ -2412,21 +2481,23 @@ class _Records:
             )
             return
         shape = [int(size) for size in channel.get("shape") or ()]
+        stated = element_type(channel)
+        remedy = "write the file as the channel's numbers, separated by commas or white space"
         try:
-            held = len(read_numbers(path))
-            problem = (
-                None
-                if held == math.prod(shape)
-                else f"it holds {held} numbers, and shape {shape} takes {math.prod(shape)}"
-            )
+            if is_array_file(str(relative)):
+                problem, remedy = _array_file_problem(path, shape, stated)
+            else:
+                numbers = read_numbers(path)
+                problem = (
+                    element_problem(numbers, stated)
+                    if len(numbers) == math.prod(shape)
+                    else f"it holds {len(numbers)} numbers, and shape {shape} takes "
+                    f"{math.prod(shape)}"
+                )
         except ValueError as refusal:
             problem = str(refusal)
         if problem is not None:
-            yield stop(
-                "value-invalid",
-                f"`nominal_file` {relative}: {problem}",
-                "write the file as the channel's numbers, separated by commas or white space",
-            )
+            yield stop("value-invalid", f"`nominal_file` {relative}: {problem}", remedy)
 
     def _value(
         self,
@@ -2451,7 +2522,7 @@ class _Records:
                 f"write an integral `{slot}`",
             )
             return
-        _coerced, refusal = self._coerce(address, value)
+        coerced, refusal = self._coerce(address, value)
         if refusal is not None:
             yield self._error(
                 "value-invalid",
@@ -2461,6 +2532,20 @@ class _Records:
                 f"`{slot}` of channel {address}: {refusal}",
                 f"write a {value_type} value for `{slot}`",
             )
+            return
+        if is_waveform(value_type):
+            # A typed waveform takes the numbers its element type holds.
+            stated = element_type(self.index.channels[address])
+            problem = element_problem(coerced, stated)
+            if problem is not None:
+                yield self._error(
+                    "value-invalid",
+                    record_kind,
+                    record_id,
+                    files,
+                    f"`{slot}` of channel {address}: {problem}",
+                    f"write {stated} values for `{slot}`",
+                )
 
     def _linear(
         self, address: str, seed: Mapping[str, Any], files: list[str]
@@ -2520,6 +2605,17 @@ class _Records:
                 f"a {value_type} channel carries `pulse`; `pulse` applies to waveform "
                 "channels only",
                 "remove `pulse`, or make the channel a waveform",
+            )
+            return
+        stated = element_type(self.index.channels[address])
+        if not is_float_type(stated):
+            yield self._error(
+                "seed-invalid",
+                "channel",
+                address,
+                files,
+                f"a {stated} waveform carries `pulse`",
+                "remove it; a pulse traces a float waveform",
             )
             return
         problems = []

@@ -277,11 +277,11 @@ still settling:
        multi-variable writes, one solve per batch, rollback on a lost closed
        orbit.
    * - ``lume-pva-apg[ca,pva]``
-     - ``0.1.7``
+     - ``0.2.0``
      - The serving stack ``runner.py`` subclasses --- ``pcaspy`` for Channel
        Access, ``p4p`` for PVAccess.
 
-       Releases 0.1.3 to 0.1.7 add the features OSPREY relies on, listed
+       Releases 0.1.3 to 0.2.0 add the features OSPREY relies on, listed
        below the table.
 
 OSPREY relies on these ``lume-pva-apg`` features, by the release that added
@@ -305,6 +305,11 @@ them:
   served.
 - **0.1.7** creates the PVAccess server only when the configuration serves
   PVAccess, which is what lets a process serve Channel Access alone.
+- **0.2.0** serves an array of an integer type on Channel Access in the
+  narrowest type that holds it --- ``uint8`` and ``int8`` as ``CHAR``,
+  ``int16`` as ``SHORT``, ``uint16`` and ``int32`` as ``LONG``, ``uint32`` as
+  ``DOUBLE`` --- and writes the dimensions of an NTNDArray in the standard
+  order, so a client reads an array of rows and columns back in that shape.
 
 ``pcaspy`` publishes wheels for linux-x86_64 only, so the ``lume-pva-apg``
 entry that brings it is marked accordingly, and ``serving/runner.py`` alone is

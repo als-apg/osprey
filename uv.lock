@@ -29,7 +29,7 @@ resolution-markers = [
 [options.exclude-newer-package]
 lume-pyat = "2026-09-18T00:00:00Z"
 accelerator-middle-layer-apg = "2026-12-16T00:00:00Z"
-lume-pva-apg = "2026-12-15T00:00:00Z"
+lume-pva-apg = "2026-12-17T00:00:00Z"
 asyncua = "2026-12-03T00:00:00Z"
 
 [manifest]
@@ -4157,15 +4157,15 @@ wheels = [
 
 [[package]]
 name = "lume-pva-apg"
-version = "0.1.7"
+version = "0.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "lume-base" },
     { name = "numpy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/09/aa/774cf5d62fcefb43a833db794c0d0431390430a39b5951bb922845d00303/lume_pva_apg-0.1.7.tar.gz", hash = "sha256:cc0cd2cfb5d2b42196cd489013cb74b9846b4323b4249065d9dbfdedb2d381ed", size = 132377, upload-time = "2026-12-14T11:13:02.31Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ba/da/f7465b3715a93901f7151a620f3bc7aae1a751b9b2e789a3a04cb0ef0e2b/lume_pva_apg-0.2.0.tar.gz", hash = "sha256:5764158cec636867ef9bd66a5ca680911a38c2586607c3949d4e526063b04c4d", size = 140239, upload-time = "2026-12-16T07:17:12.854Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f9/f8/242d30aee5ee695e3406e41724477a30715b7dcb2be0f30e7bbf64a540d4/lume_pva_apg-0.1.7-py3-none-any.whl", hash = "sha256:f0d2b061be86783b404edd57c02dde930a5e47efc32aa7e965c74aff44a16b47", size = 107861, upload-time = "2026-12-14T11:13:01.192Z" },
+    { url = "https://files.pythonhosted.org/packages/60/be/29657479dc47b79cd2766c9cac3ed5751a3654f5edece15afe518826f276/lume_pva_apg-0.2.0-py3-none-any.whl", hash = "sha256:b9c245c8428f4c13e8480a554c3d61e21d2efd713fe51b99116245290ae49fb4", size = 114274, upload-time = "2026-12-16T07:17:11.554Z" },
 ]
 
 [package.optional-dependencies]
@@ -5836,7 +5836,7 @@ requires-dist = [
     { name = "linkml", marker = "extra == 'dev'", specifier = "==1.11.1" },
     { name = "litellm", specifier = ">=1.56.0" },
     { name = "lume-base", specifier = "==0.5.0" },
-    { name = "lume-pva-apg", extras = ["ca", "pva"], marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra == 'virtual-accelerator') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'virtual-accelerator')", specifier = "==0.1.7" },
+    { name = "lume-pva-apg", extras = ["ca", "pva"], marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra == 'virtual-accelerator') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'virtual-accelerator')", specifier = "==0.2.0" },
     { name = "lume-pyat", specifier = "==0.2.0" },
     { name = "markdown", specifier = ">=3.5" },
     { name = "markupsafe", specifier = ">=3.0.2" },

@@ -33,7 +33,7 @@ COMMAND_WORD = "command"
 WRITE_WORDS = ("setpoint", COMMAND_WORD)
 READ_WORDS = ("readback", "status")
 
-_SAME_SLOTS = ("value_type", "options", "shape")
+_SAME_SLOTS = ("value_type", "options", "shape", "element_type")
 
 #: Whether the simulation follows a pair: by default, by the readback's seed, or not.
 FOLLOWED_DEFAULT = "default"

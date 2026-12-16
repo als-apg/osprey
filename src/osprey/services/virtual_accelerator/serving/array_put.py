@@ -6,6 +6,10 @@ then reads the channel's full element count over Channel Access reads the put
 elements with zeros after them. :func:`filled` gives a put that form, so the
 model takes it and the client reads it back as that read would show it.
 
+A put to an array of an integer type is never wrapped into it: whole numbers
+outside the type's range are filled in their own type, and the model refuses
+the put for its value.
+
 Two things are left as they were. A put of no element and a put of more
 elements than the channel holds are handed on unchanged, and the model refuses
 each whole. And the array keeps its fixed length: a client that reads the
@@ -36,8 +40,10 @@ def filled(value: Any, length: int, dtype: Any) -> Any:
     Returns:
         A new array of ``length`` elements and ``dtype``, the put elements
         first and zeros after them, when ``value`` is one to ``length - 1``
-        numbers in one dimension. Otherwise ``value`` itself, unchanged: the
-        model judges it as it judges any put.
+        numbers in one dimension. Whole numbers outside the range of an
+        integer ``dtype`` keep their own dtype in the new array, so none is
+        wrapped. Otherwise ``value`` itself, unchanged: the model judges it as
+        it judges any put.
     """
     if isinstance(value, bool | str | bytes):
         return value
@@ -52,11 +58,19 @@ def filled(value: Any, length: int, dtype: Any) -> Any:
         return value
     if items.ndim != 1 or not 0 < items.size < length:
         return value
-    if not (
-        np.issubdtype(items.dtype, np.integer) or np.issubdtype(items.dtype, np.floating)
-    ) or not np.can_cast(items.dtype, dtype, casting="same_kind"):
+    target = np.dtype(dtype)
+    whole = np.issubdtype(items.dtype, np.integer)
+    if not (whole or np.issubdtype(items.dtype, np.floating)):
         return value
-    out = np.zeros(length, dtype=dtype)
+    if whole and np.issubdtype(target, np.integer):
+        # Signed to unsigned is no cast of one kind, and a cast inside a kind
+        # wraps: the put fills the array's type only when every element fits.
+        span = np.iinfo(target)
+        if not (span.min <= int(items.min()) and int(items.max()) <= span.max):
+            target = items.dtype
+    elif not np.can_cast(items.dtype, target, casting="same_kind"):
+        return value
+    out = np.zeros(length, dtype=target)
     out[: items.size] = items
     return out
 

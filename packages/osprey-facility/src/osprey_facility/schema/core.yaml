@@ -102,6 +102,18 @@ enums:
       string:
       waveform:
 
+  element_type_enum:
+    description: The type of one element of a waveform channel.
+    permissible_values:
+      float64:
+      float32:
+      uint8:
+      int8:
+      uint16:
+      int16:
+      uint32:
+      int32:
+
   energy_scaling_enum:
     description: How a calibration scales with the reference energy.
     permissible_values:
@@ -570,6 +582,11 @@ classes:
           that length, the last element the terminator. A string channel
           without it holds short text, at most 39 bytes, as a string record
           or field does.
+      element_type:
+        range: element_type_enum
+        description: >-
+          The type of one element of a waveform channel. Absent means float64.
+          Only on a waveform channel.
       precision:
         range: integer
         description: The decimals a display shows, 0 to 17; only on a float channel.

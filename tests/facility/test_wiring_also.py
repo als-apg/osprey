@@ -338,6 +338,7 @@ _STATED: dict[str, Any] = {
     "value_type": "float",
     "options": ["Low", "High"],
     "shape": [4],
+    "element_type": "uint16",
     "signal": "current_setpoint",
     "pair": "QF:RB",
     "unit": "A",

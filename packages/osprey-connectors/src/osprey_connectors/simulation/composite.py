@@ -461,7 +461,9 @@ class Composite(LUMEModel):
         models = {model.name: model for model in view.physics_models()}
         physics = sorted(models)
 
-        self._texture = TextureModel(variables, view.document(SEEDS_FILE), clock=clock)
+        self._texture = TextureModel(
+            variables, view.document(SEEDS_FILE), clock=clock, view_dir=view.path
+        )
         if read_clock is not None:
             self._texture._read_motion_at(read_clock)
         #: Each further address a served record states, mapped to the record's
@@ -1527,6 +1529,7 @@ class Composite(LUMEModel):
                 channel.get("value_type"),
                 channel.get("options"),
                 channel.get("shape"),
+                channel.get("element_type"),
             )
             variable.validate_value(_for_variable(variable, stored))
         except ValueError as exc:

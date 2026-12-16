@@ -48,6 +48,7 @@ RECORD_FACTS: frozenset[str] = frozenset(
         "precision",
         "role",
         "shape",
+        "element_type",
         "signal",
         "simulation",
         "start_window_s",
