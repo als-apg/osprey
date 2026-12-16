@@ -37,7 +37,7 @@ nightly dry run against a named release exercises the code a PR runs:
 ``pytest``
     The framework's or the contract release's package-facing suites, with the
     :data:`GUARD_PLUGIN` holding the named modules to site-packages and the
-    package's ``source-text-tests`` deselected.
+    package's ``source-text-tests`` and ``retired-contract-tests`` deselected.
 
 The compat scripts run as ``python -I`` in the venv, so nothing of this
 checkout is importable beside the release. This driver runs with the
@@ -398,6 +398,16 @@ def source_text_tests(lane: Lane) -> list[str]:
     return matrix.source_text_tests(matrix.PACKAGES[lane.key])
 
 
+def deselected(lane: Lane) -> list[str]:
+    """What every suite run deselects: the source-text tests and the retired contract tests.
+
+    Each list names tests of one suite only (``tests/`` or ``contract_v1/``), so
+    the other suite's entries match nothing in a run.
+    """
+    matrix = _matrix()
+    return source_text_tests(lane) + list(matrix.retired_contract_tests(matrix.PACKAGES[lane.key]))
+
+
 def run_pytest(
     lane: Lane, python: Path, cwd: Path, installed: Sequence[str], pytest_args: Sequence[str]
 ) -> int:
@@ -412,7 +422,7 @@ def run_pytest(
     # (the contract lane's `contract/.venv/bin/python` with `--cwd contract`) would be read
     # against the wrong directory. absolute(), not resolve(): a venv's python is
     # a symlink, and resolving it would leave the venv.
-    argv = pytest_command(python.absolute(), source_text_tests(lane), pytest_args)
+    argv = pytest_command(python.absolute(), deselected(lane), pytest_args)
     return _run(argv, cwd=cwd, env=env)
 
 

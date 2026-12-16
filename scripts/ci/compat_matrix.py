@@ -153,6 +153,11 @@ _REQUIREMENT_RE = re.compile(r"^(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)(?P<rest>.*)
 _BARE_FLOOR_RE = re.compile(r"^\s*>=\s*(?P<floor>[^,;\s]+)\s*$")
 _FRAMEWORK_TAG_RE = re.compile(r"^v(?P<version>[0-9].*)$")
 _NODE_ID_RE = re.compile(r"^tests/[\w/.-]+\.py(?:::[A-Za-z_]\w*)?$")
+#: A test of the V1 contract release, one parameter of it at most, as the contract lane collects it.
+_CONTRACT_NODE_ID_RE = re.compile(
+    r"^tests/osprey_connectors_tests/contract_v1/"
+    r"[\w/.-]+\.py::[A-Za-z_]\w*(?:\[[\w.-]+\])?$"
+)
 
 
 def version_key(version: str) -> tuple[Any, ...]:
@@ -263,6 +268,31 @@ def source_text_tests(
     ):
         raise ValueError(f"source-text-tests must be test node ids, not {listed!r}")
     return list(listed)
+
+
+def retired_contract_tests(
+    package: Package, document: Mapping[str, Any] | None = None, *, root: Path = REPO_ROOT
+) -> dict[str, str]:
+    """The V1 contract tests the contract lane deselects, each with its reason.
+
+    Each pins a spelling an accepted change to V1 retired (see
+    scripts/check_connectors_v1_freeze.py); the rest of the contract still runs.
+
+    Raises:
+        ValueError: An entry is not a contract test node id, or has no reason.
+    """
+    listed = _compat_table(package, document, root).get("retired-contract-tests", {})
+    if not isinstance(listed, dict) or not all(
+        isinstance(node_id, str)
+        and _CONTRACT_NODE_ID_RE.match(node_id)
+        and isinstance(reason, str)
+        and reason.strip()
+        for node_id, reason in listed.items()
+    ):
+        raise ValueError(
+            f"retired-contract-tests must map contract test node ids to a reason, not {listed!r}"
+        )
+    return dict(listed)
 
 
 def floor(
@@ -512,6 +542,7 @@ def main(argv: Iterable[str] | None = None) -> int:
         retired = retired_frameworks(package, root=root)
         declared = floor(package, root=root)
         tests = source_text_tests(package, root=root)
+        retired_contract_tests(package, root=root)
         found = problems(
             package,
             frameworks,

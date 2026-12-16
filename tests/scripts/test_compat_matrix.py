@@ -511,6 +511,57 @@ def test_a_malformed_source_text_test_is_refused(case: Case, entry: Any) -> None
         compat.source_text_tests(case.package, _table(case, [], **{"source-text-tests": [entry]}))
 
 
+_CONTRACT = "tests/osprey_connectors_tests/contract_v1/test_a.py::test_b"
+
+
+@pytest.mark.parametrize(
+    "entries",
+    [
+        {"tests/connectors/test_a.py::test_b": "reason"},
+        {f"{_CONTRACT}::c": "reason"},
+        {_CONTRACT: ""},
+        {_CONTRACT: "   "},
+        {_CONTRACT: 3},
+        [_CONTRACT],
+    ],
+)
+def test_a_malformed_retired_contract_test_is_refused(entries: Any) -> None:
+    table = _table(CONNECTORS, [], **{"retired-contract-tests": entries})
+    with pytest.raises(ValueError, match="node ids to a reason"):
+        compat.retired_contract_tests(compat.CONNECTORS, table)
+
+
+def test_a_retired_contract_test_names_one_parameter_with_its_reason() -> None:
+    entries = {f"{_CONTRACT}[virtual_accelerator]": "pins a retired spelling"}
+    table = _table(CONNECTORS, [], **{"retired-contract-tests": entries})
+    assert compat.retired_contract_tests(compat.CONNECTORS, table) == entries
+
+
+def test_every_retired_contract_test_names_a_test_at_the_contract_tag() -> None:
+    """A deselect entry that matches nothing would deselect nothing, silently."""
+    freeze = _load(
+        "check_connectors_v1_freeze", REPO_ROOT / "scripts" / "check_connectors_v1_freeze.py"
+    )
+    tag = freeze.V1_CONTRACT_TAG
+    if not freeze.has_tag(REPO_ROOT, tag):
+        pytest.skip("the clone lacks the V1 contract tag")
+    for node_id in compat.retired_contract_tests(compat.CONNECTORS):
+        path, _, name = node_id.partition("::")
+        text = subprocess.run(
+            ["git", "show", f"{tag}:packages/osprey-connectors/{path}"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        defined = {
+            node.name
+            for node in ast.parse(text).body
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+        }
+        assert name.partition("[")[0] in defined, node_id
+
+
 def test_the_pyaml_backend_declares_the_framework_floor() -> None:
     """pyaml-cs-osprey imports the connectors too, so it states the same floor."""
     with PYAML_PYPROJECT.open("rb") as handle:
