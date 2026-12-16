@@ -302,7 +302,14 @@ def test_a_childs_own_variables_are_reached_through_model_get_and_set(tmp_path: 
 
 
 def test_model_variables_lists_each_models_own_variables_at_their_start(tmp_path: Path) -> None:
-    scenarios = [{"name": "flip", "faults": {"M": {"writes": {"M:BPM:Y": {"polarity": -1}}}}}]
+    scenarios = [
+        {
+            "name": "flip",
+            "errors": {
+                "M": {"targets": {"M:BPM:Y": {"polarity": -1}}, "stated": ["channels.M:BPM:Y"]}
+            },
+        }
+    ]
     composite = _composite(tmp_path, scenarios=scenarios)
     activate(tmp_path / "state", "flip")
     composite.model_set({"M/knob": 3.0})
@@ -667,7 +674,9 @@ def test_a_scenario_change_rebuilds_the_children_at_its_writes(tmp_path: Path) -
         {
             "name": "flip",
             "overrides": {"M:SP": 6.0, "T:SP": 9.0},
-            "faults": {"M": {"writes": {"M:BPM:Y": {"polarity": -1}}}},
+            "errors": {
+                "M": {"targets": {"M:BPM:Y": {"polarity": -1}}, "stated": ["channels.M:BPM:Y"]}
+            },
             "channel_faults": {"M:STUCK:SP": "stuck"},
         }
     ]
@@ -704,7 +713,10 @@ def test_a_refused_batch_puts_the_stuck_demand_back(tmp_path: Path) -> None:
 
 def test_a_scenario_whose_seed_fails_the_build_is_named_in_the_status(tmp_path: Path) -> None:
     scenarios = [
-        {"name": "seeded", "faults": {"M": {"writes": {"Q1/dB1": 50.0}}}},
+        {
+            "name": "seeded",
+            "errors": {"M": {"targets": {"Q1": {"dB1": 50.0}}, "stated": ["devices.Q1"]}},
+        },
         {"name": "cooler", "overrides": {"T:SP": 4.0}},
     ]
     composite = _composite(tmp_path, scenarios=scenarios)
@@ -831,7 +843,9 @@ def test_a_stilled_physics_readback_serves_truth_through_readout_and_clamp(
         {
             "name": "quiet",
             "still": ["M:BPM:X", "M:BPM:Y", "M:RB"],
-            "faults": {"M": {"writes": {"M:BPM:Y": {"polarity": -1}}}},
+            "errors": {
+                "M": {"targets": {"M:BPM:Y": {"polarity": -1}}, "stated": ["channels.M:BPM:Y"]}
+            },
         }
     ]
     clock = [T0]
