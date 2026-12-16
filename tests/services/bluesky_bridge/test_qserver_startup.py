@@ -128,10 +128,11 @@ class FakeConnector:
 
 
 class FakeRunEngine:
-    """Records every callback subscribed to it."""
+    """Records every callback subscribed to it and every preprocessor appended."""
 
     def __init__(self) -> None:
         self.subscriptions: list[Any] = []
+        self.preprocessors: list[Any] = []
 
     def subscribe(self, callback: Any) -> int:
         self.subscriptions.append(callback)
@@ -1322,6 +1323,52 @@ def test_namespace_holds_the_run_engine_the_devices_and_the_plans(
     assert callable(namespace["sample_scan"])
 
 
+def test_a_worker_with_plans_runs_each_under_the_lanes_run_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from osprey.services.bluesky_bridge import queue_backend, run_lock
+
+    monkeypatch.setattr(queue_backend, "resolve_lane_connector_type", lambda: ("epics", None))
+    monkeypatch.setattr(queue_backend, "resolve_lane_identity", lambda: ("bluesky_va", "va"))
+    taken: list[str] = []
+    monkeypatch.setattr(
+        run_lock, "run_lock_preprocessor", lambda target: taken.append(target) or "preprocess"
+    )
+    run_engine = FakeRunEngine()
+
+    qserver_startup.build_namespace(
+        env={},
+        run_engine=run_engine,
+        devices={"corrector_01": object()},
+        plans=_catalog(tmp_path, monkeypatch),
+    )
+
+    assert taken == ["va"]
+    assert run_engine.preprocessors == ["preprocess"]
+
+
+def test_a_degraded_lane_and_a_device_less_worker_take_no_run_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from osprey.services.bluesky_bridge import queue_backend
+
+    monkeypatch.setattr(
+        queue_backend, "resolve_lane_connector_type", lambda: ("epics", "target unknown")
+    )
+    degraded = FakeRunEngine()
+    qserver_startup.build_namespace(
+        env={},
+        run_engine=degraded,
+        devices={"corrector_01": object()},
+        plans=_catalog(tmp_path, monkeypatch),
+    )
+    browse_only = FakeRunEngine()
+    qserver_startup.build_namespace(env={}, run_engine=browse_only, devices={}, plans={})
+
+    assert degraded.preprocessors == []
+    assert browse_only.preprocessors == []
+
+
 def test_a_device_less_worker_registers_no_plans(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -1896,6 +1943,26 @@ def test_preview_lists_every_write_per_channel_with_value_and_count(
     ]
     assert preview["total_writes"] == 3
     assert preview["stop_writes"] == []
+
+
+def test_preview_of_a_writing_plan_never_takes_the_run_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The lock is the RunEngine's preprocessor; the preview walks the plan function alone."""
+    from osprey.runtime import guarded_run
+
+    def no_lock(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("a preview took the run lock")
+
+    monkeypatch.setattr(guarded_run, "lock", no_lock)
+    namespace, _connector = _trajectory_namespace(tmp_path, monkeypatch)
+
+    preview = qserver_startup.preview_plan_in_namespace(
+        "trajectory_scan", _trajectory_kwargs(), namespace
+    )
+
+    assert preview["ok"] is True, preview
+    assert preview["total_writes"] == 3
 
 
 class _StageWithCommand:
