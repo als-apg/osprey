@@ -1,8 +1,9 @@
 """The runner configuration refuses an array channel larger than its array byte limit.
 
 A waveform channel is served on Channel Access as an array of ``prod(shape)``
-elements: doubles, of 8 bytes each, for a float element type and ``uint32``,
-and 32-bit integers, of 4 bytes each, for any other integer type. A channel whose array exceeds the configuration's
+elements in the narrowest type that holds them: 8 bytes each for a float
+element type and ``uint32``, 4 for ``uint16`` and ``int32``, 2 for ``int16``
+and 1 for ``uint8`` and ``int8``. A channel whose array exceeds the configuration's
 ``max_array_bytes`` would be served truncated, so ``apply_safety`` refuses
 the view instead, naming the channel, its size and the limit. Channels within
 the limit, and scalar channels, are configured as before.
@@ -162,22 +163,23 @@ def test_size_check_uses_element_size(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("element_type", "size"),
     [
-        ("uint8", 404),
-        ("int16", 404),
-        ("uint16", 404),
-        ("int32", 404),
-        ("uint32", 808),
-        ("float32", 808),
-        ("float64", 808),
+        ("uint8", 1001),
+        ("int8", 1001),
+        ("int16", 2002),
+        ("uint16", 4004),
+        ("int32", 4004),
+        ("uint32", 8008),
+        ("float32", 8008),
+        ("float64", 8008),
     ],
 )
 def test_an_array_over_the_limit_is_refused_at_the_size_of_its_element_type(
     tmp_path: Path, element_type: str, size: int
 ) -> None:
     channel = view_channel(
-        "CAM:image", value_type="waveform", shape=[101], element_type=element_type
+        "CAM:image", value_type="waveform", shape=[1001], element_type=element_type
     )
     view = _view(tmp_path, [channel])
 
     with pytest.raises(ValueError, match=rf"CAM:image.*{size} bytes"):
-        apply_safety(_config(["CAM:image"], limit=400), view)
+        apply_safety(_config(["CAM:image"], limit=1000), view)

@@ -3,10 +3,10 @@
 A waveform channel that states an integer ``element_type`` is served as an
 ``NDVariable`` of that dtype. This file holds the serving library to what the
 simulator relies on: packed for PVAccess, a ``uint16`` array is an NTNDArray
-whose value array is ``uint16``, of the same elements; and on Channel Access no
-element of an array is larger than the array byte limit counts it
-(:data:`~osprey.services.virtual_accelerator.serving.runner_config.CA_ELEMENT_BYTES`),
-whichever record type the library gives the element type.
+whose value array is ``uint16``, of the same elements, and whose dimensions run
+fastest first; and on Channel Access an element of an array is as large as the
+array byte limit counts it
+(:data:`~osprey.services.virtual_accelerator.serving.runner_config.CA_ELEMENT_BYTES`).
 
 The library installs on Linux only; anywhere else the module skips whole.
 """
@@ -60,8 +60,18 @@ def test_each_element_type_is_packed_in_its_type(element_type: str) -> None:
     np.testing.assert_array_equal(handler.unpack_value(variable, packed), start)
 
 
+def test_the_dimensions_run_fastest_first() -> None:
+    """Columns before rows: a standard client reads the array back in its shape."""
+    variable, start = _variable("uint16")
+    handler = variables.NDVariableHandler()
+
+    packed = handler.pack_value(variable, handler.create_type(variable), start)
+
+    assert [int(dimension["size"]) for dimension in packed["dimension"]] == [3, 2]
+
+
 @pytest.mark.parametrize("element_type", TYPES)
-def test_the_array_limit_counts_no_less_than_channel_access_carries(
+def test_the_array_limit_counts_what_channel_access_carries(
     element_type: str,
 ) -> None:
     variable, _start = _variable(element_type)
@@ -69,4 +79,4 @@ def test_the_array_limit_counts_no_less_than_channel_access_carries(
     spec = variables.NDVariableHandler().ca_pvspec(variable)
 
     assert spec["count"] == 6
-    assert CA_TYPE_BYTES[spec["type"]] <= CA_ELEMENT_BYTES[element_type]
+    assert CA_TYPE_BYTES[spec["type"]] == CA_ELEMENT_BYTES[element_type]

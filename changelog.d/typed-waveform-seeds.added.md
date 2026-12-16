@@ -5,5 +5,9 @@ before. A waveform's `nominal_file` may name a NumPy array file (`.npy`): the
 build copies it into the simulator view under `arrays/` and the seed names the
 copy, so a large frame is never written into `seeds.json`. `seeds.json` states
 schema `osprey.facility.seeds/3` only when a seed names an array; any other
-view is written byte for byte as before. `max_array_bytes` counts a sample of
-an integer waveform as 4 bytes on Channel Access, and one of `uint32` as 8.
+view is written byte for byte as before. `max_array_bytes` counts a sample as
+Channel Access carries it. The serving library is `lume-pva-apg` 0.2.0: on
+Channel Access `uint8` and `int8` are `CHAR`, `int16` is `SHORT`, `uint16` and
+`int32` are `LONG` and `uint32` is `DOUBLE`, and on PVAccess the dimensions of
+an NTNDArray are in the standard order, so a client reads an array of rows and
+columns back in that shape.
