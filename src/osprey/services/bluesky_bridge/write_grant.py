@@ -39,8 +39,9 @@ module gives each plan run its own, the way an optimizer run holds one:
    judged or held for a person: a run that is stopping does not wait, and the
    reserve covers it. When the survey fell short — no step left, a value outside its range, a
    channel it never saw, or the grant expired — the worker files a
-   *replacement* request: the steps still unspent plus more, and every range
-   widened to the value in hand. A person approves the whole scope going
+   *replacement* request: the steps still unspent, and every range widened
+   to the value in hand. Steps are added only when none is left for the
+   write in hand. A person approves the whole scope going
    forward, never a bare increment. The new grant is named for the next write;
    the old one is no longer renewed, so its lease lapses. A person is asked
    for at most :data:`MAX_EXTENSIONS` replacements per run; past that a
@@ -566,11 +567,15 @@ class PlanAuthorization:
         ranges = {name: [bound.min, bound.max] for name, bound in old.channels.items()}
         low, high = ranges.get(address, [value, value])
         ranges[address] = [min(low, value), max(high, value)]
-        # The plan has gone where the survey did not: whatever the reason, the
-        # rest of it is unknown, so the replacement carries headroom as well as
-        # the steps still unspent and the reserve held back for a stop.
+        # The replacement carries the steps still unspent and the reserve held
+        # back for a stop. A value, a channel or an expiry the grant missed
+        # widens its scope, not its budget: steps are added only once none is
+        # left for this write. Adding them on every miss compounds, so a run
+        # whose writes each miss by one value outgrows any authorization.
         unspent = max(old.steps - self.spent - self.reserved, 0)
-        steps = unspent + self.reserved + max(EXTRA_STEPS_FLOOR, old.steps // 2)
+        steps = unspent + self.reserved
+        if unspent == 0:
+            steps += max(EXTRA_STEPS_FLOOR, old.steps // 2)
         label = (
             f"bluesky {self.plan_name}: extends {old.id[:8]} ({reason}; {self.spent} of "
             f"{old.steps} spent; {address} = {value:g})"

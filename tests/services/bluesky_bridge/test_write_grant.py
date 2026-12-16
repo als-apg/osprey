@@ -258,9 +258,9 @@ def test_a_write_the_survey_could_not_see_asks_for_a_replacement_grant(person: _
     assert first.steps == 5 + write_grant.EXTRA_STEPS_FLOOR
     assert "5 write(s) seen + 10 headroom" in first.label
     # 4.0 is outside the first grant's range: the replacement widens it to 4.0
-    # and carries the unspent steps plus headroom again.
+    # and carries the unspent steps, the first grant's headroom among them.
     assert second.channels == {CHANNEL: wa.ChannelRange(1.0, 4.0)}
-    assert second.steps == (first.steps - 3) + write_grant.EXTRA_STEPS_FLOOR
+    assert second.steps == first.steps - 3
     assert f"extends {first.id[:8]}" in second.label
     assert "auth_range" in second.label
     # 5.0 is outside that one too: a range widens only to the value in hand,
@@ -1260,3 +1260,101 @@ def test_a_plan_whose_survey_hits_the_cap_inside_a_restoring_plan_still_runs(
     assert connector.writes == [1.0, 2.0, 3.0, 0.0]
     # An incomplete survey is given headroom, as a plan that reads is.
     assert person.seen[0].steps == 1 + write_grant.EXTRA_STEPS_FLOOR
+
+
+# --- a replacement for a value or channel the grant missed adds no steps -----
+
+
+def _authorized(tmp_path: Path, ranges: dict[str, list[float]], steps: int) -> Any:
+    """A run's authorization at ``allowed``, holding a grant for *ranges* and *steps*."""
+    write_control_context(tmp_path / "root", target=TARGET, switch={TARGET: "allowed"})
+    authorization = write_grant.PlanAuthorization("orm", ME, TARGET)
+    _asks_nobody(authorization.acquire(ranges, steps, label="orm"))
+    return authorization
+
+
+def _asks_nobody(plan: Any) -> None:
+    for msg in plan:
+        pytest.fail(f"at allowed the run asks nobody and waits for nothing, yet it yielded {msg}")
+
+
+def _write(authorization: Any, address: str, value: float) -> tuple[int, int]:
+    """One write checked against the grant: the steps of the grant before, and of the one after."""
+    before = authorization.grant.steps
+    _asks_nobody(authorization.before_write(address, value))
+    return before, authorization.grant.steps
+
+
+@pytest.mark.usefixtures("ledger")
+def test_repeated_range_misses_keep_the_step_budget_flat(tmp_path: Path) -> None:
+    authorization = _authorized(tmp_path, {CHANNEL: [0.0, 1.0]}, 20)
+    try:
+        for _ in range(5):
+            _write(authorization, CHANNEL, 0.5)
+        replaced = [_write(authorization, CHANNEL, 2.0 + miss) for miss in range(5)]
+    finally:
+        authorization.release()
+
+    # Each miss is replaced with the steps still unspent, its own write among them.
+    assert replaced == [(20, 15), (15, 14), (14, 13), (13, 12), (12, 11)]
+    assert authorization.grant.channels[CHANNEL] == wa.ChannelRange(0.0, 6.0)
+
+
+@pytest.mark.usefixtures("ledger")
+def test_a_channel_miss_and_an_expiry_carry_the_unspent_steps(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    authorization = _authorized(tmp_path, {CHANNEL: [0.0, 1.0]}, 20)
+    try:
+        for _ in range(5):
+            _write(authorization, CHANNEL, 0.5)
+        new_channel = _write(authorization, STOP, 1.0)
+        authorization.grant = replace(authorization.grant, expires_at_ns=time.time_ns() - 1)
+        expired = _write(authorization, CHANNEL, 0.5)
+    finally:
+        authorization.release()
+
+    assert new_channel == (20, 15)
+    assert expired == (15, 14)
+    assert authorization.grant.expires_at_ns > time.time_ns()
+
+
+@pytest.mark.usefixtures("ledger")
+def test_an_exhausted_budget_still_grows(tmp_path: Path) -> None:
+    authorization = _authorized(tmp_path, {CHANNEL: [0.0, 1.0]}, 3)
+    try:
+        for _ in range(3):
+            _write(authorization, CHANNEL, 0.5)
+        exhausted = _write(authorization, CHANNEL, 0.5)
+        for _ in range(write_grant.EXTRA_STEPS_FLOOR - 1):
+            _write(authorization, CHANNEL, 0.5)
+        # A miss on a budget with no step left for it grows as an exhausted one does.
+        out_of_range_and_empty = _write(authorization, CHANNEL, 2.0)
+    finally:
+        authorization.release()
+
+    assert exhausted == (3, write_grant.EXTRA_STEPS_FLOOR)
+    assert out_of_range_and_empty == (write_grant.EXTRA_STEPS_FLOOR, write_grant.EXTRA_STEPS_FLOOR)
+
+
+@pytest.mark.usefixtures("ledger")
+def test_a_full_ring_orm_past_a_survey_cut_short_stays_within_one_authorization(
+    tmp_path: Path,
+) -> None:
+    """The run a survey stopped inside corrector 136 of 144 asked for: 819 of its 864 writes."""
+    kicks = (-1.0, -0.5, 0.0, 0.5, 1.0)
+    run = [(f"C{c}:SP", value) for c in range(RING) for value in (*kicks, 0.0)]
+    seen: dict[str, list[float]] = {}
+    for address, value in run[:819]:
+        low, high = seen.get(address, [value, value])
+        seen[address] = [min(low, value), max(high, value)]
+    authorization = _authorized(tmp_path, seen, 819 + write_grant.EXTRA_STEPS_FLOOR)
+    try:
+        budgets = [step for address, value in run for step in _write(authorization, address, value)]
+    finally:
+        authorization.release()
+
+    # The 45 writes past the survey widen the grant one value at a time; the
+    # budget grows only when it is spent, never with each miss.
+    assert max(budgets) == 819 + write_grant.EXTRA_STEPS_FLOOR
+    assert set(authorization.grant.channels) == {address for address, _ in run}
