@@ -6,8 +6,10 @@ Guarded Run Contract
 
 A guarded run is the lock a read-write ``execute`` or ``execute_file`` run, a
 ``pyaml_measure`` run and a Bluesky plan that writes hold on their control
-target, so two runs never drive one machine at once. No other write path takes
-part, except the command write, which fires only under a held lock.
+target, so two runs never drive one machine at once. A run, which owns its
+target for a stretch of many writes, takes the lock; a single write does not.
+A channel write, a panel write, a notebook cell and an optimizer run take no
+part. The command write fires only under a held lock.
 :ref:`Guarded Runs <architecture-safety-chain-guarded-run>` places it among
 the write paths and says what it does not cover. This page is the exact
 behaviour: where the lock lives, who holds it, whose run its record names,
@@ -73,8 +75,9 @@ Who holds it
        With none held, the tool is not called.
    * - A Bluesky plan in a lane's ``queueserver``
      - Takes it at the plan's first write, before that write is sent, and
-       releases it when the plan ends: completed, stopped, aborted, halted or
-       failed. A paused plan keeps it. A plan that writes nothing never takes
+       releases it when the RunEngine is done with the plan: completed,
+       stopped, aborted, halted or failed, after the RunEngine's own stop of
+       what the plan moved. A paused plan keeps it. A plan that writes nothing never takes
        it, and in a read-only run the connector refuses the write instead.
 
 Every plan the lane's RunEngine runs takes part, whether the bridge, a panel or
@@ -208,8 +211,8 @@ object with these keys. The record is emptied on release.
        ``pyaml_measure`` or ``bluesky_plan``
      - The lock was taken without a record
 
-A refusal of a held target names each key, and a key reads ``unknown`` when
-the holder's record does not name it. The tool is named in the operator's
+A refusal of a held target names each key the holder's record names, one
+line each; a key the record does not name has no line. The tool is named in the operator's
 words: a script (``execute``, ``execute_file``), a pyAML measurement, a
 Bluesky plan, or another guarded run when the record names no tool.
 
