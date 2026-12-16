@@ -13,10 +13,13 @@ Stored representations:
   product of ``shape``.
 
 A waveform channel states the type of its elements as ``element_type``, one of
-eight numeric types; one that states none holds 64-bit floats. The stored
-representation is the same list for every element type; an integer type takes
-whole numbers inside its range, and ``float32`` numbers a 32-bit float holds
-as finite.
+eight numeric types; one that states none holds 64-bit floats. An integer type
+takes whole numbers inside its range, and ``float32`` numbers a 32-bit float
+holds as finite. The functions here answer with the same list for every
+element type. A simulator model holds a waveform that states its element type
+as a flat, read-only NumPy array of that type instead, so a frame of a million
+elements costs its bytes and no Python number per element;
+:data:`StoredValue` names both.
 """
 
 from __future__ import annotations
@@ -36,6 +39,9 @@ from typing import (
 )
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
+    import numpy as np
+    import numpy.typing as npt
+
     from osprey_connectors.simulation.records import ChannelRecord
 
 _VALUE_TYPES = ("float", "int", "bool", "enum", "string", "waveform")
@@ -51,8 +57,9 @@ _WAVEFORM = "waveform"
 #: record or field holds 40, the last of them the terminator.
 _SHORT_TEXT_BYTES = 39
 
-#: A channel value in its stored representation.
-StoredValue: TypeAlias = float | int | str | list[float]
+#: A channel value in its stored representation. The array is the value a simulator
+#: model holds for a waveform that states its element type; no function here returns it.
+StoredValue: TypeAlias = "float | int | str | list[float] | npt.NDArray[np.generic[object]]"
 
 #: The element type of a waveform channel that states none.
 _DEFAULT_ELEMENT_TYPE = "float64"

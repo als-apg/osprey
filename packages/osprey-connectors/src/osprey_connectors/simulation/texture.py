@@ -92,7 +92,7 @@ from lume.variables import (
 )
 from typing_extensions import override
 
-from osprey_connectors.simulation import pulse, series, topoff, values
+from osprey_connectors.simulation import _typed_arrays, pulse, series, topoff, values
 from osprey_connectors.simulation.envelope import declares_motion
 from osprey_connectors.simulation.view import SETPOINT
 
@@ -350,6 +350,8 @@ class TextureModel(LUMEModel):
                 self._momentary[address] = float(momentary["for_s"])
         self._pressed: dict[str, float] = {}
 
+        #: Each array file a typed waveform's seed names, loaded once and held read-only.
+        self._seed_arrays: dict[str, _typed_arrays.StoredArray] = {}
         self._nominals: dict[str, values.StoredValue] = {
             address: self._nominal(address, unserved_defaults.get(address)) for address in owned
         }
@@ -403,19 +405,24 @@ class TextureModel(LUMEModel):
 
     def _coerce(self, address: str, value: object) -> values.StoredValue:
         channel = self._channels[address]
+        if _typed_arrays.is_typed(channel):
+            return _typed_arrays.stored(value, channel.get("shape"), channel["element_type"])
         return values.coerce(
-            value,
+            value.tolist() if isinstance(value, np.ndarray) else value,
             channel_value_type(channel),
             channel.get("options"),
             channel.get("shape"),
             channel.get("element_type"),
         )
 
-    def _seed_array(self, address: str, named: str) -> list[float]:
+    def _seed_array(self, address: str, named: str) -> values.StoredValue:
         """The array file ``named`` under the view, as the start value of ``address``.
 
         The file is the channel's array: of its element type, and of its shape
         or as many elements in one dimension. It is loaded without unpickling.
+        A channel that states its element type holds the loaded array itself,
+        read-only, and every such channel whose seed names the same file holds
+        that one array.
 
         Raises:
             ValueError: The file is not that array, or the model has no view
@@ -427,13 +434,15 @@ class TextureModel(LUMEModel):
                 f"the seed of {address} names the array {named}, and the model was given "
                 "no view directory to read it from"
             )
-        try:
-            array = np.load(self._view_dir / named, allow_pickle=False)
-        except (OSError, ValueError) as refusal:
-            raise ValueError(
-                f"the seed of {address} names {named}, which is no NumPy array file of "
-                f"numbers: {refusal}"
-            ) from None
+        array = self._seed_arrays.get(named)
+        if array is None:
+            try:
+                array = np.load(self._view_dir / named, allow_pickle=False)
+            except (OSError, ValueError) as refusal:
+                raise ValueError(
+                    f"the seed of {address} names {named}, which is no NumPy array file of "
+                    f"numbers: {refusal}"
+                ) from None
         shape = [int(size) for size in channel.get("shape") or ()]
         dtype = _channel_dtype(channel)
         if not isinstance(array, np.ndarray) or array.dtype != dtype:
@@ -446,12 +455,15 @@ class TextureModel(LUMEModel):
                 f"the seed of {address} names {named}, which holds an array of shape "
                 f"{array.shape}, and the channel's shape is {shape}"
             )
-        if not np.isfinite(array).all():
+        if array.dtype.kind == "f" and not np.isfinite(array).all():
             raise ValueError(
                 f"the seed of {address} names {named}, which holds a number that is not finite"
             )
-        stored: list[float] = array.astype(np.float64).reshape(-1).tolist()
-        return stored
+        if not _typed_arrays.is_typed(channel):
+            stored: list[float] = array.astype(np.float64, copy=False).reshape(-1).tolist()
+            return stored
+        self._seed_arrays[named] = array
+        return _typed_arrays.frozen(array)
 
     def _nominal(self, address: str, wiring_default: object) -> values.StoredValue:
         channel = self._channels[address]
@@ -465,6 +477,8 @@ class TextureModel(LUMEModel):
             return self._seed_array(address, seed["nominal_array"])
         if wiring_default is not None:
             return self._coerce(address, wiring_default)
+        if _typed_arrays.is_typed(channel):
+            return _typed_arrays.zeros(channel.get("shape"), channel["element_type"])
         return values.zero(
             channel_value_type(channel), channel.get("options"), channel.get("shape")
         )
@@ -863,7 +877,7 @@ class TextureModel(LUMEModel):
             ValueError: A value is refused for its channel.
         """
         coerced = {
-            name: self._coerce(name, value.tolist() if isinstance(value, np.ndarray) else value)
+            name: self._coerce(name, value)
             for name, value in values_by_name.items()
             if name in self._variables
         }

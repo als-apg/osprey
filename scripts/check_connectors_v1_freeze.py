@@ -19,7 +19,9 @@ under their public path.
 A stated exception to the freeze is an addition accepted into V1 after the tag.
 Each one is listed in ``ACCEPTED_NAMES``, exactly, by the path of the new public
 name. Anything else at the same path, and any other new name, is a departure
-like any other.
+like any other. A type that was widened is listed in ``ACCEPTED_CHANGES``, by its
+path and the change in the guard's own words; any other change at the path is a
+departure.
 
 While the clone lacks the tag (not cut yet, or tags not fetched) the guard
 stands down and says so.
@@ -58,6 +60,17 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         "osprey_connectors.simulation.view.SimulatorView.seed_array",
     }
 )
+
+#: Changes to what the tag has, accepted into V1 after it: path -> the change, as
+#: the guard words it. Each widens a type; every value the tag's type takes stays one.
+ACCEPTED_CHANGES: dict[str, str] = {
+    # The value a simulator model holds for a waveform that states its element
+    # type: the flat array of that type, beside the list of every other waveform.
+    "osprey_connectors.simulation.values.StoredValue": (
+        "Attribute value was changed: float | int | str | list[float] -> "
+        "'float | int | str | list[float] | npt.NDArray[np.generic[object]]'"
+    ),
+}
 
 
 def has_tag(repo: Path, tag: str) -> bool:
@@ -122,6 +135,8 @@ def departures(repo: Path, tag: str) -> dict[str, list[str]] | None:
         if breakage.kind is griffe.BreakageKind.OBJECT_REMOVED:
             continue
         change = f"{breakage.kind.value}: {breakage.old_value} -> {breakage.new_value}"
+        if ACCEPTED_CHANGES.get(breakage.obj.path) == change:
+            continue
         found.setdefault(breakage.obj.path, []).append(change)
     was, now = public_paths(old), public_paths(new) - ACCEPTED_NAMES
     # A module or class brings its members; the outermost object is the departure.
