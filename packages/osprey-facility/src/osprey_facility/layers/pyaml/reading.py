@@ -28,6 +28,8 @@ from typing import Any
 __all__ = [
     "CatalogEntry",
     "Configuration",
+    "DeckElement",
+    "multipole_names",
     "read_configuration",
     "section_type",
 ]
@@ -90,6 +92,21 @@ class CatalogEntry:
     high: float | None = None
 
 
+@dataclass(frozen=True)
+class DeckElement:
+    """What the import needs of one lattice element.
+
+    Attributes:
+        name: Its ``FamName``.
+        length: Its length in metres.
+        cavity: Whether it is an RF cavity.
+    """
+
+    name: str
+    length: float
+    cavity: bool
+
+
 @dataclass
 class Configuration:
     """What :func:`read_configuration` read.
@@ -102,6 +119,9 @@ class Configuration:
         deck: The design simulator's lattice (an ``at.Lattice``), its energy
             set to :attr:`energy`; ``None`` when no simulator is stated.
         simulator: The design simulator's section, or ``None``.
+        devices: Every section under ``devices``, nested include lists read
+            flat, in order.
+        elements: Each lattice element, in deck order.
         catalog: Each static catalog key and what it stands for.
         positions: Each located element's deck positions, in deck order of
             the selector's result.
@@ -111,6 +131,10 @@ class Configuration:
             element name, for each magnet whose model names a curve.
         unread_curves: Each magnet whose curve pyAML could not read, with
             the reason.
+        arrays: Each array's members, every pattern resolved by pyAML's
+            name matching against the configuration's element names.
+        unresolved_arrays: Each array whose patterns pyAML could not
+            resolve, with the reason.
     """
 
     path: Path
@@ -118,11 +142,15 @@ class Configuration:
     energy: float
     deck: Any
     simulator: dict[str, Any] | None
+    devices: list[dict[str, Any]] = field(default_factory=list)
+    elements: list[DeckElement] = field(default_factory=list)
     catalog: dict[str, CatalogEntry] = field(default_factory=dict)
     positions: dict[str, tuple[int, ...]] = field(default_factory=dict)
     unlocated: dict[str, str] = field(default_factory=dict)
     curves: dict[str, list[tuple[float, float]]] = field(default_factory=dict)
     unread_curves: dict[str, str] = field(default_factory=dict)
+    arrays: dict[str, list[str]] = field(default_factory=dict)
+    unresolved_arrays: dict[str, str] = field(default_factory=dict)
 
 
 @contextmanager
@@ -180,22 +208,72 @@ def read_configuration(path: Path) -> Configuration:
             ) from failure
         simulators = [s for s in document.get("simulators") or [] if isinstance(s, dict)]
         simulator = simulators[0] if simulators else None
+        devices = [d for d in _sections(document.get("devices")) if isinstance(d, dict)]
         read = Configuration(
             path=path,
             document=document,
             energy=energy,
             deck=None,
             simulator=simulator,
+            devices=devices,
             catalog=_catalog(document),
         )
-        devices = [d for d in _sections(document.get("devices")) if isinstance(d, dict)]
         if simulator is not None:
             built = _simulator(path, simulator)
             read.deck = built.get_lattice()
             read.deck.energy = energy
+            read.elements = _deck_elements(read.deck)
             _locate(built, devices, read)
         _read_curves(devices, read)
+        _expand_arrays(document, devices, read)
     return read
+
+
+def multipole_names(section: Mapping[str, Any]) -> list[str]:
+    """The element names a combined-function magnet's ``mapping`` gives its multipoles."""
+    return [
+        str(pair[1])
+        for pair in section.get("mapping") or []
+        if isinstance(pair, (list, tuple)) and len(pair) == 2
+    ]
+
+
+def _deck_elements(deck: Any) -> list[DeckElement]:
+    import at
+
+    return [
+        DeckElement(
+            name=str(element.FamName),
+            length=float(getattr(element, "Length", 0.0)),
+            cavity=isinstance(element, at.RFCavity),
+        )
+        for element in deck
+    ]
+
+
+def _expand_arrays(
+    document: Mapping[str, Any], devices: list[dict[str, Any]], read: Configuration
+) -> None:
+    """Each array's members, resolved as pyAML resolves an ``elements`` selector.
+
+    The pool is every device's name and every name a combined-function
+    magnet maps one of its multipoles to, which pyAML registers as elements
+    of their own.
+    """
+    from pyaml.common.name_matching import resolve_names
+
+    pool: list[str] = []
+    for device in devices:
+        if isinstance(device.get("name"), str):
+            pool.append(device["name"])
+        pool.extend(multipole_names(device))
+    for array in _sections(document.get("arrays")):
+        if not isinstance(array, dict) or not isinstance(array.get("name"), str):
+            continue
+        try:
+            read.arrays[array["name"]] = list(resolve_names(pool, array.get("elements") or []))
+        except Exception as failure:  # an unresolvable selector is a miss, not a stop
+            read.unresolved_arrays[array["name"]] = str(failure)
 
 
 def _sections(value: Any) -> Iterator[Any]:
@@ -217,7 +295,9 @@ def _catalog(document: Mapping[str, Any]) -> dict[str, CatalogEntry]:
         for entry in _sections(catalog.get("entries")):
             if not isinstance(entry, dict) or not isinstance(entry.get("key"), str):
                 continue
-            device = entry.get("device") if isinstance(entry.get("device"), dict) else {}
+            device = entry.get("device")
+            if not isinstance(device, dict):
+                device = {}
             address = device.get("attribute") or device.get("address") or entry["key"]
             unit = device.get("unit")
             low, high = _edges(device.get("range"))
