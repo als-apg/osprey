@@ -237,6 +237,7 @@ class TestStartStop:
             accepts_temperature=None,
             forward_headers=frozenset(),
             supports_images=False,
+            request_headers=None,
         )
 
     @pytest.mark.usefixtures("clean_proxy_state")
@@ -262,6 +263,7 @@ class TestStartStop:
             accepts_temperature=OpenAIProviderAdapter.accepts_temperature,
             forward_headers=frozenset(),
             supports_images=True,
+            request_headers=OpenAIProviderAdapter.request_headers,
         )
 
     @pytest.mark.usefixtures("clean_proxy_state")
@@ -284,6 +286,7 @@ class TestStartStop:
             accepts_temperature=None,
             forward_headers=frozenset(),
             supports_images=False,
+            request_headers=None,
         )
 
     @pytest.mark.parametrize(("declared", "provider"), [(True, "ollama"), (False, "openai")])

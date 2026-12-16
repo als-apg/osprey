@@ -301,6 +301,24 @@ class BaseProvider(ABC):  # noqa: B024 - every endpoint has a "not served" defau
         return True
 
     @classmethod
+    def request_headers(cls, model_id: str) -> dict[str, str]:
+        """The extra HTTP headers a request for *model_id* carries to this provider.
+
+        None by default. A gateway that routes on a header of its own, whose
+        value depends on the model asked for, overrides this. Every call path
+        to an OpenAI-compatible endpoint sends them: the LiteLLM completion,
+        embedding and health-check calls, and the translation proxy the agent
+        reaches such a provider through.
+
+        Args:
+            model_id: The provider's bare model identifier.
+
+        Returns:
+            Header names mapped to values; empty when the request needs none.
+        """
+        return {}
+
+    @classmethod
     def effective_base_url(cls, base_url: str | None) -> str | None:
         """Resolve the base_url actually used: env override > caller value > default.
 

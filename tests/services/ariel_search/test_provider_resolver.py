@@ -492,7 +492,7 @@ class TestTextEmbeddingResolution:
 class TestLiteLLMProxyEmbeddingProviders:
     """The CBorg and AmSC i2 proxies serve text embeddings to ARIEL (#2092)."""
 
-    @pytest.mark.parametrize("name", ["cborg", "amsc-i2"])
+    @pytest.mark.parametrize("name", ["cborg", "amsc-mag"])
     def test_the_module_resolver_accepts_the_proxy(self, name):
         from osprey.services.ariel_search.enhancement.provider_resolver import (
             resolve_provider_class,
@@ -502,7 +502,7 @@ class TestLiteLLMProxyEmbeddingProviders:
 
         assert cls.name == name
 
-    @pytest.mark.parametrize("name", ["cborg", "amsc-i2"])
+    @pytest.mark.parametrize("name", ["cborg", "amsc-mag"])
     def test_the_proxy_serves_no_image_embeddings(self, name):
         from osprey.services.ariel_search.enhancement.provider_resolver import (
             resolve_provider_class,

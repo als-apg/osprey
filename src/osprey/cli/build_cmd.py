@@ -4562,6 +4562,15 @@ def _build_repo(
                 f"are the entries of {catalog_named}; add your own there for a gateway "
                 "it does not list."
             )
+        # Checked before the catalog: a repo's own providers.yml may still hold
+        # the retired entry, and the fix is a new provider, not a catalog edit.
+        from osprey.models.provider_registry import retired_provider_notice
+
+        retired_notice = retired_provider_notice(build_profile.provider)
+        if retired_notice:
+            raise click.UsageError(
+                f"{PROFILE_FILENAME} names provider `{build_profile.provider}`. {retired_notice}"
+            )
         if build_profile.provider not in catalog.entries:
             raise click.UsageError(
                 f"{PROFILE_FILENAME} names provider `{build_profile.provider}`, which "

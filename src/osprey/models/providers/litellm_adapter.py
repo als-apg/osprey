@@ -123,7 +123,7 @@ def get_litellm_model_name(
         "openai": "openai",
         "ollama": "ollama",
     }
-    _openai_compatible = {"cborg", "stanford", "argo", "vllm", "amsc-i2", "als-apg", "ds4"}
+    _openai_compatible = {"cborg", "stanford", "argo", "vllm", "amsc-mag", "als-apg", "ds4"}
 
     if provider in _openai_compatible:
         return f"openai/{model_id}"
@@ -180,6 +180,20 @@ def _accepts_temperature(provider: str, model_id: str) -> bool:
 
     provider_class = get_provider_registry().get_provider(provider)
     return provider_class is None or provider_class.accepts_temperature(model_id)
+
+
+def _request_headers(provider: str, model_id: str) -> dict[str, str]:
+    """The extra headers *provider*'s adapter class declares for *model_id*.
+
+    Asked of the registered adapter class (``request_headers``). An unregistered
+    name sends none.
+    """
+    from osprey.models.provider_registry import get_provider_registry
+
+    provider_class = get_provider_registry().get_provider(provider)
+    if provider_class is None:
+        return {}
+    return dict(provider_class.request_headers(model_id))
 
 
 def execute_litellm_completion(
@@ -259,6 +273,15 @@ def execute_litellm_completion(
     if _provider_gateway(provider) == LITELLM_GATEWAY:
         completion_kwargs["user"] = acting_identity()
         completion_kwargs["extra_headers"] = {TAGS_HEADER: attribution_tags()}
+
+    # Headers the provider routes on (a gateway that picks its upstream from a
+    # header of its own), set last so the adapter's value always wins.
+    routing_headers = _request_headers(provider, model_id)
+    if routing_headers:
+        completion_kwargs["extra_headers"] = {
+            **completion_kwargs.get("extra_headers", {}),
+            **routing_headers,
+        }
 
     # Handle extended thinking
     enable_thinking = kwargs.get("enable_thinking", False)
@@ -901,6 +924,10 @@ def check_litellm_health(
         if base_url:
             completion_kwargs["api_base"] = base_url
 
+        routing_headers = _request_headers(provider, model_id)
+        if routing_headers:
+            completion_kwargs["extra_headers"] = routing_headers
+
         _ = litellm.completion(**completion_kwargs)
         return True, "API accessible and authenticated"
 
@@ -972,6 +999,9 @@ def execute_litellm_embedding(
     if _provider_gateway(provider) == LITELLM_GATEWAY:
         embed_kwargs["user"] = acting_identity()
         embed_kwargs["extra_headers"] = {TAGS_HEADER: attribution_tags()}
+    routing_headers = _request_headers(provider, model_id)
+    if routing_headers:
+        embed_kwargs["extra_headers"] = {**embed_kwargs.get("extra_headers", {}), **routing_headers}
 
     try:
         response = litellm.embedding(**embed_kwargs)

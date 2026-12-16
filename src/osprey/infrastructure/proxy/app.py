@@ -10,7 +10,7 @@ import contextlib
 import json
 import logging
 from collections import OrderedDict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 
 import httpx
 from fastapi import FastAPI, Request
@@ -93,6 +93,7 @@ def create_proxy_app(
     accepts_temperature: Callable[[str], bool] | None = None,
     forward_headers: Iterable[str] = (),
     supports_images: bool = False,
+    request_headers: Callable[[str], Mapping[str, str]] | None = None,
 ) -> FastAPI:
     """Create the translation proxy FastAPI app.
 
@@ -109,6 +110,11 @@ def create_proxy_app(
             case, and a header the proxy owns is refused.
         supports_images: Whether the upstream route takes images, as resolved by
             the lifecycle; when False every image is replaced by a note.
+        request_headers: Asked with each request's model for the headers the
+            upstream routes on (the provider adapter's ``request_headers``);
+            None sends none. They win over a forwarded client header of the
+            same name; the proxy's own authorization and content type win over
+            both.
     """
     declared = frozenset(n.strip().lower() for n in forward_headers if n.strip())
     refused = declared & _PROXY_OWNED_HEADERS
@@ -196,6 +202,12 @@ def create_proxy_app(
         headers = {
             name: value for name, value in request.headers.items() if name.lower() in forwarded
         }
+        if request_headers is not None:
+            routing = request_headers(model)
+            if routing:
+                ours = {name.lower() for name in routing}
+                headers = {n: v for n, v in headers.items() if n.lower() not in ours}
+                headers.update(routing)
         headers["Authorization"] = f"Bearer {api_key}"
         headers["Content-Type"] = "application/json"
 

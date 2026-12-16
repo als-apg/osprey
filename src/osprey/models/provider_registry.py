@@ -77,10 +77,10 @@ _BUILTIN_PROVIDERS: dict[str, _ProviderEntry] = {
         key_env_var="CBORG_API_KEY",
         api_protocol="anthropic",
     ),
-    "amsc-i2": _ProviderEntry(
-        "osprey.models.providers.amsc_i2",
-        "AMSCI2ProviderAdapter",
-        key_env_var="AMSC_I2_API_KEY",
+    "amsc-mag": _ProviderEntry(
+        "osprey.models.providers.amsc_mag",
+        "AMSCMAGProviderAdapter",
+        key_env_var="AMSC_MAG_API_KEY",
         api_protocol="openai",
     ),
     "argo": _ProviderEntry(
@@ -139,6 +139,32 @@ _BUILTIN_PROVIDERS: dict[str, _ProviderEntry] = {
         chat=False,  # text and image embeddings only
     ),
 }
+
+
+# ── Retired built-in providers ────────────────────────────────────────
+# A name OSPREY once shipped, mapped to what an operator does instead. No
+# registry lookup resolves these names; they exist so a deployment still
+# naming one is told where the service went rather than that the name is
+# unknown.
+RETIRED_PROVIDERS: Mapping[str, str] = MappingProxyType(
+    {
+        "amsc-i2": (
+            "The American Science Cloud i2 service (`amsc-i2`) is discontinued; its "
+            "replacement is the Model Access Gateway, provider `amsc-mag`. Name "
+            "`provider: amsc-mag` in profile.yml (or run `osprey set provider=amsc-mag`), "
+            "set AMSC_MAG_API_KEY in .env in place of AMSC_I2_API_KEY, and replace any "
+            "`amsc-i2` entry in your providers.yml with the packaged `amsc-mag` one "
+            "(`osprey init --revalidate` adds it)."
+        ),
+    }
+)
+
+
+def retired_provider_notice(name: str | None) -> str | None:
+    """What to do instead of the retired provider *name*, or ``None`` when it is not retired."""
+    if not name:
+        return None
+    return RETIRED_PROVIDERS.get(name)
 
 
 # ── Provider → API key env var (read from the table above) ────────────
