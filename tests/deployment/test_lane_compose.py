@@ -50,6 +50,7 @@ from osprey.deployment.control_identity import (
 )
 from osprey.port_layout import DEFAULT_PORT_BASE, default_port, layout_ports
 from osprey.utils.workspace import SPOOL_DIR_RELPATH, STATE_DIR_RELPATH
+from tests._queueserver_context import queueserver_context
 
 # Rooted at the templates/ PROJECT root, not services/, because service
 # templates import the shared axis macros as "services/_*.j2" — the spelling
@@ -255,17 +256,11 @@ def _context(
         "osprey_service_container_spool_dir": f"/app/project/{SPOOL_DIR_RELPATH}",
         "osprey_state_zone_mount_source": repo_relative_mount_source(STATE_DIR_RELPATH),
         "osprey_service_container_state_dir": f"/app/project/{STATE_DIR_RELPATH}",
-        # Both halves of a queueserver's guarded-run bind, injected unconditionally.
-        "osprey_guarded_run_mount": {"source": "./var/guarded_run"},
-        "osprey_service_container_guarded_run_dir": "/app/project/var/guarded_run",
         # The registry's second-lane keys, injected unconditionally like `osprey_ports`.
         "bluesky_second_lane_keys": list(SECOND_LANE_KEYS.values()),
-        # The control-identity module's container path and each lane's
-        # identity, injected unconditionally because the generator injects
-        # them unconditionally.
-        "control_identity_container_path": CONTROL_IDENTITY_CONTAINER_PATH,
-        "control_identity_container_dir": CONTROL_IDENTITY_CONTAINER_DIR,
-        "lane_control_identities": {lane: lane_control_identity(lane) for lane in LANE_KEYS},
+        # The queueserver's control identity and guarded-run bind, as the
+        # generator injects them.
+        **queueserver_context(),
         # The write ledger, injected unconditionally like the tree: the template
         # binds it to a lane that binds the tree.
         **_write_ledger_context(),
@@ -1259,7 +1254,7 @@ def env_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     Every per-lane variable these provisioners read is cleared, so a
     developer's own exported values cannot decide the result.
     """
-    from osprey.bluesky_bridge_connection import LANE_KEYS, lane_env_prefix
+    from osprey.bluesky_bridge_connection import lane_env_prefix
 
     for lane_key in LANE_KEYS:
         prefix = lane_env_prefix(lane_key)
@@ -1603,8 +1598,6 @@ def _web_context(
         "osprey_service_container_spool_dir": f"/app/project/{SPOOL_DIR_RELPATH}",
         "osprey_state_zone_mount_source": "./var/state",
         "osprey_service_container_state_dir": f"/app/project/{STATE_DIR_RELPATH}",
-        "osprey_guarded_run_mount": {"source": "./var/guarded_run"},
-        "osprey_service_container_guarded_run_dir": "/app/project/var/guarded_run",
         "osprey_ports": layout_ports(DEFAULT_PORT_BASE),
         # The registry's second-lane keys, injected unconditionally like `osprey_ports`.
         "bluesky_second_lane_keys": list(SECOND_LANE_KEYS.values()),
