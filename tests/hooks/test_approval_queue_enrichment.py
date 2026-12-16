@@ -33,7 +33,7 @@ Three things the rendered prompt must always carry:
 
 The hook runs as a real subprocess (see `hook_runner` in conftest.py) and talks
 to the bridge over `urllib.request` — these tests stand up a tiny real HTTP
-server (stdlib `http.server`) to play the bridge's part, so the hook's actual
+server (stdlib `http.server`, in its own process) to play the bridge's part, so the hook's actual
 network code path is exercised, not a mock. Fail-open is proven end-to-end:
 `hook_runner` asserts a zero exit code, so an unreachable or malformed bridge
 that still produces an `ask` decision proves the enrichment never raises out to
@@ -42,16 +42,15 @@ the subprocess boundary.
 
 from __future__ import annotations
 
-import http.server
 import json
 import shlex
-import threading
 import time
 from contextlib import contextmanager
 
 from osprey import bluesky_tool_names as bsky
 from osprey.registry import mcp as mcp_registry
 from osprey_connectors_tests._harness import pin_identity, state_dir_under, write_control_context
+from tests._stub_http import serving
 from tests.hooks.conftest import ask_reason
 
 SCAN_HOOK_CONFIG = {
@@ -59,75 +58,37 @@ SCAN_HOOK_CONFIG = {
     "approval_prefixes": ["mcp__bluesky__"],
 }
 
-_MISSING = object()
-
-
-class _FakeBridgeHandler(http.server.BaseHTTPRequestHandler):
-    """Serves canned bodies for whatever paths `routes` maps, GET and POST alike.
-
-    A route value that is `bytes` is written raw (used to serve a malformed,
-    non-JSON body); anything else is JSON-encoded. An unmapped path is a 404.
-    Every POST body is recorded on `posted` as ``(path, parsed_body)``, which
-    is how the pre-flight tests pin that the plan's parameters go on the wire
-    exactly as staged.
-    """
-
-    routes: dict[str, object] = {}
-    posted: list[tuple[str, object]] = []
-
-    def _serve(self, body):
-        if body is _MISSING:
-            payload = b'{"detail": "not found"}'
-            self.send_response(404)
-        elif isinstance(body, bytes):
-            payload = body
-            self.send_response(200)
-        else:
-            payload = json.dumps(body).encode()
-            self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.end_headers()
-        self.wfile.write(payload)
-
-    def do_GET(self):  # stdlib method name
-        self._serve(self.routes.get(self.path, _MISSING))
-
-    def do_POST(self):  # stdlib method name
-        length = int(self.headers.get("Content-Length") or 0)
-        raw = self.rfile.read(length) if length else b""
-        try:
-            parsed = json.loads(raw) if raw else None
-        except ValueError:
-            parsed = raw
-        self.posted.append((self.path, parsed))
-        self._serve(self.routes.get(self.path, _MISSING))
-
-    def log_message(self, format, *args):  # stdlib signature
-        pass  # keep test output quiet
-
 
 @contextmanager
 def serving_bridge(routes: dict[str, object], posted: list | None = None):
-    """Runs a real threaded HTTP server for the duration of the `with` block.
+    """Serve canned bodies for the paths *routes* maps, GET and POST alike.
 
-    Pass *posted* to collect every POST the hook makes: the list is appended to
-    in the server thread and is complete once the block exits.
+    A route value that is ``bytes`` is written raw (used to serve a malformed,
+    non-JSON body); anything else is JSON-encoded. An unmapped path is a 404.
+    Pass *posted* to collect every POST the hook makes as ``(path,
+    parsed_body)``, which is how the pre-flight tests pin that the plan's
+    parameters go on the wire exactly as staged; the list is complete once the
+    block exits. The stub runs in a process of its own (see
+    :mod:`tests._stub_http`).
     """
-    handler_cls = type(
-        "_Handler",
-        (_FakeBridgeHandler,),
-        {"routes": routes, "posted": posted if posted is not None else []},
-    )
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
-    thread = threading.Thread(
-        target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True
-    )
-    thread.start()
+    with serving(routes) as server:
+        try:
+            yield server.url
+        finally:
+            if posted is not None:
+                posted.extend(
+                    (request.path, _parsed(request.raw))
+                    for request in server.requests()
+                    if request.method == "POST"
+                )
+
+
+def _parsed(raw: bytes):
+    """A POST body as the hook sent it: JSON decoded, else the raw bytes."""
     try:
-        yield f"http://127.0.0.1:{server.server_address[1]}"
-    finally:
-        server.shutdown()
-        thread.join()
+        return json.loads(raw) if raw else None
+    except ValueError:
+        return raw
 
 
 _SHIPPED_SOURCE = (

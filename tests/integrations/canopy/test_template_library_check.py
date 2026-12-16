@@ -1,10 +1,13 @@
 """The demo template ships its screen library together with its report.
 
-A project scaffolded from the template holds ``web/canopy/library`` with the
-orbit-feedback screen ``sr/orbit-feedback``, the generated landing page ``facility/overview``,
-booster screen ``br/overview`` and storage-ring sector screens ``sr/sector-NN``, the
-transfer-line panels ``gtl/GTL``
-and ``bts/BTS`` with the screens and images they embed under ``common/``, and the two
+A project scaffolded from the template holds ``web/canopy/library`` with its screens
+by machine area: the generated landing page ``facility/overview``; under ``injector/``
+the transfer-line panels ``injector/gtl/gtl`` and ``injector/bts/bts`` with the screens
+and images they embed, and the booster screen ``injector/booster/booster``; under
+``storage-ring/`` the orbit-feedback screen, the converted Phoebus display
+``storage-ring/rf-phoebus/storage-ring-rf`` with the cavity block it embeds, and the sector screens
+``storage-ring/sectors/sector-NN``. Beside them are ``navigation.json``, which orders
+the sidebar, and the two
 ``LIBRARY-REPORT`` files CANOPY generated for it. Two checks stand between that library and a running container, and a
 fresh project has to pass both without anyone regenerating anything:
 
@@ -33,20 +36,21 @@ from osprey.cli.templates.manager import TemplateManager
 from osprey.integrations.canopy import LIBRARY_SUBPATH, proven
 from osprey.integrations.canopy.library import (
     KNOWN_SCHEMAS,
+    NAVIGATION_NAME,
     REPORT_JSON,
     REPORT_MD,
     library_is_fresh,
     library_list,
 )
 
-ORBIT_FEEDBACK = "screens/sr/orbit-feedback.screen.json"
+ORBIT_FEEDBACK = "screens/storage-ring/orbit-feedback.screen.json"
 FACILITY_OVERVIEW = "screens/facility/overview.screen.json"
-BOOSTER = "screens/br/overview.screen.json"
-SECTORS = [f"sr/sector-{n:02d}" for n in range(1, 13)]
+BOOSTER = "screens/injector/booster/booster.screen.json"
+SECTORS = [f"storage-ring/sectors/sector-{n:02d}" for n in range(1, 13)]
 # Each sector's vacuum detail, and the absorber detail of each straight with thermocouples.
 ABSORBER_STRAIGHTS = (2, 4, 5, 6, 7, 8, 9, 10, 11, 12)
-DETAILS = [f"sr/_vacuum-{n:02d}" for n in range(1, 13)] + [
-    f"sr/_absorbers-{n:02d}" for n in ABSORBER_STRAIGHTS
+DETAILS = [f"storage-ring/sectors/_vacuum-{n:02d}" for n in range(1, 13)] + [
+    f"storage-ring/sectors/_absorbers-{n:02d}" for n in ABSORBER_STRAIGHTS
 ]
 # The straights with two ion gauges; every other straight has one, every arc one.
 TWO_GAUGE_STRAIGHTS = (1, 3, 4, 6, 11)
@@ -67,23 +71,30 @@ def _sector_writes(n: int) -> list[str]:
     return writes
 
 
-PANELS = ("bts/BTS", "gtl/GTL")
-EMBEDDED = ("_KnobDevice", "_bpm", "_tv")
+PANELS = ("injector/bts/bts", "injector/gtl/gtl")
+EMBEDDED = ("_knob-device", "_bpm", "_tv")
 IMAGES = ("Light off", "Light on", "Paddle in", "Paddle out", "TV off", "TV on")
-LIBRARY_FILES = 3 + len(SECTORS) + len(DETAILS) + len(PANELS) + len(EMBEDDED) + len(IMAGES)
+# The converted Phoebus display and the cavity block it embeds once per cavity.
+PHOEBUS = "storage-ring/rf-phoebus/storage-ring-rf"
+PHOEBUS_CAVITY = "storage-ring/rf-phoebus/_cavity"
+LIBRARY_FILES = 5 + len(SECTORS) + len(DETAILS) + len(PANELS) + len(EMBEDDED) + len(IMAGES)
 
 
 def _panel_files() -> list[str]:
-    """Every path the transfer-line panels ship, directories included."""
+    """Every path the transfer-line panels ship, with what they embed, directories included."""
     return [
-        *(f"screens/{panel.split('/')[0]}" for panel in PANELS),
+        "screens/injector/bts",
+        "screens/injector/gtl",
         *(f"screens/{panel}.screen.json" for panel in PANELS),
-        "screens/common",
-        "screens/common/embedded",
-        *(f"screens/common/embedded/{name}.screen.json" for name in EMBEDDED),
-        "screens/common/images",
-        *(f"screens/common/images/{name}.jpg" for name in IMAGES),
+        *(f"screens/injector/{name}.screen.json" for name in EMBEDDED),
+        "screens/injector/images",
+        *(f"screens/injector/images/{name}.jpg" for name in IMAGES),
     ]
+
+
+def _storage_ring(top: str) -> bool:
+    """A sector, a sector's detail or orbit feedback; not the converted RF display."""
+    return top == "storage-ring/orbit-feedback" or top.startswith("storage-ring/sectors/")
 
 
 @pytest.fixture(scope="module")
@@ -120,13 +131,19 @@ class TestWhatTheTemplateShips:
             [
                 REPORT_JSON,
                 REPORT_MD,
+                NAVIGATION_NAME,
                 "screens",
-                "screens/br",
-                BOOSTER,
                 "screens/facility",
                 FACILITY_OVERVIEW,
-                "screens/sr",
+                "screens/injector",
+                "screens/injector/booster",
+                BOOSTER,
+                "screens/storage-ring",
                 ORBIT_FEEDBACK,
+                "screens/storage-ring/rf-phoebus",
+                f"screens/{PHOEBUS}.screen.json",
+                f"screens/{PHOEBUS_CAVITY}.screen.json",
+                "screens/storage-ring/sectors",
                 *(f"screens/{sector}.screen.json" for sector in SECTORS),
                 *(f"screens/{detail}.screen.json" for detail in DETAILS),
                 *_panel_files(),
@@ -163,14 +180,19 @@ class TestWhatTheTemplateShips:
     def test_the_report_is_of_a_schema_this_release_reads(self, library):
         report = json.loads((library / REPORT_JSON).read_bytes())
         assert report["generator"]["schema"] in KNOWN_SCHEMAS
-        assert report["manifest"] == [
-            "br/overview",
-            "bts/BTS",
-            *(f"common/embedded/{name}" for name in EMBEDDED),
-            "facility/overview",
-            "gtl/GTL",
-            *sorted(["sr/orbit-feedback", *SECTORS, *DETAILS]),
-        ]
+        assert report["manifest"] == sorted(
+            [
+                "facility/overview",
+                *(f"injector/{name}" for name in EMBEDDED),
+                *PANELS,
+                "injector/booster/booster",
+                "storage-ring/orbit-feedback",
+                PHOEBUS,
+                PHOEBUS_CAVITY,
+                *SECTORS,
+                *DETAILS,
+            ]
+        )
 
     def test_the_report_was_generated_by_the_proven_canopy(self, library):
         """The report is the one the proven CANOPY writes: its version names that commit."""
@@ -188,16 +210,18 @@ class TestWhatTheTemplateShips:
         written = sorted(
             (row["top"], row["pvResolved"])
             for row in report["writeBindings"]
-            if row["top"].startswith("sr/")
+            if _storage_ring(row["top"])
         )
-        expected = [("sr/orbit-feedback", "SR:MAG:HCM:01:CURRENT:SP")]
+        expected = [("storage-ring/orbit-feedback", "SR:MAG:HCM:01:CURRENT:SP")]
         for n in range(1, 13):
-            for top in (f"sr/sector-{n:02d}", f"sr/_vacuum-{n:02d}"):
+            for top in (
+                f"storage-ring/sectors/sector-{n:02d}",
+                f"storage-ring/sectors/_vacuum-{n:02d}",
+            ):
                 expected += [(top, pv) for pv in _sector_writes(n)]
         expected += [
-            ("sr/sector-01", "BTS:DIAG:TV:07:PADDLE:RB"),
-            ("sr/sector-01", "BTS:DIAG:TV:07:PADDLE:SP"),
-            ("sr/sector-01", "loc://srtv1"),
+            ("storage-ring/sectors/sector-01", "BTS:DIAG:TV:07:PADDLE:SP"),
+            ("storage-ring/sectors/sector-01", "loc://srtv1"),
         ]
         assert written == sorted(expected)
 
@@ -205,20 +229,28 @@ class TestWhatTheTemplateShips:
         report = json.loads((library / REPORT_JSON).read_bytes())
         tops = [row["top"] for row in report["writeBindings"]]
         vacuum = {n: len(_sector_writes(n)) for n in range(1, 13)}
-        # The four at the end: _tv and _KnobDevice on their own, their macro-only
-        # names left unresolved.
-        assert len(tops) == 195 + 2 * sum(vacuum.values()) + 3 + 4
+        # The three after the sector-1 two: _tv and _knob-device on their own, their
+        # macro-only names left unresolved. A button's readback is not a write. The six
+        # at the end: each cavity's voltage and tuner setpoints, and the cavity block's
+        # two on its own.
+        assert len(tops) == 161 + 2 * sum(vacuum.values()) + 2 + 3 + 6
         assert {top: tops.count(top) for top in set(tops)} == {
-            "gtl/GTL": 141,
-            "bts/BTS": 53,
-            "sr/orbit-feedback": 1,
-            "common/embedded/_tv": 3,
-            "common/embedded/_KnobDevice": 1,
-            **{f"sr/sector-{n:02d}": w + (3 if n == 1 else 0) for n, w in vacuum.items()},
-            **{f"sr/_vacuum-{n:02d}": w for n, w in vacuum.items()},
+            "injector/gtl/gtl": 113,
+            "injector/bts/bts": 47,
+            "storage-ring/orbit-feedback": 1,
+            "injector/_tv": 2,
+            "injector/_knob-device": 1,
+            PHOEBUS: 4,
+            PHOEBUS_CAVITY: 2,
+            **{
+                f"storage-ring/sectors/sector-{n:02d}": w + (2 if n == 1 else 0)
+                for n, w in vacuum.items()
+            },
+            **{f"storage-ring/sectors/_vacuum-{n:02d}": w for n, w in vacuum.items()},
         }
-        # Every vacuum write is one push button; BTS and GTL have one each.
-        assert len(report["commandButtons"]) == 2 + 2 * sum(vacuum.values())
+        # Every vacuum write is one push button; BTS, GTL and the Phoebus display
+        # have one each.
+        assert len(report["commandButtons"]) == 3 + 2 * sum(vacuum.values())
         for key in ("executeActions", "absoluteUrls"):
             assert report[key] == [], key
 
@@ -226,32 +258,35 @@ class TestWhatTheTemplateShips:
         report = json.loads((library / REPORT_JSON).read_bytes())
         overview = [
             *((f"w-{749 + i}", sector) for i, sector in enumerate(SECTORS)),
-            ("w-761", "bts/BTS"),
-            ("w-762", "gtl/GTL"),
-            ("w-763", "br/overview"),
+            ("w-761", "injector/bts/bts"),
+            ("w-762", "injector/gtl/gtl"),
+            ("w-763", "injector/booster/booster"),
         ]
         rows = [
             (row["topScreen"], row["nodeId"], row["file"], row["target"])
             for row in report["openDisplays"]
         ]
-        details = sorted((top, target) for top, _, _, target in rows if top.startswith("sr/"))
+        details = sorted((top, target) for top, _, _, target in rows if _storage_ring(top))
         expected = []
         for n in range(1, 13):
-            sector = f"sr/sector-{n:02d}"
-            opened = [f"sr/_vacuum-{n:02d}"]
+            sector = f"storage-ring/sectors/sector-{n:02d}"
+            opened = [f"storage-ring/sectors/_vacuum-{n:02d}"]
             if n in ABSORBER_STRAIGHTS:
-                opened.append(f"sr/_absorbers-{n:02d}")
+                opened.append(f"storage-ring/sectors/_absorbers-{n:02d}")
             expected += [(sector, d) for d in opened] + [(d, sector) for d in opened]
-            expected.append((sector, "sr/orbit-feedback"))
+            expected.append((sector, "storage-ring/orbit-feedback"))
         assert details == sorted(expected)
-        assert [row for row in rows if not row[0].startswith("sr/")] == [
-            ("bts/BTS", "w-210", "../gtl/GTL.screen.json", "gtl/GTL"),
-            *(
-                ("facility/overview", node, f"../{target}.screen.json", target)
-                for node, target in overview
-            ),
-            ("gtl/GTL", "w-429", "../bts/BTS.screen.json", "bts/BTS"),
-        ]
+        assert sorted(row for row in rows if not _storage_ring(row[0])) == sorted(
+            [
+                ("injector/bts/bts", "w-210", "../gtl/gtl.screen.json", "injector/gtl/gtl"),
+                *(
+                    ("facility/overview", node, f"../{target}.screen.json", target)
+                    for node, target in overview
+                ),
+                ("injector/gtl/gtl", "w-429", "../bts/bts.screen.json", "injector/bts/bts"),
+                (PHOEBUS, "w-012", "_cavity.screen.json", PHOEBUS_CAVITY),
+            ]
+        )
 
 
 class TestTheBuildComparison:

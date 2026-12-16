@@ -1,13 +1,22 @@
 """The process's pyAML run: where a pyAML write is accepted and recorded.
 
 A pyAML write is an ordinary checked connector write
-(``osprey.runtime.write_channel`` / ``write_channels``), accepted only while a
-:func:`pyaml_cs_osprey.run_tool.run_tool` call is in progress in this process;
-anywhere else it is refused as :data:`OUTSIDE_A_RUN` and nothing is read or
-written. The run lists, in memory for the call's result, each address's value
-before its first write. An address is listed unless the runtime showed its
-write never went out (no attempt, or ``refused``); a write whose outcome is
-unknown is listed. Nothing is written back.
+(``osprey.runtime.write_channel`` / ``write_channels``). :func:`write` is the
+one place it is admitted: only while a run is open in this process and the
+process holds its target's run lock under a context the executor admitted for
+``pyaml_measure`` (:data:`MEASURE_TOOL`). Anywhere else, ``execute`` included,
+it is refused as :data:`OUTSIDE_A_RUN` and nothing is read or written. The
+executor writes the admitted tool into the sandbox wrapper; the script does not
+choose it. Code in the sandbox shares this process, so the check keeps pyAML
+writes on the measurement path; it is not a defence against code written to
+get around it.
+
+A run is opened by :func:`opened` under the lock the process holds, on that
+lock's target; with no lock held there is no run. The run lists, in memory for
+the call's result, each address's value before its first write. An address is
+listed unless the runtime showed its write never went out (no attempt, or
+``refused``); a write whose outcome is unknown is listed. Nothing is written
+back.
 
 The run belongs to the process, not to the thread that opened it: a
 ``run_tool`` on any thread joins the one run, and the last one to leave ends
@@ -27,10 +36,14 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import osprey.runtime
+from osprey.runtime.guarded_run import held_context
 from pyaml_cs_osprey.errors import OspreyWriteRefused
 
-#: Why a device write outside a ``run_tool`` call is refused.
+#: Why a device write outside a ``pyaml_measure`` run is refused.
 OUTSIDE_A_RUN = "pyAML writes run only inside pyaml_measure"
+
+#: The executor tool whose run lock context admits a pyAML write.
+MEASURE_TOOL = "pyaml_measure"
 
 #: Held across one write's read, write and record, and over every change of
 #: :data:`_RUN`. Nothing taken under it takes it again.
@@ -61,13 +74,22 @@ _RUN: _PyamlRun | None = None
 
 
 @contextlib.contextmanager
-def opened(target: str) -> Iterator[None]:
-    """Be inside the process's run on *target* for the body, opening it when none is.
+def opened() -> Iterator[None]:
+    """Be inside the process's run for the body, opening it when none is.
+
+    The run is on the target of the run lock the process holds. Opening it
+    admits nothing: :func:`write` decides each write.
 
     Raises:
+        OspreyWriteRefused: The process holds no run lock, or holds one taken
+            without a context (:data:`OUTSIDE_A_RUN`); no run was opened.
         RuntimeError: The process's run is on another target.
     """
     global _RUN
+    context = held_context()
+    if context is None:
+        raise OspreyWriteRefused(OUTSIDE_A_RUN)
+    target = context.target
     with _GUARD:
         run = _RUN
         if run is None:
@@ -120,7 +142,7 @@ def write(
     map_read: Callable[[Exception, list[str]], Exception],
     confirm: bool | None,
 ) -> None:
-    """Write ``addresses`` inside the process's run only, recording what moved.
+    """Write ``addresses`` inside a ``pyaml_measure`` run only, recording what moved.
 
     The addresses not yet listed are read in one ``read_channels`` call before
     the write and listed with that value before the write is called. Once the
@@ -143,15 +165,22 @@ def write(
         confirm: Passed to ``write`` when not ``None``.
 
     Raises:
-        OspreyWriteRefused: No ``run_tool`` call is in progress
-            (:data:`OUTSIDE_A_RUN`, naming the first address); nothing was read
-            or written.
+        OspreyWriteRefused: No run is open, or the process's run lock is not
+            held under a context admitted for :data:`MEASURE_TOOL` on the
+            run's target (:data:`OUTSIDE_A_RUN`, naming the first address);
+            nothing was read or written.
         Exception: ``map_read``'s mapping of a read failure, with nothing
             written, or ``map_write``'s mapping of a write failure.
     """
+    context = held_context()
     with _GUARD:
         run = _RUN
-        if run is None:
+        if (
+            run is None
+            or context is None
+            or context.tool != MEASURE_TOOL
+            or context.target != run.target
+        ):
             raise OspreyWriteRefused(OUTSIDE_A_RUN, addresses[0] if addresses else None)
         missing = [address for address in dict.fromkeys(addresses) if address not in run.moved]
         pending: dict[str, Any] = {}

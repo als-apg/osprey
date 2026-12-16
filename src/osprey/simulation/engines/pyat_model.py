@@ -486,6 +486,44 @@ def _check_readbacks(channels: Iterable[Variable], planes: int, solve: str) -> N
             )
 
 
+def _check_sums(channels: Iterable[Variable]) -> dict[str, CalibratedSetpoint]:
+    """The sum inputs among ``channels``, by address, each term naming a written record.
+
+    Raises:
+        ValueError: a term's address or address weight is no settable
+            variable among ``channels``, or names a setpoint that sums inputs
+            of its own.
+    """
+    channels = list(channels)
+    written = {
+        variable.name
+        for variable in channels
+        if isinstance(variable, WritableActionMixin) and not variable.read_only
+    }
+    sums = {
+        variable.name: variable
+        for variable in channels
+        if isinstance(variable, CalibratedSetpoint) and variable.sum_terms
+    }
+    for name, setpoint in sums.items():
+        for term in setpoint.sum_terms:
+            named = [("sums", term.address)]
+            if isinstance(term.weight, str):
+                named.append(("weighs a term by", term.weight))
+            for verb, address in named:
+                if address not in written:
+                    raise ValueError(
+                        f"{name} {verb} {address}, which is no written record of the model; "
+                        "wire it as a setpoint of the same model"
+                    )
+                if address in sums:
+                    raise ValueError(
+                        f"{name} {verb} {address}, which sums inputs of its own; "
+                        "name the inputs of both sums in one"
+                    )
+    return sums
+
+
 def _refuse_name_collisions(channels: Iterable[Variable], declared: Iterable[Variable]) -> None:
     """Refuse a declared name a channel variable already carries.
 
@@ -615,6 +653,7 @@ class PyATLatticeModel(LUMEPyATModel):
             )
         planes = tune_planes(lattice)
         _check_readbacks(channels, planes, solve)
+        sums = _check_sums(channels)
         optics = _optics_variables(len(monitors), planes, solve)
         _refuse_name_collisions(channels, [*declared, *optics])
         _seed_fault_attributes(lattice, declared)
@@ -668,6 +707,9 @@ class PyATLatticeModel(LUMEPyATModel):
         self._knobs: dict[str, EnergyVariable] = {
             variable.name: variable for variable in channels if isinstance(variable, EnergyVariable)
         }
+        #: The sum inputs, by address: setpoints whose elements take their own
+        #: value plus their terms (:attr:`CalibratedSetpoint.sum_terms`).
+        self._sums: dict[str, CalibratedSetpoint] = sums
         self._optics_memo: _OpticsMemo | None = None
         self._chromaticity_memo: _ChromaticityMemo | None = None
 
@@ -719,10 +761,40 @@ class PyATLatticeModel(LUMEPyATModel):
         and :meth:`reset`, which names every writable -- writes the
         calibration first, whatever order the mapping gives. Each part keeps
         its own order.
+
+        A batch naming a sum input, one of its terms' inputs or an address
+        weight writes the sum's elements with the sum (:meth:`_sum`) of the
+        values the batch leaves, in the same solve; the sum input keeps what
+        was written to it.
         """
         faults = {name: value for name, value in values.items() if name in self._fault_names}
         rest = {name: value for name, value in values.items() if name not in self._fault_names}
-        super()._set({**faults, **rest})
+        sums = getattr(self, "_sums", {})
+        touched = [
+            name
+            for name, setpoint in sums.items()
+            if name in values
+            or any(
+                term.address in values or (isinstance(term.weight, str) and term.weight in values)
+                for term in setpoint.sum_terms
+            )
+        ]
+        if not touched:
+            super()._set({**faults, **rest})
+            return
+        held = {**self._inputs, **values}
+        totals = {name: self._sum(name, held) for name in touched}
+        super()._set({**faults, **rest, **totals})
+        for name in touched:
+            self._inputs[name] = held[name]
+
+    def _sum(self, name: str, held: Mapping[str, Any]) -> float:
+        """What the elements of sum input ``name`` take: its value plus each weighted term."""
+        total = float(held[name])
+        for term in self._sums[name].sum_terms:
+            weight = held[term.weight] if isinstance(term.weight, str) else term.weight
+            total += float(weight) * float(held[term.address])
+        return total
 
     # -- the optics arrays, which bind no element and are read on demand ----
 
@@ -801,6 +873,8 @@ class PyATLatticeModel(LUMEPyATModel):
             return held
         setpoint = self._setpoints[readback.source]
         value = self._inputs[readback.source]
+        if readback.source in self._sums:
+            value = self._sum(readback.source, self._inputs)
         if readback.calibration is not None:
             return setpoint.readback_through(self.simulator, value, readback.calibration)
         return setpoint.readback(value)

@@ -1,0 +1,187 @@
+{
+  "schemaVersion": "1.1",
+  "kind": "screen",
+  "id": "injector/_tv",
+  "metadata": {
+    "title": "_tv",
+    "source": {
+      "type": "bob-converter"
+    },
+    "size": {
+      "width": 800,
+      "height": 600
+    }
+  },
+  "macros": [
+    {
+      "name": "TV",
+      "default": ""
+    },
+    {
+      "name": "light",
+      "default": ""
+    },
+    {
+      "name": "loctv",
+      "default": ""
+    },
+    {
+      "name": "paddle",
+      "default": ""
+    },
+    {
+      "name": "paddle_rb",
+      "default": ""
+    }
+  ],
+  "root": {
+    "id": "w-001",
+    "type": "absolute-canvas",
+    "props": {
+      "width": 800,
+      "height": 600,
+      "backgroundColor": {
+        "$role": "Transparent",
+        "fallback": "#ffffff00"
+      }
+    },
+    "geometry": {
+      "x": 0,
+      "y": 0,
+      "width": 800,
+      "height": 600
+    },
+    "children": [
+      {
+        "id": "w-002",
+        "type": "group",
+        "props": {
+          "layoutMode": "absolute"
+        },
+        "geometry": {
+          "x": 0,
+          "y": 0,
+          "width": 30,
+          "height": 110
+        },
+        "children": [
+          {
+            "id": "w-003",
+            "type": "text-label",
+            "props": {
+              "text": "${TV}",
+              "align": "center",
+              "foregroundColor": {
+                "$role": "Text_Muted",
+                "fallback": "#6e6e77",
+                "fallbackDark": "#8e8e9a"
+              },
+              "fontSize": 10
+            },
+            "geometry": {
+              "x": 0,
+              "y": 0,
+              "width": 30,
+              "height": 20
+            }
+          },
+          {
+            "id": "w-004",
+            "type": "pv-button",
+            "props": {
+              "pv": "${loctv}",
+              "readbackPV": "${loctv}",
+              "onLabel": "TV",
+              "offLabel": "TV",
+              "buttonType": "toggle",
+              "onColor": {
+                "$role": "Selected_Tint",
+                "fallback": "#dbe7fb",
+                "fallbackDark": "#22385e"
+              },
+              "offColor": {
+                "$role": "Button_Background",
+                "fallback": "#ecedef",
+                "fallbackDark": "#2c3235"
+              },
+              "foregroundColor": {
+                "$role": "Text",
+                "fallback": "#24292e",
+                "fallbackDark": "#ccccdc"
+              },
+              "fontSize": 10
+            },
+            "geometry": {
+              "x": 1,
+              "y": 23,
+              "width": 28,
+              "height": 24
+            },
+            "meta": {
+              "comment": "Phoebus script [EmbeddedPy] pvs=[$(loctv), $(paddle_in), $(light_on)]\nfrom org.csstudio.display.builder.runtime.script import PVUtil, ScriptUtil\n\nvalue = PVUtil.getDouble(pvs[0])\nif value == 1:\n\tpvs[1].write(1)\n\tpvs[2].write(1)\nelif value == 0:\n\tpvs[1].write(0)\n\tpvs[2].write(0)"
+            },
+            "warnings": [
+              "Boolean Button_6: script needs the script runtime (tier 2): value = PVUtil.getDouble(pvs[0])"
+            ]
+          },
+          {
+            "id": "w-005",
+            "type": "pv-button",
+            "props": {
+              "pv": "${paddle}",
+              "readbackPV": "${paddle_rb}",
+              "onLabel": "IN",
+              "offLabel": "OUT",
+              "buttonType": "toggle",
+              "onColor": {
+                "$role": "Attention_Tint",
+                "fallback": "#fbe7c6",
+                "fallbackDark": "#4a3a14"
+              },
+              "offColor": {
+                "$role": "Button_Background",
+                "fallback": "#ecedef",
+                "fallbackDark": "#2c3235"
+              },
+              "foregroundColor": {
+                "$role": "Text",
+                "fallback": "#24292e",
+                "fallbackDark": "#ccccdc"
+              },
+              "fontSize": 10
+            },
+            "geometry": {
+              "x": 1,
+              "y": 53,
+              "width": 28,
+              "height": 24
+            }
+          },
+          {
+            "id": "w-006",
+            "type": "pv-led",
+            "props": {
+              "pv": "${light}",
+              "onColor": {
+                "$role": "Attention",
+                "fallback": "#b5710d",
+                "fallbackDark": "#f5b73d"
+              },
+              "offColor": {
+                "$role": "Off",
+                "fallback": "#c6c7cc",
+                "fallbackDark": "#3a3f45"
+              }
+            },
+            "geometry": {
+              "x": 8,
+              "y": 86,
+              "width": 14,
+              "height": 14
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

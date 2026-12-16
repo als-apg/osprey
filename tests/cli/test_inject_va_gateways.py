@@ -24,9 +24,10 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+import pytest
 import yaml as pyyaml
 
-from osprey.cli.build_injectors import _inject_va
+from osprey.cli.build_injectors import _carry_authored_keys, _inject_va
 from osprey.cli.build_profile_schema import VAConfig
 from osprey.mcp_server.control_system.target_eligibility import (
     REASON_PROBE_CHANNEL_MISSING,
@@ -478,6 +479,40 @@ class TestStandinServiceRegistration:
 
         assert services["live_standin"]["env"] == ["MY_HOST_VAR"]
         assert services["live_standin"]["port"] == STANDIN_PORT
+
+    @pytest.mark.parametrize("instance_key", ["virtual_accelerator", "live_standin"])
+    def test_an_authored_image_survives_the_block_replacement(self, tmp_path, instance_key):
+        """``services.<instance>.image`` reaches config.yml, on either instance.
+
+        The compose template runs a named image with no ``build:`` block, and it
+        reads the name off this block. A dotted ``config:`` override puts it there
+        before the injector runs, so a replacement that dropped it would leave the
+        instance building the VA recipe with no error to say the image was ignored.
+        """
+        authored = "    image: registry.example.com/site-va:1\n"
+        if instance_key == "virtual_accelerator":
+            anchor = "  virtual_accelerator:\n"
+            template = CONFIG_DEPLOYING_VA.replace(anchor, anchor + authored, 1)
+        else:
+            template = CONFIG_DEPLOYING_VA.replace(
+                "services:\n", f"services:\n  {instance_key}:\n{authored}", 1
+            )
+
+        services = pyyaml.safe_load(_inject_standin(tmp_path, template))["services"]
+
+        assert services[instance_key]["image"] == "registry.example.com/site-va:1"
+        assert services[instance_key]["path"] == "./services/virtual_accelerator"
+
+    @pytest.mark.parametrize("key", ["image", "tiled_image", "redis_image"])
+    def test_every_image_key_is_carried_and_never_overwrites_the_new_block(self, key):
+        """The rule is the injectors' shared one, so it holds for any service block."""
+        services = {"bluesky": {key: "registry.example.com/site:1", "port": 1}}
+
+        assert _carry_authored_keys(services, "bluesky", {"port": 2}) == {
+            "port": 2,
+            key: "registry.example.com/site:1",
+        }
+        assert _carry_authored_keys(services, "bluesky", {key: "other:2"}) == {key: "other:2"}
 
     def test_the_gateway_rows_still_carry_no_port(self, tmp_path):
         """Ledger 56 holds with a stand-in deployed: the port is derived, not written."""

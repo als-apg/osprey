@@ -14,8 +14,10 @@ function mml_stub_arm(config)
 %     link           the link entries: a list of {name, kind}. kind 'write'
 %                    (a put that waits), 'write_nowait' (a put that does not
 %                    wait) or 'read' (a get); 'record_wait', 'record_nowait',
-%                    'record_call' or 'record_pass' (a recorded name: its
-%                    call goes on to the link library, see MML_STUB_RECORD);
+%                    'record_read', 'record_call' or 'record_pass' (a
+%                    recorded name: its call goes on to the link library,
+%                    see MML_STUB_RECORD; 'record_read' is a get whose
+%                    returned values are recorded with its call);
 %                    any other kind is a stubbed name whose every call is
 %                    a fault
 %     library        the folder of the link library. Required when a name
@@ -26,13 +28,17 @@ function mml_stub_arm(config)
 %                    the name LINK, a name of kind 'record_wait'
 %     prompts        the prompt functions: a list of {name, kind}. kind
 %                    'buttons' (questdlg), 'fields' (inputdlg), 'list'
-%                    (listdlg), 'choice' (menu), 'text' (input) or 'wait'
-%                    (uiwait, keyboard); see MML_STUB_PROMPT
+%                    (listdlg), 'choice' (menu), 'text' (input), 'wait'
+%                    (uiwait, waitfor, keyboard) or 'pass' (a step of a
+%                    loop: pause, drawnow; a built-in function, which the
+%                    stand-in runs); any other kind is an error. See
+%                    MML_STUB_PROMPT
 %     generic        the generic layer: copy-relative folders, subfolders
 %                    included ('mmlt/mml')
 %     channel_rules  a list of {channel, site}: a write to a channel that
 %                    the glob CHANNEL matches records its value as
-%                    MML_RECORD_CREDENTIAL(SITE), whatever the value
+%                    MML_RECORD_CREDENTIAL(SITE), whatever the value; so
+%                    does a recorded reading of such a channel
 %     mask           the mask table (a JSON object site id -> secret), or ''
 %     readings       the condition's reading table: a list of {channel, value}
 %                    (MML_STUB_READINGS replaces it for a step and puts it
@@ -43,8 +49,24 @@ function mml_stub_arm(config)
 %     answers        the condition's prompt answers: a list of {site,
 %                    answer}; SITE is the prompt's call site, copy-relative
 %                    or with its root token ('mmlt/m/f.m:98' is
-%                    '<copy>/mmlt/m/f.m:98'); ANSWER is 'first', 'cancel',
-%                    'not-reached' or {value: V}
+%                    '<copy>/mmlt/m/f.m:98'); ANSWER is one of
+%                      'first', 'second', 'cancel', 'not-reached';
+%                      {value: V}: V itself;
+%                      {item: N}: item N of a list or a choice;
+%                      {sequence: [A1, A2, ...]}: answer AK to the Kth
+%                        call at the site, a fault after the last;
+%                      {panel: {TAG: V, ...}}: a wait sets the controls of
+%                        tag TAG in its figure (its first argument's, else
+%                        the current one) to V, then returns. A text sets
+%                        the String, or picks the item of that text in a
+%                        menu or a list; a number sets the Value. A tag is
+%                        a field name, as JSONDECODE makes it;
+%                      {stop: {after_passes: N, control: TAG}}: a pass
+%                        counts its calls at the site and, at the Nth,
+%                        presses the one control of tag TAG (a toggle is
+%                        set to its Max, then its callback runs).
+%                    An answer of no known kind is a fault when it is
+%                    reached. A call site's calls are counted from the arm on
 %     partners       the monitor partners: a list of {read, from}. A read
 %                    of a channel of field READ of an AO family returns the
 %                    value last written to the channel of field FROM of the
@@ -118,6 +140,7 @@ if ~isempty(given)
 end
 S.link = kinds(option(config, 'link'), 'link');
 S.prompt = kinds(option(config, 'prompts'), 'prompts');
+prompt_kinds(S.prompt);
 both = intersect(keys(S.link), keys(S.prompt));
 if ~isempty(both)
     error('mml_stub:config', 'a name is both a link entry and a prompt: %s', strjoin(both, ', '));
@@ -140,6 +163,7 @@ end
 S.defaulted = containers.Map('KeyType', 'char', 'ValueType', 'any');
 S.defaulted_reads = 0;
 S.answers = containers.Map('KeyType', 'char', 'ValueType', 'any');
+S.visits = containers.Map('KeyType', 'char', 'ValueType', 'double');
 for item = items(option(config, 'answers'))
     site = item{1}.site;
     if ~startsWith(site, '<')
@@ -254,7 +278,7 @@ keep = false(1, numel(names));
 for k = 1:numel(names)
     keep(k) = strncmp(link(names{k}), 'record_', 7);
     if keep(k) && ~any(strcmp(link(names{k}), ...
-            {'record_wait', 'record_nowait', 'record_call', 'record_pass'}))
+            {'record_wait', 'record_nowait', 'record_read', 'record_call', 'record_pass'}))
         error('mml_stub:config', 'the kind of %s is no recording kind: %s', ...
             names{k}, link(names{k}));
     end
@@ -281,6 +305,22 @@ for item = items(list)
         error('mml_stub:config', 'the %s list names %s twice', what, item{1}.name);
     end
     map(item{1}.name) = item{1}.kind;
+end
+end
+
+function prompt_kinds(map)
+% Refuse a prompt of no known kind, and a pass that is no built-in function
+% (its stand-in runs the built-in function of its name).
+names = keys(map);
+for k = 1:numel(names)
+    kind = map(names{k});
+    if ~any(strcmp(kind, {'buttons', 'fields', 'list', 'choice', 'text', 'wait', 'pass'}))
+        error('mml_stub:config', 'the prompt %s has the kind %s, which is no prompt kind', ...
+            names{k}, kind);
+    end
+    if strcmp(kind, 'pass') && exist(names{k}, 'builtin') ~= 5
+        error('mml_stub:config', 'the pass %s is no built-in function', names{k});
+    end
 end
 end
 

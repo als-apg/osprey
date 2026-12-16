@@ -1,0 +1,1 @@
+The V1 contract moves to `osprey-connectors-v2026.12.2`, the release that carries the OPC UA connector: the `connectors-v1-contract` lane runs that tag's `contract_v1` tests without a deselect, the `connectors-v1-freeze` check compares with that tag and no longer holds a list of accepted additions, and the contribute skill names it.

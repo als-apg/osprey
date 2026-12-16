@@ -115,6 +115,60 @@ def test_a_channel_fault_and_an_override_on_one_address_overlap() -> None:
     assert validate_composition(view, ["frozen", "quiet"]) == []
 
 
+# -- fault writes belong to their model ------------------------------------------------
+
+
+def _writes(model: str, **variables: object) -> dict:
+    return {"faults": {model: {"writes": dict(variables)}}}
+
+
+def test_two_models_with_a_variable_of_one_name_compose() -> None:
+    view = _targets(
+        first=_writes("ring_a", **{"QD_1/dB1": 1e-3}),
+        second=_writes("ring_b", **{"QD_1/dB1": -2e-3}),
+    )
+
+    assert validate_composition(view, ["first", "second"]) == []
+    assert composed_set(view, ["nominal", "first", "second"]) == (
+        ["nominal", "first", "second"],
+        [],
+    )
+
+
+def test_one_variable_of_one_model_written_twice_overlaps() -> None:
+    view = _targets(
+        first=_writes("ring_a", **{"QD_1/dB1": 1e-3, "QF_1/dB1": 1e-3}),
+        other=_writes("ring_b", **{"QD_1/dB1": 1e-3}),
+        second=_writes("ring_a", **{"QD_1/dB1": -2e-3}),
+    )
+
+    assert validate_composition(view, ["first", "other", "second"]) == [
+        Overlap(target="QD_1/dB1", first="first", second="second")
+    ]
+
+
+def test_a_scenario_writing_one_name_in_two_models_composes_with_itself() -> None:
+    both = {"faults": {"ring_a": {"writes": {"X": 1}}, "ring_b": {"writes": {"X": 2}}}}
+    view = _targets(both=both, third=_writes("ring_b", X=3))
+
+    assert validate_composition(view, ["both"]) == []
+    assert validate_composition(view, ["both", "third"]) == [
+        Overlap(target="X", first="both", second="third")
+    ]
+
+
+@pytest.mark.parametrize("order", [("faulted", "pinned"), ("pinned", "faulted")])
+def test_a_fault_write_and_an_address_of_one_name_still_overlap(order: tuple[str, str]) -> None:
+    view = _targets(
+        faulted=_writes("ring_a", **{"SR:BPM1:X": {"offset": 1e-4}}),
+        pinned={"overrides": {"SR:BPM1:X": 1.0}},
+    )
+
+    assert validate_composition(view, list(order)) == [
+        Overlap(target="SR:BPM1:X", first=order[0], second=order[1])
+    ]
+
+
 def test_two_stills_on_one_reading_compose() -> None:
     view = _targets(
         a={"still": ["SR:BPM1:X"]},

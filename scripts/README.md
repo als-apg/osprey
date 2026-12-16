@@ -297,8 +297,9 @@ uv run python scripts/bpm_polarity_picture.py --simulator build/data/simulator
 ### facility_demo/facility_overview.py
 
 **Purpose**: Generate the demo library's landing page
-`facility/overview`, the booster screen `br/overview` and the storage-ring sector
-screens `sr/sector-01` to `sr/sector-12` with their sub-screens from the example
+`facility/overview`, the booster screen `injector/booster/booster` and the
+storage-ring sector screens `storage-ring/sectors/sector-01` to
+`storage-ring/sectors/sector-12` with their sub-screens from the example
 facility's channel records, so every bound channel exists.
 
 ---
@@ -309,7 +310,7 @@ one clickable area per storage-ring sector, booster, BTS and GTL, and the status
 rail, binding each LED, dot and readout to its record in device order. Each sector
 screen unrolls one sector, its lattice and peripherals, with every element's records
 device name as its `tooltip`, and opens its vacuum and absorber sub-screens
-(`sr/_vacuum-NN`, `sr/_absorbers-NN`). A sector offers a handful of hover details: an insertion
+(`storage-ring/sectors/_vacuum-NN`, `storage-ring/sectors/_absorbers-NN`). A sector offers a handful of hover details: an insertion
 device's name reads in full with its live gap, and a bend magnet's symbol, name and supply row
 hover as one, the symbol reading the supply's current. A missing record, a count the drawing cannot hold or an area whose
 screen the library lacks stops the run with a named error and writes nothing. `check` renders in memory and exits 1 naming each

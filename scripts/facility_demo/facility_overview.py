@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Generate the demo facility overview, booster and sector screens from the records.
 
-The ``write`` mode renders ``facility/overview``, ``br/overview``, the storage-ring
-sectors ``sr/sector-NN`` and their vacuum and absorber sub-screens from the example
-facility's channel records (and the device records beside them, which place each
-peripheral in its sector) into a CANOPY screen library; ``check`` renders them in
-memory and exits 1 when a committed file differs. Every bound channel comes from the
+The ``write`` mode renders ``facility/overview``, ``injector/booster/booster``, the
+storage-ring sectors ``storage-ring/sectors/sector-NN`` and their vacuum and absorber
+sub-screens from the example facility's channel records (and the device records beside
+them, which place each peripheral in its sector) into a CANOPY screen library; ``check``
+renders them in memory and exits 1 when a committed file differs. Every bound channel comes from the
 records, sorted by device number, and the plan draws as many symbols and dots as the
 records hold. A missing record, a count the drawing cannot hold, or a section with no
 bound status stops the run with a named error and writes nothing.
@@ -56,9 +56,9 @@ NAVIGATION_TARGET = "tab"
 LABELLED_INPUT_FORM = "index"
 
 OVERVIEW_ID = "facility/overview"
-BOOSTER_ID = "br/overview"
-GTL_ID = "gtl/GTL"
-BTS_ID = "bts/BTS"
+BOOSTER_ID = "injector/booster/booster"
+GTL_ID = "injector/gtl/gtl"
+BTS_ID = "injector/bts/bts"
 
 # Stored beam above this current (mA) is beam; at or below it the ring has no beam.
 STORED_BEAM_MA = 1.0
@@ -70,10 +70,10 @@ ENERGY_TEXT = "2.0 GeV"
 FORMULA_LIMIT = 2048
 
 SR_CELLS = 12
-# The storage-ring sector screens, one per cell: ``sr/sector-NN``. The records number
-# a family's devices ring-wide (QF 01..24, HCM 01..72), so a sector's channel names
+# The storage-ring sector screens, one per cell: ``storage-ring/sectors/sector-NN``. The
+# records number a family's devices ring-wide (QF 01..24, HCM 01..72), so a sector's channel names
 # are not its number substituted into one parameterised screen.
-SECTOR_PREFIX = "sr/sector-"
+SECTOR_PREFIX = "storage-ring/sectors/sector-"
 # The straights that hold devices of the records, and the part of a sector screen's
 # strip that is straight.
 INJECTION_STRAIGHT = 1
@@ -1003,7 +1003,7 @@ def facility_overview(records: Records) -> Screen:
     screen.field(bx - 62, by - 12, 124, br_current, precision=2, h=28, size=TEXT)
     areas["BR"] = Area.round(bx, by, br_out)
 
-    # GTL: one line, as gtl/GTL draws it. Gun and linac run straight; the LTB
+    # GTL: one line, as injector/gtl/gtl draws it. Gun and linac run straight; the LTB
     # steps down in a dogleg and runs on into the booster's top straight.
     straight_half = math.pi / BR_CELLS * 0.55 / 2
     y2 = by - br_r * math.cos(straight_half)
@@ -1622,7 +1622,7 @@ NEUTRON = "SR:DIAG:NEUTRON"
 # The screen at the end of the BTS line, inside straight 1: its records belong to the
 # line, its paddle to the injection straight.
 INJECTION_SCREEN = "BTS:DIAG:TV:07"
-TV_EMBED = "common/embedded/_tv"
+TV_EMBED = "injector/_tv"
 
 # Pressure bands in Torr: below the first reads good, below the second high.
 PRESSURE_BANDS_TORR = (2e-9, 1e-8)
@@ -1659,7 +1659,7 @@ UM_PER_ORBIT_UNIT = 1e3
 # beyond.
 ORBIT_FULL_SCALE = 0.05
 ORBIT_BANDS = (0.05, 0.1)
-ORBIT_SCREEN = "sr/orbit-feedback"
+ORBIT_SCREEN = "storage-ring/orbit-feedback"
 # The orbit band under the strip: its top below the beam, a bar's half height, its height.
 ORBIT_BAND_TOP = 172
 ORBIT_BAR_HALF = 18

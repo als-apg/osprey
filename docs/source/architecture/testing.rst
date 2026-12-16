@@ -211,7 +211,9 @@ simulator view under ``build/data/simulator/``. Every key is in
 **Composition and one clock.** ``osprey sim apply <names>`` makes the names the
 active set; ``nominal`` is always in it. Two scenarios compose only when no two
 of them write the same target, a channel or a model's fault, and a set that
-breaks the rule is refused before anything is written. Archive events are not a
+breaks the rule is refused before anything is written. A fault write is a
+target of its model: two models that each hold a variable of one name are two
+machines, and a scenario of each composes with the other. Archive events are not a
 target, so ``vacuum-burst`` and ``rf-thermal``, which both script the beam
 current, compose. Apply fixes one anchor time and resolves everything against
 it: an archive event placed with ``at_when`` and the logbook entry that narrates

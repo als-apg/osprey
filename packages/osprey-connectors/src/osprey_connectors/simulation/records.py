@@ -132,9 +132,14 @@ class MomentaryRecord(TypedDict):
 
 
 class SeedRecord(TypedDict, total=False):
-    """One channel's seed in ``seeds.json``."""
+    """One channel's seed in ``seeds.json``.
+
+    A waveform's start value is ``nominal``, a list, or ``nominal_array``, the
+    path under the view of a NumPy array file; a seed states at most one.
+    """
 
     nominal: object
+    nominal_array: str
     noise: NoiseRecord
     drift: _WanderRecord
     clamp: Sequence[float | None]
@@ -153,7 +158,8 @@ class ChannelRecord(TypedDict):
     ``value_range`` is ``[min, max]`` when the channel's limits record states
     both, else ``None``. ``started_by`` names the command whose write moves a
     setpoint's readback to the setpoint's held value; only a setpoint the
-    texture serves states it.
+    texture serves states it. ``element_type`` is the type of a waveform's
+    elements, stated unless it is ``float64``.
     """
 
     address: str
@@ -170,6 +176,7 @@ class ChannelRecord(TypedDict):
     shape: NotRequired[Sequence[int]]
     precision: NotRequired[int]
     started_by: NotRequired[str]
+    element_type: NotRequired[str]
 
 
 class WiringRecord(TypedDict, total=False):

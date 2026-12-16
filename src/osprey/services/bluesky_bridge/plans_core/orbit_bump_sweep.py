@@ -646,7 +646,10 @@ def build_plan(devices: dict[str, Any], params: PARAMS) -> Any:
 
     Correctors are restored on every exit path, including a RunEngine abort,
     which is delivered into the plan as an exception, and one corrector's
-    restore failure never stops the rest from being put back. What a restore
+    restore failure never stops the rest from being put back. An abort or
+    stop that lands during a restore is never taken for a restore failure:
+    that restore is issued once more, the rest are restored, and the run
+    then ends as the abort it is. What a restore
     failure then *becomes* depends on whether an error is already in flight:
     mid-sweep it is caught and logged rather than allowed to replace the
     exception that actually explains the run, but on a clean completion it is
@@ -956,9 +959,27 @@ def build_plan(devices: dict[str, Any], params: PARAMS) -> Any:
             raise
         finally:
             restore_failures: list[str] = []
+            interruption: bpp.RunEngineControlException | None = None
             for (name, corrector), working_point in zip(correctors, working_points, strict=True):
                 try:
                     yield from bps.mv(corrector, working_point)
+                except bpp.RunEngineControlException as exc:
+                    # An abort or stop landed during this restore. The pause the
+                    # queue server sends ahead of an abort stops the move in
+                    # flight, so it is issued once more; the rest are still
+                    # restored, and the abort then ends the plan as an abort.
+                    interruption = interruption or exc
+                    try:
+                        yield from bps.mv(corrector, working_point)
+                    except Exception:
+                        logger.warning(
+                            "orbit_bump_sweep plan: failed to restore corrector %s to its "
+                            "pre-scan working point (%r) after the plan was interrupted",
+                            name,
+                            working_point,
+                            exc_info=True,
+                        )
+                        restore_failures.append(name)
                 except Exception:
                     logger.warning(
                         "orbit_bump_sweep plan: failed to restore corrector %s to its "
@@ -968,6 +989,8 @@ def build_plan(devices: dict[str, Any], params: PARAMS) -> Any:
                         exc_info=True,
                     )
                     restore_failures.append(name)
+            if interruption is not None:
+                raise interruption
             # In-flight error: the log above is all a failure here may become,
             # so the exception that explains the run is the one that surfaces.
             # Clean path: a run that ends with correctors off their working

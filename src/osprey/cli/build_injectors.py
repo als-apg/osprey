@@ -283,10 +283,21 @@ def _copy_shared_service_partials(dest_services_root: Path) -> int:
 #: to the injector that writes the block. No injector derives them: `env` is a
 #: name list, `network` is the attachment the service's template renders,
 #: `http` is what the deploy summary prints, and `listens` / `bind_env` say what
-#: the service binds on the host network. Everything else an injector puts there
+#: the service binds on the host network. The image keys name the image a
+#: container runs in place of the one OSPREY builds or pins, and the compose
+#: templates read them off the block. Everything else an injector puts there
 #: it derives from its own profile block (a port, a trigger, a path), so
 #: replacing the block wholesale is right for those and wrong for these.
-_AUTHORED_SERVICE_KEYS = ("env", "network", "http", LISTENS_KEY, BIND_ENV_KEY)
+_AUTHORED_SERVICE_KEYS = (
+    "env",
+    "network",
+    "http",
+    LISTENS_KEY,
+    BIND_ENV_KEY,
+    "image",
+    "tiled_image",
+    "redis_image",
+)
 
 #: Service key of the second virtual accelerator a deployment stands up as its
 #: ``live`` target. Derived from the dotted path every READER of the stand-in

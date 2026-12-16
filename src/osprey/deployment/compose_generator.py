@@ -3134,6 +3134,11 @@ def _inject_project_metadata(config):
     config_with_labels["osprey_container_guarded_run_dir"] = (
         container_project_dir / guarded_run_relpath()
     ).as_posix()
+    # The same root under a service image's project, where each lane's
+    # queueserver binds it: a Bluesky plan takes its target's lock there.
+    config_with_labels["osprey_service_container_guarded_run_dir"] = (
+        PurePosixPath(_CONTAINER_PROJECT_ROOT) / guarded_run_relpath()
+    ).as_posix()
 
     # The control-identity step, in the values a template needs: the fixed
     # container directory the staged script and its closure are bound at (the

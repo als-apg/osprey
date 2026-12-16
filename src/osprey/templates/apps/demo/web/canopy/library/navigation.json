@@ -1,0 +1,89 @@
+[
+  {
+    "screen": "library/facility/overview",
+    "label": "Facility overview"
+  },
+  {
+    "label": "Injector",
+    "children": [
+      {
+        "screen": "library/injector/gtl/gtl",
+        "label": "GTL"
+      },
+      {
+        "screen": "library/injector/booster/booster",
+        "label": "Booster"
+      },
+      {
+        "screen": "library/injector/bts/bts",
+        "label": "BTS"
+      }
+    ]
+  },
+  {
+    "label": "Storage ring",
+    "children": [
+      {
+        "screen": "library/storage-ring/orbit-feedback",
+        "label": "Orbit feedback"
+      },
+      {
+        "screen": "library/storage-ring/rf-phoebus/storage-ring-rf",
+        "label": "RF (Phoebus)"
+      },
+      {
+        "label": "Sectors",
+        "children": [
+          {
+            "screen": "library/storage-ring/sectors/sector-01",
+            "label": "SR sector 01"
+          },
+          {
+            "screen": "library/storage-ring/sectors/sector-02",
+            "label": "SR sector 02"
+          },
+          {
+            "screen": "library/storage-ring/sectors/sector-03",
+            "label": "SR sector 03"
+          },
+          {
+            "screen": "library/storage-ring/sectors/sector-04",
+            "label": "SR sector 04"
+          },
+          {
+            "screen": "library/storage-ring/sectors/sector-05",
+            "label": "SR sector 05"
+          },
+          {
+            "screen": "library/storage-ring/sectors/sector-06",
+            "label": "SR sector 06"
+          },
+          {
+            "screen": "library/storage-ring/sectors/sector-07",
+            "label": "SR sector 07"
+          },
+          {
+            "screen": "library/storage-ring/sectors/sector-08",
+            "label": "SR sector 08"
+          },
+          {
+            "screen": "library/storage-ring/sectors/sector-09",
+            "label": "SR sector 09"
+          },
+          {
+            "screen": "library/storage-ring/sectors/sector-10",
+            "label": "SR sector 10"
+          },
+          {
+            "screen": "library/storage-ring/sectors/sector-11",
+            "label": "SR sector 11"
+          },
+          {
+            "screen": "library/storage-ring/sectors/sector-12",
+            "label": "SR sector 12"
+          }
+        ]
+      }
+    ]
+  }
+]

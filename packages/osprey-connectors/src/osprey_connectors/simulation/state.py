@@ -7,7 +7,9 @@ it here too, with :func:`write_active_state`.
 
 Scenarios compose only when they write disjoint targets: two scenarios writing
 one target would apply in an order-dependent way, so such a set is refused as
-an :class:`Overlap` naming the target. A scenario's ``still`` meets only the
+an :class:`Overlap` naming the target. A fault write is a target of its model:
+the engine applies it to that model alone, so two models that each hold a
+variable of one name are written apart and never overlap on it. A scenario's ``still`` meets only the
 motion other scenarios set: it overlaps the ``noise`` or ``couple`` of the
 readings it stills, never another target and never another ``still``. An
 ``archiver`` entry writes no target: events several scenarios script on one
@@ -71,6 +73,23 @@ logger = get_logger("simulation_state")
 _MOTION_MARK = "\x00"
 _SETS_MOTION = _MOTION_MARK + "sets:"
 _STILLS = _MOTION_MARK + "stills:"
+
+#: Marks a fault write, ``<mark><model><mark><variable>``: the variable of one
+#: model. No address, model name or variable holds the character.
+_MODEL_MARK = "\x01"
+
+
+def _fault_write(model: str, variable: str) -> str:
+    """The target a fault write of ``variable`` in ``model`` is."""
+    return f"{_MODEL_MARK}{model}{_MODEL_MARK}{variable}"
+
+
+def _split_target(target: str) -> tuple[str, str]:
+    """The model and the name of a target; the model is empty for an address."""
+    if not target.startswith(_MODEL_MARK):
+        return "", target
+    model, _, variable = target[1:].partition(_MODEL_MARK)
+    return model, variable
 
 
 def parse_active_state(text: str) -> tuple[list[str], float | None]:
@@ -224,9 +243,10 @@ def scenario_targets(scenario: ScenarioRecord) -> set[str]:
         scenario: One entry of the simulator view's scenario list.
 
     Returns:
-        The keys of its ``overrides``, the keys of every fault's ``writes``,
-        the keys of its ``channel_faults``, and the keys of ``couple`` and
-        ``noise``; a block the scenario does not state contributes nothing.
+        The keys of its ``overrides``, the keys of every fault's ``writes``
+        each bound to the model the fault is of, the keys of its
+        ``channel_faults``, and the keys of ``couple`` and ``noise``; a block
+        the scenario does not state contributes nothing.
         ``archiver`` entries are not targets: the archive merges the events
         of every active scenario on a channel in set order.
         The ``couple`` and ``noise`` keys and the ``still`` readings are also
@@ -234,8 +254,8 @@ def scenario_targets(scenario: ScenarioRecord) -> set[str]:
         reads apart.
     """
     targets: set[str] = set(scenario.get("overrides") or {})
-    for fault in (scenario.get("faults") or {}).values():
-        targets.update(fault.get("writes") or {})
+    for model, fault in (scenario.get("faults") or {}).items():
+        targets.update(_fault_write(str(model), str(v)) for v in fault.get("writes") or {})
     targets.update(str(address) for address in scenario.get("channel_faults") or {})
     moved = {str(address) for address in scenario.get("couple") or {}}
     moved.update(str(address) for address in scenario.get("noise") or {})
@@ -257,6 +277,10 @@ def validate_composition(
         scenarios_view: Each scenario's name mapped to the targets it writes.
         names: Scenario names to check, in set order.
 
+    A fault write meets the fault writes of its own model, and any address of
+    its variable's name; the same variable name in another model is another
+    target.
+
     Returns:
         One :class:`Overlap` per target a later scenario writes again, sorted
         by target within each scenario, then one per reading and scenario pair
@@ -269,15 +293,27 @@ def validate_composition(
     if unknown:
         raise ValueError(f"Unknown scenarios {unknown!r}. Available: {sorted(scenarios_view)}")
     overlaps: list[Overlap] = []
+    # The first scenario to claim each target, and for each variable name the
+    # first to fault-write it in any model: what an address of that name meets.
     owner: dict[str, str] = {}
+    fault_writer: dict[str, str] = {}
     for name in names:
-        for target in sorted(scenarios_view.get(name, ())):
-            if target.startswith(_MOTION_MARK):
-                continue
-            if target in owner and owner[target] != name:
-                overlaps.append(Overlap(target=target, first=owner[target], second=name))
+        found: dict[str, Overlap] = {}
+        claimed = [t for t in scenarios_view.get(name, ()) if not t.startswith(_MOTION_MARK)]
+        for target in sorted(claimed, key=_split_target):
+            model, plain = _split_target(target)
+            # Its own model first; then the other namespace under the same name.
+            across = owner.get(plain) if model else fault_writer.get(plain)
+            in_model = owner.get(target)
+            if in_model is not None and in_model != name:
+                found.setdefault(plain, Overlap(plain, in_model, name))
+            elif across is not None and across != name:
+                found.setdefault(plain, Overlap(plain, across, name))
             else:
-                owner[target] = name
+                owner.setdefault(target, name)
+                if model:
+                    fault_writer.setdefault(plain, name)
+        overlaps.extend(found[plain] for plain in sorted(found))
     return overlaps + _motion_overlaps(scenarios_view, names)
 
 

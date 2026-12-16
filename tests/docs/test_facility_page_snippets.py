@@ -30,10 +30,11 @@ import re
 import shutil
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from io import StringIO
+from io import BytesIO, StringIO
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 import yaml
 
@@ -224,6 +225,8 @@ PASTED: dict[str, tuple[str, Callable[[Path, Any], None]]] = {
     "SR:VAC:VALVE:01:POSITION:OPEN:": (source_path("seeds"), _update),
     "ES1:DET:MCA:01:SPECTRUM:WAVEFORM:": (source_path("seeds"), _update),
     "ES1:MOT:STAGE:01:STOP:SP:": (source_path("seeds"), _update),
+    "- id: ES1:DET:MCA:01:SPECTRUM:WAVEFORM": ("records/channels.yaml", _by("id")),
+    "# the same channel, seeded from an array file": (source_path("seeds"), _update),
     "- id: SR:MAG:QF:01:VOLTAGE:RB": ("records/channels.yaml", _by("id")),
     "- address: SR:MAG:QF:01:VOLTAGE:RB": (source_path("models"), _wired_in("SR")),
     "- address: BR:MAG:DIPOLE-RAMP:01:CURRENT:SP": (
@@ -234,9 +237,18 @@ PASTED: dict[str, tuple[str, Callable[[Path, Any], None]]] = {
     "- address: SR:MAG:BEND:CURRENT:SP": (source_path("models"), _wired_in("SR")),
 }
 
+
+def _array_file(array: np.ndarray) -> bytes:
+    """*array* as the bytes of a NumPy array file."""
+    held = BytesIO()
+    np.save(held, array)
+    return held.getvalue()
+
+
 #: The files a pasted block names that the page does not show, by path in the tree.
-TREE_FILES: dict[str, str] = {
+TREE_FILES: dict[str, str | bytes] = {
     "simulation/values/mca_spectrum.csv": "0.0\n" * 1024,
+    "simulation/values/mca_spectrum.npy": _array_file(np.zeros(1024, dtype=np.uint32)),
 }
 
 #: Blocks that show part of a preset record, by first line: the preset file.
@@ -312,9 +324,9 @@ def test_the_pasted_blocks_build_on_the_preset(tmp_path: Path) -> None:
     shutil.copytree(PRESET, facility)
     for first, (relative, paste) in PASTED.items():
         paste(facility / relative, _block(FACILITY_PAGE, first).data)
-    for relative, text in TREE_FILES.items():
+    for relative, held in TREE_FILES.items():
         (facility / relative).parent.mkdir(parents=True, exist_ok=True)
-        (facility / relative).write_text(text, encoding="utf-8")
+        (facility / relative).write_bytes(held.encode() if isinstance(held, str) else held)
     assert _validates(facility) == ""
 
 

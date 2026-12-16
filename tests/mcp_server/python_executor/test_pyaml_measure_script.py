@@ -5,9 +5,9 @@ pyAML's ``Accelerator``, ``StepMeasurement`` and ``run_tool`` are replaced by
 fakes that record what they are handed, and ``osprey.runtime.channel_limits``
 answers from a dict; the facts record, the digests, the copy and the reference
 grammar are the real ones. The stop cases run the real ``run_tool`` in a
-throwaway deployment repo, to show a stopped or failed measurement ends the
-script with its result listing every setpoint it moved, and nothing written
-back. The round-trip cases hand the script's stdout to the parser.
+throwaway deployment repo under a ``pyaml_measure`` hold, to show a stopped or
+failed measurement ends the script with its result listing every setpoint it
+moved, and nothing written back. The round-trip cases hand the script's stdout to the parser.
 """
 
 from __future__ import annotations
@@ -47,10 +47,19 @@ from osprey.mcp_server.python_executor.tools._pyaml_measure_script import (
 )
 from osprey_facility.kinds import registered
 from pyaml_cs_osprey.run_tool import ToolRun, run_tool
+from tests._guarded_run import measure_hold
 from tests.pyaml_cs_osprey.conftest import FakeRuntime, guarded_repo  # noqa: F401
 
 #: The real ``run_tool``, which the ``runs`` fixture replaces.
 REAL_RUN_TOOL = run_tool
+
+
+@pytest.fixture
+def measured(guarded_repo: Path) -> Iterator[None]:  # noqa: ARG001, F811 - the lock needs its repo
+    """The run lock held as the sandbox wrapper holds it for a ``pyaml_measure`` run."""
+    with measure_hold():
+        yield
+
 
 MODEL = "SR"
 VIEW_PATH = f"data/pyaml/{MODEL}/configuration.yaml"
@@ -227,10 +236,10 @@ class FakeHolder:
         self.tool = SimpleNamespace(
             orm=orm, dispersion=dispersion, trm=trm, crm=crm, get=self._get_tool
         )
-        self.magnets = SimpleNamespace(get=self.arrays.__getitem__)
+        self.magnet = SimpleNamespace(get_array=self.arrays.__getitem__)
         self.rf = SimpleNamespace(get=lambda name: self.rf_plant)
         self.diagnostic = SimpleNamespace(
-            bpms=SimpleNamespace(get=lambda name: FakeArray([FakeMagnet("SR_BPM01")]))
+            bpm=SimpleNamespace(get_array=lambda name: FakeArray([FakeMagnet("SR_BPM01")]))
         )
 
     def _get_tool(self, name: str) -> FakeMonitor:
@@ -734,7 +743,7 @@ def test_a_stopped_measurement_ends_with_its_result_listing_what_it_moved(
     execution,
     capsys,
     holder,
-    guarded_repo,  # noqa: ARG001, F811 - the run lock needs its repo
+    measured,  # noqa: ARG001 - the run lock held for pyaml_measure
     monkeypatch,
 ):
     machine = _stop_after_the_first_magnet(holder, monkeypatch)
@@ -755,7 +764,7 @@ def test_a_tool_that_raises_prints_a_stopped_line_then_fails(
     execution,
     capsys,
     holder,
-    guarded_repo,  # noqa: ARG001, F811 - the run lock needs its repo
+    measured,  # noqa: ARG001 - the run lock held for pyaml_measure
     monkeypatch,
 ):
     monkeypatch.setattr(run_tool_module, "run_tool", REAL_RUN_TOOL)
@@ -790,7 +799,7 @@ def test_a_tool_that_raises_after_its_last_column_names_the_kind_missing(
     execution,
     capsys,
     holder,
-    guarded_repo,  # noqa: ARG001, F811 - the run lock needs its repo
+    measured,  # noqa: ARG001 - the run lock held for pyaml_measure
     monkeypatch,
 ):
     monkeypatch.setattr(run_tool_module, "run_tool", REAL_RUN_TOOL)
@@ -1061,7 +1070,7 @@ def test_a_stopped_measurements_printed_result_reaches_the_parser(
     execution,
     capsys,
     holder,
-    guarded_repo,  # noqa: ARG001, F811 - the run lock needs its repo
+    measured,  # noqa: ARG001 - the run lock held for pyaml_measure
     monkeypatch,
 ):
     machine = _stop_after_the_first_magnet(holder, monkeypatch)

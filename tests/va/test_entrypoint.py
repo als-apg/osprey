@@ -33,6 +33,7 @@ VIEW: dict[str, dict[str, Any]] = {
     "served_models.json": {"models": ["SR", "texture"]},
     "addresses.json": {"channels": ["SR:A", "SR:B", "SR:C"], "status": ["ca:SIM:SR:STATUS"]},
     "variables.json": {"code": "ca", "models": [], "channels": []},
+    "scenarios.json": {"scenarios": [{"name": "nominal"}]},
 }
 
 RUNNER_MODULE = "osprey.services.virtual_accelerator.serving.runner"
@@ -68,6 +69,8 @@ def recorded(monkeypatch: pytest.MonkeyPatch) -> _Recorded:
     class Composite:
         def __init__(self, view_dir: Path, **kwargs: Any) -> None:
             record.composite = {"view_dir": view_dir, **kwargs}
+            #: The active set the step clock follows.
+            self.active = ["nominal"]
 
     class ModelRunner:
         def __init__(self, composite: Any, view: Any, **kwargs: Any) -> None:
@@ -114,6 +117,7 @@ def served(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "VA_POLL_INTERVAL_S",
         "VA_FAST_INTERVAL_S",
         "VA_MODEL_WRITE_TOKEN",
+        "VA_TRANSPORTS",
         "VA_PUT_RECORD",
         "VA_PUT_RECORD_MARKER",
     ):
@@ -334,6 +338,21 @@ class TestTheFastPeriod:
 
         assert recorded.composite["evolve"] is True
 
+    @pytest.mark.usefixtures("served")
+    def test_the_runner_takes_a_step_clock_ticking_at_the_poll_interval(
+        self, recorded: _Recorded, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from osprey.services.virtual_accelerator.serving.step_clock import WALL, StepClock
+
+        monkeypatch.setenv("VA_POLL_INTERVAL_S", "0.5")
+
+        entrypoint.main()
+
+        clock = recorded.runner["step_clock"]
+        assert isinstance(clock, StepClock)
+        assert recorded.composite["read_clock"] is clock
+        assert (clock.step_s, clock.mode, clock.passes) == (0.5, WALL, 0)
+
 
 class TestTheStateAndTheToken:
     @pytest.mark.usefixtures("served")
@@ -377,6 +396,59 @@ class TestTheStateAndTheToken:
 
         assert recorded.runner["model_write_token"] == " s3cret "
         assert "s3cret" not in capsys.readouterr().out
+
+
+class TestTheTransports:
+    @pytest.mark.parametrize("value", [None, "", "  ", "ca,pva", "pva, ca", "CA,PVA"])
+    @pytest.mark.usefixtures("served")
+    def test_both_transports_are_served_unless_told_otherwise(
+        self,
+        recorded: _Recorded,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        value: str | None,
+    ) -> None:
+        if value is not None:
+            monkeypatch.setenv("VA_TRANSPORTS", value)
+
+        entrypoint.main()
+
+        assert recorded.runner["pvaccess"] is True
+        out = capsys.readouterr().out
+        assert "Model RPC off" not in out
+        assert "Model writes disabled: VA_MODEL_WRITE_TOKEN unset" in out
+
+    @pytest.mark.parametrize("value", ["ca", " CA ", "ca,ca"])
+    @pytest.mark.usefixtures("served")
+    def test_channel_access_alone_serves_no_pvaccess_and_says_so(
+        self,
+        recorded: _Recorded,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        value: str,
+    ) -> None:
+        monkeypatch.setenv("VA_TRANSPORTS", value)
+        monkeypatch.setenv("VA_MODEL_WRITE_TOKEN", "s3cret")
+
+        entrypoint.main()
+
+        assert recorded.runner["pvaccess"] is False
+        out = capsys.readouterr().out
+        assert "Model RPC off: VA_TRANSPORTS=ca" in out
+        assert "Model writes armed" not in out
+        assert "s3cret" not in out
+
+    @pytest.mark.parametrize("value", ["pva", "ca,pva,http", "none", "ca;pva", ","])
+    @pytest.mark.usefixtures("served")
+    def test_any_other_set_of_transports_refuses_the_boot(
+        self, recorded: _Recorded, monkeypatch: pytest.MonkeyPatch, value: str
+    ) -> None:
+        monkeypatch.setenv("VA_TRANSPORTS", value)
+
+        with pytest.raises(SystemExit, match="VA_TRANSPORTS"):
+            entrypoint.main()
+
+        assert not hasattr(recorded, "runner")
 
 
 class TestThePutRecord:

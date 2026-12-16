@@ -144,6 +144,15 @@ which is TCP, so TCP is all that is published — there is no UDP search to
 answer. A stand-in instance publishes its Channel Access port alone: the model
 surface belongs to the ``virtual_accelerator`` instance.
 
+A process can serve Channel Access alone. ``VA_TRANSPORTS=ca`` in its
+environment creates no PVAccess server: the process opens no PVAccess socket,
+TCP or UDP, which matters where it must listen on one interface only, because
+the PVAccess server's search socket is bound to every interface. Channel
+Access still carries the whole namespace, and the health record is kept as
+before. What goes with PVAccess is the model surface: the model RPC is not
+served, so model-only variables cannot be reached. The default, ``ca,pva``,
+serves both; any other value refuses the boot.
+
 Physics is optional
 ===================
 
@@ -268,11 +277,11 @@ still settling:
        multi-variable writes, one solve per batch, rollback on a lost closed
        orbit.
    * - ``lume-pva-apg[ca,pva]``
-     - ``0.1.6``
+     - ``0.2.0``
      - The serving stack ``runner.py`` subclasses --- ``pcaspy`` for Channel
        Access, ``p4p`` for PVAccess.
 
-       Releases 0.1.3 to 0.1.6 add the features OSPREY relies on, listed
+       Releases 0.1.3 to 0.2.0 add the features OSPREY relies on, listed
        below the table.
 
 OSPREY relies on these ``lume-pva-apg`` features, by the release that added
@@ -294,6 +303,13 @@ them:
   runner narrow a pass's rollback snapshot; and raises the Channel Access
   events of a post at the cost of the channels posted, not of every channel
   served.
+- **0.1.7** creates the PVAccess server only when the configuration serves
+  PVAccess, which is what lets a process serve Channel Access alone.
+- **0.2.0** serves an array of an integer type on Channel Access in the
+  narrowest type that holds it --- ``uint8`` and ``int8`` as ``CHAR``,
+  ``int16`` as ``SHORT``, ``uint16`` and ``int32`` as ``LONG``, ``uint32`` as
+  ``DOUBLE`` --- and writes the dimensions of an NTNDArray in the standard
+  order, so a client reads an array of rows and columns back in that shape.
 
 ``pcaspy`` publishes wheels for linux-x86_64 only, so the ``lume-pva-apg``
 entry that brings it is marked accordingly, and ``serving/runner.py`` alone is

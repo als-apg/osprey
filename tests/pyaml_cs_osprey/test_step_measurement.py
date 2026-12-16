@@ -29,6 +29,7 @@ from pyaml_cs_osprey import _run
 from pyaml_cs_osprey.errors import OspreyWriteFailed
 from pyaml_cs_osprey.measure import RESPONSE_MATRIX_DATA, StepMeasurement
 from pyaml_cs_osprey.run_tool import run_tool
+from tests._guarded_run import measure_hold
 from tests.pyaml_cs_osprey.conftest import Clock, DictConnector, plant_facility
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -98,7 +99,7 @@ CONFIG: dict[str, Any] = {
         *(_magnet("sextupole", name, "1/m**2") for name in SEXTS),
         *(
             {
-                "type": "pyaml.diagnostics.bpm.bpm",
+                "type": "pyaml.diagnostics.bpm",
                 "name": name,
                 "x_pos": f"{name}:x[m]",
                 "y_pos": f"{name}:y[m]",
@@ -205,11 +206,11 @@ UNTOLERANCED: dict[str, tuple[str, float | None]] = {
 
 @pytest.fixture
 def connector(monkeypatch: pytest.MonkeyPatch, guarded_repo: Path) -> Iterator[ModelConnector]:
-    """The model machine, served to ``osprey.runtime`` for the test, its setpoints planted."""
+    """The model machine, served to ``osprey.runtime`` under a ``pyaml_measure`` hold."""
     plant_facility(guarded_repo, UNTOLERANCED)
     monkeypatch.setattr(osprey.runtime, "_limits_validator", None)
     machine = ModelConnector()
-    with patch("osprey.runtime._get_connector", new_callable=AsyncMock) as get:
+    with measure_hold(), patch("osprey.runtime._get_connector", new_callable=AsyncMock) as get:
         get.return_value = machine
         yield machine
     assert _run.moved() == {}
@@ -326,6 +327,35 @@ class TestEveryPath:
         first, _value = connector.puts[0]
         assert run.moved[first] == pytest.approx(SETPOINTS[first])
         assert measurement._callback is None
+
+    @pytest.mark.usefixtures("connector")
+    def test_every_step_callback_says_which_step_it_reports(
+        self, kind: str, sr: Accelerator
+    ) -> None:
+        # pyAML hands the callback the tool's callback data, not an argument of
+        # send_callback: a step reported without its index names no variable, and a
+        # stopped run then lists every variable as missing.
+        seen: list[tuple[Action, dict[str, Any]]] = []
+
+        def record(action: Action, data: dict[str, Any]) -> bool:
+            seen.append((action, dict(data)))
+            return True
+
+        measurement = PATHS[kind][0](sr.live)
+        run = run_tool(measurement.measure, callback=record)
+
+        assert run.completed is True
+        # The chromaticity monitor a crm run reads through reports its own RF steps
+        # on the same callback; only the measurement's own steps are judged here.
+        steps = [
+            data
+            for action, data in seen
+            if action in (Action.APPLY, Action.RESTORE) and data.get("source") is measurement
+        ]
+        assert steps, "the run reported its steps"
+        assert all("idx" in data for data in steps)
+        if kind in ("trm", "crm"):
+            assert all("group" in data for data in steps)
 
 
 class TestCalls:
@@ -520,7 +550,7 @@ class TestSettle:
     def lagging(
         self, monkeypatch: pytest.MonkeyPatch, guarded_repo: Path
     ) -> Iterator[Callable[..., LaggingConnector]]:
-        """Serve a lagging machine, with the tolerances planted beside the render."""
+        """Serve a lagging machine under a ``pyaml_measure`` hold, its tolerances planted."""
         plant_facility(guarded_repo, {**UNTOLERANCED, **TOLERANCES})
         monkeypatch.setattr(osprey.runtime, "_limits_validator", None)
         clock = Clock.install(monkeypatch)
@@ -532,7 +562,10 @@ class TestSettle:
             served.append(machine)
             return machine
 
-        with patch("osprey.runtime._get_connector", new_callable=AsyncMock) as get:
+        with (
+            measure_hold(),
+            patch("osprey.runtime._get_connector", new_callable=AsyncMock) as get,
+        ):
             get.side_effect = lambda *_a, **_k: served[-1]
             yield serve
         assert _run.moved() == {}

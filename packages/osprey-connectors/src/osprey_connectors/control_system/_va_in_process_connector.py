@@ -736,7 +736,8 @@ class VAInProcessConnector(ControlSystemConnector):
             import numpy as np
 
             shape = tuple(int(size) for size in record.get("shape") or ())
-            return np.asarray(value, dtype=np.float64).reshape(shape or (-1,))
+            dtype = np.dtype(record.get("element_type") or "float64")
+            return np.asarray(value, dtype=dtype).reshape(shape or (-1,))
         return value
 
     def _metadata(self, address: str, composite: Composite) -> ChannelMetadata:

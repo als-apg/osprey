@@ -652,6 +652,30 @@ def test_a_declaration_that_is_not_a_positive_count_declares_nothing(value):
     assert document_plane.get_expected_points("run-d") is None
 
 
+def test_the_first_row_time_is_the_first_event_of_the_run():
+    """The rate clock starts at the run's first row, in the worker's own time."""
+    router = RunDocumentRouter()
+    router("start", _start_doc("uid-f", run_id="run-f", num_points=3))
+    assert document_plane.first_row_at("run-f") is None
+    router("descriptor", _descriptor_doc("desc-f", "uid-f"))
+    for seq, moment in ((1, 125.0), (2, 126.0)):
+        router("event", {**_event_doc("desc-f", seq, {"bpm": 1.0}), "time": moment})
+
+    assert document_plane.first_row_at("run-f") == 125.0
+
+
+def test_a_reused_run_id_does_not_inherit_its_predecessors_first_row():
+    router = RunDocumentRouter()
+    router("start", _start_doc("uid-g1", run_id="run-g"))
+    router("descriptor", _descriptor_doc("desc-g1", "uid-g1"))
+    router("event", {**_event_doc("desc-g1", 1, {"bpm": 1.0}), "time": 50.0})
+    router("stop", _stop_doc("uid-g1", 1))
+
+    router("start", _start_doc("uid-g2", run_id="run-g"))
+
+    assert document_plane.first_row_at("run-g") is None
+
+
 # ---------------------------------------------------------------- doc routing
 
 

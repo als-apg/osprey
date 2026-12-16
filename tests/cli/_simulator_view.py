@@ -6,7 +6,7 @@ scenario seeds its ``poison`` fault, with :data:`SR_ERROR` as its error text.
 No real engine runs, so a test reads model status without a lattice.
 
 :func:`add_deck_models` adds two more stub models the way a facility states
-them: ``AR``, which wires a readback over a deck the view no longer holds (so
+them: ``RING2``, which wires a readback over a deck the view no longer holds (so
 it fails, as a model whose deck was taken away does), and ``BR``, which names
 no deck and wires nothing (so it is not built, by design).
 """
@@ -171,28 +171,28 @@ def write_simulator_view(
     return view
 
 
-#: The readback ``AR`` wires, over its deck.
-AR_READBACK = "AR:DIAG:BPM:01:POSITION:X"
+#: The readback ``RING2`` wires, over its deck.
+RING2_READBACK = "RING2:DIAG:BPM:01:POSITION:X"
 
 
 def add_deck_models(view: Path) -> None:
-    """Add ``AR``, whose deck is missing, and ``BR``, which names no deck, to ``view``."""
+    """Add ``RING2``, whose deck is missing, and ``BR``, which names no deck, to ``view``."""
     variables = json.loads((view / "variables.json").read_text(encoding="utf-8"))
     variables["channels"] = sorted(
-        [*variables["channels"], view_channel(AR_READBACK, "AR")],
+        [*variables["channels"], view_channel(RING2_READBACK, "RING2")],
         key=lambda channel: channel["address"],
     )
     variables["models"] = [
         {
-            "name": "AR",
+            "name": "RING2",
             "engine": "stub",
             "served": True,
             "settings": {},
-            "deck": "decks/AR.json",
+            "deck": "decks/RING2.json",
             "wiring": [
                 {
                     "id": "1",
-                    "address": AR_READBACK,
+                    "address": RING2_READBACK,
                     "direction": "read",
                     "engine_role": "monitor",
                     "plane": "x",
@@ -212,9 +212,9 @@ def add_deck_models(view: Path) -> None:
     ]
     (view / "variables.json").write_text(json.dumps(variables), encoding="utf-8")
     addresses = json.loads((view / "addresses.json").read_text(encoding="utf-8"))
-    addresses["channels"] = sorted([*addresses["channels"], AR_READBACK])
-    addresses["status"] = ["ca:SIM:AR:STATUS", "ca:SIM:BR:STATUS", *addresses["status"]]
+    addresses["channels"] = sorted([*addresses["channels"], RING2_READBACK])
+    addresses["status"] = ["ca:SIM:RING2:STATUS", "ca:SIM:BR:STATUS", *addresses["status"]]
     (view / "addresses.json").write_text(json.dumps(addresses), encoding="utf-8")
     served = json.loads((view / "served_models.json").read_text(encoding="utf-8"))
-    served["models"] = ["AR", "BR", *served["models"]]
+    served["models"] = ["RING2", "BR", *served["models"]]
     (view / "served_models.json").write_text(json.dumps(served), encoding="utf-8")

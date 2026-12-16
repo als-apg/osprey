@@ -427,7 +427,6 @@ _MACOS_RUNS = (
     "tests/mcp_server/test_switch_lifecycle.py::TestSuccessfulSwitch::test_a_reconcile_with_no_child_adopts_and_spawns_nothing",
     "tests/mcp_server/test_switch_lifecycle.py::TestSuccessfulSwitch::test_the_new_child_serves_reads_on_its_own_target",
     "tests/mcp_server/test_switch_lifecycle.py::TestSuccessfulSwitch::test_the_previous_child_process_actually_exits",
-    "tests/pyaml_cs_osprey/test_run_tool.py::TestRunLock::test_a_second_run_on_the_target_is_busy_and_never_calls_the_tool",
     "tests/pyaml_cs_osprey/test_run_tool.py::TestSigintAbort::test_sigint_abort_stops_script",
     "tests/pyaml_cs_osprey/test_run_tool.py::TestSigintAbort::test_sigint_during_span_aborts",
     "tests/pyaml_cs_osprey/test_run_tool.py::TestSigintAbort::test_sigint_in_nested_run_aborts_outer",

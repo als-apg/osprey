@@ -82,6 +82,28 @@ refused, clamped or queued, and closes it with the verdict of its pass.
 Without one, the default, the driver's ``write`` is the base class's and
 nothing is recorded.
 
+**The step clock.** A runner ticks a
+:class:`~osprey.services.virtual_accelerator.serving.step_clock.StepClock`
+once per periodic pass, as the pass's first slice starts, never on a timed
+pass or a write pass. The clock follows the composite's active scenarios:
+before the tick it has the composite take up any change of them, which starts
+the count at zero, so the restart always lands before the tick, whichever
+pass would have seen the change first. While the active scenarios select the
+``passes`` clock, every value a pass posts carries the step clock's instant,
+taken once per post as the values are read, so the reads between two ticks
+carry one; on the ``wall`` clock a post carries the wall clock's instant, as it
+always did. The put record and the scheduling of passes stay on the wall
+clock.
+
+While the active scenarios have the clock count writes, the runner counts
+every client put that reaches the run loop, as its pass starts and whether
+the pass then succeeds or fails; puts taken into one pass are counted
+together. When the count moves the step, the runner first reads every served
+name at the new step and posts those a client does not hold yet, then runs
+the put's pass, so the put completes with every reading of the new step
+posted. A put refused before it is queued, a model RPC write and the
+runner's own passes count nothing.
+
 Every model access happens on the run loop's thread. The composite is not
 thread-safe, so a model RPC call taken on a p4p worker thread is answered by
 a job the run loop runs, never on the thread that received it; that rule is
@@ -99,7 +121,7 @@ from collections.abc import Callable, Collection
 from functools import partial
 from pathlib import Path
 from queue import Empty
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from lume.variables import NDVariable, StrVariable
 from lume_pva_apg.runner import Runner
@@ -144,10 +166,12 @@ from osprey.services.virtual_accelerator.serving.runner_config import (
     server_health_addresses,
     write_records,
 )
+from osprey.services.virtual_accelerator.serving.step_clock import StepClock
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from lume.model import LUMEModel
 
+    from osprey_connectors.simulation.composite import Composite
     from osprey_connectors.simulation.view import SimulatorView
 
 LOG = logging.getLogger(__name__)
@@ -176,6 +200,9 @@ _CA_JOB_TIMEOUT_S = 5.0
 
 class ModelRunner(Runner):
     """Serves a composite's channels on both transports, and its model RPC on PVA.
+
+    ``pvaccess=False`` serves Channel Access alone: no PVAccess server is
+    created and the model RPC is not served.
 
     The configuration is ``Runner.generate_config`` over the composite with
     the view's write safety applied
@@ -279,6 +306,8 @@ class ModelRunner(Runner):
         failed_pass_tolerance: int | None = None,
         fast_interval_s: float = 0.1,
         put_record: PutRecord | None = None,
+        step_clock: StepClock | None = None,
+        pvaccess: bool = True,
     ) -> None:
         """Serve ``composite``, built from the simulator view ``view``.
 
@@ -304,6 +333,13 @@ class ModelRunner(Runner):
             put_record: the record every Channel Access put is written to at
                 the entry of the driver's ``write``, or ``None``, the
                 default, to record nothing.
+            step_clock: the step clock that follows ``composite``, ticked once
+                per periodic pass, or ``None`` for one of the runner's own,
+                which posts on the wall clock.
+            pvaccess: whether PVAccess is served beside Channel Access.
+                ``False`` creates no PVAccess server, so the process opens no
+                PVAccess socket and the model RPC, which PVAccess alone
+                carries, is not served.
 
         Raises:
             ValueError: ``fast_interval_s`` is not a number greater than zero.
@@ -317,11 +353,10 @@ class ModelRunner(Runner):
                 f"the fast period must be a number greater than zero, got {fast_interval_s!r}"
             )
         self._fast_interval_s = float(fast_interval_s)
+        self._step_clock = StepClock() if step_clock is None else step_clock
         self._put_recorder = PutRecorder(put_record) if put_record is not None else None
         self._view = view
-        self._instance = instance
         self._health_file = health_file
-        self._model_write_token = model_write_token
         self._periodic = periodic_addresses(view)
         self._server_health = server_health_addresses(view)
         texture_reach = getattr(composite, "texture_reach", None)
@@ -363,6 +398,21 @@ class ModelRunner(Runner):
             if failed_pass_tolerance is not None
             else HEALTH_KEYS["failed_pass_tolerance"]
         )
+        if not pvaccess:
+            config["protocol"] = ["ca"]
+        # Built here, not with the model RPC channel: the health record every
+        # publishing pass writes is the surface's, on either set of transports.
+        # Without PVAccess there is no endpoint, and no ``status`` to report it.
+        # The base class types its model as a LUMEModel; the model this runner
+        # serves is the composite over the view, which is what the surface reads.
+        self._surface = ModelSurface.for_view(
+            cast("Composite", composite),
+            view,
+            instance=instance if instance is not None else instance_name(),
+            endpoint=pva_endpoint() if pvaccess else "",
+            model_write_token=model_write_token,
+            failed_pass_tolerance=config["failed_pass_tolerance"],
+        )
         serve_value_field_names()
         super().__init__(model=composite, config=config)
 
@@ -399,6 +449,7 @@ class ModelRunner(Runner):
         while following is not None:
             item = following
             merged, following = self._queued_writes(item)
+            self._count_writes(1 + len(merged) if item["values"] else 0)
             if not merged:
                 self._serve(item)
                 continue
@@ -565,8 +616,11 @@ class ModelRunner(Runner):
         published their step, so no timed pass posts it again. A name is
         recorded as posted only once the base class has published the pass,
         so a pass that fails before it publishes leaves the record as the
-        wire is.
+        wire is. On the ``passes`` clock the post carries the step clock's
+        instant, taken here, once, before anything this pass does further can
+        take up a change of the active set.
         """
+        ts = self._stamp(ts)
         emitted = self._drain_emitted()
         missing = sorted(name for name in emitted if name not in out_values)
         if missing:
@@ -655,6 +709,43 @@ class ModelRunner(Runner):
         finally:
             self._forced = frozenset()
         self._served.update(values)
+
+    def _stamp(self, ts: float) -> float:
+        """The time stamp a post read at ``ts`` carries: the step clock's instant on ``passes``."""
+        return self._step_clock.stamp(ts)
+
+    def _tick_step_clock(self) -> None:
+        """Count one tick of the step, after any change of the active set is taken up.
+
+        A change of the active set starts the count at zero. The model takes it
+        up at its next call, which may be this pass's own read, after the tick,
+        or an earlier pass's, before it; the clock has its model take it up
+        before it counts, which puts the restart before the tick in every
+        case, so the first periodic pass after it always reads the count one.
+        """
+        self._step_clock.tick()
+
+    def _count_writes(self, count: int) -> None:
+        """Count ``count`` client puts about to be served; post a new step's readings first.
+
+        Only a step clock that counts writes counts them. When the step
+        changes, every served name is read at the new step and those a client
+        does not hold yet are posted, before the puts' pass runs and so before
+        they complete; the pass itself is run as any write pass is. A read
+        that fails is recorded as a failed pass and the puts are served all
+        the same.
+        """
+        if not count or not self._step_clock.wrote(count):
+            return
+        try:
+            roster = Runner._cycle_output_names(self)
+            self._cycle_requested_names = tuple(roster)
+            values = self.model.get(roster) if roster else {}
+            self._publish(values, time.time(), written=None, periodic=True)
+        except Exception as exc:
+            error = str(exc) or type(exc).__name__
+            LOG.exception("Pass of a new step failed: (%s)", error)
+            self._write_health(error)
 
     def _timed_between_slices(self) -> frozenset[str]:
         """Run a timed pass if one is due; the names it posted, else none."""
@@ -863,6 +954,7 @@ class ModelRunner(Runner):
         error: str | None = None
         try:
             if roster is None:
+                self._tick_step_clock()
                 roster = Runner._cycle_output_names(self)
             names = roster[start : start + POST_SLICE]
             self._cycle_requested_names = tuple(names)
@@ -930,7 +1022,8 @@ class ModelRunner(Runner):
                     if name not in faulted or name in changed
                 }
             self._cycle_requested_names = tuple(values)
-            self._post_forced(values, time.time(), forced_names(fast, emitted, faulted), emitted)
+            ts = self._stamp(time.time())
+            self._post_forced(values, ts, forced_names(fast, emitted, faulted), emitted)
             posted = frozenset(values)
             if fast_due:
                 self._fast_posted_at = time.time()
@@ -1164,16 +1257,11 @@ class ModelRunner(Runner):
             self.pvdb[pv] = {**self.pvdb[pv], "count": shape[0]}
 
     def _create_model_info(self) -> None:
-        """Serve the model RPC channel beside the base class's model info."""
+        """Serve the model RPC channel beside the base class's model info.
+
+        The base class calls this only when PVAccess is served.
+        """
         super()._create_model_info()
-        self._surface = ModelSurface.for_view(
-            self.model,
-            self._view,
-            instance=self._instance if self._instance is not None else instance_name(),
-            endpoint=pva_endpoint(),
-            model_write_token=self._model_write_token,
-            failed_pass_tolerance=self.config["failed_pass_tolerance"],
-        )
         channel = SharedPV(initial=REPLY_TYPE.wrap(""))
         channel.rpc(
             RpcFrontDoor(

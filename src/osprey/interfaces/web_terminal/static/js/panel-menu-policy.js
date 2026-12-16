@@ -88,6 +88,7 @@ import {
 import { setGroupFolded } from './sidebar-fold.js';
 import { flashElement } from '/design-system/js/highlight.js';
 import { showUndoNotice } from './undo-notice.js';
+import { minimizeIntoEdgeTab } from './agent-edge-tab.js';
 import { closeDetached, detach, detachBlocker, focusWindow, reattach } from './pane-window.js';
 import { isDetached } from './dock-apply.js';
 import { isArtifactTileKey } from './artifact-tiles.js';
@@ -325,10 +326,14 @@ export async function removeFromRail(id) {
  * Agent row's Delete key — and offer the way back. The close is local layout,
  * so the notice is this tab's alone; the Undo reopens the pane through the
  * same path as a click on the Agent row. Nothing is shown when there was no
- * pane to close.
+ * pane to close. A pane closed from its tile shrinks into the edge tab
+ * (agent-edge-tab.js), so the operator sees where it went.
  */
 export function closeTerminalTile() {
+  const card = document.querySelector('#dock-root .terminal-card');
+  const from = (card?.closest('.dv-groupview') ?? card)?.getBoundingClientRect() ?? null;
   if (!closeTerminalPanel()) return;
+  minimizeIntoEdgeTab(from);
   showUndoNotice({ message: 'Agent pane closed', undo: () => openTerminalPanel() });
 }
 

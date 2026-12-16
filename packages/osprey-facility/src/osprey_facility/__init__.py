@@ -93,6 +93,7 @@ RECORD_FACTS: Mapping[str, str] = MappingProxyType(
         "value_type": "pair-invalid",
         "options": "pair-invalid",
         "shape": "pair-invalid",
+        "element_type": "pair-invalid",
         "signal": "pair-invalid",
         "pair": "pair-invalid",
         "unit": "value-invalid",
@@ -112,7 +113,14 @@ RECORD_FACTS: Mapping[str, str] = MappingProxyType(
 
 #: The record facts that say what kind of channel an address is; the build
 #: writes them on every address of a record, from the record.
-ADDRESS_KIND: tuple[str, ...] = ("role", "value_type", "options", "shape", "command")
+ADDRESS_KIND: tuple[str, ...] = (
+    "role",
+    "value_type",
+    "options",
+    "shape",
+    "element_type",
+    "command",
+)
 
 
 def fold_code(name: str) -> str:

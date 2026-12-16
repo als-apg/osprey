@@ -1127,6 +1127,44 @@ class TestValueRules:
         )
         assert _run(tmp_path, files).ok
 
+    @pytest.mark.parametrize("clock", ["wall", "passes"])
+    def test_a_scenario_states_its_clock(self, tmp_path: Path, clock: str) -> None:
+        files = _tree(**{"simulation/scenarios/s.yaml": {"clock": clock}})
+        assert _run(tmp_path, files).ok
+
+    def test_a_clock_that_is_neither_wall_nor_passes_is_refused(self, tmp_path: Path) -> None:
+        files = _tree(**{"simulation/scenarios/s.yaml": {"clock": "ticks"}})
+        error = _one(tmp_path, files, "schema")
+        assert error.record_id.endswith(".clock"), error.format_message()
+        assert "s.yaml" in " ".join(error.sources), error.format_message()
+
+    @pytest.mark.parametrize("per_step", [1, 2, 50])
+    def test_a_passes_clock_states_the_writes_of_a_step(
+        self, tmp_path: Path, per_step: int
+    ) -> None:
+        scenario = {"clock": "passes", "writes_per_step": per_step}
+        files = _tree(**{"simulation/scenarios/s.yaml": scenario})
+        assert _run(tmp_path, files).ok
+
+    @pytest.mark.parametrize("per_step", [0, -1, 1.5, "two"])
+    def test_writes_of_a_step_that_are_no_whole_number_of_one_or_more_are_refused(
+        self, tmp_path: Path, per_step: object
+    ) -> None:
+        scenario = {"clock": "passes", "writes_per_step": per_step}
+        files = _tree(**{"simulation/scenarios/s.yaml": scenario})
+        error = _one(tmp_path, files, "schema")
+        assert error.record_id.endswith(".writes_per_step"), error.format_message()
+
+    @pytest.mark.parametrize("stated", [{}, {"clock": "wall"}])
+    def test_writes_of_a_step_without_the_passes_clock_are_refused(
+        self, tmp_path: Path, stated: dict[str, str]
+    ) -> None:
+        files = _tree(**{"simulation/scenarios/s.yaml": {**stated, "writes_per_step": 2}})
+        error = _one(tmp_path, files, "records")
+        assert error.kind == "value-invalid", error.format_message()
+        assert "writes_per_step" in error.format_message()
+        assert "clock: passes" in error.format_message()
+
     def test_a_stopped_ioc_the_facility_does_not_serve_is_refused(self, tmp_path: Path) -> None:
         files = _tree(
             **{
