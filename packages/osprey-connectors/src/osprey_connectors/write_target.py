@@ -51,7 +51,7 @@ logger = logging.getLogger(__name__)
 KIND_BANNERS: dict[str, str] = {
     "real": "Live — writes move hardware",
     "rehearsal": "Rehearsal — nothing moves",
-    "simulator": "Simulator — nothing moves",
+    "virtual": "Virtual — nothing moves",
 }
 
 #: The write list a deployment with no rendered ``write_tools`` falls back to.
@@ -337,7 +337,7 @@ def frame_target(
     """
     if not isinstance(target, str):
         return None
-    kind: Literal["real", "rehearsal", "simulator"] = published_machine_kind(
+    kind: Literal["real", "rehearsal", "virtual"] = published_machine_kind(
         target, state_dir=state_dir
     )
     return {"key": target, "machine_kind": kind, "kind_words": KIND_BANNERS[kind]}

@@ -57,7 +57,7 @@ export function observableLabel(env, name) {
 }
 
 /**
- * A control target's word ("Simulator"), or its identifier when the panel
+ * A control target's word ("Virtual"), or its identifier when the panel
  * does not know it.
  *
  * @param {string|null|undefined} target

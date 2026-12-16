@@ -312,7 +312,7 @@ async def test_execute_file_switched_off_target_blocks(tmp_path, monkeypatch):
             )
 
     mock_exec.assert_not_called()
-    assert ctx["envelope"]["error_message"] == refusal_text("switch_off", "simulator")
+    assert ctx["envelope"]["error_message"] == refusal_text("switch_off", "virtual")
     assert "writes_enabled" not in ctx["envelope"]["error_message"]
 
 

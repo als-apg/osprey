@@ -81,7 +81,7 @@ ARMED_SECTION = {
 
 def _refused(reason: str) -> WriteVerdict:
     """The execution verdict refusing the bound ``va`` target for *reason*."""
-    return WriteVerdict(allowed=False, reason=reason, target="va", kind="simulator")
+    return WriteVerdict(allowed=False, reason=reason, target="va", kind="virtual")
 
 
 #: The installed CANOPY wheel's heartbeat vectors, read through the package.

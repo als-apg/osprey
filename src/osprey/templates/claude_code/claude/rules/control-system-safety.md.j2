@@ -174,42 +174,42 @@ This agent's tier is `allowed`: the login may set a machine to allowed, and then
 {{ fail("control-system-safety: unknown write tier " ~ writes_tier) }}
 {%- endif %}
 {% endif %}
-{% if target_switch_enabled | default(false) %}## Which Machine You Are Talking To
+{% if target_switch_enabled | default(false) %}## Which Control Target You Are Talking To
 
-OSPREY names three machines, and a deployment has the ones its config
+OSPREY names three control targets, and a deployment has the ones its config
 describes:
 
 - **live** — the real accelerator, the machine the facility authored. A write
-  here moves real hardware.
+  here moves real hardware. Its kind is `real`.
 - **va** — the virtual accelerator, a simulation that answers the same channel
-  names. A write here moves nothing real.
+  names. A write here moves nothing real. Its kind is `virtual`.
 - **standin** — the live stand-in: a soft IOC this deployment runs for itself.
-  It carries a real machine's posture — the same limits, the same approval
-  prompts — because it is operated as one, not because a write reaches the
-  facility. It shows as **Rehearsal — nothing moves** only while this
+  It carries the same limits and approval prompts as the real machine,
+  because it is operated as one, not because a write reaches the facility. It
+  shows as **Rehearsal — nothing moves** (kind `rehearsal`) only while this
   deployment has actually stood the soft IOC up; a `standin` it has not stood
-  up shows as **Live — writes move hardware**. Read the label the
+  up shows as **Live — writes move hardware** (kind `real`). Read the label the
   roster gives you rather than assuming which form you will see.
 
 One of them is active at a time, and every approval prompt names the active
-target, so the operator sees which machine a write would land on before they
+target, so the operator sees which control target a write would land on before they
 approve it. Read that line rather than assuming a default — a session may
 already have been switched, and the channel names look the same either way.
 
 `control_target` reports the roster: which of the three this deployment
 actually has, which one is active, and whether another can be switched to right
-now. A machine absent from the roster is one this deployment does not run. It
+now. A control target absent from the roster is one this deployment does not run. It
 is the authority on availability. Do not infer it from a config file, from an
 endpoint seen earlier, or from a channel that happened to answer.
 
 `control_target_set` is the only way to change targets, and it is approval-gated
 like any other write, so the operator decides. Nothing else moves a session
-between machines — not an environment variable, not a config edit, not a
-restart. When a request needs the other machine, ask for it with
+between control targets — not an environment variable, not a config edit, not a
+restart. When a request needs another control target, ask for it with
 `control_target_set` and say why.
 
 Channels the deny list refuses stay refused on every target. That list says
-which channels this deployment will never write, not which machine is active,
+which channels this deployment will never write, not which control target is active,
 so switching to the virtual accelerator or the stand-in does not unlock a
 denied channel — and switching in order to reach one is not a workaround, it
 is the same refusal one step later.

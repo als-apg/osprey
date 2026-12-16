@@ -269,7 +269,7 @@ class TestMachineKindRoundTrip:
     def test_each_published_kind_is_kept_exactly(self):
         meta = {
             name: {**TARGETS_META[name], "machine_kind": kind}
-            for name, kind in (("live", "real"), ("va", "simulator"), ("standin", "rehearsal"))
+            for name, kind in (("live", "real"), ("va", "virtual"), ("standin", "rehearsal"))
         }
         target_state.write_server_record(meta, server_pid=1234)
 
@@ -656,7 +656,7 @@ class TestDisplayOnlyReport:
                             "allowed": True,
                             "position": "allowed",
                             "reason": None,
-                            "kind": "simulator",
+                            "kind": "virtual",
                         },
                     },
                 }

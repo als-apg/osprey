@@ -1131,7 +1131,7 @@ _SWITCH_LEGACY_ON = "on"
 #: The kind of machine each target names by its name alone. Mirrors
 #: ``types._MACHINE_KINDS``: ``standin`` is ``real`` by name, and only the
 #: published report (:func:`published_machine_kind`) calls it the rehearsal.
-_MACHINE_KINDS = {TARGET_LIVE: "real", TARGET_STANDIN: "real", TARGET_VA: "simulator"}
+_MACHINE_KINDS = {TARGET_LIVE: "real", TARGET_STANDIN: "real", TARGET_VA: "virtual"}
 
 #: The report key a target's published kind sits under. Mirrors ``types._MACHINE_KIND_KEY``.
 _MACHINE_KIND_KEY = "machine_kind"
@@ -1252,8 +1252,8 @@ _PHRASES = {
 #: The words a machine kind adds to a phrase. Mirrors ``refusals.KIND_WORDS``.
 KIND_WORDS = {
     "real": "the live machine",
-    "rehearsal": "the rehearsal machine",
-    "simulator": "the simulator",
+    "rehearsal": "the stand-in",
+    "virtual": "the virtual accelerator",
 }
 
 #: Path spellings of the posture store. Mirrors ``refusals.STORE_PATH_MARKERS``.
@@ -1313,7 +1313,7 @@ class WriteVerdict:
 
     The same five fields as ``posture_store.WriteVerdict``: *allowed*, *reason*
     (a member of :data:`REASONS` or ``None``), *target* (verbatim when it was a
-    string), *kind* (``real``/``rehearsal``/``simulator`` or ``None``) and
+    string), *kind* (``real``/``rehearsal``/``virtual`` or ``None``) and
     *position* (``asked``/``allowed`` when allowed, ``None`` on every refusal).
     A plain slotted class rather than a dataclass: a hook pays every
     module-level import on every tool call.

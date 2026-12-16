@@ -187,7 +187,7 @@ class TestSuccessfulSwitch:
         # surviving it, and it still describes every target. Neither connector
         # here selects a gateway, so identity is the config rendering and the
         # republication changes nothing an operator would read.
-        assert record["targets"]["va"]["label"] == "Simulator — nothing moves"
+        assert record["targets"]["va"]["label"] == "Virtual — nothing moves"
         assert record["targets"]["live"]["label"] == "Live — writes move hardware"
 
     async def test_the_previous_child_process_actually_exits(self, make_manager):
@@ -806,7 +806,7 @@ class TestTheSwitchGovernsWrites:
         assert result["selected_role"] == "read_only"
         assert refused.outcome is WriteOutcome.REFUSED
         assert refused.refusal_reason == "WRITES_DISABLED"
-        assert refusal_phrase("switch_off", "simulator") in refused.error_message
+        assert refusal_phrase("switch_off", "virtual") in refused.error_message
 
     async def test_a_verdict_that_moves_while_the_child_connects_is_re_derived_once(
         self, make_manager, tier_project, state_root
@@ -925,7 +925,7 @@ class TestRepublishedDisplayMetadata:
         assert manager.active_target() == "va"
         record = target_state.read()
         assert record["applied_target"] == "va"
-        assert record["targets"]["va"]["label"] == "Simulator — nothing moves"
+        assert record["targets"]["va"]["label"] == "Virtual — nothing moves"
 
     async def test_the_metadata_names_a_target_before_any_child_exists(self, make_manager):
         """The first refusal can arrive before the first child does.
@@ -1876,7 +1876,7 @@ class TestConfigDerivedFacts:
 
         assert metadata["va"]["probe_channel"] == VA_PROBE
         assert metadata["va"]["real_machine"] is False
-        assert metadata["va"]["label"] == "Simulator — nothing moves"
+        assert metadata["va"]["label"] == "Virtual — nothing moves"
         assert metadata["live"]["probe_channel"] == LIVE_PROBE
         # A deployment whose control_system.type names a connector class is a
         # deployment that has said what its real machine is, whatever that

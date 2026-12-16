@@ -93,7 +93,7 @@ function mountWithChip() {
       </div>
     </nav>`;
   chip.el = qs(document, '.control-target-chip');
-  chip.reading = { name: 'Simulator', state: 'writes on', kind: 'simulator', word: 'on' };
+  chip.reading = { name: 'Virtual', state: 'writes on', kind: 'virtual', word: 'on' };
 }
 
 /** The block with no chip: the deployment has no picker. */
@@ -167,7 +167,7 @@ describe('with the chip mounted', () => {
 
     // The chip's own words, name and state dot are the chip's: the stylesheet
     // moves the dot into the pill, and its shape rules read it as the chip's child.
-    expect(qs(button, '.ctc-short').textContent).toBe('Simulator');
+    expect(qs(button, '.ctc-short').textContent).toBe('Virtual');
     expect(qs(button, '.ctc-state').textContent).toBe('writes on');
     expect(qs(button, '.ctc-dot').parentElement).toBe(button);
     expect(button.getAttribute('aria-label')).toBe('Control target: Simulator, writes on');
@@ -182,7 +182,7 @@ describe('with the chip mounted', () => {
 
   test("the tooltip text repeats the chip's reading", () => {
     mod.initSidebarTarget();
-    expect(chipEl().dataset.tip).toBe('Simulator');
+    expect(chipEl().dataset.tip).toBe('Virtual');
     expect(chipEl().dataset.tipDetail).toBe('Control system: Simulator, writes on');
 
     // A chip render reaches the tooltip through the chip's subscribers.
@@ -202,7 +202,7 @@ describe('with the chip mounted', () => {
     mod.initSidebarTarget();
     chipEl().setAttribute('aria-expanded', 'true');
     for (const fn of chip.listeners) fn();
-    expect(chipEl().dataset.tip).toBe('Simulator');
+    expect(chipEl().dataset.tip).toBe('Virtual');
   });
 
   test('a chip outside the block is not dressed', () => {

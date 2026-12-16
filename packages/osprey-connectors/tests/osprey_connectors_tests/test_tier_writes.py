@@ -213,7 +213,7 @@ def test_tier_reading_never_mutates_the_section() -> None:
 
 @pytest.mark.parametrize(
     ("target", "kind"),
-    [(TARGET_LIVE, "real"), (TARGET_STANDIN, "real"), (TARGET_VA, "simulator")],
+    [(TARGET_LIVE, "real"), (TARGET_STANDIN, "real"), (TARGET_VA, "virtual")],
 )
 def test_machine_kind_per_target(target: str, kind: str) -> None:
     assert machine_kind(_section(), target) == kind
@@ -228,7 +228,7 @@ def test_machine_kind_of_live_with_no_real_machine_is_none() -> None:
     """Baselined on the simulator with no real block: ``live`` does not resolve."""
     section = {"type": VIRTUAL_ACCELERATOR}
     assert machine_kind(section, TARGET_LIVE) is None
-    assert machine_kind(section, TARGET_VA) == "simulator"
+    assert machine_kind(section, TARGET_VA) == "virtual"
     assert machine_kind(section, TARGET_STANDIN) == "real"
 
 
@@ -239,7 +239,7 @@ def test_machine_kind_of_live_derived_from_the_connector_table_is_real() -> None
 
 @pytest.mark.parametrize("section", [None, "epics", 3])
 def test_machine_kind_on_a_section_that_is_not_a_mapping_never_raises(section: Any) -> None:
-    assert machine_kind(section, TARGET_VA) == "simulator"
+    assert machine_kind(section, TARGET_VA) == "virtual"
     assert machine_kind(section, "nope") is None
     # live on an unreadable section either resolves or is None; it never raises.
     assert machine_kind(section, TARGET_LIVE) in ("real", None)
@@ -291,7 +291,7 @@ def test_published_kind_reads_the_first_live_report_with_targets(tmp_path: Path)
 
 @pytest.mark.parametrize(
     ("target", "kind"),
-    [(TARGET_LIVE, "real"), (TARGET_VA, "simulator"), ("nope", "real"), (None, "real")],
+    [(TARGET_LIVE, "real"), (TARGET_VA, "virtual"), ("nope", "real"), (None, "real")],
 )
 def test_published_kind_of_other_targets_is_the_name_table(
     tmp_path: Path, target: Any, kind: str

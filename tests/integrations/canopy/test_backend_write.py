@@ -385,7 +385,7 @@ def _name_sessions(tmp_path: Path, keys) -> None:
 
 
 #: What a held session's write answers: the hold's phrase and who raised it.
-HELD_DETAIL = refusal_phrase("session_held", "simulator") + " Raised by: watchdog:limits."
+HELD_DETAIL = refusal_phrase("session_held", "virtual") + " Raised by: watchdog:limits."
 
 
 class TestAsked:
@@ -577,7 +577,7 @@ class TestRowTwo:
             await connector.put(CHANNEL, 1.0, origin=ORIGIN, **kwargs)
         row = SERVER_ROWS["2"]
         assert (caught.value.status_code, caught.value.error_code) == (row["status"], row["code"])
-        assert caught.value.detail == row["detail"] == refusal_phrase("switching", "simulator")
+        assert caught.value.detail == row["detail"] == refusal_phrase("switching", "virtual")
         assert machine.writes == []
         assert decisions(audit_dir) == [("refused", "switching")]
 

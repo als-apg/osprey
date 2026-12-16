@@ -115,7 +115,7 @@ describe('the section', () => {
         }),
         null,
         handlers(),
-        (target) => (target === 'va' ? 'Simulator' : target)
+        (target) => (target === 'va' ? 'Virtual' : target)
       )
     );
     const asked = /** @type {HTMLElement} */ (section.querySelector('.wa-what'));

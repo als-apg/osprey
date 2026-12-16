@@ -303,7 +303,7 @@ _RETIRED_PROFILE_SWAPS: tuple[tuple[str, str], ...] = (
         "  # move a magnet.\n",
     ),
     (
-        '  # control-target chip. Defaults: "Live", "Rehearsal", "Simulator".\n'
+        '  # control-target chip. Defaults: "Live", "Rehearsal", "Virtual".\n'
         "  # control_system.target_display_names.live: Live\n",
         '  # control-target chip. Defaults: "Real machine", "Rehearsal", "Simulator".\n'
         "  # control_system.target_display_names.live: Real machine\n",

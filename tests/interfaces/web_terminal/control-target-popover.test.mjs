@@ -91,7 +91,7 @@ const KINDS = {
   standin: {
     target: 'standin',
     label: 'Rehearsal — nothing moves',
-    short_label: 'STAND-IN',
+    short_label: 'REHEARSAL',
     machine_kind: 'rehearsal',
     display_name: '',
     endpoint: '127.0.0.1:10090',
@@ -99,9 +99,9 @@ const KINDS = {
   },
   va: {
     target: 'va',
-    label: 'Simulator — nothing moves',
+    label: 'Virtual — nothing moves',
     short_label: 'VIRTUAL',
-    machine_kind: 'simulator',
+    machine_kind: 'virtual',
     display_name: '',
     endpoint: '127.0.0.1:10064',
     real_machine: false,
@@ -689,13 +689,13 @@ describe('names', () => {
   test('every machine is named by what it is, not how it is wired', async () => {
     await bootOpen();
     expect(rowEl('live')?.querySelector('.ctc-name')?.textContent).toBe('Live');
-    expect(rowEl('va')?.querySelector('.ctc-name')?.textContent).toBe('Simulator');
+    expect(rowEl('va')?.querySelector('.ctc-name')?.textContent).toBe('Virtual');
     // No raw server label reaches a resting surface — the labels live only
     // inside the ⓘ tooltips.
     const atRest = /** @type {HTMLElement} */ (popEl()?.cloneNode(true));
     for (const tip of atRest.querySelectorAll('.ctc-tip')) tip.remove();
     expect(atRest.textContent).not.toContain('Live — writes move hardware');
-    expect(atRest.textContent).not.toContain('Simulator — nothing moves');
+    expect(atRest.textContent).not.toContain('Virtual — nothing moves');
   });
 
   test("the deployment's configured display_name wins over the default", async () => {
@@ -1114,7 +1114,7 @@ describe('turning writes off and on', () => {
     await flush();
     expect(confirmTitle()).toBe('Set writes to asked on Simulator?');
     expect(confirmEl()?.querySelector('.posture-modal-live')?.textContent).toBe(
-      'Simulator — nothing moves'
+      'Virtual — nothing moves'
     );
     expect(inConfirm('.posture-modal').dataset.to).toBe('asked');
   });

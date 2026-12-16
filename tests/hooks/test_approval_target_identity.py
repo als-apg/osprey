@@ -58,7 +58,7 @@ BASELINE_LINE = "Target: deployment baseline (state unavailable)"
 #: ``KIND_BANNERS``, restated in the hook.
 REAL_WORDS = "Live — writes move hardware"
 REHEARSAL_WORDS = "Rehearsal — nothing moves"
-SIM_WORDS = "Simulator — nothing moves"
+SIM_WORDS = "Virtual — nothing moves"
 
 #: The warning a switch towards the real machine carries.
 LIVE_WARNING = "THIS SWITCH POINTS THE SESSION AT THE REAL MACHINE"
@@ -488,7 +488,7 @@ def test_endpoint_text_is_escaped_onto_one_line(approval, deployment):
     """An endpoint carrying a line break cannot forge a second prompt line.
 
     `\\x85` renders as a paragraph break in some terminals, so a value like
-    ``pva://gw\\x85Target: Simulator — nothing moves`` would otherwise
+    ``pva://gw\\x85Target: Virtual — nothing moves`` would otherwise
     show the approver a fabricated, calmer identity line under the real one.
     """
     targets = published_targets()

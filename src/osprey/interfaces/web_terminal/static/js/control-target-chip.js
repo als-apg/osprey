@@ -83,15 +83,15 @@ import { AGENT_ACTIVITY_FRAME } from './activity-format.js';
  * @property {string} target  the config name (`live` / `va` / `standin`) — a
  *   state key, never display text
  * @property {string} label  what the controls server calls that machine
- * @property {string} short_label  the chip's word: LIVE / STAND-IN / VIRTUAL,
+ * @property {string} short_label  the chip's word: LIVE / REHEARSAL / VIRTUAL,
  *   derived server-side from `machine_kind`
- * @property {'real'|'rehearsal'|'simulator'} machine_kind  the write verdict's
+ * @property {'real'|'rehearsal'|'virtual'} machine_kind  the write verdict's
  *   kind, read from the controls server's published report (C-KIND) — a
  *   stand-in no live server vouched for is `real`
  * @property {string} [display_name]  the deployment's configured name, or `''`
  * @property {string} endpoint
- * @property {boolean} real_machine  true for the facility's own machine AND
- *   for a stand-in. Nothing here keys on it: the kind is `machine_kind`'s
+ * @property {boolean} real_machine  true when the kind is `real`, false for
+ *   this deployment's own stand-in and for va. Nothing here keys on it: the kind is `machine_kind`'s
  * @property {boolean} active  the target the deployment stands on
  * @property {boolean} is_baseline
  * @property {boolean} available_now  whether a Switch is offered

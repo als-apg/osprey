@@ -442,7 +442,7 @@ describe('steps', () => {
 
   test('the first card says exactly what first contact derives', () => {
     document.body.innerHTML = '<div class="terminal-card"></div>';
-    serve({ kind: 'simulator', capabilities: ['make plots'] });
+    serve({ kind: 'virtual', capabilities: ['make plots'] });
     startTour();
 
     // Not a substring of the tour's own composing: the whole sentence, so the
@@ -453,7 +453,7 @@ describe('steps', () => {
 
   test('a simulator deployment is never described as reading the real machine', () => {
     document.body.innerHTML = '<div class="terminal-card"></div>';
-    serve({ kind: 'simulator', capabilities: ['make plots'] });
+    serve({ kind: 'virtual', capabilities: ['make plots'] });
     startTour();
 
     // The one claim the derivation exists to prevent.
@@ -593,7 +593,7 @@ describe('prompt chips', () => {
   }
 
   test("the chips are first contact's starter prompts, in its order", () => {
-    serve({ kind: 'simulator', logbook: true });
+    serve({ kind: 'virtual', logbook: true });
     reachTryIt();
 
     expect(chipTexts()).toEqual(starterPrompts());

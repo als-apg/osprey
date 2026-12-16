@@ -2278,12 +2278,12 @@ async def set_terminal_posture(body: PostureRequest, request: Request):
 #: an operator has to read off the chip is the consequence, and on a stand-in
 #: deployment the name and the consequence disagree by design.
 SHORT_LIVE = "LIVE"
-SHORT_STANDIN = "STAND-IN"
+SHORT_REHEARSAL = "REHEARSAL"
 SHORT_VIRTUAL = "VIRTUAL"
 
 #: The short word per published machine kind (C-KIND). The kind is the one value
 #: every surface reads, so the chip's word can never disagree with the verdict's.
-_SHORT_BY_KIND = {"real": SHORT_LIVE, "rehearsal": SHORT_STANDIN, "simulator": SHORT_VIRTUAL}
+_SHORT_BY_KIND = {"real": SHORT_LIVE, "rehearsal": SHORT_REHEARSAL, "virtual": SHORT_VIRTUAL}
 
 #: The two reachability states the prober never publishes, because both are
 #: read-time verdicts: ``unknown`` is the absence of a row (no live server has
@@ -3068,7 +3068,7 @@ async def get_terminal_posture(request: Request, session_id: str | None = None):
       is on, or the one this render derives where no server has published one;
       ``display_name`` is the operator-facing name minted beside it
       (``control_system.target_display_names`` renames it per deployment).
-      ``machine_kind`` (``real`` | ``rehearsal`` | ``simulator``) is the write
+      ``machine_kind`` (``real`` | ``rehearsal`` | ``virtual``) is the write
       verdict's kind, read from the controls server's published report
       (C-KIND), and ``short_label`` follows it — never the label's shape or
       the target name, so a stand-in no server vouched for reads as the real

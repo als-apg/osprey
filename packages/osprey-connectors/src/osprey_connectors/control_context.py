@@ -1,6 +1,6 @@
 """The control-context record — one file per identity.
 
-Which machine a deployment is pointed at, how many times that has moved, and
+Which control target a deployment is pointed at, how many times that has moved, and
 what one operator has narrowed are properties of the deployment as that
 operator holds it, not of any process tree inside it. They live in a single
 JSON file, :data:`RECORD_FILENAME` inside the acting identity's directory
@@ -42,7 +42,7 @@ on safely:
   the next process take the file over instead of stalling behind a ghost.
 * ``posture`` → ``{}``. A mirror of ``switch`` kept for old readers, never
   an input: :meth:`ControlContext.to_payload` writes ``sandbox`` for every
-  machine in :data:`~osprey_connectors.types.CONTROL_TARGETS` whose position
+  control target in :data:`~osprey_connectors.types.CONTROL_TARGETS` whose position
   is off (:func:`_posture_mirror`), whatever the record it was built
   from carried, and no write decision reads it back. A file written before
   the mirror may still hold an old narrowing; it is parsed by the posture
@@ -55,7 +55,7 @@ on safely:
   write that moves nothing else**: the same target, the same generation, the
   same posture, a new ``last_switch``. That is the whole of how a refusal is
   reported.
-* ``switch`` → ``{}``, every machine's writes off. A per-target map of which
+* ``switch`` → ``{}``, every control target's writes off. A per-target map of which
   only ``"asked"`` and ``"allowed"`` leaves survive, and a target absent from
   it is off. The legacy ``"on"`` reads as ``"asked"``, and any write stores the
   whole map in the new spelling; any other value is dropped on parse, so a
@@ -83,7 +83,7 @@ re-reads the file on disk and writes the caller's record with the on-disk
 ``switch`` and ``switch_epoch`` substituted: whatever a caller read earlier,
 no writer but the person's own switch gesture (:func:`set_switch`,
 which reads, compares and writes in one hold) moves either field, so a
-target switch or a refusal terminus racing a stop cannot turn a machine
+target switch or a refusal terminus racing a stop cannot turn a control target
 back on. A write that finds the record missing or unreadable writes the
 switch empty and stamps a fresh epoch, never 0. What a caller changes in
 the other fields, and whether it is still entitled to, remains the owner's
@@ -111,7 +111,7 @@ files describe a fleet, and one bad file must not blank the others.
 **6. Whether anything may act.** The record says where the deployment is
 pointed; the reports say who has got there. :func:`converged` is the one place
 those two are compared, and it is what the executor's stamp, a notebook cell
-and a controls server's write tools ask before they touch a machine: a swap in
+and a controls server's write tools ask before they touch a control target: a swap in
 flight stops everyone, a server acquiring its first connector stops only its
 own session, a server that could not follow stops only its own session, and
 nothing else stops anybody.
@@ -260,13 +260,13 @@ _CACHE_MAX_ENTRIES = 128
 
 _Parsed = TypeVar("_Parsed")
 
-#: A machine's three positions. ``off`` is never stored: it is a target absent
+#: A control target's three positions. ``off`` is never stored: it is a target absent
 #: from the map.
 _SWITCH_OFF: Literal["off"] = "off"
 _SWITCH_ASKED: Literal["asked"] = "asked"
 _SWITCH_ALLOWED: Literal["allowed"] = "allowed"
 
-#: The word a record written before the three positions arms a machine with.
+#: The word a record written before the three positions arms a control target with.
 #: Read, and taken by :func:`set_switch`, as :data:`_SWITCH_ASKED`; never written. Every other value a payload
 #: carries under ``switch`` is dropped on parse (rule 2).
 _SWITCH_LEGACY_ON = "on"
@@ -332,7 +332,7 @@ class ControlContext:
             ever stored, and no write decision reads it.
         last_switch: The terminus of the last switch request, verbatim, or
             ``None`` when no request has reached one.
-        switch: The position the person has put each machine at,
+        switch: The position the person has put each control target at,
             ``{target: "asked" | "allowed"}``; an absent target is off, and
             :func:`switch_position` is how it is read. :func:`write_record`
             never changes it — it keeps whatever the file on disk says.
@@ -373,9 +373,9 @@ class ControlContext:
 def _posture_mirror(switch: Mapping[str, str]) -> dict[str, str]:
     """The ``posture`` field a record with *switch* stores — ``{target: "sandbox"}``.
 
-    ``sandbox`` for every machine in
+    ``sandbox`` for every control target in
     :data:`~osprey_connectors.types.CONTROL_TARGETS` at off, so an old reader
-    of the field refuses every machine the person has not turned on; ``asked``
+    of the field refuses every control target the person has not turned on; ``asked``
     and ``allowed`` both store no entry, which is how the old grammar spells
     "writes". Derived on every write and never read by a write decision: the
     switch is the state, this is its shadow in the old grammar.
@@ -401,7 +401,7 @@ def switch_position(
 
     Args:
         record: The record, or ``None`` when there is none.
-        target: The machine.
+        target: The control target.
     """
     if record is None:
         return _SWITCH_OFF
@@ -420,7 +420,7 @@ def claimed(
 
     The record outlives the build that wrote it. A switched record on a target
     that is not one of *targets*, the targets this deployment configures, names
-    a machine the deployment was rebuilt without: it moves to *baseline* and
+    a control target the deployment was rebuilt without: it moves to *baseline* and
     mints ``generation + 1``, as any move of a switched record does, so nothing
     still bound to the old target reads as arrived. Narrowings, the person's
     switch and the last switch terminus are kept.
@@ -542,7 +542,7 @@ def _parse_switch(value: object) -> dict[str, str]:
     """One ``switch`` value as ``{target: "asked" | "allowed"}`` (rule 2).
 
     Keys are kept whether or not they name a known target, so a turn-off of
-    every machine can see and clear them; a reader only ever asks about the
+    every control target can see and clear them; a reader only ever asks about the
     target it is writing to. Because every write stores what this returned, a
     map spelling ``"on"`` is rewritten in the new words by the next write.
     """
@@ -918,10 +918,10 @@ def write_record(record: ControlContext, *, path: Path | None = None) -> Path:
     return target_path
 
 
-#: The keyword a person's gesture uses for "every machine": only ever off.
+#: The keyword a person's gesture uses for "every control target": only ever off.
 _ALL_TARGETS = "all"
 
-#: A machine's three positions, narrowest first: a later one widens an earlier
+#: A control target's three positions, narrowest first: a later one widens an earlier
 #: one. The gesture's words and every reader's order. ``"off"`` is not stored
 #: (rule 2).
 SWITCH_POSITIONS: tuple[Literal["off"], Literal["asked"], Literal["allowed"]] = (
@@ -934,7 +934,7 @@ SWITCH_POSITIONS: tuple[Literal["off"], Literal["asked"], Literal["allowed"]] = 
 class StoppedSince(Exception):
     """A widening refused because a stop, or a lost record, came after it began.
 
-    Rule 3: a person widening a machine names the epoch they saw. A record
+    Rule 3: a person widening a control target names the epoch they saw. A record
     whose epoch differs from it — newer or older —, a gesture that names none,
     a record that has no epoch, and no record at all each mean that what they
     saw is no longer what is on disk, so nothing is armed. The chip retries on
@@ -961,7 +961,7 @@ class StoppedSince(Exception):
 
 
 def _gesture_targets(targets: Sequence[str] | Literal["all"], state: str) -> list[str] | None:
-    """*targets* checked as named machines, or ``None`` for ``"all"``.
+    """*targets* checked as named control targets, or ``None`` for ``"all"``.
 
     Raises:
         ValueError: Anything that is not ``"all"`` or a non-empty sequence of
@@ -971,7 +971,9 @@ def _gesture_targets(targets: Sequence[str] | Literal["all"], state: str) -> lis
     """
     if targets == _ALL_TARGETS:
         if state != _SWITCH_OFF:
-            raise ValueError(f'set_switch("all", {state!r}): machines are turned on one at a time')
+            raise ValueError(
+                f'set_switch("all", {state!r}): control targets are turned on one at a time'
+            )
         return None
     if isinstance(targets, str) or not isinstance(targets, Sequence):
         raise ValueError(
@@ -990,7 +992,7 @@ def _gesture_targets(targets: Sequence[str] | Literal["all"], state: str) -> lis
 
 
 def _widens(state: str, position: str) -> bool:
-    """Whether moving a machine at *position* to *state* widens it."""
+    """Whether moving a control target at *position* to *state* widens it."""
     return SWITCH_POSITIONS.index(state) > SWITCH_POSITIONS.index(position)
 
 
@@ -1029,8 +1031,8 @@ def set_switch(
     stamps a fresh ``time.time_ns()``. Every other field is kept as on disk.
 
     A stop also ends every program authorization (a grant of
-    :mod:`~osprey_connectors.write_authorization`) on the machines it names,
-    or on every machine for ``"all"``: inside the same hold of the record lock,
+    :mod:`~osprey_connectors.write_authorization`) on the control targets it names,
+    or on every control target for ``"all"``: inside the same hold of the record lock,
     after the record is stored, each grant in the ``authorizations`` directory
     beside the record is marked revoked, so the holder's next write refuses.
     ``"all"`` also moves the epoch, which ends every grant issued under the
@@ -1039,8 +1041,8 @@ def set_switch(
 
     A stop fails closed on its marks: when they cannot be written (the grants
     directory locked past the wait, a lock or a grant file this process cannot
-    open), a stop of named machines moves the epoch as well, in the same hold,
-    so every grant on every machine of this record ends — wider than asked,
+    open), a stop of named control targets moves the epoch as well, in the same hold,
+    so every grant on every control target of this record ends — wider than asked,
     never narrower — and the stop is taken. Raising instead would report the
     stop not taken with the switch already stored and the grant still in
     force; revoking before storing would leave the switch on as well. A stop
@@ -1122,7 +1124,7 @@ def set_switch(
             # The marks could not be written, so the stop falls back on the
             # epoch, which ends every grant issued under the old one on every
             # machine of this record: wider than asked, never narrower. A stop
-            # of every machine has moved it already.
+            # of every control target has moved it already.
             stored = replace(
                 stored, switch_epoch=max((stored.switch_epoch or 0) + 1, time.time_ns())
             )
@@ -1143,7 +1145,7 @@ def held_epoch(path: Path, target: str) -> Iterator[int]:
     and writing what it stamps: the block runs inside the lock, and any lock
     the block takes comes after this one. A record that is not there is
     created on *target* with every switch off and a fresh epoch, and an
-    epoch-less record is given one, so that a later stop of every machine has
+    epoch-less record is given one, so that a later stop of every control target has
     an epoch to move past.
 
     Raises:
@@ -1164,10 +1166,10 @@ def held_epoch(path: Path, target: str) -> Iterator[int]:
 
 
 def _revoke_on_stop(record_file: Path, names: list[str] | None, by: str | None) -> None:
-    """Mark every program authorization on the stopped machines revoked. Rule 3.
+    """Mark every program authorization on the stopped control targets revoked. Rule 3.
 
     The stop's second half: the grants beside the record, in its
-    ``authorizations`` directory, on *names* (``None`` is every machine), get
+    ``authorizations`` directory, on *names* (``None`` is every control target), get
     ``revoked: {at_ns, by}``, so the holder's next write refuses
     ``auth_revoked``. The caller holds the record lock; the grants directory's
     own lock is taken inside it — the one lock order every writer of both
@@ -1446,7 +1448,7 @@ def write_terminus(updated: ControlContext, request_id: str) -> bool:
     happened.
 
     The write goes through :func:`write_record`, so it holds the record lock
-    and keeps the on-disk switch: a terminus never turns a machine on or off.
+    and keeps the on-disk switch: a terminus never turns a control target on or off.
 
     Three things have to hold for the answer to be believed: the record is
     still readable, this process still owns it, and the block in it is the one
@@ -1604,7 +1606,7 @@ _REACHABLE_STATES: tuple[str, ...] = ("yes", "no")
 _WRITES_STATEMENT_KEYS: tuple[str, ...] = ("allowed", "position", "reason", "kind")
 
 _WRITE_POSITIONS: tuple[str | None, ...] = (None, "asked", "allowed")
-_MACHINE_KINDS: tuple[str | None, ...] = (None, "real", "rehearsal", "simulator")
+_MACHINE_KINDS: tuple[str | None, ...] = (None, "real", "rehearsal", "virtual")
 
 
 def write_statement(verdict: posture_store.WriteVerdict) -> dict[str, object]:

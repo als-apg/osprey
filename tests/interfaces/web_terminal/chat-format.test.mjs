@@ -218,7 +218,7 @@ describe('inputView', () => {
   const KINDS = { va: 'simulator', live: 'real', standin: 'rehearsal' };
 
   test.each([
-    ['va', 'Simulator'],
+    ['va', 'Virtual'],
     ['live', 'Live'],
     ['standin', 'Rehearsal'],
     ['ioc2', 'ioc2'],

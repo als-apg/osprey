@@ -44,7 +44,7 @@ import {
 } from '../../../src/osprey/interfaces/web_terminal/static/js/control-target-facts.js';
 
 /** The three machine kinds GET publishes as `machine_kind` (C-KIND). */
-const KINDS = ['real', 'rehearsal', 'simulator'];
+const KINDS = ['real', 'rehearsal', 'virtual'];
 
 describe('KIND_READ_PHRASES', () => {
   test('covers exactly the kinds KIND_WORDS names', () => {
@@ -70,12 +70,12 @@ describe('kind words', () => {
     expect(KIND_WORDS).toEqual({
       real: 'Live',
       rehearsal: 'Rehearsal',
-      simulator: 'Simulator',
+      virtual: 'Virtual',
     });
     expect(KIND_BANNERS).toEqual({
       real: 'Live — writes move hardware',
       rehearsal: 'Rehearsal — nothing moves',
-      simulator: 'Simulator — nothing moves',
+      simulator: 'Virtual — nothing moves',
     });
     expect(TURN_ON_SENTENCE).toBe(
       'Runs already going — a sandbox run or a notebook cell — keep the state they started with; the next one follows.'
@@ -87,7 +87,7 @@ describe('kind words', () => {
 
   test('machineKind reads machine_kind, never the target name or the label', () => {
     expect(machineKind({ machine_kind: 'rehearsal', target: 'standin' })).toBe('rehearsal');
-    expect(machineKind({ machine_kind: 'simulator', target: 'va' })).toBe('simulator');
+    expect(machineKind({ machine_kind: 'virtual', target: 'va' })).toBe('virtual');
     // A `standin` no live server vouched for is the real machine: GET says so,
     // and nothing here second-guesses it from the name or the label.
     expect(
@@ -181,7 +181,7 @@ const ARMED = /** @type {const} */ (['asked', 'allowed']);
 const CONFIRM_BANNERS = {
   real: 'Live — writes move hardware',
   rehearsal: 'Rehearsal — nothing moves',
-  simulator: 'Simulator — nothing moves',
+  simulator: 'Virtual — nothing moves',
 };
 
 describe('turnOnConfirm', () => {
@@ -258,7 +258,7 @@ describe('switchConfirm', () => {
       expect(spec.live).toBe('Live — writes move hardware');
     }
     expect(switchConfirm(row, 'rehearsal', 'allowed').live).toBe('Rehearsal — nothing moves');
-    expect(switchConfirm(row, 'simulator', 'allowed').live).toBe('Simulator — nothing moves');
+    expect(switchConfirm(row, 'simulator', 'allowed').live).toBe('Virtual — nothing moves');
   });
 
   test('promises reads alone, with no banner, on a word that cannot write', () => {

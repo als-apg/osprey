@@ -80,16 +80,16 @@ const KINDS = {
   standin: {
     target: 'standin',
     label: 'Rehearsal — nothing moves',
-    short_label: 'STAND-IN',
+    short_label: 'REHEARSAL',
     machine_kind: 'rehearsal',
     endpoint: '127.0.0.1:10090',
     real_machine: true,
   },
   va: {
     target: 'va',
-    label: 'Simulator — nothing moves',
+    label: 'Virtual — nothing moves',
     short_label: 'VIRTUAL',
-    machine_kind: 'simulator',
+    machine_kind: 'virtual',
     endpoint: '127.0.0.1:10064',
     real_machine: false,
   },
@@ -416,7 +416,7 @@ describe('targetReading', () => {
     const NAMED = {
       live: ['Live', 'real'],
       standin: ['Rehearsal', 'rehearsal'],
-      va: ['Simulator', 'simulator'],
+      va: ['Virtual', 'virtual'],
     };
     for (const [kindName, kind] of Object.entries(KINDS)) {
       for (const [stateName, state] of Object.entries(STATES)) {
@@ -473,7 +473,7 @@ describe('state matrix', () => {
   const KIND_ATTR = { live: 'real', standin: 'rehearsal', va: 'simulator' };
   /** The consequence word each kind renders when no display_name is configured. */
   /** @type {Record<string, string>} */
-  const WORDS = { live: 'Live', standin: 'Rehearsal', va: 'Simulator' };
+  const WORDS = { live: 'Live', standin: 'Rehearsal', va: 'Virtual' };
   /** @type {Record<string, string>} */
   const PHRASES = {
     asked: 'writes asked',
@@ -675,8 +675,8 @@ describe('active row', () => {
         ],
       })
     );
-    expect(shortText()).toBe('Simulator');
-    expect(chipEl()?.dataset.targetKind).toBe('simulator');
+    expect(shortText()).toBe('Virtual');
+    expect(chipEl()?.dataset.targetKind).toBe('virtual');
   });
 
   test('falls back to the baseline row when no row is marked active', async () => {

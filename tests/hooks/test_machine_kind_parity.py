@@ -91,7 +91,7 @@ def test_both_readers_agree_over_the_report_fixtures(tmp_path, reports, expected
     assert package == twin == expected
 
 
-@pytest.mark.parametrize(("target", "kind"), [("live", "real"), ("va", "simulator"), ("x", "real")])
+@pytest.mark.parametrize(("target", "kind"), [("live", "real"), ("va", "virtual"), ("x", "real")])
 def test_no_report_makes_any_other_target_a_rehearsal(tmp_path, target, kind):
     _write_reports(tmp_path, [(None, {"targets": {target: {"machine_kind": "rehearsal"}}})])
 
@@ -143,7 +143,7 @@ def test_a_round_trip_keeps_the_key(report_dir, config_kwargs, expected):
     config = standin_config(**config_kwargs)
     metadata = target_display_metadata(config)
     assert metadata["standin"]["machine_kind"] == expected
-    assert metadata["va"]["machine_kind"] == "simulator"
+    assert metadata["va"]["machine_kind"] == "virtual"
     assert metadata["live"]["machine_kind"] == "real"
     # The label is the kind's banner (D4), so the two cannot disagree.
     for target in ("live", "standin", "va"):

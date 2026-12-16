@@ -473,10 +473,10 @@ class TestCardTarget:
                 None,
                 {
                     "key": "va",
-                    "machine_kind": "simulator",
-                    "kind_words": "Simulator — nothing moves",
+                    "machine_kind": "virtual",
+                    "kind_words": "Virtual — nothing moves",
                 },
-                id="simulator",
+                id="virtual",
             ),
         ],
     )

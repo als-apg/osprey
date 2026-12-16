@@ -1405,7 +1405,7 @@ class TestARunLaunchedNarrowStaysNarrow:
         assert verdict["wrote"] is False
         # Refused by the pin, on the simulator -- not by the switch, which the
         # turn-on had already put back on.
-        assert refusal_phrase("launch_pinned", "simulator") in verdict["message"]
+        assert refusal_phrase("launch_pinned", "virtual") in verdict["message"]
         assert "[osprey-refusal: launch_pinned]" in verdict["message"]
 
     def test_the_refused_run_left_the_machine_alone(self, session) -> None:

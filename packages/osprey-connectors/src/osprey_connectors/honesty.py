@@ -52,7 +52,7 @@ The venue is part of the question. The simulator served from its container
 has a recorder that writes its real history, so a synthesized archive beside
 it is fiction. The simulator served in process has no recorder, so a
 synthesized archive is the only archive it can have, and the chip says
-"Simulator": that pairing claims nothing it cannot back up and is not refused.
+"Virtual": that pairing claims nothing it cannot back up and is not refused.
 :func:`invents_history` asks it through
 :func:`~osprey_connectors.types.talks_to_network`, the same wire fact every
 other check reads, so the type and the ``serving`` leaf are judged together and

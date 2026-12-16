@@ -152,7 +152,7 @@ describe('capabilitySentence', () => {
 
 describe('starterPrompts', () => {
   test('offers the read prompt for every known machine kind', () => {
-    for (const kind of ['real', 'rehearsal', 'simulator']) {
+    for (const kind of ['real', 'rehearsal', 'virtual']) {
       expect(fc.starterPrompts(kind, factsOf([], false))).toEqual([
         'What can you read right now?',
         'What are you allowed to do in this session?',
@@ -596,7 +596,7 @@ describe('buildEmptyState', () => {
   });
 
   test('one phrase needs no connective, three read as a list', () => {
-    chip.kind = 'simulator';
+    chip.kind = 'virtual';
     fc.setFacts(null);
     expect(fc.buildEmptyState().querySelector('.op-empty-intro')?.textContent).toBe(
       'Here the agent can read values from the simulator.'
@@ -654,7 +654,7 @@ describe('renderEmptyStateContent', () => {
     const block = fc.buildEmptyState();
     expect(block.textContent).toContain('read values from the live machine');
 
-    chip.kind = 'simulator';
+    chip.kind = 'virtual';
     expect(fc.renderEmptyStateContent(block)).toBe(block);
     expect(block.textContent).toContain('read values from the simulator');
     expect(block.textContent).not.toContain('real machine');
@@ -722,7 +722,7 @@ describe('the console', () => {
     const messages = await mountChat();
     settleOn('real');
 
-    chip.kind = 'simulator';
+    chip.kind = 'virtual';
     chip.listeners.forEach((fn) => fn({}));
 
     const block = messages.querySelector('.op-empty');
@@ -736,7 +736,7 @@ describe('the console', () => {
     settleOn('real');
     sendMessage('first message');
 
-    chip.kind = 'simulator';
+    chip.kind = 'virtual';
     chip.listeners.forEach((fn) => fn({}));
     expect(messages.querySelector('.op-empty')).toBeNull();
   });
@@ -779,7 +779,7 @@ describe('the console', () => {
     );
 
     // A machine switch rewrites the sentence but does not bring the chips back.
-    chip.kind = 'simulator';
+    chip.kind = 'virtual';
     chip.listeners.forEach((fn) => fn({}));
     expect(suggestions(messages)).toHaveLength(0);
     expect(messages.querySelector('.op-empty-intro')?.textContent).toContain(

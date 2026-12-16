@@ -288,7 +288,7 @@ def test_execution_verdict_asks_the_named_sessions(monkeypatch, tmp_path):
 
     held = execution_verdict(ARMED_SECTION, TARGET_VA, session_keys=[OTHER, KEY])
     assert held.reason == "session_held"
-    assert (held.target, held.kind) == (TARGET_VA, "simulator")
+    assert (held.target, held.kind) == (TARGET_VA, "virtual")
     assert execution_verdict(ARMED_SECTION, TARGET_VA).reason == "session_held"
 
 

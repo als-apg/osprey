@@ -1126,7 +1126,7 @@ class WriteVerdict:
         target: The control target the caller asked about, verbatim when it was
             a string, else ``None``.
         kind: The kind of machine *target* names here — ``real``, ``rehearsal``
-            or ``simulator`` — or ``None`` when the target does not resolve.
+            or ``virtual`` — or ``None`` when the target does not resolve.
         position: The effective switch position when *allowed* — ``asked`` or
             ``allowed``, the stored position capped by the environment's
             ceiling — and ``None`` on every refusal and from
@@ -1142,7 +1142,7 @@ class WriteVerdict:
     allowed: bool
     reason: str | None
     target: str | None
-    kind: Literal["real", "rehearsal", "simulator"] | None
+    kind: Literal["real", "rehearsal", "virtual"] | None
     position: Literal["asked", "allowed"] | None = None
     detail: str | None = field(default=None, compare=False)
     authorization: str | None = None
@@ -1260,7 +1260,7 @@ def _write_verdict(
 
 def _verdict_kind(
     section: object, target: object
-) -> Literal["real", "rehearsal", "simulator"] | None:
+) -> Literal["real", "rehearsal", "virtual"] | None:
     """The machine kind a verdict on *target* names, or ``None``. Never raises.
 
     The name decides whether the target resolves at all; the published report

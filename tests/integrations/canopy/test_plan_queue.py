@@ -93,7 +93,7 @@ def test_a_terminal_without_a_record_queues_nothing(deployment) -> None:
 
 def test_a_write_state_that_refuses_writes_refuses_the_press_in_its_words(deployment) -> None:
     deployment["verdict"] = WriteVerdict(
-        allowed=False, reason="switch_off", target="va", kind="simulator"
+        allowed=False, reason="switch_off", target="va", kind="virtual"
     )
 
     with pytest.raises(PressRefused) as refused:

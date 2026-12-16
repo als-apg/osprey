@@ -794,7 +794,7 @@ _TARGET_BASELINE_LINE = "Target: deployment baseline (state unavailable)"
 _KIND_WORDS = {
     "real": "Live — writes move hardware",
     "rehearsal": "Rehearsal — nothing moves",
-    "simulator": "Simulator — nothing moves",
+    "virtual": "Virtual — nothing moves",
 }
 
 #: The warning a switch toward the real machine carries, in the real machine's
@@ -1382,7 +1382,7 @@ def _target_identity_phrase(record: dict | None, target: str, hook_input=None) -
         return None
     kind = _target_kind(target, hook_input)
     label = _KIND_WORDS[kind]
-    if kind == "simulator":
+    if kind == "virtual":
         return label
     # The endpoint is the role the writer selected, republished whenever it
     # changes, and rendered verbatim: picking a role here would be a second

@@ -256,11 +256,11 @@ def armed_va(monkeypatch, mock_va):
     return mock_va
 
 
-ON = {"allowed": True, "position": "allowed", "reason": None, "kind": "simulator"}
+ON = {"allowed": True, "position": "allowed", "reason": None, "kind": "virtual"}
 
 
 def _off(reason: str) -> dict:
-    return {"allowed": False, "position": None, "reason": reason, "kind": "simulator"}
+    return {"allowed": False, "position": None, "reason": reason, "kind": "virtual"}
 
 
 class TestCachedVerdict:
@@ -334,7 +334,7 @@ class TestCachedVerdict:
         def unreadable(_section, target, **_kwargs):
             # What the verdict answers for a record it cannot read; it never raises.
             return posture_store.WriteVerdict(
-                allowed=False, reason="record_unavailable", target=target, kind="simulator"
+                allowed=False, reason="record_unavailable", target=target, kind="virtual"
             )
 
         monkeypatch.setattr(posture_store, "write_verdict", unreadable)

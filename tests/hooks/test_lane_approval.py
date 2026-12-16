@@ -13,7 +13,7 @@ What these tests hold the hook to:
   safety surface of every project that never asked for lanes. Pinned literally,
   and pinned against a config that has no ``services`` block at all;
 * **a two-lane deployment names the lane and its target in the identity voice
-  the ``Target:`` line uses** — the kind banners ("Simulator — nothing moves",
+  the ``Target:`` line uses** — the kind banners ("Virtual — nothing moves",
   "Live — writes move hardware (<endpoint>)") — because two different phrasings for one machine on one
   prompt is the ambiguity the identity line exists to remove;
 * **the detail comes from the addressed lane's own bridge.** Each lane holds its
@@ -57,7 +57,7 @@ VA_ENDPOINT = "pva://127.0.0.1:5074"
 
 #: How the two targets are spoken of, everywhere on the prompt.
 LIVE_PHRASE = f"{KIND_BANNERS['real']} ({LIVE_ENDPOINT})"
-VA_PHRASE = KIND_BANNERS["simulator"]
+VA_PHRASE = KIND_BANNERS["virtual"]
 
 #: Lane 1's bridge, as the rendered config names it, and lane 2's, as the
 #: second-lane slot the build publishes for it implies.

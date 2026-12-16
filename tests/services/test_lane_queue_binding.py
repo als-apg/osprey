@@ -665,7 +665,7 @@ async def test_a_readonly_session_is_refused_even_on_the_switched_on_lane(deploy
 
     # Assert
     assert bridges.calls == []
-    assert refusal_phrase("readonly_run", "simulator") in ctx["envelope"]["error_message"]
+    assert refusal_phrase("readonly_run", "virtual") in ctx["envelope"]["error_message"]
     assert all("profile.yml" not in s for s in ctx["envelope"]["suggestions"])
 
 
