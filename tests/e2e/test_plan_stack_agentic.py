@@ -3432,8 +3432,8 @@ def deployed_scan_stack(
     silently run the agent under whatever the demo preset happens
     to declare. The model is pinned the same way, at the suite's
     :data:`~tests.e2e.provider.E2E_MODEL`: the Tier 1 tests run on the build's
-    own model, and the provider's catalog default is not Haiku. The other tests
-    choose theirs at ``run_sdk_query`` from the profile's tier map
+    own model, and the provider's catalog default is not Haiku. The Tier 2 test
+    asks for the opus tier at ``run_sdk_query`` from the profile's tier map
     (``sdk_helpers._default_opus_model``).
     """
     base = tmp_path_factory.mktemp("scan_stack_agentic_build")
@@ -4473,9 +4473,6 @@ async def test_starting_a_queued_scan_costs_one_approval_per_plan_version(
             approval_policy=_one_action_approval_policy,
             max_turns=60,
             max_budget_usd=10.0,
-            # Opus-tier: this must be a run that gets as far as arming, or there
-            # is no transcript to count.
-            model=_default_opus_model(repo),
             disallowed_tools=SCENARIO_INTEGRITY_DISALLOWED_TOOLS,
         )
 

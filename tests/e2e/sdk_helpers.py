@@ -1234,7 +1234,7 @@ def _default_opus_model(repo: Path) -> str:
     Takes the REPO ROOT; the provider spec is resolved from the render's
     ``config.yml``.
 
-    For Tier 2 and harness tests only. A Tier 1 test runs on the model the
+    For Tier 2 tests only. Tier 1 and harness tests run on the model the
     project was built with, Haiku in CI, because Tier 1 is built so the
     smallest hosted model passes it (see ``tests/e2e/agentic_tiers.py``).
     """

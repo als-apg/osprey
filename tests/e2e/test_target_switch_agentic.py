@@ -573,8 +573,8 @@ def _init_and_build(workspace: Path, *, bench_port: int, va_port: int) -> Path:
     (it builds containerless projects) and takes no overlay of its own. This
     module is the opposite case — the containers are the point.
 
-    The model is pinned at the suite's Haiku, which the Tier 1 scenarios run on;
-    the Tier 2 scenario asks for the provider's opus tier at query time
+    The model is pinned at the suite's Haiku, which every session here runs on
+    except the Tier 2 scenario, which asks for the provider's opus tier at query time
     (:func:`tests.e2e.sdk_helpers._default_opus_model`). A benchmark cell's
     forced provider and model replace the pinned pair, because a subagent runs
     the model id its definition was built with.
@@ -1214,7 +1214,6 @@ async def test_the_approval_prompt_text_reaches_the_test(
         approval_policy="auto_approve",
         max_turns=10,
         max_budget_usd=2.0,
-        model=_default_opus_model(switch_deployment.repo),
     )
     dump_agent_transcript(
         "target_switch_agentic_fr7_smoke", result, render=switch_deployment.render
