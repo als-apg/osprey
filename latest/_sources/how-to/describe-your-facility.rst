@@ -715,6 +715,9 @@ and its seed, which names an array file:
 A ``nominal_file`` whose name ends in ``.npy`` is a NumPy array file, as
 ``numpy.save`` writes it. The build reads its header only and copies the file
 into the simulator view, so a camera frame of a million pixels is never a list. The
+simulator holds a waveform that states ``element_type`` as an array of that
+type, at the cost of its bytes, and channels whose seeds name the same array
+file hold one array between them until one of them is written. The
 file's array has the channel's ``shape``, or one dimension of as many
 elements, and the channel's ``element_type``; the build stops with
 ``value-invalid`` when it has another, or when the file is in Fortran order,

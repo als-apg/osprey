@@ -1468,6 +1468,9 @@ as its channel record:</p>
 <p>A <code class="docutils literal notranslate"><span class="pre">nominal_file</span></code> whose name ends in <code class="docutils literal notranslate"><span class="pre">.npy</span></code> is a NumPy array file, as
 <code class="docutils literal notranslate"><span class="pre">numpy.save</span></code> writes it. The build reads its header only and copies the file
 into the simulator view, so a camera frame of a million pixels is never a list. The
+simulator holds a waveform that states <code class="docutils literal notranslate"><span class="pre">element_type</span></code> as an array of that
+type, at the cost of its bytes, and channels whose seeds name the same array
+file hold one array between them until one of them is written. The
 file’s array has the channel’s <code class="docutils literal notranslate"><span class="pre">shape</span></code>, or one dimension of as many
 elements, and the channel’s <code class="docutils literal notranslate"><span class="pre">element_type</span></code>; the build stops with
 <code class="docutils literal notranslate"><span class="pre">value-invalid</span></code> when it has another, or when the file is in Fortran order,

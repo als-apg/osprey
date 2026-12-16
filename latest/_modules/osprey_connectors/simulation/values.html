@@ -446,10 +446,13 @@
 <span class="sd">  product of ``shape``.</span>
 
 <span class="sd">A waveform channel states the type of its elements as ``element_type``, one of</span>
-<span class="sd">eight numeric types; one that states none holds 64-bit floats. The stored</span>
-<span class="sd">representation is the same list for every element type; an integer type takes</span>
-<span class="sd">whole numbers inside its range, and ``float32`` numbers a 32-bit float holds</span>
-<span class="sd">as finite.</span>
+<span class="sd">eight numeric types; one that states none holds 64-bit floats. An integer type</span>
+<span class="sd">takes whole numbers inside its range, and ``float32`` numbers a 32-bit float</span>
+<span class="sd">holds as finite. The functions here answer with the same list for every</span>
+<span class="sd">element type. A simulator model holds a waveform that states its element type</span>
+<span class="sd">as a flat, read-only NumPy array of that type instead, so a frame of a million</span>
+<span class="sd">elements costs its bytes and no Python number per element;</span>
+<span class="sd">:data:`StoredValue` names both.</span>
 <span class="sd">&quot;&quot;&quot;</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
@@ -469,6 +472,9 @@
 <span class="p">)</span>
 
 <span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>  <span class="c1"># pragma: no cover - typing only</span>
+    <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+    <span class="kn">import</span><span class="w"> </span><span class="nn">numpy.typing</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">npt</span>
+
     <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.simulation.records</span><span class="w"> </span><span class="kn">import</span> <span class="n">ChannelRecord</span>
 
 <span class="n">_VALUE_TYPES</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;float&quot;</span><span class="p">,</span> <span class="s2">&quot;int&quot;</span><span class="p">,</span> <span class="s2">&quot;bool&quot;</span><span class="p">,</span> <span class="s2">&quot;enum&quot;</span><span class="p">,</span> <span class="s2">&quot;string&quot;</span><span class="p">,</span> <span class="s2">&quot;waveform&quot;</span><span class="p">)</span>
@@ -484,8 +490,9 @@
 <span class="c1">#: record or field holds 40, the last of them the terminator.</span>
 <span class="n">_SHORT_TEXT_BYTES</span> <span class="o">=</span> <span class="mi">39</span>
 
-<span class="c1">#: A channel value in its stored representation.</span>
-<span class="n">StoredValue</span><span class="p">:</span> <span class="n">TypeAlias</span> <span class="o">=</span> <span class="nb">float</span> <span class="o">|</span> <span class="nb">int</span> <span class="o">|</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span>
+<span class="c1">#: A channel value in its stored representation. The array is the value a simulator</span>
+<span class="c1">#: model holds for a waveform that states its element type; no function here returns it.</span>
+<span class="n">StoredValue</span><span class="p">:</span> <span class="n">TypeAlias</span> <span class="o">=</span> <span class="s2">&quot;float | int | str | list[float] | npt.NDArray[np.generic[object]]&quot;</span>
 
 <span class="c1">#: The element type of a waveform channel that states none.</span>
 <span class="n">_DEFAULT_ELEMENT_TYPE</span> <span class="o">=</span> <span class="s2">&quot;float64&quot;</span>
