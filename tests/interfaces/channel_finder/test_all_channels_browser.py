@@ -371,7 +371,9 @@ def test_a_channel_page_shows_its_cards_alarm_state_and_value(
         """() => document.querySelector('.chp-card[data-section="logbook"] [data-slot="logbook"]')
                   ?.textContent !== 'Reading…'"""
     )
-    assert logbook.inner_text().lower() == "not available for this target"
+    # Every control target is offered the logbook, va included; a panel opened
+    # outside the web terminal has no logbook search to run.
+    assert logbook.inner_text().lower() == "unavailable: logbook needs the web terminal"
 
 
 def test_the_latched_channel_shows_its_banner_displays_and_unconfigured_put_history(

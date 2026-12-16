@@ -42,6 +42,7 @@ from osprey.services.channel_directory._connectors import (
     Source,
     Unavailable,
     as_payload,
+    is_rehearsal,
     service_targets,
     unavailable_payload,
 )
@@ -166,7 +167,7 @@ class DirectoryService:
         at = self._at
         backend, source, reason = await self._resolve("channel_directory")
         if backend is None:
-            return _no_source_page(reason or NO_SOURCE_REASON, target, self._words)
+            return _no_source_page(reason or NO_SOURCE_REASON, target, self._words, self._config)
         origins, alarms, archived, server = _split_filters(fields)
         cut = bool(origins or alarms or archived)
         deadline = self._timeout()
@@ -235,7 +236,7 @@ class DirectoryService:
         at = self._at
         backend, source, reason = await self._resolve("channel_directory")
         if backend is None:
-            return _no_source_count(reason or NO_SOURCE_REASON, target, self._words)
+            return _no_source_count(reason or NO_SOURCE_REASON, target, self._words, self._config)
         origins, alarms, archived, server = _split_filters(fields)
         deadline = self._timeout()
         started = time.monotonic()
@@ -280,7 +281,7 @@ class DirectoryService:
         backend, source, reason = await self._resolve("channel_directory")
         if backend is None:
             payload = unavailable_payload(
-                reason or NO_SOURCE_REASON, target=target, words=self._words
+                reason or NO_SOURCE_REASON, target=target, words=self._words, config=self._config
             )
             return {**payload, "origin": origin, "record": None}
         deadline = self._timeout()
@@ -455,12 +456,16 @@ class DirectoryService:
     async def _probe(self, kind: str, target: str) -> dict[str, Any]:
         backend, source, reason = await self._resolve(kind)
         if backend is None:
-            return unavailable_payload(reason or NO_SOURCE_REASON, target=target, words=self._words)
+            return unavailable_payload(
+                reason or NO_SOURCE_REASON, target=target, words=self._words, config=self._config
+            )
         deadline = _seconds(backend.spec.settings.get("timeout_s"), self._timeout())
         if kind == "alarm_state":
             snapshot = await self.snapshot()
             if snapshot is None:  # the target moved during the build
-                return unavailable_payload(NO_SOURCE_REASON, target=target, words=self._words)
+                return unavailable_payload(
+                    NO_SOURCE_REASON, target=target, words=self._words, config=self._config
+                )
             # The snapshot spends the deadline waiting; the grace only bounds a
             # backend that overruns it, so "still loading" stays the backend's word.
             answer = await self._bounded(snapshot.probe(deadline), deadline + _PROBE_GRACE_S)
@@ -545,7 +550,7 @@ class DirectoryService:
             kind="archive",
             target=target,  # type: ignore[arg-type]
             service=resolve_archiver_type(section),
-            rehearsal=target == "standin",
+            rehearsal=is_rehearsal(self._config, target),
         )
         self._archive = (connector, source, None)
         return self._archive
@@ -748,10 +753,10 @@ class DirectoryService:
             self._sets.popitem(last=False)
 
 
-def _no_source_page(reason: str, target: str, words: Words) -> dict[str, Any]:
+def _no_source_page(reason: str, target: str, words: Words, config: object) -> dict[str, Any]:
     """The whole ``DirectoryPage`` a search answers with no source on *target*."""
     return {
-        **unavailable_payload(reason, target=target, words=words),
+        **unavailable_payload(reason, target=target, words=words, config=config),
         "searched": "",
         "request": "",
         "total": None,
@@ -763,9 +768,12 @@ def _no_source_page(reason: str, target: str, words: Words) -> dict[str, Any]:
     }
 
 
-def _no_source_count(reason: str, target: str, words: Words) -> dict[str, Any]:
+def _no_source_count(reason: str, target: str, words: Words, config: object) -> dict[str, Any]:
     """The count a search answers with no source on *target*: ``total`` is ``None``."""
-    return {**unavailable_payload(reason, target=target, words=words), "total": None}
+    return {
+        **unavailable_payload(reason, target=target, words=words, config=config),
+        "total": None,
+    }
 
 
 async def _cancel(tasks: Iterable[asyncio.Task[Any]]) -> None:
