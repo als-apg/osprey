@@ -63,7 +63,6 @@ from __future__ import annotations
 
 import contextlib
 import json
-import os
 from pathlib import Path
 
 import pytest
@@ -83,12 +82,6 @@ from tests.e2e.test_preset_agentic import _to_workflow_result
 pytestmark = [
     pytest.mark.requires_als_apg,
     pytest.mark.skipif(not HAS_SDK, reason="claude_agent_sdk not installed"),
-    # Mirrors the other multi-step agentic scenario tests: passes locally,
-    # flaky on CI runners — pending investigation.
-    pytest.mark.skipif(
-        os.environ.get("GITHUB_ACTIONS") == "true",
-        reason="flaky on CI runners; passes locally — pending investigation",
-    ),
 ]
 
 
