@@ -53,13 +53,13 @@ def _enter_lock(target: str, stack: contextlib.ExitStack) -> None:
         lock,
         target_limits_off,
     )
-    from osprey_connectors.posture_store import NO_OWNER, current_owner
+    from osprey_connectors.posture_store import current_owner
 
     name = guarded_run_target(target)
     acting = current_owner()
     context = ActionContext(
         target=name,
-        owner=None if acting is NO_OWNER else acting,
+        owner=acting if isinstance(acting, str) else None,
         approved_target=name,
         limits_off=target_limits_off(name),
         tool=BLUESKY_PLAN_TOOL,
