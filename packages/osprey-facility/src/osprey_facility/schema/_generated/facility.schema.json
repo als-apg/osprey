@@ -2496,6 +2496,17 @@
           "description": "`{<driver>: {kind, amplitude, period_s}}`, slow signals shared by the channels `couple` names, so those channels move together.",
           "title": "Drivers"
         },
+        "errors": {
+          "anyOf": [
+            {},
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What is physically wrong in the simulated facility, by where it sits: `channels` `{<address>: {<field>: <value>}}`, `devices` `{<device>: {<field>: <value>}}`, `elements` `{<place>: {<element>: {<field>: <value>}}}` and `places` `{<place>: {<field>: <value>}}`. The build resolves each to a model.",
+          "title": "Errors"
+        },
         "faults": {
           "anyOf": [
             {},
@@ -2504,7 +2515,7 @@
             }
           ],
           "default": null,
-          "description": "`{<model>: {<address or engine variable>: <value>}}`, where a value is a scalar or a map `{<fault field>: <value>}`.",
+          "description": "Retired: the build refuses it and names `errors`, which replaced it. Kept in the schema so a reader of version 4 keeps its key set.",
           "title": "Faults"
         },
         "logbook": {

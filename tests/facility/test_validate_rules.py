@@ -13,6 +13,7 @@ import yaml
 
 from osprey.cli.facility_report import validate_facility
 from osprey_connectors.simulation.values import DEFAULT_BOOL_OPTIONS
+from osprey_facility.build import LATER_STAGES
 from osprey_facility.errors import FacilityBuildError
 from osprey_facility.records import ChannelSelection
 from osprey_facility.schema import core
@@ -81,6 +82,23 @@ def _run(tmp_path: Path, files: dict[str, Any]) -> StageReport:
     return run_stages(
         _write(tmp_path / "facility", files), project_name="my proj", extra_checks=FRAMEWORK_CHECKS
     )
+
+
+def _built(tmp_path: Path, files: dict[str, Any]) -> StageReport:
+    """Every stage of the build, through the compute stage that judges scenario errors."""
+    return run_stages(
+        _write(tmp_path / "facility", files),
+        project_name="my proj",
+        later=LATER_STAGES,
+        extra_checks=FRAMEWORK_CHECKS,
+    )
+
+
+def _computed(tmp_path: Path, files: dict[str, Any]) -> FacilityBuildError:
+    result = _built(tmp_path, files)
+    assert result.failed == "compute", _lines(result)
+    assert len(result.errors) == 1, _lines(result)
+    return result.errors[0]
 
 
 def _lines(result: StageReport) -> list[str]:
@@ -392,7 +410,7 @@ class TestSchemaStage:
 
     @pytest.mark.parametrize(
         ("slot", "value"),
-        [("overrides", ["Q1:SP", 1.0]), ("faults", {"optics": 3})],
+        [("overrides", ["Q1:SP", 1.0]), ("errors", {"channels": 3})],
     )
     def test_scenario_maps_have_their_shape(self, tmp_path: Path, slot: str, value: Any) -> None:
         files = _tree(**{"simulation/scenarios/s.yaml": {slot: value}})
@@ -494,13 +512,39 @@ class TestReferences:
         [
             ({"overrides": {"GONE": 1.0}}, "`overrides` names channel GONE"),
             ({"archiver": [{"channel": "GONE", "events": []}]}, "`archiver.channel` names"),
-            ({"faults": {"nomodel": {"Q1:SP": 1.0}}}, "`faults` names model nomodel"),
+            (
+                {"errors": {"channels": {"GONE": {"offset": 1.0}}}},
+                "`errors.channels` names channel GONE",
+            ),
+            (
+                {"errors": {"devices": {"SR/GONE": {"dx": 1.0}}}},
+                "`errors.devices` names device SR/GONE",
+            ),
+            (
+                {"errors": {"elements": {"GONE": {"Q1": {"dx": 1.0}}}}},
+                "`errors.elements` names place GONE",
+            ),
+            (
+                {"errors": {"places": {"GONE": {"circumference_error": 1.0}}}},
+                "`errors.places` names place GONE",
+            ),
             ({"couple": {"GONE": [{"driver": "d", "gain": 1.0}]}}, "`couple` names channel GONE"),
             ({"noise": {"GONE": {"absolute": 0.1}}}, "`noise` names channel GONE"),
             ({"still": ["GONE"]}, "`still` names channel GONE"),
             ({"channel_faults": {"GONE": "frozen"}}, "`channel_faults` names channel GONE"),
         ],
-        ids=["override", "archiver", "fault-model", "couple", "noise", "still", "channel-fault"],
+        ids=[
+            "override",
+            "archiver",
+            "error-channel",
+            "error-device",
+            "error-element-place",
+            "error-place",
+            "couple",
+            "noise",
+            "still",
+            "channel-fault",
+        ],
     )
     def test_scenario_entries(
         self, tmp_path: Path, scenario: dict[str, Any], fragment: str
@@ -512,10 +556,13 @@ class TestReferences:
         _missing(error, "scenario", "s", fragment)
         assert error.sources == ("simulation/scenarios/s.yaml",)
 
-    def test_a_fault_key_naming_no_channel_is_left_to_the_engine(self, tmp_path: Path) -> None:
+    def test_an_element_name_under_a_place_is_left_to_the_engine(self, tmp_path: Path) -> None:
         files = _tree(
             **{
-                "simulation/scenarios/s.yaml": {"faults": {"optics": {"Q1:SP/cal_factor": 1.1}}},
+                "records/places.yaml": [{"id": "SR"}],
+                "simulation/scenarios/s.yaml": {
+                    "errors": {"elements": {"SR": {"QX": {"dx": 1.0}}}}
+                },
                 "simulation/models.yaml": [_wired("Q1:SP")],
             }
         )
@@ -602,9 +649,9 @@ class TestDroppedReferences:
         files = _dropping_tree(**{"simulation/scenarios/s.yaml": {"overrides": {"X2": 1.0}}})
         self._check(_one(tmp_path, files, "references"), "scenario", "s")
 
-    def test_scenario_fault(self, tmp_path: Path) -> None:
+    def test_scenario_error(self, tmp_path: Path) -> None:
         files = _dropping_tree(
-            **{"simulation/scenarios/s.yaml": {"faults": {"optics": {"X2": 1.0}}}}
+            **{"simulation/scenarios/s.yaml": {"errors": {"channels": {"X2": {"offset": 1.0}}}}}
         )
         self._check(_one(tmp_path, files, "references"), "scenario", "s")
 
@@ -1054,25 +1101,25 @@ class TestValueRules:
         assert (error.record_kind, error.record_id) == ("scenario", "s")
         assert error.detail.startswith("`overrides.Q1:SP` of channel Q1:SP: ")
 
-    def test_fault_value_is_coerced(self, tmp_path: Path) -> None:
-        files = _tree(
-            **{
-                "simulation/models.yaml": [_wired("Q1:SP")],
-                "simulation/scenarios/s.yaml": {"faults": {"optics": {"Q1:RB": [1, 2]}}},
-            }
-        )
-        error = _rule(tmp_path, files, "value-invalid")
-        assert error.detail.startswith("`faults.optics.Q1:RB` of channel Q1:RB: ")
+    def test_error_value_is_coerced(self, tmp_path: Path) -> None:
+        files = self._monitor_map({"channels": {"BPM1:X": {"offset": [1, 2]}}})
+        error = _computed(tmp_path, files)
+        assert error.kind == "value-invalid", error.format_message()
+        assert error.detail.startswith("`errors.channels.BPM1:X.offset`: ")
 
-    def test_stuck_under_faults_is_moved_to_channel_faults(self, tmp_path: Path) -> None:
+    def test_stuck_under_errors_channels_is_refused_as_no_map_of_fields(
+        self, tmp_path: Path
+    ) -> None:
         models = {"simulation/models.yaml": [_wired("Q1:SP")]}
         files = _tree(
-            **models, **{"simulation/scenarios/s.yaml": {"faults": {"optics": {"Q1:SP": "stuck"}}}}
+            **models,
+            **{"simulation/scenarios/s.yaml": {"errors": {"channels": {"Q1:SP": "stuck"}}}},
         )
-        error = _rule(tmp_path, files, "value-invalid")
+        error = _computed(tmp_path, files)
         assert error.format_message() == (
-            "facility: value-invalid: scenario s — `faults.optics.Q1:SP` is `stuck`; "
-            "fix: move it to `channel_faults: {Q1:SP: stuck}`"
+            "facility: value-invalid: scenario s — `errors.channels.Q1:SP` is 'stuck', not a map "
+            "of error fields; fix: state `stuck` under `channel_faults`; an error is "
+            "`{<field>: <value>}`"
         )
 
     @pytest.mark.parametrize(
@@ -1182,26 +1229,42 @@ class TestValueRules:
         files = _tree(**{"simulation/scenarios/s.yaml": {"stopped_servers": block}})
         assert not _run(tmp_path, files).ok
 
-    def _monitor_map(self, faults: dict[str, Any]) -> dict[str, Any]:
+    def _monitor_map(self, errors: dict[str, Any]) -> dict[str, Any]:
         model = _wired("Q1:SP")
         model["wiring"].append({"address": "BPM1:X", "element": "BPM1", "engine": {"axis": "x"}})
         return _tree(
             **{
                 "simulation/models.yaml": [model],
-                "simulation/scenarios/s.yaml": {"faults": {"optics": faults}},
+                "simulation/scenarios/s.yaml": {"errors": errors},
             }
         )
 
-    def test_a_fault_field_map_on_a_monitor_reading_builds(self, tmp_path: Path) -> None:
-        files = self._monitor_map({"BPM1:X": {"offset": 1e-4, "roll": 0.01}})
-        assert _run(tmp_path, files).ok
+    def test_an_error_field_map_on_a_monitor_reading_and_its_device_builds(
+        self, tmp_path: Path
+    ) -> None:
+        files = self._monitor_map(
+            {
+                "channels": {"BPM1:X": {"offset": 1e-4}},
+                "devices": {"SR/BPM1": {"roll": 0.01}},
+            }
+        )
+        result = _built(tmp_path, files)
+        assert result.ok, _lines(result)
 
-    def test_a_fault_field_map_names_the_engine_fields(self, tmp_path: Path) -> None:
-        files = self._monitor_map({"BPM1:X": {"cal_factor": 1.1}})
-        error = _rule(tmp_path, files, "value-invalid")
+    def test_an_error_field_map_names_the_engine_fields(self, tmp_path: Path) -> None:
+        files = self._monitor_map({"channels": {"BPM1:X": {"cal_factor": 1.1}}})
+        error = _computed(tmp_path, files)
         assert error.format_message() == (
-            "facility: value-invalid: scenario s — faults.optics.BPM1:X.cal_factor is not a "
-            "fault field of BPM1:X; fix: use one of gain, noise, offset, polarity, roll"
+            "facility: value-invalid: scenario s — `errors.channels.BPM1:X.cal_factor` is not an "
+            "error field of BPM1:X; fix: use one of gain, noise, offset, polarity"
+        )
+
+    def test_roll_on_a_monitor_reading_names_the_monitor(self, tmp_path: Path) -> None:
+        files = self._monitor_map({"channels": {"BPM1:X": {"roll": 0.01}}})
+        error = _computed(tmp_path, files)
+        assert error.format_message() == (
+            "facility: value-invalid: scenario s — `errors.channels.BPM1:X.roll` is not an "
+            "error field of BPM1:X; fix: state `roll` on the monitor: `errors.devices.SR/BPM1`"
         )
 
 
