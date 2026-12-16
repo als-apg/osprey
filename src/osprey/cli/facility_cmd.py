@@ -39,8 +39,8 @@ matched, with the claims a place or device is an end of, its provenance and the
 fixes applied to it. ``--json`` prints one document on stdout and every other line on
 stderr; an error leaves stdout empty.
 
-``osprey facility import`` runs one step before the ``mml``, ``pyaml`` and
-``list`` formats read their source, :func:`_replace_or_refuse`, and that step is the one place a format's verb
+``osprey facility import`` runs one step before the ``mml`` and ``list``
+formats read their source, :func:`_replace_or_refuse`, and that step is the one place a format's verb
 inspects the facility tree (while mounted, the machine root with the
 deployment's content directories; each file is removed under its own root):
 
@@ -63,14 +63,6 @@ does not exist yet. It writes channel, device, group, model, deck, seed, limit,
 identity and measurement records.
 ``--print-exporter`` prints the MATLAB exporter the layer ships and needs
 neither a repo nor an export.
-
-``osprey facility import pyaml CONFIGURATION`` writes a pyAML configuration
-as the pyaml layer's sources under ``facility/imported/pyaml/`` and seeds the
-limit, identity and measurement files that do not exist yet. It writes
-channel, device, group, model, deck, limit, identity and measurement records.
-It prints what it mapped, what the facility file holds that pyAML leaves
-empty, and each item it could not express; any of the last stops it before a
-file is written, unless ``--allow-partial`` is given.
 
 ``osprey facility import list FILE`` writes a CSV channel list as the list
 layer's sources, ``facility/imported/list/channels.yaml`` and, when a row
@@ -845,22 +837,18 @@ def _writes() -> dict[str, tuple[tuple[str, str], ...]]:
 
     channels = (source_tree.path("channels"), "channel")
     devices = (source_tree.path("devices"), "device")
-    # The records and model a lattice import writes, and the files it seeds once.
-    lattice = (
-        channels,
-        devices,
-        (source_tree.path("groups"), "group"),
-        (source_tree.path("models"), "model"),
-        (source_tree.path("decks"), "deck"),
-    )
-    seeded = (
-        (LIMITS_FILE, "limit"),
-        (IDENTITY_FILE, "identity"),
-        (MEASUREMENT_DIR, "measurement"),
-    )
     return {
-        "mml": (*lattice, (SEEDS_FILE, "seed"), *seeded),
-        "pyaml": (*lattice, *seeded),
+        "mml": (
+            channels,
+            devices,
+            (source_tree.path("groups"), "group"),
+            (source_tree.path("models"), "model"),
+            (source_tree.path("decks"), "deck"),
+            (SEEDS_FILE, "seed"),
+            (LIMITS_FILE, "limit"),
+            (IDENTITY_FILE, "identity"),
+            (MEASUREMENT_DIR, "measurement"),
+        ),
         "list": (channels, devices),
         # Writes only under imported/<layer>/ and never replaces or refuses
         # another source (FR10), so it states no file of the tree.
@@ -1127,61 +1115,6 @@ def import_mml(ctx: click.Context, exports: tuple[Path, ...], repo: Path | None)
         mapping = _shown(facility_dir / MAPPING_FILE, repo_root)
         fail(f"{mapping} is not a valid mapping document.", str(error))
         ctx.exit(1)
-
-
-@import_group.command("pyaml")
-@click.argument(
-    "configuration",
-    metavar="CONFIGURATION",
-    type=click.Path(exists=True, dir_okay=False, resolve_path=True, path_type=Path),
-)
-@click.option(
-    "--allow-partial",
-    is_flag=True,
-    help="Write what maps even when some items cannot be expressed; they stay listed.",
-)
-@repo_option
-@click.pass_context
-def import_pyaml(
-    ctx: click.Context, configuration: Path, allow_partial: bool, repo: Path | None
-) -> None:
-    """Write a pyAML configuration as sources under facility/imported/pyaml/.
-
-    A profile that states machine: imports into that machine root instead.
-
-    CONFIGURATION is the configuration's top file (.yaml, .yml or .json); the
-    files it includes and the lattice its simulator names are read through
-    pyAML, relative to it. First replaces a bundled facility, saying so in one
-    line, and refuses hand-written records of the kinds this import writes.
-
-    The import prints a report in three groups: what it mapped, what the
-    facility file holds that pyAML does not state (left empty), and each
-    element, key or value it could not express, with the reason. Anything in
-    the last group exits 1 and writes nothing, unless --allow-partial is
-    given; then the rest is written and the group stays printed.
-    """
-    from osprey_connectors.errors import BuildProfileError
-    from osprey_facility.layers.pyaml.importer import import_pyaml as run_import
-
-    repo_root = _deployment_root(ctx, repo)
-    try:
-        resolved = _main_profile(repo_root)[0]
-        roots = _facility_roots(resolved, repo_root)
-    except (BuildProfileError, ValueError, RuntimeError) as error:
-        fail("The profile does not resolve.", str(error))
-        ctx.exit(1)
-    facility_dir = roots.machine
-
-    with _recorded_engines(ctx, repo_root, resolved, roots):
-        written = run_import(
-            configuration,
-            facility_dir,
-            echo=click.echo,
-            allow_partial=allow_partial,
-            before_write=lambda: _replace_or_refuse(ctx, "pyaml", roots, repo_root),
-        )
-        for path in written:
-            report(f"wrote {_shown(path, repo_root)}")
 
 
 @import_group.command("list")

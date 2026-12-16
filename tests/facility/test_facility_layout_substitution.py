@@ -411,16 +411,6 @@ def test_the_import_writes_table_follows(probe: dict[str, Any]) -> None:
             ["identity.yaml", "identity"],
             ["sim/measurement", "measurement"],
         ],
-        "pyaml": [
-            ["records/channels.yaml", "channel"],
-            ["records/devices.yaml", "device"],
-            ["records/groups.yaml", "group"],
-            ["sim/models.yaml", "model"],
-            ["sim/decks", "deck"],
-            ["machine/limits.yaml", "limit"],
-            ["identity.yaml", "identity"],
-            ["sim/measurement", "measurement"],
-        ],
         "list": [["records/channels.yaml", "channel"], ["records/devices.yaml", "device"]],
         "relations": [],
     }
