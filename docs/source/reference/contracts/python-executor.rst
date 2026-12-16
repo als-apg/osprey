@@ -80,8 +80,8 @@ Measurement Tools
 =================
 
 A render that carries a pyAML view (``data/pyaml/<model>/configuration.yaml``,
-written by the build for each served model with a measurement file) adds two
-tools to the ``python`` server. A render without one registers neither.
+written by the build for each served model with a measurement file) adds four
+tools to the ``python`` server. A render without one registers none of them.
 
 ``pyaml_measure``
 -----------------
@@ -168,6 +168,105 @@ nothing raised (see
 refusal means no setpoint moved; a completed run whose result cannot be read
 answers ``execution_error`` with the saved measurement named in
 ``details.data_file``, never a refusal.
+
+``pyaml_correct``
+-----------------
+
+Computes one pyAML correction and stores it as a correction record. It runs
+read-only, so it holds no run lock and the sandbox's connector refuses every
+write, and asks for no approval. It reads the setpoints, and for a tune
+correction the tune monitor, then asks the view's correction tool for the
+strength change that moves the present values to the target.
+
+.. list-table:: ``pyaml_correct`` parameters
+   :header-rows: 1
+   :widths: 20 15 65
+
+   * - Parameter
+     - Default
+     - Description
+   * - ``tool``
+     - *(required)*
+     - ``"tune"`` moves the tune quadrupoles through the view's ``trm.json``;
+       ``"chromaticity"`` the chromaticity sextupoles through ``crm.json``.
+   * - ``target``
+     - *(required)*
+     - The horizontal and vertical values to correct to.
+   * - ``model``
+     - the one model
+     - The model corrected; may be omitted only when exactly one model has a
+       pyAML view.
+   * - ``measured``
+     - none
+     - The present chromaticity, ``[x, y]``, from a ``pyaml_measure``
+       ``chromaticity`` result. Required for ``"chromaticity"``, since pyAML
+       reads the chromaticity by stepping the RF; refused for ``"tune"``.
+
+The build adds a correction to the view only when its response matrix has rank
+2; without one, the build notes why and the call is refused. The result is the
+record and its name, ``record``:
+
+.. list-table:: Correction record
+   :header-rows: 1
+   :widths: 25 75
+
+   * - Field
+     - Description
+   * - ``tool``, ``model``
+     - The correction and the model.
+   * - ``view_sha256``
+     - The digest of the pyAML view the correction was computed on.
+   * - ``array``
+     - The pyAML magnet array the correction writes.
+   * - ``present``, ``target``, ``predicted``
+     - Horizontal and vertical values before, asked for, and predicted by the
+       view's response matrix after.
+   * - ``present_from``
+     - ``"tune monitor"`` or ``"measured"``.
+   * - ``setpoints``
+     - One entry per magnet, in array order: ``magnet``, ``address``,
+       ``before`` and ``after`` in the channel's unit, ``strength_before`` and
+       ``strength_after`` in ``strength_unit``.
+
+The record is stored in the acting identity's state directory under the
+``sha256`` of its bytes; that digest is its name.
+
+``pyaml_apply``
+---------------
+
+Writes a stored correction record to the control target as one batch under the
+target's run lock, then waits for each readback to settle. It is governed like
+``pyaml_measure``: every call asks for approval at the switch's *asked*
+position, and with writes off it is denied. The prompt shows the present,
+target and predicted values and every setpoint with its value before and after;
+a record writing more than 500 setpoints is refused without asking.
+
+.. list-table:: ``pyaml_apply`` parameters
+   :header-rows: 1
+   :widths: 20 15 65
+
+   * - Parameter
+     - Default
+     - Description
+   * - ``record``
+     - *(required)*
+     - The name ``pyaml_correct`` returned.
+   * - ``approved_target``
+     - set by the hook
+     - The control target the approval hook admitted the call on.
+   * - ``approved_view_sha256``
+     - set by the hook
+     - The ``sha256`` of the pyAML view the approval names; the record must
+       have been computed on it.
+
+Before any write, the run refuses a view that differs from the one the build
+recorded, the approval named or the record was computed on, and a record whose
+starting setpoints the machine no longer holds. A setpoint holds its starting
+value when it reads within its settle bound of it (its ``tolerance``, else on
+the simulator its readback's motion band); a setpoint with neither must match
+by the connector's comparison rule. The refusal names every setpoint that
+moved. The result carries ``completed`` and ``moved``, each setpoint the call
+wrote as ``{address, before}``; a run that did not complete adds ``error``.
 
 ``model_response_matrix``
 -------------------------

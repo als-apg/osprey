@@ -23,6 +23,10 @@ What the lanes hold:
   abort path and answers a stopped result whose ``moved`` lists each setpoint
   with its value before the call. ``SIGINT`` is the stop: the executor's own
   cancel sends it, and it lands deterministically on the served machine.
+* **A tune correction brings the tune back.** One quadrupole is detuned by an
+  approved write; ``pyaml_correct`` computes the correction back to the tune
+  read before, ``pyaml_apply`` writes it under approval, and the tune read
+  after lies within a tenth of the detune of the tune before.
 * **What is refused.** A measurement on a held target fails busy at its run,
   naming the holder; a call no hook stamped; a pyAML write from ``execute``; a view whose bytes
   differ from the facts record; a measurement while writes are off.
@@ -62,11 +66,11 @@ pytestmark = [
 
 # Floor for this module's own test count -- a guard against a refactor that
 # leaves the file importable but empty, which would otherwise pass silently.
-# Three killed runs, the stopped run, the held target, the unstamped call, the
-# pyAML write from execute, the edited view, writes off and the render's
-# targets; the guard test itself is the eleventh item, so a floor of 10 reds on
-# the loss of a single lane.
-MIN_COLLECTED_TESTS = 10
+# Three killed runs, the stopped run, the tune correction, the held target, the
+# unstamped call, the pyAML write from execute, the edited view, writes off and
+# the render's targets; the guard test itself is the twelfth item, so a floor of
+# 11 reds on the loss of a single lane.
+MIN_COLLECTED_TESTS = 11
 
 #: The model measured: the lane model.
 MODEL = e2e_conftest.LANE_MODEL
@@ -255,6 +259,71 @@ async def test_a_stopped_measurement_lists_each_setpoint_it_moved_with_its_value
             assert before == pytest.approx(home[address], abs=1e-12), address
         assert "GUARDED_RUN_RESTORE" not in answer.text
         _assert_still_displaced(deployment, left)
+    finally:
+        await _put_back(deployment, home)
+
+
+# ---------------------------------------------------------------------------
+# A tune correction: detune, correct, apply
+# ---------------------------------------------------------------------------
+
+#: The quadrupole change that detunes the machine, relative to its setpoint.
+DETUNE = 0.02
+
+#: The residual tune error a correction may leave, relative to the detune.
+RESIDUAL = 0.1
+
+
+async def _tune() -> list[float]:
+    """The tune the tune monitor reads, as ``pyaml_correct`` reads it; nothing is written."""
+    answer = await gm.call("pyaml_correct", {"tool": "tune", "target": [0.0, 0.0], "model": MODEL})
+    assert answer.error is None and answer.result is not None, answer.text
+    return [float(value) for value in answer.result["present"]]
+
+
+async def _write(deployment: gm.Deployment, values: dict[str, Any]) -> None:
+    code = f"import osprey.runtime\nosprey.runtime.write_channels({values!r})\n"
+    asked, answer = await gm.approved(
+        deployment,
+        "execute",
+        {"code": code, "description": "detune", "execution_mode": "readwrite"},
+    )
+    del asked
+    assert answer.error is None, answer.text
+
+
+async def test_a_tune_correction_brings_the_detuned_tune_back(
+    deployment: gm.Deployment, session: Path
+) -> None:
+    del session
+    quads = _stepped(deployment, "trm")
+    _assert_still(deployment, quads)
+    home = gm.ca_read(deployment.port, quads)
+    tune = await _tune()
+    first = quads[0]
+    detuned_setpoints = {**home, first: home[first] * (1.0 + DETUNE)}
+    try:
+        await _write(deployment, {first: detuned_setpoints[first]})
+        detuned = await _tune()
+        detune = [d - t for d, t in zip(detuned, tune, strict=True)]
+        size = max(abs(x) for x in detune)
+        assert size > 1.0e-4, f"the write did not move the tune: {detune}"
+
+        computed = await gm.call("pyaml_correct", {"tool": "tune", "target": tune, "model": MODEL})
+        assert computed.error is None and computed.result is not None, computed.text
+        record = computed.result
+        assert gm.ca_read(deployment.port, quads) == detuned_setpoints, "pyaml_correct wrote"
+        assert {row["address"] for row in record["setpoints"]} <= set(quads)
+
+        asked, applied = await gm.approved(deployment, "pyaml_apply", {"record": record["record"]})
+        assert f"Record: {record['record']}\n" in asked.reason
+        assert f"Setpoints written: {len(record['setpoints'])}\n" in asked.reason
+        assert applied.error is None and applied.result is not None, applied.text
+        assert applied.result["completed"] is True, applied.text
+
+        corrected = await _tune()
+        residual = [abs(a - b) for a, b in zip(corrected, tune, strict=True)]
+        assert max(residual) <= RESIDUAL * size, (corrected, tune, detune)
     finally:
         await _put_back(deployment, home)
 

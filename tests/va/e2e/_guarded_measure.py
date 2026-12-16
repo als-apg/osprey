@@ -625,6 +625,14 @@ def _tool(name: str) -> Any:
         from osprey.mcp_server.python_executor.tools.pyaml_measure import pyaml_measure
 
         return pyaml_measure
+    if name == "pyaml_correct":
+        from osprey.mcp_server.python_executor.tools.pyaml_correct import pyaml_correct
+
+        return pyaml_correct
+    if name == "pyaml_apply":
+        from osprey.mcp_server.python_executor.tools.pyaml_apply import pyaml_apply
+
+        return pyaml_apply
     from osprey.mcp_server.python_executor.tools import python_execute
     from tests.mcp_server.conftest import get_tool_fn
 
@@ -670,7 +678,8 @@ async def decided(
         f"the hook answered {asked.decision}, not {expect}: {asked.reason}"
     )
     if expect == "allow":
-        bound = MEASURE_BOUND_FIELDS if tool == "pyaml_measure" else MEASURE_BOUND_FIELDS[:1]
+        viewed = tool in ("pyaml_measure", "pyaml_apply")
+        bound = MEASURE_BOUND_FIELDS if viewed else MEASURE_BOUND_FIELDS[:1]
         missing = [field for field in bound if not asked.updated_input.get(field)]
         assert not missing, f"the hook let the call through unbound ({missing}): {asked}"
         stamp = approval_ask_stamp(asked.tool_use_id)

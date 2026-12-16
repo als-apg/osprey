@@ -20,11 +20,14 @@ agent, and what happens to the machine while it runs. It also says when the
 tools appear and what a measurement asks for. Every parameter and every result
 field is in :ref:`executor-measurement-tools`.
 
-A deployment whose build writes a pyAML view gives the agent two tools on the
+A deployment whose build writes a pyAML view gives the agent four tools on the
 ``python`` server:
 
 - ``pyaml_measure`` measures a response matrix or the chromaticity on the
   control target.
+- ``pyaml_correct`` computes a tune or chromaticity correction and writes
+  nothing.
+- ``pyaml_apply`` writes a computed correction to the control target.
 - ``model_response_matrix`` solves a served model's orbit response on its deck.
 
 When the tools are there
@@ -35,7 +38,7 @@ model that names a deck and has a measurement file under
 ``facility/simulation/measurement/`` (see :doc:`/how-to/describe-your-facility`). This file
 is the model's *pyAML view*.
 
-A render with at least one such view registers three things: both tools, the
+A render with at least one such view registers three things: the tools, the
 ``pyaml-tools`` skill, and the prompt section that teaches them. A render with
 no view registers none of the three.
 
@@ -130,7 +133,7 @@ Every write of one measurement runs under the control target's run lock:
 - A measurement that reaches the execution timeout is killed like any other
   run, with no early stop. Its failure lists only the channels it attempted.
 - A pyAML write from ``execute`` is refused; measurements go through
-  ``pyaml_measure``.
+  ``pyaml_measure`` and corrections through ``pyaml_apply``.
 
 :ref:`reference-guarded-run` has the lock and what a stopped run leaves.
 
@@ -152,6 +155,32 @@ strength. ``crm`` by group is sized from the view's ``crm.json``. The build
 writes ``crm.json`` only when every member of the ``sext`` role's array has a
 modelled column. If a member has no modelled column, the view has no
 ``crm.json`` and refuses ``crm`` by group.
+
+Correct the tune or the chromaticity
+====================================
+
+A correction is computed, shown, then applied:
+
+#. Ask the agent for the correction, for example "Correct the tune to 0.25,
+   0.20." For the chromaticity, the agent first measures it with
+   ``pyaml_measure``, since pyAML reads the chromaticity by stepping the RF.
+#. The agent calls ``pyaml_correct``. It runs read-only and asks for nothing.
+   It answers with the present, target and predicted values and every
+   setpoint's value before and after, and stores them as a correction record.
+#. The agent calls ``pyaml_apply`` with the record, and an approval prompt
+   appears. It shows the same numbers, every setpoint the call writes, and the
+   pyAML view's digest.
+#. Approve the call. Every setpoint is written as one batch under the control
+   target's run lock, and each readback settles.
+
+``pyaml_apply`` refuses a record whose starting setpoints the machine no longer
+holds, each within its settle bound, and a record computed on another view.
+Compute again then.
+
+The build adds the tune or chromaticity correction to a view only when the
+response matrix has rank 2, so it can move both planes. Otherwise the build
+prints a note naming the model and the rank, and ``pyaml_correct`` refuses that
+correction.
 
 The model's answer
 ==================

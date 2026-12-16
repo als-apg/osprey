@@ -515,6 +515,8 @@ def test_the_server_registers_both_tools_only_with_a_pyaml_view(rendered, tmp_pa
 
     assert {t.name for t in asyncio.run(with_view.list_tools())} == {
         "pyaml_measure",
+        "pyaml_correct",
+        "pyaml_apply",
         "model_response_matrix",
     }
     assert asyncio.run(without.list_tools()) == []

@@ -36,6 +36,7 @@ GOVERNED = (
     "mcp__python__execute",
     "mcp__python__execute_file",
     "mcp__python__pyaml_measure",
+    "mcp__python__pyaml_apply",
     "mcp__bluesky__queue_add",
     "mcp__bluesky__queue_start",
 )

@@ -10,13 +10,14 @@
 name: pyaml-tools
 description: >
   Measure an orbit, dispersion, tune or chromaticity response, or the
-  chromaticity, on the control target through the pyaml_measure tool, read a
+  chromaticity, on the control target through the pyaml_measure tool, correct
+  the tune or the chromaticity through pyaml_correct and pyaml_apply, read a
   served model's orbit response through model_response_matrix, and read the
   machine or the design lattice through pyAML in the Python executor. Use when
-  asked to measure a response matrix or the chromaticity, to compare a measured
-  response with the model, or to read magnets, BPMs, the RF or the tunes through
-  pyAML.
-summary: Measure through pyaml_measure, read the model through model_response_matrix, read through pyAML in execute
+  asked to measure a response matrix or the chromaticity, to correct the tune
+  or the chromaticity, to compare a measured response with the model, or to
+  read magnets, BPMs, the RF or the tunes through pyAML.
+summary: Measure through pyaml_measure, correct through pyaml_correct and pyaml_apply, read the model through model_response_matrix, read through pyAML in execute
 ---
 
 # pyAML Tools
@@ -78,6 +79,20 @@ configuration the build wrote; nothing else in the deployment edits it.
 
 ---
 
+## Correct through `pyaml_correct` and `pyaml_apply`
+
+- A correction is two calls: compute, show the numbers, then apply.
+- `mcp__python__pyaml_correct(tool, target, model, measured)` computes one correction from the view's `trm.json` (`tune`) or `crm.json` (`chromaticity`). It runs read-only and asks for no approval.
+  - `target`: `[x, y]`, the tune or chromaticity to correct to.
+  - `measured`: the present chromaticity `[x, y]` from a `pyaml_measure` `chromaticity` result; required for `chromaticity`. A tune correction reads the tune monitor; omit `measured`.
+  - A view built without a correction (no response matrix, or one of rank below 2) refuses it; the `osprey build` notes say why.
+- Show the operator `present`, `target`, `predicted` and each setpoint's `before` and `after` from the result before applying.
+- `mcp__python__pyaml_apply(record)` writes the record `pyaml_correct` returned, as one batch under the control target's run lock, and waits for each readback to settle. Every call asks for approval; the prompt lists every setpoint with its value before and after.
+- `pyaml_apply` refuses a record whose starting setpoints the machine no longer holds, each within its settle bound, and a record computed on another view. Compute again then.
+- `moved` lists every setpoint written with its value before the call; report it to the operator when `completed` is false.
+
+---
+
 ## Read the model through `model_response_matrix`
 
 - `mcp__python__model_response_matrix(model, correctors)` solves a served model's orbit response on the model's own deck. It writes nothing and asks for no approval.
@@ -95,7 +110,7 @@ configuration the build wrote; nothing else in the deployment edits it.
 {% for model in measured if solves.get(model) == "single_pass" -%}
 - `{{ model }}` is solved single pass: its view carries `simulators: []`, so it has no `sr.design`. Its reads are `sr.live` only.
 {% endfor -%}
-- Reads only: a pyAML write in `execute` is refused (`OspreyWriteRefused: pyAML writes run only inside pyaml_measure`).
+- Reads only: a pyAML write in `execute` is refused (`OspreyWriteRefused: pyAML writes run only inside pyaml_measure or pyaml_apply`).
 - A named array: `sr.live.magnet.get_array("<array>")`, `sr.live.diagnostic.bpm.get_array("<array>")`. One element by name: `sr.live.magnet.get("<name>")`, `sr.live.diagnostic.bpm.get("<name>")`. `get` with an array's name raises; the plural holders (`magnets`, `bpms`) no longer exist.
 - Array values: `.strength.get()`, `.position.get()`; element names in order: `.names()`.
 - The RF plant: `sr.live.rf.get("DEFAULT_RF_PLANT").frequency.get()`.
