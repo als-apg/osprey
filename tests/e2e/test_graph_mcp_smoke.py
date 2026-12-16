@@ -408,9 +408,8 @@ def graph_project(
 ) -> Iterator[Path]:
     """A built ``demo`` deployment wired to the seeded store.
 
-    Module-scoped so a ``@flaky`` rerun re-asks the question instead of
-    rebuilding and re-seeding: nothing in this test writes to the graph, so the
-    second attempt sees exactly the corpus the first did.
+    Module-scoped: the build and the seed are the slow part, and nothing in
+    this test writes to the graph.
 
     The project tree is removed on teardown on every path. ``osprey build``
     renders four container build contexts and three render projects beside the
@@ -620,7 +619,6 @@ def _print_run(result: Any, prose: str, prompt: str) -> None:
 @pytest.mark.requires_als_apg
 @pytest.mark.skipif(not HAS_SDK, reason="claude_agent_sdk not installed")
 @pytest.mark.skipif(not is_claude_code_available(), reason="claude CLI not available")
-@pytest.mark.flaky(reruns=2)  # multi-step agentic + LLM judge; absorb stochastic misses
 @pytest.mark.asyncio
 async def test_graph_answers_a_facility_structure_question(
     graph_project: Path, probe_device: ProbeDevice

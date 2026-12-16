@@ -101,7 +101,6 @@ def _expected() -> list[str]:
 @pytest.mark.requires_als_apg
 @pytest.mark.skipif(not HAS_SDK, reason="claude_agent_sdk not installed")
 @pytest.mark.skipif(not is_claude_code_available(), reason="claude CLI not available")
-@pytest.mark.flaky(reruns=2)  # multi-step agentic; absorb stochastic misses
 @pytest.mark.asyncio
 async def test_the_agent_names_the_sector_bpms_by_position(
     graph_project: Path,  # noqa: F811
