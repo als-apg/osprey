@@ -44,7 +44,7 @@ from tests._guarded_run import (
 
 PAGE = Path(__file__).parents[2] / "docs/source/reference/contracts/guarded-run.rst"
 
-ALICE_LIVE = ActionContext(target="live", owner="alice", approved_target="live")
+ALICE_LIVE = ActionContext(target="live", owner="alice", approved_target="live", tool="execute")
 
 
 def _table(caption: str, text: str | None = None) -> list[list[str]]:
@@ -275,7 +275,15 @@ TRIGGERS: list[tuple[str, str, Trigger, Callable[[], list[str | None]]]] = [
         "Second run on a held target",
         "second-run",
         _second_run,
-        lambda: [_target_dir(), str(os.getpid()), None, "unknown", "live", "unknown"],
+        lambda: [
+            "live",
+            "another guarded run",
+            "unknown",
+            None,
+            str(os.getpid()),
+            "unknown",
+            _target_dir(),
+        ],
     ),
     (
         "Another target while the process holds one",
@@ -348,7 +356,8 @@ def test_the_planted_kinds_are_the_runtime_tests_ones():
 
 
 def _refusals() -> dict[str, str]:
-    return {row[0]: _literals(row[1])[0] for row in _table("Refusals")}
+    """Each case's text; a text of several lines is one literal per line."""
+    return {row[0]: "\n".join(_literals(row[1])) for row in _table("Refusals")}
 
 
 def test_the_refusals_table_and_the_triggers_name_the_same_cases():

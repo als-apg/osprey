@@ -22,7 +22,7 @@ process, and the executor's ``baseline`` stand-in for "no recorded target", are
 on the deployment's own baseline target, and resolve to its name.
 
 :func:`lock` takes the target's lock without blocking and records its holder
-(pid, start time, owner, target and control identity) in the lock file,
+(pid, start time, owner, target, control identity and tool) in the lock file,
 emptied on release. The hold keeps the run's :class:`ActionContext`: whose run
 it is and on what target it was admitted. A second run on the
 target, from this or any other process or container, raises
@@ -74,6 +74,7 @@ from osprey.runtime import _run_state
 from osprey.runtime._run_state import ActionContext
 
 __all__ = [
+    "BLUESKY_PLAN_TOOL",
     "ENV_CONTROL_IDENTITY",
     "GUARDED_RUN_DIR",
     "GUARDED_RUN_DIR_MODE",
@@ -124,6 +125,25 @@ _FILE_MODE = 0o664
 #: The audit surface every :func:`command_write` call files one record on.
 SURFACE_COMMAND_WRITE = "command_write"
 
+#: The tool a Bluesky plan's hold names: the queueserver worker takes the lock
+#: under it at a plan's first write.
+BLUESKY_PLAN_TOOL = "bluesky_plan"
+
+#: What a busy refusal calls the holder, by the tool its record names.
+_HOLDER_WORDS = {
+    BLUESKY_PLAN_TOOL: "a Bluesky plan",
+    "pyaml_measure": "a pyAML measurement",
+    "execute": "a script",
+    "execute_file": "a script",
+}
+
+
+def _holder_words(tool: str | None) -> str:
+    """The operator's words for a holder whose record names *tool*."""
+    if tool is None:
+        return "another guarded run"
+    return _HOLDER_WORDS.get(tool, f"a {tool} run")
+
 
 class OspreyWriteRefused(Exception):
     """A write was refused and no value of the call was written.
@@ -159,6 +179,7 @@ class OspreyRunBusy(Exception):
         owner: The account the holder's run acts for.
         target: The control target the holder's run drives.
         identity: The control identity the holder writes as.
+        tool: The tool the holder's run was admitted for.
     """
 
     def __init__(
@@ -169,6 +190,7 @@ class OspreyRunBusy(Exception):
         owner: str | None = None,
         target: str | None = None,
         identity: str | None = None,
+        tool: str | None = None,
     ) -> None:
         self.root = root
         self.pid = pid
@@ -176,14 +198,22 @@ class OspreyRunBusy(Exception):
         self.owner = owner
         self.target = target
         self.identity = identity
+        self.tool = tool
 
         def known(value: object) -> str:
             return "unknown" if value is None else str(value)
 
         super().__init__(
-            f"another guarded run is live under {root} (pid {known(pid)}, "
-            f"since {known(started)}, owner {known(owner)}, target {known(target)}, "
-            f"identity {known(identity)})"
+            "\n".join(
+                (
+                    f"target {known(target)} is busy: {_holder_words(tool)} is running on it",
+                    f"owner {known(owner)}",
+                    f"since {known(started)}",
+                    f"pid {known(pid)}",
+                    f"identity {known(identity)}",
+                    f"lock {root}",
+                )
+            )
         )
 
 
@@ -517,7 +547,9 @@ def _utc_now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
-def _write_holder(fd: int, owner: str | None, target: str, identity: str | None) -> str:
+def _write_holder(
+    fd: int, owner: str | None, target: str, identity: str | None, tool: str | None
+) -> str:
     """Record this process as the holder in the lock file ``fd`` it has locked.
 
     Args:
@@ -526,6 +558,7 @@ def _write_holder(fd: int, owner: str | None, target: str, identity: str | None)
         target: The control target the run drives.
         identity: The control identity this process writes as, ``None`` when
             it names none.
+        tool: The tool the run was admitted for, ``None`` when it names none.
 
     Returns:
         The ``started`` time the record holds.
@@ -537,6 +570,7 @@ def _write_holder(fd: int, owner: str | None, target: str, identity: str | None)
         "owner": owner,
         "target": target,
         "identity": identity,
+        "tool": tool,
     }
     holder = json.dumps(record).encode("utf-8")
     os.ftruncate(fd, 0)
@@ -545,13 +579,13 @@ def _write_holder(fd: int, owner: str | None, target: str, identity: str | None)
 
 
 #: What :func:`_read_holder` answers when the record cannot be read.
-_UNKNOWN_HOLDER: tuple[None, None, None, None, None] = (None, None, None, None, None)
+_UNKNOWN_HOLDER: tuple[None, None, None, None, None, None] = (None, None, None, None, None, None)
 
 
 def _read_holder(
     fd: int,
-) -> tuple[int | None, str | None, str | None, str | None, str | None]:
-    """The ``(pid, started, owner, target, identity)`` the lock file ``fd`` records.
+) -> tuple[int | None, str | None, str | None, str | None, str | None, str | None]:
+    """The ``(pid, started, owner, target, identity, tool)`` the lock file ``fd`` records.
 
     A field the record does not hold, or holds with the wrong type, is ``None``.
     """
@@ -562,14 +596,15 @@ def _read_holder(
     if not isinstance(holder, dict):
         return _UNKNOWN_HOLDER
     pid = holder.get("pid")
-    texts = [holder.get(key) for key in ("started", "owner", "target", "identity")]
-    started, owner, target, identity = [v if isinstance(v, str) else None for v in texts]
+    texts = [holder.get(key) for key in ("started", "owner", "target", "identity", "tool")]
+    started, owner, target, identity, tool = [v if isinstance(v, str) else None for v in texts]
     return (
         pid if isinstance(pid, int) and not isinstance(pid, bool) else None,
         started,
         owner,
         target,
         identity,
+        tool,
     )
 
 
@@ -654,8 +689,8 @@ def lock(
     """Hold *target*'s run lock for the body.
 
     The lock is taken without blocking. Its holder record (pid, started, the
-    context's owner, the target and the process's control identity from
-    :data:`ENV_CONTROL_IDENTITY`) is written into the lock file and emptied on
+    context's owner, the target, the process's control identity from
+    :data:`ENV_CONTROL_IDENTITY` and the context's tool) is written into the lock file and emptied on
     release. The hold keeps *context*; a context whose ``target`` or
     ``approved_target`` is not the resolved target, or whose ``limits_off`` is
     not :func:`target_limits_off` of it, is refused before anything is opened.
@@ -710,6 +745,7 @@ def lock(
         )
     identity = os.environ.get(ENV_CONTROL_IDENTITY) or None
     owner = None if context is None else context.owner
+    tool = None if context is None else context.tool
     directory = _run_dir_path(name)
     where = directory / LOCK_FILE_NAME
     _register_fork_hook()
@@ -737,7 +773,7 @@ def lock(
                     except BlockingIOError:
                         raise OspreyRunBusy(str(directory), *_read_holder(fd)) from None
                     try:
-                        started = _write_holder(fd, owner, name, identity)
+                        started = _write_holder(fd, owner, name, identity, tool)
                     except BaseException:
                         with contextlib.suppress(OSError):
                             os.ftruncate(fd, 0)

@@ -251,6 +251,7 @@ def test_a_join_inside_the_lock_runs_under_it_and_releases_nothing() -> None:
             "owner": None,
             "target": "live",
             "identity": None,
+            "tool": None,
         }
 
     assert osprey.runtime._run_state.STATE.hold is None
@@ -269,7 +270,7 @@ def test_a_join_on_another_target_is_refused() -> None:
 
 
 #: The context of a run on ``live`` for the account ``alice``.
-ALICE_LIVE = ActionContext(target="live", owner="alice", approved_target="live")
+ALICE_LIVE = ActionContext(target="live", owner="alice", approved_target="live", tool="execute")
 
 
 def _hold() -> Any:
@@ -290,6 +291,7 @@ def test_the_hold_keeps_the_context_and_the_record_names_owner_target_identity(
             "owner": "alice",
             "target": "live",
             "identity": "osprey-scan",
+            "tool": "execute",
         }
 
     assert _holder(directory) is None
@@ -340,7 +342,7 @@ def test_a_join_without_a_context_runs_under_the_held_one() -> None:
 def test_a_join_with_the_same_context_runs_under_the_hold() -> None:
     with lock("live", context=ALICE_LIVE):
         hold = _hold()
-        same = ActionContext(target="live", owner="alice", approved_target="live")
+        same = ActionContext(target="live", owner="alice", approved_target="live", tool="execute")
         with lock("live", join=True, context=same):
             assert _hold() is hold
 
@@ -385,7 +387,7 @@ def test_a_busy_run_names_the_holders_owner_target_and_identity(
             with lock("live"):
                 pass
         except OspreyRunBusy as exc:
-            print(json.dumps([exc.pid, exc.owner, exc.target, exc.identity, str(exc)]))
+            print(json.dumps([exc.pid, exc.owner, exc.target, exc.identity, exc.tool, str(exc)]))
             sys.exit(3)
         """
     )
@@ -402,9 +404,16 @@ def test_a_busy_run_names_the_holders_owner_target_and_identity(
         )
 
     assert busy.returncode == 3, busy.stderr
-    pid, owner, target, identity, message = json.loads(busy.stdout)
-    assert (pid, owner, target, identity) == (os.getpid(), "alice", "live", "osprey-scan")
-    assert "owner alice, target live, identity osprey-scan" in message
+    pid, owner, target, identity, tool, message = json.loads(busy.stdout)
+    assert (pid, owner, target, identity, tool) == (
+        os.getpid(),
+        "alice",
+        "live",
+        "osprey-scan",
+        "execute",
+    )
+    assert message.splitlines()[0] == "target live is busy: a script is running on it"
+    assert "\nowner alice\n" in message and "\nidentity osprey-scan\n" in message
 
 
 def test_a_busy_run_in_process_names_the_holder() -> None:
@@ -422,18 +431,63 @@ def test_a_busy_run_in_process_names_the_holder() -> None:
 
 
 @pytest.mark.parametrize(
+    ("tool", "words"),
+    [
+        (guarded_run.BLUESKY_PLAN_TOOL, "a Bluesky plan"),
+        ("pyaml_measure", "a pyAML measurement"),
+        ("execute", "a script"),
+        ("execute_file", "a script"),
+        (None, "another guarded run"),
+        ("other_tool", "a other_tool run"),
+    ],
+)
+def test_a_busy_refusal_names_what_holds_the_target(tool: str | None, words: str) -> None:
+    busy = OspreyRunBusy("/repo/var/guarded_run/va", 7, "s", "alice", "va", "ops", tool)
+
+    assert str(busy).splitlines() == [
+        f"target va is busy: {words} is running on it",
+        "owner alice",
+        "since s",
+        "pid 7",
+        "identity ops",
+        "lock /repo/var/guarded_run/va",
+    ]
+
+
+def test_every_guarded_tool_has_operator_words() -> None:
+    from osprey.cli.build_posture_check import GUARDED_TOOLS
+
+    for tool in (*GUARDED_TOOLS, guarded_run.BLUESKY_PLAN_TOOL):
+        assert tool in guarded_run._HOLDER_WORDS, tool
+
+
+@pytest.mark.parametrize(
     ("record", "expected"),
     [
-        ({"pid": 7, "started": "s"}, (7, "s", None, None, None)),
+        ({"pid": 7, "started": "s"}, (7, "s", None, None, None, None)),
         (
-            {"pid": 7, "started": "s", "owner": 3, "target": ["live"], "identity": True},
-            (7, "s", None, None, None),
+            {
+                "pid": 7,
+                "started": "s",
+                "owner": 3,
+                "target": ["live"],
+                "identity": True,
+                "tool": 1,
+            },
+            (7, "s", None, None, None, None),
         ),
         (
-            {"pid": 7, "started": "s", "owner": "o", "target": "va", "identity": "i"},
-            (7, "s", "o", "va", "i"),
+            {
+                "pid": 7,
+                "started": "s",
+                "owner": "o",
+                "target": "va",
+                "identity": "i",
+                "tool": "bluesky_plan",
+            },
+            (7, "s", "o", "va", "i", "bluesky_plan"),
         ),
-        ([1, 2], (None, None, None, None, None)),
+        ([1, 2], (None, None, None, None, None, None)),
     ],
     ids=["old-record", "wrong-types", "full", "not-a-dict"],
 )
