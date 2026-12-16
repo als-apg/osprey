@@ -137,6 +137,38 @@ def held_lock(
             child.stdout.close()
 
 
+@contextlib.contextmanager
+def measure_hold(target: str | None = None, *, tool: str | None = None) -> Iterator[Path]:
+    """Hold *target*'s run lock in process as the sandbox wrapper holds it for a run of *tool*.
+
+    The context is the one the wrapper's readwrite preamble writes: the
+    process's stamped target when *target* is ``None``, the owner
+    :func:`~osprey_connectors.posture_store.current_owner` names (``None`` for
+    nobody), that target as the admitted one, the target's limits posture, and
+    *tool*, ``pyaml_measure`` unless a test names another.
+    """
+    from osprey.runtime.guarded_run import (
+        ActionContext,
+        guarded_run_target,
+        lock,
+        target_limits_off,
+    )
+    from osprey_connectors.posture_store import NO_OWNER, current_owner
+    from pyaml_cs_osprey._run import MEASURE_TOOL
+
+    name = guarded_run_target(target)
+    acting = current_owner()
+    context = ActionContext(
+        target=name,
+        owner=None if acting is NO_OWNER else acting,
+        approved_target=name,
+        limits_off=target_limits_off(name),
+        tool=MEASURE_TOOL if tool is None else tool,
+    )
+    with lock(name, context=context) as directory:
+        yield directory
+
+
 def plant_kind(path: Path, kind: str, victim: Path) -> None:
     """Plant one :data:`PLANTED_REFUSED` *kind* at *path*.
 

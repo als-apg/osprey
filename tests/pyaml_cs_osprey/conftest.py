@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 from collections.abc import Callable, Iterator, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,12 +16,6 @@ from osprey.runtime import (
     ENV_CONTROL_TARGET,
     ENV_CONTROL_TARGET_GENERATION,
     ControlTargetChangedError,
-)
-from osprey.runtime.guarded_run import (
-    ActionContext,
-    guarded_run_target,
-    lock,
-    target_limits_off,
 )
 from osprey_connectors.control_system._base import (
     ChannelMetadata,
@@ -40,6 +33,7 @@ from osprey_connectors.errors import (
 from osprey_connectors.workspace import reset_config_cache
 from pyaml_cs_osprey import _run
 from tests._facility_file import write_facility_v4
+from tests._guarded_run import measure_hold
 
 RUNTIME_FUNCTIONS = (
     "read_channel",
@@ -324,27 +318,6 @@ def guarded_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Pa
     reset_config_cache()
     yield root
     reset_config_cache()
-
-
-@contextlib.contextmanager
-def measure_hold(target: str | None = None, *, tool: str = _run.MEASURE_TOOL) -> Iterator[Path]:
-    """Hold *target*'s run lock as the sandbox wrapper holds it for a run of *tool*.
-
-    The context is the one the wrapper writes: the process's stamped target
-    when *target* is ``None``, nobody as owner, that target as the admitted one,
-    the target's limits posture, and *tool*, ``pyaml_measure`` unless a test
-    names another.
-    """
-    name = guarded_run_target(target)
-    context = ActionContext(
-        target=name,
-        owner=None,
-        approved_target=name,
-        limits_off=target_limits_off(name),
-        tool=tool,
-    )
-    with lock(name, context=context) as directory:
-        yield directory
 
 
 class RunRecord:

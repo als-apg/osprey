@@ -43,8 +43,9 @@ from pyaml_cs_osprey.errors import (
     OspreyWriteRefused,
 )
 from pyaml_cs_osprey.run_tool import run_tool
+from tests._guarded_run import measure_hold
 from tests.mcp_server.python_executor.test_approved_call_forwarding import _Sandbox
-from tests.pyaml_cs_osprey.conftest import DictConnector, RunRecord, measure_hold
+from tests.pyaml_cs_osprey.conftest import DictConnector, RunRecord
 
 MAGNET = "QF_001"
 SETPOINT = "QF_001:Cm:set"

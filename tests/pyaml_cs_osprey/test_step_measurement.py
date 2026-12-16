@@ -29,7 +29,8 @@ from pyaml_cs_osprey import _run
 from pyaml_cs_osprey.errors import OspreyWriteFailed
 from pyaml_cs_osprey.measure import RESPONSE_MATRIX_DATA, StepMeasurement
 from pyaml_cs_osprey.run_tool import run_tool
-from tests.pyaml_cs_osprey.conftest import Clock, DictConnector, measure_hold, plant_facility
+from tests._guarded_run import measure_hold
+from tests.pyaml_cs_osprey.conftest import Clock, DictConnector, plant_facility
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 

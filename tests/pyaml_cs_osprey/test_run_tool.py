@@ -38,8 +38,8 @@ import pyaml_cs_osprey.run_tool as run_tool_mod
 from pyaml_cs_osprey import _run
 from pyaml_cs_osprey.errors import OspreyWriteRefused
 from pyaml_cs_osprey.run_tool import ToolRun, run_tool
+from tests._guarded_run import measure_hold
 from tests.pyaml_cs_osprey.conftest import FakeRuntime as _Machine
-from tests.pyaml_cs_osprey.conftest import measure_hold
 
 LATTICE = Path(lattices["fodo_1gev_6d.json"])
 

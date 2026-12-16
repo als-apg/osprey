@@ -47,7 +47,8 @@ from osprey.mcp_server.python_executor.tools._pyaml_measure_script import (
 )
 from osprey_facility.kinds import registered
 from pyaml_cs_osprey.run_tool import ToolRun, run_tool
-from tests.pyaml_cs_osprey.conftest import FakeRuntime, guarded_repo, measure_hold  # noqa: F401
+from tests._guarded_run import measure_hold
+from tests.pyaml_cs_osprey.conftest import FakeRuntime, guarded_repo  # noqa: F401
 
 #: The real ``run_tool``, which the ``runs`` fixture replaces.
 REAL_RUN_TOOL = run_tool
