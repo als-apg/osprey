@@ -32,7 +32,7 @@ These functions read a deck -- a lattice file pyAT loads with
   reports;
 * :func:`served_settings` names the files a model's settings state beside
   the deck, so a served view carries them with its copy of the deck.
-* :func:`fault_variables` names every fault a model built from a wiring and
+* :func:`error_variables` names every error a model built from a wiring and
   its settings declares, without building it.
 
 A wiring record is read by key or by attribute: ``id``, ``address``,
@@ -65,11 +65,11 @@ from osprey.simulation.engines.pyat_faults import (
     CIRCUMFERENCE_ERROR,
     ELEMENT_SCOPE,
     ERROR_ELEMENTS_KEY,
-    FAULT_SEPARATOR,
+    ERROR_SEPARATOR,
     MULTIPOLE_PREFIXES,
-    FaultSlot,
+    ErrorSlot,
     error_elements,
-    fault_variables,
+    error_variables,
     lengthen,
     multipole_attribute,
     multipole_field,
@@ -101,7 +101,7 @@ __all__ = [
     "deck_length",
     "element_index",
     "error_text",
-    "fault_variables",
+    "error_variables",
     "describe",
     "describe_input",
     "emitted",
@@ -1701,7 +1701,7 @@ def build(
     is a fault seed, ``<address>/<field>``, written onto its element before the
     model adopts the variables, or an element error, ``<element>/<field>``,
     on an element the wiring binds or the settings' ``error_elements`` declare
-    (:func:`~osprey.simulation.engines.pyat_faults.fault_variables`): a
+    (:func:`~osprey.simulation.engines.pyat_faults.error_variables`): a
     misalignment (``dx``, ``dy``, ``roll``) becomes the element's entrance and
     exit transforms, a multipole error (``dB<n>``, ``dA<n>``) is added to the
     element's polynomial coefficient and held there across every later write
@@ -1867,7 +1867,7 @@ def build(
             channels.append(variable)
 
     faults = {name: float(value) for name, value in active.items() if name not in writes}
-    slots = fault_variables(entries, settings)
+    slots = error_variables(entries, settings)
     element_slots = {name: slot for name, slot in slots.items() if slot.scope == ELEMENT_SCOPE}
     errors = {name: faults.pop(name) for name in sorted(faults) if name in element_slots}
     misalignments, multipoles = _element_errors(errors, element_slots)
@@ -1911,7 +1911,7 @@ def build(
 
 
 def _element_errors(
-    errors: Mapping[str, float], slots: Mapping[str, FaultSlot]
+    errors: Mapping[str, float], slots: Mapping[str, ErrorSlot]
 ) -> tuple[dict[str, dict[str, float]], dict[str, dict[tuple[str, int], float]]]:
     """Split element errors into misalignments and multipole deltas, each held to its bounds.
 
@@ -1935,7 +1935,7 @@ def _element_errors(
     return misalignments, multipoles
 
 
-def _check_seed(name: str, value: float, slot: FaultSlot) -> None:
+def _check_seed(name: str, value: float, slot: ErrorSlot) -> None:
     """Hold one element or lattice error to its slot.
 
     Raises:
@@ -2007,7 +2007,7 @@ def _seed_multipoles(
 
 def _seeded_failure(model: str, exc: BaseException, errors: Mapping[str, float]) -> str:
     """The solve failure of a model built with element errors, naming them."""
-    elements = sorted({name.split(FAULT_SEPARATOR, 1)[0] for name in errors})
+    elements = sorted({name.split(ERROR_SEPARATOR, 1)[0] for name in errors})
     shown = ", ".join(elements[:5]) + (
         f" and {len(elements) - 5} more" if len(elements) > 5 else ""
     )
