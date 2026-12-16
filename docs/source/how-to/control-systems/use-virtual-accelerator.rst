@@ -469,12 +469,14 @@ simulated machine shows now. ``nominal`` is always in the active set.
 
 .. warning::
 
-   ``osprey sim apply`` deletes every entry in the ARIEL logbook and reseeds
-   the logbook from the active scenarios. It also rewrites windows of the
-   stored archive. On a virtual-accelerator deployment, those windows can
-   hold samples recorded from the running machine. The command asks before
-   each of these, unless you pass ``--yes``. To leave both stores untouched,
-   pass ``--no-seed``.
+   ``osprey sim apply`` deletes every entry in the ARIEL logbook, including
+   entries you or the agent wrote since the last apply, and reseeds the
+   logbook from the active scenarios. A logbook that holds entries ingested
+   from a facility logbook is left as it is, and the command says so. It also
+   rewrites windows of the stored archive. On a virtual-accelerator
+   deployment, those windows can hold samples recorded from the running
+   machine. The command asks before each of these, unless you pass
+   ``--yes``. To leave both stores untouched, pass ``--no-seed``.
 
 To switch the simulated machine to the ``vacuum-burst`` scenario, run these
 commands in order:

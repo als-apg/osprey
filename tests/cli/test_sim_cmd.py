@@ -22,7 +22,9 @@ from tests.cli._lifecycle_build import STUB_CONFIG, stub_build
 
 # ``archiver`` is None here for the same reason ``load_config`` returns {}: this
 # project declares no stored archive, so the rewrite has nothing to report.
-_FAKE_RESULT = SimpleNamespace(active=["nominal"], logbook_seeded=0, archiver=None)
+_FAKE_RESULT = SimpleNamespace(
+    active=["nominal"], logbook_seeded=0, ingested_entries=0, archiver=None
+)
 
 
 @pytest.fixture
@@ -179,3 +181,56 @@ class TestPerStoreOptOuts:
         result = CliRunner().invoke(sim_group, ["apply", "--help"])
         assert "--no-seed-logbook" in result.output
         assert "--no-seed-archiver" in result.output
+
+
+def test_apply_says_a_logbook_with_ingested_entries_was_left_alone(deployment):
+    """Apply keeps a logbook that holds ingested facility entries and says so."""
+    from osprey.simulation.apply import ApplyResult
+
+    kept = ApplyResult(active=("nominal",), logbook_seeded=0, purged=False, ingested_entries=1204)
+    with (
+        patch(
+            "osprey.cli.sim.load_config",
+            return_value={"ariel": {"database": {"uri": "postgresql://unused"}}},
+        ),
+        patch("osprey.simulation.apply.apply_scenarios", return_value=kept),
+    ):
+        result = CliRunner().invoke(
+            sim_group, ["apply", "nominal", "--yes", "--repo", str(deployment)]
+        )
+
+    assert result.exit_code == 0, result.output
+    lines = result.output.splitlines()
+    assert "(logbook unchanged: it holds 1,204 entries ingested from a facility logbook)" in [
+        line.strip() for line in lines
+    ]
+    assert not any("Seeded" in line for line in lines)
+
+
+@pytest.mark.parametrize(("ingested", "asked"), [(0, True), (3, False)])
+def test_apply_asks_before_a_purge_only_when_one_will_happen(deployment, ingested, asked):
+    """A logbook with ingested facility entries is not purged, so apply does not ask."""
+
+    async def _purge_info(_config, *, store_deadline_s=None):  # noqa: ARG001 - the signature it stands in for
+        return SimpleNamespace(entry_count=40)
+
+    async def _ingested(_config, *, store_deadline_s=None):  # noqa: ARG001 - the signature it stands in for
+        return ingested
+
+    with (
+        patch(
+            "osprey.cli.sim.load_config",
+            return_value={"ariel": {"database": {"uri": "postgresql://unused"}}},
+        ),
+        patch("osprey.services.ariel_search.cli_operations.get_purge_info", _purge_info),
+        patch("osprey.services.ariel_search.cli_operations.ingested_entry_count", _ingested),
+        patch("osprey.simulation.apply.apply_scenarios", return_value=_FAKE_RESULT),
+    ):
+        result = CliRunner().invoke(
+            sim_group,
+            ["apply", "nominal", "--no-seed-archiver", "--repo", str(deployment)],
+            input="y\n",
+        )
+
+    assert result.exit_code == 0, result.output
+    assert ("This will PURGE 40 existing logbook entries" in result.output) is asked
