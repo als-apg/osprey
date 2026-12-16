@@ -19,7 +19,7 @@ import pytest
 
 from osprey.facility.views.simulator import simulator_wiring
 from osprey.simulation.engines import pyat as engine
-from osprey.simulation.engines.pyat_faults import fault_variables
+from osprey.simulation.engines.pyat_faults import error_variables
 from osprey.simulation.engines.pyat_variables import RFVariable, RFVoltageVariable
 from osprey_facility.records import FacilityRecords
 
@@ -230,7 +230,7 @@ class TestTheVoltageAndTheSwitch:
 
 class TestTheFaults:
     def test_each_rf_setpoint_declares_its_one_fault(self, demo: dict[str, Any]) -> None:
-        slots = fault_variables(_wiring(demo))
+        slots = error_variables(_wiring(demo))
         for address in (VOLTAGE, PHASE, FREQUENCY):
             declared = sorted(slot.field for slot in slots.values() if slot.address == address)
             assert declared == (["cal_factor"] if address == VOLTAGE else ["cal_offset"])

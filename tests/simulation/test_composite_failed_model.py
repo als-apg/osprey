@@ -290,7 +290,7 @@ async def test_a_live_bts_corrector_write_that_loses_the_beam_is_refused(
 
 @pytest.mark.slow
 @pytest.mark.usefixtures("contain_env_written_by_the_cli")
-def test_an_applied_bts_fault_that_loses_the_beam_fails_bts(
+def test_an_applied_bts_override_that_loses_the_beam_fails_bts(
     built_demo: BuiltProject, tmp_path: Path, losing_write: tuple[str, float]
 ) -> None:
     corrector, current = losing_write
@@ -299,7 +299,7 @@ def test_an_applied_bts_fault_that_loses_the_beam_fails_bts(
         view,
         {
             "name": "bts-loss",
-            "faults": {"BTS": {"writes": {corrector: current}}},
+            "overrides": {corrector: current},
         },
     )
     assert _composite(view).status("BTS") == "ok"
