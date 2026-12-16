@@ -1128,6 +1128,105 @@ def test_both_wrappers_stop_an_unfinished_move_before_the_grant_is_released(
     _stopped_under_one_grant(ledger, person, connector)
 
 
+# --- the survey's bound is on what can write, not on reads -------------------
+
+RING = 144
+ORM_NUM = 5
+
+
+def _answering(survey: Any) -> write_grant.WriteSurvey:
+    """Step a survey to its end, answering what a RunEngine would before anything moved.
+
+    Every corrector locates at ``0.0``. A read is answered ``None``: the
+    sweep's writes do not depend on what the BPMs read.
+    """
+    reply = None
+    while True:
+        try:
+            msg = survey.send(reply)
+        except StopIteration as done:
+            return done.value
+        reply = {"setpoint": 0.0, "readback": 0.0} if msg.command == "locate" else None
+
+
+def test_a_full_ring_orm_is_surveyed_to_its_last_write(monkeypatch: pytest.MonkeyPatch) -> None:
+    from osprey.services.bluesky_bridge.devices.connector import ConnectorReadable
+    from osprey.services.bluesky_bridge.plan_writes import held_to_declaration
+    from osprey.services.bluesky_bridge.plans_core import orm
+
+    # The same message, without the stub's stack capture for its never-iterated
+    # warning: at 288 reads a point that capture alone takes minutes.
+    monkeypatch.setattr(bps, "read", bps.read.__wrapped__)
+    correctors = [f"C{i}" for i in range(RING)]
+    bpms = [f"B{i}" for i in range(RING)]
+    connector = _Connector()
+    devices: dict[str, Any] = {
+        name: ConnectorSettable(connector, f"{name}:SP", f"{name}:RB", name=name)
+        for name in correctors
+    }
+    devices.update({name: ConnectorReadable(connector, f"{name}:RB", name=name) for name in bpms})
+    params = orm.PARAMS(
+        correctors=correctors, readbacks=bpms, span=1.0, num=ORM_NUM, sweep="bidirectional"
+    )
+
+    survey = _answering(
+        write_grant.survey_writes(
+            lambda: held_to_declaration("orm", True, orm.build_plan(devices, params))
+        )
+    )
+
+    # 288 reads at each of 720 points: more messages than the survey once
+    # stepped in all, and none of them can write. Every corrector takes its
+    # kicks and its restore, and every one of them is in the grant.
+    assert survey.steps == RING * (ORM_NUM + 1)
+    assert survey.ranges == {f"{name}:SP": [-1.0, 1.0] for name in correctors}
+    # It reads, so it may branch on readings that change once it moves.
+    assert survey.complete is False
+
+
+def _endless(devices: Any, params: Any, *, verb: str) -> Iterator[Any]:
+    """A plan that never ends by itself: it reads, or moves, until it is stopped."""
+    from bluesky import preprocessors as bpp
+
+    quad = devices[params.quad]
+
+    def forever() -> Iterator[Any]:
+        try:
+            for step in itertools.count():
+                if verb == "read":
+                    yield Msg("read", quad)
+                else:
+                    yield from bps.mv(quad, float(step % 3))
+        finally:
+            # Put it back, the way the ORM sweep restores a corrector: a
+            # cleanup that yields even when the plan is closed.
+            yield from bps.mv(quad, 0.0)
+
+    return (yield from bpp.run_wrapper(bpp.stage_wrapper(forever(), [quad])))
+
+
+@pytest.mark.parametrize("verb", ["read", "set"])
+def test_an_endless_plan_is_surveyed_up_to_its_bound_and_marked_incomplete(
+    monkeypatch: pytest.MonkeyPatch, verb: str
+) -> None:
+    monkeypatch.setattr(write_grant, "SURVEY_WRITE_CAP", 50, raising=False)
+    monkeypatch.setattr(write_grant, "SURVEY_MESSAGE_CAP", 500)
+    quad = ConnectorSettable(_Connector(), CHANNEL, name=DEVICE)
+    params = _Params()
+
+    survey = _answering(
+        write_grant.survey_writes(lambda: _endless({DEVICE: quad}, params, verb=verb))
+    )
+
+    assert survey.complete is False
+    if verb == "set":
+        # Stopped by the bound on what can write, before the bound on messages.
+        assert survey.steps == 50
+        assert survey.ranges == {CHANNEL: [0.0, 2.0]}
+    else:
+        assert survey.steps == 0
+
+
 # --- a survey stopped at the cap inside a plan that restores in ``finally`` --
 
 
@@ -1148,23 +1247,6 @@ def _restoring_scan(devices: Any, params: Any) -> Iterator[Any]:
             yield from bps.mv(quad, 0.0)
 
     yield from bpp.stage_wrapper(sweep(), [quad])
-
-
-def test_a_survey_stopped_at_the_cap_inside_a_restoring_plan_is_incomplete_and_does_not_raise(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(write_grant, "SURVEY_MESSAGE_CAP", 3)
-    device = ConnectorSettable(_Connector(), CHANNEL, name=DEVICE)
-    params = _Params(points=[float(point) for point in range(1, 11)])
-
-    survey = write_grant.survey_writes(lambda: _restoring_scan({DEVICE: device}, params))
-    with pytest.raises(StopIteration) as done:
-        next(survey)
-
-    result = done.value.value
-    assert result.complete is False
-    assert result.steps == 1  # stage, set 1.0, wait: the cap stops it there
-    assert set(result.ranges) == {CHANNEL}
 
 
 def test_a_plan_whose_survey_hits_the_cap_inside_a_restoring_plan_still_runs(

@@ -105,12 +105,20 @@ EXPIRES_S = 2 * 3600.0
 MAX_EXTENSIONS = 3
 #: The fewest steps an extension for an exhausted budget asks for.
 EXTRA_STEPS_FLOOR = 10
-#: Messages the survey steps through before it stops counting.
-SURVEY_MESSAGE_CAP = 200_000
+#: Messages that can write (:data:`_CAN_WRITE`) the survey steps through before
+#: it stops counting. Twice the most steps one authorization allows.
+SURVEY_WRITE_CAP = 200_000
+#: Messages of any kind the survey steps through before it stops counting, so
+#: that a plan that never ends still ends its survey. Reads write nothing and
+#: a plan may make hundreds per write (a full-ring ORM makes 288 per point),
+#: so this bound sits well above any finite plan's walk.
+SURVEY_MESSAGE_CAP = 2_000_000
 
 #: Messages whose answer a plan may compute its next move from. The survey
 #: answers them ``None``, so a plan that asks one may go elsewhere for real.
 _ANSWERED = frozenset({"read", "locate"})
+#: Messages a device can write for: the verbs ``plan_writes`` reads statements of.
+_CAN_WRITE = frozenset({"set", "trigger"})
 
 #: The holder a bridge reports requests for: its own lane's queueserver.
 WORKER_HOLDER_ENV = "BLUESKY_WORKER_HOLDER"
@@ -202,8 +210,11 @@ def survey_writes(build: Callable[[], Iterable[Any]]) -> Generator[Any, Any, Wri
     one step; what a stop of a moved device may write is added to the ranges
     and to :attr:`WriteSurvey.reserve`, once per device. The survey is marked incomplete when the plan
     reads (it may branch on readings that change once it moves), when it
-    raises or ends early on a ``None`` it could not use, and past
-    :data:`SURVEY_MESSAGE_CAP` messages. What it saw up to there is kept.
+    raises or ends early on a ``None`` it could not use, past
+    :data:`SURVEY_WRITE_CAP` messages that can write, and past
+    :data:`SURVEY_MESSAGE_CAP` messages of any kind. What it saw up to there
+    is kept. A surveyed copy cut short is closed, and whatever its cleanup
+    yields or raises on the way out is dropped: none of it is carried out.
     """
     survey = WriteSurvey()
     try:
@@ -213,6 +224,7 @@ def survey_writes(build: Callable[[], Iterable[Any]]) -> Generator[Any, Any, Wri
         survey.complete = False
         return survey
     reply = None
+    writing = 0
     try:
         for _ in range(SURVEY_MESSAGE_CAP):
             try:
@@ -227,12 +239,17 @@ def survey_writes(build: Callable[[], Iterable[Any]]) -> Generator[Any, Any, Wri
                 survey.complete = False
                 return survey
             reply = None
-            if getattr(msg, "command", None) in _ANSWERED:
+            command = getattr(msg, "command", None)
+            if command in _ANSWERED:
                 survey.complete = False
                 # The RunEngine's answer. What it throws in here instead (an
                 # abort, a read that failed) is the run's, and goes on up.
                 reply = yield msg
                 continue
+            if command in _CAN_WRITE:
+                if writing >= SURVEY_WRITE_CAP:
+                    break
+                writing += 1
             msg = _numeric(msg)
             for write in message_writes(msg):
                 survey.add(write.address, _number(write.address, write.value))
