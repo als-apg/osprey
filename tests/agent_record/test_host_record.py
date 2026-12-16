@@ -502,6 +502,83 @@ def test_the_supervisor_forwards_every_round_while_the_stack_owns_the_record(pro
     assert set(rounds) == {project.root}
 
 
+def _supervisor(project: Project, interval: float = 0.05) -> hr._Supervisor:
+    """A supervisor over *project*'s state, not started: its rounds are run by hand."""
+    project.state_dir.mkdir(parents=True, exist_ok=True)
+    record = hr.HostRecord(f"http://127.0.0.1:{project.port}", "host-builder", "t")
+    return hr._Supervisor(
+        project.root,
+        project.config,
+        project.state_dir,
+        record,
+        project.port,
+        True,
+        project.state_dir / "unused.lease",
+        project.root / "build" / "config.yml",
+        interval,
+    )
+
+
+def test_a_stack_started_without_osprey_up_is_adopted_and_forwarded_to(project, monkeypatch):
+    # The stack's record answers, its container runs, but no `osprey up` wrote
+    # the marker: the supervisor writes it, and the next forward runs.
+    monkeypatch.setattr(hr, "_probe", lambda *a: (hr._READY, ""))
+    monkeypatch.setattr(hr, "_container_running", lambda name: name == "hostrec-agent-record")
+    monkeypatch.setattr(hr, "_spawn", lambda *a: pytest.fail("spawned over a live port"))
+    project.host_projects.mkdir(parents=True, exist_ok=True)
+    (project.host_projects / f"{SESSION}.jsonl").write_bytes(_line(SESSION, "hello"))
+    assert hr.forward_host_transcripts(project.root, project.config) is None
+
+    assert _supervisor(project).tick() is False
+    marker = project.state_dir / hr.MARKER_FILE_NAME
+    assert marker.read_text() == "hostrec-agent-record\n"
+    report = hr.forward_host_transcripts(project.root, project.config)
+    assert report is not None and report.appended == 1
+    assert len(_forwarded(project)) == 1
+
+
+def test_a_ready_record_with_a_known_owner_is_left_alone(project, monkeypatch):
+    monkeypatch.setattr(hr, "_probe", lambda *a: (hr._READY, ""))
+    inspected: list[str] = []
+    monkeypatch.setattr(hr, "_container_running", lambda name: inspected.append(name) or True)
+    supervisor = _supervisor(project)
+    # A host-local process of ours runs the record: no marker, no inspect.
+    monkeypatch.setattr(hr, "_running_process", lambda state_dir: (123, "start"))
+    assert supervisor.adopt_stack_record() is False
+    assert not (project.state_dir / hr.MARKER_FILE_NAME).exists()
+    # A marker is already there: it is kept as it is.
+    monkeypatch.setattr(hr, "_running_process", lambda state_dir: None)
+    (project.state_dir / hr.MARKER_FILE_NAME).write_text("other-agent-record\n")
+    assert supervisor.adopt_stack_record() is False
+    assert (project.state_dir / hr.MARKER_FILE_NAME).read_text() == "other-agent-record\n"
+    assert inspected == []
+
+
+def test_a_ready_record_nobody_here_runs_is_warned_about_once(project, monkeypatch, caplog):
+    monkeypatch.setattr(hr, "_probe", lambda *a: (hr._READY, ""))
+    running = {"hostrec-agent-record": False}
+    monkeypatch.setattr(hr, "_container_running", lambda name: running.get(name, False))
+    supervisor = _supervisor(project)
+    with caplog.at_level("WARNING", logger=hr.logger.name):
+        supervisor.tick()
+        supervisor.tick()
+    unowned = [r for r in caplog.records if "neither this host's agent-record" in r.getMessage()]
+    assert len(unowned) == 1
+    assert not (project.state_dir / hr.MARKER_FILE_NAME).exists()
+    # The container comes up later: it is adopted then.
+    running["hostrec-agent-record"] = True
+    assert supervisor.adopt_stack_record() is True
+    assert (project.state_dir / hr.MARKER_FILE_NAME).exists()
+
+
+def test_the_marker_names_the_container_osprey_up_writes():
+    from osprey.deployment.container_lifecycle import _record_container_name
+
+    config = {"project_name": "hostrec"}
+    assert hr.stack_record_container(config) == _record_container_name(config)
+    assert hr.stack_record_container(config) == "hostrec-agent-record"
+
+
 def test_a_drained_read_forwards_first_in_a_host_launchs_children(project, monkeypatch):
     from osprey.agent_record.client import RecordClient
     from osprey.agent_record.contract import Drain
