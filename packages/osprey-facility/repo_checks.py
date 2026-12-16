@@ -157,9 +157,6 @@ EXTENSION_POINTS: Mapping[str, str] = {
     "osprey_facility.layers.mml.state.read_state": (
         "a facility repository's state store reads a state file of either form"
     ),
-    "osprey_facility.layers.pyaml.importer.import_pyaml": (
-        "a command or a facility repository's tool imports a pyAML configuration"
-    ),
     "osprey_facility.plan_names.PLAN_NAME_PATTERN": (
         "a fork or tool reads the grammar a Bluesky run's names follow"
     ),
