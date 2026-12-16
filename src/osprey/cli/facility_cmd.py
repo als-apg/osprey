@@ -845,28 +845,22 @@ def _writes() -> dict[str, tuple[tuple[str, str], ...]]:
 
     channels = (source_tree.path("channels"), "channel")
     devices = (source_tree.path("devices"), "device")
+    # The records and model a lattice import writes, and the files it seeds once.
+    lattice = (
+        channels,
+        devices,
+        (source_tree.path("groups"), "group"),
+        (source_tree.path("models"), "model"),
+        (source_tree.path("decks"), "deck"),
+    )
+    seeded = (
+        (LIMITS_FILE, "limit"),
+        (IDENTITY_FILE, "identity"),
+        (MEASUREMENT_DIR, "measurement"),
+    )
     return {
-        "mml": (
-            channels,
-            devices,
-            (source_tree.path("groups"), "group"),
-            (source_tree.path("models"), "model"),
-            (source_tree.path("decks"), "deck"),
-            (SEEDS_FILE, "seed"),
-            (LIMITS_FILE, "limit"),
-            (IDENTITY_FILE, "identity"),
-            (MEASUREMENT_DIR, "measurement"),
-        ),
-        "pyaml": (
-            channels,
-            devices,
-            (source_tree.path("groups"), "group"),
-            (source_tree.path("models"), "model"),
-            (source_tree.path("decks"), "deck"),
-            (LIMITS_FILE, "limit"),
-            (IDENTITY_FILE, "identity"),
-            (MEASUREMENT_DIR, "measurement"),
-        ),
+        "mml": (*lattice, (SEEDS_FILE, "seed"), *seeded),
+        "pyaml": (*lattice, *seeded),
         "list": (channels, devices),
         # Writes only under imported/<layer>/ and never replaces or refuses
         # another source (FR10), so it states no file of the tree.
