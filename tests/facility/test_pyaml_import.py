@@ -22,8 +22,9 @@ import pytest
 
 from osprey_facility.errors import ImportStop
 from osprey_facility.layers.pyaml import mapping
-from osprey_facility.layers.pyaml.importer import import_pyaml, plan_configuration
-from osprey_facility.layers.pyaml.mapping import parse_reference
+from osprey_facility.layers.pyaml.importer import import_pyaml
+from osprey_facility.layers.pyaml.mapping import map_configuration, parse_reference
+from osprey_facility.layers.pyaml.reading import read_configuration
 from tests._builds import FRAMEWORK_CHECKS
 from tests.facility._pyaml_configs import changed, device, ring, write_configuration
 
@@ -36,6 +37,12 @@ _SPAN = 140.0
 
 
 # -- helpers ------------------------------------------------------------------
+
+
+def _plan(configuration: Path) -> Any:
+    """The plan an import of ``configuration`` writes, and the deck it wires."""
+    read = read_configuration(configuration)
+    return map_configuration(read), read.deck
 
 
 def _import(configuration: Path, root: Path, *, allow_partial: bool = False) -> Path:
@@ -150,7 +157,7 @@ def assert_round_trip(source: Path, view: Path, names: set[str] | dict[str, str]
     from osprey_facility.layers.pyaml.reading import read_configuration
 
     read = read_configuration(source)
-    spans = _spans(plan_configuration(source)[0])
+    spans = _spans(_plan(source)[0])
     source_document, view_document = _document(source), _document(view)
     stated = {d["name"]: d for d in read.devices}
     shown = {d["name"]: d for d in view_document["devices"]}
@@ -182,7 +189,7 @@ def assert_round_trip(source: Path, view: Path, names: set[str] | dict[str, str]
 
 def test_the_mappable_ring_round_trips_through_the_view(tmp_path: Path) -> None:
     source = write_configuration(tmp_path / "source", ring())
-    plan, _ = plan_configuration(source)
+    plan, _ = _plan(source)
     assert plan.report.unexpressed == []
 
     view = _view(_import(source, tmp_path))
@@ -194,7 +201,7 @@ def test_the_mappable_ring_round_trips_through_the_view(tmp_path: Path) -> None:
 
 
 def test_the_report_names_what_was_mapped_and_left_empty(tmp_path: Path) -> None:
-    plan, _ = plan_configuration(write_configuration(tmp_path, ring()))
+    plan, _ = _plan(write_configuration(tmp_path, ring()))
 
     lines = plan.report.lines()
 
@@ -317,7 +324,7 @@ def test_every_gap_has_a_fixture() -> None:
     ("gap", "build", "element"), GAP_FIXTURES, ids=[g for g, _, _ in GAP_FIXTURES]
 )
 def test_the_report_names_each_gap(tmp_path: Path, gap: str, build: Any, element: str) -> None:
-    plan, _ = plan_configuration(write_configuration(tmp_path, build()))
+    plan, _ = _plan(write_configuration(tmp_path, build()))
 
     named = {(item.gap, item.element) for item in plan.report.unexpressed}
 
@@ -403,7 +410,7 @@ def _public(relative: str) -> Path:
 def public_plans() -> dict[str, Any]:
     if _EXAMPLES is None:
         pytest.skip("OSPREY_PYAML_EXAMPLES is unset")
-    return {relative: plan_configuration(_public(relative))[0] for relative in PUBLIC}
+    return {relative: _plan(_public(relative))[0] for relative in PUBLIC}
 
 
 def _gap_cases() -> list[Any]:
@@ -428,7 +435,7 @@ def test_a_public_configuration_hits_no_gap(
 @pytest.mark.parametrize("relative", list(PUBLIC))
 def test_what_a_public_configuration_maps_round_trips(tmp_path: Path, relative: str) -> None:
     source = _public(relative)
-    plan, _ = plan_configuration(source)
+    plan, _ = _plan(source)
     view = _view(_import(source, tmp_path, allow_partial=True))
 
     by_setpoint = {}

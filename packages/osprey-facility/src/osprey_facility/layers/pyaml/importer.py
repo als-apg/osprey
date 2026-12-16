@@ -38,16 +38,16 @@ from osprey_facility.layers.pyaml.reading import read_configuration
 __all__ = ["import_pyaml"]
 
 #: The layer's name, under ``facility/imported/``.
-LAYER = "pyaml"
+_LAYER = "pyaml"
 
 #: The engine every imported model runs on.
-ENGINE = "pyat"
+_ENGINE = "pyat"
 
 #: Where the served decks are written, relative to ``facility/``.
-DECKS_DIR = source_tree.layer_entry(LAYER, "decks")
+_DECKS_DIR = source_tree.layer_entry(_LAYER, "decks")
 
 
-def plan_configuration(path: Path) -> tuple[Plan, Any]:
+def _plan_configuration(path: Path) -> tuple[Plan, Any]:
     """Read and map a configuration, writing nothing.
 
     Args:
@@ -62,7 +62,7 @@ def plan_configuration(path: Path) -> tuple[Plan, Any]:
     read = read_configuration(path)
     if read.deck is None:
         raise ImportStop(
-            "configuration-invalid", [f"{read.path}: states no simulator"], layer=LAYER
+            "configuration-invalid", [f"{read.path}: states no simulator"], layer=_LAYER
         )
     return map_configuration(read), read.deck
 
@@ -98,14 +98,14 @@ def import_pyaml(
     """
     from osprey_facility.layers.pyaml.seed import seed_once
 
-    plan, deck = plan_configuration(path)
+    plan, deck = _plan_configuration(path)
     for line in plan.report.lines():
         echo(line)
     if plan.report.unexpressed and not allow_partial:
-        raise ImportStop("not-expressed", [_stop_line(plan.report)], layer=LAYER)
+        raise ImportStop("not-expressed", [_stop_line(plan.report)], layer=_LAYER)
     if before_write is not None:
         before_write()
-    written = write_records(plan, deck, facility_dir)
+    written = _write_records(plan, deck, facility_dir)
     seeded = seed_once(plan, facility_dir)
     for line in seeded.lines:
         echo(line)
@@ -120,7 +120,7 @@ def _stop_line(report: Report) -> str:
     )
 
 
-def write_records(plan: Plan, deck: Any, facility_dir: Path) -> list[Path]:
+def _write_records(plan: Plan, deck: Any, facility_dir: Path) -> list[Path]:
     """Write the layer's record files and its deck, replacing what the layer held.
 
     Args:
@@ -131,12 +131,12 @@ def write_records(plan: Plan, deck: Any, facility_dir: Path) -> list[Path]:
     Returns:
         Every file written, in write order.
     """
-    layer = facility_dir / source_tree.layer_dir(LAYER)
+    layer = facility_dir / source_tree.layer_dir(_LAYER)
     layer.mkdir(parents=True, exist_ok=True)
     model: dict[str, Any] = {
         "name": plan.model,
-        "engine": ENGINE,
-        "deck": f"{DECKS_DIR}/{plan.model}.json",
+        "engine": _ENGINE,
+        "deck": f"{_DECKS_DIR}/{plan.model}.json",
         "wiring": plan.wiring,
     }
     written = [
@@ -147,7 +147,7 @@ def write_records(plan: Plan, deck: Any, facility_dir: Path) -> list[Path]:
     ]
     deck_path = _write_deck(_served(deck, plan.deck_names), facility_dir, plan.model)
     written.append(deck_path)
-    for stale in sorted((facility_dir / DECKS_DIR).glob("*.json")):
+    for stale in sorted((facility_dir / _DECKS_DIR).glob("*.json")):
         if stale != deck_path:
             stale.unlink()
     return written
@@ -164,7 +164,7 @@ def _served(deck: Any, names: dict[int, str]) -> Any:
 def _write_deck(deck: Any, facility_dir: Path, model: str) -> Path:
     from osprey_facility.layers.mml.decks import deck_text
 
-    path = facility_dir / DECKS_DIR / f"{model}.json"
+    path = facility_dir / _DECKS_DIR / f"{model}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(deck_text(deck), encoding="utf-8")
     return path
@@ -175,7 +175,7 @@ def _sorted(rows: Any) -> list[dict[str, Any]]:
 
 
 def _entry(facility_dir: Path, name: str) -> Path:
-    return facility_dir / source_tree.layer_entry(LAYER, name)
+    return facility_dir / source_tree.layer_entry(_LAYER, name)
 
 
 def _dump(path: Path, rows: list[dict[str, Any]]) -> Path:
