@@ -258,9 +258,9 @@ def test_a_write_the_survey_could_not_see_asks_for_a_replacement_grant(person: _
     assert first.steps == 5 + write_grant.EXTRA_STEPS_FLOOR
     assert "5 write(s) seen + 10 headroom" in first.label
     # 4.0 is outside the first grant's range: the replacement widens it to 4.0
-    # and carries the unspent steps plus headroom again.
+    # and carries the unspent steps, the first grant's headroom among them.
     assert second.channels == {CHANNEL: wa.ChannelRange(1.0, 4.0)}
-    assert second.steps == (first.steps - 3) + write_grant.EXTRA_STEPS_FLOOR
+    assert second.steps == first.steps - 3
     assert f"extends {first.id[:8]}" in second.label
     assert "auth_range" in second.label
     # 5.0 is outside that one too: a range widens only to the value in hand,
@@ -1128,6 +1128,127 @@ def test_both_wrappers_stop_an_unfinished_move_before_the_grant_is_released(
     _stopped_under_one_grant(ledger, person, connector)
 
 
+# --- the survey's bound is on what can write, not on reads -------------------
+
+RING = 144
+ORM_NUM = 5
+
+
+def _answering(survey: Any) -> write_grant.WriteSurvey:
+    """Step a survey to its end, answering what a RunEngine would before anything moved.
+
+    Every corrector locates at ``0.0``. A read is answered ``None``: the
+    sweep's writes do not depend on what the BPMs read.
+    """
+    reply = None
+    while True:
+        try:
+            msg = survey.send(reply)
+        except StopIteration as done:
+            return done.value
+        reply = {"setpoint": 0.0, "readback": 0.0} if msg.command == "locate" else None
+
+
+def _full_ring_orm() -> tuple[Any, list[str]]:
+    """The full-ring ORM on the device classes a deployment builds: its plan and its correctors."""
+    from osprey.services.bluesky_bridge.devices.connector import ConnectorReadable
+    from osprey.services.bluesky_bridge.plans_core import orm
+
+    correctors = [f"C{i}" for i in range(RING)]
+    bpms = [f"B{i}" for i in range(RING)]
+    connector = _Connector()
+    devices: dict[str, Any] = {
+        name: ConnectorSettable(connector, f"{name}:SP", f"{name}:RB", name=name)
+        for name in correctors
+    }
+    devices.update({name: ConnectorReadable(connector, f"{name}:RB", name=name) for name in bpms})
+    params = orm.PARAMS(
+        correctors=correctors, readbacks=bpms, span=1.0, num=ORM_NUM, sweep="bidirectional"
+    )
+    return (lambda: orm.build_plan(devices, params)), correctors
+
+
+def test_a_full_ring_orm_reads_each_point_in_one_message() -> None:
+    build, _ = _full_ring_orm()
+    plan = build()
+    reads: list[Any] = []
+    reply = None
+    while True:
+        try:
+            msg = plan.send(reply)
+        except StopIteration:
+            break
+        if msg.command == "read":
+            reads.append(msg)
+        reply = {"setpoint": 0.0, "readback": 0.0} if msg.command == "locate" else None
+
+    # One message per point carries every corrector and every BPM, as
+    # ``trigger_and_read`` reads them, not one message per device.
+    assert len(reads) == RING * ORM_NUM
+    assert {len((msg.obj, *msg.args)) for msg in reads} == {2 * RING}
+
+
+def test_a_full_ring_orm_is_surveyed_to_its_last_write() -> None:
+    from osprey.services.bluesky_bridge.plan_writes import held_to_declaration
+
+    build, correctors = _full_ring_orm()
+
+    survey = _answering(
+        write_grant.survey_writes(lambda: held_to_declaration("orm", True, build()))
+    )
+
+    # 288 devices read at each of 720 points, and none of the reads can
+    # write. Every corrector takes its kicks and its restore, and every one
+    # of them is in the grant.
+    assert survey.steps == RING * (ORM_NUM + 1)
+    assert survey.ranges == {f"{name}:SP": [-1.0, 1.0] for name in correctors}
+    # It reads, so it may branch on readings that change once it moves.
+    assert survey.complete is False
+
+
+def _endless(devices: Any, params: Any, *, verb: str) -> Iterator[Any]:
+    """A plan that never ends by itself: it reads, or moves, until it is stopped."""
+    from bluesky import preprocessors as bpp
+
+    quad = devices[params.quad]
+
+    def forever() -> Iterator[Any]:
+        try:
+            for step in itertools.count():
+                if verb == "read":
+                    yield Msg("read", quad)
+                else:
+                    yield from bps.mv(quad, float(step % 3))
+        finally:
+            # Put it back, the way the ORM sweep restores a corrector: a
+            # cleanup that yields even when the plan is closed.
+            yield from bps.mv(quad, 0.0)
+
+    return (yield from bpp.run_wrapper(bpp.stage_wrapper(forever(), [quad])))
+
+
+@pytest.mark.parametrize("verb", ["read", "set"])
+def test_an_endless_plan_is_surveyed_up_to_its_bound_and_marked_incomplete(
+    monkeypatch: pytest.MonkeyPatch, verb: str
+) -> None:
+    monkeypatch.setattr(write_grant, "SURVEY_WRITE_CAP", 50, raising=False)
+    monkeypatch.setattr(write_grant, "SURVEY_MESSAGE_CAP", 500)
+    quad = ConnectorSettable(_Connector(), CHANNEL, name=DEVICE)
+    params = _Params()
+
+    survey = _answering(
+        write_grant.survey_writes(lambda: _endless({DEVICE: quad}, params, verb=verb))
+    )
+
+    assert survey.complete is False
+    if verb == "set":
+        # Stopped by the bound on what can write, before the bound on messages.
+        assert survey.steps == 50
+        assert survey.ranges == {CHANNEL: [0.0, 2.0]}
+    else:
+        assert survey.steps == 0
+
+
 # --- a survey stopped at the cap inside a plan that restores in ``finally`` --
 
 
@@ -1150,23 +1271,6 @@ def _restoring_scan(devices: Any, params: Any) -> Iterator[Any]:
     yield from bpp.stage_wrapper(sweep(), [quad])
 
 
-def test_a_survey_stopped_at_the_cap_inside_a_restoring_plan_is_incomplete_and_does_not_raise(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(write_grant, "SURVEY_MESSAGE_CAP", 3)
-    device = ConnectorSettable(_Connector(), CHANNEL, name=DEVICE)
-    params = _Params(points=[float(point) for point in range(1, 11)])
-
-    survey = write_grant.survey_writes(lambda: _restoring_scan({DEVICE: device}, params))
-    with pytest.raises(StopIteration) as done:
-        next(survey)
-
-    result = done.value.value
-    assert result.complete is False
-    assert result.steps == 1  # stage, set 1.0, wait: the cap stops it there
-    assert set(result.ranges) == {CHANNEL}
-
-
 def test_a_plan_whose_survey_hits_the_cap_inside_a_restoring_plan_still_runs(
     person: _Person, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1178,3 +1282,101 @@ def test_a_plan_whose_survey_hits_the_cap_inside_a_restoring_plan_still_runs(
     assert connector.writes == [1.0, 2.0, 3.0, 0.0]
     # An incomplete survey is given headroom, as a plan that reads is.
     assert person.seen[0].steps == 1 + write_grant.EXTRA_STEPS_FLOOR
+
+
+# --- a replacement for a value or channel the grant missed adds no steps -----
+
+
+def _authorized(tmp_path: Path, ranges: dict[str, list[float]], steps: int) -> Any:
+    """A run's authorization at ``allowed``, holding a grant for *ranges* and *steps*."""
+    write_control_context(tmp_path / "root", target=TARGET, switch={TARGET: "allowed"})
+    authorization = write_grant.PlanAuthorization("orm", ME, TARGET)
+    _asks_nobody(authorization.acquire(ranges, steps, label="orm"))
+    return authorization
+
+
+def _asks_nobody(plan: Any) -> None:
+    for msg in plan:
+        pytest.fail(f"at allowed the run asks nobody and waits for nothing, yet it yielded {msg}")
+
+
+def _write(authorization: Any, address: str, value: float) -> tuple[int, int]:
+    """One write checked against the grant: the steps of the grant before, and of the one after."""
+    before = authorization.grant.steps
+    _asks_nobody(authorization.before_write(address, value))
+    return before, authorization.grant.steps
+
+
+@pytest.mark.usefixtures("ledger")
+def test_repeated_range_misses_keep_the_step_budget_flat(tmp_path: Path) -> None:
+    authorization = _authorized(tmp_path, {CHANNEL: [0.0, 1.0]}, 20)
+    try:
+        for _ in range(5):
+            _write(authorization, CHANNEL, 0.5)
+        replaced = [_write(authorization, CHANNEL, 2.0 + miss) for miss in range(5)]
+    finally:
+        authorization.release()
+
+    # Each miss is replaced with the steps still unspent, its own write among them.
+    assert replaced == [(20, 15), (15, 14), (14, 13), (13, 12), (12, 11)]
+    assert authorization.grant.channels[CHANNEL] == wa.ChannelRange(0.0, 6.0)
+
+
+@pytest.mark.usefixtures("ledger")
+def test_a_channel_miss_and_an_expiry_carry_the_unspent_steps(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    authorization = _authorized(tmp_path, {CHANNEL: [0.0, 1.0]}, 20)
+    try:
+        for _ in range(5):
+            _write(authorization, CHANNEL, 0.5)
+        new_channel = _write(authorization, STOP, 1.0)
+        authorization.grant = replace(authorization.grant, expires_at_ns=time.time_ns() - 1)
+        expired = _write(authorization, CHANNEL, 0.5)
+    finally:
+        authorization.release()
+
+    assert new_channel == (20, 15)
+    assert expired == (15, 14)
+    assert authorization.grant.expires_at_ns > time.time_ns()
+
+
+@pytest.mark.usefixtures("ledger")
+def test_an_exhausted_budget_still_grows(tmp_path: Path) -> None:
+    authorization = _authorized(tmp_path, {CHANNEL: [0.0, 1.0]}, 3)
+    try:
+        for _ in range(3):
+            _write(authorization, CHANNEL, 0.5)
+        exhausted = _write(authorization, CHANNEL, 0.5)
+        for _ in range(write_grant.EXTRA_STEPS_FLOOR - 1):
+            _write(authorization, CHANNEL, 0.5)
+        # A miss on a budget with no step left for it grows as an exhausted one does.
+        out_of_range_and_empty = _write(authorization, CHANNEL, 2.0)
+    finally:
+        authorization.release()
+
+    assert exhausted == (3, write_grant.EXTRA_STEPS_FLOOR)
+    assert out_of_range_and_empty == (write_grant.EXTRA_STEPS_FLOOR, write_grant.EXTRA_STEPS_FLOOR)
+
+
+@pytest.mark.usefixtures("ledger")
+def test_a_full_ring_orm_past_a_survey_cut_short_stays_within_one_authorization(
+    tmp_path: Path,
+) -> None:
+    """The run a survey stopped inside corrector 136 of 144 asked for: 819 of its 864 writes."""
+    kicks = (-1.0, -0.5, 0.0, 0.5, 1.0)
+    run = [(f"C{c}:SP", value) for c in range(RING) for value in (*kicks, 0.0)]
+    seen: dict[str, list[float]] = {}
+    for address, value in run[:819]:
+        low, high = seen.get(address, [value, value])
+        seen[address] = [min(low, value), max(high, value)]
+    authorization = _authorized(tmp_path, seen, 819 + write_grant.EXTRA_STEPS_FLOOR)
+    try:
+        budgets = [step for address, value in run for step in _write(authorization, address, value)]
+    finally:
+        authorization.release()
+
+    # The 45 writes past the survey widen the grant one value at a time; the
+    # budget grows only when it is spent, never with each miss.
+    assert max(budgets) == 819 + write_grant.EXTRA_STEPS_FLOOR
+    assert set(authorization.grant.channels) == {address for address, _ in run}
