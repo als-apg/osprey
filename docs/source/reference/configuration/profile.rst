@@ -355,8 +355,8 @@ the framework reads and what it falls back to when no line spells it.
 That is the shape ``osprey init --preset demo`` writes, with the
 timezone changed and a per-type limits block added. Pointing the same deployment at a real machine
 (``control_system.type: epics``) is a larger edit than the one line, because
-the ``va_archiver:`` block the preset ships records a machine the deployment
-would no longer be baselined on. ``osprey build`` refuses it rather than
+the ``va_archiver:`` block the preset ships records a machine that would no
+longer be the deployment's default target. ``osprey build`` refuses it rather than
 rendering it. The tier key needs no change: it is target-blind
 (:ref:`write-safety-config`). See
 :doc:`/how-to/control-systems/use-virtual-accelerator`.
@@ -1386,13 +1386,16 @@ block (see :ref:`va-two-venues`):
      - Default
      - Meaning
    * - ``control_system.connector.virtual_accelerator.serving``
-     - ``served``
-     - ``served`` reaches the container over Channel Access and PVAccess;
+     - ``container``
+     - The venue. ``container`` reaches the simulator's container over Channel
+       Access and PVAccess;
        ``in_process`` runs the same simulator inside the process that asks,
        with no network and no container. A ``control_system`` section that
        states no ``type`` gets the simulator in process, and this key is not
        read. ``in_process`` is refused on a deployment whose own type is not
-       ``virtual_accelerator``.
+       ``virtual_accelerator``. ``served``, the old name of ``container``, is
+       refused. The stand-in always runs in its container, and a ``serving``
+       key under ``control_system.connector.live_standin`` is refused.
    * - ``control_system.connector.virtual_accelerator.response_delay_ms``
      - ``10``
      - Milliseconds the simulator in process waits before it answers. Read in
@@ -1467,9 +1470,9 @@ machine's alone — the stand-in's equivalent is the ``live_standin`` line itsel
   port this profile spends, or with a hand-authored virtual-accelerator gateway
   port — the simulator and its stand-in are two endpoints, never one;
 - ``control_system.type: live_standin`` on a profile that sets no
-  ``virtual_accelerator.live_standin`` — a baseline naming a machine the
+  ``virtual_accelerator.live_standin`` — a default target naming a machine the
   deployment does not stand up;
-- a ``va_archiver`` block beside a stand-in on a baseline that is neither
+- a ``va_archiver`` block beside a stand-in on a default target that is neither
   simulated nor the stand-in, since the recorder would sample one machine into a
   store the deployment reads as another's.
 

@@ -195,7 +195,7 @@ The simulator serves the channels of ``build/facility.json``, which
 ``osprey build`` writes from ``facility/``, inside this process — that is
 the whole trick behind a five-minute first session. The session is on the
 ``va`` target, and the control-target chip in the web terminal's sidebar reads
-"Simulator". Any other
+"Virtual". Any other
 address is answered with ``<address> is not a channel of this facility``, for
 example ``ANY:RANDOM:NAME is not a channel of this facility``. Try:
 
@@ -279,8 +279,8 @@ Do **not** edit ``build/config.yml`` instead — that file is generated output,
 and your edit would vanish on the next build.
 
 The deployment now *may* write, but your switch is still off. Click the
-control-target chip in the sidebar (``● Simulator · writes off``) and move the
-simulator to *asked* (:ref:`web-terminal-session-posture`). A write asked for
+control-target chip in the sidebar (``● Virtual · writes off``) and move the
+virtual accelerator to *asked* (:ref:`web-terminal-session-posture`). A write asked for
 with the switch off is refused with a line telling you to do exactly that.
 
 Step 8: Write with the Guards Watching

@@ -89,7 +89,7 @@ not hold stops the build with a ``profile-invalid`` line that lists the valid
 names.
 
 A tier's list applies when its simulator is served in process: each
-process holds its own composite. On a tier whose baseline target is a
+process holds its own composite. On a tier whose default target is a
 served ``va`` or ``standin`` the deployment's container serves the deployment's
 list, so a tier that sets the key there stops the build with
 ``profile-invalid``.

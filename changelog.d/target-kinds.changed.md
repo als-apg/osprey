@@ -1,0 +1,1 @@
+**Breaking change:** the virtual accelerator's target kind is `virtual` (was `simulator`) and its default label is Virtual; code that compares a kind with `simulator` must compare with `virtual`. The stand-in's kind is `rehearsal` wherever its block dials this deployment's own stand-in, and `real` otherwise, and the roster's `real_machine` follows that kind.

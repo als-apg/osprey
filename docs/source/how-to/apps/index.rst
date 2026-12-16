@@ -89,7 +89,7 @@ A write started from the panel (a button such as *Apply…*) opens the panel's o
 confirmation with the exact setpoints. A write the agent starts shows in the
 chat as an **approval card** when the operator's switch for that machine is at
 *asked*: the card names the app, the tool, the machine (*Live — writes move
-hardware*, *Simulator — nothing moves*), the switch position, and then the
+hardware*, *Virtual — nothing moves*), the switch position, and then the
 text the app wrote for it, filled in from the backend's state — the channel,
 the new value and the current readback, or one line per channel for a write of
 several setpoints.

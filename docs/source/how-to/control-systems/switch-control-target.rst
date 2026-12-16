@@ -37,45 +37,54 @@ you run it against the simulator, look at what it did, and then run it for
 real. You do this in one sitting, with the same tools, the same limits and the
 same approval prompts on both.
 
-Three machines
---------------
+Three control targets
+---------------------
 
-A **control target** names a machine, and OSPREY knows three of them. A
-deployment has the ones its config describes, which is often two:
+OSPREY knows three **control targets**. A deployment has the ones its config
+describes, which is often two:
 
 .. list-table::
    :header-rows: 1
-   :widths: 14 14 72
+   :widths: 12 14 12 62
 
    * - Target
      - Web Terminal label (default)
-     - The machine it names
+     - Kind
+     - What it is
    * - ``live``
      - *Live*
+     - ``real``
      - The facility's own control system: the gateways written under
        ``control_system.connector.epics``. A write here moves real hardware.
        ``osprey build`` never rewrites that block, so ``live`` means the same
        machine on every deployment.
    * - ``va``
-     - *Simulator*
+     - *Virtual*
+     - ``virtual``
      - The virtual accelerator: a simulator this deployment stands up. It
        serves the same channel names, either from its container over real
        Channel Access or in this process (see :ref:`va-two-venues`). A write
        here moves nothing real.
    * - ``standin``
      - *Rehearsal*
+     - ``rehearsal``
      - The **live stand-in**: a second soft IOC the deployment runs for itself,
        configured from its own ``control_system.connector.live_standin`` block.
        It is a machine of its own, not a relabelled ``live``. It is operated
        like the real one, which is what makes it worth rehearsing on.
 
-Two more terms run through this page:
+Three more terms run through this page:
+
+- **Kind.** What a target is: ``real``, ``rehearsal`` or ``virtual``. ``live``
+  is ``real`` and ``va`` is ``virtual``. ``standin`` is ``rehearsal`` when the
+  config shows its endpoint to be the stand-in this deployment runs, and
+  ``real`` otherwise. Every surface shows the same kind.
 
 - **Stand-in.** *Live stand-in*, *stand-in* and *Rehearsal* all name the
   ``standin`` target. The build-profile key
   ``virtual_accelerator.live_standin: true`` deploys it, and
-  ``control_system.type: live_standin`` makes it the baseline.
-- **Baseline.** The target a deployment starts on before anything has ever
+  ``control_system.type: live_standin`` makes it the default target.
+- **Default target.** The target a deployment starts on before anything has ever
   switched it, and the one it comes home to. ``control_system.type`` sets it.
 
 .. note::
@@ -157,7 +166,7 @@ about the tools changes; only the machine behind them does.
 Go live
 -------
 
-A deployment baselined on the stand-in (``control_system.type: live_standin``)
+A deployment whose default target is the stand-in (``control_system.type: live_standin``)
 starts on ``standin``. There, going to the real machine is one tool call: the
 same call, and the same prompts, as on a deployment that never had a stand-in
 at all. The ``demo`` preset starts on the simulator (``va``) instead, so there
@@ -198,7 +207,7 @@ gateway. A deployment whose live block is on another protocol has nothing for
 it to dial. The refusal names the connector type, rather than sending you to
 author a gateways table your control system has no use for. It is not a fault
 in the config, and it does not touch the machine. The deployment still runs on
-that control system, and its own baseline is still where a session comes home
+that control system, and its own default target is still where a session comes home
 to. What the switch cannot do is move a session onto it.
 
 **The gateways** (``gateways_missing``).
@@ -237,15 +246,15 @@ can put one machine's readings into another machine's past. See
 `Rehearse on a stand-in live machine`_ for whose history each target is shown.
 
 There is one exemption. A deployment can always come **home** to its own
-baseline, whichever of the three that is, with none of the gates above
+default target, whichever of the three that is, with none of the gates above
 applied. That covers the acknowledgment and the gateway and probe-channel
 checks.
 
 Stranding a deployment away from the machine it was built for is the less
-safe outcome of the two. Without the exemption, a half-authored baseline would
+safe outcome of the two. Without the exemption, a half-authored default target would
 be a machine that a session can leave and never come back to. Half-authored
 means no gateways yet, the probe channel still commented out, or a machine
-reached over something other than Channel Access. Where the baseline names a
+reached over something other than Channel Access. Where the default target names a
 probe channel, the return is proven with it like any other switch. Where it
 does not, the return is made unprobed and the controls server's log says so.
 
@@ -254,7 +263,7 @@ Three things still refuse, coming home as much as going out:
 - a target that resolves to no ``control_system.connector`` block at all;
 - a ``standin`` block pointed at something other than the stand-in this
   deployment runs;
-- a baseline whose connector block derives no endpoint at all. It publishes no
+- a default target whose connector block derives no endpoint at all. It publishes no
   reachability row. So while a controls server is live, it is still refused as
   ``reachability_unknown``: the switch gate's reachability rung is
   direction-blind and has nothing to read.
@@ -264,7 +273,7 @@ None of the three is a machine the switch can prove it came home to.
 Coming home
 -----------
 
-Ask for the baseline and the switch runs like any other, under the exemption
+Ask for the default target and the switch runs like any other, under the exemption
 above.
 
 Nothing else brings a deployment home. The control target and each login's
@@ -288,7 +297,7 @@ other one as a row.
    .. grid-item::
 
       .. image:: /_static/screenshots/control_target_popover_light.png
-         :alt: The control-target popover in the light theme, showing the Simulator card with its writes switch, and rows for Live and Rehearsal
+         :alt: The control-target popover in the light theme, showing the Virtual card with its writes switch, and rows for Live and Rehearsal
          :width: 100%
 
    .. grid-item::
@@ -297,8 +306,8 @@ other one as a row.
          :alt: The control-target popover in the dark theme
          :width: 100%
 
-The popover on the tutorial deployment, whose baseline is the simulator: the
-*Simulator* card, *Live* still ``not set up``, and *Rehearsal* a **Switch to**
+The popover on the tutorial deployment, whose default target is the virtual accelerator: the
+*Virtual* card, *Live* still ``not set up``, and *Rehearsal* a **Switch to**
 away. Captured with OSPREY |captured_control_target_popover|.
 
 Each machine carries:
@@ -384,7 +393,7 @@ channel the switch reads to prove that target is reachable.
        deployment whose simulator names none gets none here either.
 
 A target with no ``probe_channel`` is never switched to, and the roster says
-so by name. The one exception is the deployment's own baseline: the
+so by name. The one exception is the deployment's own default target: the
 deployment comes home to it unprobed rather than making it unreachable. So
 naming the live machine's probe channel is a deliberate act by whoever knows
 the facility. It is the same posture as the acknowledgment key above.
@@ -416,7 +425,7 @@ itself:
 .. note::
 
    Changing the target is **not** a config change and not a rebuild.
-   ``control_system.type`` only sets the deployment's baseline: the target it
+   ``control_system.type`` only sets the deployment's default target: the target it
    starts on before anything has ever switched it, and the one it comes home
    to. The agent's own setup guidance carries the same rule in its hot/cold
    settings table. Target changes go through ``control_target_set``. Nobody
@@ -442,9 +451,9 @@ answered.
        not. The reason is the same word the switch itself would refuse with, so
        the two can never tell you different stories.
    * - ``eligible_from_baseline``
-     - The same question, asked as if the deployment sat on its own baseline.
+     - The same question, asked as if the deployment sat on its own default target.
        This is the static view, unaffected by where the deployment happens to
-       be. Take a live-baseline deployment with no acknowledgment set,
+       be. Take a deployment whose default target is ``live`` with no acknowledgment set,
        currently on the simulator. This field reads ``false`` for ``live``
        while ``available_now`` reads ``true``. That is the coming-home
        exemption made visible, not a contradiction.
@@ -516,7 +525,7 @@ usable right now".
    * - **This run is read-only**
      - The deployment was started in read-only mode, which is a claim about the
        whole run. A switch changes control-system state, so a read-only
-       deployment stays on its baseline. Re-run without read-only mode.
+       deployment stays on its default target. Re-run without read-only mode.
    * - **An execution is in flight**
      - A python execution or a notebook cell is running, and it was launched
        against the target it started on. Wait for it to finish or stop it, then
@@ -582,11 +591,11 @@ must not quietly land on another.
   the same way and says to re-run the cell, because a kernel re-reads the
   target before every cell (:doc:`../web-terminal/notebooks`).
 
-Finally, two surfaces stay deliberately pinned to the deployment baseline while
+Finally, two surfaces stay deliberately pinned to the deployment's default target while
 the deployment is switched. They say so rather than following along:
 
 - Driving a Phoebus widget is refused.
-- ``osprey health`` keeps reporting against the baseline, with an added line
+- ``osprey health`` keeps reporting against the default target, with an added line
   naming the targets.
 
 Both talk to the deployment's own configured stack, which a switch does not
@@ -627,7 +636,7 @@ OSPREY tells you which machine you are on at every step:
 
   If the target cannot be read at all, the line says so explicitly instead of
   disappearing. The web terminal names the same machines by what they are
-  (*Live*, *Rehearsal*, *Simulator*, or the deployment's own configured names)
+  (*Live*, *Rehearsal*, *Virtual*, or the deployment's own configured names)
   and keeps these technical labels on its tooltips.
 - **Results and artifacts are stamped.** Archive reads carry the control
   target and the archiver that served them, so a saved plot still says what it
@@ -636,7 +645,7 @@ OSPREY tells you which machine you are on at every step:
   stream as work happens. It also shows on the :ref:`control-target chip
   <web-terminal-session-posture>` in the header, which names the machine the
   deployment stands on and the write state on *that* machine:
-  ``● Simulator · writes allowed``, ``● Live · writes locked``. The write
+  ``● Virtual · writes allowed``, ``● Live · writes locked``. The write
   state is per machine, so a deployment can arm its simulator and leave the
   live machine read-only. The chip is where that shows.
 
@@ -664,9 +673,9 @@ than something to retry.
 Setting ``bluesky.second_lane: true`` in the build profile renders a second
 complete lane. Which machine each lane serves is **derived**, never authored:
 
-- The first lane serves the deployment's baseline.
-- The second lane covers the other machine of interest. A ``live`` or
-  ``standin`` baseline gets a ``va`` lane, and a ``va`` baseline gets a
+- The first lane serves the deployment's default target.
+- The second lane covers the other control target of interest. A ``live`` or
+  ``standin`` default target gets a ``va`` lane, and a ``va`` default target gets a
   ``live`` lane.
 
 A ``standin`` lane dials the co-deployed soft IOC by name, so there is nothing

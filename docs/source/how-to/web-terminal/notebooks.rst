@@ -181,7 +181,7 @@ terminal the kernel belongs to, and nobody else's.
 A cell carries no target at all in two cases: the deployment's control-context
 record is missing or unreadable, or it names a machine this deployment cannot
 build --- a target whose connector block was never rendered, or was removed
-under it. Reads then answer from the deployment's baseline target and every
+under it. Reads then answer from the deployment's default target and every
 write is refused. The first case clears itself as soon as the web terminal has
 written the record; the second is a configuration gap and stays until somebody
 fixes it.

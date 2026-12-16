@@ -1,0 +1,1 @@
+**Breaking change:** the virtual accelerator's venue is written `serving: container` (the default) or `serving: in_process`; `serving: served` is refused and the build names `container` as the value to write. A `serving` key under `control_system.connector.live_standin` is refused, because the stand-in always runs in its container.
