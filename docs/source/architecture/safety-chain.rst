@@ -355,19 +355,18 @@ None of the six paths remembers what it moved. Each write is checked on its own,
 script, a plan or a cell that stops half way leaves the machine where it stopped. A *guarded
 run* adds a lock around a run's writes. A run, which owns its target for a stretch of many
 writes, takes it; a single write does not. Three kinds of run take part: Python the agent
-wrote and a pyAML tool, both in the executor's sandbox, and a Bluesky plan that writes. A
-channel write, a notebook cell, a panel write and an optimizer run do not hold the lock, and
-nothing puts back what any path moved.
+wrote and a pyAML tool, both in the executor's sandbox, and a Bluesky plan that writes.
+Nothing puts back what any path moved.
 
 **One run per machine.** A read-write Python run and a pyAML tool run each hold a lock on
 their control target for as long as they run, from whichever terminal, job or container of
 the deployment they were launched. A Bluesky plan takes the lock on its lane's target at its
-first write and holds it until the RunEngine is done with it; a paused plan keeps it. A second run on that target,
-of any of the three kinds, is refused naming what holds it: a script or a pyAML tool before
-it starts, a plan before its first write is sent. A plan refused this way fails, and its
-queue stops. The lock is between these three kinds of run only; it keeps no channel write,
-cell, panel write or optimizer run off the machine. A lane whose worker runs outside the deployment does
-not take the lock.
+first write and holds it until the RunEngine is done with it; a paused plan keeps it. A
+second run on that target, of any of the three kinds, is refused naming what holds it: a
+script or a pyAML tool before it starts, a plan before its first write is sent. A plan
+refused this way fails, and its queue stops. The lock is between these three kinds of run
+only; it keeps no channel write, cell, panel write or optimizer run off the machine. A plan
+on an external-worker lane takes no lock.
 
 **What a stopped tool leaves.** Nothing is written back. A pyAML tool that stops, fails or is
 interrupted leaves the machine where it stopped, and its result lists each setpoint it moved

@@ -45,13 +45,13 @@ One run per target
      - ``run.lock`` only
 
 The directory is deployment-wide: the deploy provisions it on the host and
-binds it at the same place in every container that runs the agent and in each
-lane's ``queueserver``, so a run started from a web terminal, a dispatched job,
+binds it at the same place in every container that runs the agent, and into
+each lane's ``queueserver``, so a run started from a web terminal, a dispatched job,
 a local ``osprey chat`` or the Bluesky queue contends for the same lock. The setgid directories let every identity of the
 deployment sharing their group take the lock.
 
 The lock is taken without waiting and held until the run ends. A second run
-on the same target, of any kind, is refused before it starts (see
+on the same target, of any kind, is refused (see
 `Refusals`_). A read-only run is refused before the lock is taken.
 
 Who holds it
@@ -84,9 +84,8 @@ Every plan the lane's RunEngine runs takes part, whether the bridge, a panel or
 an armed queue started it. A plan refused at its first write fails like any
 failed plan: the queue stops, the item goes back to the front of the queue and
 autostart is turned off. The lock is keyed by the lane's target. A degraded
-lane, whose writes the connector refuses, takes no lock. A lane served by a
-facility's own RunEngine (an external worker) runs no OSPREY worker, so its
-plans do not take the lock.
+lane, whose writes the connector refuses, takes no lock. An external-worker
+lane runs on the facility's own RunEngine, so its plans take no lock.
 
 Whose run it is
 ===============
@@ -212,8 +211,8 @@ object with these keys. The record is emptied on release.
      - The lock was taken without a record
 
 A refusal of a held target names each key the holder's record names, one
-line each; a key the record does not name has no line. The tool is named in the operator's
-words: a script (``execute``, ``execute_file``), a pyAML measurement, a
+line each; a key the record does not name has no line. The tool is named in
+the operator's words: a script (``execute``, ``execute_file``), a pyAML measurement, a
 Bluesky plan, or another guarded run when the record names no tool.
 
 ``run.lock`` is a regular file with one name, opened inside the target's
@@ -230,8 +229,8 @@ Refusals
 ========
 
 Each refusal is raised before the run's code starts, or, for a Bluesky plan,
-before its first write is sent. In the texts, ``<…>``
-stands for a value the refusal fills in. A refusal of the operating system
+before its first write is sent. In the texts, ``<…>`` stands for a value the
+refusal fills in. A refusal of the operating system
 itself (an ``OSError`` the lock file's open raises) is passed on as it is.
 
 .. list-table:: Refusals
