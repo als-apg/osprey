@@ -568,8 +568,8 @@ class _Mapper:
             return
         unit_scale = role in ("hcor", "vcor") or not any(lengths)
         scale = float(len(lengths)) if unit_scale else float(sum(lengths))
-        curve = self.calibration(name, model, model_type, scale)
-        if curve is None:
+        calibration = self.calibration(name, model, model_type, scale)
+        if calibration is None:
             return
         address, readback, unit, entry = self.resolve(reference)
         if address in self.setpoint_of:
@@ -601,7 +601,7 @@ class _Mapper:
                     "address": wired,
                     **self.where(names),
                     "engine": {"attribute": attribute, "index": index},
-                    "calibration": {"curve": curve},
+                    "calibration": calibration,
                 }
             )
         if entry is not None and (entry.low is not None or entry.high is not None):
@@ -611,9 +611,13 @@ class _Mapper:
     def calibration(
         self, name: str, model: Mapping[str, Any], model_type: str, scale: float
     ) -> dict[str, Any] | None:
-        """The facility curve of a magnet model, or ``None`` after reporting why not."""
+        """The facility calibration of a magnet model, or ``None`` after reporting why not.
+
+        A table carries its inverse, the same points the other way round,
+        which the engine starts the setpoint from.
+        """
         if model_type == IDENTITY_MODEL:
-            return {"linear": {"gain": 1.0 / scale, "offset": 0.0}}
+            return {"curve": {"linear": {"gain": 1.0 / scale, "offset": 0.0}}}
         factor = _float(model.get("calibration_factor"), 1.0)
         offset = _float(model.get("calibration_offset"), 0.0)
         if model.get("curve") is None:
@@ -621,18 +625,21 @@ class _Mapper:
                 self.miss(name, CURVE_MODEL, "calibration_factor 0")
                 return None
             gain = factor / (scale * self.brho)
-            return {"linear": {"gain": gain, "offset": -offset * gain}}
+            return {"curve": {"linear": {"gain": gain, "offset": -offset * gain}}}
         points = self.read.curves.get(name)
         if points is None:
             reason = self.read.unread_curves.get(name, "the curve could not be read")
             self.miss(name, CURVE_MODEL, f"curve: {reason}")
             return None
+        grid = [x for x, _ in points]
         values = [(y * factor + offset) / (scale * self.brho) for _, y in points]
-        steps = [b - a for a, b in zip(values, values[1:], strict=False)]
-        if len(points) < 2 or not (all(s > 0 for s in steps) or all(s < 0 for s in steps)):
+        if len(points) < 2 or not (_monotone(grid) and _monotone(values)):
             self.miss(name, CURVE_MODEL, "curve is not strictly monotone")
             return None
-        return {"table": {"grid": [x for x, _ in points], "values": values}}
+        return {
+            "curve": {"table": {"grid": grid, "values": values}},
+            "inverse": {"table": {"grid": values, "values": grid}},
+        }
 
     def bpm(self, name: str, section: dict[str, Any]) -> None:
         self.extra_keys(
@@ -883,6 +890,11 @@ def _device(name: str, klass: str, section: Mapping[str, Any]) -> dict[str, Any]
     if isinstance(section.get("description"), str):
         record["description"] = section["description"]
     return record
+
+
+def _monotone(points: list[float]) -> bool:
+    steps = [b - a for a, b in zip(points, points[1:], strict=False)]
+    return all(step > 0 for step in steps) or all(step < 0 for step in steps)
 
 
 def _float(value: Any, default: float) -> float:
