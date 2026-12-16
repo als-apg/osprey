@@ -174,9 +174,7 @@ answers ``execution_error`` with the saved measurement named in
 
 Computes one pyAML correction and stores it as a correction record. It runs
 read-only, so it holds no run lock and the sandbox's connector refuses every
-write, and asks for no approval. It reads the setpoints, and for a tune
-correction the tune monitor, then asks the view's correction tool for the
-strength change that moves the present values to the target.
+write, and asks for no approval.
 
 .. list-table:: ``pyaml_correct`` parameters
    :header-rows: 1
@@ -202,7 +200,8 @@ strength change that moves the present values to the target.
        ``chromaticity`` result. Required for ``"chromaticity"``, since pyAML
        reads the chromaticity by stepping the RF; refused for ``"tune"``.
 
-The build adds a correction to the view only when its response matrix has rank
+A view has a correction only when the model's measurement file lists ``trm``
+(tune) or ``crm`` (chromaticity) and the design-optics response matrix has rank
 2; without one, the build notes why and the call is refused. The result is the
 record and its name, ``record``:
 
@@ -216,8 +215,8 @@ record and its name, ``record``:
      - The correction and the model.
    * - ``view_sha256``
      - The digest of the pyAML view the correction was computed on.
-   * - ``array``
-     - The pyAML magnet array the correction writes.
+   * - ``array``, ``strength_unit``
+     - The pyAML magnet array the correction writes, and its strength unit.
    * - ``present``, ``target``, ``predicted``
      - Horizontal and vertical values before, asked for, and predicted by the
        view's response matrix after.
@@ -227,9 +226,6 @@ record and its name, ``record``:
      - One entry per magnet, in array order: ``magnet``, ``address``,
        ``before`` and ``after`` in the channel's unit, ``strength_before`` and
        ``strength_after`` in ``strength_unit``.
-
-The record is stored in the acting identity's state directory under the
-``sha256`` of its bytes; that digest is its name.
 
 ``pyaml_apply``
 ---------------

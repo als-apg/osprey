@@ -42,7 +42,7 @@ without one registers none of them (see :doc:`/how-to/pyaml/index`):
 - ``pyaml_measure`` measures a response matrix or the chromaticity on the
   control target through a generated script. Every write of one measurement
   is made under the control target's run lock.
-- ``pyaml_correct`` computes a tune or chromaticity correction in a readonly
+- ``pyaml_correct`` computes a tune or chromaticity correction in a read-only
   run and stores it as a correction record.
 - ``pyaml_apply`` writes a stored correction as one batch under the control
   target's run lock.
@@ -50,8 +50,8 @@ without one registers none of them (see :doc:`/how-to/pyaml/index`):
   in a sandbox child.
 
 The ``execute``, ``execute_file``, ``pyaml_measure``, ``pyaml_correct``,
-``pyaml_apply`` and ``model_response_matrix`` tool parameters and the JSON they return are
-documented in :doc:`/reference/contracts/python-executor`.
+``pyaml_apply`` and ``model_response_matrix`` tool parameters and the JSON they
+return are documented in :doc:`/reference/contracts/python-executor`.
 
 A deployment can also turn on code review. A second AI agent then reads the code
 before the operator is asked to approve it. The reviewer follows instructions the
