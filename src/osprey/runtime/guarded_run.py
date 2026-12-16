@@ -343,7 +343,7 @@ def guarded_run_target(target: str | None) -> str:
             stamp (:data:`osprey.runtime.ENV_CONTROL_TARGET`). An absent stamp
             and the executor's ``baseline`` both mean the deployment's own
             baseline target, and resolve to the name
-            :func:`osprey_connectors.types.baseline_target` gives the resolved
+            :func:`osprey_connectors.types.default_target` gives the resolved
             config's ``control_system`` section.
 
     Returns:
@@ -353,7 +353,7 @@ def guarded_run_target(target: str | None) -> str:
         GuardedRunDirError: If the name is not one of the control targets,
             which would otherwise become a directory of its own.
     """
-    from osprey_connectors.types import CONTROL_TARGETS, baseline_target
+    from osprey_connectors.types import CONTROL_TARGETS, default_target
 
     if target is None:
         from osprey.runtime import ENV_CONTROL_TARGET
@@ -363,7 +363,7 @@ def guarded_run_target(target: str | None) -> str:
         from osprey_connectors.workspace import load_osprey_config
 
         section = load_osprey_config().get("control_system")
-        target = baseline_target(section if isinstance(section, dict) else {})
+        target = default_target(section if isinstance(section, dict) else {})
     if target not in CONTROL_TARGETS:
         raise GuardedRunDirError(
             f"Unknown control target {target!r} for a guarded run. "

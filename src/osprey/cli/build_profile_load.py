@@ -55,7 +55,7 @@ from osprey_connectors.types import (
     SET_CONTROL_SYSTEM_TYPES,
     TARGET_STANDIN,
     TARGET_VA,
-    baseline_target,
+    default_target,
     retired_type_message,
     talks_to_network,
 )
@@ -1617,7 +1617,7 @@ def render_served_models_error(
     shorthand = resolved.get(CONNECTOR_PROFILE_KEY)
     if isinstance(shorthand, str) and shorthand.strip():
         section["type"] = shorthand.strip()
-    target = baseline_target(section)
+    target = default_target(section)
     if target not in (TARGET_VA, TARGET_STANDIN):
         return None
     try:

@@ -100,7 +100,7 @@ __all__ = [
     "WRITES_KEY",
     "archiver_settings_errors",
     "archiver_settings_key",
-    "baseline_target",
+    "default_target",
     "configured_targets",
     "connector_transport",
     "incomplete_limits_blocks",
@@ -319,7 +319,7 @@ INVENTED_HISTORY_TYPES = (VIRTUAL_ACCELERATOR, LIVE_STANDIN)
 
 #: The target each self-standing machine's type is the baseline of. A type
 #: absent from this table describes the facility's own machine, hence ``live``.
-_BASELINE_TARGETS: dict[str, ControlTarget] = {
+_DEFAULT_TARGETS: dict[str, ControlTarget] = {
     VIRTUAL_ACCELERATOR: TARGET_VA,
     LIVE_STANDIN: TARGET_STANDIN,
 }
@@ -633,7 +633,7 @@ def resolve_target(section: object, target: object) -> str:
     )
 
 
-def baseline_target(section: object) -> ControlTarget:
+def default_target(section: object) -> ControlTarget:
     """The target a deployment's own ``control_system:`` section selects.
 
     ``va`` for the simulator, in whichever venue its leaf names (a section
@@ -646,7 +646,7 @@ def baseline_target(section: object) -> ControlTarget:
     the supervisor, the switch predicate below, and every baseline-pinned reader
     — and three answers to it is three ways for one deployment to be described.
     """
-    return _BASELINE_TARGETS.get(resolve_control_system_type(section), TARGET_LIVE)
+    return _DEFAULT_TARGETS.get(resolve_control_system_type(section), TARGET_LIVE)
 
 
 def switch_capable(section: object) -> bool:
@@ -734,7 +734,7 @@ def configured_targets(section: object) -> list[ControlTarget]:
     """The targets a session on this deployment can actually be pointed at.
 
     In :data:`CONTROL_TARGETS` order, which is the order every render, roster
-    and state file reads them in. The deployment's :func:`baseline_target` is
+    and state file reads them in. The deployment's :func:`default_target` is
     always one of them — a session sits on it whether or not the config wrote a
     block for the connector ``control_system.type`` builds — and each of the
     others is here when :func:`target_configured` says so, which is the same
@@ -766,7 +766,7 @@ def configured_targets(section: object) -> list[ControlTarget]:
         malformed still has a baseline, and that one target is what such a
         deployment is on.
     """
-    baseline = baseline_target(section)
+    baseline = default_target(section)
     return [
         target
         for target in CONTROL_TARGETS

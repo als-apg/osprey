@@ -339,7 +339,7 @@ def _fallback_target(section: dict[str, Any]) -> str:
     """
     from osprey_connectors import types
 
-    target = types.baseline_target(section)
+    target = types.default_target(section)
     if target != types.TARGET_STANDIN:
         return target
     connectors = section.get("connector")

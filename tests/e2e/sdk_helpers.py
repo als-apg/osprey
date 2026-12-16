@@ -44,7 +44,7 @@ from osprey.port_layout import BLOCK_SIZE
 from osprey_connectors import control_context
 from osprey_connectors.identity import acting_identity
 from osprey_connectors.simulation.view import SimulatorView
-from osprey_connectors.types import WRITES_KEY, baseline_target
+from osprey_connectors.types import WRITES_KEY, default_target
 from osprey_connectors_tests._harness import ci_diagnostics
 from osprey_facility import source_tree
 from tests.e2e import refusals
@@ -647,7 +647,7 @@ def switch_record_path(repo: Path, owner: str) -> Path:
 def _default_switch_targets(repo: Path) -> list[str]:
     """The machine a fresh session on *repo* sits on: its baseline target."""
     section = _render_config(repo).get("control_system") or {}
-    return [baseline_target(section)]
+    return [default_target(section)]
 
 
 def set_switch_in_record(

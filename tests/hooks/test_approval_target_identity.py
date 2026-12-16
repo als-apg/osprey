@@ -687,8 +687,8 @@ def test_a_standin_baseline_deployment_names_its_lanes_for_the_standin(approval)
     standin = {"control_system": {"type": "live_standin"}}
     facility = {"control_system": {"type": "epics"}}
 
-    assert approval._baseline_target(standin) == "standin"
-    assert approval._baseline_target(facility) == "live"
+    assert approval._default_target(standin) == "standin"
+    assert approval._default_target(facility) == "live"
     assert approval._rendered_lanes(standin) == [("bluesky", "standin")]
 
 

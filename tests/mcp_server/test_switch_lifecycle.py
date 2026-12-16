@@ -29,7 +29,7 @@ from osprey.mcp_server.control_system.connector_host_manager import (
     DEFAULT_PROBE_TIMEOUT_S,
     NoConnectorHostError,
     SwitchError,
-    baseline_target,
+    default_target,
     switch_capable,
     target_display_metadata,
 )
@@ -1212,7 +1212,7 @@ class TestTheDestinationAlreadyAnswers:
 
         assert manager.has_child() is True
         assert len(manager.spawned) == 1
-        assert manager.active_target() == baseline_target(raw_config())
+        assert manager.active_target() == default_target(raw_config())
 
     async def test_ensure_started_on_a_named_target_still_starts(self, make_manager):
         manager = make_manager()
@@ -1867,9 +1867,9 @@ class TestVerificationRule:
 
 class TestConfigDerivedFacts:
     def test_baseline_is_va_only_for_a_virtual_accelerator_deployment(self):
-        assert baseline_target({"control_system": {"type": "virtual_accelerator"}}) == "va"
-        assert baseline_target({"control_system": {"type": "epics"}}) == "live"
-        assert baseline_target({}) == "va"
+        assert default_target({"control_system": {"type": "virtual_accelerator"}}) == "va"
+        assert default_target({"control_system": {"type": "epics"}}) == "live"
+        assert default_target({}) == "va"
 
     def test_display_metadata_carries_the_probe_channel_and_the_real_machine_flag(self):
         metadata = target_display_metadata(raw_config())

@@ -150,8 +150,8 @@ from osprey_connectors.types import (
     TARGET_STANDIN,
     TARGET_VA,
 )
-from osprey_connectors.types import baseline_target as types_baseline_target
 from osprey_connectors.types import configured_targets as types_configured_targets
+from osprey_connectors.types import default_target as types_default_target
 from osprey_connectors.types import switch_capable as types_switch_capable
 from osprey_connectors.write_target import KIND_BANNERS
 
@@ -183,7 +183,7 @@ __all__ = [
     "NoConnectorHostError",
     "RecoveryRecord",
     "SwitchError",
-    "baseline_target",
+    "default_target",
     "reset_target_state",
     "switch_capable",
     "target_display_metadata",
@@ -434,14 +434,14 @@ def _control_system_section(config: Any) -> Any:
     return config.get("control_system") if isinstance(config, dict) else None
 
 
-def baseline_target(config: Any) -> str:
+def default_target(config: Any) -> str:
     """The target this deployment's own config selects.
 
-    The whole-config spelling of :func:`osprey_connectors.types.baseline_target`,
+    The whole-config spelling of :func:`osprey_connectors.types.default_target`,
     for callers holding a rendered config rather than a ``control_system:``
     section.
     """
-    return types_baseline_target(_control_system_section(config))
+    return types_default_target(_control_system_section(config))
 
 
 def configured_targets(config: Any) -> list[str]:
@@ -791,7 +791,7 @@ class ConnectorHostManager:
         self._config = config
         self._lock = asyncio.Lock()
         self._child: _Child | None = None
-        self._baseline = baseline_target(config.raw)
+        self._baseline = default_target(config.raw)
         #: The target of record. It survives the death of a child: a session on
         #: 'va' whose child died is still a session on 'va', and saying
         #: otherwise would be inventing a switch nobody made.
@@ -852,7 +852,7 @@ class ConnectorHostManager:
         return {
             "target": self._target,
             "generation": self._generation,
-            "baseline_target": self._baseline,
+            "default_target": self._baseline,
             "started": self._started,
             "child_alive": child is not None,
             "child_pid": child.pid if child is not None else None,

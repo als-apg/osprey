@@ -256,7 +256,7 @@ async def test_queue_add_refuses_while_the_session_is_switched(deployment, basel
     assert session in envelope["error_message"]
     assert baseline in envelope["error_message"]
     assert envelope["details"]["control_target"] == session
-    assert envelope["details"]["baseline_target"] == baseline
+    assert envelope["details"]["default_target"] == baseline
 
 
 @pytest.mark.parametrize(("baseline", "session"), _SWITCHED)

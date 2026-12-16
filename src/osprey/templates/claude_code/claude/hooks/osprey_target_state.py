@@ -259,7 +259,7 @@ STANDIN_TYPES = (LIVE_STANDIN_TYPE,)
 
 #: The target each self-standing machine's type is the baseline of. A type
 #: absent from this table describes the facility's own machine, hence ``live``.
-_BASELINE_TARGETS = {
+_DEFAULT_TARGETS = {
     VIRTUAL_ACCELERATOR_TYPE: TARGET_VA,
     LIVE_STANDIN_TYPE: TARGET_STANDIN,
 }
@@ -946,13 +946,13 @@ def target_type(section, target):
     return None
 
 
-def _baseline_target(section):
+def _default_target(section):
     """The target *section* describes when nobody has switched.
 
     ``va`` for the simulator in either venue, ``standin`` for the live
     stand-in, and ``live`` for everything else.
     """
-    return _BASELINE_TARGETS.get(_resolved_type(section), TARGET_LIVE)
+    return _DEFAULT_TARGETS.get(_resolved_type(section), TARGET_LIVE)
 
 
 def _switch_capable(section):
@@ -990,7 +990,7 @@ def _configured_targets(section):
     Never raises and never empty: a section that is missing or malformed still
     has a baseline, and that one target is what such a deployment is on.
     """
-    baseline = _baseline_target(section)
+    baseline = _default_target(section)
     connector = section.get("connector") if isinstance(section, dict) else None
     targets = [baseline]
     for target in CONTROL_TARGETS:
@@ -1021,7 +1021,7 @@ def session_types(section):
     """
     if _switch_capable(section):
         return {target: target_type(section, target) for target in _configured_targets(section)}
-    return {_baseline_target(section): _resolved_type(section)}
+    return {_default_target(section): _resolved_type(section)}
 
 
 # -- process and record state ----------------------------------------------
@@ -2003,7 +2003,7 @@ def _rendered_lanes(config):
     when the config does not name it.
     """
     section = config.get("control_system") if isinstance(config, dict) else None
-    baseline = _baseline_target(section)
+    baseline = _default_target(section)
     lanes = []
     for key in _LANE_KEYS:
         block = _lane_block(config, key)
@@ -2047,7 +2047,7 @@ def _session_machine(config, hook_input):
     if result.get("reason") != REASON_NO_STATE or posture_unknown(hook_input):
         return UNRESOLVED
     section = config.get("control_system") if isinstance(config, dict) else None
-    return _baseline_target(section)
+    return _default_target(section)
 
 
 def hook_write_target(config, tool_name, short_name, hook_input):

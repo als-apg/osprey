@@ -32,7 +32,7 @@ from osprey_connectors import control_context, posture_store
 from osprey_connectors.control_system._base import ChannelWriteResult, WriteOutcome
 from osprey_connectors.errors import ChannelWriteBlockedError
 from osprey_connectors.refusals import refusal_phrase
-from osprey_connectors.types import baseline_target, configured_targets, resolve_target
+from osprey_connectors.types import configured_targets, default_target, resolve_target
 from osprey_connectors_tests._harness import state_dir_under, write_control_context
 from osprey_connectors_tests._write_fakes import arm_switch, turn_switch
 from osprey_connectors_tests.ipc._pool_connectors import WRITE_LOG_ENV
@@ -395,13 +395,13 @@ class TestTheKernelPool:
         assert not first.disconnected
         assert len(fake_pool[0].asked) == 1
 
-    def test_an_unstamped_cell_reads_the_baseline_target(self, monkeypatch, fake_pool):
+    def test_an_unstamped_cell_reads_the_default_target(self, monkeypatch, fake_pool):
         _serve(monkeypatch, SWITCHABLE)
         runtime._route_connector_through_pool()
 
         assert runtime.read_channel("SR:X") == "va-server/SR:X"
 
-        assert fake_pool[0].asked == [(baseline_target(SWITCHABLE), None)]
+        assert fake_pool[0].asked == [(default_target(SWITCHABLE), None)]
 
     def test_a_switch_in_flight_refuses_before_the_pool_is_built(self, monkeypatch, fake_pool):
         _serve(monkeypatch, SWITCHABLE)
@@ -435,7 +435,7 @@ class TestTheKernelPool:
         runtime.read_channel("SR:X")
 
         (pool,) = fake_pool
-        assert pool.asked == [(baseline_target(section), None)]
+        assert pool.asked == [(default_target(section), None)]
         assert runtime._runtime_connector is pool.handles[0]
 
     def test_an_in_process_deployment_beside_a_real_block_asks_for_va_never_live(

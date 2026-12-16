@@ -2259,16 +2259,16 @@ _TARGET_STANDIN = "standin"
 
 #: The target each self-standing machine's type is the baseline of. A type
 #: absent from this table describes the facility's own machine, hence ``live``.
-_BASELINE_TARGETS = {
+_DEFAULT_TARGETS = {
     _VIRTUAL_ACCELERATOR_TYPE: _TARGET_VA,
     _LIVE_STANDIN_TYPE: _TARGET_STANDIN,
 }
 
 
-def _baseline_target(config: dict) -> str:
+def _default_target(config: dict) -> str:
     """The target this deployment's config declares as its baseline.
 
-    The stdlib restatement of ``target_banner.resolve_baseline_target``, and the
+    The stdlib restatement of ``target_banner.resolve_default_target``, and the
     fallback a lane with no declared ``target`` takes — the same substitution
     ``lanes.discover_lanes`` makes host-side and ``queue_backend`` makes
     bridge-side, so all three answer "which target does this lane serve"
@@ -2290,7 +2290,7 @@ def _baseline_target(config: dict) -> str:
     cs_type = section.get("type") if isinstance(section, dict) else None
     if not isinstance(cs_type, str):
         return _TARGET_LIVE
-    return _BASELINE_TARGETS.get(cs_type, _TARGET_LIVE)
+    return _DEFAULT_TARGETS.get(cs_type, _TARGET_LIVE)
 
 
 def _lane_block(config: dict, lane_key: str) -> dict:
@@ -2307,13 +2307,13 @@ def _rendered_lanes(config: dict) -> list[tuple[str, str]]:
     and carries a ``target`` key only on a two-lane deploy — the single-lane
     block has never needed one, which is what keeps a single-lane prompt
     byte-for-byte what it always was. A lane without one therefore serves the
-    deployment BASELINE (:func:`_baseline_target`), which is the substitution
+    deployment BASELINE (:func:`_default_target`), which is the substitution
     both the host and the bridge make for the same block.
 
     Lane 1 is reported whether or not the config names it, because a config this
     hook could not read must not be able to make the default lane disappear.
     """
-    baseline = _baseline_target(config)
+    baseline = _default_target(config)
     lanes = [
         (key, _declared_lane_target(config, key) or baseline)
         for key in _LANE_KEYS
@@ -3840,7 +3840,7 @@ def _guarded_run_target(hook_input, read_record) -> str:
     record = read_record()
     target = _target_state.selected_target(record) if _target_state is not None else None
     if not isinstance(target, str):
-        return _baseline_target(load_osprey_config(hook_input))
+        return _default_target(load_osprey_config(hook_input))
     return target
 
 

@@ -87,7 +87,7 @@ _VA_LANE_URL = f"http://127.0.0.1:{_VA_LANE_PORT}"
 _LANE_ONE_TOKEN = "lane-one-launch-token"
 _VA_LANE_TOKEN = "va-lane-launch-token"
 
-# Connector type per deployment baseline, as `target_banner.resolve_baseline_target`
+# Connector type per deployment baseline, as `target_banner.resolve_default_target`
 # reads it.
 _BASELINE_TYPES = {"live": "epics", "va": "virtual_accelerator"}
 
@@ -372,7 +372,7 @@ async def test_a_single_lane_still_refuses_a_switched_session(deployment, baseli
 
     assert bridges.calls == []
     assert ctx["envelope"]["details"]["control_target"] == session
-    assert ctx["envelope"]["details"]["baseline_target"] == baseline
+    assert ctx["envelope"]["details"]["default_target"] == baseline
 
 
 async def test_a_single_lane_start_needs_no_lane(deployment):

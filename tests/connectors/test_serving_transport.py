@@ -28,8 +28,8 @@ from osprey_connectors.types import (
     TRANSPORT_CA,
     TRANSPORT_IN_PROCESS,
     VIRTUAL_ACCELERATOR,
-    baseline_target,
     connector_transport,
+    default_target,
     resolve_serving,
     resolve_target,
     speaks_channel_access,
@@ -104,7 +104,7 @@ def test_the_type_argument_overrides_the_section_type():
     "section", [None, {}, _va(IN_PROCESS)], ids=["no-type", "empty", "va-in-process"]
 )
 def test_the_in_process_simulator_baselines_on_va(section):
-    assert baseline_target(section) == TARGET_VA
+    assert default_target(section) == TARGET_VA
 
 
 def test_in_process_simulator_beside_a_live_block_is_switchable():

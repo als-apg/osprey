@@ -2842,11 +2842,11 @@ def _ca_name_servers(config):
         DEFAULT_VA_PORT,
         TARGET_STANDIN,
         TARGET_VA,
-        baseline_target,
+        default_target,
     )
 
     section = config.get("control_system")
-    target = baseline_target(section)
+    target = default_target(section)
     instance = {TARGET_VA: "virtual_accelerator", TARGET_STANDIN: "live_standin"}.get(target)
     if instance is not None:
         if instance not in (config.get("deployed_services") or []):

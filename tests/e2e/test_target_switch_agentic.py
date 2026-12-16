@@ -85,7 +85,7 @@ import yaml
 from osprey.agent_runner import await_mcp_ready, expected_mcp_servers, sdk_env
 from osprey.agent_runner.launcher import project_agent_cli_path
 from osprey.agent_runner.primitives import _ingest_tool_result
-from osprey.mcp_server.control_system.connector_host_manager import baseline_target
+from osprey.mcp_server.control_system.connector_host_manager import default_target
 from osprey.mcp_server.control_system.target_state import (
     INFLIGHT_FILE_GLOB,
     REPORT_FILE_GLOB,
@@ -1141,7 +1141,7 @@ def test_the_roster_makes_va_the_baseline_and_live_reachable(
       looks like the agent's fault.
     """
     config = switch_deployment.config
-    baseline = baseline_target(config)
+    baseline = default_target(config)
     assert baseline == "va", (
         f"the deployment baseline is {baseline!r}, not 'va' — a switch to the live machine "
         "would no longer be a move away from home, so the acknowledgment "

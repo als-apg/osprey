@@ -355,7 +355,7 @@ async def _pooled_connector_locked(target: str | None) -> Any:
     """
     global _connector_pool
 
-    from osprey_connectors.types import baseline_target
+    from osprey_connectors.types import default_target
 
     section = _control_system_section()
     if _connector_pool is None:
@@ -368,7 +368,7 @@ async def _pooled_connector_locked(target: str | None) -> Any:
         _connector_pool = ConnectorHostPool(
             section, config_file=str(resolve_config_path()), **options
         )
-    key = target if target is not None else baseline_target(section)
+    key = target if target is not None else default_target(section)
     logger.debug("Taking the connector for target %s from the connector-host pool", key)
     return await _connector_pool.connector(key)
 
@@ -381,11 +381,11 @@ def _pooled_writes_allowed(target: str | None) -> bool:
     its signature cache: one stat when it has not changed. Never raises.
     """
     from osprey_connectors import posture_store
-    from osprey_connectors.types import baseline_target
+    from osprey_connectors.types import default_target
 
     try:
         section = _control_system_section()
-        key = target if target is not None else baseline_target(section)
+        key = target if target is not None else default_target(section)
     except Exception:
         logger.debug("No write verdict for the pooled connector", exc_info=True)
         return False
@@ -526,7 +526,7 @@ async def _get_connector():
     stamped onto the instance so the reference monitor inside it reads the
     session posture for the target this run was launched against. An unstamped
     process is built for the deployment's baseline target
-    (:func:`osprey_connectors.types.baseline_target`), the machine the pooled
+    (:func:`osprey_connectors.types.default_target`), the machine the pooled
     path serves it as, so its writes are decided by that machine's switch.
 
     A sandbox reaches the build once and reuses it for its whole life. A
@@ -580,7 +580,7 @@ async def _get_connector():
 
         if _runtime_connector is None:
             from osprey_connectors.factory import ConnectorFactory
-            from osprey_connectors.types import baseline_target
+            from osprey_connectors.types import default_target
 
             config = _target_connector_config()
             if config is None:
@@ -594,9 +594,7 @@ async def _get_connector():
             # An unstamped process is on the deployment's baseline target, as the
             # pooled path serves it: the monitor then decides its writes by that
             # machine's switch rather than refusing a machine it cannot name.
-            target = (
-                stamp[0] if stamp[0] is not None else baseline_target(_control_system_section())
-            )
+            target = stamp[0] if stamp[0] is not None else default_target(_control_system_section())
             _runtime_connector = await ConnectorFactory.create_control_system_connector(
                 config=config, control_target=target
             )

@@ -553,10 +553,10 @@ def test_the_baseline_a_lane_falls_back_to_follows_the_control_system_type(appro
     """The baseline is read from the key the framework reads, and every other
     control-system type is the live machine — the direction a wrong answer must
     fail toward."""
-    assert approval._baseline_target({"control_system": {"type": "virtual_accelerator"}}) == "va"
-    assert approval._baseline_target({"control_system": {"type": "epics"}}) == "live"
-    assert approval._baseline_target({}) == "live"
-    assert approval._baseline_target({"control_system": "not-a-mapping"}) == "live"
+    assert approval._default_target({"control_system": {"type": "virtual_accelerator"}}) == "va"
+    assert approval._default_target({"control_system": {"type": "epics"}}) == "live"
+    assert approval._default_target({}) == "live"
+    assert approval._default_target({"control_system": "not-a-mapping"}) == "live"
 
 
 def test_a_start_on_an_unaddressable_lane_says_so_rather_than_unreachable(

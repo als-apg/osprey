@@ -41,7 +41,7 @@ from osprey_connectors.errors import (
 )
 from osprey_connectors.factory import ConnectorFactory, register_builtin_connectors
 from osprey_connectors.posture_store import RESERVED_OWNER_KWARG
-from osprey_connectors.types import baseline_target, resolve_target, speaks_channel_access
+from osprey_connectors.types import default_target, resolve_target, speaks_channel_access
 from scaffold_app import APP_NAME, CHANNEL_KEY, CHANNEL_SETTING, STATE_ROUTE, WRITE_ROUTE
 
 #: Where the deployment hands this application its rendered ``apps.<name>.config``.
@@ -103,7 +103,7 @@ async def build_connector(target: str) -> Any:
             f"this backend's Channel Access serves {_ca_target}, and a process has one "
             f"Channel Access context: restart the application to serve {target}"
         )
-    if os.environ.get("EPICS_CA_NAME_SERVERS") and target == baseline_target(section):
+    if os.environ.get("EPICS_CA_NAME_SERVERS") and target == default_target(section):
         # In its container: compose names the baseline's name server. The config's
         # gateways are the host's view, and connecting through them would replace it.
         # Any other target is reached through its own gateways.

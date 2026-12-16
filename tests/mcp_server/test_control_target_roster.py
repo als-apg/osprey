@@ -698,7 +698,7 @@ class TestThreeTargetRoster:
 
         assert set(rows) == {"live", "va", "standin"}
         assert payload["summary"]["target"] == "standin"
-        assert payload["summary"]["baseline_target"] == "standin"
+        assert payload["summary"]["default_target"] == "standin"
 
         # The stand-in is where the session is, so it is unavailable for the one
         # truthful reason — not because anything about it is misconfigured.

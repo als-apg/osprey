@@ -29,7 +29,7 @@ from osprey_connectors.config import get_config_value
 from osprey_connectors.factory import ConnectorFactory, register_builtin_connectors
 from osprey_connectors.simulation.engines import curve_from_record, evaluate
 from osprey_connectors.simulation.view import SimulatorView
-from osprey_connectors.types import TARGET_VA, baseline_target, resolve_target
+from osprey_connectors.types import TARGET_VA, default_target, resolve_target
 from osprey_connectors.workspace import resolve_config_path
 
 #: How long one served answer may take, connect and every read together. Well under
@@ -86,7 +86,7 @@ def _section() -> dict[str, Any]:
 
 def baseline() -> str:
     """The deployment's baseline control target."""
-    return str(baseline_target(_section()))
+    return str(default_target(_section()))
 
 
 async def build_connector(target: str) -> Any:
@@ -98,7 +98,7 @@ async def build_connector(target: str) -> Any:
     section = _section()
     kind = resolve_target(section, target)
     config = {**section, "type": kind}
-    if os.environ.get("EPICS_CA_NAME_SERVERS") and target == baseline_target(section):
+    if os.environ.get("EPICS_CA_NAME_SERVERS") and target == default_target(section):
         connectors = dict(section.get("connector") or {})
         block = {k: v for k, v in (connectors.get(kind) or {}).items() if k != "gateways"}
         config["connector"] = {**connectors, kind: block}

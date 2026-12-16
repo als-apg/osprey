@@ -33,7 +33,7 @@ from osprey_connectors import control_context, posture_store
 from osprey_connectors.types import (
     CONTROL_TARGETS,
     TARGET_LIVE,
-    baseline_target,
+    default_target,
     published_machine_kind,
 )
 
@@ -215,7 +215,7 @@ def _lane_block(config: object, lane_key: str) -> Mapping[str, object]:
 
 def _rendered_lanes(config: object) -> list[tuple[str, str]]:
     """``[(lane key, the target it serves)]`` in render order; lane one always present."""
-    baseline = baseline_target(_section(config))
+    baseline = default_target(_section(config))
     lanes: list[tuple[str, str]] = []
     for key in _LANE_KEYS:
         block = _lane_block(config, key)
@@ -259,7 +259,7 @@ def _session_machine(
         stamped = posture_store.stamped_agent_data_root() is not None
     if status != "missing" or not stamped:
         return UNRESOLVED
-    return baseline_target(_section(config))
+    return default_target(_section(config))
 
 
 def write_target_for_tool(

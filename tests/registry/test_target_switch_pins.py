@@ -254,7 +254,7 @@ def test_the_approval_hooks_lane_literals_match_the_frameworks() -> None:
 def test_the_approval_hooks_target_literals_match_the_frameworks() -> None:
     """The same drift guard for the target vocabulary the lane map is built on.
 
-    The hook restates ``resolve_baseline_target`` in stdlib terms to give a lane
+    The hook restates ``resolve_default_target`` in stdlib terms to give a lane
     with no declared target the deployment baseline — the substitution the host
     and the bridge both make. That restatement is only correct while these
     literals are the framework's own: rename a connector type and the hook would
@@ -276,7 +276,7 @@ def test_the_approval_hooks_target_literals_match_the_frameworks() -> None:
     assert hook._TARGET_STANDIN == TARGET_STANDIN
     assert hook._VIRTUAL_ACCELERATOR_TYPE == connector_types.VIRTUAL_ACCELERATOR
     assert hook._LIVE_STANDIN_TYPE == connector_types.LIVE_STANDIN
-    assert hook._BASELINE_TARGETS == connector_types._BASELINE_TARGETS
+    assert hook._DEFAULT_TARGETS == connector_types._DEFAULT_TARGETS
 
 
 # ---------------------------------------------------------------------------
@@ -388,7 +388,7 @@ def test_the_reader_derives_targets_exactly_as_the_framework_does(connector, bas
     reader = _reader()
     section = {"type": baseline_type, "connector": connector}
 
-    assert reader._baseline_target(section) == connector_types.baseline_target(section)
+    assert reader._default_target(section) == connector_types.default_target(section)
     assert reader._live_type(section) == _framework_target_type(section, "live")
     for target in connector_types.CONTROL_TARGETS:
         assert reader.target_type(section, target) == _framework_target_type(section, target)
@@ -423,7 +423,7 @@ def test_the_reader_reaches_the_standin_only_where_a_deployment_has_one() -> Non
         reachable = (
             connector_types.configured_targets(section)
             if connector_types.switch_capable(section)
-            else [connector_types.baseline_target(section)]
+            else [connector_types.default_target(section)]
         )
         assert sorted(reader.session_types(section)) == sorted(reachable)
     assert "standin" not in reader.session_types(without)

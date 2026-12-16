@@ -1401,7 +1401,7 @@ def _configured_target_names(section: Any) -> tuple[str, ...]:
         return ()
 
 
-def _baseline_target(section: Any) -> str:
+def _default_target(section: Any) -> str:
     """The control target this deployment's own config selects.
 
     ``live`` for a render nobody can classify, which is where every other
@@ -1412,9 +1412,9 @@ def _baseline_target(section: Any) -> str:
     if section is UNREADABLE:
         return "live"
     try:
-        from osprey_connectors.types import baseline_target
+        from osprey_connectors.types import default_target
 
-        return str(baseline_target(section))
+        return str(default_target(section))
     except Exception:  # a render we cannot classify is `live`
         logger.warning("Could not resolve the deployment's baseline control target")
         return "live"
@@ -1568,7 +1568,7 @@ def _target_request_facts(app: Any, config_path: Path | None) -> _TargetRequestF
         config=config,
         config_path=str(config_path) if config_path else None,
         section=section,
-        baseline=_baseline_target(section),
+        baseline=_default_target(section),
         in_flight=in_flight,
         reports=_live_reports(),
         kernel_names=_notebook_names(app, in_flight),
@@ -2951,7 +2951,7 @@ def _posture_view(
     reports = _live_reports()
     login = acting_identity()
 
-    baseline = _baseline_target(section)
+    baseline = _default_target(section)
     control_target = record.target if record is not None else baseline
 
     configured = list(_configured_target_names(section))
