@@ -262,11 +262,11 @@ dashboard scores each test on its first attempt, without reruns:
         - 46/48
         - 20 s
       * - ``Qwen4-35B-A3B-FP8`` (vLLM, one H200)
-        - 81/84
+        - 80/84
         - 47/48
         - 15 s
       * - ``gemma-4`` (CBORG)
-        - 57/84
+        - 58/84
         - 27/48
         - 36 s
       * - ``Muse Glimmer 30B`` (vLLM)
@@ -274,14 +274,13 @@ dashboard scores each test on its first attempt, without reruns:
         - 27/48
         - 88 s
       * - ``Nemotron 3.5 Lightning`` (vLLM)
-        - 49/84
+        - 50/84
         - 27/48
         - 18 s
 
    Claude times include a long-distance network round trip to the hosted
-   gateway. Two of Haiku's Tier 1 runs failed on a bridge bug that stopped a
-   full-ring orbit-response plan at launch. After the fix, that test passed on
-   rerun, and the row counts it.
+   gateway. The orbit-response test was rerun for every model after a bridge
+   fix, and the Tier 1 column counts the rerun.
 
 .. seealso::
 
