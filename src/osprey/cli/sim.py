@@ -125,8 +125,8 @@ _target_option = click.option(
     default=None,
     help=(
         "The simulator instance whose scenario set is meant: va, or standin for the "
-        "live stand-in. Defaults to the deployment's own target when that is one of "
-        "the two, else va."
+        "live stand-in. Defaults to the default target when that is one of the two, "
+        "else va."
     ),
 )
 
@@ -136,8 +136,8 @@ def _resolve_sim_target(
 ) -> tuple[str, bool, bool]:
     """The simulator target a command acts on, whether its lines name it, and whether it is shared.
 
-    A command that names none acts on the deployment's own target when this
-    deployment runs that instance, else on ``va``. The lines name the target
+    A command that names none acts on the default target when that is a
+    simulator target, else on ``va``. The lines name the target
     when the caller did, or when the deployment runs more than one simulator
     instance; a deployment with one prints what it always did.
 
@@ -149,7 +149,9 @@ def _resolve_sim_target(
 
     Exits with the fix when the target is ``standin`` on a deployment that runs
     no stand-in, or whose render gives the stand-in no set of its own: a set
-    written there would be read by nothing.
+    written there would be read by nothing. That holds as well when the target
+    is ``standin`` only because it is the default target: the command is
+    refused rather than moved to ``va`` without saying so.
     """
     from osprey.deployment.compose_generator import render_shares_scenario_state
     from osprey.simulation.targets import (
@@ -182,8 +184,14 @@ def _resolve_sim_target(
     if shared:
         return TARGET_VA, False, True
     resolved = default_simulator_target(config) if target is None else target
-    if resolved not in deployed:
-        resolved = TARGET_VA
+    if resolved == TARGET_STANDIN and TARGET_STANDIN not in deployed:
+        output.fail(
+            "The default target is the stand-in, which this deployment does not run",
+            "With no --target the command would act on the stand-in's scenario set, "
+            "which no simulator instance here reads.",
+            f"name the set with --target {TARGET_VA}",
+        )
+        raise SystemExit(1)
     return resolved, target is not None or len(deployed) > 1, False
 
 
@@ -336,11 +344,13 @@ def list_command(repo: Path | None, target: str | None) -> None:
     help="The control target to report on. Defaults to the deployment's own.",
 )
 def status_command(repo: Path | None, target: str | None) -> None:
-    """Show each served physics model's status and the log it writes.
+    """Show each simulated model's status and the log it writes.
 
     A model prints ``ok`` while it serves, ``no deck`` when it names no deck
     and wires nothing (it is not built, by design), and ``FAILED`` with its
-    error otherwise. The command exits 1 when any model failed.
+    error otherwise. The models the facility declares and this deployment
+    does not run are listed on one line. The command exits 1 when any model
+    failed.
     """
     from osprey.simulation.status import MODEL_FAILED, model_state, target_model_statuses
     from osprey_connectors.types import (
@@ -375,6 +385,13 @@ def status_command(repo: Path | None, target: str | None) -> None:
         output.report(f"{model}: {format_model_status(statuses[model])}")
         if model_state(statuses[model]) == MODEL_FAILED:
             failed.append(model)
+    # The behaviour model is always run, so every model left out is a model the
+    # facility declares and this deployment does not simulate.
+    not_run = sorted(model.name for model in view.models() if not model.served)
+    if not_run:
+        output.report(
+            f"not run here: {', '.join(not_run)} (their channels stay at their start values)"
+        )
 
     from osprey_connectors.simulation.composite import log_dir
 
