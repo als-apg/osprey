@@ -4664,6 +4664,34 @@ def shared_corpus_gid(path):
         return None
 
 
+def shared_corpus_group_add(path, config=None):
+    """The gid a service lists under ``group_add:`` to share *path*, or ``None``.
+
+    :func:`shared_corpus_gid`, except under rootless podman, where nothing is
+    listed. A rootless container's user namespace maps the deploy user's own
+    group to gid 0 and every other container gid into the user's subordinate
+    range, so the directory's host gid names an unrelated group inside the
+    container, and one outside that range stops the container at
+    ``setgroups``. The web-terminal entrypoint joins the mounted directory's
+    group as the container sees it, which is the grant that holds there.
+
+    The runtime is asked only when there is a gid to list.
+
+    :param path: The corpus directory, or ``None``
+    :type path: str | pathlib.Path | None
+    :param config: The deployment config, for the container runtime it names
+    :type config: dict | None
+    :return: The gid to list, or ``None``
+    :rtype: int | None
+    """
+    from osprey.deployment import runtime_helper
+
+    gid = shared_corpus_gid(path)
+    if gid is None or runtime_helper.runtime_is_rootless(config):
+        return None
+    return gid
+
+
 def _display_path(target, relative_to):
     """Spell *target* for a log line: relative to *relative_to* when it can be.
 

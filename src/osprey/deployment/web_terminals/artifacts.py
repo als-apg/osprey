@@ -1206,7 +1206,7 @@ def resolve_render_inputs(config: Any, repo_root: Path | str) -> dict[str, Any]:
     from osprey.deployment.compose_generator import (
         resolve_ariel_mirror_dir,
         resolve_facility_bundle_dir,
-        shared_corpus_gid,
+        shared_corpus_group_add,
     )
     from osprey.integrations.canopy import PANEL_ID as CANOPY_PANEL
     from osprey.utils.facility import facility_name
@@ -1246,14 +1246,17 @@ def resolve_render_inputs(config: Any, repo_root: Path | str) -> dict[str, Any]:
         # deploy_up_web_terminals), and this asks what group it ended up with so
         # each entitled service can join it. An unprovisioned directory answers
         # None and emits no `group_add` — the honest render, since joining a
-        # group that was never established would be a guess.
-        "facility_bundle_gid": shared_corpus_gid(resolve_facility_bundle_dir(config, root)),
+        # group that was never established would be a guess. So does a rootless
+        # runtime, where the host gid names another group inside the container.
+        "facility_bundle_gid": shared_corpus_group_add(
+            resolve_facility_bundle_dir(config, root), config
+        ),
         # The ARIEL mirror: the same pure read, for the same reason, of a
         # directory the deploy provisioned before this render. The per-user
         # spool and state subdirectories read back no gid here — their group is joined
         # inside the container by the entrypoint, off the mounted directory.
         "ariel_mirror_renders": renders_needing_ariel_mirror(config, root),
-        "ariel_mirror_gid": shared_corpus_gid(resolve_ariel_mirror_dir(config, root)),
+        "ariel_mirror_gid": shared_corpus_group_add(resolve_ariel_mirror_dir(config, root), config),
         # A pure read of each render's rendered config, like the grants above.
         "phoebus_handle_renders": renders_needing_phoebus_handles(config, root),
         "stop_grace_renders": render_stop_grace(config, root),
