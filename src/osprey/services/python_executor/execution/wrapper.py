@@ -239,6 +239,7 @@ class ExecutionWrapper:
         permitted_roots: Iterable[str | Path] = (),
         perimeter_denied_ports: Iterable[int] = (),
         secret_roots: Iterable[str | Path] = (),
+        tool: str | None = None,
     ):
         """
         Initialize the wrapper.
@@ -290,8 +291,15 @@ class ExecutionWrapper:
                 (:meth:`_get_net_guard`); a non-empty set puts the guard in
                 front of user code in **every** execution mode, because the
                 perimeter is orthogonal to the write posture.
+            tool: The executor tool the run was admitted for, written into a
+                readwrite run's lock context as a literal
+                (:attr:`~osprey.runtime.guarded_run.ActionContext.tool`). Passed
+                by the executor that checked the call, never by the script.
+                ``None`` names no tool, and a hold that names none accepts no
+                pyAML write.
         """
         self.limits_validator = limits_validator
+        self.tool = tool
         self.execution_mode = execution_mode
         self.protected_roots = tuple(str(root) for root in protected_roots)
         self.permitted_roots = tuple(str(root) for root in permitted_roots)
@@ -1332,7 +1340,8 @@ if not _execution_dir.exists():
         checked any approval against it before spawning, and no approval field
         reaches the sandbox — and ``limits_off`` from that target's limits
         posture (:func:`~osprey.runtime.guarded_run.target_limits_off`), the
-        one answer the lock accepts. An interpreter that cannot import
+        one answer the lock accepts, and the tool the executor admitted the
+        run for (:attr:`tool`), as a literal. An interpreter that cannot import
         ``osprey.runtime`` or ``osprey_connectors`` cannot take the lock either,
         and runs without it.
         """
@@ -1366,6 +1375,7 @@ if not _execution_dir.exists():
                             owner=None if _osprey_acting is _OSPREY_NO_OWNER else _osprey_acting,
                             approved_target=_osprey_stamped,
                             limits_off=_osprey_limits_off(_osprey_stamped),
+                            tool={self.tool!r},
                         ),
                     )
                     del _osprey_stamped, _osprey_acting

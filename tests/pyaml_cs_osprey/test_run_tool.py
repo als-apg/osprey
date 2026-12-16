@@ -1,8 +1,8 @@
 """``run_tool`` runs a pyAML tool under the run lock and lists every setpoint it moved.
 
-The call holds the target's run lock, joining the process's hold, so a second
-run is busy and a missing guarded-run directory stops it before the tool is
-called. Before the first write of each address its value is read, and it is
+The call runs under the run lock the process holds and never takes it: with
+none held the tool is not called, and its writes are accepted only under a hold
+admitted for ``pyaml_measure``. Before the first write of each address its value is read, and it is
 listed unless the runtime showed that write never went out; nothing is written
 back. A completed run, a stop, an exception and a Ctrl-C each report
 the setpoints the run moved with their values before the call: on the returned
@@ -35,10 +35,10 @@ from pyaml_test_lattice import lattices
 import osprey.runtime
 import osprey.runtime._run_state as _run_state
 import pyaml_cs_osprey.run_tool as run_tool_mod
-from osprey.runtime.guarded_run import GuardedRunDirError, OspreyRunBusy, lock
 from pyaml_cs_osprey import _run
 from pyaml_cs_osprey.errors import OspreyWriteRefused
 from pyaml_cs_osprey.run_tool import ToolRun, run_tool
+from tests._guarded_run import measure_hold
 from tests.pyaml_cs_osprey.conftest import FakeRuntime as _Machine
 
 LATTICE = Path(lattices["fodo_1gev_6d.json"])
@@ -51,13 +51,21 @@ HOME = {"A": 1.0, "B": 2.0, "C": 3.0}
 
 
 @pytest.fixture
-def machine(
+def unheld_machine(
     monkeypatch: pytest.MonkeyPatch,
     guarded_repo: Path,  # noqa: ARG001 - the run needs its repo
 ) -> Iterator[_Machine]:
+    """The dict machine, with no run lock held."""
     m = _Machine(dict(HOME))
     yield m.install(monkeypatch, ("read_channels", "write_channel", "channel_limits"))
     assert _run.moved() == {}, "no pyAML run outlives its call"
+
+
+@pytest.fixture
+def machine(unheld_machine: _Machine) -> Iterator[_Machine]:
+    """The dict machine, under the run lock held as for a ``pyaml_measure`` run."""
+    with measure_hold():
+        yield unheld_machine
 
 
 def _is_private(name: str) -> bool:
@@ -175,41 +183,27 @@ class TestRunLock:
         assert list(run.moved) == ["A", "B"], "in first-write order"
         assert machine.values == {"A": 6.0, "B": 7.0, "C": 3.0}
 
-    def test_a_second_run_on_the_target_is_busy_and_never_calls_the_tool(
-        self, machine: _Machine, guarded_repo: Path
-    ) -> None:
-        """Another holder of the target's lock refuses the run before the tool starts."""
-        child = textwrap.dedent(
-            """
-            import sys
-            from osprey.runtime.guarded_run import lock
-
-            with lock("live"):
-                print("held", flush=True)
-                sys.stdin.readline()
-            """
-        )
-        holder = subprocess.Popen(
-            [sys.executable, "-c", child],
-            cwd=guarded_repo,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            text=True,
-        )
+    def test_with_no_run_lock_held_the_tool_is_never_called(self, unheld_machine: _Machine) -> None:
+        """``run_tool`` never takes the lock: with none held, nothing runs."""
         called: list[str] = []
-        try:
-            assert holder.stdout is not None and holder.stdin is not None
-            assert holder.stdout.readline().strip() == "held", f"exit {holder.poll()}"
-            with pytest.raises(OspreyRunBusy) as info:
-                run_tool(lambda: called.append("ran"))
-        finally:
-            if holder.stdin is not None:
-                holder.stdin.close()
-            holder.wait(timeout=CHILD_TIMEOUT_S)
+        with pytest.raises(OspreyWriteRefused) as info:
+            run_tool(lambda: called.append("ran"))
+        assert info.value.reason == _run.OUTSIDE_A_RUN
         assert called == []
-        assert info.value.pid == holder.pid
-        assert f"(pid {holder.pid}, since " in str(info.value)
-        assert machine.writes == []
+        assert unheld_machine.writes == []
+        assert _run_state.STATE.hold is None, "no lock was taken"
+
+    def test_under_a_hold_admitted_for_execute_every_write_is_refused(
+        self, unheld_machine: _Machine
+    ) -> None:
+        """The tool runs, but a write under an ``execute`` hold never reaches the machine."""
+        with measure_hold(tool="execute"), pytest.raises(OspreyWriteRefused) as info:
+            run_tool(lambda: unheld_machine.set("A", 5.0))
+        assert info.value.reason == _run.OUTSIDE_A_RUN
+        assert info.value.channel_address == "A"
+        assert info.value.moved_setpoints == {}  # type: ignore[attr-defined]
+        assert unheld_machine.writes == []
+        assert unheld_machine.values == HOME
 
     def test_run_tool_from_a_thread_runs_under_the_callers_lock(self, machine: _Machine) -> None:
         """A tool run from a helper thread joins the caller's hold; nothing is written back."""
@@ -233,14 +227,13 @@ class TestRunLock:
 
             return run
 
-        with lock("live"):
-            hold = _run_state.STATE.hold
-            for method in (tool, failing):
-                thread = threading.Thread(target=worker(method))
-                thread.start()
-                thread.join(CHILD_TIMEOUT_S)
-                assert not thread.is_alive()
-            assert _run_state.STATE.hold is hold, "the threads released nothing"
+        hold = _run_state.STATE.hold
+        for method in (tool, failing):
+            thread = threading.Thread(target=worker(method))
+            thread.start()
+            thread.join(CHILD_TIMEOUT_S)
+            assert not thread.is_alive()
+        assert _run_state.STATE.hold is hold, "the threads released nothing"
 
         assert holds == [hold]
         completed, failed = outcomes
@@ -248,19 +241,6 @@ class TestRunLock:
         assert isinstance(failed, RuntimeError)
         assert failed.moved_setpoints == {"B": 2.0}  # type: ignore[attr-defined]
         assert machine.values == {"A": 5.0, "B": 7.0, "C": 3.0}
-
-    def test_no_guarded_run_directory_raises_before_the_tool(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Outside a deployment repo there is no lock to take, so nothing runs."""
-        bare = tmp_path / "bare"
-        bare.mkdir()
-        monkeypatch.chdir(bare)
-        monkeypatch.delenv(osprey.runtime.ENV_CONTROL_TARGET, raising=False)
-        called: list[str] = []
-        with pytest.raises(GuardedRunDirError, match="guarded runs need var/guarded_run"):
-            run_tool(lambda: called.append("ran"))
-        assert called == []
 
 
 class _Tool:
@@ -659,8 +639,23 @@ _SIGINT_CHILD = textwrap.dedent(
     import json, os, sys, threading, time
 
     import osprey.runtime
+    from osprey.runtime.guarded_run import ActionContext, lock, target_limits_off
     from pyaml_cs_osprey import _run
     from pyaml_cs_osprey.run_tool import run_tool
+
+    # The run lock as the sandbox wrapper holds it for pyaml_measure, until exit;
+    # the reference keeps the entered lock from being collected and released.
+    held = lock(
+        "live",
+        context=ActionContext(
+            target="live",
+            owner=None,
+            approved_target="live",
+            limits_off=target_limits_off("live"),
+            tool=_run.MEASURE_TOOL,
+        ),
+    )
+    held.__enter__()
 
     mode, workdir, bound = sys.argv[1], sys.argv[2], float(sys.argv[3])
     values = {"A": 1.0, "B": 2.0, "C": 3.0}
@@ -792,8 +787,8 @@ _SIGINT_CHILD = textwrap.dedent(
 class _SigintChild:
     """A stub child running ``run_tool`` over a dict machine; the parent sends SIGINT.
 
-    The child runs in a deployment repo of its own, so its run has a target
-    directory to lock.
+    The child runs in a deployment repo of its own and holds its target's run
+    lock as the sandbox wrapper holds it for ``pyaml_measure``.
     """
 
     def __init__(self, workdir: Path, mode: str) -> None:

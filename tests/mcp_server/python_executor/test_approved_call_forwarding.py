@@ -719,10 +719,15 @@ class _Sandbox:
     def write_config(self, config: dict[str, Any]) -> None:
         self.config_path.write_text(yaml.safe_dump(config), encoding="utf-8")
 
-    def run(self, env_extra: dict[str, str], code: str = _PROBE) -> dict[str, Any]:
+    def run(
+        self, env_extra: dict[str, str], code: str = _PROBE, *, tool: str | None = None
+    ) -> dict[str, Any]:
+        """Run *code* wrapped readwrite, its lock context naming *tool*; return its record."""
         script = self.folder / "wrapped_script.py"
         script.write_text(
-            ExecutionWrapper(execution_mode="readwrite").create_wrapper(code, self.folder),
+            ExecutionWrapper(execution_mode="readwrite", tool=tool).create_wrapper(
+                code, self.folder
+            ),
             encoding="utf-8",
         )
         env = child_env(self.site)
@@ -847,7 +852,7 @@ _HOLD_PROBE = textwrap.dedent(
 def test_a_readwrite_run_fills_one_action_context(
     tmp_path: Path, env_extra: dict[str, str], owner: str | None
 ) -> None:
-    """The wrapper's one lock entry carries the stamped target, the owner and that target."""
+    """The wrapper's one lock entry carries the stamped target, the owner, that target, the tool."""
     sandbox = _Sandbox(tmp_path / "repo", {"Q": 9.0})
     calls = tmp_path / "lock_calls.jsonl"
     env = {**env_extra, "LOCK_CALLS": str(calls)}
@@ -856,10 +861,16 @@ def test_a_readwrite_run_fills_one_action_context(
         tree.mkdir()
         env["OSPREY_CONTROL_CONTEXT_TREE"] = str(tree)
 
-    metadata = sandbox.run(env, _HOLD_PROBE)
+    metadata = sandbox.run(env, _HOLD_PROBE, tool="execute")
 
     assert metadata["success"] is True, metadata.get("traceback")
-    expected = {"target": "live", "owner": owner, "approved_target": "live", "limits_off": False}
+    expected = {
+        "target": "live",
+        "owner": owner,
+        "approved_target": "live",
+        "limits_off": False,
+        "tool": "execute",
+    }
     lines = calls.read_text(encoding="utf-8").splitlines()
     assert [json.loads(line) for line in lines] == [expected], "exactly one context per run"
     results = metadata["_results"]

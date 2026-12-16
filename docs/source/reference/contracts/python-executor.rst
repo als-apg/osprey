@@ -86,7 +86,9 @@ tools to the ``python`` server. A render without one registers neither.
 ``pyaml_measure``
 -----------------
 
-Steps setpoints on the control target through pyAML and writes them back. Every
+Steps setpoints on the control target through pyAML. pyAML puts each stepped
+knob back within the measurement; a run that stops, fails or is interrupted
+leaves each setpoint where it stopped. Every
 call for a kind the model's measurement file lists asks for approval at the
 switch's *asked* position; any other call reaches the tool unasked and is
 refused there. With writes off it is denied like every write tool.

@@ -69,14 +69,15 @@ Who holds it
        same way.
    * - ``pyaml_cs_osprey.run_tool``, which runs every pyAML tool of a
        measurement
-     - Runs under the lock the process already holds, and takes it when the
-       process holds none.
+     - Runs under the lock the process already holds and never takes it.
+       With none held, the tool is not called.
 
 Whose run it is
 ===============
 
 A run takes the lock with a record of whose run it is: the target it drives,
-the account it acts for (or nobody) and the target it was admitted on. A
+the account it acts for (or nobody), the target it was admitted on and the
+tool the executor admitted it for (none for a run no executor admitted). A
 record whose target or admitted target is not the target the lock resolves to
 is refused before anything is opened, so a run is never admitted on one target
 and driven on another. Joining the process's hold with no record runs under
@@ -88,11 +89,20 @@ posture is complete and states ``enabled: false``; silence or an unreadable
 limits block is not off. A record that says otherwise is refused before
 anything is opened.
 
-- A read-write ``execute`` or ``execute_file`` run fills the record once, as
-  its sandbox starts: the stamped target, the account the write path names
-  (nobody when it names none), that same target as the admitted one, which
-  the executor checked before it started the sandbox, and the target's limits
-  posture. Nothing about the sandbox's writes changes.
+- A read-write ``execute``, ``execute_file`` or ``pyaml_measure`` run fills
+  the record once, as its sandbox starts: the stamped target, the account the
+  write path names (nobody when it names none), that same target as the
+  admitted one, which the executor checked before it started the sandbox, the
+  target's limits posture, and the tool the executor admitted the call for.
+  The executor writes the tool into the sandbox; the script does not choose
+  it.
+- A pyAML write is accepted only under a record whose tool is
+  ``pyaml_measure``. Under any other record, ``execute`` included, or with no
+  lock held, it is refused before anything is read or written:
+  ``OSPREY refused the write to '<address>': pyAML writes run only inside
+  pyaml_measure``. Code in the sandbox runs in the same process as this check,
+  so the check keeps pyAML writes on the measurement path; it does not stop
+  code written to get around it.
 
 Command write
 =============
