@@ -38,7 +38,7 @@ ROUND: dict[str, Any] = {
 TABLE: dict[str, Any] = {"shape": "table", "table": "pickups/flat.json", "buttons": 4, **PLANES}
 
 
-def _tree(tmp_path: Path, faults: dict[str, Any] | None = None, **block: Any) -> Path:
+def _tree(tmp_path: Path, channels: dict[str, Any] | None = None, **block: Any) -> Path:
     facility_dir = tmp_path / "facility"
     shutil.copytree(FIXTURE, facility_dir)
     models_file = facility_dir / source_tree.path("models")
@@ -46,10 +46,13 @@ def _tree(tmp_path: Path, faults: dict[str, Any] | None = None, **block: Any) ->
     (ring,) = [model for model in models if model["name"] == RING]
     ring["settings"]["pyat"]["turn_by_turn"].update(block)
     models_file.write_text(yaml.safe_dump(models, sort_keys=False))
-    if faults is not None:
+    if channels is not None:
         scenario_file = facility_dir / source_tree.keyed_file("scenarios", "uneven-buttons")
         scenario_file.parent.mkdir(parents=True)
-        scenario = {"description": "A monitor with uneven buttons.", "faults": faults}
+        scenario = {
+            "description": "A monitor with uneven buttons.",
+            "errors": {"channels": channels},
+        }
         scenario_file.write_text(yaml.safe_dump(scenario))
     return facility_dir
 
@@ -69,59 +72,61 @@ def _build(facility_dir: Path) -> dict[str, Any]:
 
 
 def test_a_scenario_states_the_button_gains_of_a_monitor_with_a_pickup(tmp_path: Path) -> None:
-    faults = {RING: {SUM_1: {"button_1": 0.95, "button_3": 0.0, "gain": 1.1}}}
+    channels = {SUM_1: {"button_1": 0.95, "button_3": 0.0, "gain": 1.1}}
 
-    document = _build(_tree(tmp_path, faults, pickup=ROUND))
+    document = _build(_tree(tmp_path, channels, pickup=ROUND))
 
     (scenario,) = [s for s in document["scenarios"] if s["name"] == "uneven-buttons"]
-    assert scenario["faults"] == faults
+    assert scenario["errors"] == {"channels": channels}
 
 
 def test_a_pickup_of_single_monitors_gives_buttons_to_those_alone(tmp_path: Path) -> None:
     pickups = [{"elements": ["BPM02"], **ROUND}]
-    _build(_tree(tmp_path, {RING: {SUM_2: {"button_4": 1.02}}}, pickups=pickups))
+    _build(_tree(tmp_path, {SUM_2: {"button_4": 1.02}}, pickups=pickups))
 
     with pytest.raises(FacilityBuildError) as caught:
-        _build(_tree(tmp_path / "other", {RING: {SUM_1: {"button_4": 1.02}}}, pickups=pickups))
+        _build(_tree(tmp_path / "other", {SUM_1: {"button_4": 1.02}}, pickups=pickups))
 
     text = str(caught.value)
-    assert f"faults.{RING}.{SUM_1}.button_4 is not a fault field of {SUM_1}" in text
+    assert f"`errors.channels.{SUM_1}.button_4` is not an error field of {SUM_1}" in text
 
 
 def test_a_monitor_with_no_pickup_carries_no_button_gain(tmp_path: Path) -> None:
     with pytest.raises(FacilityBuildError) as caught:
-        _build(_tree(tmp_path, {RING: {SUM_1: {"button_1": 0.95}}}))
+        _build(_tree(tmp_path, {SUM_1: {"button_1": 0.95}}))
 
     text = str(caught.value)
-    assert f"faults.{RING}.{SUM_1}.button_1 is not a fault field of {SUM_1}" in text
+    assert f"`errors.channels.{SUM_1}.button_1` is not an error field of {SUM_1}" in text
 
 
-def test_a_button_the_pickup_does_not_have_is_no_fault_field(tmp_path: Path) -> None:
+def test_a_button_the_pickup_does_not_have_is_no_error_field(tmp_path: Path) -> None:
     with pytest.raises(FacilityBuildError) as caught:
-        _build(_tree(tmp_path, {RING: {SUM_1: {"button_5": 0.95}}}, pickup=ROUND))
+        _build(_tree(tmp_path, {SUM_1: {"button_5": 0.95}}, pickup=ROUND))
 
     text = str(caught.value)
-    assert f"faults.{RING}.{SUM_1}.button_5 is not a fault field of {SUM_1}" in text
+    assert f"`errors.channels.{SUM_1}.button_5` is not an error field of {SUM_1}" in text
 
 
 def test_a_position_array_carries_no_button_gain(tmp_path: Path) -> None:
     turn_x = TURN_X["BPM01"]
     with pytest.raises(FacilityBuildError) as caught:
-        _build(_tree(tmp_path, {RING: {turn_x: {"button_1": 0.95}}}, pickup=ROUND))
+        _build(_tree(tmp_path, {turn_x: {"button_1": 0.95}}, pickup=ROUND))
 
-    assert f"faults.{RING}.{turn_x}.button_1 is not a fault field of {turn_x}" in str(caught.value)
+    assert f"`errors.channels.{turn_x}.button_1` is not an error field of {turn_x}" in str(
+        caught.value
+    )
 
 
 def test_a_button_gain_off_its_range_stops_the_build(tmp_path: Path) -> None:
     with pytest.raises(FacilityBuildError) as caught:
-        _build(_tree(tmp_path, {RING: {SUM_1: {"button_1": -0.1}}}, pickup=ROUND))
+        _build(_tree(tmp_path, {SUM_1: {"button_1": -0.1}}, pickup=ROUND))
 
-    assert f"faults.{RING}.{SUM_1}.button_1" in str(caught.value)
+    assert f"`errors.channels.{SUM_1}.button_1`" in str(caught.value)
     assert "below its range" in str(caught.value)
 
 
 def test_a_table_beside_the_deck_builds(tmp_path: Path) -> None:
-    facility_dir = _tree(tmp_path, {RING: {SUM_1: {"button_2": 0.9}}}, pickup=TABLE)
+    facility_dir = _tree(tmp_path, {SUM_1: {"button_2": 0.9}}, pickup=TABLE)
     _table(facility_dir)
 
     document = _build(facility_dir)
@@ -175,14 +180,14 @@ def test_the_model_states_the_known_levels_of_its_monitors(tmp_path: Path) -> No
         {"elements": ["BPM01"], "sum": 0.86, "buttons": 0.95},
         {"elements": ["BPM02"], "sum": 0.91, "buttons": [0.97, 0.97, 0.97, 0.97]},
     ]
-    faults = {RING: {SUM_1: {"button_1": 0.98, "gain": 1.04}}}
+    channels = {SUM_1: {"button_1": 0.98, "gain": 1.04}}
 
-    document = _build(_tree(tmp_path, faults, pickup=ROUND, levels=levels))
+    document = _build(_tree(tmp_path, channels, pickup=ROUND, levels=levels))
 
     (ring,) = [model for model in document["models"] if model["name"] == RING]
     assert ring["settings"]["pyat"]["turn_by_turn"]["levels"] == levels
     (scenario,) = [s for s in document["scenarios"] if s["name"] == "uneven-buttons"]
-    assert scenario["faults"] == faults
+    assert scenario["errors"] == {"channels": channels}
 
 
 @pytest.mark.parametrize(

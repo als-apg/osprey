@@ -429,7 +429,7 @@ def test_a_second_record_on_one_monitor_reading_stops_the_build(tmp_path: Path) 
         "facility: engine-invalid: model SR — BPM1:X and RACK3:UNIT1:X both read x of monitor "
         "BPM1, which has one reading per axis; state RACK3:UNIT1:X under `also` of BPM1:X's "
         "record; fix: correct the model's settings or wiring so its pyat engine can declare "
-        "its faults"
+        "its errors"
     )
 
 
@@ -479,26 +479,26 @@ def test_a_further_address_of_an_unserved_model_keeps_its_own_scenario_keys(
     assert shifted["noise"] == {READING_ALSO: {"absolute": 0.2}}
 
 
-def test_a_fault_variable_is_keyed_by_the_records_address(tmp_path: Path) -> None:
+def test_an_error_is_keyed_by_the_records_address(tmp_path: Path) -> None:
     tree = _tree()
     tree["simulation/scenarios/offset.yaml"] = {
         "name": "offset",
-        "faults": {"SR": {f"{READING}/offset": 0.1}},
+        "errors": {"channels": {READING: {"offset": 0.1}}},
     }
 
     scenarios = _scenarios(tmp_path, tree)
 
-    assert scenarios["offset"]["faults"]["SR"]["writes"] == {f"{READING}/offset": 0.1}
+    assert scenarios["offset"]["errors"]["SR"]["targets"] == {READING: {"offset": 0.1}}
 
 
-def test_a_fault_variable_keyed_by_a_further_address_stops_the_build(tmp_path: Path) -> None:
+def test_an_error_on_a_further_address_is_keyed_by_the_records_address(tmp_path: Path) -> None:
     tree = _tree()
     tree["simulation/scenarios/offset.yaml"] = {
         "name": "offset",
-        "faults": {"SR": {f"{READING_ALSO}/offset": 0.1}},
+        "errors": {"channels": {READING_ALSO: {"offset": 0.1}}},
     }
 
-    message = _stop(tmp_path, tree)
+    scenarios = _scenarios(tmp_path, tree)
 
-    assert "engine-invalid: scenario offset" in message
-    assert f"closest: {READING}/offset" in message
+    assert scenarios["offset"]["errors"]["SR"]["targets"] == {READING: {"offset": 0.1}}
+    assert scenarios["offset"]["errors"]["SR"]["stated"] == [f"channels.{READING_ALSO}"]

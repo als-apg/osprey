@@ -6,7 +6,7 @@ engine's own: a written record it describes with the ``command`` mark and
 starts at zero. Every other record, the deck and the settings go to the
 ``pyat`` engine, which the plug-in reaches through its entry point too; the
 settings block is the engine's own under its name, ``fixture_ring``, plus the
-``turns`` it tracks. The engine is not time-driven, and a scenario fault on a
+``turns`` it tracks. The engine is not time-driven, and a scenario error on a
 record it fires is refused.
 """
 
@@ -115,8 +115,8 @@ def polynomial_kicks(deck: Any, elements: Iterable[str]) -> str:
     return kicked
 
 
-def fault_variables(wiring: Iterable[Any], settings: Any) -> dict[str, Any]:
-    """No faults of its own; refuses a ``turns`` setting that is not a positive whole number."""
+def error_variables(wiring: Iterable[Any], settings: Any) -> dict[str, Any]:
+    """No errors of its own; refuses a ``turns`` setting that is not a positive whole number."""
     del wiring
     turns = ((settings or {}).get(NAME) or {}).get(TURNS)
     if turns is not None and (isinstance(turns, bool) or not isinstance(turns, int) or turns < 1):
@@ -124,15 +124,15 @@ def fault_variables(wiring: Iterable[Any], settings: Any) -> dict[str, Any]:
     return {}
 
 
-def scenario_stops(wiring: Iterable[Any], faults: Mapping[str, Any]) -> list[tuple[str, str, str]]:
-    """Refuse a scenario fault on a record the engine fires."""
+def scenario_stops(wiring: Iterable[Any], errors: Mapping[str, Any]) -> list[tuple[str, str, str]]:
+    """Refuse a scenario error on a record the engine fires."""
     fired = {str(_value(record, "address")) for record in wiring if _fired(record)}
     return [
         (
-            str(fault),
-            f"{fault} is a command the engine fires; a scenario holds no command",
-            f"drop {fault} from the scenario's faults",
+            str(target),
+            f"{target} is a command the engine fires; a scenario holds no command",
+            f"drop the error on {target} from the scenario",
         )
-        for fault in faults
-        if str(fault) in fired
+        for target in errors
+        if str(target) in fired
     ]
