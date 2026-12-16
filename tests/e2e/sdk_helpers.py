@@ -1057,11 +1057,18 @@ def activate_scenarios(repo: Path, *names: str, now=None):
     active telemetry, against one clock). ``nominal`` is always implicit, so its
     ambient entries are present even for telemetry-only faults.
 
+    The past sessions are left alone, and a stored archive has only the set's
+    event windows rewritten rather than its whole history rebuilt: a lane is
+    judged on the set's evidence, and a rebuild per activation would cost each
+    lane a full seed of the archive.
+
     Returns the :class:`~osprey.simulation.apply.ApplyResult`.
     """
     from osprey.simulation.apply import apply_scenarios
 
-    return apply_scenarios(repo, list(names), seed_logbook=True, now=now)
+    return apply_scenarios(
+        repo, list(names), seed_logbook=True, seed_sessions=False, windows_only=True, now=now
+    )
 
 
 # ---------------------------------------------------------------------------

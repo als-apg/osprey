@@ -1,10 +1,12 @@
 """The scenario-sessions seed file a deploy's default activation writes.
 
-``activate_default_scenarios`` is the one writer: when the set it activates holds
-``sessions``, every identity that gets a sidebar history receives a
+A deploy's ``activate_default_scenarios`` writes one when the set it activates
+holds ``sessions``: every identity that gets a sidebar history receives a
 ``scenario-sessions.json`` in its control-context state dir, anchored on the
-clock the state file records. Every other activation path -- ``apply_scenarios``,
-``osprey sim apply``, benchmark activation -- writes nothing.
+clock the state file records. ``apply_scenarios`` on ``va`` (``osprey sim
+apply``) writes one for every apply, empty when the set holds no sessions, so
+the hub replaces the past sessions with the set's. The stand-in, benchmark
+activation and a deploy's re-apply write nothing.
 """
 
 from __future__ import annotations
@@ -325,22 +327,74 @@ def _no_logbook_seed(monkeypatch) -> None:
     monkeypatch.setattr("osprey.simulation.apply._seed_logbook", _no_seed)
 
 
-def test_apply_session_apply_scenarios_writes_no_seed_and_leaves_one_untouched(
+def test_apply_session_apply_on_va_writes_the_sets_sessions_on_its_anchor(
     make_project, tmp_path, monkeypatch
 ):
-    """``osprey sim apply`` and benchmark activation go through ``apply_scenarios``."""
+    """``osprey sim apply`` on ``va`` replaces the past sessions with the set's."""
     project, config = _activate_demo_history(make_project, tmp_path)
-    seed = _seed(project, HOST)
-    before = seed.read_bytes()
-    seed.unlink()
+    for seed in _seeds(project):
+        seed.unlink()
     _no_logbook_seed(monkeypatch)
 
     apply_scenarios(project, ["demo-history"], seed_archive=False)
+
+    seed = json.loads(_seed(project, HOST).read_text())
+    _, epoch = read_active_state(resolve_simulation_state_dir(config, project))
+    assert datetime.fromisoformat(seed["anchor"]).timestamp() == epoch
+    assert {s["scenario"] for s in seed["sessions"]} == {"demo-history"}
+
+
+def test_apply_session_apply_of_a_set_without_sessions_writes_an_empty_seed(
+    make_project, tmp_path, monkeypatch
+):
+    """An empty seed is what tells the hub to remove the sessions an earlier set laid down."""
+    config = _config(defaults=["rf-thermal"], web_terminals=_preset_web_terminals())
+    project = make_project(tmp_path, config)
+    _no_logbook_seed(monkeypatch)
+
+    apply_scenarios(project, ["rf-thermal"], seed_archive=False)
+
+    assert _seeds(project) == sorted([_seed(project, "alice"), _seed(project, HOST)])
+    for path in _seeds(project):
+        seed = json.loads(path.read_text())
+        assert seed["version"] == 1
+        assert seed["sessions"] == []
+
+
+def test_apply_session_a_later_apply_gives_the_sessions_fresh_ids(
+    make_project, tmp_path, monkeypatch
+):
+    """The hub only fills what is absent: a re-apply must not match the sessions it replaces."""
+    project, _ = _activate_demo_history(make_project, tmp_path)
+    first = json.loads(_seed(project, HOST).read_text())
+    _no_logbook_seed(monkeypatch)
+
+    apply_scenarios(project, ["demo-history"], seed_archive=False)
+
+    second = json.loads(_seed(project, HOST).read_text())
+    assert _ids(second) and not _ids(first) & _ids(second)
+
+
+def test_apply_session_apply_on_the_standin_writes_no_seed(make_project, tmp_path):
+    """The stand-in's set changes telemetry only: no store is touched."""
+    project, _ = _activate_demo_history(make_project, tmp_path)
+    for seed in _seeds(project):
+        seed.unlink()
+
+    apply_scenarios(project, ["demo-history"], target="standin")
+
     assert _seeds(project) == []
 
-    seed.write_bytes(before)
-    apply_scenarios(project, ["demo-history"], seed_logbook=True, seed_archive=False)
-    assert seed.read_bytes() == before
+
+def test_apply_session_apply_without_sessions_writes_no_seed(make_project, tmp_path, monkeypatch):
+    project, _ = _activate_demo_history(make_project, tmp_path)
+    for seed in _seeds(project):
+        seed.unlink()
+    _no_logbook_seed(monkeypatch)
+
+    apply_scenarios(project, ["demo-history"], seed_archive=False, seed_sessions=False)
+
+    assert _seeds(project) == []
 
 
 @pytest.mark.parametrize("names", [("rf-thermal",), ("rf-thermal", "demo-history")])
@@ -350,9 +404,9 @@ def test_apply_session_unaffected_benchmark_activation_writes_no_seed(
     """The e2e lanes activate through ``sdk_helpers.activate_scenarios``: no seed.
 
     That helper is the benchmark path -- ``apply_scenarios`` with the logbook
-    seeded -- so it never lays a history down, not even when the set it is
-    handed holds ``demo-history``. A lane that wants the sessions writes them
-    itself.
+    seeded and the past sessions left alone -- so it never lays a history down,
+    not even when the set it is handed holds ``demo-history``. A lane that wants
+    the sessions writes them itself.
     """
     from tests.e2e.sdk_helpers import activate_scenarios
 

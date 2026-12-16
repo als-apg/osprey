@@ -324,3 +324,127 @@ def test_scenario_sessions_lay_down_runs_after_backfill_at_startup(tmp_path):
         assert client.get("/health").status_code in (200, 404)
 
     assert calls == ["backfill", "lay_down"]
+
+
+# ---------------------------------------------------------------------------
+# An apply replaces the sessions an earlier scenario laid down
+# ---------------------------------------------------------------------------
+
+#: The ids a later apply gives the same sessions: its anchor differs.
+LATER_IDS = {
+    KEY_1: "55555555-5555-5555-8555-555555555555",
+    KEY_3: "77777777-7777-5777-8777-777777777777",
+    KEY_3_PART_2: "77777777-7777-5777-8777-888888888888",
+    ENTRY_1: "c5c5c5c5c5c5",
+    ENTRY_3: "d7d7d7d7d7d7",
+}
+
+OPERATOR_KEY = "99999999-9999-4999-8999-999999999999"
+
+
+def _write_later_seed(path: Path) -> None:
+    text = json.dumps(_seed_document())
+    for old, new in LATER_IDS.items():
+        text = text.replace(old, new)
+    path.write_text(text)
+
+
+def _write_empty_seed(path: Path) -> None:
+    path.write_text(json.dumps({"version": 1, "anchor": ANCHOR.isoformat(), "sessions": []}))
+
+
+def _add_operator_session(h) -> str:
+    """A session the operator started: a transcript, a ledger row and an artifact."""
+    h.sessions_dir.mkdir(parents=True, exist_ok=True)
+    line = {"type": "user", "sessionId": OPERATOR_KEY, "timestamp": ANCHOR.isoformat()}
+    (h.sessions_dir / f"{OPERATOR_KEY}.jsonl").write_text(json.dumps(line) + "\n")
+    session_ledger.append(h.state_dir, OPERATOR_KEY, OPERATOR_KEY, ANCHOR)
+    session_meta.set_title(h.app, OPERATOR_KEY, "My own look")
+    entry = _store(h).save_file(
+        b"500 mA",
+        "current.txt",
+        "text",
+        "Stored current",
+        mime_type="text/plain",
+        tool_source="channel_read",
+        session_id=OPERATOR_KEY,
+    )
+    return entry.id
+
+
+def _laid_down(h, tid: str) -> bool:
+    return (h.sessions_dir / f"{tid}.jsonl").exists() and tid not in session_meta.deleted_ids(h.app)
+
+
+def test_scenario_sessions_a_later_seed_removes_the_sessions_an_earlier_one_laid_down(hub):
+    _write_seed(hub.seed)
+    scenario_sessions.lay_down_scenario_sessions(hub.app)
+
+    _write_later_seed(hub.seed)
+    report = scenario_sessions.lay_down_scenario_sessions(hub.app)
+
+    assert report.seed_removed
+    assert report.removed == (KEY_1, KEY_3, KEY_3_PART_2)
+    for tid in (KEY_1, KEY_3, KEY_3_PART_2):
+        assert not (hub.sessions_dir / f"{tid}.jsonl").exists()
+        assert tid in session_meta.deleted_ids(hub.app)
+    for tid in (LATER_IDS[KEY_1], LATER_IDS[KEY_3], LATER_IDS[KEY_3_PART_2]):
+        assert _laid_down(hub, tid)
+    assert {r[0] for r in _rows(hub)} == {LATER_IDS[KEY_1], LATER_IDS[KEY_3]}
+    assert sorted(e.id for e in _store(hub).list_entries()) == sorted(
+        [LATER_IDS[ENTRY_1], LATER_IDS[ENTRY_3]]
+    )
+
+
+def test_scenario_sessions_an_empty_seed_removes_them_and_keeps_the_operators_own(hub):
+    _write_seed(hub.seed)
+    scenario_sessions.lay_down_scenario_sessions(hub.app)
+    entry_id = _add_operator_session(hub)
+
+    _write_empty_seed(hub.seed)
+    report = scenario_sessions.lay_down_scenario_sessions(hub.app)
+
+    assert report.seed_removed and not hub.seed.exists()
+    assert report.laid == ()
+    assert set(report.removed) == {KEY_1, KEY_3, KEY_3_PART_2}
+    assert sorted(p.stem for p in hub.sessions_dir.glob("*.jsonl")) == [OPERATOR_KEY]
+    assert {r[0] for r in _rows(hub)} == {OPERATOR_KEY}
+    assert session_meta.get(hub.app, OPERATOR_KEY)["title"] == "My own look"
+    assert [e.id for e in _store(hub).list_entries()] == [entry_id]
+
+
+def test_scenario_sessions_a_session_the_agent_is_on_is_removed_once_it_is_left(hub):
+    """The delete's own refusal holds: the seed stays until the session can go."""
+    _write_seed(hub.seed)
+    scenario_sessions.lay_down_scenario_sessions(hub.app)
+    session_meta.set_last_active(hub.app, KEY_1)
+
+    _write_empty_seed(hub.seed)
+    report = scenario_sessions.lay_down_scenario_sessions(hub.app)
+
+    assert report.incomplete == (KEY_1,)
+    assert not report.seed_removed and hub.seed.exists()
+    assert _laid_down(hub, KEY_1)
+    assert not (hub.sessions_dir / f"{KEY_3}.jsonl").exists()
+
+    session_meta.set_last_active(hub.app, OPERATOR_KEY)
+    report = scenario_sessions.lay_down_scenario_sessions(hub.app)
+
+    assert report.removed == (KEY_1,)
+    assert report.seed_removed
+    assert not (hub.sessions_dir / f"{KEY_1}.jsonl").exists()
+
+
+def test_scenario_sessions_a_session_the_operator_deleted_is_not_laid_down_again(hub):
+    """A seed still pending for a session the operator deleted leaves it deleted."""
+    _write_seed(hub.seed)
+    scenario_sessions.lay_down_scenario_sessions(hub.app)
+    session_meta.mark_deleted(hub.app, KEY_1)
+    (hub.sessions_dir / f"{KEY_1}.jsonl").unlink()
+
+    _write_seed(hub.seed)
+    report = scenario_sessions.lay_down_scenario_sessions(hub.app)
+
+    assert report.seed_removed
+    assert not (hub.sessions_dir / f"{KEY_1}.jsonl").exists()
+    assert KEY_1 in session_meta.deleted_ids(hub.app)

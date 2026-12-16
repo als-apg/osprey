@@ -22,7 +22,7 @@ import json
 import os
 import subprocess
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -552,12 +552,14 @@ def _no_model_here(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(archive, "build", _refuse)
 
 
-def test_a_scenario_apply_hands_the_rewrite_to_the_job(
+def test_a_scenario_apply_hands_the_rebuild_to_the_job(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The host states the set and both anchors and solves nothing: the scenario
-    state lives outside the render the job reads, so the anchor it records
-    travels in the request."""
+    """The host states the set, the apply time and the archive's shape and solves
+    nothing: the scenario state lives outside the render the job reads, and the
+    shape is the one a deploy seeds, so the next start finds the store matching."""
+    import dataclasses
+
     from osprey.simulation.apply import apply_scenarios
 
     root = _project(tmp_path, HOST_SIDE_STORE)
@@ -567,21 +569,100 @@ def test_a_scenario_apply_hands_the_rewrite_to_the_job(
 
     def job(request: dict[str, Any]) -> dict[str, Any]:
         requests.append(dict(request))
-        return ArchiverSeedResult(channels=(PRESSURE,), updated=7).as_report()
+        return ArchiverSeedResult(channels=(PRESSURE,), updated=7, generated=40).as_report()
 
     result = apply_scenarios(root, ["burst"], seed_logbook=False, now=T0, archive_job=job)
 
     assert requests == [
         {
-            "op": "rewrite-windows",
+            "op": "rebuild-archive",
             "names": ["burst"],
             "anchor_s": T0.timestamp(),
-            "persisted_anchor_s": T0.timestamp(),
+            "knobs": dataclasses.asdict(SeedKnobs()),
+            "compression": "zstd",
         }
     ]
     assert result.archiver is not None
-    assert result.archiver.updated == 7
+    assert result.archiver.generated == 40
     assert result.archiver.channels == (PRESSURE,)
+
+
+def _rebuild_request(names: list[str], at: datetime) -> dict[str, Any]:
+    return {
+        "op": "rebuild-archive",
+        "names": names,
+        "anchor_s": at.timestamp(),
+        "knobs": _seed_request()["knobs"],
+        "compression": "zstd",
+    }
+
+
+@STORE_BACKED
+def test_the_rebuild_reports_an_unseeded_store_without_solving_a_model(
+    stored_project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, config, store = stored_project
+
+    def _no_model(*args: Any, **kwargs: Any):
+        raise AssertionError("an unseeded store cost a solve")
+
+    monkeypatch.setattr(archive_job, "open_archive", _no_model)
+    report = archive_job.execute(
+        _rebuild_request(["burst"], T0), project_dir=root, config=config, store=lambda: store
+    )
+
+    assert "not been seeded" in ArchiverSeedResult.from_report(report).skipped
+
+
+@STORE_BACKED
+def test_the_rebuild_replaces_both_collections_up_to_the_apply_time(stored_project) -> None:
+    root, config, store = stored_project
+    config = {**config, "va_archiver": _seed_request()["knobs"]}
+    archive_job.execute(_seed_request(), project_dir=root, config=config, store=lambda: store)
+    waveforms = {**store, "collection": waveform_collection(store["collection"])}
+    with archiver_collection(store) as collection:
+        collection.insert_one({DATE_FIELD: T0, "recorded": True})
+    with archiver_collection(waveforms) as traces:
+        traces.insert_one({DATE_FIELD: T0, "recorded": True})
+    later = T0 + timedelta(hours=1)
+
+    report = archive_job.execute(
+        _rebuild_request(["burst"], later), project_dir=root, config=config, store=lambda: store
+    )
+
+    result = ArchiverSeedResult.from_report(json.loads(json.dumps(report)))
+    assert result.skipped is None
+    assert result.generated > 0
+    assert result.channels == (PRESSURE,)
+    with archiver_collection(store) as collection:
+        assert collection.count_documents({"recorded": True}) == 0
+        manifest = collection.find_one({"_id": MANIFEST_ID})
+        assert manifest["seeded_at"].replace(tzinfo=UTC) == later
+        assert manifest["touched_windows"]
+    with archiver_collection(waveforms) as traces:
+        assert traces.count_documents({"recorded": True}) == 0
+
+
+@STORE_BACKED
+def test_a_model_that_fails_to_build_keeps_the_archive_the_rebuild_would_replace(
+    stored_project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, config, store = stored_project
+    archive_job.execute(_seed_request(), project_dir=root, config=config, store=lambda: store)
+    with archiver_collection(store) as collection:
+        collection.insert_one({"kept": True})
+
+    def _engine_missing(*args: Any, **kwargs: Any):
+        raise RuntimeError("GATE_A: engine-missing")
+
+    monkeypatch.setattr(archive_job, "open_archive", _engine_missing)
+    with pytest.raises(RuntimeError, match="engine-missing"):
+        archive_job.execute(
+            _rebuild_request(["burst"], T0), project_dir=root, config=config, store=lambda: store
+        )
+
+    with archiver_collection(store) as collection:
+        assert collection.count_documents({"kept": True}) == 1
 
 
 def test_a_project_without_a_stored_archive_starts_no_job(tmp_path: Path) -> None:
@@ -626,7 +707,8 @@ def test_a_session_history_with_no_plot_starts_no_job(tmp_path: Path) -> None:
     def job(request: dict[str, Any]) -> dict[str, Any]:
         raise AssertionError(f"a job was started for {request}")
 
-    assert write_scenario_sessions({}, root, ("nominal", "burst"), T0, archive_job=job) == []
+    for path in write_scenario_sessions({}, root, ("nominal", "burst"), T0, archive_job=job):
+        assert json.loads(path.read_text())["sessions"] == []
 
 
 # -- a session plot, from a built project alone -------------------------------------------
