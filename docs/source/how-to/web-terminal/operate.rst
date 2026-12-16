@@ -78,7 +78,9 @@ The window has a sidebar on the left and two panes:
   On a fresh demo deployment the tree is not empty. Its first deploy lays down
   three past sessions from the ``demo-history`` scenario, with their
   transcripts and artifacts. You can open and resume them (see
-  :ref:`how-to-run-scenarios`).
+  :ref:`how-to-run-scenarios`). ``osprey sim apply`` replaces these with the
+  sessions of the set it applies, none for a set without ``demo-history``;
+  your own sessions are kept.
 
 Copying text works the way it does in a desktop terminal: drag over the
 agent's output and the selection is already on your clipboard, with no key to
