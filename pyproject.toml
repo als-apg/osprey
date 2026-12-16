@@ -451,7 +451,7 @@ screen-capture-linux = [
 # requires pcaspy with no marker of its own: unmarked, this entry would send a
 # developer's Mac into a pcaspy source build that needs EPICS Base plus the
 # PCAS module, and fail. Verified, not assumed -- resolving
-# `lume-pva-apg[ca,pva]==0.2.0` for macOS at 3.13 selects pcaspy 0.8.1, whose
+# `lume-pva-apg[ca,pva]==0.2.1` for macOS at 3.13 selects pcaspy 0.8.1, whose
 # only artifact at that interpreter and platform is the sdist. Marked, those
 # hosts get the honest skip and run the live suites in the container venue
 # under scripts/va/live_ca/ instead. A linux aarch64 host installing this extra
@@ -463,7 +463,7 @@ screen-capture-linux = [
 # else is installed, and the suites that reach it already treat all three server
 # roots the same way.
 virtual-accelerator = [
-    "lume-pva-apg[ca,pva]==0.2.0; sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')",
+    "lume-pva-apg[ca,pva]==0.2.1; sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')",
     # Recorder-side (see the note above); deliberately UNMARKED, unlike the
     # serving entry. That marker is not a house style to copy — it exists
     # because pcaspy loads only on linux x86_64 and aarch64. These two load
