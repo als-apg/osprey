@@ -19,6 +19,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -33,6 +34,17 @@ from osprey_facility.retired import find_retired
 from tests._builds import init_project, run_build
 
 pytestmark = [pytest.mark.slow]
+
+#: The console script of the ``osprey`` under test: a pasted block's ``osprey``
+#: must be this one, not whichever install the host puts first on ``PATH``.
+OSPREY = Path(sys.executable).parent / "osprey"
+
+
+def _paste(block: str) -> None:
+    """Run *block* under ``sh``, as a user pastes it, with :data:`OSPREY` first on ``PATH``."""
+    env = {**os.environ, "PATH": f"{OSPREY.parent}{os.pathsep}{os.environ['PATH']}"}
+    subprocess.run(["sh"], input=block, text=True, check=True, timeout=120, env=env)
+
 
 #: The project name, and each repo's directory name: equal names give equal
 #: build outputs.
@@ -282,7 +294,7 @@ def test_stale_deck_values_alone_are_refused_with_the_edit(tmp_path: Path) -> No
     assert all(line.endswith(" simulation/models.yaml") for line in edits), block
     assert not [line for line in block.splitlines() if " mv " in f" {line}"], block
 
-    subprocess.run(["sh"], input=block, text=True, check=True, timeout=120)
+    _paste(block)
 
     assert DECK_RETIRED not in models.read_text(encoding="utf-8")
     assert find_retired(_facility(repo)).empty
@@ -295,7 +307,7 @@ def test_the_printed_commands_end_where_revalidate_does(
     refused = run_build(repo)
     _assert_refused(repo, refused.output, refused.exit_code)
 
-    subprocess.run(["sh"], input=_refusal_block(refused.output), text=True, check=True, timeout=120)
+    _paste(_refusal_block(refused.output))
 
     assert _sources(repo) == revalidated.sources
     assert _git(repo, "status", "--porcelain=v1", "-uall") == revalidated.tracked

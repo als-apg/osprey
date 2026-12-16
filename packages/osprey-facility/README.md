@@ -17,6 +17,12 @@ The MML layer, which reads a MATLAB Middle Layer export, needs the `mml` extra:
 pip install "osprey-facility[mml]"
 ```
 
+The pyaml layer, which reads a pyAML configuration, needs the `pyaml` extra:
+
+```
+pip install "osprey-facility[pyaml]"
+```
+
 ## Stability
 
 The package is released on its own CalVer tags, `osprey-facility-vYYYY.M.P`, by
@@ -77,6 +83,7 @@ retired paths, and its move machinery assumes nothing about the facility tree:
 | `osprey_facility.layers.mml.response_check` | framework job: `osprey.cli.facility_cmd` |
 | `osprey_facility.layers.mml.seed` | framework job: `osprey.cli.facility_cmd` |
 | `osprey_facility.layers.mml.state` | fork/tool |
+| `osprey_facility.layers.pyaml.importer` | fork/tool |
 | `osprey_facility.layers.relations` | framework job: `osprey.cli.facility_cmd` |
 | `osprey_facility.measurement_groups` | framework job: `osprey.facility.views` |
 | `osprey_facility.pairing` | framework job: `osprey.facility.views` |

@@ -97,7 +97,7 @@ LAYER_FILES: frozenset[str] = frozenset(RECORD_FILES) | frozenset(TABLE_FILES.va
 
 #: Layer names a relations import never takes: the authored records and the
 #: format verbs' own layers.
-RESERVED_LAYERS: frozenset[str] = frozenset({AUTHORED, "list", "mml"})
+RESERVED_LAYERS: frozenset[str] = frozenset({AUTHORED, "list", "mml", "pyaml"})
 
 _LAYER_NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
 
