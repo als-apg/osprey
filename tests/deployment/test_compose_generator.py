@@ -1784,6 +1784,9 @@ def _render_bluesky_template(
         "upstream_images": resolve_upstream_images({}),
         "osprey_ports": _layout_ports_for(),
         "osprey_version": "",
+        # The queueserver's guarded-run bind, injected unconditionally by the generator.
+        "osprey_guarded_run_mount": {"source": "./var/guarded_run"},
+        "osprey_service_container_guarded_run_dir": "/app/project/var/guarded_run",
         **_control_identity_context(),
     }
     # control_system is omitted by default (matching every pre-existing call

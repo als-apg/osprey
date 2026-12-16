@@ -255,6 +255,9 @@ def _context(
         "osprey_service_container_spool_dir": f"/app/project/{SPOOL_DIR_RELPATH}",
         "osprey_state_zone_mount_source": repo_relative_mount_source(STATE_DIR_RELPATH),
         "osprey_service_container_state_dir": f"/app/project/{STATE_DIR_RELPATH}",
+        # Both halves of a queueserver's guarded-run bind, injected unconditionally.
+        "osprey_guarded_run_mount": {"source": "./var/guarded_run"},
+        "osprey_service_container_guarded_run_dir": "/app/project/var/guarded_run",
         # The registry's second-lane keys, injected unconditionally like `osprey_ports`.
         "bluesky_second_lane_keys": list(SECOND_LANE_KEYS.values()),
         # The control-identity module's container path and each lane's
@@ -1600,6 +1603,8 @@ def _web_context(
         "osprey_service_container_spool_dir": f"/app/project/{SPOOL_DIR_RELPATH}",
         "osprey_state_zone_mount_source": "./var/state",
         "osprey_service_container_state_dir": f"/app/project/{STATE_DIR_RELPATH}",
+        "osprey_guarded_run_mount": {"source": "./var/guarded_run"},
+        "osprey_service_container_guarded_run_dir": "/app/project/var/guarded_run",
         "osprey_ports": layout_ports(DEFAULT_PORT_BASE),
         # The registry's second-lane keys, injected unconditionally like `osprey_ports`.
         "bluesky_second_lane_keys": list(SECOND_LANE_KEYS.values()),
