@@ -235,10 +235,11 @@ _REFUSAL_HINTS: dict[str, list[str]] = {
         "and add the revision it reports now.",
     ],
     "draft_revision_already_launched": [
-        "This revision is already queued; edit the draft with set_draft to mint a new "
-        "revision, then add that one.",
-        "Re-running the same plan unchanged still needs a draft edit — a revision is "
-        "consumed exactly once.",
+        "This revision was already queued. To queue a changed plan, edit the draft with "
+        "set_draft and add the new revision.",
+        "After stop_run aborted this revision's run, add the same revision again; no "
+        "draft edit is needed. If details.item_uid is set, the aborted item is still in "
+        "the queue or running: remove it with queue_remove first.",
     ],
     # Raised by queue_add's device pre-check and by validate_plan's. The name
     # is wrong, not the draft — so the hint must NOT send the agent back to
@@ -362,8 +363,9 @@ _REFUSAL_HINTS: dict[str, list[str]] = {
         "bridge re-reads the queue on every start and refuses while the copy is there.",
         "Name the plan and its exit status from this error, then remove the copy with "
         "queue_remove(uid=<details.item_uid>) — the removal is approval-gated, so the "
-        "human decides at that prompt. Only if they want the plan to run again, "
-        "re-stage it through the draft and enqueue it afresh, deliberately.",
+        "human decides at that prompt. Only if they want the plan to run again, add "
+        "the draft with queue_add and start the queue. A revision whose run stop_run "
+        "aborted is accepted again unchanged; otherwise edit the draft first.",
     ],
 }
 
@@ -1185,7 +1187,11 @@ async def queue_add(draft_revision: int, lane: str | None = None) -> str:
     A revision is consumable exactly once. Queuing the same plan twice — a
     repeat plan, a retry — needs a draft edit (set_draft) to mint a new
     revision first; re-adding the spent one is refused, by design, so a
-    duplicated call cannot silently double-queue a plan.
+    duplicated call cannot silently double-queue a plan. The exception is an
+    abort: after stop_run aborted the run a revision launched, that revision
+    can be added once more unchanged, after the aborted item has left the
+    queue (queue_remove). Running it still needs a queue_start like any
+    other launch.
 
     Args:
         draft_revision: The draft revision to queue, as returned by get_draft
@@ -1238,7 +1244,9 @@ async def queue_add(draft_revision: int, lane: str | None = None) -> str:
         - stale_draft_revision: the draft changed after you pinned it. Re-read
           get_draft and add the revision it reports now.
         - draft_revision_already_launched: this revision was already queued.
-          Edit the draft to mint a new revision.
+          Edit the draft to mint a new revision. After an abort of its run, add
+          the same revision again; when ``details.item_uid`` is set, the
+          aborted item is still queued or running, so remove it first.
         - unknown_device: a device name in the staged plan is not one this
           worker built, caught before the item was queued rather than as a
           failed run. ``details.available_devices`` lists the names it does

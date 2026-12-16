@@ -269,7 +269,8 @@ quirks worth knowing:
    ``stale_draft_revision`` / ``draft_revision_already_launched``
       The draft changed since you looked, or that exact revision has already
       been queued once. Re-read the draft; edit it to mint a fresh revision
-      for a repeat.
+      for a repeat. After an emergency stop, the stopped revision can be
+      added again unchanged, once its copy is out of the queue.
 
    ``launch_token_invalid``
       The operation was armed and the caller held no valid token. Nothing was
@@ -342,8 +343,9 @@ quirks worth knowing:
 
    Removing it is the deliberate step: the ✕ on its queue row, or the
    assistant's ``queue_remove`` tool — which asks for your approval, so the
-   decision stays yours either way. To actually run it again afterwards,
-   stage it through the draft and add it afresh.
+   decision stays yours either way. To run it again afterwards, add the
+   draft again. The stopped revision is accepted once more without an edit,
+   and the start that runs it asks for approval like any other.
 
 .. dropdown:: Where the data lives
    :color: info
