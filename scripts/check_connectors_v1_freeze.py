@@ -73,6 +73,11 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         "osprey_connectors.simulation.archive.StoredWaveform.reduced",
         "osprey_connectors.simulation.archive.StoredWaveform.shape",
         "osprey_connectors.simulation.archive.StoredWaveform.stored_shape",
+        # The cadence of archived waveforms: the knob, the cadence in force
+        # and what the archive of a set of waveforms costs at it.
+        "osprey_connectors.simulation.archive.SeedKnobs.waveform_cadence_sec",
+        "osprey_connectors.simulation.archive.SeedKnobs.waveform_cost_notes",
+        "osprey_connectors.simulation.archive.SeedKnobs.waveform_grid_s",
     }
 )
 

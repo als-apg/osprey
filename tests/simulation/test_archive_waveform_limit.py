@@ -426,7 +426,7 @@ def test_the_seed_stores_an_oversize_waveform_as_block_means_and_says_so(small_a
     assert len(images) == len(lines) == INSTANTS
     for doc in images:
         assert doc[field_name(IMAGE)] == [3.0, 5.0, 6.5, 10.5, 12.5, 14.0]
-        assert doc[REDUCTION_FIELD] == {
+        assert dict(doc[REDUCTION_FIELD]) == {
             "shape": [3, 5],
             "stored_shape": [2, 3],
             "factors": [2, 2],
@@ -454,13 +454,56 @@ def test_an_unchanging_waveform_is_reduced_once_for_the_whole_seed(small_archive
     assert len(waveforms.documents) == 2 * INSTANTS
 
 
-def test_the_documents_of_a_chunk_share_one_list_of_an_unchanging_trace(small_archive):
+def test_an_unchanging_trace_is_encoded_once_for_all_its_documents(small_archive, monkeypatch):
+    """The driver is handed each document already encoded, the trace's bytes
+    the same in all of them, so no instant costs an encoding of the trace."""
+    import bson
+    from bson.raw_bson import RawBSONDocument
+
+    encoded: list[str] = []
+    encode = bson.encode
+
+    def counted(document, *args, **kwargs):
+        encoded.extend(key for key in document if key in (field_name(IMAGE), field_name(LINE)))
+        return encode(document, *args, **kwargs)
+
+    monkeypatch.setattr(bson, "encode", counted)
+
+    _, _, waveforms = _seed(small_archive, _downsample(6), chunk_size=1)
+
+    assert sorted(encoded) == sorted([field_name(IMAGE), field_name(LINE)])
+    assert all(isinstance(doc, RawBSONDocument) for doc in waveforms.documents)
+    images = [doc for doc in waveforms.documents if field_name(IMAGE) in doc]
+    assert len(images) == INSTANTS
+
+
+def test_an_encoded_document_is_the_document_the_seed_builds(small_archive):
+    """Key for key and in the same order, with the reduction where there is one."""
+    import bson
+
+    knobs = _downsample(6)
+    _, _, waveforms = _seed(small_archive, knobs)
+
+    for channel, shape, held in ((IMAGE, [3, 5], np.arange(15)), (LINE, [4], [1.0, 2.0, 3.0, 4.0])):
+        stored = knobs.stored_waveform(channel, shape)
+        for doc in [doc for doc in waveforms.documents if field_name(channel) in doc][:3]:
+            built = waveform_document(
+                channel, doc[DATE_FIELD], held, expire_at=doc[EXPIRE_FIELD], stored=stored
+            )
+            options = bson.CodecOptions(tz_aware=True)
+            assert doc.raw == bson.encode(built, codec_options=options)
+            assert list(doc) == list(built)
+
+
+def test_without_the_driver_s_encoder_the_seed_writes_plain_documents(small_archive, monkeypatch):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "bson", None)
+
     _, _, waveforms = _seed(small_archive, _downsample(6))
 
-    traces = [doc[field_name(IMAGE)] for doc in waveforms.documents if field_name(IMAGE) in doc]
-
-    assert len(traces) == INSTANTS
-    assert all(trace is traces[0] for trace in traces)
+    assert all(type(doc) is dict for doc in waveforms.documents)
+    assert len(waveforms.documents) == 2 * INSTANTS
 
 
 def test_a_seed_whose_rule_cannot_be_honoured_writes_nothing(small_archive):
@@ -522,11 +565,139 @@ def test_the_seed_of_large_frames_costs_a_few_frames_not_one_copy_an_instant(tmp
             tracemalloc.stop()
 
     assert waveforms.inserted == 2 * INSTANTS
-    # A stored frame is 360,705 doubles: 2.9 MB as an array, 11.5 MB as a list.
-    assert peak < 100 * 2**20
+    # A stored frame is 360,705 doubles, 5.6 MB as the store receives it, and
+    # the seed holds the inserts in flight: five of six frames each.
+    assert peak < 250 * 2**20
     # An insert carries about 2,000,000 stored elements, whatever the window.
     assert waveforms.largest_insert == 6
 
 
 def test_the_waveform_store_s_name_is_unchanged():
     assert waveform_collection("pv_history") == "pv_history_waveforms"
+
+
+# ---------------------------------------------------------------------------
+# The waveform cadence
+# ---------------------------------------------------------------------------
+
+
+def _hourly(**rule: Any) -> SeedKnobs:
+    return _knobs(waveform_cadence_sec=3600, **rule)
+
+
+def test_a_waveform_is_archived_at_the_tail_cadence_unless_the_block_says_otherwise():
+    from osprey.cli.build_profile_archiver import VAArchiverConfig
+
+    assert VAArchiverConfig().waveform_cadence_sec is None
+    assert SeedKnobs().waveform_cadence_sec is None
+    assert SeedKnobs().waveform_grid_s == SeedKnobs().tail_cadence_sec == 60
+    assert SeedKnobs(tail_cadence_sec=120, hot_cadence_sec=10).waveform_grid_s == 120
+    assert _hourly().waveform_grid_s == 3600
+
+
+def test_the_cadence_is_read_from_a_rendered_config_where_it_is_stated():
+    stated = SeedKnobs.from_config({"va_archiver": {**SMALL, "waveform_cadence_sec": 1800}})
+    unstated = SeedKnobs.from_config({"va_archiver": {**SMALL, "waveform_cadence_sec": None}})
+
+    assert stated.waveform_grid_s == 1800
+    assert unstated == SeedKnobs.from_config({"va_archiver": SMALL}) == _knobs()
+
+
+@pytest.mark.parametrize("cadence", [0, -600, 900, 300])
+def test_a_cadence_off_the_tail_grid_is_refused(cadence):
+    with pytest.raises(ValueError, match=r"waveform_cadence_sec.*whole multiple of tail_cadence"):
+        _knobs(waveform_cadence_sec=cadence).validate()
+
+
+def test_the_seed_stores_every_waveform_at_the_waveform_cadence(small_archive):
+    """Reduced or whole alike, on instants that also hold a scalar snapshot,
+    each kept for the retention span; the scalars stay on their own grid."""
+    knobs = _hourly(waveform_max_elements=6, waveform_oversize="downsample")
+
+    _, scalars, waveforms = _seed(small_archive, knobs)
+
+    snapshots = {doc[DATE_FIELD] for doc in scalars.documents}
+    assert len(snapshots) == INSTANTS
+    for channel in (IMAGE, LINE):
+        traces = [doc for doc in waveforms.documents if field_name(channel) in doc]
+        assert len(traces) == 24
+        for doc in traces:
+            # An encoded document answers its dates without a zone; they are UTC.
+            date = doc[DATE_FIELD].replace(tzinfo=UTC)
+            assert date.timestamp() % 3600 == 0
+            assert date in snapshots
+            assert (doc[EXPIRE_FIELD] - doc[DATE_FIELD]).total_seconds() == knobs.retention_s
+
+
+def test_a_cadence_equal_to_the_tail_changes_nothing(small_archive):
+    _, _, default = _seed(small_archive, _knobs())
+    _, _, stated = _seed(small_archive, _knobs(waveform_cadence_sec=600))
+
+    assert [doc.raw for doc in stated.documents] == [doc.raw for doc in default.documents]
+
+
+def test_the_fingerprint_counts_the_cadence_only_away_from_the_tail():
+    default = seed_fingerprint(_knobs(), [IMAGE], compression="zstd")
+    same = seed_fingerprint(_knobs(waveform_cadence_sec=600), [IMAGE], compression="zstd")
+    hourly = seed_fingerprint(_hourly(), [IMAGE], compression="zstd")
+
+    assert default == same
+    assert default["waveform_cadence_sec"] is None
+    assert hourly["waveform_cadence_sec"] == 3600
+
+    collection = StubCollection()
+    older = {key: value for key, value in default.items() if not key.startswith("waveform")}
+    _write_manifest(collection, older, seeded_at=T0)
+    assert compare_fingerprint(collection, default).state is SeedState.MATCH
+    assert compare_fingerprint(collection, hourly).state is SeedState.MISMATCH
+
+
+def test_the_cost_note_states_the_cadence_the_documents_and_the_size():
+    knobs = SeedKnobs(
+        waveform_max_elements=16_000, waveform_oversize="downsample", waveform_cadence_sec=3600
+    )
+
+    lines = knobs.waveform_cost_notes({IMAGE: FRAME_SHAPE, LINE: [4]})
+
+    assert lines == [
+        "a waveform is archived every 3,600 s (va_archiver.waveform_cadence_sec) over "
+        "30 days: 720 documents a channel",
+        f"waveform {IMAGE}: 720 documents of [104, 139] block means, about 148.2 MB",
+        "2 archived waveforms: about 148.3 MB before the store compresses it",
+    ]
+
+
+def test_the_cost_note_is_the_size_of_the_documents_the_store_receives():
+    import bson
+
+    for elements in (1, 10, 11, 14_456, 360_705):
+        document = waveform_document(IMAGE, T0, np.zeros(elements), expire_at=T0)
+        assert 0 <= archive_module._trace_bytes(elements) - len(bson.encode(document)) < 100
+
+
+def test_the_cost_note_warns_of_a_store_above_a_hundred_gigabytes():
+    knobs = SeedKnobs(waveform_oversize="downsample")
+
+    lines = knobs.waveform_cost_notes({IMAGE: FRAME_SHAPE})
+
+    assert lines[0].startswith("a waveform is archived every 60 s (va_archiver.tail_cadence_sec)")
+    assert "43,200 documents of [519, 695] block means, about 244.5 GB" in lines[1]
+    assert lines[-1].startswith("warning: the waveform archive is above 100.0 GB; raise ")
+    assert "va_archiver.waveform_cadence_sec" in lines[-1]
+    hourly = SeedKnobs(waveform_oversize="downsample", waveform_cadence_sec=3600)
+    assert not any("warning" in line for line in hourly.waveform_cost_notes({IMAGE: FRAME_SHAPE}))
+
+
+def test_the_cost_note_says_nothing_of_an_archive_without_waveforms():
+    assert SeedKnobs().waveform_cost_notes({}) == []
+    assert SeedKnobs().waveform_cost_notes({IMAGE: FRAME_SHAPE}) == []
+
+
+def test_the_seed_logs_the_cost(small_archive, caplog):
+    knobs = _hourly(waveform_max_elements=6, waveform_oversize="downsample")
+
+    with caplog.at_level(logging.INFO):
+        _seed(small_archive, knobs)
+
+    for line in knobs.waveform_cost_notes({IMAGE: [3, 5], LINE: [4]}):
+        assert line in caplog.text
