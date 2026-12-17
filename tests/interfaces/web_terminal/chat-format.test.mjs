@@ -215,10 +215,10 @@ describe('inputView', () => {
   });
 
   /** The machine kinds the chip holds from GET, keyed by target (C-KIND). */
-  const KINDS = { va: 'simulator', live: 'real', standin: 'rehearsal' };
+  const KINDS = { va: 'virtual', live: 'real', standin: 'rehearsal' };
 
   test.each([
-    ['va', 'Simulator'],
+    ['va', 'Virtual'],
     ['live', 'Live'],
     ['standin', 'Rehearsal'],
     ['ioc2', 'ioc2'],

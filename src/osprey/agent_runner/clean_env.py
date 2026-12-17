@@ -116,6 +116,13 @@ _TELEMETRY_SWITCHES: frozenset[str] = frozenset(
     k for k in TELEMETRY_ENV_VARS if k.startswith(_STRIP_PREFIXES)
 )
 
+# Set in every image so the CLI makes no calls beyond the model API (error
+# reports, feature-flag and settings downloads). Same reasoning: configuration
+# that carries the stripped prefix, kept on every launch path.
+_NONESSENTIAL_TRAFFIC_SWITCH = "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"
+
+_KEPT_PREFIXED: frozenset[str] = _TELEMETRY_SWITCHES | {_NONESSENTIAL_TRAFFIC_SWITCH}
+
 
 #: Set in the environment of every Claude Code process OSPREY starts. The CLI
 #: offers its task-list tools (``TaskCreate``, ``TaskGet``, ``TaskList``,
@@ -162,8 +169,8 @@ def strip_claude_code_env(env: dict[str, str]) -> dict[str, str]:
     detection, entrypoint tracking, beta flags) so a nested launch does not
     inherit the parent session's markers. The telemetry switches (every
     ``CLAUDE_CODE_*`` member of ``TELEMETRY_ENV_VARS``: the master switch and
-    the tracing switch) are preserved so telemetry survives on
-    both the operator and PTY paths. ``OTEL_*`` keys do not carry the stripped
+    the tracing switch) and ``CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`` are
+    preserved so both survive on the operator and PTY paths. ``OTEL_*`` keys do not carry the stripped
     prefix and therefore pass through untouched.
 
     Args:
@@ -173,9 +180,7 @@ def strip_claude_code_env(env: dict[str, str]) -> dict[str, str]:
         A new dict containing only the retained keys.
     """
     return {
-        k: v
-        for k, v in env.items()
-        if k in _TELEMETRY_SWITCHES or not k.startswith(_STRIP_PREFIXES)
+        k: v for k, v in env.items() if k in _KEPT_PREFIXED or not k.startswith(_STRIP_PREFIXES)
     }
 
 

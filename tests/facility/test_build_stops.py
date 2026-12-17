@@ -2068,8 +2068,8 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             seeds(T={"noise": {"absolute": 1.0}}),
         ),
         (
-            "facility: value-invalid: channel T — a int channel carries `noise`; motion, `clamp` "
-            "and `linear` apply to float channels only; fix: remove `noise`"
+            "facility: value-invalid: channel T — a int channel carries `noise`; motion, `clamp`, "
+            "`linear` and `alarm_limits` apply to float channels only; fix: remove `noise`"
         ),
     ),
     "value_invalid__noise_both_terms": (
@@ -2255,8 +2255,8 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             seeds(T={"linear": {"BPM1:X": 1.0}}),
         ),
         (
-            "facility: value-invalid: channel T — a int channel carries `linear`; motion, `clamp` "
-            "and `linear` apply to float channels only; fix: remove `linear`"
+            "facility: value-invalid: channel T — a int channel carries `linear`; motion, `clamp`, "
+            "`linear` and `alarm_limits` apply to float channels only; fix: remove `linear`"
         ),
     ),
     "value_invalid__drift_period": (
@@ -2291,8 +2291,8 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             seeds(T={"clamp": [0, 1]}),
         ),
         (
-            "facility: value-invalid: channel T — a int channel carries `clamp`; motion, `clamp` "
-            "and `linear` apply to float channels only; fix: remove `clamp`"
+            "facility: value-invalid: channel T — a int channel carries `clamp`; motion, `clamp`, "
+            "`linear` and `alarm_limits` apply to float channels only; fix: remove `clamp`"
         ),
     ),
     "value_invalid__stuck_under_faults": (

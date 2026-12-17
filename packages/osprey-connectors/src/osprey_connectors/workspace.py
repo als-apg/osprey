@@ -46,7 +46,8 @@ BUILD_DIR_NAME = "build"
 #: The durable state zone, which survives ``build/`` being re-created. Private:
 #: the framework owns the zone layout (``osprey.utils.workspace.STATE_DIR_NAME``,
 #: held equal to this by test); it is spelled here only to place
-#: :data:`DEFAULT_AGENT_DATA_BASE_DIR`.
+#: :data:`DEFAULT_AGENT_DATA_BASE_DIR` and the run-lock directory
+#: (:mod:`osprey_connectors.run_lock`).
 _STATE_DIR_NAME = "var"
 
 #: The file that makes a directory a deployment repo root, the marker

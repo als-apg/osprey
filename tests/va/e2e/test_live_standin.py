@@ -11,10 +11,10 @@ rather than losing one.
 Three claims make the feature worth having, and this module is the acceptance
 gate for all three (SC-10):
 
-* the ``standin`` slot is described as a *real machine* —
-  ``real_machine: true`` — with nothing but the parenthesis on its label saying
-  it is a rehearsal, and standing it up never invents a ``live`` row on a
-  deployment that never named its facility's machine;
+* the ``standin`` slot is a *rehearsal*: its endpoint is the deployment's own
+  stand-in, so its kind is ``rehearsal`` and ``real_machine`` is false, and
+  standing it up never invents a ``live`` row on a deployment that never named
+  its facility's machine;
 * the machine behind that label is genuinely a different one from the sandbox,
   which is only decidable by writing to one end and reading the other back
   unchanged, and by asking each container which instance it serves;
@@ -705,16 +705,16 @@ class TestTheRosterNamesTheStandIn:
 
         assert rows[TARGET_STANDIN]["label"] == "Rehearsal — nothing moves"
 
-    def test_the_stand_in_is_still_the_real_machine(self, deployment) -> None:
-        """The rehearsal words are the *whole* of what is said differently.
+    def test_the_own_stand_in_is_a_rehearsal_not_the_real_machine(self, deployment) -> None:
+        """Its endpoint is the deployment's own stand-in, so its kind is ``rehearsal``.
 
-        A stand-in that reported ``real_machine: false`` would be a rehearsal of
-        the wrong ritual: every strict limit, approval prompt and banner an
-        operator meets on a real machine is gated on this flag.
+        Every reader takes the one kind, and ``real_machine`` follows it. The
+        write rules do not: limits, approval prompts and the deny list are one
+        set for every target, which the exclusive-limits test below holds.
         """
         rows = target_rows(deployment, control_target=TARGET_VA, baseline=TARGET_VA)
 
-        assert rows[TARGET_STANDIN]["real_machine"] is True
+        assert rows[TARGET_STANDIN]["real_machine"] is False
         assert rows[TARGET_VA]["real_machine"] is False
 
     def test_standing_a_stand_in_up_invents_no_live_machine(self, deployment) -> None:

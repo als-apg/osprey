@@ -40,7 +40,7 @@ The API is deliberately holder-agnostic so the HealthRuntime row can be built
 from it without a second implementation:
 
 * :func:`resolve_target_situation` returns the three facts
-  (``control_target`` / ``baseline_target`` / ``switched``) and never raises;
+  (``control_target`` / ``default_target`` / ``switched``) and never raises;
 * every renderer takes a *subject* (``"Phoebus"``, ``"HealthRuntime"``, …) and
   an optional pre-computed :class:`TargetSituation`, so a caller that needs
   several strings resolves the state once and renders many.
@@ -91,7 +91,7 @@ __all__ = [
     "baseline_pinned_line",
     "baseline_refusal",
     "prepend_line",
-    "resolve_baseline_target",
+    "resolve_default_target",
     "resolve_control_target",
     "resolve_target_situation",
 ]
@@ -103,36 +103,36 @@ class TargetSituation:
 
     Attributes:
         control_target: The target the deployment is on (``live`` / ``va``).
-        baseline_target: The target the deployment config declares.
+        default_target: The target the deployment config declares.
     """
 
     control_target: str
-    baseline_target: str
+    default_target: str
 
     @property
     def switched(self) -> bool:
         """Whether the deployment has moved off its baseline."""
-        return self.control_target != self.baseline_target
+        return self.control_target != self.default_target
 
 
 # -- resolution ------------------------------------------------------------
 
 
-def resolve_baseline_target() -> str:
+def resolve_default_target() -> str:
     """The deployment baseline: ``va`` for a virtual accelerator, else ``live``.
 
-    The mapping comes from :func:`osprey_connectors.types.baseline_target` —
+    The mapping comes from :func:`osprey_connectors.types.default_target` —
     the same predicate the connector-host supervisor and the switch-capability
     check read. Re-implementing it here would be a second opinion about what the
     deployment is, which is exactly the bug this module exists to prevent.
     """
     config = load_osprey_config()
     section = config.get("control_system") if isinstance(config, dict) else None
-    return connector_types.baseline_target(section)
+    return connector_types.default_target(section)
 
 
-def resolve_control_target(baseline_target: str) -> str:
-    """The deployment's current target, or *baseline_target* when unknowable.
+def resolve_control_target(default_target: str) -> str:
+    """The deployment's current target, or *default_target* when unknowable.
 
     Read from :func:`osprey_connectors.control_context.read_record` — the one
     record every surface reads, so a refusal, a label and a chip cannot name
@@ -141,16 +141,16 @@ def resolve_control_target(baseline_target: str) -> str:
     unknown state produces no refusal and no label rather than a guess.
     """
     record = control_context.read_record()
-    return baseline_target if record is None else record.target
+    return default_target if record is None else record.target
 
 
 def resolve_target_situation() -> TargetSituation:
     """Resolve both targets. Never raises; every failure reads as "on baseline"."""
     try:
-        baseline = resolve_baseline_target()
+        baseline = resolve_default_target()
     except Exception:  # pragma: no cover - config layer is defensive already
-        logger.debug("Could not resolve the deployment baseline target", exc_info=True)
-        return TargetSituation(control_target=TARGET_LIVE, baseline_target=TARGET_LIVE)
+        logger.debug("Could not resolve the deployment default target", exc_info=True)
+        return TargetSituation(control_target=TARGET_LIVE, default_target=TARGET_LIVE)
 
     try:
         control_target = resolve_control_target(baseline)
@@ -158,7 +158,7 @@ def resolve_target_situation() -> TargetSituation:
         logger.debug("Could not resolve the deployment's target; assuming baseline", exc_info=True)
         control_target = baseline
 
-    return TargetSituation(control_target=control_target, baseline_target=baseline)
+    return TargetSituation(control_target=control_target, default_target=baseline)
 
 
 # -- rendering -------------------------------------------------------------
@@ -179,7 +179,7 @@ def baseline_pinned_line(subject: str, situation: TargetSituation | None = None)
         return None
     return (
         f"{subject} is pinned to the deployment baseline "
-        f"({situation.baseline_target}); the deployment is on the "
+        f"({situation.default_target}); the deployment is on the "
         f"{situation.control_target} target"
     )
 
@@ -209,12 +209,12 @@ def baseline_refusal(
     if line is None:
         return None
     message = (
-        f"{line}. {action} would act on the '{situation.baseline_target}' target, "
+        f"{line}. {action} would act on the '{situation.default_target}' target, "
         f"not the '{situation.control_target}' one."
     )
     suggestions = [
-        f"Switch the deployment back to its baseline target: "
-        f"control_target_set(target='{situation.baseline_target}').",
+        f"Switch the deployment back to its default target: "
+        f"control_target_set(target='{situation.default_target}').",
         f"Or act on the '{situation.control_target}' target through the control-system "
         f"tools, which follow the deployment's target.",
     ]

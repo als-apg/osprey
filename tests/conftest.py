@@ -58,6 +58,7 @@ from tests._builds import (  # noqa: F401 - the session's shared builds
     built_demo_watchdog_on,
     offline_build_env,
 )
+from tests._container_support import lengthen_docker_api_timeout
 from tests._session_database import (  # noqa: F401 - the session's shared Postgres container
     pgvector_container_url,
 )
@@ -1177,6 +1178,7 @@ def pytest_configure(config):
     setup, which reads it. See the harness's _run_temp.py.
     """
     _harness.pytest_configure(config)
+    lengthen_docker_api_timeout()
 
     # A shared fixture's temporary directories go when its scope ends, not when
     # the session does. See tests/_scoped_temp.py.

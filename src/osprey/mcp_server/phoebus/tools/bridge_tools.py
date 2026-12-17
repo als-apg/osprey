@@ -120,7 +120,7 @@ from osprey.mcp_server.phoebus.server import mcp
 from osprey.phoebus_agent_access import AGENT_ACCESS_KEY, READ, READ_WRITE, agent_access
 from osprey.utils.session_hold_api import execution_verdict, refusal_detail
 from osprey_connectors import posture_store
-from osprey_connectors.types import baseline_target
+from osprey_connectors.types import default_target
 from osprey_connectors.workspace import (
     agent_data_base_dir,
     anchored_path,
@@ -283,7 +283,7 @@ def _check_drive_switch() -> None:
     try:
         config = load_osprey_config()
         section = config.get("control_system") if isinstance(config, dict) else None
-        target = baseline_target(section)
+        target = default_target(section)
         verdict = execution_verdict(section or {}, target)
     except Exception:  # unknown posture must not drive a panel
         logger.warning("Write verdict for phoebus_drive could not be reached", exc_info=True)

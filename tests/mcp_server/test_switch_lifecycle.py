@@ -29,7 +29,7 @@ from osprey.mcp_server.control_system.connector_host_manager import (
     DEFAULT_PROBE_TIMEOUT_S,
     NoConnectorHostError,
     SwitchError,
-    baseline_target,
+    default_target,
     switch_capable,
     target_display_metadata,
 )
@@ -187,7 +187,7 @@ class TestSuccessfulSwitch:
         # surviving it, and it still describes every target. Neither connector
         # here selects a gateway, so identity is the config rendering and the
         # republication changes nothing an operator would read.
-        assert record["targets"]["va"]["label"] == "Simulator — nothing moves"
+        assert record["targets"]["va"]["label"] == "Virtual — nothing moves"
         assert record["targets"]["live"]["label"] == "Live — writes move hardware"
 
     async def test_the_previous_child_process_actually_exits(self, make_manager):
@@ -806,7 +806,7 @@ class TestTheSwitchGovernsWrites:
         assert result["selected_role"] == "read_only"
         assert refused.outcome is WriteOutcome.REFUSED
         assert refused.refusal_reason == "WRITES_DISABLED"
-        assert refusal_phrase("switch_off", "simulator") in refused.error_message
+        assert refusal_phrase("switch_off", "virtual") in refused.error_message
 
     async def test_a_verdict_that_moves_while_the_child_connects_is_re_derived_once(
         self, make_manager, tier_project, state_root
@@ -925,7 +925,7 @@ class TestRepublishedDisplayMetadata:
         assert manager.active_target() == "va"
         record = target_state.read()
         assert record["applied_target"] == "va"
-        assert record["targets"]["va"]["label"] == "Simulator — nothing moves"
+        assert record["targets"]["va"]["label"] == "Virtual — nothing moves"
 
     async def test_the_metadata_names_a_target_before_any_child_exists(self, make_manager):
         """The first refusal can arrive before the first child does.
@@ -1212,7 +1212,7 @@ class TestTheDestinationAlreadyAnswers:
 
         assert manager.has_child() is True
         assert len(manager.spawned) == 1
-        assert manager.active_target() == baseline_target(raw_config())
+        assert manager.active_target() == default_target(raw_config())
 
     async def test_ensure_started_on_a_named_target_still_starts(self, make_manager):
         manager = make_manager()
@@ -1867,16 +1867,16 @@ class TestVerificationRule:
 
 class TestConfigDerivedFacts:
     def test_baseline_is_va_only_for_a_virtual_accelerator_deployment(self):
-        assert baseline_target({"control_system": {"type": "virtual_accelerator"}}) == "va"
-        assert baseline_target({"control_system": {"type": "epics"}}) == "live"
-        assert baseline_target({}) == "va"
+        assert default_target({"control_system": {"type": "virtual_accelerator"}}) == "va"
+        assert default_target({"control_system": {"type": "epics"}}) == "live"
+        assert default_target({}) == "va"
 
     def test_display_metadata_carries_the_probe_channel_and_the_real_machine_flag(self):
         metadata = target_display_metadata(raw_config())
 
         assert metadata["va"]["probe_channel"] == VA_PROBE
         assert metadata["va"]["real_machine"] is False
-        assert metadata["va"]["label"] == "Simulator — nothing moves"
+        assert metadata["va"]["label"] == "Virtual — nothing moves"
         assert metadata["live"]["probe_channel"] == LIVE_PROBE
         # A deployment whose control_system.type names a connector class is a
         # deployment that has said what its real machine is, whatever that

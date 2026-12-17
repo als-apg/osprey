@@ -109,7 +109,9 @@ Every field is required except ``member_sorts``, ``facts_writer``,
        validated by, or ``None``.
    * - ``view_section``
      - The writer of the kind's pyAML tool section:
-       ``(ViewContext) -> ViewSection(fields, devices)``, or ``None``.
+       ``(ViewContext) -> ViewSection(fields, devices, notes)``, or ``None``;
+       each note says why the writer left a device out, and the build prints
+       it naming the model.
    * - ``facts_writer``
      - ``(facility file, sub-block) -> mapping``: the facts the kind keeps
        for one model.
@@ -185,8 +187,8 @@ View files and the settings transform
 =====================================
 
 Each ``view_files`` writer is handed the model's ``ViewContext`` (the kinds
-listed, each shipped group role's array name, the measurement file, the device names
-and the design optics) and returns the file's text; the files it wrote are
+listed, each shipped group role's array name, the measurement file, the device names,
+the design optics and a matrix-rank function) and returns the file's text; the files it wrote are
 named in the model's kind block.
 
 ``settings_from_measurement`` is handed copies of the model's entry and its

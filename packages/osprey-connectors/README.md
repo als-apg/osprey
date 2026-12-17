@@ -188,7 +188,10 @@ not the framework's, and no framework release requires a matching one. (The
 Each release stays backward-compatible with every supported `osprey-framework`
 release, and CI enforces that in its `connectors-compat` and
 `framework-at-connectors-floor` lanes. The framework therefore declares only a
-floor on this package, never a pin.
+floor on this package, never a pin. When the framework needs a name that no
+release of this package carries yet, the two are released together, and until
+then `floor-pending` in `[tool.osprey-connectors.compat]` stands the floor lanes
+down with its reason.
 
 The exception taxonomy in `osprey_connectors.errors` is public API: the class
 names `ChannelError`, `ChannelWriteBlockedError`, `ChannelWriteFailedError`,

@@ -105,6 +105,31 @@ def test_orchestrator_relays_the_handed_back_identifiers_in_full(rendered_projec
     assert "a range or a pattern" in tail
 
 
+def test_orchestrator_delegates_the_operators_question(rendered_project):
+    """A delegation carries the operator's question, not only the parent's next sub-step.
+
+    Handed only a sub-step (a time window, a list of addresses), a subagent that
+    finds the answer to the question itself reports it as a side note to the
+    sub-step, and the parent drops it.
+    """
+    brief = (rendered_project / "CLAUDE.md").read_text(encoding="utf-8")
+    agents = " ".join(brief.split("## Agents", 1)[1].split("\n## ", 1)[0].split())
+
+    assert "with the operator's question in their words" in agents
+
+
+def test_orchestrator_keeps_a_handed_back_answer(rendered_project):
+    """A hand-back that answers the operator's question reaches the reply, with its source.
+
+    What the parent measures itself stands beside that answer, never in its place.
+    """
+    rule = (rendered_project / ".claude" / "rules" / "artifacts.md").read_text(encoding="utf-8")
+    tail = " ".join(rule.split("## Subagent Hand-Backs", 1)[1].split("\n## ", 1)[0].split())
+
+    assert "answers the operator's question" in tail
+    assert "beside it, not in its place" in tail
+
+
 def test_diagnose_reads_every_session_and_the_cited_artifacts(rendered_project):
     skill = (rendered_project / ".claude" / "skills" / "diagnose" / "SKILL.md").read_text(
         encoding="utf-8"

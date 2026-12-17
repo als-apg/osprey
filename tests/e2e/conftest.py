@@ -17,7 +17,12 @@ from osprey.registry import reset_registry
 from tests.conftest import E2E_REFUSAL_KEY as _REFUSAL_KEY
 from tests.conftest import E2E_REFUSAL_RELAY_KEY as _RELAY_KEY
 from tests.e2e import agentic_tiers
-from tests.e2e.provider import MODEL_FREE_MARKER, e2e_provider, provider_refusal
+from tests.e2e.provider import (
+    MODEL_FREE_MARKER,
+    declared_supports_images,
+    e2e_provider,
+    provider_refusal,
+)
 
 _E2E_ROOT = Path(__file__).resolve().parent
 
@@ -263,13 +268,15 @@ def _e2e_translation_proxy():
     key = os.environ.get("OSPREY_E2E_PROXY_KEY", "")
     # One proxy serves every project's CLI; a project on a LiteLLM gateway declares
     # exactly the two attribution headers. The run's provider decides whether
-    # images are carried, as its request shape does.
+    # images are carried: its catalog entry's declaration when it makes one,
+    # else its adapter class, as a deployment built from that catalog decides.
+    provider = e2e_provider()
     port = start_proxy(
         upstream,
         key,
-        provider=e2e_provider(),
+        provider=provider,
         forward_headers=(END_USER_HEADER, TAGS_HEADER),
-        supports_images=None,
+        supports_images=declared_supports_images(provider),
     )
     try:
         with patch.dict(os.environ, {"OSPREY_E2E_PROXY_BASE_URL": f"http://127.0.0.1:{port}"}):

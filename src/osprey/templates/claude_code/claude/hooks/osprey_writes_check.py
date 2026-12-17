@@ -288,7 +288,9 @@ def _stage_two(hook_input, tool_name, short_name):
             # The verdict on no machine refuses: `target_unknown`, unless an
             # earlier term (the tier) refuses first.
             target = None
-        verdict = _target_state.execution_verdict(section, target, hook_input=hook_input)
+        verdict = _target_state.execution_verdict(
+            section, target, hook_input=hook_input, config=config
+        )
         return verdict.allowed, verdict.reason, verdict.target, verdict.kind
     except Exception:
         return refused

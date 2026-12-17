@@ -313,7 +313,7 @@ virtual_accelerator:
 # An archive the deployment does not stand up: the lane is about the engines,
 # and a VA paired with the mock archiver is refused.
 config:
-  control_system.connector.virtual_accelerator.serving: served
+  control_system.connector.virtual_accelerator.serving: container
   archiver.type: epics_archiver
   archiver.settings.url: http://localhost:$((PORT_BASE + 95))
 YAML

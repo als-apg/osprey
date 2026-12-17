@@ -1,11 +1,10 @@
 """The channel-finder delegation judge, exercised on traces the product makes.
 
 ``tests/e2e/channel_finder_judge.py`` decides whether a live channel-finder run
-passes: no tool erred save the hierarchical finder's level-order refusal, that
-refusal is followed by the repaired request, and the final answer names every
-storage-ring horizontal BPM address and no other facility address. Each tool
-result below is the text the real tool produces over a small real index, so the
-verdicts are pinned without an agent.
+passes: no tool erred save a refusal of the agent's input that the agent
+corrected, and the final answer names every storage-ring horizontal BPM address
+and no other facility address. Each tool result below is the text the real tool
+produces over a small real index, so the verdicts are pinned without an agent.
 """
 
 from __future__ import annotations
@@ -23,15 +22,11 @@ from osprey.mcp_server.channel_finder_hierarchical.server_context import (
     initialize_cf_hier_context,
     reset_cf_hier_context,
 )
-from osprey.services.channel_finder.databases.hierarchical import (
-    HierarchicalChannelDatabase,
-    UnselectedLevelError,
-)
+from osprey.services.channel_finder.databases.hierarchical import HierarchicalChannelDatabase
 from osprey_facility.records import FacilityRecords
 from tests.e2e.channel_finder_judge import (
     BUILD_CHANNELS,
     GET_OPTIONS,
-    designed_level_refusal,
     expected_horizontal_bpms,
     judge_channel_finder_run,
 )
@@ -42,6 +37,9 @@ _DATABASE = (
 )
 
 DELEGATION = "toolu_channel_finder"
+
+#: Every test calls the real tools, which answer from the index ``database`` serves.
+pytestmark = pytest.mark.usefixtures("database")
 
 #: Two storage-ring sectors of one BPM each, a second ring, and the BPM signals
 #: a wrong answer would name instead: the other plane and the golden reference.
@@ -168,23 +166,21 @@ def _answer(addresses: set[str] | frozenset[str]) -> str:
     return "\n".join(f"- `{address}`" for address in sorted(addresses))
 
 
-def _judge(run, database, records) -> list[str]:
-    return judge_channel_finder_run(run, database, records, expected_horizontal_bpms(records))
+def _judge(run, records) -> list[str]:
+    return judge_channel_finder_run(run, records, expected_horizontal_bpms(records))
 
 
 def test_the_expected_set_is_the_storage_ring_horizontal_bpm_readbacks(records):
     assert expected_horizontal_bpms(records) == {"SR:BPM1:X", "SR:BPM2:X"}
 
 
-def test_a_clean_run_with_a_correct_answer_passes(database, records):
+def test_a_clean_run_with_a_correct_answer_passes(records):
     expected = expected_horizontal_bpms(records)
 
-    assert _judge(_run(_clean(), _answer(expected)), database, records) == []
+    assert _judge(_run(_clean(), _answer(expected)), records) == []
 
 
-def test_a_level_order_refusal_then_a_repaired_request_and_a_correct_answer_passes(
-    database, records
-):
+def test_a_level_order_refusal_then_a_repaired_request_and_a_correct_answer_passes(records):
     expected = expected_horizontal_bpms(records)
     refused = _refused()
     traces = [
@@ -196,81 +192,74 @@ def test_a_level_order_refusal_then_a_repaired_request_and_a_correct_answer_pass
         _build(),
     ]
 
-    assert designed_level_refusal(database)(refused)
-    assert _judge(_run(traces, _answer(expected)), database, records) == []
+    assert _judge(_run(traces, _answer(expected)), records) == []
 
 
-def test_any_other_tool_error_fails(database, records):
+def test_an_unoffered_name_refused_then_corrected_passes(records):
+    """A name the level does not offer is refused; the next request names an offered one."""
     expected = expected_horizontal_bpms(records)
     no_node = _options("sector", {"machine": "NOPE"})
+    no_class = _options("device", {**MACHINE, "sector": "S1", "class": "Dipole"})
     bad_build = _build({**LEAF, "nope": "x"})
-    assert no_node.is_error and bad_build.is_error
+    assert no_node.is_error and no_class.is_error and bad_build.is_error
 
-    for erring in (no_node, bad_build):
-        failures = _judge(_run([erring, *_clean()], _answer(expected)), database, records)
-
-        assert failures, erring.result
-        assert any(erring.name in failure for failure in failures), failures
-        assert not designed_level_refusal(database)(erring)
+    for erring in (no_node, no_class, bad_build):
+        assert _judge(_run([erring, *_clean()], _answer(expected)), records) == []
 
 
-def test_a_wrong_final_answer_fails(database, records):
+def test_a_refusal_the_agent_never_corrects_fails(records):
+    """A refused request after the last successful one of that tool is left standing."""
+    expected = expected_horizontal_bpms(records)
+    probe = _options("device", {**MACHINE, "sector": "S1", "class": "Dipole"})
+    assert probe.is_error
+
+    failures = _judge(_run([*_clean(), probe], _answer(expected)), records)
+
+    assert any(GET_OPTIONS in failure for failure in failures), failures
+
+
+def test_an_error_that_is_no_input_refusal_fails(records):
+    expected = expected_horizontal_bpms(records)
+    crashed = _trace(
+        GET_OPTIONS,
+        input={"level": "machine"},
+        result=json.dumps(
+            {
+                "error": True,
+                "error_type": "internal_error",
+                "error_message": "Failed to get options: boom",
+                "suggestions": [],
+            }
+        ),
+        is_error=True,
+    )
+
+    failures = _judge(_run([crashed, *_clean()], _answer(expected)), records)
+
+    assert any("internal_error" in failure for failure in failures), failures
+
+
+def test_a_wrong_final_answer_fails(records):
     expected = expected_horizontal_bpms(records)
     one_short = set(sorted(expected)[1:])
     with_golden = {*expected, "SR:BPM1:GOLDEN:X"}
 
     for answer in (_answer(one_short), _answer(with_golden), None, ""):
-        failures = _judge(_run(_clean(), answer), database, records)
+        failures = _judge(_run(_clean(), answer), records)
 
         assert failures, answer
     assert any(
         "SR:BPM1:GOLDEN:X" in failure
-        for failure in _judge(_run(_clean(), _answer(with_golden)), database, records)
+        for failure in _judge(_run(_clean(), _answer(with_golden)), records)
     )
     assert any(
         sorted(expected)[0] in failure
-        for failure in _judge(_run(_clean(), _answer(one_short)), database, records)
+        for failure in _judge(_run(_clean(), _answer(one_short)), records)
     )
 
 
-def test_an_address_inside_a_longer_token_is_not_named(database, records):
+def test_an_address_inside_a_longer_token_is_not_named(records):
     expected = expected_horizontal_bpms(records)
     answer = " ".join(f"{address}:SUFFIX" for address in sorted(expected))
 
-    assert _judge(_run(_clean(), answer), database, records)
-
-
-def test_a_refusal_with_no_repaired_request_fails(database, records):
-    expected = expected_horizontal_bpms(records)
-    unrepaired = [_refused(), _options("sector", MACHINE), _build()]
-    unbuilt = [_refused(), _options("sector", MACHINE), _options("class", SECTORS)]
-
-    for traces in (unrepaired, unbuilt):
-        assert _judge(_run(traces, _answer(expected)), database, records)
-
-
-def test_a_refusal_the_product_does_not_make_fails(database, records):
-    expected = expected_horizontal_bpms(records)
-    refused = _refused()
-    accepted_input = _trace(
-        GET_OPTIONS,
-        input={"level": "class", "selections": SECTORS},
-        result=refused.result,
-        is_error=True,
-    )
-    other_tool = _trace(BUILD_CHANNELS, input=refused.input, result=refused.result, is_error=True)
-
-    for forged in (accepted_input, other_tool):
-        assert not designed_level_refusal(database)(forged)
-        assert _judge(_run([forged, *_clean()], _answer(expected)), database, records)
-
-
-def test_the_refusal_is_the_products_exception(database):
-    with pytest.raises(UnselectedLevelError) as refused:
-        database.get_options_at_level("class", MACHINE)
-
-    assert isinstance(refused.value, ValueError)
-    assert (refused.value.level, refused.value.requested) == ("sector", "class")
-    with pytest.raises(ValueError) as no_node:
-        database.get_options_at_level("sector", {"machine": "NOPE"})
-    assert not isinstance(no_node.value, UnselectedLevelError)
+    assert _judge(_run(_clean(), answer), records)

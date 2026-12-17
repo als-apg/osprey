@@ -378,7 +378,7 @@ def test_approval_refused_from_refusal_appends_guidance():
 def test_approval_refused_from_verdict_names_the_tool():
     from osprey_connectors.posture_store import WriteVerdict
 
-    verdict = WriteVerdict(allowed=False, reason="tier_never", target="va", kind="simulator")
+    verdict = WriteVerdict(allowed=False, reason="tier_never", target="va", kind="virtual")
     refused = ApprovalRefused.from_verdict(verdict, TOOL)
     assert refused.reason == "tier_never"
     assert refused.details == {"reason": "tier_never", "target": "va"}

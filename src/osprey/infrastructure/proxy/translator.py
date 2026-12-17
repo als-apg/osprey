@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import json
 import random
+import re
 import string
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 
@@ -41,11 +43,14 @@ class TranslatedRequest:
             name what it left out.
         images_sent: The ``image_url`` parts in ``body``; the proxy reads it to
             name the images in an upstream refusal.
+        tool_schemas: Each offered tool's name → its input schema; the proxy
+            coerces the model's tool-call arguments to it.
     """
 
     body: dict
     dropped: frozenset[str] = frozenset()
     images_sent: int = 0
+    tool_schemas: Mapping[str, dict] = field(default_factory=dict)
 
 
 @dataclass
@@ -63,6 +68,7 @@ def anthropic_to_openai_request(
     max_tokens_param: str = "max_tokens",
     accepts_temperature: bool = True,
     supports_images: bool = False,
+    usage_per_chunk: bool = False,
 ) -> TranslatedRequest:
     """Convert an Anthropic Messages API request body to OpenAI Chat Completions.
 
@@ -73,6 +79,8 @@ def anthropic_to_openai_request(
             when False the request carries none.
         supports_images: Whether the upstream route takes ``image_url`` parts;
             when False every image is replaced by a note.
+        usage_per_chunk: Whether a streamed request asks for token usage on
+            every chunk, so the prompt size is known when the reply starts.
 
     Returns:
         The OpenAI request body, with the kinds of content it left out and the
@@ -91,6 +99,8 @@ def anthropic_to_openai_request(
         # OpenAI-protocol servers report token usage on a stream only when asked;
         # the agent's token accounting is built from that report.
         openai_body["stream_options"] = {"include_usage": True}
+        if usage_per_chunk:
+            openai_body["stream_options"]["continuous_usage_stats"] = True
 
     if body.get("max_tokens"):
         openai_body[max_tokens_param] = body["max_tokens"]
@@ -123,7 +133,10 @@ def anthropic_to_openai_request(
                 "function": {"name": tc.get("name", "")},
             }
 
-    return TranslatedRequest(openai_body, frozenset(notes.dropped), notes.images_sent)
+    tool_schemas = {
+        tool.get("name", ""): tool.get("input_schema") or {} for tool in body.get("tools") or []
+    }
+    return TranslatedRequest(openai_body, frozenset(notes.dropped), notes.images_sent, tool_schemas)
 
 
 def _system_text(content: str | list | None) -> str:
@@ -141,14 +154,14 @@ def _convert_messages(
     system: str | list | None,
     notes: _Notes,
 ) -> list[dict]:
-    """Convert Anthropic message array to OpenAI message array."""
-    openai_messages: list[dict] = []
+    """Convert Anthropic message array to OpenAI message array.
 
-    # Top-level system prompt
-    if system:
-        text = _system_text(system)
-        if text:
-            openai_messages.append({"role": "system", "content": text})
+    Every system text, the top-level ``system`` first, goes into one leading
+    system message. Some chat templates render every tool definition once per
+    system message, so a second system message doubles the prompt.
+    """
+    openai_messages: list[dict] = []
+    system_texts = [_system_text(system)] if system else []
 
     for msg in anthropic_messages:
         role = msg.get("role", "user")
@@ -161,12 +174,13 @@ def _convert_messages(
         elif role == "system":
             # The Anthropic API carries the system prompt in the top-level
             # ``system`` field, but some clients put a ``role: system`` entry in
-            # the array. Hoist it into an OpenAI system message rather than
-            # dropping it on the floor and silently losing the instruction.
-            text = _system_text(content)
-            if text:
-                openai_messages.append({"role": "system", "content": text})
+            # the array. Hoist it into the system message rather than dropping
+            # it on the floor and silently losing the instruction.
+            system_texts.append(_system_text(content))
 
+    system_text = "\n\n".join(t for t in system_texts if t)
+    if system_text:
+        openai_messages.insert(0, {"role": "system", "content": system_text})
     return openai_messages
 
 
@@ -337,8 +351,14 @@ _FINISH_REASON_MAP = {
 }
 
 
-def openai_to_anthropic_response(openai_resp: dict, model: str) -> dict:
-    """Convert an OpenAI Chat Completions response to Anthropic Messages format."""
+def openai_to_anthropic_response(
+    openai_resp: dict, model: str, *, tool_schemas: Mapping[str, dict] | None = None
+) -> dict:
+    """Convert an OpenAI Chat Completions response to Anthropic Messages format.
+
+    A tool call's arguments are coerced to the offered tool's schema in
+    *tool_schemas* (see :func:`coerce_tool_input`).
+    """
     choice = (openai_resp.get("choices") or [{}])[0]
     message = choice.get("message", {})
     finish = choice.get("finish_reason", "stop")
@@ -357,6 +377,9 @@ def openai_to_anthropic_response(openai_resp: dict, model: str) -> dict:
             input_data = json.loads(func.get("arguments", "{}"))
         except json.JSONDecodeError:
             input_data = {"raw": func.get("arguments", "")}
+        schema = (tool_schemas or {}).get(func.get("name", ""))
+        if schema is not None and isinstance(input_data, dict):
+            input_data = coerce_tool_input(input_data, schema)
         content_blocks.append(
             {
                 "type": "tool_use",
@@ -383,6 +406,102 @@ def openai_to_anthropic_response(openai_resp: dict, model: str) -> dict:
     }
 
 
+# ── Tool-call arguments: coerced to the offered schema ───────────────
+
+#: A whole number as JSON writes it: no leading zeros, no plus sign.
+_JSON_INTEGER = re.compile(r"-?(?:0|[1-9][0-9]*)")
+
+#: Marks a value no lossless conversion reaches.
+_UNCHANGED = object()
+
+
+def coerce_tool_input(arguments: dict, schema: Mapping) -> dict:
+    """*arguments* with every lossless type mismatch against *schema* corrected.
+
+    Open models often send a tool argument in the wrong JSON type (an id as a
+    number where the schema asks for a string), and the tool then refuses the
+    call. A value is converted only when its schema names one type and the
+    conversion loses nothing: a number to a string, a string spelling a JSON
+    number or boolean to that value, a JSON string to the array or object it
+    encodes. A union type, an ``anyOf``, a schema with
+    no type and any lossy case leave the value as sent.
+    """
+    coerced = _coerce(arguments, schema)
+    return coerced if isinstance(coerced, dict) else arguments
+
+
+def coerce_tool_arguments(arguments: str, schema: Mapping | None) -> str:
+    """A tool call's JSON *arguments* coerced to *schema*, unchanged when nothing changed."""
+    if schema is None:
+        return arguments
+    try:
+        parsed = json.loads(arguments)
+    except ValueError:
+        return arguments
+    if not isinstance(parsed, dict):
+        return arguments
+    coerced = coerce_tool_input(parsed, schema)
+    rewritten = json.dumps(coerced)
+    return arguments if rewritten == json.dumps(parsed) else rewritten
+
+
+def _coerce(value, schema):
+    """*value* coerced to *schema*, or *value* itself."""
+    if not isinstance(schema, Mapping):
+        return value
+    declared = schema.get("type")
+    if declared is not None and not isinstance(declared, str):
+        return value
+    if declared is not None and not _is_json_type(value, declared):
+        converted = _convert(value, declared)
+        return value if converted is _UNCHANGED else converted
+    if isinstance(value, dict) and isinstance(schema.get("properties"), Mapping):
+        properties = schema["properties"]
+        return {k: _coerce(v, properties.get(k)) for k, v in value.items()}
+    if isinstance(value, list) and isinstance(schema.get("items"), Mapping):
+        return [_coerce(v, schema["items"]) for v in value]
+    return value
+
+
+def _is_json_type(value, json_type: str) -> bool:
+    """Whether *value* is of JSON Schema type *json_type*; an unknown type matches anything."""
+    is_number = isinstance(value, int | float) and not isinstance(value, bool)
+    return {
+        "string": isinstance(value, str),
+        "integer": is_number and float(value).is_integer(),
+        "number": is_number,
+        "boolean": isinstance(value, bool),
+        "array": isinstance(value, list),
+        "object": isinstance(value, dict),
+        "null": value is None,
+    }.get(json_type, True)
+
+
+def _refuse_constant(name: str):
+    """Refuse ``NaN`` and ``Infinity``, which JSON itself does not have."""
+    raise ValueError(name)
+
+
+def _convert(value, json_type: str):
+    """*value* as *json_type* when nothing is lost, else :data:`_UNCHANGED`."""
+    is_number = isinstance(value, int | float) and not isinstance(value, bool)
+    if json_type == "string" and is_number:
+        return json.dumps(value)
+    if not isinstance(value, str):
+        return _UNCHANGED
+    if json_type == "integer":
+        return int(value) if _JSON_INTEGER.fullmatch(value) else _UNCHANGED
+    try:
+        parsed = json.loads(value, parse_constant=_refuse_constant)
+    except ValueError:
+        return _UNCHANGED
+    if not _is_json_type(parsed, json_type) or isinstance(parsed, str):
+        return _UNCHANGED
+    if json_type in ("number", "boolean") and json.dumps(parsed) != value:
+        return _UNCHANGED
+    return parsed
+
+
 # ── Streaming: OpenAI SSE → Anthropic SSE ────────────────────────────
 
 
@@ -391,7 +510,7 @@ def format_sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
 
-def make_message_start(model: str, msg_id: str) -> str:
+def make_message_start(model: str, msg_id: str, input_tokens: int = 0) -> str:
     return format_sse(
         "message_start",
         {
@@ -404,7 +523,7 @@ def make_message_start(model: str, msg_id: str) -> str:
                 "model": model,
                 "stop_reason": None,
                 "stop_sequence": None,
-                "usage": {"input_tokens": 0, "output_tokens": 0},
+                "usage": {"input_tokens": input_tokens, "output_tokens": 0},
             },
         },
     )

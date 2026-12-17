@@ -9,17 +9,20 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import re
 from collections import OrderedDict
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
+from starlette.background import BackgroundTask
 
 from osprey.infrastructure.proxy.translator import (
     _FINISH_REASON_MAP,
     _gen_id,
     anthropic_to_openai_request,
+    coerce_tool_arguments,
     format_sse,
     make_content_block_start,
     make_content_block_stop,
@@ -94,6 +97,7 @@ def create_proxy_app(
     forward_headers: Iterable[str] = (),
     supports_images: bool = False,
     request_headers: Callable[[str], Mapping[str, str]] | None = None,
+    usage_per_chunk: bool = False,
 ) -> FastAPI:
     """Create the translation proxy FastAPI app.
 
@@ -115,6 +119,9 @@ def create_proxy_app(
             None sends none. They win over a forwarded client header of the
             same name; the proxy's own authorization and content type win over
             both.
+        usage_per_chunk: Whether the upstream reports token usage on every
+            stream chunk when asked, so a streamed reply starts with the
+            prompt size.
     """
     declared = frozenset(n.strip().lower() for n in forward_headers if n.strip())
     refused = declared & _PROXY_OWNED_HEADERS
@@ -174,6 +181,7 @@ def create_proxy_app(
             max_tokens_param=max_tokens_param,
             accepts_temperature=accepts_temperature is None or accepts_temperature(model),
             supports_images=supports_images,
+            usage_per_chunk=usage_per_chunk,
         )
         if translated.dropped:
             conversation = request.headers.get(_CONVERSATION_HEADER, "")
@@ -212,165 +220,178 @@ def create_proxy_app(
         headers["Content-Type"] = "application/json"
 
         if is_stream:
-            return StreamingResponse(
-                _stream_proxy(
-                    upstream_client,
-                    url,
-                    headers,
-                    translated.body,
-                    model,
+            # The upstream is opened before the response starts, so a refusal
+            # keeps its own status rather than arriving inside a 200.
+            opened = contextlib.AsyncExitStack()
+            try:
+                upstream = await opened.enter_async_context(
+                    upstream_client.stream("POST", url, json=translated.body, headers=headers)
+                )
+            except httpx.RequestError as exc:
+                await opened.aclose()
+                return _unreachable(exc)
+            if upstream.status_code != 200:
+                error_body = b""
+                async for chunk in upstream.aiter_bytes():
+                    error_body += chunk
+                await opened.aclose()
+                return _error_response(
+                    upstream.status_code,
+                    error_body.decode(errors="replace"),
                     images_sent=translated.images_sent,
                     provider=provider,
-                ),
+                )
+            return StreamingResponse(
+                _stream_proxy(upstream, model, translated.tool_schemas, close=opened.aclose),
                 media_type="text/event-stream",
                 headers={"Cache-Control": "no-cache", "Connection": "keep-alive"},
+                # Closes the upstream when the client leaves before the stream starts.
+                background=BackgroundTask(opened.aclose),
             )
         try:
             resp = await upstream_client.post(url, json=translated.body, headers=headers)
             resp.raise_for_status()
         except httpx.HTTPStatusError as exc:
-            return _translate_error(
-                exc.response, images_sent=translated.images_sent, provider=provider
+            return _error_response(
+                exc.response.status_code,
+                exc.response.text,
+                images_sent=translated.images_sent,
+                provider=provider,
             )
         except httpx.RequestError as exc:
-            return JSONResponse(
-                {"type": "error", "error": {"type": "api_error", "message": str(exc)}},
-                status_code=502,
-            )
+            return _unreachable(exc)
 
-        anthropic_resp = openai_to_anthropic_response(resp.json(), model)
+        anthropic_resp = openai_to_anthropic_response(
+            resp.json(), model, tool_schemas=translated.tool_schemas
+        )
         return JSONResponse(anthropic_resp)
 
     return app
 
 
 async def _stream_proxy(
-    client: httpx.AsyncClient,
-    url: str,
-    headers: dict,
-    openai_body: dict,
+    resp: httpx.Response,
     model: str,
+    tool_schemas: Mapping[str, dict],
     *,
-    images_sent: int,
-    provider: str | None,
+    close: Callable[[], Awaitable[object]],
 ):
-    """Forward streaming request and translate OpenAI SSE to Anthropic SSE.
+    """Translate an open upstream OpenAI SSE stream to Anthropic SSE.
 
-    Uses the app's shared, pooled ``client`` (do not close it here — it is reused
-    across requests and closed once at app shutdown).
+    *resp* is the upstream response, already known to be a 200; *close* closes
+    it. ``message_start`` waits for the first chunk, so it carries the prompt
+    size when the upstream reports usage on every chunk. A tool call's
+    arguments are held until its block closes and then sent coerced to the
+    offered tool's schema in *tool_schemas*.
     """
     msg_id = _gen_id("msg_")
     block_index = 0
     in_text = False
-    tool_blocks: dict[int, dict] = {}  # openai tool_call index → {block_index, id, name}
+    tool_blocks: dict[int, dict] = {}  # openai tool_call index → {block_index, id, name, arguments}
     output_tokens = 0
     input_tokens: int | None = None
     stop_reason: str | None = None
+    started = False
+
+    def close_tool_blocks():
+        for tb in tool_blocks.values():
+            arguments = coerce_tool_arguments(
+                "".join(tb["arguments"]), tool_schemas.get(tb["name"])
+            )
+            if arguments:
+                yield make_tool_input_delta(tb["block_index"], arguments)
+            yield make_content_block_stop(tb["block_index"])
 
     try:
-        async with client.stream("POST", url, json=openai_body, headers=headers) as resp:
-            if resp.status_code != 200:
-                error_body = b""
-                async for chunk in resp.aiter_bytes():
-                    error_body += chunk
-                yield format_sse(
-                    "error",
-                    _anthropic_error(
-                        resp.status_code,
-                        _upstream_message(error_body.decode(errors="replace")),
-                        images_sent=images_sent,
-                        provider=provider,
-                    ),
-                )
-                return
+        async for line in resp.aiter_lines():
+            if not line.startswith("data: "):
+                continue
+            data_str = line[6:].strip()
+            if data_str == "[DONE]":
+                break
 
-            # Emit message_start
-            yield make_message_start(model, msg_id)
+            try:
+                chunk = json.loads(data_str)
+            except json.JSONDecodeError:
+                continue
 
-            async for line in resp.aiter_lines():
-                if not line.startswith("data: "):
-                    continue
-                data_str = line[6:].strip()
-                if data_str == "[DONE]":
-                    break
+            choice = (chunk.get("choices") or [{}])[0]
+            delta = choice.get("delta", {})
+            finish = choice.get("finish_reason")
 
-                try:
-                    chunk = json.loads(data_str)
-                except json.JSONDecodeError:
-                    continue
+            # Usage may ride on any chunk, including a trailing one with no
+            # choices that arrives after the finish_reason.
+            usage = chunk.get("usage")
+            if usage and "completion_tokens" in usage:
+                output_tokens = usage["completion_tokens"]
+            if usage and "prompt_tokens" in usage:
+                input_tokens = usage["prompt_tokens"]
+            if not started:
+                yield make_message_start(model, msg_id, input_tokens or 0)
+                started = True
 
-                choice = (chunk.get("choices") or [{}])[0]
-                delta = choice.get("delta", {})
-                finish = choice.get("finish_reason")
+            # Text content
+            text = delta.get("content")
+            if text:
+                if not in_text:
+                    yield make_content_block_start(block_index, "text")
+                    in_text = True
+                yield make_text_delta(block_index, text)
 
-                # Usage may ride on any chunk, including a trailing one with no
-                # choices that arrives after the finish_reason.
-                usage = chunk.get("usage")
-                if usage and "completion_tokens" in usage:
-                    output_tokens = usage["completion_tokens"]
-                if usage and "prompt_tokens" in usage:
-                    input_tokens = usage["prompt_tokens"]
+            # Tool calls
+            for tc_delta in delta.get("tool_calls") or []:
+                tc_idx = tc_delta.get("index", 0)
+                func = tc_delta.get("function", {})
 
-                # Text content
-                text = delta.get("content")
-                if text:
-                    if not in_text:
-                        yield make_content_block_start(block_index, "text")
-                        in_text = True
-                    yield make_text_delta(block_index, text)
-
-                # Tool calls
-                for tc_delta in delta.get("tool_calls") or []:
-                    tc_idx = tc_delta.get("index", 0)
-                    func = tc_delta.get("function", {})
-
-                    if tc_idx not in tool_blocks:
-                        # New tool call — close text block if open
-                        if in_text:
-                            yield make_content_block_stop(block_index)
-                            block_index += 1
-                            in_text = False
-
-                        tool_id = tc_delta.get("id", _gen_id("toolu_"))
-                        tool_name = func.get("name", "")
-                        tool_blocks[tc_idx] = {
-                            "block_index": block_index,
-                            "id": tool_id,
-                            "name": tool_name,
-                        }
-                        yield make_content_block_start(
-                            block_index,
-                            "tool_use",
-                            tool_id=tool_id,
-                            tool_name=tool_name,
-                        )
-                        block_index += 1
-
-                    # Argument fragment
-                    args_fragment = func.get("arguments", "")
-                    if args_fragment:
-                        tb = tool_blocks[tc_idx]
-                        yield make_tool_input_delta(tb["block_index"], args_fragment)
-
-                # Finish reason: close the open blocks now, but keep reading —
-                # the usage report can still follow.
-                if finish and stop_reason is None:
+                if tc_idx not in tool_blocks:
+                    # New tool call — close text block if open
                     if in_text:
                         yield make_content_block_stop(block_index)
+                        block_index += 1
                         in_text = False
-                    for tb in tool_blocks.values():
-                        yield make_content_block_stop(tb["block_index"])
-                    stop_reason = _FINISH_REASON_MAP.get(finish, "end_turn")
 
-            if stop_reason is None:
-                # Stream ended without an explicit finish_reason
+                    tool_id = tc_delta.get("id", _gen_id("toolu_"))
+                    tool_name = func.get("name", "")
+                    tool_blocks[tc_idx] = {
+                        "block_index": block_index,
+                        "id": tool_id,
+                        "name": tool_name,
+                        "arguments": [],
+                    }
+                    yield make_content_block_start(
+                        block_index,
+                        "tool_use",
+                        tool_id=tool_id,
+                        tool_name=tool_name,
+                    )
+                    block_index += 1
+
+                # Argument fragment, held until the block closes
+                args_fragment = func.get("arguments", "")
+                if args_fragment:
+                    tool_blocks[tc_idx]["arguments"].append(args_fragment)
+
+            # Finish reason: close the open blocks now, but keep reading —
+            # the usage report can still follow.
+            if finish and stop_reason is None:
                 if in_text:
                     yield make_content_block_stop(block_index)
-                for tb in tool_blocks.values():
-                    yield make_content_block_stop(tb["block_index"])
-                stop_reason = "end_turn"
-            yield make_message_delta(stop_reason, output_tokens, input_tokens)
-            yield make_message_stop()
+                    in_text = False
+                for event in close_tool_blocks():
+                    yield event
+                stop_reason = _FINISH_REASON_MAP.get(finish, "end_turn")
+
+        if not started:
+            yield make_message_start(model, msg_id, input_tokens or 0)
+        if stop_reason is None:
+            # Stream ended without an explicit finish_reason
+            if in_text:
+                yield make_content_block_stop(block_index)
+            for event in close_tool_blocks():
+                yield event
+            stop_reason = "end_turn"
+        yield make_message_delta(stop_reason, output_tokens, input_tokens)
+        yield make_message_stop()
 
     except httpx.RequestError as exc:
         yield format_sse(
@@ -380,6 +401,8 @@ async def _stream_proxy(
                 "error": {"type": "api_error", "message": str(exc)},
             },
         )
+    finally:
+        await close()
 
 
 #: The Anthropic API's own error type for each upstream status; any other
@@ -410,13 +433,59 @@ def _upstream_message(text: str) -> str:
     return message if isinstance(message, str) else text
 
 
+#: An upstream's report of the model's context window, as vLLM and OpenAI word it.
+_CONTEXT_LIMIT = re.compile(r"maximum context length is (\d+) tokens")
+
+#: The prompt size in that report, as each wording gives it.
+_PROMPT_TOKENS = (
+    re.compile(r"(\d+) input tokens"),
+    re.compile(r"messages resulted in (\d+) tokens"),
+    re.compile(r"(\d+) in the messages"),
+)
+
+#: The requested output in that report, when it names one.
+_OUTPUT_TOKENS = (
+    re.compile(r"(\d+) output tokens"),
+    re.compile(r"(\d+) in the completion"),
+)
+
+
+def _context_overflow(message: str) -> str | None:
+    """An upstream's context-window refusal in the Anthropic API's own words.
+
+    The agent recovers from an overlong request only on Anthropic's wording:
+    it compacts the conversation on "prompt is too long", and retries with a
+    smaller output cap on "input length and `max_tokens` exceed context
+    limit". None when *message* is not a context-window refusal.
+    """
+    limit = _CONTEXT_LIMIT.search(message)
+    prompt = next((m for p in _PROMPT_TOKENS if (m := p.search(message))), None)
+    if limit is None or prompt is None:
+        return None
+    window, prompt_tokens = int(limit.group(1)), int(prompt.group(1))
+    if prompt_tokens > window:
+        return f"prompt is too long: {prompt_tokens} tokens > {window} maximum"
+    output = next((m for p in _OUTPUT_TOKENS if (m := p.search(message))), None)
+    if output is None:
+        return None
+    return (
+        f"input length and `max_tokens` exceed context limit: {prompt_tokens} + "
+        f"{output.group(1)} > {window}, decrease input length or `max_tokens` and try again"
+    )
+
+
 def _anthropic_error(status: int, message: str, *, images_sent: int, provider: str | None) -> dict:
     """An upstream error as an Anthropic error body.
 
-    A refusal of a request that carried images names the images and the
-    catalog key that stops sending them; it never claims they were the cause.
+    A refusal for the context window reads as the Anthropic API's own (see
+    :func:`_context_overflow`). Any other refusal of a request that carried
+    images names the images and the catalog key that stops sending them; it
+    never claims they were the cause.
     """
     error_type = _ERROR_TYPES.get(status, "api_error")
+    overflow = _context_overflow(message) if status == 400 else None
+    if overflow is not None:
+        return {"type": "error", "error": {"type": "invalid_request_error", "message": overflow}}
     if images_sent and status in _IMAGE_REFUSAL_STATUSES:
         error_type = "request_too_large" if status == 413 else "invalid_request_error"
         who = f"Provider '{provider}'" if provider else "The upstream"
@@ -430,16 +499,21 @@ def _anthropic_error(status: int, message: str, *, images_sent: int, provider: s
     return {"type": "error", "error": {"type": error_type, "message": message}}
 
 
-def _translate_error(
-    response: httpx.Response, *, images_sent: int, provider: str | None
+def _error_response(
+    status: int, body: str, *, images_sent: int, provider: str | None
 ) -> JSONResponse:
-    """Translate an upstream HTTP error to Anthropic error format."""
+    """An upstream HTTP error, with its status, as an Anthropic error response."""
     return JSONResponse(
         _anthropic_error(
-            response.status_code,
-            _upstream_message(response.text),
-            images_sent=images_sent,
-            provider=provider,
+            status, _upstream_message(body), images_sent=images_sent, provider=provider
         ),
-        status_code=response.status_code,
+        status_code=status,
+    )
+
+
+def _unreachable(exc: httpx.RequestError) -> JSONResponse:
+    """A request the upstream never answered, as a 502."""
+    return JSONResponse(
+        {"type": "error", "error": {"type": "api_error", "message": str(exc)}},
+        status_code=502,
     )

@@ -224,7 +224,7 @@ async def test_switch_async_emits_the_same_body(posted):
 # ── the build-frozen safety rule ────────────────────────────────────────────
 #: Everything the switch-aware rule has to state, as standing truth.
 SWITCH_RULE_MARKERS = (
-    "## Which Machine You Are Talking To",
+    "## Which Control Target You Are Talking To",
     "the real accelerator",
     "virtual accelerator",
     "the live stand-in",
@@ -234,10 +234,10 @@ SWITCH_RULE_MARKERS = (
     "stay refused on every target",
 )
 
-#: The three machines the rule has to name, and the one sentence about each
+#: The three control targets the rule has to name, and the one sentence about each
 #: that an operator's safety depends on. The stand-in is the one that reads
-#: wrong if it is described as a mode of ``live``: it is a machine of its own,
-#: carrying a real machine's posture.
+#: wrong if it is described as a mode of ``live``: it is a control target of its
+#: own, carrying a real machine's posture.
 #:
 #: The label clause is pinned as CONDITIONAL on purpose. The stand-in reads as
 #: the rehearsal only when its endpoint is this deployment's stand-in container;
@@ -245,12 +245,13 @@ SWITCH_RULE_MARKERS = (
 #: ``standin_not_deployed``) and it reads as the real machine. A rule promising
 #: "nothing moves" unconditionally would have the agent treat a ``standin``
 #: that writes somewhere real as safe.
-THREE_MACHINE_MARKERS = (
+THREE_TARGET_MARKERS = (
     "**live** — the real accelerator",
     "**va** — the virtual accelerator",
     "**standin** — the live stand-in",
     "a soft IOC this deployment runs for itself",
-    "**Rehearsal — nothing moves** only while this deployment has actually stood the soft IOC up",
+    "**Rehearsal — nothing moves** (kind `rehearsal`) only while this deployment has actually "
+    "stood the soft IOC up",
     "a `standin` it has not stood up shows as **Live — writes move hardware**",
 )
 
@@ -288,8 +289,8 @@ def test_switch_aware_rule_states_the_switchable_reality():
         assert marker in content, f"switch-aware rule missing: {marker!r}"
 
 
-def test_switch_aware_rule_names_all_three_machines():
-    """A target is a machine, and OSPREY has three of them.
+def test_switch_aware_rule_names_all_three_control_targets():
+    """OSPREY has three control targets.
 
     The rule is frozen at build time and the render is not told which targets
     this deployment configures, so it describes the vocabulary and points the
@@ -306,8 +307,8 @@ def test_switch_aware_rule_names_all_three_machines():
         target_switch_enabled=True,
     )
 
-    for marker in THREE_MACHINE_MARKERS:
-        assert marker in content, f"three-machine rule missing: {marker!r}"
+    for marker in THREE_TARGET_MARKERS:
+        assert marker in content, f"three-target rule missing: {marker!r}"
     assert "either of two machines" not in content, "rule still describes only two machines"
 
 

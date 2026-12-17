@@ -51,7 +51,9 @@ its cause unknown, and no longer the sector 7 vacuum burst; with the old entry
 text and tags put back the file has the previous digest. It was retaken
 again when the descriptions of ``bpm-polarity`` and ``orm-dual-fault`` stopped
 saying their faults apply at boot; with the old sentences put back the file has
-the previous digest.
+the previous digest. Its ``seeds.json`` was retaken when the sector 3 vacuum
+gauge gained its ``alarm_limits`` and a pressure above the warning limit; with
+that key removed and the old nominal put back the file has the previous digest.
 """
 
 from __future__ import annotations

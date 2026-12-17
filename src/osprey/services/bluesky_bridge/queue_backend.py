@@ -375,7 +375,7 @@ DEFAULT_LANE = "bluesky"
 # The one-line flip that turns a browse-only deployment into an executing one.
 # Carried in the capability detail so the refusal tells the operator exactly
 # what to do rather than only what went wrong.
-FLIP_COMMAND = "osprey set config.control_system.connector.virtual_accelerator.serving=served"
+FLIP_COMMAND = "osprey set config.control_system.connector.virtual_accelerator.serving=container"
 
 # Same exception set `_resolve_control_system_type` treats as "no readable
 # config" — see `_resolve_connector_type` for why this module probes for it
@@ -435,17 +435,17 @@ def _baseline_lane_target() -> str:
     ``va`` for the simulator in either venue, ``standin`` for the live
     stand-in, and ``live`` for everything else. That is
     not this module's rule to invent: it is exactly what
-    ``target_banner.resolve_baseline_target`` answers host-side, and the host is
+    ``target_banner.resolve_default_target`` answers host-side, and the host is
     what refuses ``queue_add`` when the recorded control target differs from the
     lane's. Two rules would let a deployment be refused over a mismatch neither
     side really has. The host module itself lives in the controls MCP server, which
     the bridge image does not carry, so this reads the one predicate both of
-    them share — :func:`osprey_connectors.types.baseline_target` — rather than
+    them share — :func:`osprey_connectors.types.default_target` — rather than
     respelling it; a test still pins the two answers equal.
     """
     from osprey_connectors import types as connector_types
 
-    return connector_types.baseline_target(_control_system_section())
+    return connector_types.default_target(_control_system_section())
 
 
 def _control_system_section() -> dict[str, Any]:
@@ -1044,6 +1044,21 @@ class QueueBackend:
         history = await self._call("history_get", reload=True)
         candidates.extend(history.get("items") or [])
         for item in candidates:
+            if isinstance(item, dict) and run_id_of(item) == run_id:
+                return item
+        return None
+
+    async def held_item(self, run_id: str) -> dict[str, Any] | None:
+        """The pending or running item that carries *run_id*, or ``None``.
+
+        Read with ``reload=True``. History is not searched: a finished or
+        aborted run's history entry is not held by the queue.
+
+        Raises:
+            QueueBackendError: The manager could not be read.
+        """
+        queue_state = await self._call("queue_get", reload=True)
+        for item in [*(queue_state.get("items") or []), queue_state.get("running_item")]:
             if isinstance(item, dict) and run_id_of(item) == run_id:
                 return item
         return None

@@ -306,7 +306,7 @@ def test_motion_on_a_typed_waveform_stops_the_build(tmp_path: Path, slot: str) -
 
     assert _stop(tmp_path, text=None, element_type="uint16", simulation=seed) == (
         f"facility: value-invalid: channel {TABLE} — a waveform channel carries `{slot}`; motion, "
-        f"`clamp` and `linear` apply to float channels only; fix: remove `{slot}`"
+        f"`clamp`, `linear` and `alarm_limits` apply to float channels only; fix: remove `{slot}`"
     )
 
 

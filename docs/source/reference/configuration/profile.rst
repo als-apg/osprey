@@ -355,8 +355,8 @@ the framework reads and what it falls back to when no line spells it.
 That is the shape ``osprey init --preset demo`` writes, with the
 timezone changed and a per-type limits block added. Pointing the same deployment at a real machine
 (``control_system.type: epics``) is a larger edit than the one line, because
-the ``va_archiver:`` block the preset ships records a machine the deployment
-would no longer be baselined on. ``osprey build`` refuses it rather than
+the ``va_archiver:`` block the preset ships records the virtual accelerator,
+which would no longer be the default target. ``osprey build`` refuses it rather than
 rendering it. The tier key needs no change: it is target-blind
 (:ref:`write-safety-config`). See
 :doc:`/how-to/control-systems/use-virtual-accelerator`.
@@ -487,7 +487,8 @@ lists the ids the gateway serves, spelled as it spells them, and
 anthropic`` marks an Anthropic-native endpoint rather than an
 OpenAI-compatible one. ``supports_images: true`` or ``false`` says whether
 images reach the model on the provider's OpenAI route. Absent, the provider's
-own declaration answers.
+own declaration answers. ``context_window`` is the served model's context
+window in tokens, which the agent compacts against.
 
 Three rules follow from the catalog being the one home for these facts:
 
@@ -1386,13 +1387,16 @@ block (see :ref:`va-two-venues`):
      - Default
      - Meaning
    * - ``control_system.connector.virtual_accelerator.serving``
-     - ``served``
-     - ``served`` reaches the container over Channel Access and PVAccess;
+     - ``container``
+     - The venue. ``container`` reaches the simulator's container over Channel
+       Access and PVAccess;
        ``in_process`` runs the same simulator inside the process that asks,
        with no network and no container. A ``control_system`` section that
        states no ``type`` gets the simulator in process, and this key is not
        read. ``in_process`` is refused on a deployment whose own type is not
-       ``virtual_accelerator``.
+       ``virtual_accelerator``. ``served``, the old name of ``container``, is
+       refused. The stand-in always runs in its container, and a ``serving``
+       key under ``control_system.connector.live_standin`` is refused.
    * - ``control_system.connector.virtual_accelerator.response_delay_ms``
      - ``10``
      - Milliseconds the simulator in process waits before it answers. Read in
@@ -1467,10 +1471,10 @@ machine's alone — the stand-in's equivalent is the ``live_standin`` line itsel
   port this profile spends, or with a hand-authored virtual-accelerator gateway
   port — the simulator and its stand-in are two endpoints, never one;
 - ``control_system.type: live_standin`` on a profile that sets no
-  ``virtual_accelerator.live_standin`` — a baseline naming a machine the
-  deployment does not stand up;
-- a ``va_archiver`` block beside a stand-in on a baseline that is neither
-  simulated nor the stand-in, since the recorder would sample one machine into a
+  ``virtual_accelerator.live_standin`` — a default target the deployment does
+  not stand up;
+- a ``va_archiver`` block beside a stand-in when the default target is
+  ``live``, since the recorder would sample one machine into a
   store the deployment reads as another's.
 
 On a laptop the second container is a real cost — a second simulator runs
@@ -1537,6 +1541,26 @@ presence is the decision, not its contents.
      - How often the recorder re-reads the deployment's config to decide whether
        to record at all. It records only for a ``virtual_accelerator`` control
        system, and this is what lets that flip take effect without a restart.
+   * - ``waveform_max_elements``
+     - ``500000``
+     - The most elements a waveform channel may have to be archived as it is.
+       The archive stores a trace as one document, and one document holds
+       1,000,000 elements, which is also the largest value this key takes; the
+       default is half of that. The build names every channel that exceeds
+       the limit.
+   * - ``waveform_oversize``
+     - ``omit``
+     - What happens to a waveform larger than ``waveform_max_elements``. ``omit``
+       leaves the channel out of the archive. ``downsample`` stores it as block
+       means over its ``shape``, and every read reports the stored shape and the
+       reduction (see :ref:`va-archive-waveform-size`).
+   * - ``waveform_cadence_sec``
+     - ``tail_cadence_sec``
+     - Seconds between the archived traces of a waveform channel, reduced or
+       not. A whole multiple of ``tail_cadence_sec``. The seed and the recorder
+       both follow it, every trace is kept for ``retention_days``, and the
+       build states what the archived waveforms cost at it (see
+       :ref:`va-archive-waveform-cadence`).
    * - ``freshness_channel``
      - derived
      - Canary channel for a derived ``archiver_freshness`` health check. The

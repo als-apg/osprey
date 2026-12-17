@@ -204,6 +204,11 @@ RUN export http_proxy="${http_proxy:-${HTTP_PROXY:-}}" https_proxy="${https_prox
 # the agent because the launch paths build the child env from this process's
 # environment (agent_runner.clean_env), stripping only CLAUDE_CODE_* names.
 ENV DISABLE_AUTOUPDATER=1
+# No calls beyond the model API either: no error reports, no feature-flag or
+# settings downloads. A site without internet access then sees no failed
+# outbound connections from the agent. OpenTelemetry to the agent record is a
+# separate switch and stays on. clean_env keeps this name through its strip.
+ENV CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
 
 # OSPREY + profile dependencies (deps layer). A C toolchain (build-essential +
 # python3-dev) is needed at install time to compile native deps (e.g.

@@ -215,7 +215,7 @@ async def test_a_wired_calibration_turns_the_channel_into_physics_units() -> Non
     assert answer["tables"]["bpms"]["columns"]["x_m"][0] == pytest.approx(0.002)
 
 
-async def test_a_model_on_another_baseline_target_is_unavailable_with_that_reason() -> None:
+async def test_a_model_on_another_default_target_is_unavailable_with_that_reason() -> None:
     connector_for = ConnectorFor()
     answer = await _reader(connector_for, target="live").read(_served(), "bpm_readings")
 

@@ -17,7 +17,7 @@
         "digest": "b114bd3f0234a577c3fee6dedef252d098e4dc7b0b75f945e65a41670dd2ce8d"
       }
     ],
-    "profile_hash": "sha256:415c5cfbe12d24fd6aee1569af77b5aa779ef44df602e99292dd3a7bbd60c882",
+    "profile_hash": "sha256:547d8dcd0bc459e510c756eab8793bb1e7da6d1479dbef6863b0c15dee15be59",
     "preset_hash": "sha256:ff6d1b0ca8c3339b22fc0b661ef5c353c106bf7e5991a9c18bbdb649bfb1d008"
   },
   "demo": {
@@ -30,7 +30,7 @@
       {
         "key": "facility/",
         "label": "facility",
-        "digest": "bdeb1ce19d018da5d1a9474ad2248a82c117273448c5233fb9a12da7122b278d"
+        "digest": "ddc98e23f38fd3fcb9707e67eb51a31c976ff4c25e698d48914f4d9b73ed6655"
       },
       {
         "key": "web/canopy/library/",
@@ -103,7 +103,7 @@
         "digest": "3f34f2390f1795b5bd1e44ca5ce9539f06a2e63467d6a963e82aa45d52c98b2b"
       }
     ],
-    "profile_hash": "sha256:bb1bf2c77321e84cd4faad30f8d812bfb21ac80bb86fc6a3ca34dbd744728415",
+    "profile_hash": "sha256:cacb610070c883a5a50f3854e95b43b4ed4d1057692f8d08be1b1f9bb6e91574",
     "preset_hash": "sha256:f418d12d73a3eb23542dc18ee2056bb35e88ed8a9debc66e26a8fb84e59c0dce"
   }
 }

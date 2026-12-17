@@ -720,3 +720,34 @@ class TestLiveStreamOutcome:
     def test_other_outcomes_pass_through(self) -> None:
         assert e2e_conftest._live_outcome(self._report("call", "passed")) == "passed"
         assert e2e_conftest._live_outcome(self._report("setup", "skipped")) == "skipped"
+
+
+# --- the session proxy follows the provider entry's image declaration ---------
+
+
+def test_session_proxy_images_follow_the_catalog_entry(monkeypatch):
+    """A provider entry that declares ``supports_images`` decides the session proxy's route.
+
+    Passing ``None`` to ``start_proxy`` falls back to the adapter class alone, so a
+    site that declared images for its own model server would still have them
+    stripped in every benchmark cell.
+    """
+    from tests.e2e.provider import declared_supports_images
+
+    catalog = load_provider_catalog(None)
+    entries = {name: dict(entry) for name, entry in catalog.entries.items()}
+    entries["vllm"]["supports_images"] = True
+    monkeypatch.setattr(
+        "tests.e2e.provider.load_provider_catalog",
+        lambda _dir: SimpleNamespace(entries=entries),
+    )
+    assert declared_supports_images("vllm") is True
+
+
+def test_session_proxy_images_left_to_the_adapter_when_undeclared():
+    from tests.e2e.provider import declared_supports_images
+
+    entry = load_provider_catalog(None).entries["vllm"]
+    assert "supports_images" not in entry
+    assert declared_supports_images("vllm") is None
+    assert declared_supports_images("no-such-provider") is None

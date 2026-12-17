@@ -381,7 +381,7 @@ class TestWriteBudgetAndProcessMark:
         monkeypatch.setattr(sys, "argv", ["/tmp/some_server.py"])
         monkeypatch.setenv("OSPREY_EXECUTION_MODE", "readonly")
         refused = posture_store.WriteVerdict(
-            allowed=False, reason="readonly_run", target="va", kind="simulator"
+            allowed=False, reason="readonly_run", target="va", kind="virtual"
         )
         before = connector_base._verdict_refusal("TEST:CHANNEL:SP", 1.0, refused)
         assert "readonly execution mode" in before.error_message
@@ -711,7 +711,7 @@ class TestWritesAreRefused:
         result = session.refuse("TEST:CHANNEL:SP", 1.0, "switching", origin=None)
 
         assert (result.outcome, result.reason) == ("target_changed", "switching")
-        assert result.message == refusal_phrase("switching", "simulator")
+        assert result.message == refusal_phrase("switching", "virtual")
         assert calls == []
         await session.close()
 

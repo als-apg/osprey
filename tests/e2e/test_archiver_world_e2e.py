@@ -1119,15 +1119,15 @@ def test_recorder_idles_on_the_in_process_simulator_and_resumes_after_the_flip(a
             while_idle = collection.count_documents({"date": {"$gt": watch_from}})
         assert while_idle == 0, (
             f"{while_idle} samples were archived in the {settle:.0f}s after the recorder "
-            "announced it was idling on control_system.type='mock'; it must idle rather "
-            "than archive synthesized mock values"
+            "announced it was idling on the in-process simulator; it must idle rather "
+            "than archive values no served machine produced"
         )
         idle_report = (
             f"idle announced {noticed:.0f}s after the config flip; "
             f"{while_idle} samples archived in the {settle:.0f}s that followed"
         )
     finally:
-        _set_serving("served")
+        _set_serving("container")
 
     resumed = _await_recorder_transition(
         _RECORDER_RECORDING_RE, recording_baseline, announce_timeout, "recording"

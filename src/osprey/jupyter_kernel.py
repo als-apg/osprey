@@ -524,7 +524,7 @@ def _hint_for(value: BaseException) -> str | None:
     from osprey.runtime import ControlTargetChangedError, SwitchInProgressError
     from osprey_connectors import posture_store
     from osprey_connectors.errors import ChannelWriteBlockedError, ClientLibraryRefusedError
-    from osprey_connectors.types import baseline_target
+    from osprey_connectors.types import default_target
 
     if isinstance(value, SwitchInProgressError):
         return None
@@ -538,7 +538,7 @@ def _hint_for(value: BaseException) -> str | None:
     target = (os.environ.get(executor.ENV_CONTROL_TARGET) or "").strip() or None
     if target is None:
         try:
-            target = baseline_target(section)
+            target = default_target(section)
         except Exception:  # no baseline to name: the verdict answers target_unknown
             target = None
     reason = posture_store.write_verdict(section, target).reason

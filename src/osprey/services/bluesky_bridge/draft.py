@@ -125,6 +125,10 @@ class LaunchSnapshot:
     plan_name: str
     plan_args: dict[str, Any]
     revision: int
+    #: The aborted run whose revision this launch adds again, or ``None`` for
+    #: a revision's first launch. The caller refuses the add while that run's
+    #: item is still queued or running.
+    rearms_run_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -146,7 +150,8 @@ class LaunchRejected:
       identical (edit the draft to bump the revision, or resync), and clients
       already branch on exactly two codes — the two situations differ only in
       wording of `detail`. A later `PATCH` bumps the revision and re-arms
-      launch.
+      launch, and so does an abort of the run the revision launched
+      (:func:`record_abort`).
 
     `revision` is always the *current* server revision, so the caller can
     hand the client a fresh baseline to resync against.
@@ -172,6 +177,11 @@ class LaunchRejected:
 # is monotonic in practice and never reset for real drafts — only `_clear()`
 # (test isolation) resets it.
 #
+# `_last_launched_run_id` is the run that launch minted. An abort of exactly
+# that run (`record_abort`) sets `_aborted_revision`, which gives the revision
+# back: the plan the operator stopped may be added again from the unchanged
+# draft. The next recorded launch clears it, so one abort gives back one add.
+#
 # `_launching` holds revisions whose launch is IN FLIGHT: reserved by
 # `check_launchable` in the same critical section that returns the snapshot,
 # and released by exactly one of `record_and_broadcast_launch` (success) or
@@ -186,6 +196,8 @@ class LaunchRejected:
 _draft: _Draft | None = None
 _revision: int = 0
 _last_launched_revision: int = 0
+_last_launched_run_id: str | None = None
+_aborted_revision: int | None = None
 _launching: set[int] = set()
 _lock = asyncio.Lock()
 _subscribers: set[asyncio.Queue[Any]] = set()
@@ -199,10 +211,12 @@ def _clear() -> None:
     test's un-closed stream must never receive frames meant for the next
     test's isolated state.
     """
-    global _draft, _revision, _last_launched_revision
+    global _draft, _revision, _last_launched_revision, _last_launched_run_id, _aborted_revision
     _draft = None
     _revision = 0
     _last_launched_revision = 0
+    _last_launched_run_id = None
+    _aborted_revision = None
     _launching.clear()
     _subscribers.clear()
 
@@ -345,8 +359,9 @@ async def check_launchable(draft_revision: int) -> LaunchSnapshot | LaunchReject
 
     Under `_lock`, in one critical section, checks that (a) a draft exists
     and its revision equals `draft_revision`, (b) that revision hasn't
-    already been launched, and (c) no other caller's launch of it is
-    currently in flight. On success it adds the revision to `_launching`
+    already been launched, unless the run it launched was aborted since
+    (the snapshot then names that run in ``rearms_run_id``), and (c) no
+    other caller's launch of it is currently in flight. On success it adds the revision to `_launching`
     (the in-flight reservation) and returns a :class:`LaunchSnapshot` (with
     a defensive copy of `plan_args`) the caller launches *outside* the lock;
     the caller must then settle the reservation with exactly one of
@@ -379,12 +394,16 @@ async def check_launchable(draft_revision: int) -> LaunchSnapshot | LaunchReject
                 ),
                 revision=_revision,
             )
-        if _revision == _last_launched_revision:
+        rearms_run_id = None
+        if _revision == _last_launched_revision and _revision == _aborted_revision:
+            rearms_run_id = _last_launched_run_id
+        elif _revision == _last_launched_revision:
             return LaunchRejected(
                 code=REASON_DRAFT_REVISION_ALREADY_LAUNCHED,
                 detail=(
                     f"draft revision {_revision} was already launched; edit the "
-                    "draft (bumping its revision) to launch again"
+                    "draft (bumping its revision) to launch again. After an abort "
+                    "of its run, the same revision can be added again"
                 ),
                 revision=_revision,
             )
@@ -403,6 +422,7 @@ async def check_launchable(draft_revision: int) -> LaunchSnapshot | LaunchReject
             plan_name=_draft.plan_name,
             plan_args=dict(_draft.plan_args),
             revision=_revision,
+            rearms_run_id=rearms_run_id,
         )
 
 
@@ -423,11 +443,30 @@ async def record_and_broadcast_launch(*, run_id: str, revision: int) -> None:
     the lock (see the module comment above); `revision` is the pinned
     revision from the :class:`LaunchSnapshot` that authorized this launch.
     """
-    global _last_launched_revision
+    global _last_launched_revision, _last_launched_run_id, _aborted_revision
     async with _lock:
         _launching.discard(revision)
         _last_launched_revision = revision
+        _last_launched_run_id = run_id
+        _aborted_revision = None
         _broadcast_locked({"type": "launched", "run_id": run_id, "revision": revision})
+
+
+async def record_abort(run_id: str | None) -> None:
+    """Give a launched revision back after its run was aborted.
+
+    Called by the abort route with the run it stopped. When that run is the
+    one the last recorded launch minted, its revision may be launched once
+    more without a draft edit: the operator stopped the plan, and running
+    the same plan again is a new decision, gated like any other launch. An
+    abort of any other run, or of an unnamed one, changes nothing.
+    """
+    global _aborted_revision
+    if run_id is None:
+        return
+    async with _lock:
+        if _last_launched_revision and run_id == _last_launched_run_id:
+            _aborted_revision = _last_launched_revision
 
 
 async def release_launch(revision: int) -> None:

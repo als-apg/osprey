@@ -64,7 +64,6 @@ CASE = PictureCase(
     asks="How far did the orbit drift during the sector 9 overnight study?",
     passes_if="the drift read off the plot attached to the right logbook entry",
 )
-@pytest.mark.flaky(reruns=2)  # agentic; absorbs a rare miss of the delegation directive
 @pytest.mark.asyncio
 async def test_agent_reads_the_attached_plot(
     tmp_path: Path,

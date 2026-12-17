@@ -1,5 +1,5 @@
 {
-  "about": "What OSPREY's CANOPY backend answers. write_outcomes.rows: the backend's own rows (adapter and session, OSPREY's ids) and the connector rows under the ids of CANOPY's write_outcome_vectors.json, whose content they equal; a dynamic row's detail is the sentence for the simulator or a template, and its default is the class default for an empty message; detail_max_chars and detail_cut_cases are CANOPY's. writes_claims: the heartbeat's writes claim for each state of the session. exit_76_sequence: the reachable states across a stale-transport exit and restart on the same binding, which the backend's carried since keeps as one outage.",
+  "about": "What OSPREY's CANOPY backend answers. write_outcomes.rows: the backend's own rows (adapter and session, OSPREY's ids) and the connector rows under the ids of CANOPY's write_outcome_vectors.json, whose content they equal; a dynamic row's detail is the sentence for the virtual accelerator or a template, and its default is the class default for an empty message; detail_max_chars and detail_cut_cases are CANOPY's. writes_claims: the heartbeat's writes claim for each state of the session. exit_76_sequence: the reachable states across a stale-transport exit and restart on the same binding, which the backend's carried since keeps as one outage.",
   "write_outcomes": {
     "detail_max_chars": 512,
     "detail_cut_cases": [
@@ -80,8 +80,8 @@
           "decision": "refused",
           "reason": "switching"
         },
-        "detail": "Writes are refused because the write gateway has not yet followed the switch; retry, then ask the deployment admin. (Concerns the simulator.)",
-        "toast": "Writes are refused because the write gateway has not yet followed the switch; retry, then ask the deployment admin. (Concerns the simulator.)",
+        "detail": "Writes are refused because the write gateway has not yet followed the switch; retry, then ask the deployment admin. (Concerns the virtual accelerator.)",
+        "toast": "Writes are refused because the write gateway has not yet followed the switch; retry, then ask the deployment admin. (Concerns the virtual accelerator.)",
         "dynamic": true,
         "default": "the control target changed; nothing written"
       },
@@ -94,8 +94,8 @@
           "decision": "refused",
           "reason": "switching"
         },
-        "detail": "Writes are refused because the write gateway has not yet followed the switch; retry, then ask the deployment admin. (Concerns the simulator.)",
-        "toast": "Writes are refused because the write gateway has not yet followed the switch; retry, then ask the deployment admin. (Concerns the simulator.)",
+        "detail": "Writes are refused because the write gateway has not yet followed the switch; retry, then ask the deployment admin. (Concerns the virtual accelerator.)",
+        "toast": "Writes are refused because the write gateway has not yet followed the switch; retry, then ask the deployment admin. (Concerns the virtual accelerator.)",
         "dynamic": true,
         "default": "the control target changed; nothing written"
       },
@@ -178,8 +178,8 @@
           "decision": "refused",
           "reason": "switching"
         },
-        "detail": "Writes are refused because the write gateway has not yet followed the switch; retry, then ask the deployment admin. (Concerns the simulator.)",
-        "toast": "Writes are refused because the write gateway has not yet followed the switch; retry, then ask the deployment admin. (Concerns the simulator.)",
+        "detail": "Writes are refused because the write gateway has not yet followed the switch; retry, then ask the deployment admin. (Concerns the virtual accelerator.)",
+        "toast": "Writes are refused because the write gateway has not yet followed the switch; retry, then ask the deployment admin. (Concerns the virtual accelerator.)",
         "dynamic": true,
         "default": "a target switch is in progress; nothing written"
       },
@@ -220,8 +220,8 @@
           "decision": "refused",
           "reason": "record_unavailable"
         },
-        "detail": "Writes are refused because the write switch cannot be read; retry, then ask the deployment admin. (Concerns the simulator.)",
-        "toast": "Writes are refused because the write switch cannot be read; retry, then ask the deployment admin. (Concerns the simulator.)",
+        "detail": "Writes are refused because the write switch cannot be read; retry, then ask the deployment admin. (Concerns the virtual accelerator.)",
+        "toast": "Writes are refused because the write switch cannot be read; retry, then ask the deployment admin. (Concerns the virtual accelerator.)",
         "dynamic": true,
         "default": "the write was refused; nothing written"
       },
@@ -326,7 +326,7 @@
     }
   },
   "writes_claims": {
-    "about": "The heartbeat's writes claim {state, reason, cause}, recomputed from the session's execution verdict on every tick (osprey.integrations.canopy.backend.writes_claim). verdict is the execution verdict for the bound target (kind simulator); binding_state and target_moving are the session's own. reason `<refusal_message>` is the refusal sentence of that verdict (its phrase for the kind of machine, then its detail, such as the hold's sources); `<phrase:switching>` is the switching phrase for the session's kind. A refused PUT under the same state answers the same sentence. The first rows that apply win in this order: target_moving, binding_state, verdict.",
+    "about": "The heartbeat's writes claim {state, reason, cause}, recomputed from the session's execution verdict on every tick (osprey.integrations.canopy.backend.writes_claim). verdict is the execution verdict for the bound target (kind virtual); binding_state and target_moving are the session's own. reason `<refusal_message>` is the refusal sentence of that verdict (its phrase for the kind of machine, then its detail, such as the hold's sources); `<phrase:switching>` is the switching phrase for the session's kind. A refused PUT under the same state answers the same sentence. The first rows that apply win in this order: target_moving, binding_state, verdict.",
     "rows": [
       {
         "id": "on",
@@ -520,7 +520,7 @@
           "type": "heartbeat",
           "timestamp": 1760700000.0,
           "backend": "osprey",
-          "label": "Simulator",
+          "label": "Virtual",
           "notice": null,
           "binding": "sim@3",
           "reachable": {
@@ -535,7 +535,7 @@
           }
         },
         "expected": {
-          "badge": "Simulator",
+          "badge": "Virtual",
           "tone": "normal",
           "inert": false,
           "hover": null,
@@ -549,7 +549,7 @@
           "type": "heartbeat",
           "timestamp": 1760700120.0,
           "backend": "osprey",
-          "label": "Simulator",
+          "label": "Virtual",
           "notice": null,
           "binding": "sim@3",
           "reachable": {
@@ -564,13 +564,13 @@
           }
         },
         "expected": {
-          "badge": "Simulator · not answering",
+          "badge": "Virtual · not answering",
           "tone": "error",
           "inert": false,
           "hover": null,
           "since_text": "not answering since 11:21 (1 min)",
           "toasts": [
-            "Simulator stopped answering"
+            "Virtual stopped answering"
           ]
         }
       },
@@ -580,7 +580,7 @@
           "badge": "Disconnected",
           "tone": "error",
           "inert": true,
-          "hover": "Reconnecting to Simulator",
+          "hover": "Reconnecting to Virtual",
           "since_text": null,
           "toasts": []
         }
@@ -591,7 +591,7 @@
           "type": "heartbeat",
           "timestamp": 1760700200.0,
           "backend": "osprey",
-          "label": "Simulator",
+          "label": "Virtual",
           "notice": null,
           "binding": "sim@3",
           "reachable": {
@@ -606,7 +606,7 @@
           }
         },
         "expected": {
-          "badge": "Simulator · not answering",
+          "badge": "Virtual · not answering",
           "tone": "error",
           "inert": false,
           "hover": null,
@@ -620,7 +620,7 @@
           "type": "heartbeat",
           "timestamp": 1760700260.0,
           "backend": "osprey",
-          "label": "Simulator",
+          "label": "Virtual",
           "notice": null,
           "binding": "sim@3",
           "reachable": {
@@ -635,13 +635,13 @@
           }
         },
         "expected": {
-          "badge": "Simulator",
+          "badge": "Virtual",
           "tone": "normal",
           "inert": false,
           "hover": null,
           "since_text": null,
           "toasts": [
-            "Simulator is answering again"
+            "Virtual is answering again"
           ]
         }
       }

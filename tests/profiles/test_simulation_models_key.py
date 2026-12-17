@@ -2,7 +2,7 @@
 
 ``resolve_served`` reads the key from a rendered config and the model names
 from the facility file; a layer that sets the key on a deployment whose
-baseline target is a VA instance stops at resolution.
+default target is a VA instance stops at resolution.
 """
 
 from __future__ import annotations
@@ -146,7 +146,7 @@ def test_a_render_that_moves_itself_onto_a_va_baseline_stops(tmp_path: Path) -> 
         {
             "reader": (
                 "config:\n"
-                "  control_system.connector.virtual_accelerator.serving: served\n"
+                "  control_system.connector.virtual_accelerator.serving: container\n"
                 "  simulation.models: [SR]\n"
             )
         },

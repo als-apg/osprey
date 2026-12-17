@@ -740,7 +740,33 @@ WRITE_STANZAS: tuple[WriteStanza, ...] = (
         2,
         "sha256:7fbcc759924ac0e790c9b07421fd57505d4df780eca762851a2fafd3d947d2fe",
         2,
-        "sha256:b55e33e5f5d5c4d7fb434c7e62a182d676ce5cfe5cc048ec02749ecf8059f953",
+        "sha256:586b24046e04e19a42a37e47a41500534b1288867d6318a10ae937cf33363cbf",
+    ),
+    # The venue comment, which spelled the container venue `served`.
+    WriteStanza(
+        "demo",
+        "# control_system.connector.virtual_accelerator.response_delay_ms: 10",
+        3,
+        "sha256:63e625b48122aeda1e3fa534eee492062bdf6d6d36d2c156b6ec72d0aa71a89d",
+        3,
+        "sha256:156f70bab5a95e0228ffcb70d2b9239eaafcc4e738f62ecfd08891ca15e72486",
+    ),
+    # The virtual accelerator's default label is Virtual (was Simulator).
+    WriteStanza(
+        "demo",
+        "# Limits are optional. `enabled: false` = no limits at all. `mode:",
+        1,
+        "sha256:2c7bb7dd44c3bb487f02d2d985d228835cc477d98fb294422c7574e1d11908cc",
+        1,
+        "sha256:ca2345aa373c1281fc3b29ae493a379a81d835cfc532444363bff1de92a39ab1",
+    ),
+    WriteStanza(
+        "hello-world",
+        "# The SECOND guard: every write is checked against the records in",
+        1,
+        "sha256:2c7bb7dd44c3bb487f02d2d985d228835cc477d98fb294422c7574e1d11908cc",
+        1,
+        "sha256:ca2345aa373c1281fc3b29ae493a379a81d835cfc532444363bff1de92a39ab1",
     ),
     # The approval block's words, which now say the slider decides for the
     # tools the write switch governs.

@@ -254,6 +254,7 @@ TREE_FILES: dict[str, str | bytes] = {
 #: Blocks that show part of a preset record, by first line: the preset file.
 SUBSETS: dict[str, str] = {
     "SR:DIAG:DCCT:01:CURRENT:RB:": source_path("seeds"),
+    "SR:VAC:GAUGE:SR03:PRESSURE:RB:": source_path("seeds"),
     "ES1:MOT:STAGE:01:STATUS:MOVE:": source_path("seeds"),
     "- name: BTS": source_path("models"),
     "- id: ES1-MCA01": source_path("devices"),

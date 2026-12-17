@@ -101,17 +101,15 @@ class TestClaudeCodeSDKIntegration:
     # -------------------------------------------------------------------
 
     # Multi-step agentic pipeline: the Haiku orchestrator must chain
-    # delegation + tool calls autonomously. Observed ~5%/run stochastic miss
-    # where it stops after an intermediate sub-agent result. The deterministic
-    # assertions below are correct (a real regression fails all reruns); the
-    # rerun only absorbs that rare LLM nondeterminism.
+    # delegation + tool calls autonomously, on the first attempt like every
+    # Tier 1 test. The known miss is stopping after an intermediate sub-agent
+    # result.
     @pytest.mark.agentic(
         tier=1,
         title="Read, plot, save",
         asks="Read three BPMs from the archiver over 24 hours, plot them and save a PNG.",
         passes_if="the read comes before the plot and the PNG is saved",
     )
-    @pytest.mark.flaky(reruns=2, reruns_delay=5)
     @pytest.mark.slow
     @pytest.mark.requires_api
     @pytest.mark.requires_als_apg
@@ -207,8 +205,8 @@ class TestClaudeCodeSDKIntegration:
 
     # Most demanding orchestration in the suite (3 chained steps + 2 plots) on
     # the weakest model. 15/15 local passes; one CI miss where the orchestrator
-    # stopped after channel-finder without calling archiver_read. Rerun absorbs
-    # that stochastic miss without weakening the strict assertions below.
+    # stopped after channel-finder without calling archiver_read. Scored on
+    # the first attempt like every Tier 1 test.
     @pytest.mark.agentic(
         tier=1,
         title="Find, read, correlate",
@@ -218,7 +216,6 @@ class TestClaudeCodeSDKIntegration:
         ),
         passes_if="the BPMs are found, their data read, and both plots saved",
     )
-    @pytest.mark.flaky(reruns=2, reruns_delay=5)
     @pytest.mark.slow
     @pytest.mark.requires_api
     @pytest.mark.requires_als_apg
@@ -330,9 +327,8 @@ class TestClaudeCodeSDKIntegration:
     # Test 4 — 3D scatter plot via data-visualizer subagent
     # -------------------------------------------------------------------
 
-    # Multi-step agentic pipeline (archiver -> data-visualizer subagent). Same
-    # stochastic-miss class as the other pipeline tests; rerun absorbs the rare
-    # LLM nondeterminism while the strict viz/3D-code assertions still gate.
+    # Multi-step agentic pipeline (archiver -> data-visualizer subagent) on
+    # Haiku, scored on the first attempt like every Tier 1 test.
     @pytest.mark.agentic(
         tier=1,
         title="3D scatter plot",
@@ -341,7 +337,6 @@ class TestClaudeCodeSDKIntegration:
         ),
         passes_if="the data visualizer writes the 3D plot",
     )
-    @pytest.mark.flaky(reruns=2, reruns_delay=5)
     @pytest.mark.slow
     @pytest.mark.requires_api
     @pytest.mark.requires_als_apg

@@ -700,7 +700,8 @@ def test_a_failed_scenario_reads_with_the_composites_severity(
     va_container: e2e_conftest.VaProject, session_view: View
 ) -> None:
     """A channel of the failed model reads ``udf``'s severity on the wire and
-    in process alike; every other channel reads none."""
+    in process alike; every other channel reads the severity of its value under
+    its alarm limits, none without limits."""
     _to_nominal(va_container)
     applied = va_container.sim_apply(e2e_conftest.UNSTABLE_SCENARIO_NAME)
     assert applied.returncode == 0, applied.stdout + applied.stderr
@@ -725,8 +726,16 @@ def test_a_failed_scenario_reads_with_the_composites_severity(
     finally:
         _to_nominal(va_container)
 
+    def under_limits(address: str) -> int:
+        alarm = mock.limit_alarm(address, wire[address]["value"])
+        return 0 if alarm is None else alarm.severity
+
     expected = {
-        address: UDF_SEVERITY if address in failed else 0 for address in session_view.addresses
+        address: UDF_SEVERITY if address in failed else under_limits(address)
+        for address in session_view.addresses
+    }
+    in_limit_alarm = {
+        address for address in expected if address not in failed and expected[address]
     }
     differing = {
         address: (expected[address], wire[address]["severity"])
@@ -736,6 +745,7 @@ def test_a_failed_scenario_reads_with_the_composites_severity(
 
     assert failed and mock_status != "ok"
     assert differing == {}
+    assert in_limit_alarm, "the facility seeds a channel beyond a warning limit"
 
 
 # ---------------------------------------------------------------------------

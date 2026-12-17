@@ -58,6 +58,11 @@ disconnected reading with the ``udf`` condition. A channel fault acts on live
 reads, writes and severity only; :meth:`Composite.readings` serves history
 without it.
 
+**Alarm limits.** A channel whose seed states ``alarm_limits`` has an alarm
+that follows from each value served for it. :meth:`Composite.limit_alarm`
+gives the alarm of one value, so whoever serves a value reports the alarm of
+that value; a condition :meth:`Composite.output_severity` names stands above it.
+
 **A model with no deck.** A model whose record names no deck and wires no
 channel is not built: there is nothing for an engine to serve, and the
 facility describes such a machine so that its channels are the texture's. Its
@@ -152,6 +157,7 @@ from typing_extensions import override
 from osprey_connectors.config import default_config_path
 from osprey_connectors.logger import get_logger
 from osprey_connectors.simulation import _typed_arrays, values
+from osprey_connectors.simulation.alarms import LimitAlarm, limit_alarm
 from osprey_connectors.simulation.channel_faults import CHANNEL_FAULTS, ChannelFault
 from osprey_connectors.simulation.engine_runtime import lookup_engine
 from osprey_connectors.simulation.engines import ENGINE_GROUP
@@ -188,6 +194,7 @@ from osprey_connectors.workspace import SIMULATOR_LOG_DIR_RELPATH, repo_root_for
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from osprey_connectors.simulation.records import (
+        AlarmLimitsRecord,
         ChannelRecord,
         CouplingTerm,
         DriveRecord,
@@ -205,7 +212,7 @@ __all__ = [
 logger = get_logger("simulation_composite")
 
 #: The serving instances a model log record names.
-_INSTANCES = ("virtual_accelerator", "live_standin", "inprocess")
+_INSTANCES = ("virtual_accelerator", "live_standin", "in_process")
 
 #: The longest status text, in UTF-8 bytes.
 _STATUS_MAX_BYTES = 1023
@@ -450,7 +457,7 @@ class Composite(LUMEModel):
         view: SimulatorView | Path | str,
         *,
         state_dir: Path | str | None = None,
-        instance: str = "inprocess",
+        instance: str = "in_process",
         clock: Callable[[], float] = time.time,
         model_log: bool = True,
         log_dir: Path | str | None = None,
@@ -1448,6 +1455,32 @@ class Composite(LUMEModel):
                 if child.model is None or own in without_value[child.name]:
                     severities[name] = {"condition": _UDF}
         return severities
+
+    def alarm_limits(self, name: str) -> AlarmLimitsRecord | None:
+        """The ``alarm_limits`` of a channel's seed, or ``None`` when it states none.
+
+        Args:
+            name: A channel address, under any address of its record.
+        """
+        return self._texture.alarm_limits(self._record_of.get(name, name))
+
+    def limit_alarm(self, name: str, value: object) -> LimitAlarm | None:
+        """The alarm a value served for ``name`` is in under its seed's ``alarm_limits``.
+
+        The alarm follows from ``value`` alone
+        (:func:`~osprey_connectors.simulation.alarms.limit_alarm`), so a caller
+        passes the value it read and reports the two together. A condition
+        :meth:`output_severity` names for the channel stands above it.
+
+        Args:
+            name: A channel address, under any address of its record.
+            value: The value a read of ``name`` returned.
+
+        Returns:
+            The alarm, or ``None`` for a channel whose seed states no limits.
+        """
+        limits = self.alarm_limits(name)
+        return None if limits is None else limit_alarm(limits, value)
 
     def status(self, model: str) -> str:
         """A served physics model's status: ``ok`` or its engine's capped text.

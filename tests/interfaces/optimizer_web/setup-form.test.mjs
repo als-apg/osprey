@@ -151,7 +151,7 @@ describe('a segmented control', () => {
   test('with an empty value presses none, unless one option is the empty one', () => {
     /** @type {[string, string][]} */
     const targets = [
-      ['va', 'Simulator'],
+      ['va', 'Virtual'],
       ['standin', 'Rehearsal'],
     ];
     expect(pressed(seg('opt-t', targets, '', vi.fn(), { label: 'T' }))).toEqual([]);

@@ -115,12 +115,12 @@ describe('the section', () => {
         }),
         null,
         handlers(),
-        (target) => (target === 'va' ? 'Simulator' : target)
+        (target) => (target === 'va' ? 'Virtual' : target)
       )
     );
     const asked = /** @type {HTMLElement} */ (section.querySelector('.wa-what'));
     expect(asked.querySelector('.wa-what-main')?.textContent).toBe(
-      'Optimizer asks for 1 write on Simulator'
+      'Optimizer asks for 1 write on Virtual'
     );
     expect(asked.querySelector('.wa-what-sub')?.textContent).toBe(
       'va_horizontal_orbit optimization'

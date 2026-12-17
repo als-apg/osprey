@@ -28,13 +28,13 @@ def bridges_for_target(target: str) -> Mapping[str, str]:
         lane_declared_target,
         resolve_bridge_url,
     )
-    from osprey_connectors.types import baseline_target
+    from osprey_connectors.types import default_target
     from osprey_connectors.workspace import load_osprey_config
 
     config = load_osprey_config()
     services = config.get("services")
     services = services if isinstance(services, Mapping) else {}
-    baseline = baseline_target(config.get("control_system") or {})
+    baseline = default_target(config.get("control_system") or {})
     bridges: dict[str, str] = {}
     for lane in LANE_KEYS:
         if not isinstance(services.get(lane), Mapping):

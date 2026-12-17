@@ -44,12 +44,13 @@ from osprey.port_layout import BLOCK_SIZE
 from osprey_connectors import control_context
 from osprey_connectors.identity import acting_identity
 from osprey_connectors.simulation.view import SimulatorView
-from osprey_connectors.types import WRITES_KEY, baseline_target
+from osprey_connectors.types import WRITES_KEY, default_target
 from osprey_connectors_tests._harness import ci_diagnostics
 from osprey_facility import source_tree
 from tests.e2e import refusals
 from tests.e2e.profile_edits import e2e_scenario_pin, set_pairs
 from tests.e2e.provider import build_model, build_provider
+from tests.e2e.tool_errors import tool_error_count
 
 # SDK imports — skip entire module if not installed
 try:
@@ -645,9 +646,9 @@ def switch_record_path(repo: Path, owner: str) -> Path:
 
 
 def _default_switch_targets(repo: Path) -> list[str]:
-    """The machine a fresh session on *repo* sits on: its baseline target."""
+    """The machine a fresh session on *repo* sits on: its default target."""
     section = _render_config(repo).get("control_system") or {}
-    return [baseline_target(section)]
+    return [default_target(section)]
 
 
 def set_switch_in_record(
@@ -668,7 +669,7 @@ def set_switch_in_record(
     epoch-less record is stamped by the first attempt and armed by the retry,
     the same one retry the chip makes.
 
-    *targets* defaults to the deployment's baseline target. *position* is the
+    *targets* defaults to the deployment's default target. *position* is the
     narrowest arming word by default: ``"asked"`` when a lane only needs an armed
     machine, ``"allowed"`` when its subject is the path without a prompt. Returns
     the record as stored.
@@ -866,7 +867,7 @@ def arm_writes(
       written where the verdict reads *owner*'s record.
 
     *position* is ``"asked"`` unless the lane's subject is the no-prompt path.
-    *targets* defaults to the deployment's baseline target. A queue add that
+    *targets* defaults to the deployment's default target. A queue add that
     is meant to write names the same *owner* (``_queue_drive.enqueue(...,
     owner=...)``): an ownerless add has no switch to follow.
     """
@@ -917,7 +918,7 @@ def arm_deployed_queue_owner(
 
     The login is :func:`~osprey_connectors.posture_store.current_owner`, the
     same ladder an in-process tool walks. *targets* defaults to the deployment's
-    baseline target; *position* is passed to :func:`set_switch_in_record`.
+    default target; *position* is passed to :func:`set_switch_in_record`.
 
     At ``asked`` the worker asks a person to approve each plan's write
     authorization before it writes, so a lane armed there runs its plans inside
@@ -1234,9 +1235,9 @@ def _default_opus_model(repo: Path) -> str:
     Takes the REPO ROOT; the provider spec is resolved from the render's
     ``config.yml``.
 
-    Use for tests that benchmark agent reasoning (diagnostic-style
-    challenges) — Opus is required for the planner to converge on a
-    committed conclusion instead of hedging on a data dump.
+    For Tier 2 tests only. Tier 1 and harness tests run on the model the
+    project was built with, Haiku in CI, because Tier 1 is built so the
+    smallest hosted model passes it (see ``tests/e2e/agentic_tiers.py``).
     """
     spec = _resolve_project_spec(render_dir(repo))
     if spec is not None:
@@ -1480,7 +1481,9 @@ def _log_query_timing(workflow: SDKWorkflowResult, render: Path) -> None:
     ``results/<model>__seed<seed>.queries.jsonl``; the dashboard reads it to show
     how long each model takes and how much of that time is spent waiting on the
     model rather than in OSPREY's tools. Durations, turns and tokens are the
-    agent SDK's own accounting on the final ``ResultMessage``; the wait on the
+    agent SDK's own accounting on the final ``ResultMessage``; ``tool_calls``
+    and ``tool_errors`` count the query's tool traces, subagents' included, and
+    an error the agent corrected is counted like any other; the wait on the
     model (``model_wait_ms`` over ``span_ms``) comes from the session's
     transcripts (:func:`model_wait`). Off unless the variable is set.
     """
@@ -1497,6 +1500,8 @@ def _log_query_timing(workflow: SDKWorkflowResult, render: Path) -> None:
         "input_tokens": usage.get("input_tokens"),
         "output_tokens": usage.get("output_tokens"),
         "is_error": getattr(result, "is_error", None),
+        "tool_calls": len(workflow.tool_traces),
+        "tool_errors": tool_error_count(workflow),
     }
     wait = None
     with contextlib.suppress(OSError):

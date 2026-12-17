@@ -17,7 +17,10 @@ shows the title, the ask and the pass condition in place of a file name. The
 source.
 
 * Tier 1, basic: the stack works, the model calls the right tools, a simple
-  workflow goes through. Expected to pass; the board compares time and tokens.
+  workflow goes through. Built so the smallest hosted model, Haiku, passes every
+  test on its first attempt: a Tier 1 test runs on the build's own model (the
+  suite's ``E2E_MODEL``) and carries no rerun marker, so CI scores it the way
+  the board does. Expected to pass; the board compares time and tokens.
 * Tier 2, benchmark: harder tasks a capable model may still miss. The board
   shows each test's first-attempt result per seed.
 """
@@ -41,6 +44,9 @@ HARNESS_MARKER = "harness_benchmark"
 
 #: The directory whose tests must all be tier 2.
 TIER2_DIR = "tier2"
+
+#: The rerun marker (pytest-rerunfailures), which a Tier 1 test may not carry.
+RERUN_MARKER = "flaky"
 
 #: How a skip reason says the test does not apply to the model under test. The
 #: board shows ``n/a: <label>`` in the model's cell and counts the result
@@ -91,17 +97,20 @@ def item_problem(item: pytest.Item, e2e_root: Path) -> str | None:
         return f"carries both agentic and {HARNESS_MARKER}"
     if in_tier2 and marker.kwargs["tier"] != 2:
         return f"sits in {TIER2_DIR}/ but carries tier={marker.kwargs['tier']}"
+    if marker.kwargs["tier"] == 1 and item.get_closest_marker(RERUN_MARKER) is not None:
+        return f"tier 1 carries {RERUN_MARKER}; Tier 1 is scored on its first attempt"
     return None
 
 
 def collection_refusal(problems: Iterable[tuple[str, str]]) -> str | None:
-    """The message that stops a run whose agentic markers are incomplete."""
+    """The message that stops a run whose agentic markers are incomplete or
+    misplaced."""
     problems = sorted(problems)
     if not problems:
         return None
     lines = [f"  {nodeid}: {problem}" for nodeid, problem in problems]
     return (
-        f"{len(problems)} agentic test(s) carry an incomplete tier marker. Each needs "
+        f"{len(problems)} agentic test(s) fail the tier marker check. Each needs "
         f"@pytest.mark.agentic(tier=1|2, title=..., asks=..., passes_if=...) "
         f"(see tests/e2e/agentic_tiers.py):\n" + "\n".join(lines)
     )

@@ -47,9 +47,11 @@ from __future__ import annotations
 
 import json
 import time
+from pathlib import Path
 from typing import Any
 
 import httpx
+import yaml
 
 from osprey.utils.owner_header import OWNER_HEADER
 
@@ -186,6 +188,47 @@ def wait_for_worker_environment(
         f"device list within {timeout:.0f}s -- plans_allowed is filled on the same "
         f"path, so an enqueue now would be refused 409 "
         f"(last GET /devices envelope: {last!r})"
+    )
+
+
+def configured_autostart(repo: Path) -> bool:
+    """Whether the deployment's rendered config arms its queue (``bluesky.queue_autostart``).
+
+    Read off ``build/config.yml``, the file the bridge loads, with the bridge's
+    own rule: only a literal ``True`` arms.
+    """
+    rendered = yaml.safe_load((repo / "build" / "config.yml").read_text(encoding="utf-8"))
+    section = rendered.get("bluesky") if isinstance(rendered, dict) else None
+    return isinstance(section, dict) and section.get("queue_autostart") is True
+
+
+def wait_for_queue_posture(
+    base_url: str, *, armed: bool, timeout: float = WORKER_ENV_TIMEOUT_SEC, poll: float = 0.5
+) -> None:
+    """Block until the manager's autostart flag reads *armed*.
+
+    The bridge applies the configured posture in its startup task, after the
+    worker environment opens and the session plans are synced, so
+    `wait_for_worker_environment` can return while an armed deployment still
+    reads unarmed. A caller that reads the flag in that window sees a stopped
+    queue, starts it, and is refused ``manager_not_idle`` because the arming
+    already set its plan in motion. A deploy fixture whose tests read the
+    posture waits on this after `wait_for_worker_environment`.
+    """
+    deadline = time.monotonic() + timeout
+    last: Any = "(no answer yet)"
+    while time.monotonic() < deadline:
+        http_status, body = request(base_url, "/queue", "GET")
+        if http_status == 200 and isinstance(body, dict):
+            last = body.get("status") or {}
+            if isinstance(last, dict) and bool(last.get("queue_autostart_enabled")) is armed:
+                return
+        else:
+            last = body
+        time.sleep(poll)
+    raise AssertionError(
+        f"the manager's autostart flag never read {armed} within {timeout:.0f}s, the "
+        f"posture this deployment configures (last manager status: {last!r})"
     )
 
 
