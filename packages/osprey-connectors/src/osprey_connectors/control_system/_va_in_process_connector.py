@@ -70,7 +70,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, NotRequired, TypeAlias, TypedDict, TypeGuard
+from typing import TYPE_CHECKING, Literal, NotRequired, TypeAlias, TypedDict, TypeGuard
 
 from typing_extensions import override
 
@@ -107,7 +107,7 @@ from osprey_connectors.simulation.view import (
 if TYPE_CHECKING:
     from osprey_connectors.control_system._limits_validator import CurrentValueReader
     from osprey_connectors.simulation.composite import Composite
-    from osprey_connectors.simulation.records import ChannelRecord
+    from osprey_connectors.simulation.records import AlarmLimitsRecord, ChannelRecord
 
 logger = get_logger("va_in_process_connector")
 
@@ -157,6 +157,14 @@ _JOURNAL_LOCK = f"{JOURNAL_FILE}.lock"
 #: It is never read; a connector that finds it says so once per process.
 _RETIRED_JOURNAL_DIR = "inprocess"
 _retired_journals_named: set[Path] = set()
+
+
+def _band(
+    limits: AlarmLimitsRecord | None, band: Literal["warning", "alarm"]
+) -> tuple[float | None, float | None]:
+    """One band of a seed's ``alarm_limits`` as ``(low, high)``; a side not stated is ``None``."""
+    sides = None if limits is None else limits.get(band)
+    return (None, None) if sides is None else (sides[0], sides[1])
 
 
 def _name_a_retired_journal(state_dir: Path) -> None:
@@ -760,11 +768,19 @@ class VAInProcessConnector(ControlSystemConnector):
         return value
 
     def _metadata(self, address: str, composite: Composite) -> ChannelMetadata:
-        """Metadata from the channel record, alarm from the composite's severity."""
+        """Metadata from the channel record, alarm from the composite's severity.
+
+        A seed's ``alarm_limits`` are reported as the channel's warning and
+        alarm limits; the alarm a value is in under them is :meth:`_reading`'s
+        to add, which holds the value.
+        """
         record = self._records.get(address)
         variable = composite.supported_variables[address]
         unit = getattr(variable, "unit", None) or (record and record.get("unit")) or ""
         severity = composite.output_severity([address])
+        limits = composite.alarm_limits(address)
+        warning_low, warning_high = _band(limits, "warning")
+        alarm_low, alarm_high = _band(limits, "alarm")
         labels: list[str] | None = None
         if record is not None and record.get("value_type") in LABELLED_TYPES:
             from osprey_connectors.simulation import values
@@ -777,6 +793,10 @@ class VAInProcessConnector(ControlSystemConnector):
             alarm_severity=UDF_SEVERITY if address in severity else None,
             alarm_status=UDF_STATUS if address in severity else None,
             enum_labels=labels,
+            warning_low=warning_low,
+            warning_high=warning_high,
+            alarm_low=alarm_low,
+            alarm_high=alarm_high,
         )
 
     def _reading(self, address: str, *, held: bool) -> ChannelValue:
@@ -785,6 +805,11 @@ class VAInProcessConnector(ControlSystemConnector):
         metadata = self._metadata(address, composite)
         if metadata.enum_labels is not None and stored in metadata.enum_labels:
             metadata.enum_label = str(stored)
+        if metadata.alarm_severity is None:
+            # The alarm of the value this read returns, not of a second read.
+            alarm = composite.limit_alarm(address, stored)
+            if alarm is not None:
+                metadata.alarm_status, metadata.alarm_severity = alarm
         return ChannelValue(
             value=self._wire(address, stored),
             timestamp=metadata.timestamp or datetime.now(get_facility_timezone()),
@@ -841,14 +866,14 @@ class VAInProcessConnector(ControlSystemConnector):
 
     @override
     async def get_metadata(self, channel_address: str) -> ChannelMetadata:
-        """The channel record's description and its variable's unit.
+        """The channel record's description, its variable's unit and the alarm of its value now.
 
         Raises:
             ChannelNotFoundError: The address is not a channel of the facility.
         """
         self._require(channel_address)
         self._sync()
-        return self._metadata(channel_address, self._answering(channel_address))
+        return self._reading(channel_address, held=False).metadata
 
     @override
     async def validate_channel(self, channel_address: str) -> bool:

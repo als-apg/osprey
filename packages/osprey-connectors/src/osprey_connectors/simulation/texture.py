@@ -98,6 +98,7 @@ from osprey_connectors.simulation.view import SETPOINT
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from osprey_connectors.simulation.records import (
+        AlarmLimitsRecord,
         ChannelRecord,
         GateRecord,
         LinearTerm,
@@ -821,6 +822,10 @@ class TextureModel(LUMEModel):
         if not band:
             return value
         return series.clamp(value, band[0], band[1])
+
+    def alarm_limits(self, address: str) -> AlarmLimitsRecord | None:
+        """The seed's ``alarm_limits``, or ``None`` for a channel that states none."""
+        return self._seeds.get(address, {}).get("alarm_limits") or None
 
     def _read_motion_at(self, clock: Callable[[], float]) -> None:
         """Take the motion and pulse traces of a read at ``clock``'s instant from now on.
