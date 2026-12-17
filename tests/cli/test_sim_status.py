@@ -476,3 +476,35 @@ def test_status_names_the_active_set_of_the_instance_it_reports_on(
     assert result.exit_code == 0, result.output
     named = [text for text in result.output.splitlines() if text.startswith("active scenarios")]
     assert named == ([line] if line else [])
+
+
+def _leave_out(view: Path, *names: str) -> None:
+    """Mark ``names`` as models the facility declares and this deployment does not run."""
+    variables = json.loads((view / "variables.json").read_text(encoding="utf-8"))
+    for model in variables["models"]:
+        if model["name"] in names:
+            model["served"] = False
+    (view / "variables.json").write_text(json.dumps(variables), encoding="utf-8")
+    served = json.loads((view / "served_models.json").read_text(encoding="utf-8"))
+    served["models"] = [name for name in served["models"] if name not in names]
+    (view / "served_models.json").write_text(json.dumps(served), encoding="utf-8")
+
+
+def test_status_lists_the_models_this_deployment_does_not_run(deployment: Path) -> None:
+    add_deck_models(_view(deployment))
+    _leave_out(_view(deployment), "RING2", "BR")
+
+    result = _status(deployment)
+
+    lines = result.output.splitlines()
+    assert result.exit_code == 0, result.output
+    assert "SR: ok" in lines
+    assert not [line for line in lines if line.startswith(("RING2: ", "BR: "))]
+    assert "not run here: BR, RING2 (their channels stay at their start values)" in lines
+
+
+def test_status_names_no_model_left_out_when_every_model_runs(deployment: Path) -> None:
+    result = _status(deployment)
+
+    assert result.exit_code == 0, result.output
+    assert not [line for line in result.output.splitlines() if line.startswith("not run here")]

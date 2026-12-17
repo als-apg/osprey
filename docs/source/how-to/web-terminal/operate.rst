@@ -78,7 +78,9 @@ The window has a sidebar on the left and two panes:
   On a fresh demo deployment the tree is not empty. Its first deploy lays down
   three past sessions from the ``demo-history`` scenario, with their
   transcripts and artifacts. You can open and resume them (see
-  :ref:`how-to-run-scenarios`).
+  :ref:`how-to-run-scenarios`). ``osprey sim apply`` replaces these with the
+  sessions of the set it applies, none for a set without ``demo-history``;
+  your own sessions are kept.
 
 The settings drawer (**☰ More** › **Settings**) lets you read and edit the
 project's ``config.yml``, and the agent's own setup and memory files, from the
