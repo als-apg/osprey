@@ -1151,3 +1151,32 @@ def test_a_watch_measures_the_refusal_from_the_first_probe_that_saw_the_ready_li
 
     assert type(contradiction) is PublishedPortContradiction
     assert f"127.0.0.1:{port}" in str(contradiction)
+
+
+def test_docker_api_clients_outwait_a_busy_daemon():
+    """docker-py's own 60 s limit failed reads a daemon behind parallel builds
+    answers later ("Read timed out", "Docker is not available"). The suite raises
+    it for every client the run builds, testcontainers' included."""
+    docker = pytest.importorskip("docker")
+    client = docker.from_env()
+    try:
+        assert client.api.timeout == _container_support.DOCKER_API_TIMEOUT
+    finally:
+        client.close()
+
+
+def test_the_docker_probe_asks_with_the_long_limit(monkeypatch):
+    docker = pytest.importorskip("docker")
+    seen: dict[str, object] = {}
+
+    class _Client:
+        def ping(self) -> bool:
+            return True
+
+    def fake_from_env(**kwargs):
+        seen.update(kwargs)
+        return _Client()
+
+    monkeypatch.setattr(docker, "from_env", fake_from_env)
+    assert _container_support.is_docker_available()
+    assert seen["timeout"] == _container_support.DOCKER_API_TIMEOUT

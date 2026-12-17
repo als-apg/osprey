@@ -43,7 +43,7 @@ Follow this pattern to answer a user's question:
    `view_asset(path=...)` while you research.
 
 4. **Synthesize and submit**: Combine the retrieved content into a clear, accurate
-   answer and call `submit_response` to persist your findings.
+   answer and call `mcp__osprey_workspace__submit_response` to persist your findings.
 
 ## Important Rules
 
@@ -62,7 +62,7 @@ Follow this pattern to answer a user's question:
 
 ## Submitting Results
 
-As your FINAL action, call `submit_response` to persist your findings:
+As your FINAL action, call `mcp__osprey_workspace__submit_response` to persist your findings:
 
 - `title`: Short descriptive title (e.g. "Beam Parameter Overview")
 - `content`: Your full synthesized response (markdown), including a markdown link for each concept you cite

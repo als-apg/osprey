@@ -32,6 +32,8 @@ async def alarm_state(channels: list[str]) -> str:
 
     For each address, one entry: ``record`` holds ``severity``, ``status``,
     ``latched``, ``acknowledged``, ``message``, ``time`` and ``stale``. A
+    ``latched`` record stays in alarm at its ``severity`` until it is
+    acknowledged, even once ``status`` shows the condition has cleared. A
     ``stale`` record means the alarm feed is not updating: the severity is the
     last one received, not a current "no alarm". ``not_listed`` means the feed
     holds no alarm for that address; ``unavailable`` carries its ``reason``

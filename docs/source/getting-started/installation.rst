@@ -3,6 +3,8 @@ Installation
 
 Get OSPREY running in six steps; the last one, a container runtime, is optional. The
 whole process takes about 10 minutes.
+To size a machine for a shared deployment, see
+:doc:`/how-to/deploy-project/sizing`.
 
 .. dropdown:: **What you'll have when done**
    :color: info
@@ -64,6 +66,9 @@ Verify:
 
 Step 2: Install Claude Code
 -----------------------------
+
+Claude Code is the agent harness. The model behind it can be Claude or an open
+model you host yourself (:doc:`/how-to/llm-providers/run-open-models`).
 
 .. code-block:: bash
 
