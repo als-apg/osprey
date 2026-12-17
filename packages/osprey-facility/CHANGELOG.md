@@ -18,7 +18,7 @@ and folded into the `[Unreleased]` section below when a release is cut:
 
 ## [Unreleased]
 
-## [2026.12.4] - 2026-12-16
+## [2026.12.4] - 2026-12-17
 
 ### Added
 
@@ -37,6 +37,7 @@ and folded into the `[Unreleased]` section below when a release is cut:
 ### Changed
 
 - The package requires `osprey-connectors` 2026.12.3 or newer, the floor the framework states.
+- A view writer can give `ViewContext.matrix_rank`, which supersedes `matrix_drives_a_correction`, and `ViewSection.notes` carries why a kind left out a tune or chromaticity correction.
 
 ## [2026.12.3] - 2026-12-12
 
