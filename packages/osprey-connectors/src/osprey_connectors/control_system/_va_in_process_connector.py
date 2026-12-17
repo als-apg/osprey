@@ -153,6 +153,24 @@ JOURNAL_DIR = "in_process"
 JOURNAL_FILE = "writes.json"
 _JOURNAL_LOCK = f"{JOURNAL_FILE}.lock"
 
+#: The folder the journal lived in before the venue was spelled ``in_process``.
+#: It is never read; a connector that finds it says so once per process.
+_RETIRED_JOURNAL_DIR = "inprocess"
+_retired_journals_named: set[Path] = set()
+
+
+def _name_a_retired_journal(state_dir: Path) -> None:
+    """Log once that a journal under the retired folder is not read."""
+    folder = state_dir / _RETIRED_JOURNAL_DIR
+    if folder in _retired_journals_named or not folder.is_dir():
+        return
+    _retired_journals_named.add(folder)
+    logger.warning(
+        f"{folder} is not read: session writes journalled there before the upgrade "
+        f"are not carried over; the journal is now {state_dir / JOURNAL_DIR}"
+    )
+
+
 #: The line a journal that is not replayed logs, before ``<address>: <reason>``.
 JOURNAL_REJECTED = "writes journal rejected"
 
@@ -473,6 +491,7 @@ class VAInProcessConnector(ControlSystemConnector):
         except ViewSchemaError as error:
             raise RuntimeError(str(error)) from None
         self._journal = _Journal(state_dir)
+        _name_a_retired_journal(state_dir)
         from osprey_connectors.simulation.state import ACTIVE_SCENARIOS_FILENAME
 
         self._state_file = state_dir / ACTIVE_SCENARIOS_FILENAME

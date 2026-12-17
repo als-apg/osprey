@@ -261,6 +261,31 @@ async def test_a_journal_that_cannot_be_written_leaves_a_write_result(view, monk
     await connector.disconnect()
 
 
+async def test_a_journal_under_the_retired_folder_is_named_and_not_read(view, caplog):
+    """Writes journalled under ``inprocess/`` before the venue rename are not carried over:
+    the connector says so once, naming the folder, and starts from the scenario set."""
+    retired = simulation_state_dir(view) / "inprocess"
+    retired.mkdir(parents=True)
+    (retired / "writes.json").write_text(
+        json.dumps({"seq": 1, "writes": [[1, "A:SP", 9.0, None]]}), encoding="utf-8"
+    )
+    with caplog.at_level(logging.WARNING):
+        connector = await _connected(view)
+
+    lines = [r.getMessage() for r in caplog.records if str(retired) in r.getMessage()]
+    assert len(lines) == 1, caplog.text
+    assert "not read" in lines[0]
+    assert not _journal(view).exists()
+    await connector.disconnect()
+
+
+async def test_no_retired_folder_logs_nothing_about_it(view, caplog):
+    with caplog.at_level(logging.WARNING):
+        connector = await _connected(view)
+    assert "inprocess" not in caplog.text
+    await connector.disconnect()
+
+
 def _subprocess(script: str, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, "-c", textwrap.dedent(script), *args],
