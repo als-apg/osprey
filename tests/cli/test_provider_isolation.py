@@ -61,6 +61,8 @@ class TestManagedEnvVars:
         "ANTHROPIC_DEFAULT_FABLE_MODEL",
         "ANTHROPIC_SMALL_FAST_MODEL",
         "CLAUDE_CODE_SUBAGENT_MODEL",
+        # The served model's context window
+        "CLAUDE_CODE_MAX_CONTEXT_TOKENS",
         # Backend selectors
         "CLAUDE_CODE_USE_BEDROCK",
         "CLAUDE_CODE_USE_VERTEX",
