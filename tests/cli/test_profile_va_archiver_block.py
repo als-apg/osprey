@@ -178,6 +178,7 @@ def test_every_structural_problem_is_reported_at_once() -> None:
         "recorder_tail_cadence_sec",
         "recorder_poll_sec",
         "timeout_sec",
+        "waveform_max_elements",
     ],
 )
 def test_counts_must_be_positive(knob: str) -> None:
@@ -435,6 +436,8 @@ def test_every_archive_knob_reaches_the_services_that_read_it() -> None:
         "recorder_cadence_sec",
         "recorder_tail_cadence_sec",
         "recorder_poll_sec",
+        "waveform_max_elements",
+        "waveform_oversize",
     ):
         assert f"{KNOBS_CONFIG_PREFIX}.{knob}" in overrides
 
@@ -948,3 +951,61 @@ def test_the_derived_canary_is_a_channel_the_virtual_accelerator_serves(
         f"the derived freshness channel {canary!r} is not served by the built facility, "
         f"so the check could never see a sample."
     )
+
+
+# ---------------------------------------------------------------------------
+# The size rule for archived waveforms
+# ---------------------------------------------------------------------------
+
+
+def test_a_waveform_above_the_limit_is_left_out_unless_the_profile_asks(tmp_path: Path) -> None:
+    default = load_profile(_write_profile(tmp_path, {})).va_archiver
+    asked = parse_va_archiver_block(
+        {
+            "name": "Facility",
+            "va_archiver": {"waveform_max_elements": 16_000, "waveform_oversize": "downsample"},
+        }
+    )
+
+    assert default is not None and asked is not None
+    assert (default.waveform_max_elements, default.waveform_oversize) == (500_000, "omit")
+    assert (asked.waveform_max_elements, asked.waveform_oversize) == (16_000, "downsample")
+
+
+def test_the_rule_reaches_the_rendered_config_as_stated() -> None:
+    overrides = va_archiver_config_overrides(
+        VAArchiverConfig(waveform_max_elements=16_000, waveform_oversize="downsample")
+    )
+
+    assert overrides[f"{KNOBS_CONFIG_PREFIX}.waveform_max_elements"] == 16_000
+    assert overrides[f"{KNOBS_CONFIG_PREFIX}.waveform_oversize"] == "downsample"
+
+
+def test_the_largest_limit_is_what_one_document_holds() -> None:
+    assert _errors(waveform_max_elements=1_000_000) == []
+    (error,) = _errors(waveform_max_elements=1_000_001)
+
+    assert "va_archiver.waveform_max_elements (1000001) is above 1000000" in error
+    assert "waveform_oversize: downsample" in error
+
+
+def test_an_unknown_mode_is_refused_with_the_two_it_may_be() -> None:
+    (error,) = _errors(waveform_oversize="crop")
+
+    assert error == "va_archiver.waveform_oversize must be one of omit, downsample (got 'crop')"
+
+
+def test_the_rule_s_keys_are_typed() -> None:
+    report = _parse_refusal({"waveform_max_elements": "many", "waveform_oversize": 3})
+
+    assert "waveform_max_elements" in report
+    assert "waveform_oversize" in report
+
+
+def test_validate_refuses_a_rule_the_store_cannot_honour(runner: CliRunner, tmp_path: Path) -> None:
+    path = _write_profile(tmp_path, {"waveform_max_elements": 2_000_000})
+
+    result = runner.invoke(profile, ["validate", str(path)])
+
+    assert result.exit_code != 0
+    assert "waveform_max_elements" in result.output

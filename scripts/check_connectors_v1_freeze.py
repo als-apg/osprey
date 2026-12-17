@@ -58,6 +58,21 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         "osprey_connectors.simulation.view.ARRAYS_DIR",
         "osprey_connectors.simulation.view.SEEDS_ARRAYS_SCHEMA",
         "osprey_connectors.simulation.view.SimulatorView.seed_array",
+        # The archive's size rule for waveforms: the two knobs, what the rule
+        # answers for a channel, and how a reduced trace states its reduction.
+        "osprey_connectors.simulation.archive.REDUCTION_FIELD",
+        "osprey_connectors.simulation.archive.SeedKnobs.stored_waveform",
+        "osprey_connectors.simulation.archive.SeedKnobs.waveform_max_elements",
+        "osprey_connectors.simulation.archive.SeedKnobs.waveform_note",
+        "osprey_connectors.simulation.archive.SeedKnobs.waveform_oversize",
+        "osprey_connectors.simulation.archive.StoredWaveform",
+        "osprey_connectors.simulation.archive.StoredWaveform.__init__",
+        "osprey_connectors.simulation.archive.StoredWaveform.factors",
+        "osprey_connectors.simulation.archive.StoredWaveform.metadata",
+        "osprey_connectors.simulation.archive.StoredWaveform.reduce",
+        "osprey_connectors.simulation.archive.StoredWaveform.reduced",
+        "osprey_connectors.simulation.archive.StoredWaveform.shape",
+        "osprey_connectors.simulation.archive.StoredWaveform.stored_shape",
     }
 )
 

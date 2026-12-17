@@ -364,6 +364,8 @@ va_archiver:
   recorder_cadence_sec: 10  # how often the recorder samples the machine
   recorder_tail_cadence_sec: 60      # how often a recorded sample is kept for the full span
   recorder_poll_sec: 30              # how often the recorder re-reads config.yml
+  waveform_max_elements: 500000      # largest waveform archived as it is, in elements
+  waveform_oversize: omit            # a larger one: omit | downsample
   database: osprey_archiver          # database holding the history
   collection: pv_history             # collection the samples go to
   compression: zstd                  # zstd | snappy | zlib | none

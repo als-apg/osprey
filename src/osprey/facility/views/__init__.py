@@ -315,7 +315,15 @@ VIEWS: tuple[View, ...] = (
         path=VIEW_RELPATH.name,
         written_when=_always,
         write=_write_simulator,
-        reads=("control_system", "deployed_services", "simulation.default_scenarios"),
+        reads=(
+            "control_system",
+            "deployed_services",
+            "simulation.default_scenarios",
+            # The archive's size rule: the view's writer names each waveform
+            # it leaves out or reduces.
+            "va_archiver.waveform_max_elements",
+            "va_archiver.waveform_oversize",
+        ),
     ),
     View(
         name="limits",

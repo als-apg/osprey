@@ -1888,6 +1888,83 @@ The EPICS archiver connector does not support arrays: reading a waveform PV
 through it is refused with ``Waveform PVs not supported``. Waveform history is
 only available from the store this stack deploys.
 
+.. _va-archive-waveform-size:
+
+Large waveforms
+~~~~~~~~~~~~~~~
+
+The store holds a trace as one document, and one document holds at most
+1,000,000 elements. Two keys of the ``va_archiver:`` block say what the
+archive does with a large waveform, an image for example:
+
+.. code-block:: yaml
+
+   va_archiver:
+     waveform_max_elements: 500000   # largest waveform archived as it is
+     waveform_oversize: omit         # a larger one: omit | downsample
+
+``waveform_max_elements`` is the most elements a waveform may have to be
+archived as it is. The default is 500,000, half of what one document holds, and
+the build refuses a value above 1,000,000. ``waveform_oversize`` says what
+happens to a larger waveform:
+
+- ``omit`` (the default) leaves the channel out of the archive. The simulator
+  still serves it; it has no history.
+- ``downsample`` stores the channel as block means.
+
+The seed and the recorder apply the same rule, so the history is the same on
+both sides of the first deploy. Neither mode is silent: ``osprey build``, the
+seed job's log and the recorder's log each name every such channel with its
+size, the limit and, for a reduced one, the factors:
+
+.. code-block:: text
+
+   waveform CAM:image (1,442,820 elements, shape [1038, 1390]) is above va_archiver.waveform_max_elements (500,000) and is archived as block means: factors [2, 2], stored shape [519, 695], 360,705 elements (va_archiver.waveform_oversize: downsample)
+
+**How a waveform is reduced.** The channel's ``shape`` is cut into blocks of
+the same length along every axis, and each block is stored as the mean of its
+elements. The block length is the smallest that brings the result to the limit
+or below, so the stored trace is the largest one of the channel's proportions
+that fits. Where the length of an axis is not a multiple of the block length,
+the last block of that axis is shorter and its mean is taken over the elements
+it has: nothing is dropped and nothing is counted twice. An axis shorter than
+the block length becomes one block. A one-dimensional waveform is reduced the
+same way along its one axis. The means are stored as 64-bit floats whatever the
+channel's ``element_type``, because the mean of integers is seldom an integer;
+a float holds it without rounding.
+
+**What a reader sees.** A reduced document states its reduction, and every read
+passes it on in place of the live channel's shape:
+
+.. code-block:: json
+
+   {"shape": [1038, 1390], "stored_shape": [519, 695], "factors": [2, 2], "values": "mean"}
+
+``shape`` is the live channel's shape, ``stored_shape`` the shape of each
+returned trace (flat, row-major), ``factors`` the block length along each axis.
+The archiver connector's ``get_data`` returns it in the frame's
+``attrs["waveform_reductions"]``, by channel. ``archiver_read`` returns it as
+``reduction`` in the channel's summary entry and in its series in the data
+file, and names the reduced channels in ``summary.waveforms.reduced``.
+``archiver_downsample`` and the gallery's chart data carry the same
+``reduction``. A waveform archived whole states no reduction.
+
+Changing either key changes what the archive holds, so the next ``osprey up``
+reseeds it.
+
+.. warning::
+
+   A reduced image is still a large document, and the archive writes one for
+   every channel at every tail-cadence instant of the retention window. At the
+   defaults (one a minute for 30 days) that is 43,200 documents per channel.
+   Forty-six cameras of 1038 x 1390 16-bit pixels reduced to the default limit
+   are about 1.8 TB on disk and about a day of seeding; reduced to 16,000
+   elements they are still about 130 GB and close to an hour. Before turning
+   ``downsample`` on for images, lower ``waveform_max_elements``, shorten
+   ``retention_days``, or raise ``tail_cadence_sec`` (and
+   ``recorder_tail_cadence_sec`` with it), and give the store's volume the
+   room.
+
 What the archive will not claim
 -------------------------------
 

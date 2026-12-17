@@ -395,6 +395,20 @@ def _privilege_gate_deltas(preset: str, *documents: str) -> tuple[Delta, ...]:
     )
 
 
+def _waveform_size_rule_deltas(*documents: str) -> tuple[Delta, ...]:
+    """The archive's size rule for waveforms, rendered at its defaults.
+
+    A render with a ``va_archiver`` block carries the block's two keys of the
+    rule beside its cadences: the largest waveform archived as it is, and what
+    happens to a larger one.
+    """
+    return tuple(
+        Delta(document=document, path=f"va_archiver.{key}", fixture=ABSENT, live=value)
+        for document in documents
+        for key, value in (("waveform_max_elements", 500_000), ("waveform_oversize", "omit"))
+    )
+
+
 #: Every leaf each cell is allowed to differ from its frozen fixture by, keyed by
 #: the cell directory as ``cells.json`` spells it. A cell absent from this
 #: mapping must equal its fixture exactly. See the module docstring for how to
@@ -413,6 +427,7 @@ CELL_DELTAS: dict[str, tuple[Delta, ...]] = {
             *_server_fleet_deltas(*_DEMO_RENDERS),
             *_protected_paths_deltas("demo", *_DEMO_RENDERS),
             *_privilege_gate_deltas("demo", *_DEMO_RENDERS),
+            *_waveform_size_rule_deltas(*_DEMO_RENDERS),
         )
         for mode in ("in_context", "hierarchical", "middle_layer", "graph")
     },

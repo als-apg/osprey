@@ -30,6 +30,8 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 from typing import Any
 
+import numpy.typing as npt
+
 from osprey_connectors.archiver import (
     CA_FILE_ERRORS,
     field_name,
@@ -43,6 +45,11 @@ from osprey_connectors.simulation.archive import (
 )
 
 from .config import RecorderSettings
+
+#: The field in which a reduced waveform document states its reduction
+#: (``REDUCTION_FIELD`` of ``osprey_connectors.simulation.archive``, a name the
+#: oldest supported osprey-connectors does not have).
+_REDUCTION_FIELD = "reduction"
 
 logger = logging.getLogger(__name__)
 
@@ -165,7 +172,12 @@ class ArchiveWriter:
             upsert=True,
         )
 
-    def write_waveforms(self, timestamp: datetime, traces: Mapping[str, Sequence[float]]) -> None:
+    def write_waveforms(
+        self,
+        timestamp: datetime,
+        traces: Mapping[str, Sequence[float] | npt.NDArray[Any]],
+        stored: Mapping[str, Any] | None = None,
+    ) -> None:
         """Store one instant's traces, one waveform document per channel.
 
         Each document is the one :func:`waveform_document` builds, written on
@@ -173,8 +185,14 @@ class ArchiveWriter:
         expiry is stamped only when the document is created, so a protected
         window never has one put back.
 
+        ``stored`` says how the archive's size rule stores a channel
+        (:attr:`ChannelSet.stored`). A channel in it is written as the seed
+        writes it: whole, or as block means with the reduction stated in the
+        document. A channel not in it is written whole.
+
         Raises:
-            ValueError: when a trace is not a non-empty one-dimensional array.
+            ValueError: when a trace is not a non-empty one-dimensional array,
+                or does not fill the shape its channel is stored by.
         """
         if self._waveforms is None:
             raise RuntimeError("ArchiveWriter.connect() has not been called")
@@ -185,15 +203,31 @@ class ArchiveWriter:
         expire_at = expiry_for(timestamp, self._settings)
         operations = []
         for address, trace in traces.items():
-            document = waveform_document(address, timestamp, trace, expire_at=expire_at)
+            plan = stored.get(address) if stored else None
+            if plan is None:
+                document = waveform_document(address, timestamp, trace, expire_at=expire_at)
+            else:
+                document = waveform_document(
+                    address, timestamp, trace, expire_at=expire_at, stored=plan
+                )
             field = field_name(address)
+            # The trace, and beside it the reduction a reduced one states.
+            body = {
+                key: value
+                for key, value in document.items()
+                if key not in (DATE_FIELD, EXPIRE_FIELD)
+            }
+            update: dict[str, Any] = {
+                "$set": body,
+                "$setOnInsert": {EXPIRE_FIELD: document[EXPIRE_FIELD]},
+            }
+            if _REDUCTION_FIELD not in body:
+                # A whole trace replacing a reduced one takes its statement along.
+                update["$unset"] = {_REDUCTION_FIELD: ""}
             operations.append(
                 UpdateOne(
                     {DATE_FIELD: document[DATE_FIELD], field: {"$exists": True}},
-                    {
-                        "$set": {field: document[field]},
-                        "$setOnInsert": {EXPIRE_FIELD: document[EXPIRE_FIELD]},
-                    },
+                    update,
                     upsert=True,
                 )
             )

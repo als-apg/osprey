@@ -415,6 +415,16 @@ class TestDownsampleChannelMap:
         assert (enum["original_points"], enum["returned_points"]) == (2, 2)
         assert enum["values"] == ["CW", "STANDBY"]
 
+    def test_a_reduced_waveform_s_record_keeps_the_reduction_its_series_states(self):
+        reduction = {"shape": [3, 5], "stored_shape": [2, 3], "factors": [2, 2], "values": "mean"}
+        series = self._series()
+        series["PV:A"]["reduction"] = reduction
+
+        reduced, whole = downsample_channel_map(series, max_points=10)
+
+        assert reduced["reduction"] == reduction
+        assert "reduction" not in whole
+
     def test_channel_missing_timestamps_and_values_keys_yields_an_empty_record(self):
         records = downsample_channel_map({"PV:E": {}}, max_points=10)
         assert records == [

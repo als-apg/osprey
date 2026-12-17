@@ -201,7 +201,9 @@ def downsample_channel_map(
     Returns:
         One record per selected channel, in selection order, with keys
         ``channel``, ``timestamps``, ``values``, ``original_points``,
-        ``returned_points`` and ``numeric``.
+        ``returned_points`` and ``numeric``; and ``reduction`` for a waveform
+        channel whose series entry states one (``archiver_read`` does, for a
+        waveform the archive stores as block means).
     """
     selected = list(series) if channels is None else [c for c in channels if c in series]
 
@@ -224,4 +226,8 @@ def downsample_channel_map(
                 "numeric": numeric,
             }
         )
+        # A waveform the archive stores reduced: its traces have the stored
+        # shape, not the live channel's, and the series entry says so.
+        if "reduction" in channel_series:
+            records[-1]["reduction"] = channel_series["reduction"]
     return records
