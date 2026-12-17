@@ -610,7 +610,9 @@ validated by, or <code class="docutils literal notranslate"><span class="pre">No
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">view_section</span></code></p></td>
 <td><p>The writer of the kind’s pyAML tool section:
-<code class="docutils literal notranslate"><span class="pre">(ViewContext)</span> <span class="pre">-&gt;</span> <span class="pre">ViewSection(fields,</span> <span class="pre">devices)</span></code>, or <code class="docutils literal notranslate"><span class="pre">None</span></code>.</p></td>
+<code class="docutils literal notranslate"><span class="pre">(ViewContext)</span> <span class="pre">-&gt;</span> <span class="pre">ViewSection(fields,</span> <span class="pre">devices,</span> <span class="pre">notes)</span></code>, or <code class="docutils literal notranslate"><span class="pre">None</span></code>;
+each note says why the writer left a device out, and the build prints
+it naming the model.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">facts_writer</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">(facility</span> <span class="pre">file,</span> <span class="pre">sub-block)</span> <span class="pre">-&gt;</span> <span class="pre">mapping</span></code>: the facts the kind keeps
@@ -702,8 +704,8 @@ the build with its detail and remedy.</p>
 <section id="view-files-and-the-settings-transform">
 <h2>View files and the settings transform<a class="headerlink" href="#view-files-and-the-settings-transform" title="Link to this heading">#</a></h2>
 <p>Each <code class="docutils literal notranslate"><span class="pre">view_files</span></code> writer is handed the model’s <code class="docutils literal notranslate"><span class="pre">ViewContext</span></code> (the kinds
-listed, each shipped group role’s array name, the measurement file, the device names
-and the design optics) and returns the file’s text; the files it wrote are
+listed, each shipped group role’s array name, the measurement file, the device names,
+the design optics and a matrix-rank function) and returns the file’s text; the files it wrote are
 named in the model’s kind block.</p>
 <p><code class="docutils literal notranslate"><span class="pre">settings_from_measurement</span></code> is handed copies of the model’s entry and its
 measurement record, and runs only on a block the kind admits. It may patch
