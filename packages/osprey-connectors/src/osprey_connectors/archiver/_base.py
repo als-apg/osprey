@@ -138,6 +138,16 @@ class ArchiverConnector(ABC):
             cannot read waveforms at all says so with its own error rather than
             returning something else in their place.
 
+            An archive may store a large waveform as block means rather than
+            whole. Its ``value`` then has one entry per element of the stored
+            shape, not of the channel's, and the frame says so: ``attrs`` holds
+            ``"waveform_reductions"``, a mapping of each such channel to its
+            reduction, ``{"shape": [...], "stored_shape": [...], "factors":
+            [...], "values": "mean"}``. ``shape`` is the channel's shape,
+            ``stored_shape`` the shape of every returned trace (row-major, as
+            the channel's), ``factors`` the block length along each axis. A
+            channel whose traces are whole is not in the mapping.
+
         Returns:
             A long-format DataFrame with columns ``timestamp``
             (datetime64[ns, UTC]), ``channel`` (str), and ``value`` (``float64``
