@@ -68,7 +68,10 @@ Every e2e test that is not in the matrix exclusion list
   OSPREY behaviour (safety hook fires, write is blocked, audit record written).
 
 The benchmark board runs the `agentic` tests only, first attempt only (reruns
-off). **When you add an e2e test**, mark it with one of these or add its file to
+off). CI scores Tier 1 the same way: Tier 1 is built so Haiku passes every test,
+so a Tier 1 test runs on the model the project was built with (`E2E_MODEL` in
+`tests/e2e/provider.py`, Haiku), names no other model, and carries no `flaky`
+marker; collection refuses a Tier 1 test with one. **When you add an e2e test**, mark it with one of these or add its file to
 the exclusion config with a reason. The lane gate
 (`scripts/benchmark/check_e2e_coverage.py --check-lanes`, also run as a unit
 test in `tests/benchmark/test_matrix_lanes.py` and at matrix-cell startup)

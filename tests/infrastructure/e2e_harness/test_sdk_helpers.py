@@ -431,9 +431,29 @@ def test_query_timing_appends_one_record_per_query(tmp_path, monkeypatch):
         "input_tokens": 41_000,
         "output_tokens": 3_200,
         "is_error": False,
+        "tool_calls": 0,
+        "tool_errors": 0,
     }
     assert second["duration_ms"] == 60_000
     assert second["output_tokens"] is None
+
+
+def test_query_timing_counts_tool_calls_and_every_tool_error(tmp_path, monkeypatch):
+    """An error the agent corrected does not fail a run, and is still counted here."""
+    log = tmp_path / "q.jsonl"
+    monkeypatch.setenv("OSPREY_E2E_QUERY_LOG", str(log))
+    workflow = _timed_result()
+    refusal = '{"error": true, "error_type": "validation_error", "error_message": "no such name"}'
+    workflow.tool_traces = [
+        ToolTrace(name="mcp__x__find", input={}, result=refusal, is_error=True),
+        ToolTrace(name="mcp__x__find", input={}, result="{}"),
+        ToolTrace(name="mcp__x__read", input={}, result="boom", is_error=True),
+    ]
+
+    _log_query_timing(workflow, tmp_path)
+
+    record = json.loads(log.read_text())
+    assert (record["tool_calls"], record["tool_errors"]) == (3, 2)
 
 
 def test_query_timing_skips_a_query_without_a_result(tmp_path, monkeypatch):

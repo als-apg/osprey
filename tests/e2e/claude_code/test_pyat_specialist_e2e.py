@@ -108,7 +108,6 @@ def _print_trace_debug(test_name: str, result: SDKWorkflowResult) -> None:
     ),
 )
 @pytest.mark.asyncio
-@pytest.mark.flaky(reruns=2)
 async def test_pyat_specialist_delegation(tmp_path: Path) -> None:
     """A computational lattice question routes to pyat-specialist, not the orchestrator.
 
@@ -311,10 +310,8 @@ def _to_workflow_result(query: str, sdk_result: SDKWorkflowResult) -> WorkflowRe
     ),
 )
 @pytest.mark.asyncio
-# The retries absorb the LLM's turn-to-turn variance and nothing else. A verdict
-# that fails on every attempt is a real regression in what the subagent computes
-# or reports — widen neither the retries nor the tolerances.
-@pytest.mark.flaky(reruns=2)
+# Scored on the first attempt, like every Tier 1 test. A miss is a regression in
+# what the subagent computes or reports — do not widen the tolerances.
 async def test_pyat_specialist_grounding(tmp_path: Path) -> None:
     """The numbers in the subagent's answer match ground truth, and it says where
     they came from.
