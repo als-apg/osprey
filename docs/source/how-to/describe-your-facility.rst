@@ -677,7 +677,7 @@ carries the alarm severity that follows from the value read, noise included,
 as on an EPICS analog record: a reading at or beyond an ``alarm`` side is in
 MAJOR alarm (``LOLO`` or ``HIHI``), one at or beyond a ``warning`` side in
 MINOR alarm (``LOW`` or ``HIGH``), and any other reads ``NO_ALARM``. A channel
-without ``alarm_limits`` reports no severity. The preset's sector 3 vacuum
+without ``alarm_limits`` raises no limit alarm. The preset's sector 3 vacuum
 gauge reads above its warning limit, so it is in MINOR alarm:
 
 .. code-block:: yaml
@@ -691,9 +691,7 @@ gauge reads above its warning limit, so it is in MINOR alarm:
 A seed states ``warning``, ``alarm`` or both. The build stops with
 ``value-invalid`` when a band states neither side, when its low is not below
 its high, when an ``alarm`` side lies inside the ``warning`` band, or when the
-channel is not a float. The simulator served in process
-(``serving: in_process``) reports the alarm; the simulator's container does
-not report it yet.
+channel is not a float.
 
 A waveform's start value may be long: a table of some hundred thousand
 samples is a megabyte of YAML. ``nominal_file`` names a text file that holds

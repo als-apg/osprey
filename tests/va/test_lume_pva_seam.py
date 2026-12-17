@@ -171,6 +171,9 @@ PVA_UDF = (3, 6)
 PVA_RANGE = (2, 2)
 #: (severity, status) of a setpoint whose last put was refused, on Channel Access.
 CA_WRITE = (3, 2)
+#: (severity, status) of a float at or beyond a warning limit, on each wire.
+CA_HIGH = (1, 4)
+PVA_HIGH = (1, 1)
 NO_ALARM = (0, 0)
 
 # -- the names tree: two separator conventions, no physics model ---------------
@@ -238,6 +241,10 @@ STUB_FLAG = "ZZSEAM:F:FLAG"  # bool output of a child that fails to build
 STUB_MODE = "ZZSEAM:F:MODE"  # enum output of the same child
 STUB_COUNT = "ZZSEAM:T:COUNT"  # an int channel of the texture
 STUB_WAVE = "ZZSEAM:T:WAVE"  # a float waveform readback of the texture
+STUB_PRESSURE = "ZZSEAM:T:PRESSURE"  # a texture float above its warning limit
+STUB_CALM = "ZZSEAM:T:CALM"  # a texture float inside its alarm limits
+STUB_PRESSURE_NOMINAL = 4.0e-9
+STUB_ALARM_LIMITS = {"warning": [None, 2.0e-9], "alarm": [None, 1.0e-8]}
 STUB_DELAY = "M/delay"  # the stub's own variable: seconds each read takes
 STUB_PRECISION = 3
 STUB_READING = 4.0
@@ -341,6 +348,8 @@ def _write_stub_view(root: Path) -> Path:
         _stub_channel(STUB_MODE, "F", value_type="enum", options=["IDLE", "RUN", "FAULT"]),
         _stub_channel(STUB_COUNT, "texture", value_type="int"),
         _stub_channel(STUB_WAVE, "texture", value_type="waveform", shape=[3]),
+        _stub_channel(STUB_PRESSURE, "texture"),
+        _stub_channel(STUB_CALM, "texture"),
         _stub_channel(
             STUB_FRAME,
             "texture",
@@ -400,6 +409,11 @@ def _write_stub_view(root: Path) -> Path:
             "seeds": {
                 STUB_COUNT: {"nominal": STUB_COUNT_NOMINAL},
                 STUB_WAVE: {"nominal": STUB_WAVE_NOMINAL},
+                STUB_PRESSURE: {
+                    "nominal": STUB_PRESSURE_NOMINAL,
+                    "alarm_limits": STUB_ALARM_LIMITS,
+                },
+                STUB_CALM: {"nominal": 1.0e-9, "alarm_limits": STUB_ALARM_LIMITS},
                 STUB_FRAME: {"nominal_array": STUB_FRAME_FILE},
             }
         },
@@ -965,9 +979,12 @@ async def read(payload):
         payload["section"], control_target="va"
     )
     try:
-        value = (await connector.read_channel(payload["address"])).value
+        reading = await connector.read_channel(payload["address"])
     finally:
         await connector.disconnect()
+    if payload.get("alarm"):
+        return [reading.metadata.alarm_status, reading.metadata.alarm_severity]
+    value = reading.value
     return value.tolist() if hasattr(value, "tolist") else value
 
 value = asyncio.run(read(json.load(sys.stdin)))
@@ -977,8 +994,11 @@ os._exit(0)
 """
 
 
-def _connector_read(server: str, address: str) -> Any:
-    """``address``'s value as the ``virtual_accelerator`` connector reads it from ``server``."""
+def _connector_read(server: str, address: str, *, alarm: bool = False) -> Any:
+    """``address``'s value as the ``virtual_accelerator`` connector reads it from ``server``.
+
+    With ``alarm``, the read's alarm name and severity in place of its value.
+    """
     gateway = {"address": "127.0.0.1", "port": int(CA_PORTS[server]), "use_name_server": False}
     section = {
         "type": "virtual_accelerator",
@@ -988,7 +1008,7 @@ def _connector_read(server: str, address: str) -> Any:
     }
     done = subprocess.run(
         [sys.executable, "-P", "-c", _CONNECTOR_READ],
-        input=json.dumps({"section": section, "address": address}),
+        input=json.dumps({"section": section, "address": address, "alarm": alarm}),
         capture_output=True,
         text=True,
         timeout=CA_TIMEOUT_S * 2,
@@ -1634,6 +1654,28 @@ class TestStubComposite:
             NO_ALARM,
         )
         assert (pva["value"], _pva_alarm(pva)) == (STUB_READING, PVA_RANGE)
+
+    def test_a_float_beyond_its_warning_limit_is_in_minor_alarm_on_both_wires(
+        self, stub_server: _Server
+    ) -> None:
+        reading = _ca(STUB_PRESSURE)
+        pva = stub_server.pva_get(STUB_PRESSURE)
+
+        assert reading["value"] == pytest.approx(STUB_PRESSURE_NOMINAL)
+        assert (reading["severity"], reading["status"]) == CA_HIGH
+        assert (_pva_alarm(pva), pva["alarm.message"]) == (PVA_HIGH, "HIGH")
+
+    def test_a_float_inside_its_alarm_limits_is_in_no_alarm_on_both_wires(
+        self, stub_server: _Server
+    ) -> None:
+        assert _ca_alarm(STUB_CALM) == NO_ALARM
+        assert _pva_alarm(stub_server.pva_get(STUB_CALM)) == NO_ALARM
+
+    def test_a_limit_alarm_read_through_the_real_connector_is_its_name_and_severity(
+        self,
+        stub_server: _Server,  # noqa: ARG002
+    ) -> None:
+        assert _connector_read("stub", STUB_PRESSURE, alarm=True) == ["HIGH", 1]
 
     def test_an_int_channel_is_an_int_on_both_wires(self, stub_server: _Server) -> None:
         pva = stub_server.pva_get(STUB_COUNT)

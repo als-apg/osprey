@@ -11,6 +11,12 @@ package (``lume_pva_apg``) it builds on. It is reached lazily
 (``serving.runner``, never an eager re-export) precisely so that importing
 the serving package stays cheap; see the package docstring.
 
+**Limit alarms.** A channel whose seed states ``alarm_limits`` is posted in
+the alarm its value is in, on both transports, from the composite's one rule
+(``Composite.limit_alarm``) applied to the value posted: on PVAccess as each
+value is packed, on Channel Access as the driver is given it. An undefined
+condition and a refused put's alarm are stated after and stand above it.
+
 **Timed passes.** A view holding a ``fast`` or ``event`` channel gets one
 scheduler thread beside the base class's ticker. It queues a timed pass at
 the earlier of the next fast period and the composite's next deadline, never
@@ -128,6 +134,7 @@ from lume_pva_apg.runner import Runner
 from p4p import Value
 from p4p.server.thread import SharedPV
 
+from osprey.services.virtual_accelerator.serving.alarm_codes import ca_alarm, pva_alarm
 from osprey.services.virtual_accelerator.serving.array_put import filled, miscount
 from osprey.services.virtual_accelerator.serving.health import write_document
 from osprey.services.virtual_accelerator.serving.model_rpc import REPLY_TYPE, RPC_PV
@@ -171,6 +178,7 @@ from osprey.services.virtual_accelerator.serving.step_clock import StepClock
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from lume.model import LUMEModel
 
+    from osprey_connectors.simulation.alarms import LimitAlarm
     from osprey_connectors.simulation.composite import Composite
     from osprey_connectors.simulation.view import SimulatorView
 
@@ -268,8 +276,18 @@ class ModelRunner(Runner):
                 return reason not in manager.pvs[self.port]
 
             def setParam(self, reason: str, value: Any, timestamp: Any = None) -> None:
-                if not self._dropped(reason):
-                    super().setParam(reason, value, timestamp)
+                """The stock post, then the alarm ``value`` is in under its channel's limits.
+
+                The stock driver recomputes a record's alarm from each value it
+                is given and knows no limits; an undefined condition or a
+                refused put is stated after this call and stands above it.
+                """
+                if self._dropped(reason):
+                    return
+                super().setParam(reason, value, timestamp)
+                alarm = self.runner._limit_alarm(self.runner.pv_to_var.get(reason), value)
+                if alarm is not None:
+                    self.setParamStatus(reason, *ca_alarm(alarm))
 
             def updatePV(self, reason: str) -> None:
                 if not self._dropped(reason):
@@ -1192,6 +1210,31 @@ class ModelRunner(Runner):
             else:
                 value = filled(value, shape[0], variable.dtype)
         return super()._clamp_write(variable, value)
+
+    def _limit_alarm(self, name: str | None, value: Any) -> LimitAlarm | None:
+        """The alarm ``value`` is in under ``name``'s alarm limits; ``None`` without limits."""
+        if name is None:
+            return None
+        return cast("LimitAlarm | None", self.model.limit_alarm(name, value))
+
+    def _pack_value(self, pv: str, value: Any | None, ts: float | None = None) -> Value:
+        """The base class's value, in the alarm ``value`` is in under its channel's limits.
+
+        A value in no limit alarm keeps the alarm its handler packed, and an
+        undefined condition is stated over either by the base class. The
+        message is written on every post of a channel with limits, so a value
+        back inside them no longer names the limit it left.
+        """
+        packed = super()._pack_value(pv, value, ts)
+        alarm = self._limit_alarm(pv, value)
+        if alarm is None:
+            return packed
+        severity, status, message = pva_alarm(alarm)
+        packed["alarm"]["message"] = message
+        if severity:
+            packed["alarm"]["severity"] = severity
+            packed["alarm"]["status"] = status
+        return packed
 
     def _ca_native_type(self, reason: str) -> dict[str, Any] | None:
         """The type and element count the Channel Access record ``reason`` is served with."""
