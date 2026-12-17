@@ -66,7 +66,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 16, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 17, 2026"/>
   </head>
   
   
@@ -1995,7 +1995,7 @@ else raises ValueError.</p></li>
 <dd class="field-even"><p>pd.DataFrame</p>
 </dd>
 </dl>
-<dl class="simple">
+<dl>
 <dt>Waveform channels:</dt><dd><p>A waveform channel’s sample is one whole trace: its <code class="docutils literal notranslate"><span class="pre">value</span></code> is a
 <code class="docutils literal notranslate"><span class="pre">list[float]</span></code> with one entry per element of the channel’s shape.
 Only <code class="docutils literal notranslate"><span class="pre">&quot;raw&quot;</span></code> processing is defined for waveforms, and it returns
@@ -2005,6 +2005,15 @@ describe pulses nothing ever captured. Any other mode on a waveform
 channel raises <code class="docutils literal notranslate"><span class="pre">ValueError</span></code> naming the channel. A backend that
 cannot read waveforms at all says so with its own error rather than
 returning something else in their place.</p>
+<p>An archive may store a large waveform as block means rather than
+whole. Its <code class="docutils literal notranslate"><span class="pre">value</span></code> then has one entry per element of the stored
+shape, not of the channel’s, and the frame says so: <code class="docutils literal notranslate"><span class="pre">attrs</span></code> holds
+<code class="docutils literal notranslate"><span class="pre">&quot;waveform_reductions&quot;</span></code>, a mapping of each such channel to its
+reduction, <code class="docutils literal notranslate"><span class="pre">{&quot;shape&quot;:</span> <span class="pre">[...],</span> <span class="pre">&quot;stored_shape&quot;:</span> <span class="pre">[...],</span> <span class="pre">&quot;factors&quot;:</span>
+<span class="pre">[...],</span> <span class="pre">&quot;values&quot;:</span> <span class="pre">&quot;mean&quot;}</span></code>. <code class="docutils literal notranslate"><span class="pre">shape</span></code> is the channel’s shape,
+<code class="docutils literal notranslate"><span class="pre">stored_shape</span></code> the shape of every returned trace (row-major, as
+the channel’s), <code class="docutils literal notranslate"><span class="pre">factors</span></code> the block length along each axis. A
+channel whose traces are whole is not in the mapping.</p>
 </dd>
 </dl>
 <dl class="field-list simple">

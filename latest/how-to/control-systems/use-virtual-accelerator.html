@@ -68,7 +68,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 16, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 17, 2026"/>
   </head>
   
   
@@ -2512,6 +2512,72 @@ once. Scalar samples do not count against it.</p></li>
 <p>The EPICS archiver connector does not support arrays: reading a waveform PV
 through it is refused with <code class="docutils literal notranslate"><span class="pre">Waveform</span> <span class="pre">PVs</span> <span class="pre">not</span> <span class="pre">supported</span></code>. Waveform history is
 only available from the store this stack deploys.</p>
+<section id="large-waveforms">
+<span id="va-archive-waveform-size"></span><h4>Large waveforms<a class="headerlink" href="#large-waveforms" title="Link to this heading">#</a></h4>
+<p>The store holds a trace as one document, and one document holds at most
+1,000,000 elements. Two keys of the <code class="docutils literal notranslate"><span class="pre">va_archiver:</span></code> block say what the
+archive does with a large waveform, an image for example:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">va_archiver</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">waveform_max_elements</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">500000</span><span class="w">   </span><span class="c1"># largest waveform archived as it is</span>
+<span class="w">  </span><span class="nt">waveform_oversize</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">omit</span><span class="w">         </span><span class="c1"># a larger one: omit | downsample</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">waveform_max_elements</span></code> is the most elements a waveform may have to be
+archived as it is. The default is 500,000, half of what one document holds, and
+the build refuses a value above 1,000,000. <code class="docutils literal notranslate"><span class="pre">waveform_oversize</span></code> says what
+happens to a larger waveform:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">omit</span></code> (the default) leaves the channel out of the archive. The simulator
+still serves it; it has no history.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">downsample</span></code> stores the channel as block means.</p></li>
+</ul>
+<p>The seed and the recorder apply the same rule, so the history is the same on
+both sides of the first deploy. Neither mode is silent: <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code>, the
+seed job’s log and the recorder’s log each name every such channel with its
+size, the limit and, for a reduced one, the factors:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>waveform CAM:image (1,442,820 elements, shape [1038, 1390]) is above va_archiver.waveform_max_elements (500,000) and is archived as block means: factors [2, 2], stored shape [519, 695], 360,705 elements (va_archiver.waveform_oversize: downsample)
+</pre></div>
+</div>
+<p><strong>How a waveform is reduced.</strong> The channel’s <code class="docutils literal notranslate"><span class="pre">shape</span></code> is cut into blocks of
+the same length along every axis, and each block is stored as the mean of its
+elements. The block length is the smallest that brings the result to the limit
+or below, so the stored trace is the largest one of the channel’s proportions
+that fits. Where the length of an axis is not a multiple of the block length,
+the last block of that axis is shorter and its mean is taken over the elements
+it has: nothing is dropped and nothing is counted twice. An axis shorter than
+the block length becomes one block. A one-dimensional waveform is reduced the
+same way along its one axis. The means are stored as 64-bit floats whatever the
+channel’s <code class="docutils literal notranslate"><span class="pre">element_type</span></code>, because the mean of integers is seldom an integer;
+a float holds it without rounding.</p>
+<p><strong>What a reader sees.</strong> A reduced document states its reduction, and every read
+passes it on in place of the live channel’s shape:</p>
+<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span><span class="nt">&quot;shape&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="mi">1038</span><span class="p">,</span><span class="w"> </span><span class="mi">1390</span><span class="p">],</span><span class="w"> </span><span class="nt">&quot;stored_shape&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="mi">519</span><span class="p">,</span><span class="w"> </span><span class="mi">695</span><span class="p">],</span><span class="w"> </span><span class="nt">&quot;factors&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="mi">2</span><span class="p">],</span><span class="w"> </span><span class="nt">&quot;values&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;mean&quot;</span><span class="p">}</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">shape</span></code> is the live channel’s shape, <code class="docutils literal notranslate"><span class="pre">stored_shape</span></code> the shape of each
+returned trace (flat, row-major), <code class="docutils literal notranslate"><span class="pre">factors</span></code> the block length along each axis.
+The archiver connector’s <code class="docutils literal notranslate"><span class="pre">get_data</span></code> returns it in the frame’s
+<code class="docutils literal notranslate"><span class="pre">attrs[&quot;waveform_reductions&quot;]</span></code>, by channel. <code class="docutils literal notranslate"><span class="pre">archiver_read</span></code> returns it as
+<code class="docutils literal notranslate"><span class="pre">reduction</span></code> in the channel’s summary entry and in its series in the data
+file, and names the reduced channels in <code class="docutils literal notranslate"><span class="pre">summary.waveforms.reduced</span></code>.
+<code class="docutils literal notranslate"><span class="pre">archiver_downsample</span></code> and the gallery’s chart data carry the same
+<code class="docutils literal notranslate"><span class="pre">reduction</span></code>. A waveform archived whole states no reduction.</p>
+<p>Changing either key changes what the archive holds, so the next <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code>
+reseeds it.</p>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p>A reduced image is still a large document, and the archive writes one for
+every channel at every tail-cadence instant of the retention window. At the
+defaults (one a minute for 30 days) that is 43,200 documents per channel.
+Forty-six cameras of 1038 x 1390 16-bit pixels reduced to the default limit
+are about 1.8 TB on disk and about a day of seeding; reduced to 16,000
+elements they are still about 130 GB and close to an hour. Before turning
+<code class="docutils literal notranslate"><span class="pre">downsample</span></code> on for images, lower <code class="docutils literal notranslate"><span class="pre">waveform_max_elements</span></code>, shorten
+<code class="docutils literal notranslate"><span class="pre">retention_days</span></code>, or raise <code class="docutils literal notranslate"><span class="pre">tail_cadence_sec</span></code> (and
+<code class="docutils literal notranslate"><span class="pre">recorder_tail_cadence_sec</span></code> with it), and give the store’s volume the
+room.</p>
+</div>
+</section>
 </section>
 <section id="what-the-archive-will-not-claim">
 <h3>What the archive will not claim<a class="headerlink" href="#what-the-archive-will-not-claim" title="Link to this heading">#</a></h3>
@@ -2670,7 +2736,10 @@ reporting the key as merely unset.</p>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-archive">The archive</a><ul class="visible nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#what-history-is-there">What history is there</a></li>
-<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#waveform-channels">Waveform channels</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#waveform-channels">Waveform channels</a><ul class="nav section-nav flex-column">
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#large-waveforms">Large waveforms</a></li>
+</ul>
+</li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#what-the-archive-will-not-claim">What the archive will not claim</a></li>
 </ul>
 </li>

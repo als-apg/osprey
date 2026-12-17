@@ -66,7 +66,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 16, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 17, 2026"/>
   </head>
   
   
@@ -2104,6 +2104,21 @@ Same whole-multiple rule.</p></td>
 <td><p>How often the recorder re-reads the deployment’s config to decide whether
 to record at all. It records only for a <code class="docutils literal notranslate"><span class="pre">virtual_accelerator</span></code> control
 system, and this is what lets that flip take effect without a restart.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">waveform_max_elements</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">500000</span></code></p></td>
+<td><p>The most elements a waveform channel may have to be archived as it is.
+The archive stores a trace as one document, and one document holds
+1,000,000 elements, which is also the largest value this key takes; the
+default is half of that. The build names every channel that exceeds
+the limit.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">waveform_oversize</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">omit</span></code></p></td>
+<td><p>What happens to a waveform larger than <code class="docutils literal notranslate"><span class="pre">waveform_max_elements</span></code>. <code class="docutils literal notranslate"><span class="pre">omit</span></code>
+leaves the channel out of the archive. <code class="docutils literal notranslate"><span class="pre">downsample</span></code> stores it as block
+means over its <code class="docutils literal notranslate"><span class="pre">shape</span></code>, and every read reports the stored shape and the
+reduction (see <a class="reference internal" href="../../how-to/control-systems/use-virtual-accelerator.html#va-archive-waveform-size"><span class="std std-ref">Large waveforms</span></a>).</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">freshness_channel</span></code></p></td>
 <td><p>derived</p></td>

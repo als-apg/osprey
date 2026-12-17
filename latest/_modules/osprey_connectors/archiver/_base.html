@@ -63,7 +63,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 16, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 17, 2026"/>
   </head>
   
   
@@ -583,6 +583,16 @@
 <span class="sd">            channel raises ``ValueError`` naming the channel. A backend that</span>
 <span class="sd">            cannot read waveforms at all says so with its own error rather than</span>
 <span class="sd">            returning something else in their place.</span>
+
+<span class="sd">            An archive may store a large waveform as block means rather than</span>
+<span class="sd">            whole. Its ``value`` then has one entry per element of the stored</span>
+<span class="sd">            shape, not of the channel&#39;s, and the frame says so: ``attrs`` holds</span>
+<span class="sd">            ``&quot;waveform_reductions&quot;``, a mapping of each such channel to its</span>
+<span class="sd">            reduction, ``{&quot;shape&quot;: [...], &quot;stored_shape&quot;: [...], &quot;factors&quot;:</span>
+<span class="sd">            [...], &quot;values&quot;: &quot;mean&quot;}``. ``shape`` is the channel&#39;s shape,</span>
+<span class="sd">            ``stored_shape`` the shape of every returned trace (row-major, as</span>
+<span class="sd">            the channel&#39;s), ``factors`` the block length along each axis. A</span>
+<span class="sd">            channel whose traces are whole is not in the mapping.</span>
 
 <span class="sd">        Returns:</span>
 <span class="sd">            A long-format DataFrame with columns ``timestamp``</span>
