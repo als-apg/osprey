@@ -617,6 +617,8 @@ def _open_levels(base: Path, levels: tuple[str, ...], *, create: bool) -> int:
                     os.mkdir(name, dir_fd=parent)
                     made = True
                 except FileExistsError:
+                    # The deploy or a concurrent process made it: it is opened
+                    # below as it is, and keeps the mode it has.
                     pass
             fd = _open_dir(name, dir_fd=parent, where=where)
         finally:

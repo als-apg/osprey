@@ -115,13 +115,14 @@ def test_a_planted_name_at_the_lock_is_refused(root: Path, tmp_path: Path, plant
 
 
 def test_another_thread_of_the_holding_process_is_busy(root: Path) -> None:
-    seen: list[BaseException] = []
+    seen: list[Exception] = []
 
     def ask() -> None:
+        # The refusal is raised in the thread; it is handed back for the assert.
         try:
             with lock("live", root=root):
                 pass
-        except BaseException as exc:
+        except Exception as exc:
             seen.append(exc)
 
     with lock("live", root=root):
