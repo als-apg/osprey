@@ -635,8 +635,21 @@ about 20 GB of host RAM beside the GPU:</p>
 </div>
 <p>The tool-call parser is what lets the agent call tools; without it the model
 answers in plain text. In the project’s <code class="docutils literal notranslate"><span class="pre">providers.yml</span></code>, list <code class="docutils literal notranslate"><span class="pre">qwen4-35b</span></code>
-under the <code class="docutils literal notranslate"><span class="pre">vllm</span></code> entry’s <code class="docutils literal notranslate"><span class="pre">models</span></code>; in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>, set
-<code class="docutils literal notranslate"><span class="pre">provider:</span> <span class="pre">vllm</span></code> and <code class="docutils literal notranslate"><span class="pre">model:</span> <span class="pre">qwen4-35b</span></code>.</p>
+under the <code class="docutils literal notranslate"><span class="pre">vllm</span></code> entry’s <code class="docutils literal notranslate"><span class="pre">models</span></code> and set <code class="docutils literal notranslate"><span class="pre">context_window</span></code> to the
+server’s <code class="docutils literal notranslate"><span class="pre">--max-model-len</span></code>:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">providers</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">vllm</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">api_key</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">EMPTY</span>
+<span class="w">    </span><span class="nt">base_url</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${VLLM_BASE_URL:-http://localhost:8000/v1}</span>
+<span class="w">    </span><span class="nt">default_model</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">qwen4-35b</span>
+<span class="w">    </span><span class="nt">models</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">qwen4-35b</span>
+<span class="w">    </span><span class="nt">context_window</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">262144</span>
+</pre></div>
+</div>
+<p>Without <code class="docutils literal notranslate"><span class="pre">context_window</span></code> the agent assumes 200,000 tokens and compacts too
+late for a smaller window. In <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>, set <code class="docutils literal notranslate"><span class="pre">provider:</span> <span class="pre">vllm</span></code> and
+<code class="docutils literal notranslate"><span class="pre">model:</span> <span class="pre">qwen4-35b</span></code>.</p>
 <p>Ollama serves the model as <code class="docutils literal notranslate"><span class="pre">qwen4:35b-a3b</span></code>, the <code class="docutils literal notranslate"><span class="pre">ollama</span></code> provider’s
 default model. Its weights are a different quantization from the FP8 build
 measured here. Run <code class="docutils literal notranslate"><span class="pre">ollama</span> <span class="pre">pull</span> <span class="pre">qwen4:35b-a3b</span></code> before the first use.</p>
@@ -653,8 +666,10 @@ of it.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">cborg-coder</span></code> on CBORG passes nearly all of it.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">gemma-4</span></code> on CBORG does not work: it does not delegate logbook searches
 to the subagent and gets channel-finder selections wrong.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">Muse</span> <span class="pre">Glimmer</span> <span class="pre">30B</span></code>, self-hosted with vLLM, does not work: long tasks
-overflow its 131K-token context.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">Muse</span> <span class="pre">Glimmer</span> <span class="pre">30B</span></code>, self-hosted with vLLM, did not work in the run below:
+long tasks overflowed its 131K-token context. The translation proxy has since
+stopped doubling its prompt and lets the agent compact; it has not been
+measured again.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">Nemotron</span> <span class="pre">3.5</span> <span class="pre">Lightning</span></code>, self-hosted with vLLM, does not work: it takes
 no image input and retries refused writes on another machine.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">gpt-oss</span></code> (20B and 120B) does not work: it failed most of the suite in

@@ -1022,7 +1022,8 @@ lists the ids the gateway serves, spelled as it spells them, and
 <span class="pre">anthropic</span></code> marks an Anthropic-native endpoint rather than an
 OpenAI-compatible one. <code class="docutils literal notranslate"><span class="pre">supports_images:</span> <span class="pre">true</span></code> or <code class="docutils literal notranslate"><span class="pre">false</span></code> says whether
 images reach the model on the provider’s OpenAI route. Absent, the provider’s
-own declaration answers.</p>
+own declaration answers. <code class="docutils literal notranslate"><span class="pre">context_window</span></code> is the served model’s context
+window in tokens, which the agent compacts against.</p>
 <p>Three rules follow from the catalog being the one home for these facts:</p>
 <ul class="simple">
 <li><p>A <code class="docutils literal notranslate"><span class="pre">config:</span> <span class="pre">api.providers.*</span></code> key is refused, naming <code class="docutils literal notranslate"><span class="pre">providers.yml</span></code> as the

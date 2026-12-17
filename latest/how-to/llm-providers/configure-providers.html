@@ -911,8 +911,8 @@ latest available model names before copying these values verbatim.</p>
 <code class="docutils literal notranslate"><span class="pre">models</span></code> — a list of the model ids the gateway serves, spelled as the gateway
 spells them, which must contain <code class="docutils literal notranslate"><span class="pre">default_model</span></code> — plus optional <code class="docutils literal notranslate"><span class="pre">api_key</span></code>,
 <code class="docutils literal notranslate"><span class="pre">health_model</span></code> (the cheapest served id, used by <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">health</span></code>),
-<code class="docutils literal notranslate"><span class="pre">claude_code_aliases</span></code> (see <a class="reference internal" href="#claude-code-alias-names"><span class="std std-ref">Claude Code’s alias names</span></a> below) and
-<code class="docutils literal notranslate"><span class="pre">requests_per_minute</span></code> (see below). Use the
+<code class="docutils literal notranslate"><span class="pre">claude_code_aliases</span></code> (see <a class="reference internal" href="#claude-code-alias-names"><span class="std std-ref">Claude Code’s alias names</span></a> below),
+<code class="docutils literal notranslate"><span class="pre">requests_per_minute</span></code> and <code class="docutils literal notranslate"><span class="pre">context_window</span></code> (see below). Use the
 versioned ids a gateway serves: an unversioned alias such as
 <code class="docutils literal notranslate"><span class="pre">anthropic/claude-sonnet</span></code> carries no version for the agent’s capability
 detection to match.</p>
@@ -935,6 +935,12 @@ channel finder’s subagent and the benchmark ReAct loop send the provider at mo
 that many model calls a minute and wait when they reach it. The shipped
 <code class="docutils literal notranslate"><span class="pre">cborg</span></code> entry sets 18, because its free tier allows 20 a minute per key; raise
 it or delete the line on a paid tier. An entry without it is not paced.</p>
+<p><code class="docutils literal notranslate"><span class="pre">context_window</span></code> is an optional positive whole number: the context window, in
+tokens, of the model the provider serves. The agent compacts the conversation
+before it fills this window. Without it, Claude Code assumes 200,000 tokens for
+a model it does not know, so on a smaller window the request overflows before
+the agent compacts. Set it for a self-hosted model to the server’s limit (vLLM’s
+<code class="docutils literal notranslate"><span class="pre">--max-model-len</span></code>). Claude models ignore it.</p>
 <p><strong>Select the active provider</strong> with the profile’s two top-level fields:</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">provider</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">cborg</span>
 <span class="nt">model</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">claude-sonnet-5</span>
@@ -1064,6 +1070,11 @@ no counterpart for.</p></li>
 temperature the model refuses (see <a class="reference internal" href="#provider-configuration"><span class="std std-ref">Provider Configuration</span></a>). The proxy
 logs one warning per conversation for each kind it leaves out, on the
 <code class="docutils literal notranslate"><span class="pre">osprey.infrastructure.proxy</span></code> logger.</p>
+<p>When the upstream refuses a request for its context window, the agent receives
+the Anthropic API’s own error, <code class="docutils literal notranslate"><span class="pre">prompt</span> <span class="pre">is</span> <span class="pre">too</span> <span class="pre">long</span></code>, and compacts the
+conversation. A refused stream keeps the upstream’s HTTP status. Tool-call
+arguments in the wrong JSON type, such as a number where the tool’s schema asks
+for a string, are converted to the schema’s type when nothing is lost.</p>
 <p>A local model server (<code class="docutils literal notranslate"><span class="pre">ollama</span></code>, <code class="docutils literal notranslate"><span class="pre">vllm</span></code>, <code class="docutils literal notranslate"><span class="pre">ds4</span></code>) takes no images until its
 entry says so, because that depends on the model the site serves:</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">providers</span><span class="p">:</span>

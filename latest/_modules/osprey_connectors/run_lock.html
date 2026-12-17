@@ -1,0 +1,1482 @@
+
+<!DOCTYPE html>
+
+
+<html lang="en" data-content_root="../../" >
+
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>osprey_connectors.run_lock &#8212; Osprey Framework dev documentation</title>
+  
+  
+  
+  <script data-cfasync="false">
+    document.documentElement.dataset.mode = localStorage.getItem("mode") || "";
+    document.documentElement.dataset.theme = localStorage.getItem("theme") || "";
+  </script>
+  <!--
+    this give us a css class that will be invisible only if js is disabled
+  -->
+  <noscript>
+    <style>
+      .pst-js-only { display: none !important; }
+
+    </style>
+  </noscript>
+  
+  <!-- Loaded before other Sphinx assets -->
+  <link href="../../_static/styles/theme.css?digest=8878045cc6db502f8baf" rel="stylesheet" />
+<link href="../../_static/styles/pydata-sphinx-theme.css?digest=8878045cc6db502f8baf" rel="stylesheet" />
+
+    <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=8f2a1f02" />
+    <link rel="stylesheet" type="text/css" href="../../_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="../../_static/graphviz.css?v=4ae1632d" />
+    <link rel="stylesheet" type="text/css" href="../../_static/workflow-autodoc.css?v=8680bdfd" />
+    <link rel="stylesheet" type="text/css" href="../../_static/sphinx-design.min.css?v=95c83b7e" />
+    <link rel="stylesheet" type="text/css" href="../../_static/custom.css?v=ef4de9ba" />
+  
+  <!-- So that users can add custom icons -->
+  <script src="../../_static/scripts/fontawesome.js?digest=8878045cc6db502f8baf"></script>
+  <!-- Pre-loaded scripts that we'll load fully later -->
+  <link rel="preload" as="script" href="../../_static/scripts/bootstrap.js?digest=8878045cc6db502f8baf" />
+<link rel="preload" as="script" href="../../_static/scripts/pydata-sphinx-theme.js?digest=8878045cc6db502f8baf" />
+
+    <script src="../../_static/documentation_options.js?v=632f9628"></script>
+    <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="../../_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="../../_static/copybutton.js?v=30646c52"></script>
+    <script src="../../_static/design-tabs.js?v=f930bc37"></script>
+    <script>DOCUMENTATION_OPTIONS.pagename = '_modules/osprey_connectors/run_lock';</script>
+    <script>
+        DOCUMENTATION_OPTIONS.theme_version = '0.16.1';
+        DOCUMENTATION_OPTIONS.theme_switcher_json_url = 'https://als-apg.github.io/osprey/_static/versions.json';
+        DOCUMENTATION_OPTIONS.theme_switcher_version_match = 'dev';
+        DOCUMENTATION_OPTIONS.show_version_warning_banner =
+            true;
+        </script>
+    <link rel="canonical" href="https://als-apg.github.io/osprey/_modules/osprey_connectors/run_lock.html" />
+    <link rel="icon" href="../../_static/logo.svg"/>
+    <link rel="index" title="Index" href="../../genindex.html" />
+    <link rel="search" title="Search" href="../../search.html" />
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="docsearch:language" content="en"/>
+  <meta name="docsearch:version" content="dev" />
+    <meta name="docbuild:last-update" content="Dec 17, 2026"/>
+  </head>
+  
+  
+  <body data-bs-spy="scroll" data-bs-target=".bd-toc-nav" data-offset="180" data-bs-root-margin="0px 0px -60%" data-default-mode="">
+
+  
+  
+  <div id="pst-skip-link" class="skip-link d-print-none"><a href="#main-content">Skip to main content</a></div>
+  
+  <div id="pst-scroll-pixel-helper"></div>
+  
+  <button type="button" class="btn rounded-pill" id="pst-back-to-top">
+    <i class="fa-solid fa-arrow-up"></i>Back to top</button>
+
+  
+  <dialog id="pst-search-dialog">
+    
+<form class="bd-search d-flex align-items-center"
+      action="../../search.html"
+      method="get">
+  <i class="fa-solid fa-magnifying-glass"></i>
+  <input type="search"
+         class="form-control"
+         name="q"
+         placeholder="Search the docs ..."
+         aria-label="Search the docs ..."
+         autocomplete="off"
+         autocorrect="off"
+         autocapitalize="off"
+         spellcheck="false"/>
+  <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd>K</kbd></span>
+</form>
+  </dialog>
+
+  <div class="pst-async-banner-revealer d-none">
+  <aside id="bd-header-version-warning" class="d-none d-print-none" aria-label="Version warning"></aside>
+</div>
+
+  
+    <header class="bd-header navbar navbar-expand-lg bd-navbar d-print-none">
+<div class="bd-header__inner bd-page-width">
+  <button class="pst-navbar-icon sidebar-toggle primary-toggle" aria-label="Site navigation">
+    <span class="fa-solid fa-bars"></span>
+  </button>
+  
+  
+  <div class=" navbar-header-items__start">
+    
+      <div class="navbar-item">
+
+  
+    
+  
+
+<a class="navbar-brand logo" href="../../index.html">
+  
+  
+  
+  
+  
+  
+    <p class="title logo__title">Osprey Framework</p>
+  
+</a></div>
+    
+  </div>
+  
+  <div class=" navbar-header-items">
+    
+    <div class="me-auto navbar-header-items__center">
+      
+        <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../getting-started/index.html">
+    Getting Started
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../how-to/index.html">
+    How-To Guides
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../architecture/index.html">
+    Architecture
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../reference/index.html">
+    Reference
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../contributing/index.html">
+    Contributing to Osprey
+  </a>
+</li>
+
+  </ul>
+</nav></div>
+      
+    </div>
+    
+    
+    <div class="navbar-header-items__end">
+      
+        <div class="navbar-item navbar-persistent--container">
+          
+
+<button class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+        </div>
+      
+      
+        <div class="navbar-item">
+<div class="version-switcher__container dropdown pst-js-only">
+  <button id="pst-version-switcher-button-2"
+    type="button"
+    class="version-switcher__button btn btn-sm dropdown-toggle"
+    data-bs-toggle="dropdown"
+    aria-haspopup="listbox"
+    aria-controls="pst-version-switcher-list-2"
+    aria-label="Version switcher list"
+  >
+    Choose version  <!-- this text may get changed later by javascript -->
+    <span class="caret"></span>
+  </button>
+  <div id="pst-version-switcher-list-2"
+    class="version-switcher__menu dropdown-menu list-group-flush py-0"
+    role="listbox" aria-labelledby="pst-version-switcher-button-2">
+    <!-- dropdown will be populated by javascript on page load -->
+  </div>
+</div></div>
+      
+        <div class="navbar-item">
+
+<button class="btn btn-sm nav-link pst-navbar-icon theme-switch-button pst-js-only" aria-label="Color mode" data-bs-title="Color mode"  data-bs-placement="bottom" data-bs-toggle="tooltip">
+  <i class="theme-switch fa-solid fa-sun                fa-lg" data-mode="light" title="Light"></i>
+  <i class="theme-switch fa-solid fa-moon               fa-lg" data-mode="dark"  title="Dark"></i>
+  <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto"  title="System Settings"></i>
+</button></div>
+      
+        <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/als-apg/osprey" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i>
+            <span class="sr-only">GitHub</span></a>
+        </li>
+</ul></div>
+      
+    </div>
+    
+  </div>
+  
+  
+    <div class="navbar-persistent--mobile">
+
+<button class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+    </div>
+  
+
+  
+</div>
+
+    </header>
+  
+
+  <div class="bd-container">
+    <div class="bd-container__inner bd-page-width">
+      
+      
+      
+        
+      
+      <dialog id="pst-primary-sidebar-modal"></dialog>
+      <div id="pst-primary-sidebar" class="bd-sidebar-primary bd-sidebar hide-on-wide">
+        
+
+  
+  <div class="sidebar-header-items sidebar-primary__section">
+    
+    
+      <div class="sidebar-header-items__center">
+        
+          
+          
+            <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../getting-started/index.html">
+    Getting Started
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../how-to/index.html">
+    How-To Guides
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../architecture/index.html">
+    Architecture
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../reference/index.html">
+    Reference
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../contributing/index.html">
+    Contributing to Osprey
+  </a>
+</li>
+
+  </ul>
+</nav></div>
+          
+        
+      </div>
+    
+    
+    
+      <div class="sidebar-header-items__end">
+        
+          <div class="navbar-item">
+<div class="version-switcher__container dropdown pst-js-only">
+  <button id="pst-version-switcher-button-3"
+    type="button"
+    class="version-switcher__button btn btn-sm dropdown-toggle"
+    data-bs-toggle="dropdown"
+    aria-haspopup="listbox"
+    aria-controls="pst-version-switcher-list-3"
+    aria-label="Version switcher list"
+  >
+    Choose version  <!-- this text may get changed later by javascript -->
+    <span class="caret"></span>
+  </button>
+  <div id="pst-version-switcher-list-3"
+    class="version-switcher__menu dropdown-menu list-group-flush py-0"
+    role="listbox" aria-labelledby="pst-version-switcher-button-3">
+    <!-- dropdown will be populated by javascript on page load -->
+  </div>
+</div></div>
+        
+          <div class="navbar-item">
+
+<button class="btn btn-sm nav-link pst-navbar-icon theme-switch-button pst-js-only" aria-label="Color mode" data-bs-title="Color mode"  data-bs-placement="bottom" data-bs-toggle="tooltip">
+  <i class="theme-switch fa-solid fa-sun                fa-lg" data-mode="light" title="Light"></i>
+  <i class="theme-switch fa-solid fa-moon               fa-lg" data-mode="dark"  title="Dark"></i>
+  <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto"  title="System Settings"></i>
+</button></div>
+        
+          <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/als-apg/osprey" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i>
+            <span class="sr-only">GitHub</span></a>
+        </li>
+</ul></div>
+        
+      </div>
+    
+  </div>
+  
+  
+  <div class="sidebar-primary-items__end sidebar-primary__section">
+      <div class="sidebar-primary-item">
+<div id="ethical-ad-placement"
+      class="flat"
+      data-ea-publisher="readthedocs"
+      data-ea-type="readthedocs-sidebar"
+      data-ea-manual="true">
+</div></div>
+  </div>
+
+
+      </div>
+      
+      <main id="main-content" class="bd-main" role="main">
+        
+        
+          <div class="bd-content">
+            <div class="bd-article-container">
+              
+              <div class="bd-header-article d-print-none">
+<div class="header-article-items header-article__inner">
+  
+    <div class="header-article-items__start">
+      
+        <div class="header-article-item">
+
+<nav aria-label="Breadcrumb" class="d-print-none">
+  <ul class="bd-breadcrumbs">
+    
+    <li class="breadcrumb-item breadcrumb-home">
+      <a href="../../index.html" class="nav-link" aria-label="Home">
+        <i class="fa-solid fa-home"></i>
+      </a>
+    </li>
+    
+    <li class="breadcrumb-item"><a href="../index.html" class="nav-link">Module code</a></li>
+    
+    <li class="breadcrumb-item active" aria-current="page"><span class="ellipsis">osprey_connectors.run_lock</span></li>
+  </ul>
+</nav>
+</div>
+      
+    </div>
+  
+  
+</div>
+</div>
+              
+              
+              
+                
+<div id="searchbox"></div>
+                <article class="bd-article">
+                  
+  <h1>Source code for osprey_connectors.run_lock</h1><div class="highlight"><pre>
+<span></span><span class="sd">&quot;&quot;&quot;The run lock: one read-write run per control target.</span>
+
+<span class="sd">A read-write run (a script, a pyAML measurement, a Bluesky plan) holds its</span>
+<span class="sd">control target&#39;s run lock for the whole run, so one control target is driven</span>
+<span class="sd">by one run at a time, whichever process or container of the deployment started it.</span>
+<span class="sd">A single write outside a run takes no lock and is not checked against it.</span>
+<span class="sd">Nothing here records or restores a setpoint: a run that is killed or fails</span>
+<span class="sd">leaves the control target where it stopped.</span>
+
+<span class="sd">**Taking it.** ``with lock(target, context=...)`` takes the lock without</span>
+<span class="sd">waiting and releases it when the body ends. A second run on the target raises</span>
+<span class="sd">:class:`OspreyRunBusy`; a readonly run raises :class:`OspreyWriteRefused`</span>
+<span class="sd">before the lock is taken. The lock belongs to the process, not the thread: a</span>
+<span class="sd">process holds one run lock at a time, and code that runs under the process&#39;s</span>
+<span class="sd">hold says so with ``lock(target, join=True)``. :func:`held_context` gives the</span>
+<span class="sd">held run&#39;s :class:`ActionContext`.</span>
+
+<span class="sd">**The target.** The lock is keyed by the target name (``live``, ``va`` or</span>
+<span class="sd">``standin``), so two runs aimed at one control target contend for one lock</span>
+<span class="sd">however each was launched. ``None`` reads the process&#39;s stamp</span>
+<span class="sd">(``OSPREY_CONTROL_TARGET``); an unstamped process is on the deployment&#39;s</span>
+<span class="sd">default target.</span>
+
+<span class="sd">**The lock directory.** The lock file is ``&lt;lock directory&gt;/&lt;target&gt;/run.lock``.</span>
+<span class="sd">Every process of the deployment must resolve the same file, so the lock</span>
+<span class="sd">directory is deployment-wide. It is, in this order:</span>
+
+<span class="sd">1. ``root``, when given;</span>
+<span class="sd">2. :data:`LOCK_DIR_ENV_VAR` (``OSPREY_GUARDED_RUN_DIR``), when set and not blank;</span>
+<span class="sd">3. ``&lt;project root&gt;/var/guarded_run``, when the process belongs to a deployment</span>
+<span class="sd">   repo (one holding ``profile.yml`` or a rendered config).</span>
+
+<span class="sd">With none of these the call raises :class:`GuardedRunDirError`: there is no</span>
+<span class="sd">default directory, and no run without a lock. A relative ``root`` or variable</span>
+<span class="sd">is refused. The deploy provisions ``var/guarded_run`` on the host and binds it</span>
+<span class="sd">at the same place in every container that runs the agent; a missing directory</span>
+<span class="sd">is created, each guarded-run level at :data:`GUARDED_RUN_DIR_MODE`.</span>
+
+<span class="sd">**Busy.** While a run holds the lock, ``run.lock`` holds its holder record,</span>
+<span class="sd">one JSON object with the keys ``pid``, ``started`` (ISO-8601 UTC), ``owner``,</span>
+<span class="sd">``target``, ``identity`` and ``tool``, emptied on release. A reader ignores a</span>
+<span class="sd">key it does not know, and treats a missing key or one of another type as</span>
+<span class="sd">unknown. :class:`OspreyRunBusy` names what the record names, one fact a line::</span>
+
+<span class="sd">    target live is busy: a Bluesky plan is running on it</span>
+<span class="sd">    owner alice</span>
+<span class="sd">    since 2026-12-17T09:30:00Z</span>
+<span class="sd">    pid 4711</span>
+<span class="sd">    identity ops</span>
+<span class="sd">    lock /srv/deploy/var/guarded_run/live</span>
+<span class="sd">&quot;&quot;&quot;</span>
+
+<span class="c1"># A forked child never holds the run lock, at any moment, from any thread. A</span>
+<span class="c1"># lock entry, from the open of the directory to publishing the hold, and a</span>
+<span class="c1"># release run under one process-wide lock (_LOCK), and a fork takes that lock</span>
+<span class="c1"># before it forks, so it waits at most for a lock entry&#39;s system calls; the</span>
+<span class="c1"># child then closes every descriptor of the hold without unlocking the</span>
+<span class="c1"># parent&#39;s. Descriptors are close-on-exec, so a subprocess never inherits the</span>
+<span class="c1"># lock. The lock directory is never under a per-container agent-data root.</span>
+<span class="c1">#</span>
+<span class="c1"># This module imports only the standard library at import time, and the</span>
+<span class="c1"># package&#39;s ``types``, ``workspace`` and ``posture_env`` when a lock is asked</span>
+<span class="c1"># for. ``fcntl`` makes it POSIX-only.</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">contextlib</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">errno</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">fcntl</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">stat</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">threading</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Iterator</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Final</span><span class="p">,</span> <span class="n">NamedTuple</span>
+
+<span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="s2">&quot;BLUESKY_PLAN_TOOL&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;ENV_CONTROL_IDENTITY&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;GUARDED_RUN_DIR&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;GUARDED_RUN_DIR_MODE&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;LOCK_DIR_ENV_VAR&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;LOCK_FILE_NAME&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;ActionContext&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;GuardedRunDirError&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;OspreyRunBusy&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;OspreyWriteRefused&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;guarded_run_dir&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;guarded_run_target&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;held_context&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;lock&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;target_limits_off&quot;</span><span class="p">,</span>
+<span class="p">]</span>
+
+<span class="c1">#: The environment variable naming the lock directory when no ``root`` is passed.</span>
+<span class="n">LOCK_DIR_ENV_VAR</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="s2">&quot;OSPREY_GUARDED_RUN_DIR&quot;</span>
+
+<span class="c1">#: The lock directory&#39;s name under a deployment repo&#39;s state zone (``var/``).</span>
+<span class="n">GUARDED_RUN_DIR</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="s2">&quot;guarded_run&quot;</span>
+
+<span class="c1">#: The lock a read-write run holds on its target for the whole run.</span>
+<span class="n">LOCK_FILE_NAME</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="s2">&quot;run.lock&quot;</span>
+
+<span class="c1">#: The environment variable naming the control identity a process writes as;</span>
+<span class="c1">#: the holder record names it, so a busy run says who holds the target.</span>
+<span class="n">ENV_CONTROL_IDENTITY</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="s2">&quot;OSPREY_CONTROL_IDENTITY&quot;</span>
+
+<span class="c1">#: The mode a guarded-run directory created here gets: setgid, so files created</span>
+<span class="c1">#: under it take the directory&#39;s group, and group-writable, so every process of</span>
+<span class="c1">#: the deployment sharing that group can take the lock.</span>
+<span class="n">GUARDED_RUN_DIR_MODE</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="mo">0o2775</span>
+
+<span class="c1">#: The tool a Bluesky plan&#39;s hold names.</span>
+<span class="n">BLUESKY_PLAN_TOOL</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="s2">&quot;bluesky_plan&quot;</span>
+
+<span class="c1">#: The target stamp a process was launched with. Private: the framework owns it</span>
+<span class="c1">#: (``osprey.runtime.ENV_CONTROL_TARGET``, held equal to this by test).</span>
+<span class="n">_ENV_CONTROL_TARGET</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="s2">&quot;OSPREY_CONTROL_TARGET&quot;</span>
+
+<span class="c1">#: Why a guarded run refuses to start in a readonly run. Carries the readonly</span>
+<span class="c1">#: marker every readonly refusal shares.</span>
+<span class="n">_READONLY_REASON</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="s2">&quot;readonly execution mode: a guarded run needs execution_mode=&#39;readwrite&#39;&quot;</span>
+
+<span class="c1">#: The executor&#39;s spelling of &quot;no recorded control target&quot;. It names no</span>
+<span class="c1">#: control target, so it is never a directory; it resolves to the default</span>
+<span class="c1">#: target&#39;s name.</span>
+<span class="n">_BASELINE_STAND_IN</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="s2">&quot;baseline&quot;</span>
+
+<span class="c1">#: What every refusal of a name in a guarded-run directory ends with.</span>
+<span class="n">_FILES_ONLY</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="s2">&quot;the guarded-run directory holds files only&quot;</span>
+
+<span class="c1">#: The mode a lock file created here gets, whatever the umask.</span>
+<span class="n">_FILE_MODE</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="mo">0o664</span>
+
+<span class="c1">#: The longest holder record read back; a record is well under 1 KiB.</span>
+<span class="n">_RECORD_READ_LIMIT</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="mi">4096</span>
+
+<span class="c1">#: What a busy refusal calls the holder, by the tool its record names.</span>
+<span class="n">_HOLDER_WORDS</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="n">BLUESKY_PLAN_TOOL</span><span class="p">:</span> <span class="s2">&quot;a Bluesky plan&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;pyaml_measure&quot;</span><span class="p">:</span> <span class="s2">&quot;a pyAML measurement&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;execute&quot;</span><span class="p">:</span> <span class="s2">&quot;a script&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;execute_file&quot;</span><span class="p">:</span> <span class="s2">&quot;a script&quot;</span><span class="p">,</span>
+<span class="p">}</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_holder_words</span><span class="p">(</span><span class="n">tool</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The operator&#39;s words for a holder whose record names *tool*.&quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="n">tool</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="s2">&quot;another guarded run&quot;</span>
+    <span class="k">return</span> <span class="n">_HOLDER_WORDS</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">tool</span><span class="p">,</span> <span class="sa">f</span><span class="s2">&quot;a </span><span class="si">{</span><span class="n">tool</span><span class="si">}</span><span class="s2"> run&quot;</span><span class="p">)</span>
+
+
+<div class="viewcode-block" id="ActionContext">
+<a class="viewcode-back" href="../../reference/connectors-api/write-safety.html#osprey_connectors.run_lock.ActionContext">[docs]</a>
+<span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">ActionContext</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Whose run a hold is, and on what it was admitted.</span>
+
+<span class="sd">    Attributes:</span>
+<span class="sd">        target: The control target the run drives.</span>
+<span class="sd">        owner: The account the run acts for, ``None`` when it acts for nobody.</span>
+<span class="sd">        approved_target: The target the run was admitted on; a run is never</span>
+<span class="sd">            admitted on one target and driven on another.</span>
+<span class="sd">        limits_off: Limits checking is explicitly off for ``target``: its</span>
+<span class="sd">            limits posture is complete and states ``enabled: false``. A fact</span>
+<span class="sd">            of the deployment, never the caller&#39;s: the lock refuses a context</span>
+<span class="sd">            whose ``limits_off`` is not :func:`target_limits_off` of the target.</span>
+<span class="sd">        tool: The tool the run was admitted for (``execute``, ``execute_file``,</span>
+<span class="sd">            ``pyaml_measure``, :data:`BLUESKY_PLAN_TOOL`); ``None`` for a run</span>
+<span class="sd">            that names none.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+    <span class="n">target</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">owner</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span>
+    <span class="n">approved_target</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">limits_off</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
+    <span class="n">tool</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span></div>
+
+
+
+<div class="viewcode-block" id="OspreyWriteRefused">
+<a class="viewcode-back" href="../../reference/connectors-api/write-safety.html#osprey_connectors.run_lock.OspreyWriteRefused">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">OspreyWriteRefused</span><span class="p">(</span><span class="ne">Exception</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;A write was refused and no value of the call was written.</span>
+
+<span class="sd">    Treat it as a stop, not a retry.</span>
+
+<span class="sd">    Attributes:</span>
+<span class="sd">        reason: One-line reason taken from the refusal.</span>
+<span class="sd">        channel_address: The refused channel, when the refusal names one.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+<div class="viewcode-block" id="OspreyWriteRefused.__init__">
+<a class="viewcode-back" href="../../reference/connectors-api/write-safety.html#osprey_connectors.run_lock.OspreyWriteRefused.__init__">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">reason</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">channel_address</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">reason</span> <span class="o">=</span> <span class="n">reason</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">channel_address</span> <span class="o">=</span> <span class="n">channel_address</span>
+        <span class="n">where</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">&quot; to &#39;</span><span class="si">{</span><span class="n">channel_address</span><span class="si">}</span><span class="s2">&#39;&quot;</span> <span class="k">if</span> <span class="n">channel_address</span> <span class="k">else</span> <span class="s2">&quot;&quot;</span>
+        <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;OSPREY refused the write</span><span class="si">{</span><span class="n">where</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">reason</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span></div>
+</div>
+
+
+
+<div class="viewcode-block" id="GuardedRunDirError">
+<a class="viewcode-back" href="../../reference/connectors-api/write-safety.html#osprey_connectors.run_lock.GuardedRunDirError">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">GuardedRunDirError</span><span class="p">(</span><span class="ne">RuntimeError</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The guarded-run directory for a target cannot be resolved or written.&quot;&quot;&quot;</span></div>
+
+
+
+<div class="viewcode-block" id="OspreyRunBusy">
+<a class="viewcode-back" href="../../reference/connectors-api/write-safety.html#osprey_connectors.run_lock.OspreyRunBusy">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">OspreyRunBusy</span><span class="p">(</span><span class="ne">Exception</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Another guarded run holds the target&#39;s run lock; this run did not start.</span>
+
+<span class="sd">    Every holder field is ``None`` when the record does not name it.</span>
+
+<span class="sd">    Attributes:</span>
+<span class="sd">        root: The guarded-run directory holding the lock.</span>
+<span class="sd">        pid: The holder&#39;s process id as its record names it, ``None`` when the</span>
+<span class="sd">            record could not be read.</span>
+<span class="sd">        started: When the holder took the lock (ISO-8601), ``None`` when unknown.</span>
+<span class="sd">        owner: The account the holder&#39;s run acts for.</span>
+<span class="sd">        target: The control target the holder&#39;s run drives.</span>
+<span class="sd">        identity: The control identity the holder writes as.</span>
+<span class="sd">        tool: The tool the holder&#39;s run was admitted for.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+<div class="viewcode-block" id="OspreyRunBusy.__init__">
+<a class="viewcode-back" href="../../reference/connectors-api/write-safety.html#osprey_connectors.run_lock.OspreyRunBusy.__init__">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">root</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+        <span class="n">pid</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">started</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">owner</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">target</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">identity</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">tool</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">root</span> <span class="o">=</span> <span class="n">root</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">pid</span> <span class="o">=</span> <span class="n">pid</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">started</span> <span class="o">=</span> <span class="n">started</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">owner</span> <span class="o">=</span> <span class="n">owner</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">target</span> <span class="o">=</span> <span class="n">target</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">identity</span> <span class="o">=</span> <span class="n">identity</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">tool</span> <span class="o">=</span> <span class="n">tool</span>
+
+        <span class="c1"># One line per fact the record names; a field it does not name has no line.</span>
+        <span class="n">named</span> <span class="o">=</span> <span class="p">((</span><span class="s2">&quot;owner&quot;</span><span class="p">,</span> <span class="n">owner</span><span class="p">),</span> <span class="p">(</span><span class="s2">&quot;since&quot;</span><span class="p">,</span> <span class="n">started</span><span class="p">),</span> <span class="p">(</span><span class="s2">&quot;pid&quot;</span><span class="p">,</span> <span class="n">pid</span><span class="p">),</span> <span class="p">(</span><span class="s2">&quot;identity&quot;</span><span class="p">,</span> <span class="n">identity</span><span class="p">))</span>
+        <span class="n">subject</span> <span class="o">=</span> <span class="s2">&quot;the target&quot;</span> <span class="k">if</span> <span class="n">target</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="sa">f</span><span class="s2">&quot;target </span><span class="si">{</span><span class="n">target</span><span class="si">}</span><span class="s2">&quot;</span>
+        <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span>
+            <span class="s2">&quot;</span><span class="se">\n</span><span class="s2">&quot;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span>
+                <span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">subject</span><span class="si">}</span><span class="s2"> is busy: </span><span class="si">{</span><span class="n">_holder_words</span><span class="p">(</span><span class="n">tool</span><span class="p">)</span><span class="si">}</span><span class="s2"> is running on it&quot;</span><span class="p">,</span>
+                    <span class="o">*</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">label</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">value</span><span class="si">}</span><span class="s2">&quot;</span> <span class="k">for</span> <span class="n">label</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">named</span> <span class="k">if</span> <span class="n">value</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">),</span>
+                    <span class="sa">f</span><span class="s2">&quot;lock </span><span class="si">{</span><span class="n">root</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">,</span>
+                <span class="p">)</span>
+            <span class="p">)</span>
+        <span class="p">)</span></div>
+</div>
+
+
+
+<span class="c1"># -- the run state of this process ---------------------------------------------------</span>
+<span class="c1">#</span>
+<span class="c1"># Every fact of the hold is a field of ``_STATE``, read and changed with ``_LOCK``</span>
+<span class="c1"># held. Both are module globals read at the moment of use, so a forked child</span>
+<span class="c1"># (``_reset_in_child``) and a test can replace them. ``_LOCK`` is held only across</span>
+<span class="c1"># system calls, never across a deployment lookup, an import, a write or another</span>
+<span class="c1"># lock&#39;s acquisition, so a fork may wait for it and a lock entry is never split</span>
+<span class="c1"># by a fork.</span>
+
+
+<span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">_Hold</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The run lock this process holds.</span>
+
+<span class="sd">    Attributes:</span>
+<span class="sd">        target: The control target&#39;s name.</span>
+<span class="sd">        directory: The target&#39;s guarded-run directory.</span>
+<span class="sd">        fd: The locked lock file&#39;s descriptor.</span>
+<span class="sd">        dir_fd: The open descriptor of ``directory``; the lock is opened relative to it.</span>
+<span class="sd">        started: When the lock was taken (ISO-8601), as the holder record says.</span>
+<span class="sd">        context: The run&#39;s :class:`ActionContext`, ``None`` when the lock was</span>
+<span class="sd">            taken without one.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+    <span class="n">target</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">directory</span><span class="p">:</span> <span class="n">Path</span>
+    <span class="n">fd</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">started</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">dir_fd</span><span class="p">:</span> <span class="nb">int</span>
+    <span class="n">context</span><span class="p">:</span> <span class="n">ActionContext</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+
+
+<span class="nd">@dataclass</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">_RunState</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Every fact of this process&#39;s run lock: the hold, ``None`` when none is held.&quot;&quot;&quot;</span>
+
+    <span class="n">hold</span><span class="p">:</span> <span class="n">_Hold</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+
+
+<span class="c1">#: The one lock every reader and writer of :data:`_STATE` holds.</span>
+<span class="n">_LOCK</span> <span class="o">=</span> <span class="n">threading</span><span class="o">.</span><span class="n">Lock</span><span class="p">()</span>
+
+<span class="c1">#: The state of this process&#39;s run lock.</span>
+<span class="n">_STATE</span> <span class="o">=</span> <span class="n">_RunState</span><span class="p">()</span>
+
+<span class="c1">#: Whether the fork hooks (:func:`_register_fork_hook`) are registered in this process.</span>
+<span class="n">_FORK_HOOK_REGISTERED</span> <span class="o">=</span> <span class="kc">False</span>
+<span class="n">_FORK_HOOK_GUARD</span> <span class="o">=</span> <span class="n">threading</span><span class="o">.</span><span class="n">Lock</span><span class="p">()</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_reset_in_child</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Give a forked child a new lock and a state that holds nothing.</span>
+
+<span class="sd">    The child&#39;s copy of :data:`_LOCK` is held by the fork&#39;s own acquire and is</span>
+<span class="sd">    replaced, never released. The parent&#39;s descriptors are closed before this</span>
+<span class="sd">    is called.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">global</span> <span class="n">_LOCK</span><span class="p">,</span> <span class="n">_STATE</span>
+    <span class="n">_LOCK</span> <span class="o">=</span> <span class="n">threading</span><span class="o">.</span><span class="n">Lock</span><span class="p">()</span>
+    <span class="n">_STATE</span> <span class="o">=</span> <span class="n">_RunState</span><span class="p">()</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_acquire_for_fork</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Take :data:`_LOCK` before this process forks.</span>
+
+<span class="sd">    A lock entry and a release run under that lock, so a fork waits until the</span>
+<span class="sd">    run state names every descriptor of the lock this process holds.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">_LOCK</span><span class="o">.</span><span class="n">acquire</span><span class="p">()</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_release_after_fork</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Release, in the parent, the :data:`_LOCK` the fork took.&quot;&quot;&quot;</span>
+    <span class="n">_LOCK</span><span class="o">.</span><span class="n">release</span><span class="p">()</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_drop_held_locks_in_child</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Close, in a forked child, the run lock and its directory the parent holds.</span>
+
+<span class="sd">    A forked child shares the lock&#39;s open file description, so without this a</span>
+<span class="sd">    child that outlives a killed holder would keep the target busy under a</span>
+<span class="sd">    dead pid. The child closes its copies and never unlocks, which would</span>
+<span class="sd">    release the parent&#39;s lock, then starts from a run state that holds nothing</span>
+<span class="sd">    and a lock of its own.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">hold</span> <span class="o">=</span> <span class="n">_STATE</span><span class="o">.</span><span class="n">hold</span>
+    <span class="k">if</span> <span class="n">hold</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">with</span> <span class="n">contextlib</span><span class="o">.</span><span class="n">suppress</span><span class="p">(</span><span class="ne">OSError</span><span class="p">):</span>
+            <span class="n">os</span><span class="o">.</span><span class="n">close</span><span class="p">(</span><span class="n">hold</span><span class="o">.</span><span class="n">fd</span><span class="p">)</span>
+        <span class="k">with</span> <span class="n">contextlib</span><span class="o">.</span><span class="n">suppress</span><span class="p">(</span><span class="ne">OSError</span><span class="p">):</span>
+            <span class="n">os</span><span class="o">.</span><span class="n">close</span><span class="p">(</span><span class="n">hold</span><span class="o">.</span><span class="n">dir_fd</span><span class="p">)</span>
+    <span class="n">_reset_in_child</span><span class="p">()</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_register_fork_hook</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Order this process&#39;s forks against the run lock, once per process.&quot;&quot;&quot;</span>
+    <span class="k">global</span> <span class="n">_FORK_HOOK_REGISTERED</span>
+    <span class="k">with</span> <span class="n">_FORK_HOOK_GUARD</span><span class="p">:</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">_FORK_HOOK_REGISTERED</span><span class="p">:</span>
+            <span class="n">os</span><span class="o">.</span><span class="n">register_at_fork</span><span class="p">(</span>
+                <span class="n">before</span><span class="o">=</span><span class="n">_acquire_for_fork</span><span class="p">,</span>
+                <span class="n">after_in_parent</span><span class="o">=</span><span class="n">_release_after_fork</span><span class="p">,</span>
+                <span class="n">after_in_child</span><span class="o">=</span><span class="n">_drop_held_locks_in_child</span><span class="p">,</span>
+            <span class="p">)</span>
+            <span class="n">_FORK_HOOK_REGISTERED</span> <span class="o">=</span> <span class="kc">True</span>
+
+
+<span class="c1"># -- the directory -------------------------------------------------------------------</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_open_dir</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Path</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">dir_fd</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">where</span><span class="p">:</span> <span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Open the directory ``name`` for reading, never through a link at ``name``.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        GuardedRunDirError: ``name`` is a link or not a directory.</span>
+<span class="sd">        FileNotFoundError: There is no ``name``.</span>
+<span class="sd">        OSError: Any other failure to open, unchanged.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">flags</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">O_RDONLY</span> <span class="o">|</span> <span class="n">os</span><span class="o">.</span><span class="n">O_DIRECTORY</span> <span class="o">|</span> <span class="n">os</span><span class="o">.</span><span class="n">O_NOFOLLOW</span> <span class="o">|</span> <span class="n">os</span><span class="o">.</span><span class="n">O_CLOEXEC</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">os</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">flags</span><span class="p">,</span> <span class="n">dir_fd</span><span class="o">=</span><span class="n">dir_fd</span><span class="p">)</span>
+    <span class="k">except</span> <span class="ne">FileNotFoundError</span><span class="p">:</span>
+        <span class="k">raise</span>
+    <span class="k">except</span> <span class="ne">OSError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+        <span class="c1"># The open has failed; this only words the refusal.</span>
+        <span class="n">is_link</span> <span class="o">=</span> <span class="kc">False</span>
+        <span class="k">with</span> <span class="n">contextlib</span><span class="o">.</span><span class="n">suppress</span><span class="p">(</span><span class="ne">OSError</span><span class="p">):</span>
+            <span class="n">is_link</span> <span class="o">=</span> <span class="n">stat</span><span class="o">.</span><span class="n">S_ISLNK</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">lstat</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">dir_fd</span><span class="o">=</span><span class="n">dir_fd</span><span class="p">)</span><span class="o">.</span><span class="n">st_mode</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">is_link</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">GuardedRunDirError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">where</span><span class="si">}</span><span class="s2"> is a link; a guarded-run directory is never a link&quot;</span>
+            <span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="kc">None</span>
+        <span class="k">if</span> <span class="n">exc</span><span class="o">.</span><span class="n">errno</span> <span class="o">==</span> <span class="n">errno</span><span class="o">.</span><span class="n">ENOTDIR</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">GuardedRunDirError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">where</span><span class="si">}</span><span class="s2"> is not a directory&quot;</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="kc">None</span>
+        <span class="k">raise</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_open_name</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">flags</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">dir_fd</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">create</span><span class="p">:</span> <span class="nb">bool</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">bool</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Open ``name`` in ``dir_fd``; with *create*, create it exclusively when missing.</span>
+
+<span class="sd">    A name removed between the exclusive create and the open of the existing</span>
+<span class="sd">    file is tried once more, the second missing name raised.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        ``(fd, created)``.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">create</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">os</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">flags</span><span class="p">,</span> <span class="n">dir_fd</span><span class="o">=</span><span class="n">dir_fd</span><span class="p">),</span> <span class="kc">False</span>
+    <span class="n">exclusive</span> <span class="o">=</span> <span class="n">flags</span> <span class="o">|</span> <span class="n">os</span><span class="o">.</span><span class="n">O_CREAT</span> <span class="o">|</span> <span class="n">os</span><span class="o">.</span><span class="n">O_EXCL</span>
+    <span class="k">for</span> <span class="n">last</span> <span class="ow">in</span> <span class="p">(</span><span class="kc">False</span><span class="p">,</span> <span class="kc">True</span><span class="p">):</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">os</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">exclusive</span><span class="p">,</span> <span class="n">_FILE_MODE</span><span class="p">,</span> <span class="n">dir_fd</span><span class="o">=</span><span class="n">dir_fd</span><span class="p">),</span> <span class="kc">True</span>
+        <span class="k">except</span> <span class="ne">FileExistsError</span><span class="p">:</span>
+            <span class="k">pass</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">os</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">flags</span><span class="p">,</span> <span class="n">dir_fd</span><span class="o">=</span><span class="n">dir_fd</span><span class="p">),</span> <span class="kc">False</span>
+        <span class="k">except</span> <span class="ne">FileNotFoundError</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">last</span><span class="p">:</span>
+                <span class="k">raise</span>
+    <span class="k">raise</span> <span class="ne">AssertionError</span><span class="p">(</span><span class="s2">&quot;unreachable: the second missing name is raised&quot;</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_open_regular</span><span class="p">(</span>
+    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">flags</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">dir_fd</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">where</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">create</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">bool</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Open the lock file ``name`` in the open directory ``dir_fd``.</span>
+
+<span class="sd">    The one way the lock file is opened. A link at ``name`` is not followed,</span>
+<span class="sd">    the open never waits for the other end of a FIFO, and the descriptor is</span>
+<span class="sd">    accepted only when it is a regular file with exactly one name; that is</span>
+<span class="sd">    checked on the descriptor before anything reads, writes, truncates or</span>
+<span class="sd">    changes the mode of it. Whether the file was created is the exclusive</span>
+<span class="sd">    create&#39;s answer, never a look at the name.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        ``(fd, created)``: the blocking, close-on-exec descriptor and whether</span>
+<span class="sd">        this call created the file.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        GuardedRunDirError: ``name`` is a link, has more than one hard link,</span>
+<span class="sd">            is not a regular file, or was replaced while it was opened.</span>
+<span class="sd">        FileNotFoundError: There is no ``name`` and ``create`` is not set.</span>
+<span class="sd">        OSError: Any other failure to open, unchanged.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">flags</span> <span class="o">|=</span> <span class="n">os</span><span class="o">.</span><span class="n">O_NOFOLLOW</span> <span class="o">|</span> <span class="n">os</span><span class="o">.</span><span class="n">O_NONBLOCK</span> <span class="o">|</span> <span class="n">os</span><span class="o">.</span><span class="n">O_CLOEXEC</span>
+    <span class="n">replaced</span> <span class="o">=</span> <span class="kc">False</span>
+    <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">fd</span><span class="p">,</span> <span class="n">created</span> <span class="o">=</span> <span class="n">_open_name</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">flags</span><span class="p">,</span> <span class="n">dir_fd</span><span class="o">=</span><span class="n">dir_fd</span><span class="p">,</span> <span class="n">create</span><span class="o">=</span><span class="n">create</span><span class="p">)</span>
+        <span class="k">except</span> <span class="ne">OSError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">exc</span><span class="o">.</span><span class="n">errno</span> <span class="ow">in</span> <span class="p">(</span><span class="n">errno</span><span class="o">.</span><span class="n">ELOOP</span><span class="p">,</span> <span class="n">errno</span><span class="o">.</span><span class="n">EMLINK</span><span class="p">):</span>
+                <span class="k">raise</span> <span class="n">GuardedRunDirError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">where</span><span class="si">}</span><span class="s2"> is a link; </span><span class="si">{</span><span class="n">_FILES_ONLY</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="kc">None</span>
+            <span class="k">if</span> <span class="n">exc</span><span class="o">.</span><span class="n">errno</span> <span class="ow">in</span> <span class="p">(</span><span class="n">errno</span><span class="o">.</span><span class="n">EISDIR</span><span class="p">,</span> <span class="n">errno</span><span class="o">.</span><span class="n">ENXIO</span><span class="p">):</span>
+                <span class="k">raise</span> <span class="n">GuardedRunDirError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">where</span><span class="si">}</span><span class="s2"> is not a regular file; </span><span class="si">{</span><span class="n">_FILES_ONLY</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="kc">None</span>
+            <span class="k">raise</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">st</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">fstat</span><span class="p">(</span><span class="n">fd</span><span class="p">)</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">stat</span><span class="o">.</span><span class="n">S_ISREG</span><span class="p">(</span><span class="n">st</span><span class="o">.</span><span class="n">st_mode</span><span class="p">):</span>
+                <span class="k">raise</span> <span class="n">GuardedRunDirError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">where</span><span class="si">}</span><span class="s2"> is not a regular file; </span><span class="si">{</span><span class="n">_FILES_ONLY</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">st</span><span class="o">.</span><span class="n">st_nlink</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="n">GuardedRunDirError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">where</span><span class="si">}</span><span class="s2"> has </span><span class="si">{</span><span class="n">st</span><span class="o">.</span><span class="n">st_nlink</span><span class="si">}</span><span class="s2"> hard links; </span><span class="si">{</span><span class="n">_FILES_ONLY</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">st</span><span class="o">.</span><span class="n">st_nlink</span> <span class="o">==</span> <span class="mi">0</span> <span class="ow">and</span> <span class="n">replaced</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="n">GuardedRunDirError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">where</span><span class="si">}</span><span class="s2"> was replaced while it was opened&quot;</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">st</span><span class="o">.</span><span class="n">st_nlink</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
+                <span class="n">os</span><span class="o">.</span><span class="n">set_blocking</span><span class="p">(</span><span class="n">fd</span><span class="p">,</span> <span class="kc">True</span><span class="p">)</span>
+                <span class="k">if</span> <span class="n">created</span><span class="p">:</span>
+                    <span class="n">os</span><span class="o">.</span><span class="n">fchmod</span><span class="p">(</span><span class="n">fd</span><span class="p">,</span> <span class="n">_FILE_MODE</span><span class="p">)</span>
+                <span class="k">return</span> <span class="n">fd</span><span class="p">,</span> <span class="n">created</span>
+        <span class="k">except</span> <span class="ne">BaseException</span><span class="p">:</span>
+            <span class="n">os</span><span class="o">.</span><span class="n">close</span><span class="p">(</span><span class="n">fd</span><span class="p">)</span>
+            <span class="k">raise</span>
+        <span class="c1"># No name holds this file any more: a rename replaced it between the</span>
+        <span class="c1"># open and the check. The name is opened once more.</span>
+        <span class="n">os</span><span class="o">.</span><span class="n">close</span><span class="p">(</span><span class="n">fd</span><span class="p">)</span>
+        <span class="n">replaced</span> <span class="o">=</span> <span class="kc">True</span>
+
+
+<div class="viewcode-block" id="guarded_run_target">
+<a class="viewcode-back" href="../../reference/connectors-api/write-safety.html#osprey_connectors.run_lock.guarded_run_target">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">guarded_run_target</span><span class="p">(</span><span class="n">target</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The control-target name a guarded run&#39;s directory is keyed by.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        target: The target the run is for. ``None`` reads the process&#39;s target</span>
+<span class="sd">            stamp (``OSPREY_CONTROL_TARGET``). An absent stamp and the</span>
+<span class="sd">            executor&#39;s ``baseline`` both mean the deployment&#39;s own default</span>
+<span class="sd">            target, and resolve to the name</span>
+<span class="sd">            :func:`osprey_connectors.types.default_target` gives the resolved</span>
+<span class="sd">            config&#39;s ``control_system`` section.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        ``live``, ``va`` or ``standin``.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        GuardedRunDirError: If the name is not one of the control targets,</span>
+<span class="sd">            which would otherwise become a directory of its own.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.types</span><span class="w"> </span><span class="kn">import</span> <span class="n">CONTROL_TARGETS</span><span class="p">,</span> <span class="n">default_target</span>
+
+    <span class="k">if</span> <span class="n">target</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">target</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">_ENV_CONTROL_TARGET</span><span class="p">,</span> <span class="s2">&quot;&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span> <span class="ow">or</span> <span class="kc">None</span>
+    <span class="k">if</span> <span class="n">target</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">target</span> <span class="o">==</span> <span class="n">_BASELINE_STAND_IN</span><span class="p">:</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.workspace</span><span class="w"> </span><span class="kn">import</span> <span class="n">load_osprey_config</span>
+
+        <span class="n">section</span> <span class="o">=</span> <span class="n">load_osprey_config</span><span class="p">()</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;control_system&quot;</span><span class="p">)</span>
+        <span class="n">target</span> <span class="o">=</span> <span class="n">default_target</span><span class="p">(</span><span class="n">section</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">section</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="k">else</span> <span class="p">{})</span>
+    <span class="k">if</span> <span class="n">target</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">CONTROL_TARGETS</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">GuardedRunDirError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">&quot;Unknown control target </span><span class="si">{</span><span class="n">target</span><span class="si">!r}</span><span class="s2"> for a guarded run. &quot;</span>
+            <span class="sa">f</span><span class="s2">&quot;Valid targets are </span><span class="si">{</span><span class="s1">&#39;, &#39;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">CONTROL_TARGETS</span><span class="p">)</span><span class="si">}</span><span class="s2">.&quot;</span>
+        <span class="p">)</span>
+    <span class="k">return</span> <span class="n">target</span></div>
+
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_repo_root</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Path</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The deployment repo root this process belongs to.</span>
+
+<span class="sd">    Resolved the way every runtime path is anchored</span>
+<span class="sd">    (:func:`osprey_connectors.workspace.resolve_project_root`), and accepted</span>
+<span class="sd">    only when it holds the repo&#39;s ``profile.yml`` or a rendered config: that</span>
+<span class="sd">    resolver ends in the working directory when nothing else answers, and a</span>
+<span class="sd">    guarded-run directory planted wherever a process was started would be one</span>
+<span class="sd">    no other process of the deployment finds.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.workspace</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+        <span class="n">_PROFILE_FILENAME</span><span class="p">,</span>
+        <span class="n">load_osprey_config</span><span class="p">,</span>
+        <span class="n">rendered_config_path</span><span class="p">,</span>
+        <span class="n">resolve_project_root</span><span class="p">,</span>
+    <span class="p">)</span>
+
+    <span class="n">root</span> <span class="o">=</span> <span class="n">resolve_project_root</span><span class="p">(</span><span class="n">load_osprey_config</span><span class="p">())</span>
+    <span class="n">markers</span> <span class="o">=</span> <span class="p">(</span><span class="n">root</span> <span class="o">/</span> <span class="n">_PROFILE_FILENAME</span><span class="p">,</span> <span class="n">rendered_config_path</span><span class="p">(</span><span class="n">root</span><span class="p">),</span> <span class="n">root</span> <span class="o">/</span> <span class="s2">&quot;config.yml&quot;</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="nb">any</span><span class="p">(</span><span class="n">marker</span><span class="o">.</span><span class="n">is_file</span><span class="p">()</span> <span class="k">for</span> <span class="n">marker</span> <span class="ow">in</span> <span class="n">markers</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="n">GuardedRunDirError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">&quot;guarded runs need var/</span><span class="si">{</span><span class="n">GUARDED_RUN_DIR</span><span class="si">}</span><span class="s2">: no deployment repo root &quot;</span>
+            <span class="sa">f</span><span class="s2">&quot;found (resolved </span><span class="si">{</span><span class="n">root</span><span class="si">}</span><span class="s2">, which holds no </span><span class="si">{</span><span class="n">_PROFILE_FILENAME</span><span class="si">}</span><span class="s2"> or config.yml). &quot;</span>
+            <span class="sa">f</span><span class="s2">&quot;Outside a deployment, name the lock directory with </span><span class="si">{</span><span class="n">LOCK_DIR_ENV_VAR</span><span class="si">}</span><span class="s2">.&quot;</span>
+        <span class="p">)</span>
+    <span class="k">return</span> <span class="n">root</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">_Base</span><span class="p">(</span><span class="n">NamedTuple</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Where the lock directory is.</span>
+
+<span class="sd">    Attributes:</span>
+<span class="sd">        path: The directory opened as named.</span>
+<span class="sd">        levels: The shared levels under it that lead to the lock directory.</span>
+<span class="sd">        label: How a refusal names the lock directory.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+    <span class="n">path</span><span class="p">:</span> <span class="n">Path</span>
+    <span class="n">levels</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span>
+    <span class="n">label</span><span class="p">:</span> <span class="nb">str</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_lock_base</span><span class="p">(</span><span class="n">root</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">_Base</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Where the lock directory is, resolved as the module doc states.</span>
+
+<span class="sd">    *root*, else :data:`LOCK_DIR_ENV_VAR`, is a base with no level of its own;</span>
+<span class="sd">    a deployment repo&#39;s is ``var/`` with the level ``guarded_run``.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        GuardedRunDirError: The given directory is not absolute, or none is</span>
+<span class="sd">            given and there is no deployment repo root.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="n">root</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">text</span><span class="p">,</span> <span class="n">source</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">root</span><span class="p">),</span> <span class="s2">&quot;the run-lock root&quot;</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">text</span><span class="p">,</span> <span class="n">source</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">LOCK_DIR_ENV_VAR</span><span class="p">,</span> <span class="s2">&quot;&quot;</span><span class="p">),</span> <span class="n">LOCK_DIR_ENV_VAR</span>
+    <span class="k">if</span> <span class="n">text</span><span class="o">.</span><span class="n">strip</span><span class="p">():</span>
+        <span class="n">base</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">text</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">base</span><span class="o">.</span><span class="n">is_absolute</span><span class="p">():</span>
+            <span class="k">raise</span> <span class="n">GuardedRunDirError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">source</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">text</span><span class="si">!r}</span><span class="s2"> is not an absolute path; every process must &quot;</span>
+                <span class="s2">&quot;resolve the same lock directory&quot;</span>
+            <span class="p">)</span>
+        <span class="k">return</span> <span class="n">_Base</span><span class="p">(</span><span class="n">base</span><span class="p">,</span> <span class="p">(),</span> <span class="nb">str</span><span class="p">(</span><span class="n">base</span><span class="p">))</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.workspace</span><span class="w"> </span><span class="kn">import</span> <span class="n">_STATE_DIR_NAME</span>
+
+    <span class="k">return</span> <span class="n">_Base</span><span class="p">(</span>
+        <span class="n">_repo_root</span><span class="p">()</span> <span class="o">/</span> <span class="n">_STATE_DIR_NAME</span><span class="p">,</span>
+        <span class="p">(</span><span class="n">GUARDED_RUN_DIR</span><span class="p">,),</span>
+        <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">_STATE_DIR_NAME</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="n">GUARDED_RUN_DIR</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">,</span>
+    <span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_open_levels</span><span class="p">(</span><span class="n">base</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">levels</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span> <span class="o">*</span><span class="p">,</span> <span class="n">create</span><span class="p">:</span> <span class="nb">bool</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Open ``base/levels...``, never through a link at any of *levels*.</span>
+
+<span class="sd">    *base* is opened as named: only the deployment&#39;s owner, or the caller who</span>
+<span class="sd">    named it, places it. Each of *levels* is shared by every identity that runs</span>
+<span class="sd">    on the target, so each is opened relative to its parent&#39;s descriptor and</span>
+<span class="sd">    refused when it is a link. With *create* a missing *base* is created with</span>
+<span class="sd">    the process&#39;s default mode and each missing level at</span>
+<span class="sd">    :data:`GUARDED_RUN_DIR_MODE`, set on the descriptor of the directory this</span>
+<span class="sd">    call created; one that already exists keeps the mode it has, because inside</span>
+<span class="sd">    a container it is the deploy&#39;s, and a concurrent process may have created it.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The open descriptor of the last level.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        GuardedRunDirError: A level is a link or not a directory.</span>
+<span class="sd">        FileNotFoundError: A level is missing and *create* is not set.</span>
+<span class="sd">        OSError: A level cannot be created or opened.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="n">create</span><span class="p">:</span>
+        <span class="n">base</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">parent</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="n">base</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">O_RDONLY</span> <span class="o">|</span> <span class="n">os</span><span class="o">.</span><span class="n">O_DIRECTORY</span> <span class="o">|</span> <span class="n">os</span><span class="o">.</span><span class="n">O_CLOEXEC</span><span class="p">)</span>
+    <span class="n">where</span> <span class="o">=</span> <span class="n">base</span>
+    <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">levels</span><span class="p">:</span>
+        <span class="n">where</span> <span class="o">=</span> <span class="n">where</span> <span class="o">/</span> <span class="n">name</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">made</span> <span class="o">=</span> <span class="kc">False</span>
+            <span class="k">if</span> <span class="n">create</span><span class="p">:</span>
+                <span class="k">try</span><span class="p">:</span>
+                    <span class="n">os</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">dir_fd</span><span class="o">=</span><span class="n">parent</span><span class="p">)</span>
+                    <span class="n">made</span> <span class="o">=</span> <span class="kc">True</span>
+                <span class="k">except</span> <span class="ne">FileExistsError</span><span class="p">:</span>
+                    <span class="c1"># The deploy or a concurrent process made it: it is opened</span>
+                    <span class="c1"># below as it is, and keeps the mode it has.</span>
+                    <span class="k">pass</span>
+            <span class="n">fd</span> <span class="o">=</span> <span class="n">_open_dir</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">dir_fd</span><span class="o">=</span><span class="n">parent</span><span class="p">,</span> <span class="n">where</span><span class="o">=</span><span class="n">where</span><span class="p">)</span>
+        <span class="k">finally</span><span class="p">:</span>
+            <span class="n">os</span><span class="o">.</span><span class="n">close</span><span class="p">(</span><span class="n">parent</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">made</span><span class="p">:</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="n">os</span><span class="o">.</span><span class="n">fchmod</span><span class="p">(</span><span class="n">fd</span><span class="p">,</span> <span class="n">GUARDED_RUN_DIR_MODE</span><span class="p">)</span>
+            <span class="k">except</span> <span class="ne">BaseException</span><span class="p">:</span>
+                <span class="n">os</span><span class="o">.</span><span class="n">close</span><span class="p">(</span><span class="n">fd</span><span class="p">)</span>
+                <span class="k">raise</span>
+        <span class="n">parent</span> <span class="o">=</span> <span class="n">fd</span>
+    <span class="k">return</span> <span class="n">parent</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_open_run_dir</span><span class="p">(</span><span class="n">base</span><span class="p">:</span> <span class="n">_Base</span><span class="p">,</span> <span class="n">target</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">create</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Open *target*&#39;s guarded-run directory under *base*.</span>
+
+<span class="sd">    Only system calls run here, so a caller may hold :data:`_LOCK`.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The directory&#39;s open descriptor, which the caller closes.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        GuardedRunDirError: A level is a link, or the directory cannot be</span>
+<span class="sd">            created or is not writable.</span>
+<span class="sd">        FileNotFoundError: A level is missing and *create* is not set.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">directory</span> <span class="o">=</span> <span class="n">_target_dir</span><span class="p">(</span><span class="n">base</span><span class="p">,</span> <span class="n">target</span><span class="p">)</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">fd</span> <span class="o">=</span> <span class="n">_open_levels</span><span class="p">(</span><span class="n">base</span><span class="o">.</span><span class="n">path</span><span class="p">,</span> <span class="p">(</span><span class="o">*</span><span class="n">base</span><span class="o">.</span><span class="n">levels</span><span class="p">,</span> <span class="n">target</span><span class="p">),</span> <span class="n">create</span><span class="o">=</span><span class="n">create</span><span class="p">)</span>
+    <span class="k">except</span> <span class="ne">OSError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">create</span><span class="p">:</span>
+            <span class="k">raise</span>
+        <span class="k">raise</span> <span class="n">GuardedRunDirError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">&quot;guarded runs need </span><span class="si">{</span><span class="n">base</span><span class="o">.</span><span class="n">label</span><span class="si">}</span><span class="s2">: cannot create </span><span class="si">{</span><span class="n">directory</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">exc</span><span class="si">}</span><span class="s2">&quot;</span>
+        <span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">writable</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">access</span><span class="p">(</span><span class="s2">&quot;.&quot;</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">W_OK</span> <span class="o">|</span> <span class="n">os</span><span class="o">.</span><span class="n">X_OK</span><span class="p">,</span> <span class="n">dir_fd</span><span class="o">=</span><span class="n">fd</span><span class="p">)</span>
+    <span class="k">except</span> <span class="ne">BaseException</span><span class="p">:</span>
+        <span class="n">os</span><span class="o">.</span><span class="n">close</span><span class="p">(</span><span class="n">fd</span><span class="p">)</span>
+        <span class="k">raise</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">writable</span><span class="p">:</span>
+        <span class="n">os</span><span class="o">.</span><span class="n">close</span><span class="p">(</span><span class="n">fd</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="n">GuardedRunDirError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;guarded runs need </span><span class="si">{</span><span class="n">base</span><span class="o">.</span><span class="n">label</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">directory</span><span class="si">}</span><span class="s2"> is not writable.&quot;</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">fd</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_target_dir</span><span class="p">(</span><span class="n">base</span><span class="p">:</span> <span class="n">_Base</span><span class="p">,</span> <span class="n">target</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Path</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;*target*&#39;s guarded-run directory under *base*, not opened.&quot;&quot;&quot;</span>
+    <span class="k">return</span> <span class="n">base</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">joinpath</span><span class="p">(</span><span class="o">*</span><span class="n">base</span><span class="o">.</span><span class="n">levels</span><span class="p">,</span> <span class="n">target</span><span class="p">)</span>
+
+
+<div class="viewcode-block" id="guarded_run_dir">
+<a class="viewcode-back" href="../../reference/connectors-api/write-safety.html#osprey_connectors.run_lock.guarded_run_dir">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">guarded_run_dir</span><span class="p">(</span><span class="n">target</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">root</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Path</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The directory holding the run lock of *target*, existing and writable.</span>
+
+<span class="sd">    ``&lt;lock directory&gt;/&lt;target name&gt;/``, the lock directory resolved as the</span>
+<span class="sd">    module doc states, created when missing.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        target: The target the run is for, or ``None`` for the process&#39;s own</span>
+<span class="sd">            stamp (see :func:`guarded_run_target`).</span>
+<span class="sd">        root: The lock directory, holding one subdirectory per target; ``None``</span>
+<span class="sd">            reads :data:`LOCK_DIR_ENV_VAR`, then the deployment repo root.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The absolute directory.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        GuardedRunDirError: No lock directory resolves, or the directory cannot</span>
+<span class="sd">            be created or is not writable, or a guarded-run level is a link.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">base</span> <span class="o">=</span> <span class="n">_lock_base</span><span class="p">(</span><span class="n">root</span><span class="p">)</span>
+    <span class="n">name</span> <span class="o">=</span> <span class="n">guarded_run_target</span><span class="p">(</span><span class="n">target</span><span class="p">)</span>
+    <span class="n">os</span><span class="o">.</span><span class="n">close</span><span class="p">(</span><span class="n">_open_run_dir</span><span class="p">(</span><span class="n">base</span><span class="p">,</span> <span class="n">name</span><span class="p">))</span>
+    <span class="k">return</span> <span class="n">_target_dir</span><span class="p">(</span><span class="n">base</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="target_limits_off">
+<a class="viewcode-back" href="../../reference/connectors-api/write-safety.html#osprey_connectors.run_lock.target_limits_off">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">target_limits_off</span><span class="p">(</span><span class="n">target</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Whether limits checking is explicitly off for the control target *target*.</span>
+
+<span class="sd">    The target&#39;s limits posture</span>
+<span class="sd">    (:func:`osprey_connectors.types.target_limits_posture`) over the resolved</span>
+<span class="sd">    config&#39;s ``control_system`` section: off only when the posture is complete</span>
+<span class="sd">    and states ``enabled: false``. Silence and an unreadable block are not off.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        target: A control-target name, as :func:`guarded_run_target` resolves it.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        ``True`` only for a complete posture with ``enabled`` ``False``.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.types</span><span class="w"> </span><span class="kn">import</span> <span class="n">target_limits_posture</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.workspace</span><span class="w"> </span><span class="kn">import</span> <span class="n">load_osprey_config</span>
+
+    <span class="n">section</span> <span class="o">=</span> <span class="n">load_osprey_config</span><span class="p">()</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;control_system&quot;</span><span class="p">)</span>
+    <span class="n">posture</span> <span class="o">=</span> <span class="n">target_limits_posture</span><span class="p">(</span><span class="n">section</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">section</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="k">else</span> <span class="p">{},</span> <span class="n">target</span><span class="p">)</span>
+    <span class="k">return</span> <span class="ow">not</span> <span class="n">posture</span><span class="o">.</span><span class="n">incomplete</span> <span class="ow">and</span> <span class="n">posture</span><span class="o">.</span><span class="n">enabled</span> <span class="ow">is</span> <span class="kc">False</span></div>
+
+
+
+<span class="c1"># -- the holder record ---------------------------------------------------------------</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_utc_now</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The current UTC time as ISO-8601 to the second.&quot;&quot;&quot;</span>
+    <span class="k">return</span> <span class="n">time</span><span class="o">.</span><span class="n">strftime</span><span class="p">(</span><span class="s2">&quot;%Y-%m-</span><span class="si">%d</span><span class="s2">T%H:%M:%SZ&quot;</span><span class="p">,</span> <span class="n">time</span><span class="o">.</span><span class="n">gmtime</span><span class="p">())</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_write_holder</span><span class="p">(</span>
+    <span class="n">fd</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">owner</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">target</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">identity</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">tool</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Record this process as the holder in the lock file ``fd`` it has locked.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The ``started`` time the record holds.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">started</span> <span class="o">=</span> <span class="n">_utc_now</span><span class="p">()</span>
+    <span class="n">record</span> <span class="o">=</span> <span class="p">{</span>
+        <span class="s2">&quot;pid&quot;</span><span class="p">:</span> <span class="n">os</span><span class="o">.</span><span class="n">getpid</span><span class="p">(),</span>
+        <span class="s2">&quot;started&quot;</span><span class="p">:</span> <span class="n">started</span><span class="p">,</span>
+        <span class="s2">&quot;owner&quot;</span><span class="p">:</span> <span class="n">owner</span><span class="p">,</span>
+        <span class="s2">&quot;target&quot;</span><span class="p">:</span> <span class="n">target</span><span class="p">,</span>
+        <span class="s2">&quot;identity&quot;</span><span class="p">:</span> <span class="n">identity</span><span class="p">,</span>
+        <span class="s2">&quot;tool&quot;</span><span class="p">:</span> <span class="n">tool</span><span class="p">,</span>
+    <span class="p">}</span>
+    <span class="n">holder</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">record</span><span class="p">)</span><span class="o">.</span><span class="n">encode</span><span class="p">(</span><span class="s2">&quot;utf-8&quot;</span><span class="p">)</span>
+    <span class="n">os</span><span class="o">.</span><span class="n">ftruncate</span><span class="p">(</span><span class="n">fd</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>
+    <span class="n">os</span><span class="o">.</span><span class="n">pwrite</span><span class="p">(</span><span class="n">fd</span><span class="p">,</span> <span class="n">holder</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">started</span>
+
+
+<span class="c1">#: What :func:`_read_holder` answers when the record cannot be read.</span>
+<span class="n">_UNKNOWN_HOLDER</span><span class="p">:</span> <span class="n">Final</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="kc">None</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="kc">None</span><span class="p">]]</span> <span class="o">=</span> <span class="p">(</span>
+    <span class="kc">None</span><span class="p">,</span>
+    <span class="kc">None</span><span class="p">,</span>
+    <span class="kc">None</span><span class="p">,</span>
+    <span class="kc">None</span><span class="p">,</span>
+    <span class="kc">None</span><span class="p">,</span>
+    <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_read_holder</span><span class="p">(</span>
+    <span class="n">fd</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The ``(pid, started, owner, target, identity, tool)`` the lock file ``fd`` records.</span>
+
+<span class="sd">    A key the record does not hold, or holds with the wrong type, is ``None``;</span>
+<span class="sd">    a key it holds beyond these is ignored.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">holder</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">pread</span><span class="p">(</span><span class="n">fd</span><span class="p">,</span> <span class="n">_RECORD_READ_LIMIT</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span> <span class="ow">or</span> <span class="sa">b</span><span class="s2">&quot;null&quot;</span><span class="p">)</span>
+    <span class="k">except</span> <span class="p">(</span><span class="ne">OSError</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">_UNKNOWN_HOLDER</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">holder</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">_UNKNOWN_HOLDER</span>
+    <span class="n">pid</span> <span class="o">=</span> <span class="n">holder</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;pid&quot;</span><span class="p">)</span>
+    <span class="n">texts</span> <span class="o">=</span> <span class="p">[</span><span class="n">holder</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">key</span><span class="p">)</span> <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;started&quot;</span><span class="p">,</span> <span class="s2">&quot;owner&quot;</span><span class="p">,</span> <span class="s2">&quot;target&quot;</span><span class="p">,</span> <span class="s2">&quot;identity&quot;</span><span class="p">,</span> <span class="s2">&quot;tool&quot;</span><span class="p">)]</span>
+    <span class="n">started</span><span class="p">,</span> <span class="n">owner</span><span class="p">,</span> <span class="n">target</span><span class="p">,</span> <span class="n">identity</span><span class="p">,</span> <span class="n">tool</span> <span class="o">=</span> <span class="p">[</span><span class="n">v</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">v</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span> <span class="k">for</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">texts</span><span class="p">]</span>
+    <span class="k">return</span> <span class="p">(</span>
+        <span class="n">pid</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">pid</span><span class="p">,</span> <span class="nb">int</span><span class="p">)</span> <span class="ow">and</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">pid</span><span class="p">,</span> <span class="nb">bool</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">started</span><span class="p">,</span>
+        <span class="n">owner</span><span class="p">,</span>
+        <span class="n">target</span><span class="p">,</span>
+        <span class="n">identity</span><span class="p">,</span>
+        <span class="n">tool</span><span class="p">,</span>
+    <span class="p">)</span>
+
+
+<span class="c1"># -- the lock ------------------------------------------------------------------------</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_release</span><span class="p">(</span><span class="n">hold</span><span class="p">:</span> <span class="n">_Hold</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Release *hold*.</span>
+
+<span class="sd">    Does nothing when *hold* is not the one this process holds: a forked child</span>
+<span class="sd">    closed its copy at the fork.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">with</span> <span class="n">_LOCK</span><span class="p">:</span>
+        <span class="n">state</span> <span class="o">=</span> <span class="n">_STATE</span>
+        <span class="k">if</span> <span class="n">state</span><span class="o">.</span><span class="n">hold</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">hold</span><span class="p">:</span>
+            <span class="k">return</span>
+        <span class="c1"># The shared description is unlocked while the run state still names</span>
+        <span class="c1"># its descriptor, and forgotten only after: a child forked before the</span>
+        <span class="c1"># unlock closes its copy, and one forked after holds a copy that locks</span>
+        <span class="c1"># nothing.</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">with</span> <span class="n">contextlib</span><span class="o">.</span><span class="n">suppress</span><span class="p">(</span><span class="ne">OSError</span><span class="p">):</span>
+                <span class="n">os</span><span class="o">.</span><span class="n">ftruncate</span><span class="p">(</span><span class="n">hold</span><span class="o">.</span><span class="n">fd</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>
+            <span class="n">fcntl</span><span class="o">.</span><span class="n">flock</span><span class="p">(</span><span class="n">hold</span><span class="o">.</span><span class="n">fd</span><span class="p">,</span> <span class="n">fcntl</span><span class="o">.</span><span class="n">LOCK_UN</span><span class="p">)</span>
+        <span class="k">finally</span><span class="p">:</span>
+            <span class="n">state</span><span class="o">.</span><span class="n">hold</span> <span class="o">=</span> <span class="kc">None</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="n">os</span><span class="o">.</span><span class="n">close</span><span class="p">(</span><span class="n">hold</span><span class="o">.</span><span class="n">fd</span><span class="p">)</span>
+            <span class="k">finally</span><span class="p">:</span>
+                <span class="n">os</span><span class="o">.</span><span class="n">close</span><span class="p">(</span><span class="n">hold</span><span class="o">.</span><span class="n">dir_fd</span><span class="p">)</span>
+
+
+<div class="viewcode-block" id="lock">
+<a class="viewcode-back" href="../../reference/connectors-api/write-safety.html#osprey_connectors.run_lock.lock">[docs]</a>
+<span class="nd">@contextlib</span><span class="o">.</span><span class="n">contextmanager</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">lock</span><span class="p">(</span>
+    <span class="n">target</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">join</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">context</span><span class="p">:</span> <span class="n">ActionContext</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">root</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Iterator</span><span class="p">[</span><span class="n">Path</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Hold *target*&#39;s run lock for the body.</span>
+
+<span class="sd">    The lock is taken without blocking. Its holder record (pid, started, the</span>
+<span class="sd">    context&#39;s owner, the target, the process&#39;s control identity from</span>
+<span class="sd">    :data:`ENV_CONTROL_IDENTITY` and the context&#39;s tool) is written into the</span>
+<span class="sd">    lock file and emptied on release. The hold keeps *context*; a context whose</span>
+<span class="sd">    ``target`` or ``approved_target`` is not the resolved target, or whose</span>
+<span class="sd">    ``limits_off`` is not :func:`target_limits_off` of it, is refused before</span>
+<span class="sd">    anything is opened. The lock is held by this process, not by the thread</span>
+<span class="sd">    that took it: a thread or task the body starts runs under it. A process</span>
+<span class="sd">    holds one run lock at a time; asking again, from any thread, is busy like</span>
+<span class="sd">    any second run, and asking for another target is refused. With *join* a</span>
+<span class="sd">    caller runs under the hold this process already has on *target*, taking</span>
+<span class="sd">    and releasing nothing, and takes the lock as without it when the process</span>
+<span class="sd">    holds none. A join without a context runs under the held context</span>
+<span class="sd">    unchanged; a join with a context other than the held one is refused. A</span>
+<span class="sd">    forked child holds nothing; a child started with ``subprocess`` or</span>
+<span class="sd">    ``exec`` never inherits the lock, because the lock&#39;s descriptor is not</span>
+<span class="sd">    inheritable (PEP 446).</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        target: The target the run is for, or ``None`` for the process&#39;s own</span>
+<span class="sd">            stamp (see :func:`guarded_run_target`).</span>
+<span class="sd">        join: Run under this process&#39;s hold on *target* when it has one.</span>
+<span class="sd">        context: Whose run this is and on what target it was admitted.</span>
+<span class="sd">        root: The lock directory, holding one subdirectory per target; ``None``</span>
+<span class="sd">            reads :data:`LOCK_DIR_ENV_VAR`, then the deployment repo root.</span>
+
+<span class="sd">    Yields:</span>
+<span class="sd">        The target&#39;s guarded-run directory.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        OspreyWriteRefused: This is a readonly run; no lock was taken.</span>
+<span class="sd">        RuntimeError: This process holds the run lock on another target;</span>
+<span class="sd">            *context* names another target than the resolved one, or says</span>
+<span class="sd">            limits checking is off when the target&#39;s posture does not (or the</span>
+<span class="sd">            reverse); or a join names a context other than the held one.</span>
+<span class="sd">        GuardedRunDirError: The target is not a control target, no lock</span>
+<span class="sd">            directory resolves, a directory on the way is a link, or the lock</span>
+<span class="sd">            is a link, has more than one hard link or is not a regular file.</span>
+<span class="sd">        OspreyRunBusy: Another run holds the target&#39;s lock.</span>
+<span class="sd">        OSError: The lock could not be opened.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.posture_env</span><span class="w"> </span><span class="kn">import</span> <span class="n">is_readonly_run</span>
+
+    <span class="k">if</span> <span class="n">is_readonly_run</span><span class="p">():</span>
+        <span class="k">raise</span> <span class="n">OspreyWriteRefused</span><span class="p">(</span><span class="n">_READONLY_REASON</span><span class="p">)</span>
+    <span class="n">name</span> <span class="o">=</span> <span class="n">guarded_run_target</span><span class="p">(</span><span class="n">target</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">context</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="p">(</span><span class="n">context</span><span class="o">.</span><span class="n">target</span> <span class="o">!=</span> <span class="n">name</span> <span class="ow">or</span> <span class="n">context</span><span class="o">.</span><span class="n">approved_target</span> <span class="o">!=</span> <span class="n">name</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">&quot;a run on </span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> cannot hold a context for target </span><span class="si">{</span><span class="n">context</span><span class="o">.</span><span class="n">target</span><span class="si">}</span><span class="s2"> &quot;</span>
+            <span class="sa">f</span><span class="s2">&quot;admitted on </span><span class="si">{</span><span class="n">context</span><span class="o">.</span><span class="n">approved_target</span><span class="si">}</span><span class="s2">&quot;</span>
+        <span class="p">)</span>
+    <span class="k">if</span> <span class="n">context</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">context</span><span class="o">.</span><span class="n">limits_off</span> <span class="o">!=</span> <span class="n">target_limits_off</span><span class="p">(</span><span class="n">name</span><span class="p">):</span>
+        <span class="n">said</span> <span class="o">=</span> <span class="s2">&quot;off&quot;</span> <span class="k">if</span> <span class="n">context</span><span class="o">.</span><span class="n">limits_off</span> <span class="k">else</span> <span class="s2">&quot;on&quot;</span>
+        <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">&quot;a run on </span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> cannot hold a context that says limits checking is </span><span class="si">{</span><span class="n">said</span><span class="si">}</span><span class="s2">: &quot;</span>
+            <span class="sa">f</span><span class="s2">&quot;the target&#39;s limits posture says otherwise&quot;</span>
+        <span class="p">)</span>
+    <span class="n">identity</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">ENV_CONTROL_IDENTITY</span><span class="p">)</span> <span class="ow">or</span> <span class="kc">None</span>
+    <span class="n">owner</span> <span class="o">=</span> <span class="kc">None</span> <span class="k">if</span> <span class="n">context</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">context</span><span class="o">.</span><span class="n">owner</span>
+    <span class="n">tool</span> <span class="o">=</span> <span class="kc">None</span> <span class="k">if</span> <span class="n">context</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">context</span><span class="o">.</span><span class="n">tool</span>
+    <span class="n">base</span> <span class="o">=</span> <span class="n">_lock_base</span><span class="p">(</span><span class="n">root</span><span class="p">)</span>
+    <span class="n">directory</span> <span class="o">=</span> <span class="n">_target_dir</span><span class="p">(</span><span class="n">base</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span>
+    <span class="n">where</span> <span class="o">=</span> <span class="n">directory</span> <span class="o">/</span> <span class="n">LOCK_FILE_NAME</span>
+    <span class="n">_register_fork_hook</span><span class="p">()</span>
+    <span class="n">hold</span><span class="p">:</span> <span class="n">_Hold</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="k">with</span> <span class="n">_LOCK</span><span class="p">:</span>
+        <span class="n">held</span> <span class="o">=</span> <span class="n">_STATE</span><span class="o">.</span><span class="n">hold</span>
+        <span class="k">if</span> <span class="n">held</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">held</span><span class="o">.</span><span class="n">target</span> <span class="o">!=</span> <span class="n">name</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;this process holds the run lock on </span><span class="si">{</span><span class="n">held</span><span class="o">.</span><span class="n">target</span><span class="si">}</span><span class="s2">; it cannot take one on </span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2">&quot;</span>
+            <span class="p">)</span>
+        <span class="n">joined</span> <span class="o">=</span> <span class="n">join</span> <span class="ow">and</span> <span class="n">held</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+        <span class="k">if</span> <span class="n">held</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">joined</span> <span class="ow">and</span> <span class="n">context</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">context</span> <span class="o">!=</span> <span class="n">held</span><span class="o">.</span><span class="n">context</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;this process holds the run lock on </span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> under another context; &quot;</span>
+                <span class="s2">&quot;a join runs under the held one&quot;</span>
+            <span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">joined</span><span class="p">:</span>
+            <span class="n">dir_fd</span> <span class="o">=</span> <span class="n">_open_run_dir</span><span class="p">(</span><span class="n">base</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="n">fd</span><span class="p">,</span> <span class="n">_created</span> <span class="o">=</span> <span class="n">_open_regular</span><span class="p">(</span>
+                    <span class="n">LOCK_FILE_NAME</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">O_RDWR</span><span class="p">,</span> <span class="n">dir_fd</span><span class="o">=</span><span class="n">dir_fd</span><span class="p">,</span> <span class="n">where</span><span class="o">=</span><span class="n">where</span><span class="p">,</span> <span class="n">create</span><span class="o">=</span><span class="kc">True</span>
+                <span class="p">)</span>
+                <span class="k">try</span><span class="p">:</span>
+                    <span class="k">try</span><span class="p">:</span>
+                        <span class="n">fcntl</span><span class="o">.</span><span class="n">flock</span><span class="p">(</span><span class="n">fd</span><span class="p">,</span> <span class="n">fcntl</span><span class="o">.</span><span class="n">LOCK_EX</span> <span class="o">|</span> <span class="n">fcntl</span><span class="o">.</span><span class="n">LOCK_NB</span><span class="p">)</span>
+                    <span class="k">except</span> <span class="ne">BlockingIOError</span><span class="p">:</span>
+                        <span class="k">raise</span> <span class="n">OspreyRunBusy</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">directory</span><span class="p">),</span> <span class="o">*</span><span class="n">_read_holder</span><span class="p">(</span><span class="n">fd</span><span class="p">))</span> <span class="kn">from</span><span class="w"> </span><span class="kc">None</span>
+                    <span class="k">try</span><span class="p">:</span>
+                        <span class="n">started</span> <span class="o">=</span> <span class="n">_write_holder</span><span class="p">(</span><span class="n">fd</span><span class="p">,</span> <span class="n">owner</span><span class="p">,</span> <span class="n">name</span><span class="p">,</span> <span class="n">identity</span><span class="p">,</span> <span class="n">tool</span><span class="p">)</span>
+                    <span class="k">except</span> <span class="ne">BaseException</span><span class="p">:</span>
+                        <span class="k">with</span> <span class="n">contextlib</span><span class="o">.</span><span class="n">suppress</span><span class="p">(</span><span class="ne">OSError</span><span class="p">):</span>
+                            <span class="n">os</span><span class="o">.</span><span class="n">ftruncate</span><span class="p">(</span><span class="n">fd</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>
+                        <span class="k">raise</span>
+                <span class="k">except</span> <span class="ne">BaseException</span><span class="p">:</span>
+                    <span class="n">os</span><span class="o">.</span><span class="n">close</span><span class="p">(</span><span class="n">fd</span><span class="p">)</span>
+                    <span class="k">raise</span>
+            <span class="k">except</span> <span class="ne">BaseException</span><span class="p">:</span>
+                <span class="n">os</span><span class="o">.</span><span class="n">close</span><span class="p">(</span><span class="n">dir_fd</span><span class="p">)</span>
+                <span class="k">raise</span>
+            <span class="n">hold</span> <span class="o">=</span> <span class="n">_Hold</span><span class="p">(</span>
+                <span class="n">target</span><span class="o">=</span><span class="n">name</span><span class="p">,</span>
+                <span class="n">directory</span><span class="o">=</span><span class="n">directory</span><span class="p">,</span>
+                <span class="n">fd</span><span class="o">=</span><span class="n">fd</span><span class="p">,</span>
+                <span class="n">started</span><span class="o">=</span><span class="n">started</span><span class="p">,</span>
+                <span class="n">dir_fd</span><span class="o">=</span><span class="n">dir_fd</span><span class="p">,</span>
+                <span class="n">context</span><span class="o">=</span><span class="n">context</span><span class="p">,</span>
+            <span class="p">)</span>
+            <span class="n">_STATE</span><span class="o">.</span><span class="n">hold</span> <span class="o">=</span> <span class="n">hold</span>
+    <span class="k">if</span> <span class="n">hold</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="c1"># Joined: the hold is the process&#39;s, released by whoever took it.</span>
+        <span class="k">yield</span> <span class="n">directory</span>
+        <span class="k">return</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">yield</span> <span class="n">directory</span>
+    <span class="k">finally</span><span class="p">:</span>
+        <span class="n">_release</span><span class="p">(</span><span class="n">hold</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="held_context">
+<a class="viewcode-back" href="../../reference/connectors-api/write-safety.html#osprey_connectors.run_lock.held_context">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">held_context</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">ActionContext</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The :class:`ActionContext` of the run lock this process holds.</span>
+
+<span class="sd">    ``None`` when the process holds no run lock, or holds one taken without a</span>
+<span class="sd">    context.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">with</span> <span class="n">_LOCK</span><span class="p">:</span>
+        <span class="n">hold</span> <span class="o">=</span> <span class="n">_STATE</span><span class="o">.</span><span class="n">hold</span>
+    <span class="k">return</span> <span class="kc">None</span> <span class="k">if</span> <span class="n">hold</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">hold</span><span class="o">.</span><span class="n">context</span></div>
+
+</pre></div>
+
+                </article>
+              
+              
+              
+              
+              
+                <footer class="prev-next-footer d-print-none">
+                  
+<div class="prev-next-area">
+</div>
+                </footer>
+              
+            </div>
+            
+            
+              
+            
+          </div>
+          <footer class="bd-footer-content">
+            
+          </footer>
+        
+      </main>
+    </div>
+  </div>
+  
+  <!-- Scripts loaded after <body> so the DOM is not blocked -->
+  <script defer src="../../_static/scripts/bootstrap.js?digest=8878045cc6db502f8baf"></script>
+<script defer src="../../_static/scripts/pydata-sphinx-theme.js?digest=8878045cc6db502f8baf"></script>
+
+  <footer class="bd-footer">
+<div class="bd-footer__inner bd-page-width">
+  
+    <div class="footer-items__start">
+      
+        <div class="footer-item">
+
+  <p class="copyright">
+    
+      © Copyright 2026, Osprey Developer Team.
+      <br/>
+    
+  </p>
+</div>
+      
+        <div class="footer-item">
+
+  <p class="sphinx-version">
+    Created using <a href="https://www.sphinx-doc.org/">Sphinx</a> 9.0.4.
+    <br/>
+  </p>
+</div>
+      
+    </div>
+  
+  
+  
+    <div class="footer-items__end">
+      
+        <div class="footer-item">
+<p class="theme-version">
+  <!-- # L10n: Setting the PST URL as an argument as this does not need to be localized -->
+  Built with the <a href="https://pydata-sphinx-theme.readthedocs.io/en/stable/index.html">PyData Sphinx Theme</a> 0.16.1.
+</p></div>
+      
+    </div>
+  
+</div>
+
+  </footer>
+  </body>
+</html>

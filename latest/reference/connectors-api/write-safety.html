@@ -496,7 +496,9 @@
 run, the write switch, a program’s bounded write authorization, held sessions,
 the refusal words, which machine a write lands on, waiting for a readback
 to settle, and firing a command: writing it once and waiting for its status to
-report that what it started is over. <a class="reference internal" href="../../architecture/safety-chain.html"><span class="doc">Safety Chain</span></a> describes how they fit together.</p>
+report that what it started is over. A run, not a single write, also holds
+its target’s run lock, which admits one read-write run per target.
+<a class="reference internal" href="../../architecture/safety-chain.html"><span class="doc">Safety Chain</span></a> describes how they fit together.</p>
 <p id="module-osprey_connectors.posture_env">The read-only run, as the environment carries it.</p>
 <p>A deployment started read-only, and the python executor’s sandbox subprocess
 for a run submitted with <code class="docutils literal notranslate"><span class="pre">execution_mode=&quot;readonly&quot;</span></code>, both set
@@ -2905,6 +2907,354 @@ synthetic <a class="reference internal" href="#osprey_connectors.session_hold.UN
 </dl>
 </dd></dl>
 
+<p id="module-osprey_connectors.run_lock">The run lock: one read-write run per control target.</p>
+<p>A read-write run (a script, a pyAML measurement, a Bluesky plan) holds its
+control target’s run lock for the whole run, so one control target is driven
+by one run at a time, whichever process or container of the deployment started it.
+A single write outside a run takes no lock and is not checked against it.
+Nothing here records or restores a setpoint: a run that is killed or fails
+leaves the control target where it stopped.</p>
+<p><strong>Taking it.</strong> <code class="docutils literal notranslate"><span class="pre">with</span> <span class="pre">lock(target,</span> <span class="pre">context=...)</span></code> takes the lock without
+waiting and releases it when the body ends. A second run on the target raises
+<a class="reference internal" href="#osprey_connectors.run_lock.OspreyRunBusy" title="osprey_connectors.run_lock.OspreyRunBusy"><code class="xref py py-class docutils literal notranslate"><span class="pre">OspreyRunBusy</span></code></a>; a readonly run raises <a class="reference internal" href="#osprey_connectors.run_lock.OspreyWriteRefused" title="osprey_connectors.run_lock.OspreyWriteRefused"><code class="xref py py-class docutils literal notranslate"><span class="pre">OspreyWriteRefused</span></code></a>
+before the lock is taken. The lock belongs to the process, not the thread: a
+process holds one run lock at a time, and code that runs under the process’s
+hold says so with <code class="docutils literal notranslate"><span class="pre">lock(target,</span> <span class="pre">join=True)</span></code>. <a class="reference internal" href="#osprey_connectors.run_lock.held_context" title="osprey_connectors.run_lock.held_context"><code class="xref py py-func docutils literal notranslate"><span class="pre">held_context()</span></code></a> gives the
+held run’s <a class="reference internal" href="#osprey_connectors.run_lock.ActionContext" title="osprey_connectors.run_lock.ActionContext"><code class="xref py py-class docutils literal notranslate"><span class="pre">ActionContext</span></code></a>.</p>
+<p><strong>The target.</strong> The lock is keyed by the target name (<code class="docutils literal notranslate"><span class="pre">live</span></code>, <code class="docutils literal notranslate"><span class="pre">va</span></code> or
+<code class="docutils literal notranslate"><span class="pre">standin</span></code>), so two runs aimed at one control target contend for one lock
+however each was launched. <code class="docutils literal notranslate"><span class="pre">None</span></code> reads the process’s stamp
+(<code class="docutils literal notranslate"><span class="pre">OSPREY_CONTROL_TARGET</span></code>); an unstamped process is on the deployment’s
+default target.</p>
+<p><strong>The lock directory.</strong> The lock file is <code class="docutils literal notranslate"><span class="pre">&lt;lock</span> <span class="pre">directory&gt;/&lt;target&gt;/run.lock</span></code>.
+Every process of the deployment must resolve the same file, so the lock
+directory is deployment-wide. It is, in this order:</p>
+<ol class="arabic simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">root</span></code>, when given;</p></li>
+<li><p><a class="reference internal" href="#osprey_connectors.run_lock.LOCK_DIR_ENV_VAR" title="osprey_connectors.run_lock.LOCK_DIR_ENV_VAR"><code class="xref py py-data docutils literal notranslate"><span class="pre">LOCK_DIR_ENV_VAR</span></code></a> (<code class="docutils literal notranslate"><span class="pre">OSPREY_GUARDED_RUN_DIR</span></code>), when set and not blank;</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">&lt;project</span> <span class="pre">root&gt;/var/guarded_run</span></code>, when the process belongs to a deployment
+repo (one holding <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> or a rendered config).</p></li>
+</ol>
+<p>With none of these the call raises <a class="reference internal" href="#osprey_connectors.run_lock.GuardedRunDirError" title="osprey_connectors.run_lock.GuardedRunDirError"><code class="xref py py-class docutils literal notranslate"><span class="pre">GuardedRunDirError</span></code></a>: there is no
+default directory, and no run without a lock. A relative <code class="docutils literal notranslate"><span class="pre">root</span></code> or variable
+is refused. The deploy provisions <code class="docutils literal notranslate"><span class="pre">var/guarded_run</span></code> on the host and binds it
+at the same place in every container that runs the agent; a missing directory
+is created, each guarded-run level at <a class="reference internal" href="#osprey_connectors.run_lock.GUARDED_RUN_DIR_MODE" title="osprey_connectors.run_lock.GUARDED_RUN_DIR_MODE"><code class="xref py py-data docutils literal notranslate"><span class="pre">GUARDED_RUN_DIR_MODE</span></code></a>.</p>
+<p><strong>Busy.</strong> While a run holds the lock, <code class="docutils literal notranslate"><span class="pre">run.lock</span></code> holds its holder record,
+one JSON object with the keys <code class="docutils literal notranslate"><span class="pre">pid</span></code>, <code class="docutils literal notranslate"><span class="pre">started</span></code> (ISO-8601 UTC), <code class="docutils literal notranslate"><span class="pre">owner</span></code>,
+<code class="docutils literal notranslate"><span class="pre">target</span></code>, <code class="docutils literal notranslate"><span class="pre">identity</span></code> and <code class="docutils literal notranslate"><span class="pre">tool</span></code>, emptied on release. A reader ignores a
+key it does not know, and treats a missing key or one of another type as
+unknown. <a class="reference internal" href="#osprey_connectors.run_lock.OspreyRunBusy" title="osprey_connectors.run_lock.OspreyRunBusy"><code class="xref py py-class docutils literal notranslate"><span class="pre">OspreyRunBusy</span></code></a> names what the record names, one fact a line:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">target</span> <span class="n">live</span> <span class="ow">is</span> <span class="n">busy</span><span class="p">:</span> <span class="n">a</span> <span class="n">Bluesky</span> <span class="n">plan</span> <span class="ow">is</span> <span class="n">running</span> <span class="n">on</span> <span class="n">it</span>
+<span class="n">owner</span> <span class="n">alice</span>
+<span class="n">since</span> <span class="mi">2026</span><span class="o">-</span><span class="mi">12</span><span class="o">-</span><span class="mi">17</span><span class="n">T09</span><span class="p">:</span><span class="mi">30</span><span class="p">:</span><span class="mi">00</span><span class="n">Z</span>
+<span class="n">pid</span> <span class="mi">4711</span>
+<span class="n">identity</span> <span class="n">ops</span>
+<span class="n">lock</span> <span class="o">/</span><span class="n">srv</span><span class="o">/</span><span class="n">deploy</span><span class="o">/</span><span class="n">var</span><span class="o">/</span><span class="n">guarded_run</span><span class="o">/</span><span class="n">live</span>
+</pre></div>
+</div>
+<dl class="py data">
+<dt class="sig sig-object py" id="osprey_connectors.run_lock.BLUESKY_PLAN_TOOL">
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.run_lock.</span></span><span class="sig-name descname"><span class="pre">BLUESKY_PLAN_TOOL</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Final</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'bluesky_plan'</span></span><a class="headerlink" href="#osprey_connectors.run_lock.BLUESKY_PLAN_TOOL" title="Link to this definition">#</a></dt>
+<dd><p>The tool a Bluesky plan’s hold names.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="osprey_connectors.run_lock.ENV_CONTROL_IDENTITY">
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.run_lock.</span></span><span class="sig-name descname"><span class="pre">ENV_CONTROL_IDENTITY</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Final</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'OSPREY_CONTROL_IDENTITY'</span></span><a class="headerlink" href="#osprey_connectors.run_lock.ENV_CONTROL_IDENTITY" title="Link to this definition">#</a></dt>
+<dd><p>The environment variable naming the control identity a process writes as;
+the holder record names it, so a busy run says who holds the target.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="osprey_connectors.run_lock.GUARDED_RUN_DIR">
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.run_lock.</span></span><span class="sig-name descname"><span class="pre">GUARDED_RUN_DIR</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Final</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'guarded_run'</span></span><a class="headerlink" href="#osprey_connectors.run_lock.GUARDED_RUN_DIR" title="Link to this definition">#</a></dt>
+<dd><p>The lock directory’s name under a deployment repo’s state zone (<code class="docutils literal notranslate"><span class="pre">var/</span></code>).</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="osprey_connectors.run_lock.GUARDED_RUN_DIR_MODE">
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.run_lock.</span></span><span class="sig-name descname"><span class="pre">GUARDED_RUN_DIR_MODE</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Final</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">1533</span></span><a class="headerlink" href="#osprey_connectors.run_lock.GUARDED_RUN_DIR_MODE" title="Link to this definition">#</a></dt>
+<dd><p>setgid, so files created
+under it take the directory’s group, and group-writable, so every process of
+the deployment sharing that group can take the lock.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>The mode a guarded-run directory created here gets</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="osprey_connectors.run_lock.LOCK_DIR_ENV_VAR">
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.run_lock.</span></span><span class="sig-name descname"><span class="pre">LOCK_DIR_ENV_VAR</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Final</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'OSPREY_GUARDED_RUN_DIR'</span></span><a class="headerlink" href="#osprey_connectors.run_lock.LOCK_DIR_ENV_VAR" title="Link to this definition">#</a></dt>
+<dd><p>The environment variable naming the lock directory when no <code class="docutils literal notranslate"><span class="pre">root</span></code> is passed.</p>
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="osprey_connectors.run_lock.LOCK_FILE_NAME">
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.run_lock.</span></span><span class="sig-name descname"><span class="pre">LOCK_FILE_NAME</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Final</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'run.lock'</span></span><a class="headerlink" href="#osprey_connectors.run_lock.LOCK_FILE_NAME" title="Link to this definition">#</a></dt>
+<dd><p>The lock a read-write run holds on its target for the whole run.</p>
+</dd></dl>
+
+<dl class="py class">
+<dt class="sig sig-object py" id="osprey_connectors.run_lock.ActionContext">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">osprey_connectors.run_lock.</span></span><span class="sig-name descname"><span class="pre">ActionContext</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">target</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">owner</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">approved_target</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">limits_off</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tool</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/run_lock.html#ActionContext"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.run_lock.ActionContext" title="Link to this definition">#</a></dt>
+<dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></p>
+<p>Whose run a hold is, and on what it was admitted.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Variables<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>target</strong> (<em>str</em>) – The control target the run drives.</p></li>
+<li><p><strong>owner</strong> (<em>str</em><em> | </em><em>None</em>) – The account the run acts for, <code class="docutils literal notranslate"><span class="pre">None</span></code> when it acts for nobody.</p></li>
+<li><p><strong>approved_target</strong> (<em>str</em>) – The target the run was admitted on; a run is never
+admitted on one target and driven on another.</p></li>
+<li><p><strong>limits_off</strong> (<em>bool</em>) – Limits checking is explicitly off for <code class="docutils literal notranslate"><span class="pre">target</span></code>: its
+limits posture is complete and states <code class="docutils literal notranslate"><span class="pre">enabled:</span> <span class="pre">false</span></code>. A fact
+of the deployment, never the caller’s: the lock refuses a context
+whose <code class="docutils literal notranslate"><span class="pre">limits_off</span></code> is not <a class="reference internal" href="#osprey_connectors.run_lock.target_limits_off" title="osprey_connectors.run_lock.target_limits_off"><code class="xref py py-func docutils literal notranslate"><span class="pre">target_limits_off()</span></code></a> of the target.</p></li>
+<li><p><strong>tool</strong> (<em>str</em><em> | </em><em>None</em>) – The tool the run was admitted for (<code class="docutils literal notranslate"><span class="pre">execute</span></code>, <code class="docutils literal notranslate"><span class="pre">execute_file</span></code>,
+<code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code>, <a class="reference internal" href="#osprey_connectors.run_lock.BLUESKY_PLAN_TOOL" title="osprey_connectors.run_lock.BLUESKY_PLAN_TOOL"><code class="xref py py-data docutils literal notranslate"><span class="pre">BLUESKY_PLAN_TOOL</span></code></a>); <code class="docutils literal notranslate"><span class="pre">None</span></code> for a run
+that names none.</p></li>
+</ul>
+</dd>
+</dl>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="osprey_connectors.run_lock.ActionContext.target">
+<span class="sig-name descname"><span class="pre">target</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></span><a class="headerlink" href="#osprey_connectors.run_lock.ActionContext.target" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="osprey_connectors.run_lock.ActionContext.owner">
+<span class="sig-name descname"><span class="pre">owner</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><a class="headerlink" href="#osprey_connectors.run_lock.ActionContext.owner" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="osprey_connectors.run_lock.ActionContext.approved_target">
+<span class="sig-name descname"><span class="pre">approved_target</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></span><a class="headerlink" href="#osprey_connectors.run_lock.ActionContext.approved_target" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="osprey_connectors.run_lock.ActionContext.limits_off">
+<span class="sig-name descname"><span class="pre">limits_off</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">bool</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">False</span></span><a class="headerlink" href="#osprey_connectors.run_lock.ActionContext.limits_off" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="osprey_connectors.run_lock.ActionContext.tool">
+<span class="sig-name descname"><span class="pre">tool</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></span><a class="headerlink" href="#osprey_connectors.run_lock.ActionContext.tool" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="osprey_connectors.run_lock.ActionContext.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">target</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">owner</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">approved_target</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">limits_off</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tool</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#osprey_connectors.run_lock.ActionContext.__init__" title="Link to this definition">#</a></dt>
+<dd><dl class="field-list simple">
+</dl>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py exception">
+<dt class="sig sig-object py" id="osprey_connectors.run_lock.GuardedRunDirError">
+<span class="property"><span class="k"><span class="pre">exception</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">osprey_connectors.run_lock.</span></span><span class="sig-name descname"><span class="pre">GuardedRunDirError</span></span><a class="reference internal" href="../../_modules/osprey_connectors/run_lock.html#GuardedRunDirError"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.run_lock.GuardedRunDirError" title="Link to this definition">#</a></dt>
+<dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">RuntimeError</span></code></p>
+<p>The guarded-run directory for a target cannot be resolved or written.</p>
+</dd></dl>
+
+<dl class="py exception">
+<dt class="sig sig-object py" id="osprey_connectors.run_lock.OspreyRunBusy">
+<span class="property"><span class="k"><span class="pre">exception</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">osprey_connectors.run_lock.</span></span><span class="sig-name descname"><span class="pre">OspreyRunBusy</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">root</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">pid</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">started</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">owner</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">target</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">identity</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tool</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/run_lock.html#OspreyRunBusy"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.run_lock.OspreyRunBusy" title="Link to this definition">#</a></dt>
+<dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">Exception</span></code></p>
+<p>Another guarded run holds the target’s run lock; this run did not start.</p>
+<p>Every holder field is <code class="docutils literal notranslate"><span class="pre">None</span></code> when the record does not name it.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Variables<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>root</strong> – The guarded-run directory holding the lock.</p></li>
+<li><p><strong>pid</strong> – The holder’s process id as its record names it, <code class="docutils literal notranslate"><span class="pre">None</span></code> when the
+record could not be read.</p></li>
+<li><p><strong>started</strong> – When the holder took the lock (ISO-8601), <code class="docutils literal notranslate"><span class="pre">None</span></code> when unknown.</p></li>
+<li><p><strong>owner</strong> – The account the holder’s run acts for.</p></li>
+<li><p><strong>target</strong> – The control target the holder’s run drives.</p></li>
+<li><p><strong>identity</strong> – The control identity the holder writes as.</p></li>
+<li><p><strong>tool</strong> – The tool the holder’s run was admitted for.</p></li>
+</ul>
+</dd>
+</dl>
+<dl class="py method">
+<dt class="sig sig-object py" id="osprey_connectors.run_lock.OspreyRunBusy.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">root</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">pid</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">started</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">owner</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">target</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">identity</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tool</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/run_lock.html#OspreyRunBusy.__init__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.run_lock.OspreyRunBusy.__init__" title="Link to this definition">#</a></dt>
+<dd><dl class="field-list simple">
+</dl>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py exception">
+<dt class="sig sig-object py" id="osprey_connectors.run_lock.OspreyWriteRefused">
+<span class="property"><span class="k"><span class="pre">exception</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">osprey_connectors.run_lock.</span></span><span class="sig-name descname"><span class="pre">OspreyWriteRefused</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">reason</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">channel_address</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/run_lock.html#OspreyWriteRefused"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.run_lock.OspreyWriteRefused" title="Link to this definition">#</a></dt>
+<dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">Exception</span></code></p>
+<p>A write was refused and no value of the call was written.</p>
+<p>Treat it as a stop, not a retry.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Variables<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>reason</strong> – One-line reason taken from the refusal.</p></li>
+<li><p><strong>channel_address</strong> – The refused channel, when the refusal names one.</p></li>
+</ul>
+</dd>
+</dl>
+<dl class="py method">
+<dt class="sig sig-object py" id="osprey_connectors.run_lock.OspreyWriteRefused.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">reason</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">channel_address</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/run_lock.html#OspreyWriteRefused.__init__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.run_lock.OspreyWriteRefused.__init__" title="Link to this definition">#</a></dt>
+<dd><dl class="field-list simple">
+</dl>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="osprey_connectors.run_lock.guarded_run_dir">
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.run_lock.</span></span><span class="sig-name descname"><span class="pre">guarded_run_dir</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">target</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">root</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/run_lock.html#guarded_run_dir"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.run_lock.guarded_run_dir" title="Link to this definition">#</a></dt>
+<dd><p>The directory holding the run lock of <em>target</em>, existing and writable.</p>
+<p><code class="docutils literal notranslate"><span class="pre">&lt;lock</span> <span class="pre">directory&gt;/&lt;target</span> <span class="pre">name&gt;/</span></code>, the lock directory resolved as the
+module doc states, created when missing.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>target</strong> (<em>str</em><em> | </em><em>None</em>) – The target the run is for, or <code class="docutils literal notranslate"><span class="pre">None</span></code> for the process’s own
+stamp (see <a class="reference internal" href="#osprey_connectors.run_lock.guarded_run_target" title="osprey_connectors.run_lock.guarded_run_target"><code class="xref py py-func docutils literal notranslate"><span class="pre">guarded_run_target()</span></code></a>).</p></li>
+<li><p><strong>root</strong> (<em>Path</em><em> | </em><em>str</em><em> | </em><em>None</em>) – The lock directory, holding one subdirectory per target; <code class="docutils literal notranslate"><span class="pre">None</span></code>
+reads <a class="reference internal" href="#osprey_connectors.run_lock.LOCK_DIR_ENV_VAR" title="osprey_connectors.run_lock.LOCK_DIR_ENV_VAR"><code class="xref py py-data docutils literal notranslate"><span class="pre">LOCK_DIR_ENV_VAR</span></code></a>, then the deployment repo root.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>The absolute directory.</p>
+</dd>
+<dt class="field-odd">Raises<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference internal" href="#osprey_connectors.run_lock.GuardedRunDirError" title="osprey_connectors.run_lock.GuardedRunDirError"><strong>GuardedRunDirError</strong></a> – No lock directory resolves, or the directory cannot
+    be created or is not writable, or a guarded-run level is a link.</p>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p><em>Path</em></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="osprey_connectors.run_lock.guarded_run_target">
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.run_lock.</span></span><span class="sig-name descname"><span class="pre">guarded_run_target</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">target</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/run_lock.html#guarded_run_target"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.run_lock.guarded_run_target" title="Link to this definition">#</a></dt>
+<dd><p>The control-target name a guarded run’s directory is keyed by.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>target</strong> (<em>str</em><em> | </em><em>None</em>) – The target the run is for. <code class="docutils literal notranslate"><span class="pre">None</span></code> reads the process’s target
+stamp (<code class="docutils literal notranslate"><span class="pre">OSPREY_CONTROL_TARGET</span></code>). An absent stamp and the
+executor’s <code class="docutils literal notranslate"><span class="pre">baseline</span></code> both mean the deployment’s own default
+target, and resolve to the name
+<a class="reference internal" href="building.html#osprey_connectors.types.default_target" title="osprey_connectors.types.default_target"><code class="xref py py-func docutils literal notranslate"><span class="pre">osprey_connectors.types.default_target()</span></code></a> gives the resolved
+config’s <code class="docutils literal notranslate"><span class="pre">control_system</span></code> section.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p><code class="docutils literal notranslate"><span class="pre">live</span></code>, <code class="docutils literal notranslate"><span class="pre">va</span></code> or <code class="docutils literal notranslate"><span class="pre">standin</span></code>.</p>
+</dd>
+<dt class="field-odd">Raises<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference internal" href="#osprey_connectors.run_lock.GuardedRunDirError" title="osprey_connectors.run_lock.GuardedRunDirError"><strong>GuardedRunDirError</strong></a> – If the name is not one of the control targets,
+    which would otherwise become a directory of its own.</p>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p>str</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="osprey_connectors.run_lock.held_context">
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.run_lock.</span></span><span class="sig-name descname"><span class="pre">held_context</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/run_lock.html#held_context"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.run_lock.held_context" title="Link to this definition">#</a></dt>
+<dd><p>The <a class="reference internal" href="#osprey_connectors.run_lock.ActionContext" title="osprey_connectors.run_lock.ActionContext"><code class="xref py py-class docutils literal notranslate"><span class="pre">ActionContext</span></code></a> of the run lock this process holds.</p>
+<p><code class="docutils literal notranslate"><span class="pre">None</span></code> when the process holds no run lock, or holds one taken without a
+context.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference internal" href="#osprey_connectors.run_lock.ActionContext" title="osprey_connectors.run_lock.ActionContext"><em>ActionContext</em></a> | None</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="osprey_connectors.run_lock.lock">
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.run_lock.</span></span><span class="sig-name descname"><span class="pre">lock</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">target</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">join</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">context</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">root</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/run_lock.html#lock"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.run_lock.lock" title="Link to this definition">#</a></dt>
+<dd><p>Hold <em>target</em>’s run lock for the body.</p>
+<p>The lock is taken without blocking. Its holder record (pid, started, the
+context’s owner, the target, the process’s control identity from
+<a class="reference internal" href="#osprey_connectors.run_lock.ENV_CONTROL_IDENTITY" title="osprey_connectors.run_lock.ENV_CONTROL_IDENTITY"><code class="xref py py-data docutils literal notranslate"><span class="pre">ENV_CONTROL_IDENTITY</span></code></a> and the context’s tool) is written into the
+lock file and emptied on release. The hold keeps <em>context</em>; a context whose
+<code class="docutils literal notranslate"><span class="pre">target</span></code> or <code class="docutils literal notranslate"><span class="pre">approved_target</span></code> is not the resolved target, or whose
+<code class="docutils literal notranslate"><span class="pre">limits_off</span></code> is not <a class="reference internal" href="#osprey_connectors.run_lock.target_limits_off" title="osprey_connectors.run_lock.target_limits_off"><code class="xref py py-func docutils literal notranslate"><span class="pre">target_limits_off()</span></code></a> of it, is refused before
+anything is opened. The lock is held by this process, not by the thread
+that took it: a thread or task the body starts runs under it. A process
+holds one run lock at a time; asking again, from any thread, is busy like
+any second run, and asking for another target is refused. With <em>join</em> a
+caller runs under the hold this process already has on <em>target</em>, taking
+and releasing nothing, and takes the lock as without it when the process
+holds none. A join without a context runs under the held context
+unchanged; a join with a context other than the held one is refused. A
+forked child holds nothing; a child started with <code class="docutils literal notranslate"><span class="pre">subprocess</span></code> or
+<code class="docutils literal notranslate"><span class="pre">exec</span></code> never inherits the lock, because the lock’s descriptor is not
+inheritable (PEP 446).</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>target</strong> (<em>str</em><em> | </em><em>None</em>) – The target the run is for, or <code class="docutils literal notranslate"><span class="pre">None</span></code> for the process’s own
+stamp (see <a class="reference internal" href="#osprey_connectors.run_lock.guarded_run_target" title="osprey_connectors.run_lock.guarded_run_target"><code class="xref py py-func docutils literal notranslate"><span class="pre">guarded_run_target()</span></code></a>).</p></li>
+<li><p><strong>join</strong> (<em>bool</em>) – Run under this process’s hold on <em>target</em> when it has one.</p></li>
+<li><p><strong>context</strong> (<a class="reference internal" href="#osprey_connectors.run_lock.ActionContext" title="osprey_connectors.run_lock.ActionContext"><em>ActionContext</em></a><em> | </em><em>None</em>) – Whose run this is and on what target it was admitted.</p></li>
+<li><p><strong>root</strong> (<em>Path</em><em> | </em><em>str</em><em> | </em><em>None</em>) – The lock directory, holding one subdirectory per target; <code class="docutils literal notranslate"><span class="pre">None</span></code>
+reads <a class="reference internal" href="#osprey_connectors.run_lock.LOCK_DIR_ENV_VAR" title="osprey_connectors.run_lock.LOCK_DIR_ENV_VAR"><code class="xref py py-data docutils literal notranslate"><span class="pre">LOCK_DIR_ENV_VAR</span></code></a>, then the deployment repo root.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Yields<span class="colon">:</span></dt>
+<dd class="field-even"><p>The target’s guarded-run directory.</p>
+</dd>
+<dt class="field-odd">Raises<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><a class="reference internal" href="#osprey_connectors.run_lock.OspreyWriteRefused" title="osprey_connectors.run_lock.OspreyWriteRefused"><strong>OspreyWriteRefused</strong></a> – This is a readonly run; no lock was taken.</p></li>
+<li><p><strong>RuntimeError</strong> – This process holds the run lock on another target;
+    <em>context</em> names another target than the resolved one, or says
+    limits checking is off when the target’s posture does not (or the
+    reverse); or a join names a context other than the held one.</p></li>
+<li><p><a class="reference internal" href="#osprey_connectors.run_lock.GuardedRunDirError" title="osprey_connectors.run_lock.GuardedRunDirError"><strong>GuardedRunDirError</strong></a> – The target is not a control target, no lock
+    directory resolves, a directory on the way is a link, or the lock
+    is a link, has more than one hard link or is not a regular file.</p></li>
+<li><p><a class="reference internal" href="#osprey_connectors.run_lock.OspreyRunBusy" title="osprey_connectors.run_lock.OspreyRunBusy"><strong>OspreyRunBusy</strong></a> – Another run holds the target’s lock.</p></li>
+<li><p><strong>OSError</strong> – The lock could not be opened.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p><em>Iterator</em>[<em>Path</em>]</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="osprey_connectors.run_lock.target_limits_off">
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.run_lock.</span></span><span class="sig-name descname"><span class="pre">target_limits_off</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">target</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/run_lock.html#target_limits_off"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.run_lock.target_limits_off" title="Link to this definition">#</a></dt>
+<dd><p>Whether limits checking is explicitly off for the control target <em>target</em>.</p>
+<p>The target’s limits posture
+(<a class="reference internal" href="building.html#osprey_connectors.types.target_limits_posture" title="osprey_connectors.types.target_limits_posture"><code class="xref py py-func docutils literal notranslate"><span class="pre">osprey_connectors.types.target_limits_posture()</span></code></a>) over the resolved
+config’s <code class="docutils literal notranslate"><span class="pre">control_system</span></code> section: off only when the posture is complete
+and states <code class="docutils literal notranslate"><span class="pre">enabled:</span> <span class="pre">false</span></code>. Silence and an unreadable block are not off.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>target</strong> (<em>str</em>) – A control-target name, as <a class="reference internal" href="#osprey_connectors.run_lock.guarded_run_target" title="osprey_connectors.run_lock.guarded_run_target"><code class="xref py py-func docutils literal notranslate"><span class="pre">guarded_run_target()</span></code></a> resolves it.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p><code class="docutils literal notranslate"><span class="pre">True</span></code> only for a complete posture with <code class="docutils literal notranslate"><span class="pre">enabled</span></code> <code class="docutils literal notranslate"><span class="pre">False</span></code>.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>bool</p>
+</dd>
+</dl>
+</dd></dl>
+
 <p id="module-osprey_connectors.control_context">The control-context record — one file per identity.</p>
 <p>Which control target a deployment is pointed at, how many times that has moved, and
 what one operator has narrowed are properties of the deployment as that
@@ -4791,6 +5141,35 @@ than <code class="docutils literal notranslate"><span class="pre">act.timeout_s<
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.session_hold.mark_stop_unconfirmed"><code class="docutils literal notranslate"><span class="pre">mark_stop_unconfirmed()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.session_hold.open_flag"><code class="docutils literal notranslate"><span class="pre">open_flag()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.session_hold.open_flags"><code class="docutils literal notranslate"><span class="pre">open_flags()</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.BLUESKY_PLAN_TOOL"><code class="docutils literal notranslate"><span class="pre">BLUESKY_PLAN_TOOL</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.ENV_CONTROL_IDENTITY"><code class="docutils literal notranslate"><span class="pre">ENV_CONTROL_IDENTITY</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.GUARDED_RUN_DIR"><code class="docutils literal notranslate"><span class="pre">GUARDED_RUN_DIR</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.GUARDED_RUN_DIR_MODE"><code class="docutils literal notranslate"><span class="pre">GUARDED_RUN_DIR_MODE</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.LOCK_DIR_ENV_VAR"><code class="docutils literal notranslate"><span class="pre">LOCK_DIR_ENV_VAR</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.LOCK_FILE_NAME"><code class="docutils literal notranslate"><span class="pre">LOCK_FILE_NAME</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.ActionContext"><code class="docutils literal notranslate"><span class="pre">ActionContext</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.ActionContext.target"><code class="docutils literal notranslate"><span class="pre">ActionContext.target</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.ActionContext.owner"><code class="docutils literal notranslate"><span class="pre">ActionContext.owner</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.ActionContext.approved_target"><code class="docutils literal notranslate"><span class="pre">ActionContext.approved_target</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.ActionContext.limits_off"><code class="docutils literal notranslate"><span class="pre">ActionContext.limits_off</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.ActionContext.tool"><code class="docutils literal notranslate"><span class="pre">ActionContext.tool</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.ActionContext.__init__"><code class="docutils literal notranslate"><span class="pre">ActionContext.__init__()</span></code></a></li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.GuardedRunDirError"><code class="docutils literal notranslate"><span class="pre">GuardedRunDirError</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.OspreyRunBusy"><code class="docutils literal notranslate"><span class="pre">OspreyRunBusy</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.OspreyRunBusy.__init__"><code class="docutils literal notranslate"><span class="pre">OspreyRunBusy.__init__()</span></code></a></li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.OspreyWriteRefused"><code class="docutils literal notranslate"><span class="pre">OspreyWriteRefused</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.OspreyWriteRefused.__init__"><code class="docutils literal notranslate"><span class="pre">OspreyWriteRefused.__init__()</span></code></a></li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.guarded_run_dir"><code class="docutils literal notranslate"><span class="pre">guarded_run_dir()</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.guarded_run_target"><code class="docutils literal notranslate"><span class="pre">guarded_run_target()</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.held_context"><code class="docutils literal notranslate"><span class="pre">held_context()</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.lock"><code class="docutils literal notranslate"><span class="pre">lock()</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.run_lock.target_limits_off"><code class="docutils literal notranslate"><span class="pre">target_limits_off()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.claimed"><code class="docutils literal notranslate"><span class="pre">claimed()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.REPORT_APPLYING"><code class="docutils literal notranslate"><span class="pre">REPORT_APPLYING</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.control_context.OWNER_WEB_TERMINAL"><code class="docutils literal notranslate"><span class="pre">OWNER_WEB_TERMINAL</span></code></a></li>
