@@ -58,7 +58,7 @@ describe('KIND_READ_PHRASES', () => {
 /* ---- the kind vocabulary (C-KIND, C-WORDS) ------------------------------ */
 
 describe('kind words', () => {
-  test('every kind table is keyed on real | rehearsal | simulator', () => {
+  test('every kind table is keyed on real | rehearsal | virtual', () => {
     // One vocabulary for the wire, the tables and the stylesheet: a table
     // still keyed on the old live/standin/va would name nothing.
     expect(Object.keys(KIND_WORDS).sort()).toEqual([...KINDS].sort());
@@ -75,7 +75,7 @@ describe('kind words', () => {
     expect(KIND_BANNERS).toEqual({
       real: 'Live — writes move hardware',
       rehearsal: 'Rehearsal — nothing moves',
-      simulator: 'Virtual — nothing moves',
+      virtual: 'Virtual — nothing moves',
     });
     expect(TURN_ON_SENTENCE).toBe(
       'Runs already going — a sandbox run or a notebook cell — keep the state they started with; the next one follows.'
@@ -107,7 +107,7 @@ describe('kind words', () => {
   test('only the real machine’s descriptor is a hazard', () => {
     expect(descriptorTone({}, 'real')).toBe('hazard');
     expect(descriptorTone({}, 'rehearsal')).toBeNull();
-    expect(descriptorTone({}, 'simulator')).toBeNull();
+    expect(descriptorTone({}, 'virtual')).toBeNull();
     expect(descriptor({ reason: 'gateways_missing' }, 'real')).toBe('Not set up yet');
     expect(descriptorTone({ reason: 'gateways_missing' }, 'real')).toBeNull();
   });
@@ -181,7 +181,7 @@ const ARMED = /** @type {const} */ (['asked', 'allowed']);
 const CONFIRM_BANNERS = {
   real: 'Live — writes move hardware',
   rehearsal: 'Rehearsal — nothing moves',
-  simulator: 'Virtual — nothing moves',
+  virtual: 'Virtual — nothing moves',
 };
 
 describe('turnOnConfirm', () => {
@@ -232,8 +232,8 @@ describe('turnOnConfirm', () => {
 
   test('a move naming no position is the quieter promise', () => {
     // The position lands in the title, so nothing but `allowed` may read as it.
-    expect(turnOnConfirm({ target: 'va' }, 'simulator').title).toBe(
-      'Set writes to asked on Simulator?'
+    expect(turnOnConfirm({ target: 'va' }, 'virtual').title).toBe(
+      'Set writes to asked on Virtual?'
     );
   });
 });
@@ -258,7 +258,7 @@ describe('switchConfirm', () => {
       expect(spec.live).toBe('Live — writes move hardware');
     }
     expect(switchConfirm(row, 'rehearsal', 'allowed').live).toBe('Rehearsal — nothing moves');
-    expect(switchConfirm(row, 'simulator', 'allowed').live).toBe('Virtual — nothing moves');
+    expect(switchConfirm(row, 'virtual', 'allowed').live).toBe('Virtual — nothing moves');
   });
 
   test('promises reads alone, with no banner, on a word that cannot write', () => {

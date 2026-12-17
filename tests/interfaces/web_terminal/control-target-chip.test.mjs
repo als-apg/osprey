@@ -26,7 +26,7 @@
  * - a switch is done when every live controls server reports the generation
  *   the POST answered with — not when the record's terminus turns up;
  * - the full state matrix reaches the DOM as data attributes and words: three
- *   kinds (real / rehearsal / simulator, GET's `machine_kind`) × three states
+ *   kinds (real / rehearsal / virtual, GET's `machine_kind`) × three states
  *   (on / off / locked, derived from `switch` and `write_allowed`). Not one
  *   colour is decided here — the stylesheet owns the map, so the attributes
  *   ARE the contract;
@@ -470,7 +470,7 @@ describe('targetReading', () => {
 
 describe('state matrix', () => {
   /** @type {Record<string, string>} */
-  const KIND_ATTR = { live: 'real', standin: 'rehearsal', va: 'simulator' };
+  const KIND_ATTR = { live: 'real', standin: 'rehearsal', va: 'virtual' };
   /** The consequence word each kind renders when no display_name is configured. */
   /** @type {Record<string, string>} */
   const WORDS = { live: 'Live', standin: 'Rehearsal', va: 'Virtual' };
@@ -1418,7 +1418,7 @@ describe('postSwitch', () => {
 describe('activeKind', () => {
   /** The CSS values the chip keys on, one per machine kind. */
   /** @type {Record<string, string>} */
-  const ATTR = { live: 'real', standin: 'rehearsal', va: 'simulator' };
+  const ATTR = { live: 'real', standin: 'rehearsal', va: 'virtual' };
 
   test('answers null before anything has been read', () => {
     expect(chipModule.activeKind()).toBeNull();

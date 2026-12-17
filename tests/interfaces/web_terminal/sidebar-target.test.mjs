@@ -86,8 +86,8 @@ function mountWithChip() {
       <div class="sidebar-target" id="sidebar-target">
         <div class="ctc-anchor">
           <button class="control-target-chip" type="button" aria-haspopup="dialog"
-                  aria-expanded="false" aria-label="Control target: Simulator, writes on">
-            <span class="ctc-dot"></span><span class="ctc-short">Simulator</span><span class="ctc-sep">·</span><span class="ctc-state">writes on</span><span class="ctc-caret">▾</span>
+                  aria-expanded="false" aria-label="Control target: Virtual, writes on">
+            <span class="ctc-dot"></span><span class="ctc-short">Virtual</span><span class="ctc-sep">·</span><span class="ctc-state">writes on</span><span class="ctc-caret">▾</span>
           </button>
         </div>
       </div>
@@ -170,7 +170,7 @@ describe('with the chip mounted', () => {
     expect(qs(button, '.ctc-short').textContent).toBe('Virtual');
     expect(qs(button, '.ctc-state').textContent).toBe('writes on');
     expect(qs(button, '.ctc-dot').parentElement).toBe(button);
-    expect(button.getAttribute('aria-label')).toBe('Control target: Simulator, writes on');
+    expect(button.getAttribute('aria-label')).toBe('Control target: Virtual, writes on');
     expect(host().dataset.target).toBe('chip');
   });
 
@@ -183,7 +183,7 @@ describe('with the chip mounted', () => {
   test("the tooltip text repeats the chip's reading", () => {
     mod.initSidebarTarget();
     expect(chipEl().dataset.tip).toBe('Virtual');
-    expect(chipEl().dataset.tipDetail).toBe('Control system: Simulator, writes on');
+    expect(chipEl().dataset.tipDetail).toBe('Control system: Virtual, writes on');
 
     // A chip render reaches the tooltip through the chip's subscribers.
     chip.reading = { name: 'Live', state: 'switching…', kind: 'real', word: 'on' };
@@ -232,7 +232,7 @@ describe('write requests waiting', () => {
     expect(line().hidden).toBe(true);
     expect(host().dataset.requests).toBe('false');
     expect(chipEl().hasAttribute('aria-describedby')).toBe(false);
-    expect(chipEl().dataset.tipDetail).toBe('Control system: Simulator, writes on');
+    expect(chipEl().dataset.tipDetail).toBe('Control system: Virtual, writes on');
   });
 
   test('a count on the glyph and a line that says it, read with the chip', () => {
@@ -247,7 +247,7 @@ describe('write requests waiting', () => {
     // names the count in words.
     expect(chipEl().getAttribute('aria-describedby')).toBe(lineText().id);
     expect(chipEl().dataset.tipDetail).toBe(
-      'Control system: Simulator, writes on · 2 write requests waiting'
+      'Control system: Virtual, writes on · 2 write requests waiting'
     );
     // The line is a button of its own, below the chip, not inside it.
     expect(line().parentElement).toBe(host());

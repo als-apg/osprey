@@ -273,7 +273,7 @@ const STEPS = [
         name(KIND_REHEARSAL),
         ' (a copy of the real controls — nothing moves), or a ',
         name(KIND_VIRTUAL),
-        '.',
+        ' accelerator.',
       ];
       const c = chipFacts();
       if (c) {

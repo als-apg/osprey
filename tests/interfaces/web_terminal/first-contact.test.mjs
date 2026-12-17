@@ -119,7 +119,7 @@ describe('capabilitySentence', () => {
     expect(fc.capabilitySentence('rehearsal', facts)).toBe(
       'Here the agent can read values from the rehearsal copy.'
     );
-    expect(fc.capabilitySentence('simulator', facts)).toBe(
+    expect(fc.capabilitySentence('virtual', facts)).toBe(
       'Here the agent can read values from the simulator.'
     );
   });
@@ -565,7 +565,7 @@ describe('onKindChange', () => {
   test('does not fire at the settled moment itself', () => {
     const changed = vi.fn();
     fc.onKindChange(changed);
-    settleOn('simulator');
+    settleOn('virtual');
     expect(changed).not.toHaveBeenCalled();
   });
 });
