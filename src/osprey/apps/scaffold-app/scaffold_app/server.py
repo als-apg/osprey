@@ -104,7 +104,7 @@ async def build_connector(target: str) -> Any:
             f"Channel Access context: restart the application to serve {target}"
         )
     if os.environ.get("EPICS_CA_NAME_SERVERS") and target == default_target(section):
-        # In its container: compose names the baseline's name server. The config's
+        # In its container: compose names the default target's name server. The config's
         # gateways are the host's view, and connecting through them would replace it.
         # Any other target is reached through its own gateways.
         connectors = dict(section.get("connector") or {})

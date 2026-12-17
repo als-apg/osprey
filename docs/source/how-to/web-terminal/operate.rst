@@ -527,8 +527,8 @@ write.
 that holds. Locks that no click lifts are checked before the switch. The chip
 shows that reason's phrase on the row, and the agent is refused in the same
 words.
-Each phrase ends by naming the machine --- *(Concerns the rehearsal
-machine.)*:
+Each phrase ends by naming the control target --- *(Concerns the
+stand-in.)*:
 
 .. list-table::
    :header-rows: 1
