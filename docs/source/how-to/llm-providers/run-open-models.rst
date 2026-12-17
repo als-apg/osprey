@@ -97,8 +97,23 @@ about 20 GB of host RAM beside the GPU:
 
 The tool-call parser is what lets the agent call tools; without it the model
 answers in plain text. In the project's ``providers.yml``, list ``qwen4-35b``
-under the ``vllm`` entry's ``models``; in ``profile.yml``, set
-``provider: vllm`` and ``model: qwen4-35b``.
+under the ``vllm`` entry's ``models`` and set ``context_window`` to the
+server's ``--max-model-len``:
+
+.. code-block:: yaml
+
+   providers:
+     vllm:
+       api_key: EMPTY
+       base_url: ${VLLM_BASE_URL:-http://localhost:8000/v1}
+       default_model: qwen4-35b
+       models:
+         - qwen4-35b
+       context_window: 262144
+
+Without ``context_window`` the agent assumes 200,000 tokens and compacts too
+late for a smaller window. In ``profile.yml``, set ``provider: vllm`` and
+``model: qwen4-35b``.
 
 Ollama serves the model as ``qwen4:35b-a3b``, the ``ollama`` provider's
 default model. Its weights are a different quantization from the FP8 build
@@ -117,8 +132,10 @@ current suite.
 - ``cborg-coder`` on CBORG passes nearly all of it.
 - ``gemma-4`` on CBORG does not work: it does not delegate logbook searches
   to the subagent and gets channel-finder selections wrong.
-- ``Muse Glimmer 30B``, self-hosted with vLLM, does not work: long tasks
-  overflow its 131K-token context.
+- ``Muse Glimmer 30B``, self-hosted with vLLM, did not work in the run below:
+  long tasks overflowed its 131K-token context. The translation proxy has since
+  stopped doubling its prompt and lets the agent compact; it has not been
+  measured again.
 - ``Nemotron 3.5 Lightning``, self-hosted with vLLM, does not work: it takes
   no image input and retries refused writes on another machine.
 - ``gpt-oss`` (20B and 120B) does not work: it failed most of the suite in

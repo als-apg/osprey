@@ -487,7 +487,8 @@ lists the ids the gateway serves, spelled as it spells them, and
 anthropic`` marks an Anthropic-native endpoint rather than an
 OpenAI-compatible one. ``supports_images: true`` or ``false`` says whether
 images reach the model on the provider's OpenAI route. Absent, the provider's
-own declaration answers.
+own declaration answers. ``context_window`` is the served model's context
+window in tokens, which the agent compacts against.
 
 Three rules follow from the catalog being the one home for these facts:
 

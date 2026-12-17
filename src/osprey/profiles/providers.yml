@@ -38,6 +38,12 @@
 #                  this provider's OpenAI route (the one the translation proxy
 #                  calls). Absent, the provider's adapter decides; local model
 #                  servers and entries with no adapter take none.
+#   context_window
+#                  optional — a positive whole number: the context window, in
+#                  tokens, of the model this provider serves (vLLM's
+#                  --max-model-len). Claude Code compacts the conversation
+#                  against it. Absent, Claude Code assumes 200,000 tokens for a
+#                  model it does not know; it ignores the key for Claude models.
 #
 # Add your own gateway by appending an entry; the keys above are the whole
 # contract. A copy of this file beside profile.yml replaces the packaged
@@ -162,6 +168,8 @@ providers:
       - kolibri-1
     # The served model takes images? Enable them on this route:
     # supports_images: true
+    # The served --max-model-len, so the agent compacts before it overflows:
+    # context_window: 131072
   # OpenRouter — one key, models from many vendors, spelled <vendor>/<model>.
   openrouter:
     api_key: ${OPENROUTER_API_KEY}
