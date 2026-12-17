@@ -16,8 +16,11 @@ Two lanes per package hold that up:
 Lane A stands down while ``frameworks`` is empty, and Lane B while the floor
 does not apply: for connectors while it predates
 :data:`FIRST_INDEPENDENT_CONNECTORS`, for facility while the root lists
-``osprey-facility`` with no version specifier (:attr:`Package.floor_optional`).
-Each says so in its log and succeeds. :func:`problems` holds the declarations
+``osprey-facility`` with no version specifier (:attr:`Package.floor_optional`),
+and for both while ``[tool.osprey-connectors.compat] floor-pending`` states why
+the framework at HEAD needs connectors newer than any release: the facility
+lane installs the connectors floor too, and the two packages then ship in the
+same release. Each says so in its log and succeeds. :func:`problems` holds the declarations
 to the tags reachable from HEAD, so neither stand-down can outlive the
 releases that end it:
 
@@ -32,6 +35,9 @@ releases that end it:
   rule as if that tag were the newest, so the release about to be cut may not
   leave its predecessor unlisted.
 * **R3** Every listed and retired release is such a tag, and none is both.
+* **R4** ``floor-pending`` holds only while no final connectors release newer
+  than the floor is reachable: once one is tagged, the floor is raised to it
+  and the declaration removed.
 
 Usage::
 
@@ -327,6 +333,36 @@ def floor(
     return bare["floor"]
 
 
+def floor_pending(
+    document: Mapping[str, Any] | None = None, *, root: Path = REPO_ROOT
+) -> str | None:
+    """Why the framework at HEAD needs connectors newer than any release, or ``None``.
+
+    Read from ``[tool.osprey-connectors.compat] floor-pending``. While it is
+    declared, both floor lanes stand down: the framework imports what the
+    floor release does not carry, and the two ship together in the next one.
+
+    Raises:
+        ValueError: The key is present but is not a non-empty reason.
+    """
+    table = _compat_table(CONNECTORS, document, root)
+    if "floor-pending" not in table:
+        return None
+    reason = table["floor-pending"]
+    if not isinstance(reason, str) or not reason.strip():
+        raise ValueError(f"floor-pending must state why the floor lanes wait, not {reason!r}")
+    return reason.strip()
+
+
+def floor_pending_stand_down(connectors_floor: str | None, pending: str) -> str:
+    """Why Lane B stands down while the framework at HEAD outgrows the connectors floor."""
+    return (
+        f"the framework at HEAD needs osprey-connectors newer than its floor "
+        f"{connectors_floor}: {pending}; the floor lane stands down until the release "
+        "that carries it raises the floor"
+    )
+
+
 def floor_stand_down(package: Package) -> str:
     """Why Lane B stands down while an optional floor is not declared."""
     return (
@@ -406,6 +442,7 @@ def problems(
     tags: Iterable[str] | None,
     *,
     before_tagging: str | None = None,
+    pending: str | None = None,
 ) -> list[str]:
     """Why the declared state is inconsistent with ``tags``, or nothing.
 
@@ -419,6 +456,7 @@ def problems(
             the rules that read them are then skipped.
         before_tagging: A framework tag about to be cut (``vX.Y.Z``): R2 then
             treats it as the newest release.
+        pending: ``floor-pending``, read by R4 for the connectors package.
 
     Raises:
         ValueError: ``before_tagging`` is not a framework release tag.
@@ -447,6 +485,24 @@ def problems(
     )
     if tags is None:
         return found
+    # R4: a pending floor ends with the first final release past it.
+    if pending is not None and package is CONNECTORS and floor is not None:
+        newer = sorted(
+            (
+                tag.removeprefix(package.tag_prefix)
+                for tag in tags
+                if tag.startswith(package.tag_prefix)
+                and _VERSION_RE.match(tag.removeprefix(package.tag_prefix)) is not None
+                and is_final(tag.removeprefix(package.tag_prefix))
+                and version_key(tag.removeprefix(package.tag_prefix)) > version_key(floor)
+            ),
+            key=version_key,
+        )
+        if newer:
+            found.append(
+                f"floor-pending is declared, but osprey-connectors {newer[-1]} is tagged past "
+                f"the floor {floor}: raise the floor to it and remove floor-pending"
+            )
     released = framework_releases(package, tags)
     # ... and name only releases tagged after the cutoff.
     found.extend(
@@ -483,18 +539,27 @@ def matrix(package: Package, frameworks: Iterable[str]) -> dict[str, list[dict[s
     return {"include": cells or [{"framework": "", "reason": no_framework_listed(package)}]}
 
 
-def _github_output(package: Package, frameworks: list[str], floor: str | None) -> str:
-    applicable = floor_applicable(package, floor)
+def _github_output(
+    package: Package, frameworks: list[str], floor: str | None, reason: str | None
+) -> str:
     return "\n".join(
         [
             f"matrix={json.dumps(matrix(package, frameworks), separators=(',', ':'))}",
             f"floor={floor or ''}",
-            f"floor-applicable={'true' if applicable else 'false'}",
+            f"floor-applicable={'false' if reason else 'true'}",
+            f"floor-reason={reason or ''}",
         ]
     )
 
 
-def _floor_stand_down_reason(package: Package, floor: str | None) -> str | None:
+def _floor_stand_down_reason(
+    package: Package,
+    floor: str | None,
+    pending: str | None = None,
+    connectors_floor: str | None = None,
+) -> str | None:
+    if pending is not None:
+        return floor_pending_stand_down(connectors_floor, pending)
     if floor is None:
         return floor_stand_down(package)
     if not floor_applicable(package, floor):
@@ -543,6 +608,8 @@ def main(argv: Iterable[str] | None = None) -> int:
         declared = floor(package, root=root)
         tests = source_text_tests(package, root=root)
         retired_contract_tests(package, root=root)
+        pending = floor_pending(root=root)
+        connectors_floor = declared if package is CONNECTORS else floor(CONNECTORS, root=root)
         found = problems(
             package,
             frameworks,
@@ -550,6 +617,7 @@ def main(argv: Iterable[str] | None = None) -> int:
             declared,
             reachable_tags(root),
             before_tagging=args.before_tagging,
+            pending=pending,
         )
         for version in (args.framework, args.version):
             if version:
@@ -574,7 +642,10 @@ def main(argv: Iterable[str] | None = None) -> int:
     elif args.command == "source-text-tests":
         print("\n".join(tests))
     elif args.command == "github-output":
-        text = _github_output(package, [args.framework] if args.framework else frameworks, declared)
+        reason = _floor_stand_down_reason(package, declared, pending, connectors_floor)
+        text = _github_output(
+            package, [args.framework] if args.framework else frameworks, declared, reason
+        )
         target = os.environ.get("GITHUB_OUTPUT")
         if target:
             with open(target, "a", encoding="utf-8") as handle:
@@ -586,7 +657,6 @@ def main(argv: Iterable[str] | None = None) -> int:
             print(f"frameworks listed: {', '.join(frameworks)}", file=sys.stderr)
         else:
             print(no_framework_listed(package), file=sys.stderr)
-        reason = _floor_stand_down_reason(package, declared)
         if reason is not None:
             print(reason, file=sys.stderr)
     return 0

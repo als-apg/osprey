@@ -592,6 +592,7 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       floor: ${{ steps.plan.outputs.floor }}
       floor-applicable: ${{ steps.plan.outputs.floor-applicable }}
+      floor-reason: ${{ steps.plan.outputs.floor-reason }}
     steps:
     - *checkout-full-history
 
@@ -708,12 +709,13 @@ jobs:
     # sources a `uv pip install` refuses, and the optimizer is not on PyPI.
     env:
       FLOOR: ${{ needs.connectors-compat-plan.outputs.floor }}
+      FLOOR_REASON: ${{ needs.connectors-compat-plan.outputs.floor-reason }}
     steps:
-    - name: Stand down while the floor predates the independent releases
+    - name: Stand down while the floor does not apply
       if: needs.connectors-compat-plan.outputs.floor-applicable != 'true'
       run: |
-        echo "not applicable yet: the connectors floor $FLOOR predates the first independent"
-        echo "osprey-connectors release (FIRST_INDEPENDENT_CONNECTORS in scripts/ci/compat_matrix.py)"
+        echo "not applicable: $FLOOR_REASON"
+        echo "(scripts/ci/compat_matrix.py --package connectors)"
 
     - name: Checkout repository
       if: needs.connectors-compat-plan.outputs.floor-applicable == 'true'
@@ -768,6 +770,7 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       floor: ${{ steps.plan.outputs.floor }}
       floor-applicable: ${{ steps.plan.outputs.floor-applicable }}
+      floor-reason: ${{ steps.plan.outputs.floor-reason }}
     steps:
     - *checkout-full-history
 
@@ -837,12 +840,13 @@ jobs:
     env:
       FLOOR: ${{ needs.facility-compat-plan.outputs.floor }}
       CONNECTORS_FLOOR: ${{ needs.connectors-compat-plan.outputs.floor }}
+      FLOOR_REASON: ${{ needs.facility-compat-plan.outputs.floor-reason }}
     steps:
-    - name: Stand down while no facility floor is declared
+    - name: Stand down while the floor does not apply
       if: needs.facility-compat-plan.outputs.floor-applicable != 'true'
       run: |
-        echo "not applicable yet: the root pyproject.toml lists osprey-facility with no '>=' floor"
-        echo "(scripts/ci/compat_matrix.py --package facility floor), so there is no floor to hold"
+        echo "not applicable: $FLOOR_REASON"
+        echo "(scripts/ci/compat_matrix.py --package facility)"
 
     - name: Checkout repository
       if: needs.facility-compat-plan.outputs.floor-applicable == 'true'
