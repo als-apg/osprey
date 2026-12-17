@@ -451,7 +451,9 @@
   <section id="installation">
 <h1>Installation<a class="headerlink" href="#installation" title="Link to this heading">#</a></h1>
 <p>Get OSPREY running in six steps; the last one, a container runtime, is optional. The
-whole process takes about 10 minutes.</p>
+whole process takes about 10 minutes.
+To size a machine for a shared deployment, see
+<a class="reference internal" href="../how-to/deploy-project/sizing.html"><span class="doc">Plan the Hardware</span></a>.</p>
 <details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3">
 <summary class="sd-summary-title sd-card-header sd-bg-info sd-bg-text-info">
 <span class="sd-summary-icon"><svg version="1.1" width="1.0em" height="1.0em" class="sd-octicon sd-octicon-check-circle" viewBox="0 0 16 16" aria-hidden="true"><path d="M0 8a8 8 0 1 1 16 0A8 8 0 0 1 0 8Zm1.5 0a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Zm10.28-1.72-4.5 4.5a.75.75 0 0 1-1.06 0l-2-2a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l1.47 1.47 3.97-3.97a.751.751 0 0 1 1.042.018.751.751 0 0 1 .018 1.042Z"></path></svg></span><span class="sd-summary-text"><strong>What you’ll have when done</strong></span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
@@ -507,6 +509,8 @@ Windows (WSL2)</label><div class="sd-tab-content docutils">
 </section>
 <section id="step-2-install-claude-code">
 <h2>Step 2: Install Claude Code<a class="headerlink" href="#step-2-install-claude-code" title="Link to this heading">#</a></h2>
+<p>Claude Code is the agent harness. The model behind it can be Claude or an open
+model you host yourself (<a class="reference internal" href="../how-to/llm-providers/run-open-models.html"><span class="doc">Run Open &amp; Local Models</span></a>).</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>npm<span class="w"> </span>install<span class="w"> </span>-g<span class="w"> </span>@anthropic-ai/claude-code@2.1.322
 </pre></div>
 </div>

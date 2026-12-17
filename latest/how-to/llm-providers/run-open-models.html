@@ -387,6 +387,8 @@
 <li class="toctree-l1"><a class="reference internal" href="../build-profiles.html">Build Profiles</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../deploy-a-facility.html">Deploy a Facility</a></li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="../deploy-project/index.html">Container Deployment</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="../deploy-project/sizing.html">Plan the Hardware</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../deploy-project/air-gapped.html">Air-Gapped Deployment</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../deploy-project/compose-templates.html">Compose Templates and Images</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../deploy-project/networking.html">Network Binding and Security</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../deploy-project/env-chain.html">Environment Variables (the <code class="docutils literal notranslate"><span class="pre">.env</span></code> chain)</a></li>
@@ -567,6 +569,14 @@ Claude Code, the one harness OSPREY ships. Its code sits in one adapter package
 or self-hosted — is set in configuration, not in code.</p></li>
 </ul>
 </section>
+<section id="hosted-or-on-site">
+<h2>Hosted or on site<a class="headerlink" href="#hosted-or-on-site" title="Link to this heading">#</a></h2>
+<p>A hosted model (Claude through a provider) needs no hardware and is the most
+capable option today. An open model on your own GPUs keeps every prompt on the
+site network and works without internet access, at the cost of the GPUs and a
+less capable model. How much model you can run is set by your GPU memory; see
+<a class="reference internal" href="#open-model-hardware"><span class="std std-ref">Hardware for an open model</span></a>.</p>
+</section>
 <section id="how-open-models-are-routed">
 <h2>How open models are routed<a class="headerlink" href="#how-open-models-are-routed" title="Link to this heading">#</a></h2>
 <p>Open models are most often served behind an <strong>OpenAI-compatible</strong> API — that is
@@ -585,43 +595,155 @@ through the translation proxy like any other OpenAI endpoint.</p>
 <span class="w">  </span><span class="nt">cborg-open</span><span class="p">:</span>
 <span class="w">    </span><span class="nt">api_key</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${CBORG_OPEN_API_KEY}</span>
 <span class="w">    </span><span class="nt">base_url</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">https://api.cborg.lbl.gov/v1</span><span class="w">   </span><span class="c1"># keep the /v1</span>
-<span class="w">    </span><span class="nt">default_model</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">gpt-oss-120b</span>
+<span class="w">    </span><span class="nt">default_model</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">&lt;model-id&gt;</span><span class="w">   </span><span class="c1"># a model ID from CBORG&#39;s catalogue</span>
 <span class="w">    </span><span class="nt">models</span><span class="p">:</span>
-<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">gpt-oss-120b</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">&lt;model-id&gt;</span>
 </pre></div>
 </div>
 <p>and in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>:</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">provider</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">cborg-open</span>
 </pre></div>
 </div>
-<p>The entry names <code class="docutils literal notranslate"><span class="pre">gpt-oss-120b</span></code> as its default, so the profile needs no
-<code class="docutils literal notranslate"><span class="pre">model:</span></code>. The provider serves no Claude models, so the build prints one line
-saying Claude Code’s haiku, sonnet and opus aliases point at <code class="docutils literal notranslate"><span class="pre">gpt-oss-120b</span></code>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">default_model</span></code> is the model the entry uses when the profile names none, so
+the profile needs no <code class="docutils literal notranslate"><span class="pre">model:</span></code>. The provider serves no Claude models, so the
+build prints one line saying Claude Code’s haiku, sonnet and opus aliases point
+at that model. Which open models pass the suite is under <a class="reference internal" href="#which-models-work">Which models work</a>.</p>
 <p>A provider you add yourself takes its key from <code class="docutils literal notranslate"><span class="pre">&lt;NAME&gt;_API_KEY</span></code>, with the
 name uppercased and dashes turned to underscores. So <code class="docutils literal notranslate"><span class="pre">cborg-open</span></code> reads
 <code class="docutils literal notranslate"><span class="pre">CBORG_OPEN_API_KEY</span></code>. Put <code class="docutils literal notranslate"><span class="pre">CBORG_OPEN_API_KEY=&lt;your</span> <span class="pre">CBORG</span> <span class="pre">key&gt;</span></code> in the
 repo’s <code class="docutils literal notranslate"><span class="pre">.env</span></code>. The same CBORG key serves both entries.</p>
 <p>Any model ID from CBORG’s catalogue works in the <code class="docutils literal notranslate"><span class="pre">models</span></code> list. The provider
 list and the keys behind it are in <a class="reference internal" href="configure-providers.html"><span class="doc">Configure LLM Providers</span></a>.</p>
-<p>For a model you serve yourself with vLLM, the packaged <code class="docutils literal notranslate"><span class="pre">vllm</span></code> provider is
-keyless and points at <code class="docutils literal notranslate"><span class="pre">http://localhost:8000/v1</span></code>; set <code class="docutils literal notranslate"><span class="pre">VLLM_BASE_URL</span></code> for a
-server elsewhere and list its <code class="docutils literal notranslate"><span class="pre">--served-model-name</span></code> under the entry’s
-<code class="docutils literal notranslate"><span class="pre">models</span></code> in <code class="docutils literal notranslate"><span class="pre">providers.yml</span></code>.</p>
 </section>
-<section id="which-models-are-known-to-work">
-<h2>Which models are known to work<a class="headerlink" href="#which-models-are-known-to-work" title="Link to this heading">#</a></h2>
-<p>These open families were verified to complete the <strong>full OSPREY end-to-end
-suite</strong>. For an agentic system, “runs” means sustaining a multi-step
-tool-calling loop across that suite, not just emitting plausible text.</p>
+<section id="serve-a-model-yourself">
+<h2>Serve a model yourself<a class="headerlink" href="#serve-a-model-yourself" title="Link to this heading">#</a></h2>
+<p>The packaged <code class="docutils literal notranslate"><span class="pre">vllm</span></code> provider is keyless and points at
+<code class="docutils literal notranslate"><span class="pre">http://localhost:8000/v1</span></code>. Set <code class="docutils literal notranslate"><span class="pre">VLLM_BASE_URL</span></code> for a server elsewhere.</p>
+<p>For one 80 GB GPU, <code class="docutils literal notranslate"><span class="pre">Qwen/Qwen4-35B-A3B-FP8</span></code> is the strongest open model we
+know of that fits (December 2026). It needs a recent vLLM nightly build and
+about 20 GB of host RAM beside the GPU:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>vllm<span class="w"> </span>serve<span class="w"> </span>Qwen/Qwen4-35B-A3B-FP8<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--served-model-name<span class="w"> </span>qwen4-35b<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--max-model-len<span class="w"> </span><span class="m">262144</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--kv-cache-dtype<span class="w"> </span>fp8<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--enable-prefix-caching<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--enable-auto-tool-choice<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--tool-call-parser<span class="w"> </span>qwen4<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--reasoning-parser<span class="w"> </span>qwen4<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>--speculative-config<span class="w"> </span><span class="s1">&#39;{&quot;method&quot;: &quot;mtp&quot;, &quot;num_speculative_tokens&quot;: 3}&#39;</span>
+</pre></div>
+</div>
+<p>The tool-call parser is what lets the agent call tools; without it the model
+answers in plain text. In the project’s <code class="docutils literal notranslate"><span class="pre">providers.yml</span></code>, list <code class="docutils literal notranslate"><span class="pre">qwen4-35b</span></code>
+under the <code class="docutils literal notranslate"><span class="pre">vllm</span></code> entry’s <code class="docutils literal notranslate"><span class="pre">models</span></code>; in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>, set
+<code class="docutils literal notranslate"><span class="pre">provider:</span> <span class="pre">vllm</span></code> and <code class="docutils literal notranslate"><span class="pre">model:</span> <span class="pre">qwen4-35b</span></code>.</p>
+<p>Ollama serves the model as <code class="docutils literal notranslate"><span class="pre">qwen4:35b-a3b</span></code>, the <code class="docutils literal notranslate"><span class="pre">ollama</span></code> provider’s
+default model. Its weights are a different quantization from the FP8 build
+measured here. Run <code class="docutils literal notranslate"><span class="pre">ollama</span> <span class="pre">pull</span> <span class="pre">qwen4:35b-a3b</span></code> before the first use.</p>
+</section>
+<section id="which-models-work">
+<h2>Which models work<a class="headerlink" href="#which-models-work" title="Link to this heading">#</a></h2>
+<p>Running the end-to-end suite is not the same as passing it. A model works for
+OSPREY when it sustains the multi-step tool-calling loop and gets the tasks
+right, so this page names only models whose pass rates we measured on the
+current suite.</p>
 <ul class="simple">
-<li><p><code class="docutils literal notranslate"><span class="pre">gpt-oss</span></code> (20B and 120B)</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">gemma</span></code> (<code class="docutils literal notranslate"><span class="pre">gemma-4</span></code>)</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">cborg-coder</span></code></p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">qwen-3</span></code> / <code class="docutils literal notranslate"><span class="pre">qwen-3-coder</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">Qwen4-35B-A3B-FP8</span></code>, self-hosted with vLLM on one GPU, passes nearly all
+of it.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">cborg-coder</span></code> on CBORG passes nearly all of it.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">gemma-4</span></code> on CBORG does not work: it does not delegate logbook searches
+to the subagent and gets channel-finder selections wrong.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">Muse</span> <span class="pre">Glimmer</span> <span class="pre">30B</span></code>, self-hosted with vLLM, does not work: long tasks
+overflow its 131K-token context.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">Nemotron</span> <span class="pre">3.5</span> <span class="pre">Lightning</span></code>, self-hosted with vLLM, does not work: it takes
+no image input and retries refused writes on another machine.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">gpt-oss</span></code> (20B and 120B) does not work: it failed most of the suite in
+our October 2026 run.</p></li>
 </ul>
-<p>This set was chosen from the open models <strong>available on the CBORG provider</strong> — it
-reflects CBORG’s catalogue at benchmark time, not an exhaustive survey of open
-models. Capability varies widely across the set.</p>
+<p>The numbers are under <a class="reference internal" href="#open-model-benchmark-results"><span class="std std-ref">Benchmark results</span></a>.
+<code class="docutils literal notranslate"><span class="pre">qwen-3</span></code> and <code class="docutils literal notranslate"><span class="pre">qwen-3-coder</span></code> on CBORG could not be measured: CBORG gives
+no access to the models behind them.</p>
+</section>
+<section id="hardware-for-an-open-model">
+<span id="open-model-hardware"></span><h2>Hardware for an open model<a class="headerlink" href="#hardware-for-an-open-model" title="Link to this heading">#</a></h2>
+<p>The GPU’s memory holds the model weights and the context of every open
+conversation. Its memory bandwidth sets how fast tokens come out. Measured with
+<code class="docutils literal notranslate"><span class="pre">Qwen4-35B-A3B-FP8</span></code> and the <code class="docutils literal notranslate"><span class="pre">vllm</span> <span class="pre">serve</span></code> command above on one GPU, December
+2026. The weights take 37 GiB; the rest holds context.</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p></p></th>
+<th class="head"><p>H100 PCIe 80 GB</p></th>
+<th class="head"><p>H200 NVL 141 GB</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Context room after the weights</p></td>
+<td><p>2.6M tokens, about ten
+conversations at 262K</p></td>
+<td><p>6.5M tokens, about 25
+conversations at 262K</p></td>
+</tr>
+<tr class="row-odd"><td><p>1 user, 30K prompt</p></td>
+<td><p>1.0 s, 255 tokens/s</p></td>
+<td><p>0.7 s, 380 tokens/s</p></td>
+</tr>
+<tr class="row-even"><td><p>4 users at once, per user</p></td>
+<td><p>150 tokens/s</p></td>
+<td><p>145 tokens/s</p></td>
+</tr>
+<tr class="row-odd"><td><p>16 users at once, per user</p></td>
+<td><p>47 tokens/s</p></td>
+<td><p>55 tokens/s</p></td>
+</tr>
+<tr class="row-even"><td><p>16 users, slowest first token</p></td>
+<td><p>16 s</p></td>
+<td><p>11 s</p></td>
+</tr>
+<tr class="row-odd"><td><p>First token, 128K / 256K prompt</p></td>
+<td><p>4.5 s / 9.4 s</p></td>
+<td><p>3.1 s / 6.6 s</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The larger card mostly buys room for more users. Speed per user is
+similar once several users share a card.</p>
+<p>A Mac with Apple silicon can run the same model for one person trying it out
+(about 40 tokens/s on an M3 Ultra, but 15 s to the first token of a 30K prompt).
+It is not a shared host: with four users the first token takes minutes.</p>
+<p>For comparison, Claude models through a hosted gateway (first-token times
+include a long-distance network round trip):</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Model</p></th>
+<th class="head"><p>Tokens per second</p></th>
+<th class="head"><p>First token, short / 30K prompt</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Claude Haiku 5.5</p></td>
+<td><p>about 185</p></td>
+<td><p>0.8–1.6 s / 3.2 s</p></td>
+</tr>
+<tr class="row-odd"><td><p>Claude Sonnet 5.5</p></td>
+<td><p>about 118</p></td>
+<td><p>0.6–0.8 s / 1.7 s</p></td>
+</tr>
+<tr class="row-even"><td><p>Claude Opus 5.5</p></td>
+<td><p>about 102</p></td>
+<td><p>2.5–3.1 s / 4.0 s</p></td>
+</tr>
+<tr class="row-odd"><td><p>Claude Fable 5.2</p></td>
+<td><p>about 96</p></td>
+<td><p>about 2.1 s / 4.1 s</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>A local model can be faster per token than a hosted one. How long a task takes
+also depends on how many turns the model needs to get it right, which is where
+the larger hosted models gain back time.</p>
 </section>
 <section id="benchmark-it-yourself">
 <h2>Benchmark it yourself<a class="headerlink" href="#benchmark-it-yourself" title="Link to this heading">#</a></h2>
@@ -870,7 +992,7 @@ dashboard scores each test on its first attempt, without reruns:</p>
 </dd>
 <dt><strong>Is an IOC alive</strong></dt><dd><div class="line-block">
 <div class="line"><em>Asks:</em> Is the storage-ring IOC, sim-SR, alive?</div>
-<div class="line"><em>Passes if:</em> reads ca:SIM:SR:HEARTBEAT and answers alive</div>
+<div class="line"><em>Passes if:</em> looks up sim-SR’s server record and answers alive</div>
 </div>
 </dd>
 <dt><strong>Rehearse, then apply live</strong></dt><dd><div class="line-block">
@@ -904,10 +1026,10 @@ dashboard scores each test on its first attempt, without reruns:</p>
 scripts/benchmark/matrix.py<span class="w"> </span>--dry-run
 
 <span class="c1"># one model (substring filter), serially</span>
-scripts/benchmark/matrix.py<span class="w"> </span>--only<span class="w"> </span>gpt-oss-20b<span class="w"> </span>--parallel<span class="w"> </span><span class="m">1</span>
+scripts/benchmark/matrix.py<span class="w"> </span>--only<span class="w"> </span>&lt;model-id&gt;<span class="w"> </span>--parallel<span class="w"> </span><span class="m">1</span>
 
 <span class="c1"># a smoke run: only the tests a pytest -k expression selects</span>
-scripts/benchmark/matrix.py<span class="w"> </span>--only<span class="w"> </span>gpt-oss-20b<span class="w"> </span>--select<span class="w"> </span>vacuum_burst<span class="w"> </span>--results-dir<span class="w"> </span>results-smoke
+scripts/benchmark/matrix.py<span class="w"> </span>--only<span class="w"> </span>&lt;model-id&gt;<span class="w"> </span>--select<span class="w"> </span>vacuum_burst<span class="w"> </span>--results-dir<span class="w"> </span>results-smoke
 
 <span class="c1"># the whole grid, then render the dashboard</span>
 scripts/benchmark/build_board_images.sh<span class="w">   </span><span class="c1"># the images a full run needs, once per revision</span>
@@ -915,10 +1037,71 @@ scripts/benchmark/matrix.py<span class="w"> </span>--parallel<span class="w"> </
 scripts/benchmark/matrix_dashboard.py<span class="w"> </span>--results-dir<span class="w"> </span>results<span class="w"> </span>--out<span class="w"> </span>dashboard.html
 </pre></div>
 </div>
-<div class="important admonition">
+<div class="important admonition" id="open-model-benchmark-results">
 <p class="admonition-title">Benchmark results</p>
-<p>Results by model and test (pass rate, time and token use per task) will be
-published here after the next full benchmark run.</p>
+<p>Three seeds, first attempt only, December 2026. Tier 1 has 28 tests and
+Tier 2 has 16, so 84 and 48 runs per model. Time is the median per query.</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<colgroup>
+<col style="width: 40.0%" />
+<col style="width: 20.0%" />
+<col style="width: 20.0%" />
+<col style="width: 20.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Model</p></th>
+<th class="head"><p>Tier 1</p></th>
+<th class="head"><p>Tier 2</p></th>
+<th class="head"><p>Time per query</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">claude-opus-5-5</span></code></p></td>
+<td><p>84/84</p></td>
+<td><p>48/48</p></td>
+<td><p>39 s</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">claude-sonnet-5-5</span></code></p></td>
+<td><p>83/84</p></td>
+<td><p>46/48</p></td>
+<td><p>28 s</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">claude-haiku-5-5</span></code></p></td>
+<td><p>84/84</p></td>
+<td><p>45/48</p></td>
+<td><p>32 s</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">cborg-coder</span></code> (CBORG)</p></td>
+<td><p>82/84</p></td>
+<td><p>46/48</p></td>
+<td><p>20 s</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">Qwen4-35B-A3B-FP8</span></code> (vLLM, one H200)</p></td>
+<td><p>80/84</p></td>
+<td><p>47/48</p></td>
+<td><p>15 s</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">gemma-4</span></code> (CBORG)</p></td>
+<td><p>58/84</p></td>
+<td><p>27/48</p></td>
+<td><p>36 s</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">Muse</span> <span class="pre">Glimmer</span> <span class="pre">30B</span></code> (vLLM)</p></td>
+<td><p>55/84</p></td>
+<td><p>27/48</p></td>
+<td><p>88 s</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">Nemotron</span> <span class="pre">3.5</span> <span class="pre">Lightning</span></code> (vLLM)</p></td>
+<td><p>50/84</p></td>
+<td><p>27/48</p></td>
+<td><p>18 s</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Claude times include a long-distance network round trip to the hosted
+gateway. The orbit-response test was rerun for every model after a bridge
+fix, and the Tier 1 column counts the rerun.</p>
 </div>
 <div class="admonition seealso">
 <p class="admonition-title">See also</p>
@@ -979,8 +1162,11 @@ published here after the next full benchmark run.</p>
   <nav class="bd-toc-nav page-toc" aria-labelledby="pst-page-navigation-heading-2">
     <ul class="visible nav section-nav flex-column">
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#two-independent-axes">Two independent axes</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#hosted-or-on-site">Hosted or on site</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#how-open-models-are-routed">How open models are routed</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#which-models-are-known-to-work">Which models are known to work</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#serve-a-model-yourself">Serve a model yourself</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#which-models-work">Which models work</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#hardware-for-an-open-model">Hardware for an open model</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#benchmark-it-yourself">Benchmark it yourself</a></li>
 </ul>
   </nav></div>

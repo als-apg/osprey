@@ -415,8 +415,9 @@ accelerators. The <em>harness</em> is the layer that stands between the agent an
 machine. Osprey runs Claude Code as its agent and wraps it in an
 operator-facing safety policy, a hook-based approval chain, and an MCP-server
 multiplexer (MCP, the Model Context Protocol, is how the agent calls tools).</p>
-<p>The model behind the agent is a configuration choice, and the code specific to
-Claude Code sits in <a class="reference internal" href="contributing/extending-osprey.html#extending-agent-harness"><span class="std std-ref">one adapter package</span></a>. The
+<p>The model behind the agent is a configuration choice: Claude, or an
+<a class="reference internal" href="how-to/llm-providers/run-open-models.html"><span class="doc">open model you host yourself</span></a>. The
+code specific to Claude Code sits in <a class="reference internal" href="contributing/extending-osprey.html#extending-agent-harness"><span class="std std-ref">one adapter package</span></a>. The
 current reference implementation is a browser-based operator workstation;
 other surfaces (control-room consoles, chat clients, headless services) are
 possible.</p>
