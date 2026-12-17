@@ -2619,6 +2619,23 @@ document has no <code class="docutils literal notranslate"><span class="pre">ser
 </dd></dl>
 
 <dl class="py class">
+<dt class="sig sig-object py" id="osprey_connectors.simulation.records.AlarmLimitsRecord">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.records.</span></span><span class="sig-name descname"><span class="pre">AlarmLimitsRecord</span></span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/records.html#AlarmLimitsRecord"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.records.AlarmLimitsRecord" title="Link to this definition">#</a></dt>
+<dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">TypedDict</span></code></p>
+<p>An <code class="docutils literal notranslate"><span class="pre">alarm_limits</span></code> seed: the <code class="docutils literal notranslate"><span class="pre">[low,</span> <span class="pre">high]</span></code> of each band, a null side open.</p>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="osprey_connectors.simulation.records.AlarmLimitsRecord.warning">
+<span class="sig-name descname"><span class="pre">warning</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Sequence</span><span class="p"><span class="pre">[</span></span><span class="pre">float</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span><span class="p"><span class="pre">]</span></span></span><a class="headerlink" href="#osprey_connectors.simulation.records.AlarmLimitsRecord.warning" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="osprey_connectors.simulation.records.AlarmLimitsRecord.alarm">
+<span class="sig-name descname"><span class="pre">alarm</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Sequence</span><span class="p"><span class="pre">[</span></span><span class="pre">float</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span><span class="p"><span class="pre">]</span></span></span><a class="headerlink" href="#osprey_connectors.simulation.records.AlarmLimitsRecord.alarm" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+</dd></dl>
+
+<dl class="py class">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.records.ArchiverEvent">
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.records.</span></span><span class="sig-name descname"><span class="pre">ArchiverEvent</span></span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/records.html#ArchiverEvent"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.records.ArchiverEvent" title="Link to this definition">#</a></dt>
 <dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">TypedDict</span></code></p>
@@ -3141,6 +3158,11 @@ path under the view of a NumPy array file; a seed states at most one.</p>
 <dl class="py attribute">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.records.SeedRecord.clamp">
 <span class="sig-name descname"><span class="pre">clamp</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Sequence</span><span class="p"><span class="pre">[</span></span><span class="pre">float</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span><span class="p"><span class="pre">]</span></span></span><a class="headerlink" href="#osprey_connectors.simulation.records.SeedRecord.clamp" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="osprey_connectors.simulation.records.SeedRecord.alarm_limits">
+<span class="sig-name descname"><span class="pre">alarm_limits</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference internal" href="#osprey_connectors.simulation.records.AlarmLimitsRecord" title="osprey_connectors.simulation.records.AlarmLimitsRecord"><span class="pre">AlarmLimitsRecord</span></a></span><a class="headerlink" href="#osprey_connectors.simulation.records.SeedRecord.alarm_limits" title="Link to this definition">#</a></dt>
 <dd></dd></dl>
 
 <dl class="py attribute">
@@ -4941,7 +4963,7 @@ active, and answers again, with its current value, once it is not.</p>
 the composite share one table.</p>
 <dl class="py data">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.channel_faults.CHANNEL_FAULTS">
-<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.channel_faults.</span></span><span class="sig-name descname"><span class="pre">CHANNEL_FAULTS</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Mapping</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><a class="reference internal" href="#osprey_connectors.simulation.channel_faults.ChannelFault" title="osprey_connectors.simulation.channel_faults.ChannelFault"><span class="pre">ChannelFault</span></a><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">mappingproxy({'stuck':</span> <span class="pre">ChannelFault(roles=frozenset({'setpoint'}),</span> <span class="pre">write=True,</span> <span class="pre">read=None,</span> <span class="pre">severity=None),</span> <span class="pre">'frozen':</span> <span class="pre">ChannelFault(roles=frozenset({'none',</span> <span class="pre">'readback'}),</span> <span class="pre">write=False,</span> <span class="pre">read=&lt;function</span> <span class="pre">_snapshot&gt;,</span> <span class="pre">severity=None),</span> <span class="pre">'disconnected':</span> <span class="pre">ChannelFault(roles=frozenset({'setpoint',</span> <span class="pre">'readback',</span> <span class="pre">'none'}),</span> <span class="pre">write=True,</span> <span class="pre">read=&lt;function</span> <span class="pre">_not_a_number&gt;,</span> <span class="pre">severity='udf')})</span></span><a class="headerlink" href="#osprey_connectors.simulation.channel_faults.CHANNEL_FAULTS" title="Link to this definition">#</a></dt>
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.channel_faults.</span></span><span class="sig-name descname"><span class="pre">CHANNEL_FAULTS</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Mapping</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><a class="reference internal" href="#osprey_connectors.simulation.channel_faults.ChannelFault" title="osprey_connectors.simulation.channel_faults.ChannelFault"><span class="pre">ChannelFault</span></a><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">mappingproxy({'stuck':</span> <span class="pre">ChannelFault(roles=frozenset({'setpoint'}),</span> <span class="pre">write=True,</span> <span class="pre">read=None,</span> <span class="pre">severity=None),</span> <span class="pre">'frozen':</span> <span class="pre">ChannelFault(roles=frozenset({'readback',</span> <span class="pre">'none'}),</span> <span class="pre">write=False,</span> <span class="pre">read=&lt;function</span> <span class="pre">_snapshot&gt;,</span> <span class="pre">severity=None),</span> <span class="pre">'disconnected':</span> <span class="pre">ChannelFault(roles=frozenset({'readback',</span> <span class="pre">'setpoint',</span> <span class="pre">'none'}),</span> <span class="pre">write=True,</span> <span class="pre">read=&lt;function</span> <span class="pre">_not_a_number&gt;,</span> <span class="pre">severity='udf')})</span></span><a class="headerlink" href="#osprey_connectors.simulation.channel_faults.CHANNEL_FAULTS" title="Link to this definition">#</a></dt>
 <dd><p>Every channel fault, by its word.</p>
 </dd></dl>
 
@@ -5152,6 +5174,63 @@ mapping under <code class="docutils literal notranslate"><span class="pre">topof
 <dl class="field-list simple">
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p><em>Mapping</em>[str, object] | None</p>
+</dd>
+</dl>
+</dd></dl>
+
+<p id="module-osprey_connectors.simulation.alarms">The alarm a simulated reading is in, from its seed’s <code class="docutils literal notranslate"><span class="pre">alarm_limits</span></code>.</p>
+<p>A seed states <code class="docutils literal notranslate"><span class="pre">alarm_limits</span></code> as <code class="docutils literal notranslate"><span class="pre">{warning:</span> <span class="pre">[low,</span> <span class="pre">high],</span> <span class="pre">alarm:</span> <span class="pre">[low,</span> <span class="pre">high]}</span></code>,
+either band and either side optional. <a class="reference internal" href="#osprey_connectors.simulation.alarms.limit_alarm" title="osprey_connectors.simulation.alarms.limit_alarm"><code class="xref py py-func docutils literal notranslate"><span class="pre">limit_alarm()</span></code></a> holds one value
+against them the way an EPICS analog record does: at or beyond an <code class="docutils literal notranslate"><span class="pre">alarm</span></code>
+side the reading is in MAJOR alarm (<code class="docutils literal notranslate"><span class="pre">LOLO</span></code> or <code class="docutils literal notranslate"><span class="pre">HIHI</span></code>), at or beyond a
+<code class="docutils literal notranslate"><span class="pre">warning</span></code> side in MINOR alarm (<code class="docutils literal notranslate"><span class="pre">LOW</span></code> or <code class="docutils literal notranslate"><span class="pre">HIGH</span></code>), else in no alarm. The
+severity is a function of the value alone, so whoever serves a value applies
+the rule to that value and no other.</p>
+<p>The names and severities are the ones a control system reports and
+<a class="reference internal" href="contracts.html#osprey_connectors.control_system.ChannelMetadata" title="osprey_connectors.control_system._base.ChannelMetadata"><code class="xref py py-class docutils literal notranslate"><span class="pre">ChannelMetadata</span></code></a> carries:
+<code class="docutils literal notranslate"><span class="pre">alarm_status</span></code> the name, <code class="docutils literal notranslate"><span class="pre">alarm_severity</span></code> 0 healthy, 1 minor, 2 major,
+3 invalid.</p>
+<dl class="py class">
+<dt class="sig sig-object py" id="osprey_connectors.simulation.alarms.LimitAlarm">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.alarms.</span></span><span class="sig-name descname"><span class="pre">LimitAlarm</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">status</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">severity</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/alarms.html#LimitAlarm"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.alarms.LimitAlarm" title="Link to this definition">#</a></dt>
+<dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">NamedTuple</span></code></p>
+<p>The alarm of one reading: its name and its severity.</p>
+<p>Create new instance of LimitAlarm(status, severity)</p>
+<dl class="field-list simple">
+</dl>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="osprey_connectors.simulation.alarms.LimitAlarm.status">
+<span class="sig-name descname"><span class="pre">status</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></span><a class="headerlink" href="#osprey_connectors.simulation.alarms.LimitAlarm.status" title="Link to this definition">#</a></dt>
+<dd><p>Alias for field number 0</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="osprey_connectors.simulation.alarms.LimitAlarm.severity">
+<span class="sig-name descname"><span class="pre">severity</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></span><a class="headerlink" href="#osprey_connectors.simulation.alarms.LimitAlarm.severity" title="Link to this definition">#</a></dt>
+<dd><p>Alias for field number 1</p>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="osprey_connectors.simulation.alarms.limit_alarm">
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.alarms.</span></span><span class="sig-name descname"><span class="pre">limit_alarm</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">limits</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">value</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/alarms.html#limit_alarm"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.alarms.limit_alarm" title="Link to this definition">#</a></dt>
+<dd><p>The alarm <code class="docutils literal notranslate"><span class="pre">value</span></code> is in under <code class="docutils literal notranslate"><span class="pre">limits</span></code>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>limits</strong> (<a class="reference internal" href="#osprey_connectors.simulation.records.AlarmLimitsRecord" title="osprey_connectors.simulation.records.AlarmLimitsRecord"><em>AlarmLimitsRecord</em></a>) – A seed’s <code class="docutils literal notranslate"><span class="pre">alarm_limits</span></code>.</p></li>
+<li><p><strong>value</strong> (<em>object</em>) – The value a read returned.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p><code class="docutils literal notranslate"><span class="pre">HIHI</span></code> or <code class="docutils literal notranslate"><span class="pre">LOLO</span></code> (2) at or beyond an <code class="docutils literal notranslate"><span class="pre">alarm</span></code> side, <code class="docutils literal notranslate"><span class="pre">HIGH</span></code> or
+<code class="docutils literal notranslate"><span class="pre">LOW</span></code> (1) at or beyond a <code class="docutils literal notranslate"><span class="pre">warning</span></code> side, <code class="docutils literal notranslate"><span class="pre">NO_ALARM</span></code> (0) inside
+both, and <code class="docutils literal notranslate"><span class="pre">UDF</span></code> (3) for a value that is no number. A null or absent
+side raises no alarm.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference internal" href="#osprey_connectors.simulation.alarms.LimitAlarm" title="osprey_connectors.simulation.alarms.LimitAlarm">LimitAlarm</a></p>
 </dd>
 </dl>
 </dd></dl>
@@ -5400,6 +5479,17 @@ non-zero noise term under the held motion.</p>
 </dd></dl>
 
 <dl class="py method">
+<dt class="sig sig-object py" id="osprey_connectors.simulation.texture.TextureModel.alarm_limits">
+<span class="sig-name descname"><span class="pre">alarm_limits</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">address</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/texture.html#TextureModel.alarm_limits"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.texture.TextureModel.alarm_limits" title="Link to this definition">#</a></dt>
+<dd><p>The seed’s <code class="docutils literal notranslate"><span class="pre">alarm_limits</span></code>, or <code class="docutils literal notranslate"><span class="pre">None</span></code> for a channel that states none.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference internal" href="#osprey_connectors.simulation.records.AlarmLimitsRecord" title="osprey_connectors.simulation.records.AlarmLimitsRecord">AlarmLimitsRecord</a> | None</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.texture.TextureModel.write">
 <span class="sig-name descname"><span class="pre">write</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">values_by_name</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">at</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/texture.html#TextureModel.write"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.texture.TextureModel.write" title="Link to this definition">#</a></dt>
 <dd><p>Hold one write, made at <code class="docutils literal notranslate"><span class="pre">at</span></code>.</p>
@@ -5547,6 +5637,10 @@ own readback reads its demand. <a class="reference internal" href="#osprey_conne
 disconnected reading with the <code class="docutils literal notranslate"><span class="pre">udf</span></code> condition. A channel fault acts on live
 reads, writes and severity only; <a class="reference internal" href="#osprey_connectors.simulation.composite.Composite.readings" title="osprey_connectors.simulation.composite.Composite.readings"><code class="xref py py-meth docutils literal notranslate"><span class="pre">Composite.readings()</span></code></a> serves history
 without it.</p>
+<p><strong>Alarm limits.</strong> A channel whose seed states <code class="docutils literal notranslate"><span class="pre">alarm_limits</span></code> has an alarm
+that follows from each value served for it. <a class="reference internal" href="#osprey_connectors.simulation.composite.Composite.limit_alarm" title="osprey_connectors.simulation.composite.Composite.limit_alarm"><code class="xref py py-meth docutils literal notranslate"><span class="pre">Composite.limit_alarm()</span></code></a>
+gives the alarm of one value, so whoever serves a value reports the alarm of
+that value; a condition <a class="reference internal" href="#osprey_connectors.simulation.composite.Composite.output_severity" title="osprey_connectors.simulation.composite.Composite.output_severity"><code class="xref py py-meth docutils literal notranslate"><span class="pre">Composite.output_severity()</span></code></a> names stands above it.</p>
 <p><strong>A model with no deck.</strong> A model whose record names no deck and wires no
 channel is not built: there is nothing for an engine to serve, and the
 facility describes such a machine so that its channels are the texture’s. Its
@@ -5887,6 +5981,44 @@ name is absent.</p>
 </dd>
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>dict[str, dict[str, str]]</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="osprey_connectors.simulation.composite.Composite.alarm_limits">
+<span class="sig-name descname"><span class="pre">alarm_limits</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">name</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/composite.html#Composite.alarm_limits"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.composite.Composite.alarm_limits" title="Link to this definition">#</a></dt>
+<dd><p>The <code class="docutils literal notranslate"><span class="pre">alarm_limits</span></code> of a channel’s seed, or <code class="docutils literal notranslate"><span class="pre">None</span></code> when it states none.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>name</strong> (<em>str</em>) – A channel address, under any address of its record.</p>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p><a class="reference internal" href="#osprey_connectors.simulation.records.AlarmLimitsRecord" title="osprey_connectors.simulation.records.AlarmLimitsRecord">AlarmLimitsRecord</a> | None</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="osprey_connectors.simulation.composite.Composite.limit_alarm">
+<span class="sig-name descname"><span class="pre">limit_alarm</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">name</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">value</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/composite.html#Composite.limit_alarm"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.composite.Composite.limit_alarm" title="Link to this definition">#</a></dt>
+<dd><p>The alarm a value served for <code class="docutils literal notranslate"><span class="pre">name</span></code> is in under its seed’s <code class="docutils literal notranslate"><span class="pre">alarm_limits</span></code>.</p>
+<p>The alarm follows from <code class="docutils literal notranslate"><span class="pre">value</span></code> alone
+(<a class="reference internal" href="#osprey_connectors.simulation.alarms.limit_alarm" title="osprey_connectors.simulation.alarms.limit_alarm"><code class="xref py py-func docutils literal notranslate"><span class="pre">limit_alarm()</span></code></a>), so a caller
+passes the value it read and reports the two together. A condition
+<a class="reference internal" href="#osprey_connectors.simulation.composite.Composite.output_severity" title="osprey_connectors.simulation.composite.Composite.output_severity"><code class="xref py py-meth docutils literal notranslate"><span class="pre">output_severity()</span></code></a> names for the channel stands above it.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>name</strong> (<em>str</em>) – A channel address, under any address of its record.</p></li>
+<li><p><strong>value</strong> (<em>object</em>) – The value a read of <code class="docutils literal notranslate"><span class="pre">name</span></code> returned.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>The alarm, or <code class="docutils literal notranslate"><span class="pre">None</span></code> for a channel whose seed states no limits.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference internal" href="#osprey_connectors.simulation.alarms.LimitAlarm" title="osprey_connectors.simulation.alarms.LimitAlarm"><em>LimitAlarm</em></a> | None</p>
 </dd>
 </dl>
 </dd></dl>
@@ -6560,6 +6692,11 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.AddressesDocument.ioc_health"><code class="docutils literal notranslate"><span class="pre">AddressesDocument.ioc_health</span></code></a></li>
 </ul>
 </li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.AlarmLimitsRecord"><code class="docutils literal notranslate"><span class="pre">AlarmLimitsRecord</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.AlarmLimitsRecord.warning"><code class="docutils literal notranslate"><span class="pre">AlarmLimitsRecord.warning</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.AlarmLimitsRecord.alarm"><code class="docutils literal notranslate"><span class="pre">AlarmLimitsRecord.alarm</span></code></a></li>
+</ul>
+</li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ArchiverEvent"><code class="docutils literal notranslate"><span class="pre">ArchiverEvent</span></code></a><ul class="visible nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ArchiverEvent.shape"><code class="docutils literal notranslate"><span class="pre">ArchiverEvent.shape</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ArchiverEvent.at"><code class="docutils literal notranslate"><span class="pre">ArchiverEvent.at</span></code></a></li>
@@ -6681,6 +6818,7 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.SeedRecord.noise"><code class="docutils literal notranslate"><span class="pre">SeedRecord.noise</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.SeedRecord.drift"><code class="docutils literal notranslate"><span class="pre">SeedRecord.drift</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.SeedRecord.clamp"><code class="docutils literal notranslate"><span class="pre">SeedRecord.clamp</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.SeedRecord.alarm_limits"><code class="docutils literal notranslate"><span class="pre">SeedRecord.alarm_limits</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.SeedRecord.linear"><code class="docutils literal notranslate"><span class="pre">SeedRecord.linear</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.SeedRecord.gate"><code class="docutils literal notranslate"><span class="pre">SeedRecord.gate</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.SeedRecord.pulse"><code class="docutils literal notranslate"><span class="pre">SeedRecord.pulse</span></code></a></li>
@@ -6857,6 +6995,12 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.topoff.tau_period"><code class="docutils literal notranslate"><span class="pre">tau_period()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.topoff.tooth_depth"><code class="docutils literal notranslate"><span class="pre">tooth_depth()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.topoff.topoff_record"><code class="docutils literal notranslate"><span class="pre">topoff_record()</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.alarms.LimitAlarm"><code class="docutils literal notranslate"><span class="pre">LimitAlarm</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.alarms.LimitAlarm.status"><code class="docutils literal notranslate"><span class="pre">LimitAlarm.status</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.alarms.LimitAlarm.severity"><code class="docutils literal notranslate"><span class="pre">LimitAlarm.severity</span></code></a></li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.alarms.limit_alarm"><code class="docutils literal notranslate"><span class="pre">limit_alarm()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.texture.TEXTURE_OWNER"><code class="docutils literal notranslate"><span class="pre">TEXTURE_OWNER</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.texture.TextureModel"><code class="docutils literal notranslate"><span class="pre">TextureModel</span></code></a><ul class="visible nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.texture.TextureModel.__init__"><code class="docutils literal notranslate"><span class="pre">TextureModel.__init__()</span></code></a></li>
@@ -6869,6 +7013,7 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.texture.TextureModel.motion"><code class="docutils literal notranslate"><span class="pre">TextureModel.motion()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.texture.TextureModel.has_motion"><code class="docutils literal notranslate"><span class="pre">TextureModel.has_motion()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.texture.TextureModel.clamp"><code class="docutils literal notranslate"><span class="pre">TextureModel.clamp()</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.texture.TextureModel.alarm_limits"><code class="docutils literal notranslate"><span class="pre">TextureModel.alarm_limits()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.texture.TextureModel.write"><code class="docutils literal notranslate"><span class="pre">TextureModel.write()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.texture.TextureModel.replay"><code class="docutils literal notranslate"><span class="pre">TextureModel.replay()</span></code></a></li>
 </ul>
@@ -6894,6 +7039,8 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.composite.Composite.readings"><code class="docutils literal notranslate"><span class="pre">Composite.readings()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.composite.Composite.held"><code class="docutils literal notranslate"><span class="pre">Composite.held()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.composite.Composite.output_severity"><code class="docutils literal notranslate"><span class="pre">Composite.output_severity()</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.composite.Composite.alarm_limits"><code class="docutils literal notranslate"><span class="pre">Composite.alarm_limits()</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.composite.Composite.limit_alarm"><code class="docutils literal notranslate"><span class="pre">Composite.limit_alarm()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.composite.Composite.status"><code class="docutils literal notranslate"><span class="pre">Composite.status()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.composite.Composite.set"><code class="docutils literal notranslate"><span class="pre">Composite.set()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.composite.Composite.write"><code class="docutils literal notranslate"><span class="pre">Composite.write()</span></code></a></li>

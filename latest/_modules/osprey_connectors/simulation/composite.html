@@ -491,6 +491,11 @@
 <span class="sd">reads, writes and severity only; :meth:`Composite.readings` serves history</span>
 <span class="sd">without it.</span>
 
+<span class="sd">**Alarm limits.** A channel whose seed states ``alarm_limits`` has an alarm</span>
+<span class="sd">that follows from each value served for it. :meth:`Composite.limit_alarm`</span>
+<span class="sd">gives the alarm of one value, so whoever serves a value reports the alarm of</span>
+<span class="sd">that value; a condition :meth:`Composite.output_severity` names stands above it.</span>
+
 <span class="sd">**A model with no deck.** A model whose record names no deck and wires no</span>
 <span class="sd">channel is not built: there is nothing for an engine to serve, and the</span>
 <span class="sd">facility describes such a machine so that its channels are the texture&#39;s. Its</span>
@@ -585,6 +590,7 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.config</span><span class="w"> </span><span class="kn">import</span> <span class="n">default_config_path</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.logger</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_logger</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.simulation</span><span class="w"> </span><span class="kn">import</span> <span class="n">_typed_arrays</span><span class="p">,</span> <span class="n">values</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.simulation.alarms</span><span class="w"> </span><span class="kn">import</span> <span class="n">LimitAlarm</span><span class="p">,</span> <span class="n">limit_alarm</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.simulation.channel_faults</span><span class="w"> </span><span class="kn">import</span> <span class="n">CHANNEL_FAULTS</span><span class="p">,</span> <span class="n">ChannelFault</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.simulation.engine_runtime</span><span class="w"> </span><span class="kn">import</span> <span class="n">lookup_engine</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.simulation.engines</span><span class="w"> </span><span class="kn">import</span> <span class="n">ENGINE_GROUP</span>
@@ -621,6 +627,7 @@
 
 <span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>  <span class="c1"># pragma: no cover - typing only</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.simulation.records</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+        <span class="n">AlarmLimitsRecord</span><span class="p">,</span>
         <span class="n">ChannelRecord</span><span class="p">,</span>
         <span class="n">CouplingTerm</span><span class="p">,</span>
         <span class="n">DriveRecord</span><span class="p">,</span>
@@ -1930,6 +1937,38 @@
                 <span class="k">if</span> <span class="n">child</span><span class="o">.</span><span class="n">model</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">own</span> <span class="ow">in</span> <span class="n">without_value</span><span class="p">[</span><span class="n">child</span><span class="o">.</span><span class="n">name</span><span class="p">]:</span>
                     <span class="n">severities</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;condition&quot;</span><span class="p">:</span> <span class="n">_UDF</span><span class="p">}</span>
         <span class="k">return</span> <span class="n">severities</span></div>
+
+
+<div class="viewcode-block" id="Composite.alarm_limits">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.composite.Composite.alarm_limits">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">alarm_limits</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">AlarmLimitsRecord</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;The ``alarm_limits`` of a channel&#39;s seed, or ``None`` when it states none.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            name: A channel address, under any address of its record.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_texture</span><span class="o">.</span><span class="n">alarm_limits</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_record_of</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">name</span><span class="p">))</span></div>
+
+
+<div class="viewcode-block" id="Composite.limit_alarm">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.composite.Composite.limit_alarm">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">limit_alarm</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">LimitAlarm</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;The alarm a value served for ``name`` is in under its seed&#39;s ``alarm_limits``.</span>
+
+<span class="sd">        The alarm follows from ``value`` alone</span>
+<span class="sd">        (:func:`~osprey_connectors.simulation.alarms.limit_alarm`), so a caller</span>
+<span class="sd">        passes the value it read and reports the two together. A condition</span>
+<span class="sd">        :meth:`output_severity` names for the channel stands above it.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            name: A channel address, under any address of its record.</span>
+<span class="sd">            value: The value a read of ``name`` returned.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            The alarm, or ``None`` for a channel whose seed states no limits.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">limits</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">alarm_limits</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
+        <span class="k">return</span> <span class="kc">None</span> <span class="k">if</span> <span class="n">limits</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">limit_alarm</span><span class="p">(</span><span class="n">limits</span><span class="p">,</span> <span class="n">value</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="Composite.status">

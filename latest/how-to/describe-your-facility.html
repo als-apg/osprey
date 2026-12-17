@@ -1433,6 +1433,25 @@ value a weighted sum of other channels. A wired channel starts from its deck
 and needs no seed. The build stops with <code class="docutils literal notranslate"><span class="pre">seed-invalid</span></code> when a nominal, or a
 wired channel’s operating point, lies outside the <code class="docutils literal notranslate"><span class="pre">min_value</span></code> and
 <code class="docutils literal notranslate"><span class="pre">max_value</span></code> of the channel’s limits record.</p>
+<p><code class="docutils literal notranslate"><span class="pre">alarm_limits</span></code> gives a float channel its warning and alarm limits, each
+<code class="docutils literal notranslate"><span class="pre">[low,</span> <span class="pre">high]</span></code> in the channel’s unit; either side may be null. Each read then
+carries the alarm severity that follows from the value read, noise included,
+as on an EPICS analog record: a reading at or beyond an <code class="docutils literal notranslate"><span class="pre">alarm</span></code> side is in
+MAJOR alarm (<code class="docutils literal notranslate"><span class="pre">LOLO</span></code> or <code class="docutils literal notranslate"><span class="pre">HIHI</span></code>), one at or beyond a <code class="docutils literal notranslate"><span class="pre">warning</span></code> side in
+MINOR alarm (<code class="docutils literal notranslate"><span class="pre">LOW</span></code> or <code class="docutils literal notranslate"><span class="pre">HIGH</span></code>), and any other reads <code class="docutils literal notranslate"><span class="pre">NO_ALARM</span></code>. A channel
+without <code class="docutils literal notranslate"><span class="pre">alarm_limits</span></code> raises no limit alarm. The preset’s sector 3 vacuum
+gauge reads above its warning limit, so it is in MINOR alarm:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">SR:VAC:GAUGE:SR03:PRESSURE:RB</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">nominal</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">4.0e-09</span>
+<span class="w">  </span><span class="nt">alarm_limits</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">warning</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">null</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">2.0e-09</span><span class="p p-Indicator">]</span>
+<span class="w">    </span><span class="nt">alarm</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">null</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">1.0e-08</span><span class="p p-Indicator">]</span>
+</pre></div>
+</div>
+<p>A seed states <code class="docutils literal notranslate"><span class="pre">warning</span></code>, <code class="docutils literal notranslate"><span class="pre">alarm</span></code> or both. The build stops with
+<code class="docutils literal notranslate"><span class="pre">value-invalid</span></code> when a band states neither side, when its low is not below
+its high, when an <code class="docutils literal notranslate"><span class="pre">alarm</span></code> side lies inside the <code class="docutils literal notranslate"><span class="pre">warning</span></code> band, or when the
+channel is not a float.</p>
 <p>A waveform’s start value may be long: a table of some hundred thousand
 samples is a megabyte of YAML. <code class="docutils literal notranslate"><span class="pre">nominal_file</span></code> names a text file that holds
 it, by its path relative to the facility tree, in place of <code class="docutils literal notranslate"><span class="pre">nominal</span></code>:</p>

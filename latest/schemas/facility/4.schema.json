@@ -1,5 +1,44 @@
 {
   "$defs": {
+    "AlarmLimits": {
+      "description": "The warning and alarm limits of a channel. A reading at or beyond a `warning` side is in MINOR alarm (LOW or HIGH), one at or beyond an `alarm` side in MAJOR alarm (LOLO or HIHI); any other reading is in no alarm. A seed states at least one of the two.",
+      "properties": {
+        "alarm": {
+          "anyOf": [
+            {
+              "items": {},
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "[low, high] in the channel's unit, at or outside `warning`; either side may be null.",
+          "title": "Alarm"
+        },
+        "warning": {
+          "anyOf": [
+            {
+              "items": {},
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "[low, high] in the channel's unit; either side may be null.",
+          "title": "Warning"
+        }
+      },
+      "title": "AlarmLimits",
+      "type": "object"
+    },
     "Alias": {
       "description": "One name of a record in one naming scheme.",
       "properties": {
@@ -2664,6 +2703,18 @@
     "Seed": {
       "description": "How an unwired channel behaves when simulated.",
       "properties": {
+        "alarm_limits": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AlarmLimits"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The limits a float channel's reading is held against: each read carries the alarm severity that follows from its value."
+        },
         "clamp": {
           "anyOf": [
             {

@@ -457,6 +457,7 @@
 
 <span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span>
     <span class="s2">&quot;AddressesDocument&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;AlarmLimitsRecord&quot;</span><span class="p">,</span>
     <span class="s2">&quot;ArchiverEvent&quot;</span><span class="p">,</span>
     <span class="s2">&quot;ChannelRecord&quot;</span><span class="p">,</span>
     <span class="s2">&quot;CouplingTerm&quot;</span><span class="p">,</span>
@@ -594,6 +595,16 @@
 
 
 
+<div class="viewcode-block" id="AlarmLimitsRecord">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.records.AlarmLimitsRecord">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">AlarmLimitsRecord</span><span class="p">(</span><span class="n">TypedDict</span><span class="p">,</span> <span class="n">total</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;An ``alarm_limits`` seed: the ``[low, high]`` of each band, a null side open.&quot;&quot;&quot;</span>
+
+    <span class="n">warning</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span>
+    <span class="n">alarm</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span></div>
+
+
+
 <div class="viewcode-block" id="SeedRecord">
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.records.SeedRecord">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">SeedRecord</span><span class="p">(</span><span class="n">TypedDict</span><span class="p">,</span> <span class="n">total</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
@@ -608,6 +619,7 @@
     <span class="n">noise</span><span class="p">:</span> <span class="n">NoiseRecord</span>
     <span class="n">drift</span><span class="p">:</span> <span class="n">_WanderRecord</span>
     <span class="n">clamp</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span>
+    <span class="n">alarm_limits</span><span class="p">:</span> <span class="n">AlarmLimitsRecord</span>
     <span class="n">linear</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">LinearTerm</span><span class="p">]</span>
     <span class="n">gate</span><span class="p">:</span> <span class="n">GateRecord</span>
     <span class="n">pulse</span><span class="p">:</span> <span class="n">PulseRecord</span>
