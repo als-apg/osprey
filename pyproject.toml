@@ -251,7 +251,7 @@ dependencies = [
     # and stays backward-compatible, so a floor and no ceiling, as for
     # osprey-connectors: the floor names a stable release already on PyPI whose
     # tag is reachable from main.
-    "osprey-facility>=2026.12.3",
+    "osprey-facility>=2026.12.4",
     # pyAML control-system backend over the connector; versions with this repo's
     # own calendar stream (same v-tags, same describe), so the floor is the last
     # stable framework release tag, which any same-checkout build satisfies.
@@ -1388,7 +1388,7 @@ name = "The framework reaches the facility description only through its public m
 #   `osprey_facility.layers.mml.response_check` | framework job: `osprey.cli.facility_cmd`
 #   `osprey_facility.layers.mml.seed` | framework job: `osprey.cli.facility_cmd`
 #   `osprey_facility.layers.mml.state` | fork/tool
-#   `osprey_facility.layers.pyaml.importer` | fork/tool
+#   `osprey_facility.layers.pyaml.importer` | framework job: `osprey.cli.facility_cmd`
 #   `osprey_facility.layers.relations` | framework job: `osprey.cli.facility_cmd`
 #   `osprey_facility.measurement_groups` | framework job: `osprey.facility.views`
 #   `osprey_facility.pairing` | framework job: `osprey.facility.views`
