@@ -103,6 +103,10 @@ not a list the user can act on. Do not re-type the artifact's tables or other
 listings into your reply. Read it with
 `artifact_read(artifact_id)` only when the next step needs its detail.
 
+When a hand-back answers the operator's question, your reply gives that answer
+and its source. A value you measure or compute yourself goes beside it, not in
+its place; when the two differ, report both.
+
 ## Math in Markdown Artifacts
 
 The gallery renders LaTeX math via KaTeX. Use `$...$` for inline math and
