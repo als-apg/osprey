@@ -3,8 +3,8 @@
 ``test_proxy_app_mock.py`` covers the non-streaming happy path, health, auth
 fallback and client pooling. This module extends coverage to the parts it
 leaves out: the SSE streaming translation (``_stream_proxy``), upstream HTTP
-error translation (``_translate_error``), the streaming error frame, and the
-request-error 502 path. No network — ``httpx.AsyncClient`` is faked.
+error translation (``_anthropic_error``) on both paths, and the request-error
+502 path. No network — ``httpx.AsyncClient`` is faked.
 """
 
 from __future__ import annotations
@@ -85,6 +85,31 @@ _IMAGE_MESSAGES = [
 ]
 
 _IMAGE_REFUSAL = {"error": {"message": "model does not support images"}}
+
+#: vLLM's refusal of a prompt longer than the served window.
+_VLLM_PROMPT_TOO_LONG = (
+    "This model's maximum context length is 131072 tokens. However, your prompt contains "
+    "at least 131073 input tokens, which exceeds this limit even without any output tokens. "
+    "Please reduce the length of the input prompt. (parameter=input_tokens, value=131073)"
+)
+
+#: vLLM's refusal of a prompt that fits but leaves no room for the requested output.
+_VLLM_OUTPUT_TOO_LONG = (
+    "This model's maximum context length is 131072 tokens. However, you requested 32000 "
+    "output tokens and your prompt contains at least 100001 input tokens, for a total of at "
+    "least 132001 tokens. Please reduce the length of the input prompt or the number of "
+    "requested output tokens. (parameter=input_tokens, value=100001)"
+)
+
+
+class _UnreachableStream:
+    """A ``client.stream(...)`` whose connection is refused."""
+
+    async def __aenter__(self):
+        raise httpx.ConnectError("connection refused")
+
+    async def __aexit__(self, *a):
+        return False
 
 
 def _parse_sse(raw: str) -> list[tuple[str, dict]]:
@@ -247,7 +272,9 @@ class TestStreaming:
         deltas = [d for e, d in events if e == "message_delta"]
         assert deltas[-1]["delta"]["stop_reason"] == "end_turn"
 
-    def test_upstream_non_200_stream_yields_error_frame(self, monkeypatch):
+    def test_an_upstream_error_on_a_stream_keeps_its_status(self, monkeypatch):
+        """A refused stream is an HTTP error, not an error event inside a 200:
+        the agent decides on retry and recovery by the status."""
         _install_fake_stream_client(
             monkeypatch,
             stream_resp=_FakeStreamResp(500, body=b"upstream boom"),
@@ -259,9 +286,58 @@ class TestStreaming:
             "/v1/messages",
             json={"model": "m", "stream": True, "messages": [{"role": "user", "content": "x"}]},
         )
+        assert resp.status_code == 500
+        assert resp.json() == {
+            "type": "error",
+            "error": {"type": "api_error", "message": "upstream boom"},
+        }
+
+    def test_an_unreachable_upstream_on_a_stream_is_a_502(self, monkeypatch):
+        _install_fake_stream_client(monkeypatch, stream_resp=_UnreachableStream())
+        app = create_proxy_app("https://up.example/v1", upstream_api_key="k")
+
+        resp = TestClient(app).post(
+            "/v1/messages",
+            json={"model": "m", "stream": True, "messages": [{"role": "user", "content": "x"}]},
+        )
+        assert resp.status_code == 502
+        assert resp.json()["error"]["type"] == "api_error"
+
+    def test_message_start_carries_the_prompt_size_the_upstream_reports(self, monkeypatch):
+        lines = [
+            _sse_line(
+                {
+                    "choices": [{"delta": {"role": "assistant"}, "finish_reason": None}],
+                    "usage": {"prompt_tokens": 61839, "completion_tokens": 0},
+                }
+            ),
+            _sse_line({"choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}]}),
+            "data: [DONE]",
+        ]
+        _install_fake_stream_client(monkeypatch, stream_resp=_FakeStreamResp(200, lines=lines))
+        app = create_proxy_app("https://up.example/v1", upstream_api_key="k")
+        resp = TestClient(app).post(
+            "/v1/messages",
+            json={"model": "m", "stream": True, "messages": [{"role": "user", "content": "x"}]},
+        )
         events = _parse_sse(resp.text)
-        assert events[0][0] == "error"
-        assert "upstream boom" in events[0][1]["error"]["message"]
+        assert events[0][0] == "message_start"
+        assert events[0][1]["message"]["usage"]["input_tokens"] == 61839
+
+    def test_a_route_that_reports_usage_per_chunk_is_asked_for_it(self, monkeypatch):
+        lines = [
+            _sse_line({"choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}]}),
+            "data: [DONE]",
+        ]
+        captured = _install_fake_stream_client(
+            monkeypatch, stream_resp=_FakeStreamResp(200, lines=lines)
+        )
+        app = create_proxy_app("https://up.example/v1", upstream_api_key="k", usage_per_chunk=True)
+        TestClient(app).post(
+            "/v1/messages",
+            json={"model": "m", "stream": True, "messages": [{"role": "user", "content": "x"}]},
+        )
+        assert captured["stream_json"]["stream_options"]["continuous_usage_stats"] is True
 
     def test_a_refused_image_stream_names_the_image(self, monkeypatch):
         _install_fake_stream_client(
@@ -275,9 +351,8 @@ class TestStreaming:
         resp = TestClient(app).post(
             "/v1/messages", json={"model": "m", "stream": True, "messages": _IMAGE_MESSAGES}
         )
-        events = _parse_sse(resp.text)
-        assert events[0][0] == "error"
-        error = events[0][1]["error"]
+        assert resp.status_code == 400
+        error = resp.json()["error"]
         assert error["type"] == "invalid_request_error"
         assert "Provider 'vllm' refused a request carrying 1 image" in error["message"]
         assert "model does not support images" in error["message"]
@@ -427,6 +502,46 @@ class TestNonStreamErrorTranslation:
         )
         assert out.status_code == 500
         assert out.json()["error"] == {"type": "api_error", "message": "internal"}
+
+    @pytest.mark.parametrize("messages", [None, _IMAGE_MESSAGES], ids=["text", "with-image"])
+    def test_a_prompt_over_the_window_reads_as_prompt_too_long(self, monkeypatch, messages):
+        """The agent compacts on Anthropic's own wording, and a length refusal
+        is not blamed on an image the request happens to carry."""
+        out = self._post_error(
+            monkeypatch,
+            400,
+            {"error": {"message": _VLLM_PROMPT_TOO_LONG}},
+            messages,
+            provider="vllm",
+            supports_images=True,
+        )
+        assert out.status_code == 400
+        assert out.json()["error"] == {
+            "type": "invalid_request_error",
+            "message": "prompt is too long: 131073 tokens > 131072 maximum",
+        }
+
+    def test_requested_output_over_the_window_reads_as_anthropics_max_tokens_error(
+        self, monkeypatch
+    ):
+        out = self._post_error(monkeypatch, 400, {"error": {"message": _VLLM_OUTPUT_TOO_LONG}})
+        assert out.json()["error"]["message"] == (
+            "input length and `max_tokens` exceed context limit: 100001 + 32000 > 131072, "
+            "decrease input length or `max_tokens` and try again"
+        )
+
+    def test_a_streamed_prompt_over_the_window_reads_as_prompt_too_long(self, monkeypatch):
+        body = json.dumps({"error": {"message": _VLLM_PROMPT_TOO_LONG}}).encode()
+        _install_fake_stream_client(monkeypatch, stream_resp=_FakeStreamResp(400, body=body))
+        app = create_proxy_app("https://up.example/v1", upstream_api_key="k")
+        resp = TestClient(app).post(
+            "/v1/messages",
+            json={"model": "m", "stream": True, "messages": [{"role": "user", "content": "x"}]},
+        )
+        assert resp.status_code == 400
+        assert resp.json()["error"]["message"] == (
+            "prompt is too long: 131073 tokens > 131072 maximum"
+        )
 
     def test_request_error_maps_to_502(self, monkeypatch):
         def _post():

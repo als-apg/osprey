@@ -20,6 +20,7 @@ from osprey.infrastructure.proxy import translator
 from osprey.infrastructure.proxy.translator import (
     _IMAGE_SOURCE_NOT_CARRIED,
     anthropic_to_openai_request,
+    make_message_start,
     openai_to_anthropic_response,
 )
 
@@ -62,6 +63,14 @@ def test_a_streamed_request_asks_the_upstream_for_token_usage():
     agent's token accounting comes from that report."""
     body = {"model": "m", "stream": True, "messages": [{"role": "user", "content": "hi"}]}
     assert anthropic_to_openai_request(body).body["stream_options"] == {"include_usage": True}
+
+
+def test_a_streamed_request_asks_for_usage_on_every_chunk_where_the_route_reports_it():
+    """vLLM reports the prompt size on its first chunk only when asked; the
+    proxy then puts it in ``message_start``."""
+    body = {"model": "m", "stream": True, "messages": [{"role": "user", "content": "hi"}]}
+    out = anthropic_to_openai_request(body, usage_per_chunk=True).body
+    assert out["stream_options"] == {"include_usage": True, "continuous_usage_stats": True}
 
 
 def test_a_non_streamed_request_carries_no_stream_options():
@@ -628,3 +637,9 @@ def test_malformed_tool_arguments_dont_crash():
     block = out["content"][0]
     assert block["type"] == "tool_use"
     assert block["input"] == {"raw": "{not json"}  # falls back, no crash
+
+
+def test_message_start_carries_the_prompt_size():
+    event = make_message_start("m", "msg_1", input_tokens=61839)
+    data = json.loads(event.split("data: ", 1)[1])
+    assert data["message"]["usage"] == {"input_tokens": 61839, "output_tokens": 0}

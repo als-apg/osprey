@@ -63,6 +63,7 @@ def anthropic_to_openai_request(
     max_tokens_param: str = "max_tokens",
     accepts_temperature: bool = True,
     supports_images: bool = False,
+    usage_per_chunk: bool = False,
 ) -> TranslatedRequest:
     """Convert an Anthropic Messages API request body to OpenAI Chat Completions.
 
@@ -73,6 +74,8 @@ def anthropic_to_openai_request(
             when False the request carries none.
         supports_images: Whether the upstream route takes ``image_url`` parts;
             when False every image is replaced by a note.
+        usage_per_chunk: Whether a streamed request asks for token usage on
+            every chunk, so the prompt size is known when the reply starts.
 
     Returns:
         The OpenAI request body, with the kinds of content it left out and the
@@ -91,6 +94,8 @@ def anthropic_to_openai_request(
         # OpenAI-protocol servers report token usage on a stream only when asked;
         # the agent's token accounting is built from that report.
         openai_body["stream_options"] = {"include_usage": True}
+        if usage_per_chunk:
+            openai_body["stream_options"]["continuous_usage_stats"] = True
 
     if body.get("max_tokens"):
         openai_body[max_tokens_param] = body["max_tokens"]
@@ -392,7 +397,7 @@ def format_sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
 
-def make_message_start(model: str, msg_id: str) -> str:
+def make_message_start(model: str, msg_id: str, input_tokens: int = 0) -> str:
     return format_sse(
         "message_start",
         {
@@ -405,7 +410,7 @@ def make_message_start(model: str, msg_id: str) -> str:
                 "model": model,
                 "stop_reason": None,
                 "stop_sequence": None,
-                "usage": {"input_tokens": 0, "output_tokens": 0},
+                "usage": {"input_tokens": input_tokens, "output_tokens": 0},
             },
         },
     )
