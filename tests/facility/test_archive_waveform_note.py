@@ -78,14 +78,58 @@ def test_nothing_is_said_where_nothing_is_left_out_or_reduced(
     assert "waveform" not in capsys.readouterr().err
 
 
-def test_the_view_is_handed_the_rule_and_nothing_else_of_the_block() -> None:
-    """A view is written again when a key it reads moves, so it reads the two
-    keys of the rule and no cadence."""
+def test_the_view_is_handed_the_rule_and_the_grid_and_nothing_else_of_the_block() -> None:
+    """A view is written again when a key it reads moves, so it reads the keys
+    the two notes are computed from: the rule, and the grid the cost follows."""
     from osprey.facility.views import VIEWS
 
     (simulator,) = [view for view in VIEWS if view.name == "simulator"]
 
-    assert [key for key in simulator.reads if key.startswith("va_archiver")] == [
+    assert sorted(key for key in simulator.reads if key.startswith("va_archiver")) == [
+        "va_archiver.hot_cadence_sec",
+        "va_archiver.hot_span_hours",
+        "va_archiver.retention_days",
+        "va_archiver.tail_cadence_sec",
+        "va_archiver.waveform_cadence_sec",
         "va_archiver.waveform_max_elements",
         "va_archiver.waveform_oversize",
     ]
+
+
+def test_the_build_states_what_a_reduced_waveform_costs_at_the_cadence_in_force(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _render(
+        tmp_path,
+        {
+            "waveform_max_elements": 23,
+            "waveform_oversize": "downsample",
+            "retention_days": 2,
+            "waveform_cadence_sec": 3600,
+        },
+    )
+
+    printed = " ".join(capsys.readouterr().err.split())
+
+    assert (
+        "a waveform is archived every 3,600 s (va_archiver.waveform_cadence_sec) over "
+        "2 days: 48 documents a channel"
+    ) in printed
+    assert f"waveform {IMAGE}: 48 documents of [2, 3] block means, about 8.0 kB" in printed
+    assert "2 archived waveforms: about 14.9 kB before the store compresses it" in printed
+    assert "warning" not in printed
+
+
+def test_the_build_warns_of_a_waveform_archive_above_a_hundred_gigabytes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Sixty years of a trace a minute: the size comes from the grid alone."""
+    _render(
+        tmp_path,
+        {"waveform_max_elements": 23, "waveform_oversize": "downsample", "retention_days": 400_000},
+    )
+
+    printed = " ".join(capsys.readouterr().err.split())
+
+    assert "(va_archiver.tail_cadence_sec) over 400000 days" in printed
+    assert "warning: the waveform archive is above 100.0 GB; raise" in printed

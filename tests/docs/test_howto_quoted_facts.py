@@ -152,6 +152,12 @@ def test_the_large_waveform_example_is_the_rule_s_own_words_and_numbers():
     reduction = json.loads(_code_block(VA_PAGE, "json", "**What a reader sees.**"))
     assert reduction == knobs.stored_waveform("CAM:image", frame).metadata()
 
+    hourly = SeedKnobs(
+        **yaml.safe_load(_code_block(VA_PAGE, "yaml", "apart from the cadence"))["va_archiver"]
+    )
+    cost = _code_block(VA_PAGE, "text", "before it compresses them:")
+    assert cost.splitlines() == hourly.waveform_cost_notes({"CAM:image": frame})
+
     block = yaml.safe_load(_code_block(VA_PAGE, "yaml", "Large waveforms"))["va_archiver"]
     assert block == {
         "waveform_max_elements": VAArchiverConfig.waveform_max_elements,

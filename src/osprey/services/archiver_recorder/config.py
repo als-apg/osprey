@@ -120,6 +120,16 @@ class RecorderSettings:
     retention_days: int
     #: A CA file to trust for the store (``tls.ca_bundle``); ``None`` keeps TLS off.
     ca_bundle: str | None = None
+    #: Seconds between recorded traces of a waveform (``waveform_cadence_sec``);
+    #: ``None`` is the tail cadence, as the seed reads it.
+    waveform_cadence_sec: int | None = None
+
+    @property
+    def waveform_grid_s(self) -> int:
+        """Seconds between recorded traces: the waveform cadence, or the tail cadence."""
+        if self.waveform_cadence_sec is None:
+            return self.tail_cadence_sec
+        return self.waveform_cadence_sec
 
 
 def load_settings(config_path: Path) -> RecorderSettings:
@@ -175,7 +185,27 @@ def load_settings(config_path: Path) -> RecorderSettings:
         poll_sec=_int_key(knobs, "recorder_poll_sec", _KNOBS_PREFIX, config_path),
         hot_span_hours=_int_key(knobs, "hot_span_hours", _KNOBS_PREFIX, config_path),
         retention_days=_int_key(knobs, "retention_days", _KNOBS_PREFIX, config_path),
+        waveform_cadence_sec=_waveform_cadence(knobs, config_path),
     )
+
+
+def _waveform_cadence(knobs: dict[str, Any], config_path: Path) -> int | None:
+    """``waveform_cadence_sec`` where the config states it, held to the tail grid.
+
+    Raises:
+        RecorderConfigError: It is not a whole multiple of the tail cadence, so a
+            trace would be recorded at an instant the seed stores none at.
+    """
+    if knobs.get("waveform_cadence_sec") is None:
+        return None
+    cadence = _int_key(knobs, "waveform_cadence_sec", _KNOBS_PREFIX, config_path)
+    tail = _int_key(knobs, "recorder_tail_cadence_sec", _KNOBS_PREFIX, config_path)
+    if cadence < 1 or cadence % tail:
+        raise RecorderConfigError(
+            f"{config_path}: {_KNOBS_PREFIX}.waveform_cadence_sec ({cadence}) must be a "
+            f"whole multiple of recorder_tail_cadence_sec ({tail})"
+        )
+    return cadence
 
 
 @dataclass(frozen=True)

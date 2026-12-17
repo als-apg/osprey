@@ -35,9 +35,10 @@ Three pieces of the design are worth stating outright:
   the comparison — it differs on every deploy, and including it would make every
   deploy a reseed.
 
-This module never imports ``pymongo``: the functions that talk to a store take
-a collection handle their caller opened. That keeps an optional dependency
-optional, and leaves the grid, the fingerprint and the synthesis — the parts
+This module opens no store: the functions that talk to one take a collection
+handle their caller opened, and the driver's encoder is imported only where an
+unchanging trace is encoded once for all its documents, and only if it is
+installed. That keeps an optional dependency optional, and leaves the grid, the fingerprint and the synthesis — the parts
 worth reasoning about — pure and testable with no store at all.
 
 **The archive composite.** :func:`build` reads a simulator view's history
@@ -63,7 +64,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import Enum
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -159,6 +160,12 @@ _MAX_STORED_ELEMENTS = 1_000_000
 #: documents. The store's driver encodes an insert whole before sending it, so
 #: this, times the inserts in flight, is what the seed holds of large traces.
 _WAVEFORM_BATCH_ELEMENTS = 2_000_000
+
+#: The size of the waveform archive, before the store compresses it, above
+#: which the cost note of a build warns. The store compresses a camera frame
+#: to between a sixth and a third, so this is tens of gigabytes on disk: more
+#: than a container volume is given without anyone deciding it.
+_WAVEFORM_WARN_BYTES = 100 * 10**9
 
 #: Timestamps synthesized in one pass. Sized so the value matrix of a full
 #: channel set stays in the tens of megabytes: the whole point of chunking is
@@ -324,6 +331,9 @@ class SeedKnobs:
     #: archive, ``downsample`` stores it as block means of at most
     #: ``waveform_max_elements`` elements (:class:`StoredWaveform`).
     waveform_oversize: str = "omit"
+    #: Seconds between the stored traces of a waveform, a whole multiple of
+    #: ``tail_cadence_sec``. ``None`` is the tail cadence itself.
+    waveform_cadence_sec: int | None = None
 
     @classmethod
     def from_config(cls, config: Mapping[str, object]) -> SeedKnobs:
@@ -346,8 +356,8 @@ class SeedKnobs:
             raise ValueError(f"config 'va_archiver' must be a mapping (got {type(block).__name__})")
 
         values: dict[str, int] = {}
-        for name in (*_GRID_KNOBS, "waveform_max_elements"):
-            if name in block:
+        for name in (*_GRID_KNOBS, "waveform_max_elements", "waveform_cadence_sec"):
+            if block.get(name) is not None:
                 raw = block[name]
                 if isinstance(raw, bool) or not isinstance(raw, int):
                     raise ValueError(f"va_archiver.{name} must be an integer (got {raw!r})")
@@ -366,6 +376,7 @@ class SeedKnobs:
             tail_cadence_sec=knob("tail_cadence_sec"),
             waveform_max_elements=knob("waveform_max_elements"),
             waveform_oversize=str(block.get("waveform_oversize", shipped.waveform_oversize)),
+            waveform_cadence_sec=values.get("waveform_cadence_sec"),
         )
         knobs.validate()
         return knobs
@@ -377,7 +388,8 @@ class SeedKnobs:
             ValueError: If any knob is below one, the dense span reaches past
                 retention, or the coarse cadence is not a whole multiple of the
                 dense one — that last is what makes the coarse grid a subset of
-                the dense one rather than a second grid interleaved with it.
+                the dense one rather than a second grid interleaved with it. The
+                waveform cadence is held to the coarse one in the same way.
         """
         for name in (*_GRID_KNOBS, "waveform_max_elements"):
             value = getattr(self, name)
@@ -402,6 +414,13 @@ class SeedKnobs:
             raise ValueError(
                 f"va_archiver.tail_cadence_sec ({self.tail_cadence_sec}) must be a whole "
                 f"multiple of hot_cadence_sec ({self.hot_cadence_sec})"
+            )
+        if self.waveform_cadence_sec is not None and (
+            self.waveform_cadence_sec < 1 or self.waveform_cadence_sec % self.tail_cadence_sec
+        ):
+            raise ValueError(
+                f"va_archiver.waveform_cadence_sec ({self.waveform_cadence_sec}) must be a "
+                f"whole multiple of tail_cadence_sec ({self.tail_cadence_sec})"
             )
 
     def stored_waveform(self, channel: str, shape: Sequence[int]) -> StoredWaveform | None:
@@ -469,6 +488,78 @@ class SeedKnobs:
         )
 
     @property
+    def waveform_grid_s(self) -> int:
+        """Seconds between the stored traces of a waveform.
+
+        ``waveform_cadence_sec``, or the tail cadence where it is not stated.
+        Either way a whole multiple of the tail cadence: a stored trace sits on
+        an instant that also holds a snapshot of the scalars, and it lives out
+        the retention span as that snapshot does. The dense tier holds no
+        traces.
+        """
+        if self.waveform_cadence_sec is None:
+            return self.tail_cadence_sec
+        return self.waveform_cadence_sec
+
+    def waveform_cost_notes(self, shapes: Mapping[str, Sequence[int]]) -> list[str]:
+        """What the archive of these waveform channels costs, as lines for a person.
+
+        The first line states the cadence in force and the documents it makes
+        of one channel over the retention span. One line follows per channel
+        stored as block means, with its documents and their size, and one for
+        all archived waveforms together. Sizes are of the documents as the
+        store receives them, before it compresses them. The last line is a
+        warning when the total is above 100 GB.
+
+        Args:
+            shapes: The shape of each waveform channel of the archive.
+
+        Returns:
+            The lines; empty when no waveform is archived.
+
+        Raises:
+            ValueError: As :meth:`stored_waveform`.
+        """
+        self.validate()
+        instants = self.retention_s // self.waveform_grid_s
+        total = 0
+        archived = 0
+        reduced: list[str] = []
+        for channel in sorted(shapes):
+            stored = self.stored_waveform(channel, shapes[channel])
+            if stored is None:
+                continue
+            archived += 1
+            size = instants * _trace_bytes(math.prod(stored.stored_shape))
+            total += size
+            if stored.reduced:
+                reduced.append(
+                    f"waveform {channel}: {instants:,} documents of "
+                    f"{list(stored.stored_shape)} block means, about {_readable_bytes(size)}"
+                )
+        if not archived:
+            return []
+        stated = (
+            "va_archiver.tail_cadence_sec"
+            if self.waveform_cadence_sec is None
+            else "va_archiver.waveform_cadence_sec"
+        )
+        lines = [
+            f"a waveform is archived every {self.waveform_grid_s:,} s ({stated}) over "
+            f"{self.retention_days} days: {instants:,} documents a channel",
+            *reduced,
+            f"{archived} archived waveform{'s' if archived != 1 else ''}: about "
+            f"{_readable_bytes(total)} before the store compresses it",
+        ]
+        if total > _WAVEFORM_WARN_BYTES:
+            lines.append(
+                f"warning: the waveform archive is above {_readable_bytes(_WAVEFORM_WARN_BYTES)}"
+                "; raise va_archiver.waveform_cadence_sec, lower "
+                "va_archiver.waveform_max_elements or shorten va_archiver.retention_days"
+            )
+        return lines
+
+    @property
     def retention_s(self) -> int:
         """Retention span in seconds."""
         return self.retention_days * 86400
@@ -477,6 +568,31 @@ class SeedKnobs:
     def hot_span_s(self) -> int:
         """Dense-tier span in seconds."""
         return self.hot_span_hours * 3600
+
+
+def _trace_bytes(elements: int) -> int:
+    """The size of one waveform document of ``elements`` doubles, as the store receives it.
+
+    Each element is a type byte, its index as a decimal key, the key's
+    terminator and the 8-byte double; the date, the expiry, the reduction and
+    the document's own framing are about a hundred bytes more.
+    """
+    digits = 0
+    low, high, width = 0, 10, 1
+    while low < elements:
+        digits += width * (min(high, elements) - low)
+        low, high, width = high, high * 10, width + 1
+    return 100 + elements * 10 + digits
+
+
+def _readable_bytes(size: int) -> str:
+    """``size`` in the largest decimal unit that keeps it at one or above."""
+    value = float(size)
+    for unit in ("bytes", "kB", "MB", "GB"):
+        if value < 1000:
+            return f"{value:.0f} {unit}" if unit == "bytes" else f"{value:.1f} {unit}"
+        value /= 1000
+    return f"{value:,.1f} TB"
 
 
 @dataclass
@@ -1102,9 +1218,10 @@ def seed_fingerprint(
     (:data:`~osprey_connectors.simulation.topoff.SHAPE_VERSION`). Nothing here is an instant or a count — those move
     on every deploy and would make the comparison a coin flip.
 
-    The two waveform knobs are ``None`` at their defaults, which is also what
-    a manifest written before they existed answers for them: a store seeded
-    without the size rule still matches until a profile moves one of them.
+    The waveform knobs are ``None`` at their defaults (the waveform cadence
+    while it is the tail cadence), which is also what a manifest written
+    before they existed answers for them: a store seeded without them still
+    matches until a profile moves one of them.
 
     Args:
         knobs: The archive's shape.
@@ -1125,6 +1242,9 @@ def seed_fingerprint(
         "tail_cadence_sec": knobs.tail_cadence_sec,
         "waveform_max_elements": _unless_default(knobs, "waveform_max_elements"),
         "waveform_oversize": _unless_default(knobs, "waveform_oversize"),
+        "waveform_cadence_sec": (
+            None if knobs.waveform_grid_s == knobs.tail_cadence_sec else knobs.waveform_grid_s
+        ),
         "compression": compression,
         "shape_version": pulse.SHAPE_VERSION,
         "topoff_shape_version": topoff.SHAPE_VERSION,
@@ -1343,14 +1463,15 @@ def seed_base(
     stays bounded at a few chunks rather than the whole window.
 
     A ``waveform`` channel's traces go to the :func:`waveform_collection` beside
-    ``collection``, one document per channel per coarse-cadence instant over the
-    whole retention window (:func:`waveform_document`), written in the same
+    ``collection``, one document per channel per instant of the waveform
+    cadence (:attr:`SeedKnobs.waveform_grid_s`) over the whole retention
+    window (:func:`waveform_document`), written in the same
     chunk loop and so also before the manifest. Each is stored as
     :meth:`SeedKnobs.stored_waveform` says: a channel above
     ``waveform_max_elements`` is left out or stored as block means, and the
     log names it. A waveform without a ``pulse`` seed holds one trace over the
-    whole window, so its stored trace is computed once, and the documents of
-    a chunk hold one list of it between them.
+    whole window, so its stored trace is computed and encoded once, and each
+    of its documents is that encoding between a date and an expiry.
 
     Args:
         collection: The sample collection. Existing samples are not removed —
@@ -1396,7 +1517,7 @@ def seed_base(
         report.end = datetime.fromtimestamp(float(times[-1]), UTC)
 
     traced = sorted(plan)
-    unchanging: dict[str, npt.NDArray[np.float64]] = {}
+    unchanging: dict[str, _EncodedTrace | list[float]] = {}
     if traced and waveforms is None:
         waveforms = collection.database[waveform_collection(collection.name)]
     _prepare_collection(collection, waveforms=waveforms if traced else None)
@@ -1410,9 +1531,9 @@ def seed_base(
 
             pending = _submit_bounded(pool, pending, collection, documents, workers)
             if traced and waveforms is not None:
-                coarse = np.mod(chunk_times, knobs.tail_cadence_sec) == 0
+                traced_at = np.mod(chunk_times, knobs.waveform_grid_s) == 0
                 for traces in _waveform_batches(
-                    archive, plan, unchanging, chunk_times[coarse], chunk_expiry[coarse]
+                    archive, plan, unchanging, chunk_times[traced_at], chunk_expiry[traced_at]
                 ):
                     pending = _submit_bounded(pool, pending, waveforms, traces, workers)
 
@@ -1454,23 +1575,94 @@ def _waveform_plan(archive: ArchiveComposite, knobs: SeedKnobs) -> dict[str, Sto
             logger.info(note)
         if stored is not None:
             plan[address] = stored
+    shapes = {address: archive._waveform_shape(address) for address in plan}
+    for line in knobs.waveform_cost_notes(shapes):
+        logger.info(line)
     return plan
+
+
+class _EncodedTrace:
+    """One unchanging waveform's stored trace, encoded once for every instant.
+
+    A document of the trace differs from the next one in its date and its
+    expiry alone. The trace and the reduction are encoded here once, and
+    :meth:`document` puts a date and an expiry around those bytes: a document
+    the driver sends as it is, instead of encoding every element again.
+    """
+
+    def __init__(
+        self,
+        raw_document: Callable[[bytes], Mapping[str, object]],
+        encode: Callable[[Mapping[str, object]], bytes],
+        channel: str,
+        trace: list[float],
+        stored: StoredWaveform,
+    ) -> None:
+        self._raw_document = raw_document
+        self._encode = encode
+        self._trace = self._elements({field_name(channel): trace})
+        reduction = {REDUCTION_FIELD: stored.metadata()} if stored.reduced else {}
+        self._reduction = self._elements(reduction)
+
+    def _elements(self, document: Mapping[str, object]) -> bytes:
+        """The elements of ``document`` as the store's encoding spells them.
+
+        An encoded document is its length in four bytes, its elements and a
+        zero byte.
+        """
+        return self._encode(document)[4:-1]
+
+    def document(self, date: datetime, expire_at: datetime) -> Mapping[str, object]:
+        """The waveform document of the trace at ``date``, in the key order of a built one."""
+        date_element = self._elements({DATE_FIELD: date})
+        expiry_element = self._elements({EXPIRE_FIELD: expire_at})
+        # Its length in four bytes, the elements, a zero byte: joined in one
+        # allocation, the only copy of the trace this document costs.
+        size = 5 + len(date_element) + len(self._trace) + len(expiry_element) + len(self._reduction)
+        return self._raw_document(
+            b"".join(
+                (
+                    size.to_bytes(4, "little"),
+                    date_element,
+                    self._trace,
+                    expiry_element,
+                    self._reduction,
+                    b"\x00",
+                )
+            )
+        )
+
+
+def _encoded_trace(
+    channel: str, trace: list[float], stored: StoredWaveform
+) -> _EncodedTrace | None:
+    """``trace`` encoded once, or ``None`` where the store's encoding is not installed.
+
+    The encoding is the store driver's own. A caller seeding a stand-in store
+    without the driver gets plain documents instead.
+    """
+    try:
+        import bson
+        from bson.raw_bson import RawBSONDocument
+    except ImportError:
+        return None
+    return _EncodedTrace(RawBSONDocument, bson.encode, channel, trace, stored)
 
 
 def _waveform_batches(
     archive: ArchiveComposite,
     plan: Mapping[str, StoredWaveform],
-    unchanging: dict[str, npt.NDArray[np.float64]],
+    unchanging: dict[str, _EncodedTrace | list[float]],
     epoch_s: npt.NDArray[np.float64],
     expire_s: npt.NDArray[np.float64],
-) -> Iterator[list[dict[str, object]]]:
+) -> Iterator[list[Mapping[str, object]]]:
     """The trace documents of every waveform channel of ``plan`` at these instants.
 
     Valued at the epoch seconds a reader derives from the stored dates, as the
     snapshot documents are (:func:`_synthesize_documents`). ``unchanging``
     keeps the stored trace of each channel that holds one trace at every
-    instant, so it is reduced once per seed; and the documents of one call
-    share one list of it, so no instant costs a copy.
+    instant, so it is reduced and encoded once per seed
+    (:class:`_EncodedTrace`).
 
     Yielded in batches of about :data:`_WAVEFORM_BATCH_ELEMENTS` stored
     elements, one insert each: the driver encodes an insert whole before it
@@ -1483,9 +1675,10 @@ def _waveform_batches(
     expiry = _as_utc_datetimes(expire_s)
     reader_epoch_s = epoch_seconds_array(stamps)
     assert reader_epoch_s is not None  # datetimes always convert
-    batch: list[dict[str, object]] = []
+    batch: list[Mapping[str, object]] = []
     held = 0
     for address, stored in plan.items():
+        documents: Iterator[Mapping[str, object]]
         if archive._is_pulsed(address):
             documents = (
                 waveform_document(address, stamp, trace, expire_at=expire_at, stored=stored)
@@ -1495,12 +1688,19 @@ def _waveform_batches(
             )
         else:
             if address not in unchanging:
-                unchanging[address] = stored.reduce(archive._held_trace(address))
-            trace: list[float] = unchanging[address].tolist()
-            documents = (
-                _trace_document(address, stamp, trace, expire_at, stored)
-                for stamp, expire_at in zip(stamps, expiry, strict=True)
-            )
+                trace: list[float] = stored.reduce(archive._held_trace(address)).tolist()
+                unchanging[address] = _encoded_trace(address, trace, stored) or trace
+            kept = unchanging[address]
+            if isinstance(kept, _EncodedTrace):
+                documents = (
+                    kept.document(stamp, expire_at)
+                    for stamp, expire_at in zip(stamps, expiry, strict=True)
+                )
+            else:
+                documents = (
+                    _trace_document(address, stamp, kept, expire_at, stored)
+                    for stamp, expire_at in zip(stamps, expiry, strict=True)
+                )
         elements = math.prod(stored.stored_shape)
         for document in documents:
             batch.append(document)
@@ -1516,7 +1716,7 @@ def _submit_bounded(
     pool: ThreadPoolExecutor,
     pending: set[Future[None]],
     collection: Collection[dict[str, object]],
-    documents: list[dict[str, object]],
+    documents: Sequence[Mapping[str, object]],
     limit: int,
 ) -> set[Future[None]]:
     """Queue one insert, first draining until fewer than ``limit`` are in flight.
@@ -1540,11 +1740,12 @@ def _submit_bounded(
 
 
 def _insert_chunk(
-    collection: Collection[dict[str, object]], documents: list[dict[str, object]]
+    collection: Collection[dict[str, object]], documents: Sequence[Mapping[str, object]]
 ) -> None:
     """Insert one batch, unordered so the server may parallelize it internally."""
     if documents:
-        collection.insert_many(documents, ordered=False)
+        # A document is a dict or the driver's own encoded document.
+        collection.insert_many(cast("Sequence[dict[str, object]]", documents), ordered=False)
 
 
 def _chunks(

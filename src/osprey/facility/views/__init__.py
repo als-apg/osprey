@@ -319,10 +319,16 @@ VIEWS: tuple[View, ...] = (
             "control_system",
             "deployed_services",
             "simulation.default_scenarios",
-            # The archive's size rule: the view's writer names each waveform
-            # it leaves out or reduces.
+            # The archive's size rule and its grid: the view's writer names
+            # each waveform it leaves out or reduces, and what the archived
+            # waveforms cost.
             "va_archiver.waveform_max_elements",
             "va_archiver.waveform_oversize",
+            "va_archiver.waveform_cadence_sec",
+            "va_archiver.retention_days",
+            "va_archiver.hot_span_hours",
+            "va_archiver.hot_cadence_sec",
+            "va_archiver.tail_cadence_sec",
         ),
     ),
     View(
