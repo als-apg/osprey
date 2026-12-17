@@ -671,6 +671,28 @@ and needs no seed. The build stops with ``seed-invalid`` when a nominal, or a
 wired channel's operating point, lies outside the ``min_value`` and
 ``max_value`` of the channel's limits record.
 
+``alarm_limits`` gives a float channel its warning and alarm limits, each
+``[low, high]`` in the channel's unit; either side may be null. Each read then
+carries the alarm severity that follows from the value read, noise included,
+as on an EPICS analog record: a reading at or beyond an ``alarm`` side is in
+MAJOR alarm (``LOLO`` or ``HIHI``), one at or beyond a ``warning`` side in
+MINOR alarm (``LOW`` or ``HIGH``), and any other reads ``NO_ALARM``. A channel
+without ``alarm_limits`` raises no limit alarm. The preset's sector 3 vacuum
+gauge reads above its warning limit, so it is in MINOR alarm:
+
+.. code-block:: yaml
+
+   SR:VAC:GAUGE:SR03:PRESSURE:RB:
+     nominal: 4.0e-09
+     alarm_limits:
+       warning: [null, 2.0e-09]
+       alarm: [null, 1.0e-08]
+
+A seed states ``warning``, ``alarm`` or both. The build stops with
+``value-invalid`` when a band states neither side, when its low is not below
+its high, when an ``alarm`` side lies inside the ``warning`` band, or when the
+channel is not a float.
+
 A waveform's start value may be long: a table of some hundred thousand
 samples is a megabyte of YAML. ``nominal_file`` names a text file that holds
 it, by its path relative to the facility tree, in place of ``nominal``:

@@ -11211,12 +11211,19 @@ SR:VAC:GAUGE:SR02:STATUS:TRIP:
 SR:VAC:GAUGE:SR02:STATUS:VALID:
   nominal: 'TRUE'
 SR:VAC:GAUGE:SR03:PRESSURE:RB:
-  nominal: 2.722e-10
+  nominal: 4.0e-09
   noise:
     absolute: 1.0e-11
   clamp:
   - 0.0
   - null
+  alarm_limits:
+    warning:
+    - null
+    - 2.0e-09
+    alarm:
+    - null
+    - 1.0e-08
 SR:VAC:GAUGE:SR03:RESET:SP:
   nominal: 'FALSE'
 SR:VAC:GAUGE:SR03:STATUS:ON:
