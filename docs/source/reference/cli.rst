@@ -1423,8 +1423,8 @@ The operator screens drawn from the built facility are written by
    file (``.yaml``, ``.yml`` or ``.json``); pyAML reads the files it includes
    and the lattice its simulator names relative to it. The import prints three
    groups: ``mapped:``, ``left empty:`` (what the facility file holds that
-   pyAML does not state) and ``could not express: <n>``, each item with its
-   reason. A non-zero count prints ``import pyaml: not-expressed: ...``,
+   pyAML does not state) and ``could not express: <n>``, each element, key or
+   value with its reason. A non-zero count prints ``import pyaml: not-expressed: ...``,
    writes nothing and exits 1; with ``--allow-partial`` the rest is written
    and the group stays printed. A configuration pyAML cannot read, or one
    that names no simulator, exits 1 with nothing written. Before it writes,
