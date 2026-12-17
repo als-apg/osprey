@@ -144,7 +144,7 @@ config:
   # control-target chip. Defaults: "Live", "Rehearsal", "Virtual".
   # control_system.target_display_names.live: Live
   # control_system.target_display_names.standin: Rehearsal
-  # control_system.target_display_names.va: Simulator
+  # control_system.target_display_names.va: Virtual
   # The SECOND guard: every write is checked against the records in
   # facility/limits.yaml (per-channel min/max and writable flags).
   control_system.limits_checking.enabled: true

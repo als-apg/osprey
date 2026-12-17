@@ -308,6 +308,19 @@ _RETIRED_PROFILE_SWAPS: tuple[tuple[str, str], ...] = (
         '  # control-target chip. Defaults: "Real machine", "Rehearsal", "Simulator".\n'
         "  # control_system.target_display_names.live: Real machine\n",
     ),
+    (
+        "  # control_system.target_display_names.va: Virtual\n",
+        "  # control_system.target_display_names.va: Simulator\n",
+    ),
+    #: The previous venue comment, which spelled the container venue `served`.
+    (
+        "  # Where the virtual accelerator runs: `container` runs it in its own container, over Channel Access; `in_process` runs it inside this process, with no container.\n"
+        "  # control_system.connector.virtual_accelerator.serving: container\n"
+        "  # Milliseconds each read and write takes when the virtual accelerator runs in process; unread in its container.\n",
+        "  # Where the simulator runs: `served` is its container over Channel Access; `in_process` is inside this process, with no container.\n"
+        "  # control_system.connector.virtual_accelerator.serving: served\n"
+        "  # Milliseconds each read and write takes when the simulator is served in process; unread when served.\n",
+    ),
     #: The retired roster keys and render catalog; the previous release had no apps.
     (
         "    default_tier: readonly   # used for any user below with no tier\n",

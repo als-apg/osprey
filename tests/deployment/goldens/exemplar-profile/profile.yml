@@ -264,7 +264,7 @@ config:
   # control-target chip. Defaults: "Live", "Rehearsal", "Virtual".
   # control_system.target_display_names.live: Live
   # control_system.target_display_names.standin: Rehearsal
-  # control_system.target_display_names.va: Simulator
+  # control_system.target_display_names.va: Virtual
   # Limits are optional. `enabled: false` = no limits at all. `mode:
   # exclusive` = only channels in the limits file can be written. `mode:
   # optional` = channels in the file are held to their limits, every other
@@ -295,9 +295,9 @@ config:
 
   # Channel Access timeout in seconds.
   control_system.connector.virtual_accelerator.timeout_s: 5.0
-  # Where the simulator runs: `served` is its container over Channel Access; `in_process` is inside this process, with no container.
+  # Where the virtual accelerator runs: `container` runs it in its own container, over Channel Access; `in_process` runs it inside this process, with no container.
   # control_system.connector.virtual_accelerator.serving: container
-  # Milliseconds each read and write takes when the simulator is served in process; unread when served.
+  # Milliseconds each read and write takes when the virtual accelerator runs in process; unread in its container.
   # control_system.connector.virtual_accelerator.response_delay_ms: 10
   # The build derives `probe_channel`, the channel the target switch reads, from
   # the facility file; a stated line is an override checked against it.
