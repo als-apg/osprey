@@ -1095,7 +1095,10 @@ keys a developer has exported.</p>
 <td><p>The model under test drives the agent and can fail the task. Tier 1,
 basic: the stack works and a simple workflow goes through. Tier 2,
 benchmark: a harder task a capable model may still miss. The text
-fields say in plain words what the operator asks and what passes.</p></td>
+fields say in plain words what the operator asks and what passes.
+Tier 1 is built so Haiku passes every test on its first attempt: a
+Tier 1 test runs on the model the project was built with, Haiku in
+CI, and carries no <code class="docutils literal notranslate"><span class="pre">flaky</span></code> marker.</p></td>
 <td><p>the benchmark board, which runs only these tests; collection refuses an
 incomplete marker</p></td>
 </tr>
@@ -1141,7 +1144,8 @@ bounded subprocess run.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">flaky</span></code></p></td>
 <td><p>Rerun on failure, for nondeterminism outside the process: model sampling
-in e2e, OS event delivery in a watcher test. Not for a flaky unit test.</p></td>
+in e2e, OS event delivery in a watcher test. Not for a flaky unit test,
+and not for a Tier 1 test, which collection refuses.</p></td>
 <td><p>pytest-rerunfailures; the board turns reruns off</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">xdist_group</span></code></p></td>
