@@ -1706,8 +1706,8 @@ the record document is <code class="docutils literal notranslate"><span class="p
 device, channel, group, model order.</p>
 </dd>
 <dt><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">facility</span> <span class="pre">import</span></code></dt><dd><p>Group for the importers that write an export as sources under
-<code class="docutils literal notranslate"><span class="pre">facility/imported/</span></code>; the importers are <code class="docutils literal notranslate"><span class="pre">mml</span></code>, <code class="docutils literal notranslate"><span class="pre">list</span></code> and
-<code class="docutils literal notranslate"><span class="pre">relations</span></code>.</p>
+<code class="docutils literal notranslate"><span class="pre">facility/imported/</span></code>; the importers are <code class="docutils literal notranslate"><span class="pre">mml</span></code>, <code class="docutils literal notranslate"><span class="pre">pyaml</span></code>, <code class="docutils literal notranslate"><span class="pre">list</span></code>
+and <code class="docutils literal notranslate"><span class="pre">relations</span></code>.</p>
 </dd>
 <dt><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">facility</span> <span class="pre">import</span> <span class="pre">mml</span> <span class="pre">EXPORT...</span> <span class="pre">[--repo</span> <span class="pre">DIRECTORY]</span></code></dt><dd><p>Write MML exports as the mml layer’s sources under
 <code class="docutils literal notranslate"><span class="pre">facility/imported/mml/</span></code> and seed each authored file that does not
@@ -1743,6 +1743,21 @@ measurement records.</p>
 </dd>
 <dt><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">facility</span> <span class="pre">import</span> <span class="pre">mml</span> <span class="pre">--print-exporter</span></code></dt><dd><p>Print the MATLAB exporter the mml layer ships. Needs neither a repo nor an
 export.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">facility</span> <span class="pre">import</span> <span class="pre">pyaml</span> <span class="pre">CONFIGURATION</span> <span class="pre">[--allow-partial]</span> <span class="pre">[--repo</span> <span class="pre">DIRECTORY]</span></code></dt><dd><p>Write a pyAML configuration as the pyaml layer’s sources under
+<code class="docutils literal notranslate"><span class="pre">facility/imported/pyaml/</span></code> and seed the limit, identity and measurement
+files that do not exist yet. <code class="docutils literal notranslate"><span class="pre">CONFIGURATION</span></code> is the configuration’s top
+file (<code class="docutils literal notranslate"><span class="pre">.yaml</span></code>, <code class="docutils literal notranslate"><span class="pre">.yml</span></code> or <code class="docutils literal notranslate"><span class="pre">.json</span></code>); pyAML reads the files it includes
+and the lattice its simulator names relative to it. The import prints three
+groups: <code class="docutils literal notranslate"><span class="pre">mapped:</span></code>, <code class="docutils literal notranslate"><span class="pre">left</span> <span class="pre">empty:</span></code> (what the facility file holds that
+pyAML does not state) and <code class="docutils literal notranslate"><span class="pre">could</span> <span class="pre">not</span> <span class="pre">express:</span> <span class="pre">&lt;n&gt;</span></code>, each element, key or
+value with its reason. A non-zero count prints <code class="docutils literal notranslate"><span class="pre">import</span> <span class="pre">pyaml:</span> <span class="pre">not-expressed:</span> <span class="pre">...</span></code>,
+writes nothing and exits 1; with <code class="docutils literal notranslate"><span class="pre">--allow-partial</span></code> the rest is written
+and the group stays printed. A configuration pyAML cannot read, or one
+that names no simulator, exits 1 with nothing written. Before it writes,
+the import runs the same step as the mml import under the prefix
+<code class="docutils literal notranslate"><span class="pre">import</span> <span class="pre">pyaml:</span></code>. The pyaml format writes channel, device, group, model,
+deck, limit, identity and measurement records.</p>
 </dd>
 <dt><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">facility</span> <span class="pre">import</span> <span class="pre">list</span> <span class="pre">FILE</span> <span class="pre">[--repo</span> <span class="pre">DIRECTORY]</span></code></dt><dd><p>Write a CSV channel list as the list layer’s sources,
 <code class="docutils literal notranslate"><span class="pre">facility/imported/list/channels.yaml</span></code>, one channel record per row.
