@@ -126,7 +126,7 @@ _target_option = click.option(
     help=(
         "The simulator instance whose scenario set is meant: va, or standin for the "
         "live stand-in. Defaults to the default target when that is one of the two, "
-        "else va."
+        "else va; refused when that default is the stand-in and none is deployed."
     ),
 )
 
@@ -496,7 +496,9 @@ def apply_command(
     to the stand-in changes its telemetry and nothing stored.
     """
     from osprey.simulation.apply import (
+        ApplyIncompleteError,
         apply_scenarios,
+        archive_seeded,
         preflight_archive_rewrite,
         require_view_scenarios,
     )
@@ -576,7 +578,9 @@ def apply_command(
             )
             click.confirm("Continue?", abort=True)
 
-    if seed_archive and not yes and store is not None:
+    # A store no deploy has seeded holds nothing the rebuild would replace (it
+    # is skipped), so there is nothing to confirm; one that cannot be read is asked about.
+    if seed_archive and not yes and store is not None and archive_seeded(store) is not False:
         _confirm_archive_rewrite(store)
 
     try:
@@ -587,9 +591,19 @@ def apply_command(
             seed_logbook=seed_logbook,
             seed_archive=seed_archive,
             seed_sessions=seed_sessions,
+            rebuild=True,
             now=now,
             store_deadline_s=_STORE_DEADLINE_S,
         )
+    except ApplyIncompleteError as exc:
+        from osprey.services.ariel_search.exceptions import StoreSilentError
+
+        cause = exc.__cause__
+        remedy = None
+        if isinstance(cause, StoreSilentError) or "connect" in str(cause).lower():
+            remedy = "check that the store is running ('osprey up'), or pass --no-seed"
+        output.fail("The scenarios were applied in part", str(exc), remedy)
+        raise SystemExit(1) from None
     except (ValueError, RuntimeError) as exc:
         output.fail("The scenarios could not be applied", str(exc))
         raise SystemExit(1) from None
@@ -645,6 +659,8 @@ def apply_command(
         output.note("(past sessions unchanged)")
     elif result.session_seeds:
         output.report(
-            "✓ Past sessions replaced with the set's; the web terminal lays them down "
-            "at its next session listing"
+            "✓ Past sessions: the web terminal replaces them with the set's at its next "
+            "session listing; a session still open goes once nothing holds it"
         )
+    else:
+        output.note("(past sessions unchanged: no session seed could be written; see the log)")

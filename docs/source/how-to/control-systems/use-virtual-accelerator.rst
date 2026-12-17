@@ -479,7 +479,8 @@ simulated machine shows now. ``nominal`` is always in the active set.
    from a facility logbook is left as it is, and the command says so. It also
    rebuilds the stored archive, deleting every sample recorded from the
    running machine, and replaces the past sessions of earlier scenarios. The
-   command asks before the purge and the rebuild, unless you pass ``--yes``.
+   command asks before the purge and before rebuilding a seeded archive,
+   unless you pass ``--yes``.
    To leave the stores and the past sessions untouched, pass ``--no-seed``.
 
 To switch the simulated machine to the ``vacuum-burst`` scenario, run these

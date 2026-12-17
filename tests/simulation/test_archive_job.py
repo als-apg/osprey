@@ -571,7 +571,9 @@ def test_a_scenario_apply_hands_the_rebuild_to_the_job(
         requests.append(dict(request))
         return ArchiverSeedResult(channels=(PRESSURE,), updated=7, generated=40).as_report()
 
-    result = apply_scenarios(root, ["burst"], seed_logbook=False, now=T0, archive_job=job)
+    result = apply_scenarios(
+        root, ["burst"], seed_logbook=False, rebuild=True, now=T0, archive_job=job
+    )
 
     assert requests == [
         {
@@ -607,11 +609,51 @@ def test_the_rebuild_reports_an_unseeded_store_without_solving_a_model(
         raise AssertionError("an unseeded store cost a solve")
 
     monkeypatch.setattr(archive_job, "open_archive", _no_model)
+    before = _plant_unseeded_documents(store)
     report = archive_job.execute(
         _rebuild_request(["burst"], T0), project_dir=root, config=config, store=lambda: store
     )
 
     assert "not been seeded" in ArchiverSeedResult.from_report(report).skipped
+    assert _documents(store) == before
+
+
+def _documents(store: dict[str, Any]) -> tuple[list[dict], list[dict]]:
+    """Every document of the archive and of its waveform sibling, in insertion order."""
+    waveforms = {**store, "collection": waveform_collection(store["collection"])}
+    with archiver_collection(store) as collection, archiver_collection(waveforms) as traces:
+        return list(collection.find().sort("_id")), list(traces.find().sort("_id"))
+
+
+def _plant_unseeded_documents(store: dict[str, Any]) -> tuple[list[dict], list[dict]]:
+    """Documents a store holds that no deploy seeded: no manifest, both collections."""
+    waveforms = {**store, "collection": waveform_collection(store["collection"])}
+    with archiver_collection(store) as collection, archiver_collection(waveforms) as traces:
+        collection.insert_many([{DATE_FIELD: T0, PRESSURE: 7e-9}, {DATE_FIELD: T0, "kept": 1}])
+        traces.insert_one({DATE_FIELD: T0, "trace": [1.0, 2.0]})
+        assert collection.find_one({"_id": MANIFEST_ID}) is None
+    return _documents(store)
+
+
+@STORE_BACKED
+@pytest.mark.usefixtures("archive_jobs_in_process")
+def test_an_apply_keeps_every_document_of_a_store_no_deploy_seeded(
+    stored_project, mongodb_container: dict[str, Any]
+) -> None:
+    """The whole apply path, rebuild asked for: a store without a manifest is not touched."""
+    from osprey.simulation.apply import apply_scenarios
+
+    root, _config, store = stored_project
+    (root / ".env").write_text(
+        f"MONGO_ROOT_PASSWORD={mongodb_container['password']}\n", encoding="utf-8"
+    )
+    before = _plant_unseeded_documents(store)
+
+    result = apply_scenarios(root, ["burst"], seed_logbook=False, rebuild=True, now=T0)
+
+    assert result.archiver is not None
+    assert "not been seeded" in (result.archiver.skipped or "")
+    assert _documents(store) == before
 
 
 @STORE_BACKED
@@ -672,7 +714,7 @@ def test_a_project_without_a_stored_archive_starts_no_job(tmp_path: Path) -> Non
         raise AssertionError(f"a job was started for {request}")
 
     result = apply_scenarios(
-        _project(tmp_path), ["burst"], seed_logbook=False, now=T0, archive_job=job
+        _project(tmp_path), ["burst"], seed_logbook=False, rebuild=True, now=T0, archive_job=job
     )
 
     assert result.archiver is not None

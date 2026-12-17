@@ -173,7 +173,7 @@ def test_apply_on_va_replaces_the_past_sessions_and_says_so(lifecycle_repo: Path
 
     assert result.exit_code == 0, result.output
     assert _session_seeds(lifecycle_repo)
-    assert any(line.startswith("✓ Past sessions replaced") for line in result.output.splitlines())
+    assert any(line.startswith("✓ Past sessions:") for line in result.output.splitlines())
 
 
 def test_no_seed_leaves_the_past_sessions_alone(lifecycle_repo: Path) -> None:

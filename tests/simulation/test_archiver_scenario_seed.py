@@ -1461,7 +1461,7 @@ class TestApplyRebuildsTheArchive:
     def test_the_generated_until_instant_is_the_apply_time(self, project):
         root, collection = project
 
-        result = apply_scenarios(root, ["burst"], seed_logbook=False, now=T1)
+        result = apply_scenarios(root, ["burst"], seed_logbook=False, rebuild=True, now=T1)
 
         assert result.archiver.skipped is None
         seeded_at = collection.find_one({"_id": MANIFEST_ID})["seeded_at"]
@@ -1470,26 +1470,26 @@ class TestApplyRebuildsTheArchive:
     def test_the_summary_counts_the_generated_history_and_the_rewritten_windows(self, project):
         root, _collection = project
 
-        result = apply_scenarios(root, ["burst"], seed_logbook=False, now=T1)
+        result = apply_scenarios(root, ["burst"], seed_logbook=False, rebuild=True, now=T1)
 
         summary = result.archiver.describe()
         assert result.archiver.generated > 0
         assert result.archiver.updated > 0
-        assert f"{result.archiver.generated:,} samples of generated history" in summary
+        assert f"{result.archiver.generated:,} documents of generated history" in summary
         assert f"rewrote {result.archiver.updated:,} " in summary
 
     def test_samples_recorded_before_the_apply_are_gone(self, project):
         root, collection = project
         self._record(collection, T0 + timedelta(minutes=10))
 
-        apply_scenarios(root, ["burst"], seed_logbook=False, now=T1)
+        apply_scenarios(root, ["burst"], seed_logbook=False, rebuild=True, now=T1)
 
         assert collection.count_documents({RECORDED_FIELD: True}) == 0
 
     def test_generated_history_ends_at_the_apply_time(self, project):
         root, collection = project
 
-        apply_scenarios(root, ["nominal"], seed_logbook=False, now=T1)
+        apply_scenarios(root, ["nominal"], seed_logbook=False, rebuild=True, now=T1)
 
         newest = collection.find_one({DATE_FIELD: {"$exists": True}}, sort=[(DATE_FIELD, -1)])
         assert newest[DATE_FIELD].replace(tzinfo=UTC) <= T1
@@ -1502,7 +1502,7 @@ class TestApplyRebuildsTheArchive:
     def test_the_sets_event_is_in_the_rebuilt_history(self, project):
         root, collection = project
 
-        apply_scenarios(root, ["burst"], seed_logbook=False, now=T1)
+        apply_scenarios(root, ["burst"], seed_logbook=False, rebuild=True, now=T1)
 
         centre = T1 + timedelta(seconds=SPIKE_OFFSET_S)
         peak = max(
@@ -1522,9 +1522,9 @@ class TestApplyRebuildsTheArchive:
 
     def test_an_earlier_sets_event_is_gone(self, project):
         root, collection = project
-        apply_scenarios(root, ["burst"], seed_logbook=False, now=T0)
+        apply_scenarios(root, ["burst"], seed_logbook=False, rebuild=True, now=T0)
 
-        apply_scenarios(root, ["nominal"], seed_logbook=False, now=T1)
+        apply_scenarios(root, ["nominal"], seed_logbook=False, rebuild=True, now=T1)
 
         values = {
             document[PRESSURE]
@@ -1546,7 +1546,7 @@ class TestApplyRebuildsTheArchive:
 
         root, collection = project
 
-        apply_scenarios(root, ["burst"], seed_logbook=False, now=T1)
+        apply_scenarios(root, ["burst"], seed_logbook=False, rebuild=True, now=T1)
 
         view = SimulatorView.find(root)
         assert view is not None

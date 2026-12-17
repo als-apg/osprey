@@ -42,10 +42,12 @@ from osprey_connectors.logger import get_logger
 from osprey_connectors.relative_time import resolve_relative_timestamp
 from osprey_connectors.simulation.state import (
     ACTIVE_SCENARIOS_FILENAME,
+    DEFAULT_SCENARIO,
     composed_set,
     read_active_state,
     resolve_active_scenarios,
     scenario_targets,
+    validate_composition,
     write_active_state,
 )
 from osprey_connectors.types import MONGODB_ARCHIVER, resolve_archiver_type
@@ -195,7 +197,7 @@ class ArchiverSeedResult:
             return f"archive not rewritten: {self.skipped}"
         if self.generated:
             line = (
-                f"{self.generated:,} samples of generated history; rewrote {self.updated:,} "
+                f"{self.generated:,} documents of generated history; rewrote {self.updated:,} "
                 f"in the event windows of {len(self.channels)} channel(s) "
                 f"(+{self.inserted:,} dense)"
             )
@@ -218,8 +220,8 @@ def apply_scenarios(
     target: str | None = None,
     seed_logbook: bool = True,
     seed_archive: bool = True,
-    seed_sessions: bool = True,
-    windows_only: bool = False,
+    seed_sessions: bool = False,
+    rebuild: bool = False,
     now: datetime | None = None,
     store_deadline_s: float | None = None,
     archive_job: ArchiveJob | None = None,
@@ -246,17 +248,18 @@ def apply_scenarios(
             ``logbook`` blocks in the simulator view, so the narrative matches
             the telemetry. A logbook holding entries from a facility logbook
             is left as it is (see :func:`_seed_logbook`).
-        seed_archive: When True (and the project has a stored archive), rebuild
-            that archive for the set (see :func:`rebuild_archive`): generated
-            history is recomputed up to ``now``, which becomes the
-            generated-until instant, and recorded history is deleted. A project
-            whose history is generated at read time has nothing to rebuild and
-            is unaffected either way.
-        seed_sessions: When True, replace the past sessions with the set's
-            (see :func:`write_scenario_sessions`).
-        windows_only: Rewrite only the event windows of the stored archive
-            instead of rebuilding it (see :func:`seed_archiver`); for a deploy
-            that has just rebuilt the base itself.
+        seed_archive: When True (and the project has a stored archive),
+            rewrite the set's event windows in that archive (see
+            :func:`seed_archiver`). A project whose history is generated at
+            read time has nothing to rewrite and is unaffected either way.
+        seed_sessions: When True, replace the past sessions earlier scenarios
+            laid down with the set's (see :func:`write_scenario_sessions`).
+            Off by default: it removes sessions.
+        rebuild: With ``seed_archive``, rebuild the whole stored archive
+            instead (see :func:`rebuild_archive`): generated history is
+            recomputed up to ``now``, which becomes the generated-until
+            instant, and recorded history is deleted. Off by default: it
+            deletes recorded data.
         now: Apply-time anchor T0 (injectable for tests). Defaults to the
             current time in the facility timezone, so seeded logbook entries
             resolve their time-of-day on the same clock as the telemetry.
@@ -264,6 +267,11 @@ def apply_scenarios(
             each time the seeding opens it; ``None`` when the caller states none.
         archive_job: How the archive rewrite's job is run; ``None`` starts it
             through the built project's own compose invocation.
+
+    What can be checked or rendered without a write runs before the set is
+    activated: the composition, and the sessions with their plots. The session
+    seed is written last, after the archive, so the hub never lays down sessions
+    whose history the archive does not hold yet.
 
     Returns:
         :class:`ApplyResult` with the resolved active set and seed/purge status.
@@ -274,8 +282,13 @@ def apply_scenarios(
             a requested scenario stops an IOC of a model the render does not
             serve, or one the osprey-connectors it was built with cannot stop
             (its ``inactive_servers``), or ``target`` is not a simulator target.
+            Nothing has been written.
+        RuntimeError: A session holds a plot and its job could not be run;
+            nothing has been written.
+        ApplyIncompleteError: A step failed after the set was activated; the
+            message says what has changed and how to finish.
     """
-    from osprey_connectors.simulation.view import SCENARIOS_DIR, SimulatorView
+    from osprey_connectors.simulation.view import SimulatorView
 
     project_dir = Path(project_dir)
     config = load_config(str(_config_file(project_dir)))
@@ -301,6 +314,21 @@ def apply_scenarios(
     # ``at_time`` events are facility-local). A UTC default silently shifts the
     # narrative hours away from its archiver evidence on a non-UTC facility.
     t0 = now or datetime.now(get_facility_timezone())
+    targets_view = {name: scenario_targets(scenario) for name, scenario in scenarios.items()}
+
+    # Render the sessions, plots included, while nothing is written: a failure
+    # here leaves the deployment as it was. The set is judged first, so a set
+    # that does not compose costs no plot job.
+    rendered: _RenderedSessions | None = None
+    if seed_sessions:
+        resolved = resolve_active_scenarios(names)
+        overlaps = validate_composition(targets_view, resolved)
+        if overlaps:
+            raise ValueError("Cannot activate scenarios: " + "; ".join(map(str, overlaps)))
+        rendered = _render_scenario_sessions(
+            config, project_dir, resolved, t0, archive_job=archive_job
+        )
+
     # The writer validates composition and raises on collisions/unknowns before
     # anything is written. Not announced here. Both callers already say it:
     # `osprey sim apply` echoes `✓ Active scenarios: …`, and the deploy-time
@@ -308,48 +336,49 @@ def apply_scenarios(
     # internal -- the reseed reuses the persisted one precisely so nothing slides.
     active = write_active_state(
         target_state_dir(config, project_dir, target) / ACTIVE_SCENARIOS_FILENAME,
-        {name: scenario_targets(scenario) for name, scenario in scenarios.items()},
+        targets_view,
         names,
         anchor=t0,
     )
 
-    seeded = 0
-    purged = False
-    ingested = 0
-    if seed_logbook:
-        ariel_config = config.get("ariel")
-        if ariel_config:
-            if not isinstance(ariel_config, dict):
-                raise ValueError(
-                    f"'ariel' in {_config_file(project_dir)} must be a mapping, "
-                    f"got {type(ariel_config).__name__}"
-                )
-            logbook = _view_logbook(scenarios, active, view.path / SCENARIOS_DIR)
-            with seed_payload(logbook, t0) as (entries, pictures):
-                seeded, purged, ingested = _run_coro(
-                    lambda: _seed_logbook(
-                        ariel_config, entries, pictures, store_deadline_s=store_deadline_s
-                    )
-                )
-            if purged:
-                logger.info(f"Seeded {seeded} logbook entries (logbook purged and reseeded)")
-            else:
-                logger.info(f"Logbook left as it is: it holds {ingested} ingested entries")
-        else:
-            logger.info("No 'ariel' config in project; skipped logbook seeding")
-
-    session_seeds: list[Path] = []
-    if seed_sessions:
-        session_seeds = write_scenario_sessions(
-            config, project_dir, active, t0, archive_job=archive_job
+    requested = [
+        store
+        for store, wanted in (
+            ("logbook", seed_logbook),
+            ("archive", seed_archive),
+            ("sessions", seed_sessions),
         )
+        if wanted
+    ]
+    done: list[str] = []
+    step = "logbook"
+    try:
+        seeded, purged, ingested = 0, False, 0
+        if seed_logbook:
+            seeded, purged, ingested = _apply_logbook(
+                config, project_dir, scenarios, active, view, t0, store_deadline_s
+            )
+            if purged:
+                done.append(step)
 
-    # After activation, never before: the rebuild reads the set and the anchor
-    # the state file now records (see :func:`seed_archiver`).
-    archiver = None
-    if seed_archive:
-        rewrite = seed_archiver if windows_only else rebuild_archive
-        archiver = rewrite(project_dir, config, list(names), t0, archive_job=archive_job)
+        # After activation, never before: the rewrite reads the set and the
+        # anchor the state file now records (see :func:`seed_archiver`).
+        step = "archive"
+        archiver = None
+        if seed_archive:
+            rewrite = rebuild_archive if rebuild else seed_archiver
+            archiver = rewrite(project_dir, config, list(names), t0, archive_job=archive_job)
+            if not archiver.skipped:
+                done.append(step)
+
+        step = "sessions"
+        session_seeds: list[Path] = []
+        if rendered is not None:
+            session_seeds = _write_session_seeds(config, project_dir, rendered)
+    except Exception as exc:
+        raise ApplyIncompleteError(
+            _incomplete_message(project_dir, active, target, step, done, requested, exc)
+        ) from exc
 
     return ApplyResult(
         active=tuple(active),
@@ -361,6 +390,86 @@ def apply_scenarios(
         ingested_entries=ingested,
         session_seeds=tuple(session_seeds),
     )
+
+
+class ApplyIncompleteError(RuntimeError):
+    """A scenario apply that failed after the set was activated.
+
+    The message names what has changed, what has not, and the command that
+    finishes the apply.
+    """
+
+
+#: How the incomplete-apply message names each store.
+_STORE_WORDS = {
+    "logbook": "the logbook",
+    "archive": "the stored archive",
+    "sessions": "the past sessions",
+}
+
+
+def _incomplete_message(
+    project_dir: Path,
+    active: Sequence[str],
+    target: str,
+    step: str,
+    done: Sequence[str],
+    requested: Sequence[str],
+    exc: Exception,
+) -> str:
+    """Say what a half-applied set left behind and the command that finishes it."""
+    faults = [name for name in active if name != DEFAULT_SCENARIO] or [DEFAULT_SCENARIO]
+    changed = ["the active set"] + [_STORE_WORDS[store] for store in done]
+    unchanged = [_STORE_WORDS[store] for store in requested if store not in done]
+    lines = [
+        f"Updating {_STORE_WORDS[step]} failed after {', '.join(active)} was activated "
+        f"on {target}: {exc}",
+        f"Changed: {', '.join(changed)}.",
+    ]
+    if unchanged:
+        lines.append(f"Not changed: {', '.join(unchanged)}.")
+    lines.append(
+        f"Run `osprey sim apply {' '.join(faults)} --target {target}` from {project_dir} to finish."
+    )
+    return "\n".join(lines)
+
+
+def _apply_logbook(
+    config: dict,
+    project_dir: Path,
+    scenarios: Mapping[str, Any],
+    active: Sequence[str],
+    view: Any,
+    t0: datetime,
+    store_deadline_s: float | None,
+) -> tuple[int, bool, int]:
+    """Reseed the logbook from the active set: entries seeded, purged, entries ingested."""
+    from osprey_connectors.simulation.view import SCENARIOS_DIR
+
+    seeded = 0
+    purged = False
+    ingested = 0
+    ariel_config = config.get("ariel")
+    if ariel_config:
+        if not isinstance(ariel_config, dict):
+            raise ValueError(
+                f"'ariel' in {_config_file(project_dir)} must be a mapping, "
+                f"got {type(ariel_config).__name__}"
+            )
+        logbook = _view_logbook(scenarios, active, view.path / SCENARIOS_DIR)
+        with seed_payload(logbook, t0) as (entries, pictures):
+            seeded, purged, ingested = _run_coro(
+                lambda: _seed_logbook(
+                    ariel_config, entries, pictures, store_deadline_s=store_deadline_s
+                )
+            )
+        if purged:
+            logger.info(f"Seeded {seeded} logbook entries (logbook purged and reseeded)")
+        else:
+            logger.info(f"Logbook left as it is: it holds {ingested} ingested entries")
+    else:
+        logger.info("No 'ariel' config in project; skipped logbook seeding")
+    return seeded, purged, ingested
 
 
 # ---------------------------------------------------------------------------
@@ -820,9 +929,29 @@ def write_scenario_sessions(
     Raises:
         RuntimeError: A session holds a plot and the job could not be run.
     """
-    import json
+    rendered = _render_scenario_sessions(
+        config, project_dir, active, anchor, archive_job=archive_job
+    )
+    return _write_session_seeds(config, project_dir, rendered)
 
-    from osprey.deployment.compose_generator import ensure_control_target_dir
+
+@dataclass(frozen=True)
+class _RenderedSessions:
+    """The set's sessions, resolved and with every artifact rendered; nothing written."""
+
+    anchor: datetime
+    held: list[tuple[str, Any, dict]]
+
+
+def _render_scenario_sessions(
+    config: dict,
+    project_dir: Path | str,
+    active: Sequence[str],
+    anchor: datetime,
+    *,
+    archive_job: ArchiveJob | None = None,
+) -> _RenderedSessions:
+    """Resolve the set's sessions and render their artifacts, plots included."""
     from osprey.simulation.session_artifacts import (
         PLOT_FORM,
         STATED_FORMS,
@@ -830,7 +959,6 @@ def write_scenario_sessions(
         render_session_artifacts,
         session_plots_request,
     )
-    from osprey_connectors.safety_file import atomic_replace
     from osprey_facility.sessions import parse_sessions, resolve
 
     project_dir = Path(project_dir)
@@ -866,7 +994,20 @@ def write_scenario_sessions(
         )
         for name, _, payloads in held:
             payloads.update(plots.get(name, {}))
+    return _RenderedSessions(anchor=anchor, held=held)
 
+
+def _write_session_seeds(
+    config: dict, project_dir: Path | str, rendered: _RenderedSessions
+) -> list[Path]:
+    """Write the rendered sessions' seed file for every history identity."""
+    import json
+
+    from osprey.deployment.compose_generator import ensure_control_target_dir
+    from osprey_connectors.safety_file import atomic_replace
+
+    project_dir = Path(project_dir)
+    anchor, held = rendered.anchor, rendered.held
     written: list[Path] = []
     for identity in history_identities(config):
         sessions = [
@@ -1880,6 +2021,22 @@ def preflight_archive_rewrite(
     # archive job, and starts nothing.
     _project_archive_job(project_dir, config)
     return store
+
+
+def archive_seeded(store: dict) -> bool | None:
+    """Whether a deploy has seeded *store*; ``None`` when it cannot be read from here.
+
+    A store without the seed's manifest holds nothing a rebuild would replace:
+    the rebuild skips it (:data:`UNSEEDED_ARCHIVE`).
+    """
+    from osprey_connectors.simulation.archive import MANIFEST_ID
+
+    try:
+        with archiver_collection(store) as collection:
+            return collection.find_one({"_id": MANIFEST_ID}) is not None
+    except Exception:
+        logger.debug("The archive manifest could not be read", exc_info=True)
+        return None
 
 
 def _archive_start(collection, manifest: dict, anchor_s: float, knobs: SeedKnobs) -> float:

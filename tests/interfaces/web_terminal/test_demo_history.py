@@ -419,7 +419,13 @@ def test_demo_history_apply_replaces_the_seeded_sessions_and_keeps_the_operators
         key, entry_id = _add_operator_work(dep)
         assert earlier | {key} == {r["transcript_id"] for r in _rows(client)}
 
-        apply_scenarios(dep.project, ["vacuum-burst"], seed_logbook=False, seed_archive=False)
+        apply_scenarios(
+            dep.project,
+            ["vacuum-burst"],
+            seed_logbook=False,
+            seed_archive=False,
+            seed_sessions=True,
+        )
         assert json.loads(dep.seed_path.read_text())["sessions"] == []
 
         assert [r["transcript_id"] for r in _rows(client)] == [key]
@@ -427,7 +433,9 @@ def test_demo_history_apply_replaces_the_seeded_sessions_and_keeps_the_operators
         assert set(dep.transcripts()) == {key}
         assert [e.id for e in dep.store().list_entries()] == [entry_id]
 
-        apply_scenarios(dep.project, DEFAULTS, seed_logbook=False, seed_archive=False)
+        apply_scenarios(
+            dep.project, DEFAULTS, seed_logbook=False, seed_archive=False, seed_sessions=True
+        )
         later = _seeded_transcripts(json.loads(dep.seed_path.read_text()))
 
         assert later and not later & earlier

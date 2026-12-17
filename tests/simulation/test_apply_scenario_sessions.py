@@ -23,6 +23,8 @@ import yaml
 
 from osprey.simulation.apply import (
     SCENARIO_SESSIONS_FILENAME,
+    ApplyIncompleteError,
+    ArchiverSeedResult,
     activate_default_scenarios,
     apply_scenarios,
     history_identities,
@@ -336,7 +338,7 @@ def test_apply_session_apply_on_va_writes_the_sets_sessions_on_its_anchor(
         seed.unlink()
     _no_logbook_seed(monkeypatch)
 
-    apply_scenarios(project, ["demo-history"], seed_archive=False)
+    apply_scenarios(project, ["demo-history"], seed_archive=False, seed_sessions=True)
 
     seed = json.loads(_seed(project, HOST).read_text())
     _, epoch = read_active_state(resolve_simulation_state_dir(config, project))
@@ -352,7 +354,7 @@ def test_apply_session_apply_of_a_set_without_sessions_writes_an_empty_seed(
     project = make_project(tmp_path, config)
     _no_logbook_seed(monkeypatch)
 
-    apply_scenarios(project, ["rf-thermal"], seed_archive=False)
+    apply_scenarios(project, ["rf-thermal"], seed_archive=False, seed_sessions=True)
 
     assert _seeds(project) == sorted([_seed(project, "alice"), _seed(project, HOST)])
     for path in _seeds(project):
@@ -369,7 +371,7 @@ def test_apply_session_a_later_apply_gives_the_sessions_fresh_ids(
     first = json.loads(_seed(project, HOST).read_text())
     _no_logbook_seed(monkeypatch)
 
-    apply_scenarios(project, ["demo-history"], seed_archive=False)
+    apply_scenarios(project, ["demo-history"], seed_archive=False, seed_sessions=True)
 
     second = json.loads(_seed(project, HOST).read_text())
     assert _ids(second) and not _ids(first) & _ids(second)
@@ -381,8 +383,77 @@ def test_apply_session_apply_on_the_standin_writes_no_seed(make_project, tmp_pat
     for seed in _seeds(project):
         seed.unlink()
 
-    apply_scenarios(project, ["demo-history"], target="standin")
+    apply_scenarios(project, ["demo-history"], target="standin", seed_sessions=True)
 
+    assert _seeds(project) == []
+
+
+def test_apply_session_a_failed_plot_job_leaves_the_active_set_as_it_was(
+    make_project, tmp_path, monkeypatch
+):
+    """The plots render before activation: their job failing changes nothing."""
+    project, config = _activate_demo_history(make_project, tmp_path)
+    for seed in _seeds(project):
+        seed.unlink()
+    state_dir = resolve_simulation_state_dir(config, project)
+    before = read_active_state(state_dir)
+    _no_logbook_seed(monkeypatch)
+
+    def _job(_request):
+        raise RuntimeError("the plot job failed")
+
+    with pytest.raises(RuntimeError, match="the plot job failed"):
+        apply_scenarios(
+            project, ["demo-history"], seed_archive=False, seed_sessions=True, archive_job=_job
+        )
+
+    assert read_active_state(state_dir) == before
+    assert _seeds(project) == []
+
+
+def test_apply_session_the_seed_is_written_after_the_archive(make_project, tmp_path, monkeypatch):
+    """The hub must not lay down sessions whose history the archive does not hold yet."""
+    project, _ = _activate_demo_history(make_project, tmp_path)
+    for seed in _seeds(project):
+        seed.unlink()
+    _no_logbook_seed(monkeypatch)
+    seen: list[list[Path]] = []
+
+    def _rewrite(project_dir, *_args, **_kwargs):
+        seen.append(_seeds(Path(project_dir)))
+        return ArchiverSeedResult(skipped="no store in this test")
+
+    monkeypatch.setattr("osprey.simulation.apply.seed_archiver", _rewrite)
+
+    apply_scenarios(project, ["demo-history"], seed_sessions=True)
+
+    assert seen == [[]]
+    assert _seeds(project)
+
+
+def test_apply_session_a_failure_after_activation_says_what_changed(
+    make_project, tmp_path, monkeypatch
+):
+    """The set is live and the sessions are not replaced: the error says both, and how to finish."""
+    project, config = _activate_demo_history(make_project, tmp_path)
+    for seed in _seeds(project):
+        seed.unlink()
+    _no_logbook_seed(monkeypatch)
+
+    def _rewrite(*_args, **_kwargs):
+        raise RuntimeError("the store went away")
+
+    monkeypatch.setattr("osprey.simulation.apply.seed_archiver", _rewrite)
+
+    with pytest.raises(ApplyIncompleteError) as caught:
+        apply_scenarios(project, ["demo-history"], seed_sessions=True)
+
+    message = str(caught.value)
+    assert "the store went away" in message
+    assert "Changed: the active set." in message
+    assert "Not changed: the logbook, the stored archive, the past sessions." in message
+    assert f"osprey sim apply demo-history --target va` from {project}" in message
+    assert read_active_state(resolve_simulation_state_dir(config, project))[0] == ["demo-history"]
     assert _seeds(project) == []
 
 

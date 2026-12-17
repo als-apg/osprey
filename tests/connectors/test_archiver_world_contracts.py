@@ -347,9 +347,7 @@ class World:
         against (``tests/simulation/test_archiver_scenario_seed.py`` holds the
         rebuild's own).
         """
-        return apply_scenarios(
-            self.root, names, seed_logbook=False, seed_sessions=False, windows_only=True, now=at
-        )
+        return apply_scenarios(self.root, names, seed_logbook=False, seed_sessions=False, now=at)
 
     # -- reading it back -----------------------------------------------------
 

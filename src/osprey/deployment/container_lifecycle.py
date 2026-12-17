@@ -5229,7 +5229,7 @@ def _reapply_active_scenarios(
             names,
             seed_logbook=False,
             seed_sessions=False,
-            windows_only=True,
+            rebuild=False,
             now=anchor,
             store_deadline_s=_ARIEL_STORE_DEADLINE_S,
             archive_job=archive_job,

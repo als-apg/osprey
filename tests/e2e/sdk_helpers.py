@@ -1066,9 +1066,7 @@ def activate_scenarios(repo: Path, *names: str, now=None):
     """
     from osprey.simulation.apply import apply_scenarios
 
-    return apply_scenarios(
-        repo, list(names), seed_logbook=True, seed_sessions=False, windows_only=True, now=now
-    )
+    return apply_scenarios(repo, list(names), seed_logbook=True, seed_sessions=False, now=now)
 
 
 # ---------------------------------------------------------------------------
