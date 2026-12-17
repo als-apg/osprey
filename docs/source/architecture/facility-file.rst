@@ -446,9 +446,9 @@ view. A model whose engine raises while building or reading it (over a deck
 that does not load, say) is left failed: its status channel carries the
 engine's error text, and every other model and every texture channel is still
 served. ``osprey sim status`` prints one ``<model>: <status>`` line per served
-model, ``ok`` or ``FAILED:`` and that text, exits 1 when a model failed, and
-names each model's log, then the simulated models the facility declares that
-the deployment does not run. ``osprey health`` reads the same channels on every
+model, ``ok`` or ``FAILED:`` and that text, then the simulated models the
+facility declares that the deployment does not run, exits 1 when a model
+failed, and names each model's log. ``osprey health`` reads the same channels on every
 simulator the deployment serves from a container (the ``va`` and ``standin``
 targets) and reports a failed model as an ``error`` row of its ``simulator``
 category, since the container itself keeps serving and stays healthy.
