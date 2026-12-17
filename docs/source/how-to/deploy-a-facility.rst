@@ -260,7 +260,7 @@ This name is what the agent prompts, the web landing page and the dispatcher
 dashboard show. A file without ``name`` shows the project name.
 
 A deployment describes **one real machine**. ``control_system.type`` names it,
-or — on a simulated default target like this one — the single non-simulated block
+or — where the default target is ``va``, as here — the single non-simulated block
 under ``control_system.connector`` does, and the three control targets
 (``live``, ``va``, ``standin``) name that machine, the simulator and the
 stand-in soft IOC. A complex that operates two real machines, an injector and a

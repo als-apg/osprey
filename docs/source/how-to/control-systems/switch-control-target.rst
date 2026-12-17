@@ -70,7 +70,7 @@ describes, which is often two:
      - ``rehearsal``
      - The **live stand-in**: a second soft IOC the deployment runs for itself,
        configured from its own ``control_system.connector.live_standin`` block.
-       It is a machine of its own, not a relabelled ``live``. It is operated
+       It is a target of its own, not a relabelled ``live``. It is operated
        like the real one, which is what makes it worth rehearsing on.
 
 Three more terms run through this page:
@@ -78,8 +78,7 @@ Three more terms run through this page:
 - **Kind.** What a target is: ``real``, ``rehearsal`` or ``virtual``. ``live``
   is ``real`` and ``va`` is ``virtual``. ``standin`` is ``rehearsal`` when the
   config shows its endpoint to be the stand-in this deployment runs, and
-  ``real`` otherwise. Every surface shows the same kind.
-
+  ``real`` otherwise.
 - **Stand-in.** *Live stand-in*, *stand-in* and *Rehearsal* all name the
   ``standin`` target. The build-profile key
   ``virtual_accelerator.live_standin: true`` deploys it, and

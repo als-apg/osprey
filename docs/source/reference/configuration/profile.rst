@@ -355,8 +355,8 @@ the framework reads and what it falls back to when no line spells it.
 That is the shape ``osprey init --preset demo`` writes, with the
 timezone changed and a per-type limits block added. Pointing the same deployment at a real machine
 (``control_system.type: epics``) is a larger edit than the one line, because
-the ``va_archiver:`` block the preset ships records a machine that would no
-longer be the deployment's default target. ``osprey build`` refuses it rather than
+the ``va_archiver:`` block the preset ships records the virtual accelerator,
+which would no longer be the default target. ``osprey build`` refuses it rather than
 rendering it. The tier key needs no change: it is target-blind
 (:ref:`write-safety-config`). See
 :doc:`/how-to/control-systems/use-virtual-accelerator`.
@@ -1470,10 +1470,10 @@ machine's alone — the stand-in's equivalent is the ``live_standin`` line itsel
   port this profile spends, or with a hand-authored virtual-accelerator gateway
   port — the simulator and its stand-in are two endpoints, never one;
 - ``control_system.type: live_standin`` on a profile that sets no
-  ``virtual_accelerator.live_standin`` — a default target naming a machine the
-  deployment does not stand up;
-- a ``va_archiver`` block beside a stand-in on a default target that is neither
-  simulated nor the stand-in, since the recorder would sample one machine into a
+  ``virtual_accelerator.live_standin`` — a default target the deployment does
+  not stand up;
+- a ``va_archiver`` block beside a stand-in when the default target is
+  ``live``, since the recorder would sample one machine into a
   store the deployment reads as another's.
 
 On a laptop the second container is a real cost — a second simulator runs

@@ -279,8 +279,8 @@ Do **not** edit ``build/config.yml`` instead — that file is generated output,
 and your edit would vanish on the next build.
 
 The deployment now *may* write, but your switch is still off. Click the
-control-target chip in the sidebar (``● Virtual · writes off``) and move the
-virtual accelerator to *asked* (:ref:`web-terminal-session-posture`). A write asked for
+control-target chip in the sidebar (``● Virtual · writes off``) and move its
+switch to *asked* (:ref:`web-terminal-session-posture`). A write asked for
 with the switch off is refused with a line telling you to do exactly that.
 
 Step 8: Write with the Guards Watching
