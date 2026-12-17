@@ -61,6 +61,19 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         "osprey_connectors.types.serving_value_error",
         # The one target kind every reader asks of the config.
         "osprey_connectors.types.target_kind",
+        # Alarm limits on simulated channels: a seed's limits and the alarm of a value (additive).
+        "osprey_connectors.simulation.alarms",
+        "osprey_connectors.simulation.alarms.LimitAlarm",
+        "osprey_connectors.simulation.alarms.LimitAlarm.severity",
+        "osprey_connectors.simulation.alarms.LimitAlarm.status",
+        "osprey_connectors.simulation.alarms.limit_alarm",
+        "osprey_connectors.simulation.composite.Composite.alarm_limits",
+        "osprey_connectors.simulation.composite.Composite.limit_alarm",
+        "osprey_connectors.simulation.records.AlarmLimitsRecord",
+        "osprey_connectors.simulation.records.AlarmLimitsRecord.alarm",
+        "osprey_connectors.simulation.records.AlarmLimitsRecord.warning",
+        "osprey_connectors.simulation.records.SeedRecord.alarm_limits",
+        "osprey_connectors.simulation.texture.TextureModel.alarm_limits",
         # The element type of a waveform channel, as the view states it.
         "osprey_connectors.simulation.records.ChannelRecord.element_type",
         "osprey_connectors.simulation.view.Channel.element_type",

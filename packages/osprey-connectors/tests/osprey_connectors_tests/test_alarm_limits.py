@@ -14,6 +14,7 @@ import math
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 
 from osprey_connectors.control_system._va_in_process_connector import VAInProcessConnector
@@ -76,6 +77,13 @@ def test_a_side_left_null_raises_no_alarm(
 
 def test_a_reading_that_is_no_number_is_undefined() -> None:
     assert limit_alarm(LIMITS, math.nan) == UDF
+    assert limit_alarm(LIMITS, "1.5") == UDF
+    assert limit_alarm(LIMITS, True) == UDF
+
+
+def test_a_numpy_scalar_is_held_as_the_number_it_is() -> None:
+    assert limit_alarm(LIMITS, np.float32(1.5)) == HIGH
+    assert limit_alarm(LIMITS, np.float64(-2.5)) == LOLO
 
 
 def _channel(address: str) -> dict[str, Any]:
