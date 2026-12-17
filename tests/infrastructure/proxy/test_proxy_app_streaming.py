@@ -101,6 +101,8 @@ _VLLM_OUTPUT_TOO_LONG = (
     "requested output tokens. (parameter=input_tokens, value=100001)"
 )
 
+_TASK_UPDATE_SCHEMA = {"type": "object", "properties": {"taskId": {"type": "string"}}}
+
 
 class _UnreachableStream:
     """A ``client.stream(...)`` whose connection is refused."""
@@ -339,6 +341,102 @@ class TestStreaming:
         )
         assert captured["stream_json"]["stream_options"]["continuous_usage_stats"] is True
 
+    def test_a_streamed_tool_call_is_coerced_to_the_offered_schema(self, monkeypatch):
+        """An id sent as a number where the tool asks for a string reaches the
+        agent as a string, so the tool does not refuse the call."""
+        lines = [
+            _sse_line(
+                {
+                    "choices": [
+                        {
+                            "delta": {
+                                "tool_calls": [
+                                    {
+                                        "index": 0,
+                                        "id": "call_1",
+                                        "function": {"name": "TaskUpdate", "arguments": '{"task'},
+                                    }
+                                ]
+                            },
+                            "finish_reason": None,
+                        }
+                    ]
+                }
+            ),
+            _sse_line(
+                {
+                    "choices": [
+                        {
+                            "delta": {
+                                "tool_calls": [{"index": 0, "function": {"arguments": 'Id": 1}'}}]
+                            },
+                            "finish_reason": "tool_calls",
+                        }
+                    ]
+                }
+            ),
+            "data: [DONE]",
+        ]
+        _install_fake_stream_client(monkeypatch, stream_resp=_FakeStreamResp(200, lines=lines))
+        app = create_proxy_app("https://up.example/v1", upstream_api_key="k")
+        resp = TestClient(app).post(
+            "/v1/messages",
+            json={
+                "model": "m",
+                "stream": True,
+                "messages": [{"role": "user", "content": "x"}],
+                "tools": [{"name": "TaskUpdate", "input_schema": _TASK_UPDATE_SCHEMA}],
+            },
+        )
+        events = _parse_sse(resp.text)
+        partial = "".join(
+            d["delta"]["partial_json"]
+            for e, d in events
+            if e == "content_block_delta" and d["delta"]["type"] == "input_json_delta"
+        )
+        assert json.loads(partial) == {"taskId": "1"}
+
+    def test_streamed_tool_arguments_that_need_nothing_pass_unchanged(self, monkeypatch):
+        raw = '{"taskId":  "1"}'
+        lines = [
+            _sse_line(
+                {
+                    "choices": [
+                        {
+                            "delta": {
+                                "tool_calls": [
+                                    {
+                                        "index": 0,
+                                        "id": "call_1",
+                                        "function": {"name": "TaskUpdate", "arguments": raw},
+                                    }
+                                ]
+                            },
+                            "finish_reason": "tool_calls",
+                        }
+                    ]
+                }
+            ),
+            "data: [DONE]",
+        ]
+        _install_fake_stream_client(monkeypatch, stream_resp=_FakeStreamResp(200, lines=lines))
+        app = create_proxy_app("https://up.example/v1", upstream_api_key="k")
+        resp = TestClient(app).post(
+            "/v1/messages",
+            json={
+                "model": "m",
+                "stream": True,
+                "messages": [{"role": "user", "content": "x"}],
+                "tools": [{"name": "TaskUpdate", "input_schema": _TASK_UPDATE_SCHEMA}],
+            },
+        )
+        partial = "".join(
+            d["delta"]["partial_json"]
+            for e, d in _parse_sse(resp.text)
+            if e == "content_block_delta" and d["delta"]["type"] == "input_json_delta"
+        )
+        assert partial == raw
+
     def test_a_refused_image_stream_names_the_image(self, monkeypatch):
         _install_fake_stream_client(
             monkeypatch,
@@ -542,6 +640,40 @@ class TestNonStreamErrorTranslation:
         assert resp.json()["error"]["message"] == (
             "prompt is too long: 131073 tokens > 131072 maximum"
         )
+
+    def test_a_tool_call_is_coerced_to_the_offered_schema(self, monkeypatch):
+        upstream = {
+            "choices": [
+                {
+                    "message": {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [
+                            {
+                                "id": "c1",
+                                "type": "function",
+                                "function": {"name": "TaskUpdate", "arguments": '{"taskId": 1}'},
+                            }
+                        ],
+                    },
+                    "finish_reason": "tool_calls",
+                }
+            ]
+        }
+        ok = httpx.Response(
+            200, json=upstream, request=httpx.Request("POST", "http://up.example/v1")
+        )
+        _install_fake_stream_client(monkeypatch, post_behavior=lambda: ok)
+        app = create_proxy_app("https://up.example/v1", upstream_api_key="k")
+        out = TestClient(app).post(
+            "/v1/messages",
+            json={
+                "model": "m",
+                "messages": [{"role": "user", "content": "x"}],
+                "tools": [{"name": "TaskUpdate", "input_schema": _TASK_UPDATE_SCHEMA}],
+            },
+        )
+        assert out.json()["content"][0]["input"] == {"taskId": "1"}
 
     def test_request_error_maps_to_502(self, monkeypatch):
         def _post():

@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import json
 import random
+import re
 import string
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 
@@ -41,11 +43,14 @@ class TranslatedRequest:
             name what it left out.
         images_sent: The ``image_url`` parts in ``body``; the proxy reads it to
             name the images in an upstream refusal.
+        tool_schemas: Each offered tool's name → its input schema; the proxy
+            coerces the model's tool-call arguments to it.
     """
 
     body: dict
     dropped: frozenset[str] = frozenset()
     images_sent: int = 0
+    tool_schemas: Mapping[str, dict] = field(default_factory=dict)
 
 
 @dataclass
@@ -128,7 +133,10 @@ def anthropic_to_openai_request(
                 "function": {"name": tc.get("name", "")},
             }
 
-    return TranslatedRequest(openai_body, frozenset(notes.dropped), notes.images_sent)
+    tool_schemas = {
+        tool.get("name", ""): tool.get("input_schema") or {} for tool in body.get("tools") or []
+    }
+    return TranslatedRequest(openai_body, frozenset(notes.dropped), notes.images_sent, tool_schemas)
 
 
 def _system_text(content: str | list | None) -> str:
@@ -343,8 +351,14 @@ _FINISH_REASON_MAP = {
 }
 
 
-def openai_to_anthropic_response(openai_resp: dict, model: str) -> dict:
-    """Convert an OpenAI Chat Completions response to Anthropic Messages format."""
+def openai_to_anthropic_response(
+    openai_resp: dict, model: str, *, tool_schemas: Mapping[str, dict] | None = None
+) -> dict:
+    """Convert an OpenAI Chat Completions response to Anthropic Messages format.
+
+    A tool call's arguments are coerced to the offered tool's schema in
+    *tool_schemas* (see :func:`coerce_tool_input`).
+    """
     choice = (openai_resp.get("choices") or [{}])[0]
     message = choice.get("message", {})
     finish = choice.get("finish_reason", "stop")
@@ -363,6 +377,9 @@ def openai_to_anthropic_response(openai_resp: dict, model: str) -> dict:
             input_data = json.loads(func.get("arguments", "{}"))
         except json.JSONDecodeError:
             input_data = {"raw": func.get("arguments", "")}
+        schema = (tool_schemas or {}).get(func.get("name", ""))
+        if schema is not None and isinstance(input_data, dict):
+            input_data = coerce_tool_input(input_data, schema)
         content_blocks.append(
             {
                 "type": "tool_use",
@@ -387,6 +404,102 @@ def openai_to_anthropic_response(openai_resp: dict, model: str) -> dict:
             "output_tokens": usage.get("completion_tokens", 0),
         },
     }
+
+
+# ── Tool-call arguments: coerced to the offered schema ───────────────
+
+#: A whole number as JSON writes it: no leading zeros, no plus sign.
+_JSON_INTEGER = re.compile(r"-?(?:0|[1-9][0-9]*)")
+
+#: Marks a value no lossless conversion reaches.
+_UNCHANGED = object()
+
+
+def coerce_tool_input(arguments: dict, schema: Mapping) -> dict:
+    """*arguments* with every lossless type mismatch against *schema* corrected.
+
+    Open models often send a tool argument in the wrong JSON type (an id as a
+    number where the schema asks for a string), and the tool then refuses the
+    call. A value is converted only when its schema names one type and the
+    conversion loses nothing: a number to a string, a string spelling a JSON
+    number or boolean to that value, a JSON string to the array or object it
+    encodes. A union type, an ``anyOf``, a schema with
+    no type and any lossy case leave the value as sent.
+    """
+    coerced = _coerce(arguments, schema)
+    return coerced if isinstance(coerced, dict) else arguments
+
+
+def coerce_tool_arguments(arguments: str, schema: Mapping | None) -> str:
+    """A tool call's JSON *arguments* coerced to *schema*, unchanged when nothing changed."""
+    if schema is None:
+        return arguments
+    try:
+        parsed = json.loads(arguments)
+    except ValueError:
+        return arguments
+    if not isinstance(parsed, dict):
+        return arguments
+    coerced = coerce_tool_input(parsed, schema)
+    rewritten = json.dumps(coerced)
+    return arguments if rewritten == json.dumps(parsed) else rewritten
+
+
+def _coerce(value, schema):
+    """*value* coerced to *schema*, or *value* itself."""
+    if not isinstance(schema, Mapping):
+        return value
+    declared = schema.get("type")
+    if declared is not None and not isinstance(declared, str):
+        return value
+    if declared is not None and not _is_json_type(value, declared):
+        converted = _convert(value, declared)
+        return value if converted is _UNCHANGED else converted
+    if isinstance(value, dict) and isinstance(schema.get("properties"), Mapping):
+        properties = schema["properties"]
+        return {k: _coerce(v, properties.get(k)) for k, v in value.items()}
+    if isinstance(value, list) and isinstance(schema.get("items"), Mapping):
+        return [_coerce(v, schema["items"]) for v in value]
+    return value
+
+
+def _is_json_type(value, json_type: str) -> bool:
+    """Whether *value* is of JSON Schema type *json_type*; an unknown type matches anything."""
+    is_number = isinstance(value, int | float) and not isinstance(value, bool)
+    return {
+        "string": isinstance(value, str),
+        "integer": is_number and float(value).is_integer(),
+        "number": is_number,
+        "boolean": isinstance(value, bool),
+        "array": isinstance(value, list),
+        "object": isinstance(value, dict),
+        "null": value is None,
+    }.get(json_type, True)
+
+
+def _refuse_constant(name: str):
+    """Refuse ``NaN`` and ``Infinity``, which JSON itself does not have."""
+    raise ValueError(name)
+
+
+def _convert(value, json_type: str):
+    """*value* as *json_type* when nothing is lost, else :data:`_UNCHANGED`."""
+    is_number = isinstance(value, int | float) and not isinstance(value, bool)
+    if json_type == "string" and is_number:
+        return json.dumps(value)
+    if not isinstance(value, str):
+        return _UNCHANGED
+    if json_type == "integer":
+        return int(value) if _JSON_INTEGER.fullmatch(value) else _UNCHANGED
+    try:
+        parsed = json.loads(value, parse_constant=_refuse_constant)
+    except ValueError:
+        return _UNCHANGED
+    if not _is_json_type(parsed, json_type) or isinstance(parsed, str):
+        return _UNCHANGED
+    if json_type in ("number", "boolean") and json.dumps(parsed) != value:
+        return _UNCHANGED
+    return parsed
 
 
 # ── Streaming: OpenAI SSE → Anthropic SSE ────────────────────────────

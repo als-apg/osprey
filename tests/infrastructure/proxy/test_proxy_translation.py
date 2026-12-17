@@ -20,6 +20,7 @@ from osprey.infrastructure.proxy import translator
 from osprey.infrastructure.proxy.translator import (
     _IMAGE_SOURCE_NOT_CARRIED,
     anthropic_to_openai_request,
+    coerce_tool_input,
     make_message_start,
     openai_to_anthropic_response,
 )
@@ -643,3 +644,97 @@ def test_message_start_carries_the_prompt_size():
     event = make_message_start("m", "msg_1", input_tokens=61839)
     data = json.loads(event.split("data: ", 1)[1])
     assert data["message"]["usage"] == {"input_tokens": 61839, "output_tokens": 0}
+
+
+# ── Tool-call arguments coerced to the offered schema ────────────────
+
+_TASK_UPDATE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "taskId": {"type": "string"},
+        "limit": {"type": "integer"},
+        "ratio": {"type": "number"},
+        "done": {"type": "boolean"},
+        "tags": {"type": "array", "items": {"type": "string"}},
+        "options": {"type": "object", "properties": {"id": {"type": "string"}}},
+        "either": {"type": ["string", "integer"]},
+        "any_of": {"anyOf": [{"type": "string"}, {"type": "integer"}]},
+        "free": {},
+    },
+}
+
+
+@pytest.mark.parametrize(
+    ("given", "expected"),
+    [
+        pytest.param({"taskId": 1}, {"taskId": "1"}, id="int-to-string"),
+        pytest.param({"taskId": 2.5}, {"taskId": "2.5"}, id="float-to-string"),
+        pytest.param({"limit": "9"}, {"limit": 9}, id="string-to-integer"),
+        pytest.param({"ratio": "0.5"}, {"ratio": 0.5}, id="string-to-number"),
+        pytest.param({"done": "true"}, {"done": True}, id="string-to-boolean"),
+        pytest.param({"tags": '["a", "b"]'}, {"tags": ["a", "b"]}, id="json-string-to-array"),
+        pytest.param({"tags": [1, "b"]}, {"tags": ["1", "b"]}, id="inside-an-array"),
+        pytest.param({"options": {"id": 7}}, {"options": {"id": "7"}}, id="inside-an-object"),
+        pytest.param({"options": '{"id": "x"}'}, {"options": {"id": "x"}}, id="json-to-object"),
+    ],
+)
+def test_a_lossless_mismatch_is_coerced_to_the_schema(given, expected):
+    assert coerce_tool_input(given, _TASK_UPDATE_SCHEMA) == expected
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        pytest.param({"taskId": "1"}, id="already-right"),
+        pytest.param({"taskId": True}, id="boolean-to-string-is-ambiguous"),
+        pytest.param({"limit": "007"}, id="leading-zeros-would-be-lost"),
+        pytest.param({"limit": "9.5"}, id="not-a-whole-number"),
+        pytest.param({"limit": 9.5}, id="fraction-would-be-lost"),
+        pytest.param({"ratio": "1.50"}, id="trailing-zero-would-be-lost"),
+        pytest.param({"done": "yes"}, id="not-a-json-boolean"),
+        pytest.param({"ratio": "NaN"}, id="not-a-json-number"),
+        pytest.param({"tags": "a, b"}, id="not-json"),
+        pytest.param({"tags": '{"a": 1}'}, id="json-of-the-wrong-type"),
+        pytest.param({"either": 1.5}, id="a-union-type-is-left-alone"),
+        pytest.param({"any_of": 1.5}, id="an-anyof-is-left-alone"),
+        pytest.param({"free": 3}, id="no-type"),
+        pytest.param({"unknown": 3}, id="not-in-the-schema"),
+    ],
+)
+def test_an_ambiguous_or_lossy_mismatch_is_left_alone(given):
+    assert coerce_tool_input(given, _TASK_UPDATE_SCHEMA) == given
+
+
+def test_the_request_records_each_offered_tools_schema():
+    schema = {"type": "object", "properties": {"n": {"type": "string"}}}
+    body = {
+        "model": "m",
+        "messages": [{"role": "user", "content": "x"}],
+        "tools": [{"name": "f", "description": "", "input_schema": schema}],
+    }
+    assert anthropic_to_openai_request(body).tool_schemas == {"f": schema}
+
+
+def test_a_response_tool_call_is_coerced_to_the_offered_schema():
+    openai_resp = {
+        "choices": [
+            {
+                "message": {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": "c1",
+                            "type": "function",
+                            "function": {"name": "TaskUpdate", "arguments": '{"taskId": 1}'},
+                        }
+                    ],
+                },
+                "finish_reason": "tool_calls",
+            }
+        ],
+    }
+    out = openai_to_anthropic_response(
+        openai_resp, "m", tool_schemas={"TaskUpdate": _TASK_UPDATE_SCHEMA}
+    )
+    assert out["content"][0]["input"] == {"taskId": "1"}

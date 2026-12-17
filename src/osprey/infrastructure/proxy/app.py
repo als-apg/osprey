@@ -11,7 +11,7 @@ import json
 import logging
 import re
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 
 import httpx
 from fastapi import FastAPI, Request
@@ -22,6 +22,7 @@ from osprey.infrastructure.proxy.translator import (
     _FINISH_REASON_MAP,
     _gen_id,
     anthropic_to_openai_request,
+    coerce_tool_arguments,
     format_sse,
     make_content_block_start,
     make_content_block_stop,
@@ -229,7 +230,7 @@ def create_proxy_app(
                     provider=provider,
                 )
             return StreamingResponse(
-                _stream_proxy(upstream, model, close=opened.aclose),
+                _stream_proxy(upstream, model, translated.tool_schemas, close=opened.aclose),
                 media_type="text/event-stream",
                 headers={"Cache-Control": "no-cache", "Connection": "keep-alive"},
                 # Closes the upstream when the client leaves before the stream starts.
@@ -248,7 +249,9 @@ def create_proxy_app(
         except httpx.RequestError as exc:
             return _unreachable(exc)
 
-        anthropic_resp = openai_to_anthropic_response(resp.json(), model)
+        anthropic_resp = openai_to_anthropic_response(
+            resp.json(), model, tool_schemas=translated.tool_schemas
+        )
         return JSONResponse(anthropic_resp)
 
     return app
@@ -257,6 +260,7 @@ def create_proxy_app(
 async def _stream_proxy(
     resp: httpx.Response,
     model: str,
+    tool_schemas: Mapping[str, dict],
     *,
     close: Callable[[], Awaitable[object]],
 ):
@@ -264,16 +268,27 @@ async def _stream_proxy(
 
     *resp* is the upstream response, already known to be a 200; *close* closes
     it. ``message_start`` waits for the first chunk, so it carries the prompt
-    size when the upstream reports usage on every chunk.
+    size when the upstream reports usage on every chunk. A tool call's
+    arguments are held until its block closes and then sent coerced to the
+    offered tool's schema in *tool_schemas*.
     """
     msg_id = _gen_id("msg_")
     block_index = 0
     in_text = False
-    tool_blocks: dict[int, dict] = {}  # openai tool_call index → {block_index, id, name}
+    tool_blocks: dict[int, dict] = {}  # openai tool_call index → {block_index, id, name, arguments}
     output_tokens = 0
     input_tokens: int | None = None
     stop_reason: str | None = None
     started = False
+
+    def close_tool_blocks():
+        for tb in tool_blocks.values():
+            arguments = coerce_tool_arguments(
+                "".join(tb["arguments"]), tool_schemas.get(tb["name"])
+            )
+            if arguments:
+                yield make_tool_input_delta(tb["block_index"], arguments)
+            yield make_content_block_stop(tb["block_index"])
 
     try:
         async for line in resp.aiter_lines():
@@ -329,6 +344,7 @@ async def _stream_proxy(
                         "block_index": block_index,
                         "id": tool_id,
                         "name": tool_name,
+                        "arguments": [],
                     }
                     yield make_content_block_start(
                         block_index,
@@ -338,11 +354,10 @@ async def _stream_proxy(
                     )
                     block_index += 1
 
-                # Argument fragment
+                # Argument fragment, held until the block closes
                 args_fragment = func.get("arguments", "")
                 if args_fragment:
-                    tb = tool_blocks[tc_idx]
-                    yield make_tool_input_delta(tb["block_index"], args_fragment)
+                    tool_blocks[tc_idx]["arguments"].append(args_fragment)
 
             # Finish reason: close the open blocks now, but keep reading —
             # the usage report can still follow.
@@ -350,8 +365,8 @@ async def _stream_proxy(
                 if in_text:
                     yield make_content_block_stop(block_index)
                     in_text = False
-                for tb in tool_blocks.values():
-                    yield make_content_block_stop(tb["block_index"])
+                for event in close_tool_blocks():
+                    yield event
                 stop_reason = _FINISH_REASON_MAP.get(finish, "end_turn")
 
         if not started:
@@ -360,8 +375,8 @@ async def _stream_proxy(
             # Stream ended without an explicit finish_reason
             if in_text:
                 yield make_content_block_stop(block_index)
-            for tb in tool_blocks.values():
-                yield make_content_block_stop(tb["block_index"])
+            for event in close_tool_blocks():
+                yield event
             stop_reason = "end_turn"
         yield make_message_delta(stop_reason, output_tokens, input_tokens)
         yield make_message_stop()
