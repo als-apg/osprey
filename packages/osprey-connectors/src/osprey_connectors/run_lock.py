@@ -1,11 +1,11 @@
 """The run lock: one read-write run per control target.
 
 A read-write run (a script, a pyAML measurement, a Bluesky plan) holds its
-control target's run lock for the whole run, so one machine is driven by one
-run at a time, whichever process or container of the deployment started it.
+control target's run lock for the whole run, so one control target is driven
+by one run at a time, whichever process or container of the deployment started it.
 A single write outside a run takes no lock and is not checked against it.
 Nothing here records or restores a setpoint: a run that is killed or fails
-leaves the machine where it stopped.
+leaves the control target where it stopped.
 
 **Taking it.** ``with lock(target, context=...)`` takes the lock without
 waiting and releases it when the body ends. A second run on the target raises
@@ -16,10 +16,10 @@ hold says so with ``lock(target, join=True)``. :func:`held_context` gives the
 held run's :class:`ActionContext`.
 
 **The target.** The lock is keyed by the target name (``live``, ``va`` or
-``standin``), so two runs aimed at one machine contend for one lock however
-each was launched. ``None`` reads the process's stamp
+``standin``), so two runs aimed at one control target contend for one lock
+however each was launched. ``None`` reads the process's stamp
 (``OSPREY_CONTROL_TARGET``); an unstamped process is on the deployment's
-baseline target.
+default target.
 
 **The lock directory.** The lock file is ``<lock directory>/<target>/run.lock``.
 Every process of the deployment must resolve the same file, so the lock
@@ -125,7 +125,8 @@ _ENV_CONTROL_TARGET: Final = "OSPREY_CONTROL_TARGET"
 _READONLY_REASON: Final = "readonly execution mode: a guarded run needs execution_mode='readwrite'"
 
 #: The executor's spelling of "no recorded control target". It names no
-#: machine, so it is never a directory; it resolves to the baseline's name.
+#: control target, so it is never a directory; it resolves to the default
+#: target's name.
 _BASELINE_STAND_IN: Final = "baseline"
 
 #: What every refusal of a name in a guarded-run directory ends with.
@@ -470,9 +471,9 @@ def guarded_run_target(target: str | None) -> str:
     Args:
         target: The target the run is for. ``None`` reads the process's target
             stamp (``OSPREY_CONTROL_TARGET``). An absent stamp and the
-            executor's ``baseline`` both mean the deployment's own baseline
+            executor's ``baseline`` both mean the deployment's own default
             target, and resolve to the name
-            :func:`osprey_connectors.types.baseline_target` gives the resolved
+            :func:`osprey_connectors.types.default_target` gives the resolved
             config's ``control_system`` section.
 
     Returns:
@@ -482,7 +483,7 @@ def guarded_run_target(target: str | None) -> str:
         GuardedRunDirError: If the name is not one of the control targets,
             which would otherwise become a directory of its own.
     """
-    from osprey_connectors.types import CONTROL_TARGETS, baseline_target
+    from osprey_connectors.types import CONTROL_TARGETS, default_target
 
     if target is None:
         target = os.environ.get(_ENV_CONTROL_TARGET, "").strip() or None
@@ -490,7 +491,7 @@ def guarded_run_target(target: str | None) -> str:
         from osprey_connectors.workspace import load_osprey_config
 
         section = load_osprey_config().get("control_system")
-        target = baseline_target(section if isinstance(section, dict) else {})
+        target = default_target(section if isinstance(section, dict) else {})
     if target not in CONTROL_TARGETS:
         raise GuardedRunDirError(
             f"Unknown control target {target!r} for a guarded run. "

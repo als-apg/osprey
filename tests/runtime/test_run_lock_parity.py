@@ -34,7 +34,7 @@ CONNECTORS_CONTEXT = connectors.ActionContext(
 
 @pytest.fixture(autouse=True)
 def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A host deployment repo on a live baseline, entered and stamped ``live``."""
+    """A host deployment repo whose default target is ``live``, entered and stamped ``live``."""
     root = tmp_path / "repo"
     (root / "build").mkdir(parents=True)
     (root / "profile.yml").write_text("name: probe\n", encoding="utf-8")
