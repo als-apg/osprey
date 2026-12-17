@@ -19,7 +19,7 @@ so a device error and an element error on one of its elements meet, and a
 readout error on a reading and the roll of its monitor do not. Each target
 must be on the model's error roster, the list its engine declares through the
 plug-in's ``error_variables(wiring, settings)``; a roster slot's ``scope`` is
-``address``, ``element``, :data:`MONITOR_SCOPE` (a monitor's roll, keyed by
+``address``, ``element``, ``"monitor"`` (a monitor's roll, keyed by
 the monitor element) or ``lattice``.
 
 :func:`scenario_errors` is the resolution the simulator view writes;
@@ -43,8 +43,6 @@ from osprey_facility.scenarios import ErrorRoster, _roster_refused, _value_error
 
 __all__ = [
     "BLOCKS",
-    "LATTICE",
-    "MONITOR_SCOPE",
     "check_scenario_errors",
     "scenario_errors",
 ]
@@ -53,10 +51,10 @@ __all__ = [
 BLOCKS = ("channels", "devices", "elements", "places")
 
 #: The roster scope of a monitor's roll, keyed by the monitor element.
-MONITOR_SCOPE = "monitor"
+_MONITOR_SCOPE = "monitor"
 
 #: The key of a model's lattice error target.
-LATTICE = "lattice"
+_LATTICE = "lattice"
 
 #: The element errors a monitor never carries; ``roll`` on a monitor is its own.
 _ELEMENT_FIELDS = ("dx", "dy", "roll")
@@ -367,7 +365,7 @@ def _place(facility: _Facility, place: str) -> Iterator[tuple[str, str, str, Any
             f"{model}'s lattice",
             f"state it under `errors.places.{whole}`, the place that holds the whole lattice",
         )
-    yield model, LATTICE, "place", place
+    yield model, _LATTICE, "place", place
 
 
 def _one_model(facility: _Facility, where: str, place: str) -> str:
@@ -418,7 +416,7 @@ def _judge(
         return engine_missing(facility.models[model])
     if roster.refusal is not None:
         return None
-    monitors = {s.address for s in roster.slots.values() if _scope(s) == MONITOR_SCOPE}
+    monitors = {s.address for s in roster.slots.values() if _scope(s) == _MONITOR_SCOPE}
     keys = [key for _, key, _, _ in reached]
     kind = reached[0][2]
     for name in sorted(fields, key=str):
@@ -514,7 +512,7 @@ def _unknown(
         remedy = f"use one of {', '.join(sorted(fields))}"
     else:
         remedy = f"remove `{name}`; {key} carries no errors"
-    target = "the lattice of model " + model if key == LATTICE else key
+    target = "the lattice of model " + model if key == _LATTICE else key
     return _error(
         "value-invalid", scenario, files, f"`{slot}` is not an error field of {target}", remedy
     )
