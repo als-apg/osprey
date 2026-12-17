@@ -257,9 +257,9 @@ more setpoints than a prompt can list is refused without asking. The tool then r
 same sandbox as the agent's Python, under the same guards, and each setpoint it moves is an
 ordinary write through the connector --- under the target's run lock; the result lists each
 setpoint the call moved with its value before the call
-(:ref:`Guarded Runs <architecture-safety-chain-guarded-run>`). ``pyaml_apply`` writes a tune or
-chromaticity correction that ``pyaml_correct`` computed in a read-only run; it passes the same
-verdict, prompt and lock, and its prompt lists every setpoint with its value before and after.
+(:ref:`Guarded Runs <architecture-safety-chain-guarded-run>`). ``pyaml_apply`` writes the tune or
+chromaticity correction a record holds; it passes the same verdict, prompt and lock, and its
+prompt lists every setpoint with the value before and the value it writes.
 A pyAML write anywhere else, ``execute`` included, is refused. See :doc:`/how-to/pyaml/index`.
 
 A Bluesky plan

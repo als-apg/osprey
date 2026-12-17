@@ -173,7 +173,8 @@ number before a setpoint moves, and the approval covers exactly those numbers:
 #. Approve the call. Every setpoint is written as one batch under the control
    target's run lock, and each readback settles.
 
-``pyaml_apply`` refuses a record computed on another view, or whose starting
+``pyaml_apply`` refuses a record computed on another view, one whose shown
+values are not what its magnet strengths write, or one whose starting
 setpoints the machine no longer holds within their settle bounds; compute anew.
 
 A view has the tune correction when the measurement file lists ``trm``, the

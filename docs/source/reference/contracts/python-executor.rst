@@ -203,7 +203,8 @@ write, and asks for no approval.
 A view has a correction only when the model's measurement file lists ``trm``
 (tune) or ``crm`` (chromaticity) and the design-optics response matrix has rank
 2; without one, the build notes why and the call is refused. The result is the
-record and its name, ``record``:
+record and its name, ``record``. ``pyaml_apply`` checks a record for what it
+would write, not for who wrote it:
 
 .. list-table:: Correction record
    :header-rows: 1
@@ -246,7 +247,7 @@ a record writing more than 500 setpoints is refused without asking.
      - Description
    * - ``record``
      - *(required)*
-     - The name ``pyaml_correct`` returned.
+     - The name of a stored correction record, as ``pyaml_correct`` returns it.
    * - ``approved_target``
      - set by the hook
      - The control target the approval hook admitted the call on.
@@ -256,8 +257,11 @@ a record writing more than 500 setpoints is refused without asking.
        have been computed on it.
 
 Before any write, the run refuses a view that differs from the one the build
-recorded, the approval named or the record was computed on, and a record whose
-starting setpoints the machine no longer holds. A setpoint holds its starting
+recorded, the approval named or the record was computed on; a record with a
+setpoint whose address is not its magnet's setpoint address, or whose
+``strength_after`` writes a value other than its ``after`` within the
+setpoint's bound; and a record whose starting setpoints the machine no longer
+holds. A setpoint holds its starting
 value when it reads within its settle bound of it (its ``tolerance``, else on
 the simulator its readback's motion band); a setpoint with neither must match
 by the connector's comparison rule. The refusal names every setpoint that
