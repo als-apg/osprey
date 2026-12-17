@@ -3649,9 +3649,10 @@ mismatch or absence. The seed instant is stored but deliberately excluded from
 the comparison — it differs on every deploy, and including it would make every
 deploy a reseed.</p></li>
 </ul>
-<p>This module never imports <code class="docutils literal notranslate"><span class="pre">pymongo</span></code>: the functions that talk to a store take
-a collection handle their caller opened. That keeps an optional dependency
-optional, and leaves the grid, the fingerprint and the synthesis — the parts
+<p>This module opens no store: the functions that talk to one take a collection
+handle their caller opened, and the driver’s encoder is imported only where an
+unchanging trace is encoded once for all its documents, and only if it is
+installed. That keeps an optional dependency optional, and leaves the grid, the fingerprint and the synthesis — the parts
 worth reasoning about — pure and testable with no store at all.</p>
 <p><strong>The archive composite.</strong> <a class="reference internal" href="#osprey_connectors.simulation.archive.build" title="osprey_connectors.simulation.archive.build"><code class="xref py py-func docutils literal notranslate"><span class="pre">build()</span></code></a> reads a simulator view’s history
 through a composite of its own, built at the start state of one active
@@ -3927,7 +3928,7 @@ it is never compared (see the module docstring).</p>
 
 <dl class="py class">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.archive.SeedKnobs">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.archive.</span></span><span class="sig-name descname"><span class="pre">SeedKnobs</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">retention_days</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">30</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">hot_span_hours</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">48</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">hot_cadence_sec</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">10</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tail_cadence_sec</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">60</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">waveform_max_elements</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">500000</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">waveform_oversize</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'omit'</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/archive.html#SeedKnobs"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.archive.SeedKnobs" title="Link to this definition">#</a></dt>
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.archive.</span></span><span class="sig-name descname"><span class="pre">SeedKnobs</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">retention_days</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">30</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">hot_span_hours</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">48</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">hot_cadence_sec</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">10</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tail_cadence_sec</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">60</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">waveform_max_elements</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">500000</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">waveform_oversize</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'omit'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">waveform_cadence_sec</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/archive.html#SeedKnobs"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.archive.SeedKnobs" title="Link to this definition">#</a></dt>
 <dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></p>
 <p>The shape of the archive, as the profile’s <code class="docutils literal notranslate"><span class="pre">va_archiver:</span></code> block sets it.</p>
 <p>Defaults mirror <code class="xref py py-class docutils literal notranslate"><span class="pre">VAArchiverConfig</span></code>
@@ -3978,6 +3979,13 @@ archive, <code class="docutils literal notranslate"><span class="pre">downsample
 </dl>
 </dd></dl>
 
+<dl class="py attribute">
+<dt class="sig sig-object py" id="osprey_connectors.simulation.archive.SeedKnobs.waveform_cadence_sec">
+<span class="sig-name descname"><span class="pre">waveform_cadence_sec</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">None</span></span><a class="headerlink" href="#osprey_connectors.simulation.archive.SeedKnobs.waveform_cadence_sec" title="Link to this definition">#</a></dt>
+<dd><p>Seconds between the stored traces of a waveform, a whole multiple of
+<code class="docutils literal notranslate"><span class="pre">tail_cadence_sec</span></code>. <code class="docutils literal notranslate"><span class="pre">None</span></code> is the tail cadence itself.</p>
+</dd></dl>
+
 <dl class="py method">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.archive.SeedKnobs.from_config">
 <span class="property"><span class="k"><span class="pre">classmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">from_config</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/archive.html#SeedKnobs.from_config"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.archive.SeedKnobs.from_config" title="Link to this definition">#</a></dt>
@@ -4010,7 +4018,8 @@ so a config predating a knob still seeds.</p>
 <dd class="field-odd"><p><strong>ValueError</strong> – If any knob is below one, the dense span reaches past
     retention, or the coarse cadence is not a whole multiple of the
     dense one — that last is what makes the coarse grid a subset of
-    the dense one rather than a second grid interleaved with it.</p>
+    the dense one rather than a second grid interleaved with it. The
+    waveform cadence is held to the coarse one in the same way.</p>
 </dd>
 </dl>
 </dd></dl>
@@ -4059,6 +4068,43 @@ wherever the archive is written.</p>
 </dd></dl>
 
 <dl class="py property">
+<dt class="sig sig-object py" id="osprey_connectors.simulation.archive.SeedKnobs.waveform_grid_s">
+<span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">waveform_grid_s</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></span><a class="headerlink" href="#osprey_connectors.simulation.archive.SeedKnobs.waveform_grid_s" title="Link to this definition">#</a></dt>
+<dd><p>Seconds between the stored traces of a waveform.</p>
+<p><code class="docutils literal notranslate"><span class="pre">waveform_cadence_sec</span></code>, or the tail cadence where it is not stated.
+Either way a whole multiple of the tail cadence: a stored trace sits on
+an instant that also holds a snapshot of the scalars, and it lives out
+the retention span as that snapshot does. The dense tier holds no
+traces.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="osprey_connectors.simulation.archive.SeedKnobs.waveform_cost_notes">
+<span class="sig-name descname"><span class="pre">waveform_cost_notes</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">shapes</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/archive.html#SeedKnobs.waveform_cost_notes"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.archive.SeedKnobs.waveform_cost_notes" title="Link to this definition">#</a></dt>
+<dd><p>What the archive of these waveform channels costs, as lines for a person.</p>
+<p>The first line states the cadence in force and the documents it makes
+of one channel over the retention span. One line follows per channel
+stored as block means, with its documents and their size, and one for
+all archived waveforms together. Sizes are of the documents as the
+store receives them, before it compresses them. The last line is a
+warning when the total is above 100 GB.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>shapes</strong> (<em>Mapping</em><em>[</em><em>str</em><em>, </em><em>Sequence</em><em>[</em><em>int</em><em>]</em><em>]</em>) – The shape of each waveform channel of the archive.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>The lines; empty when no waveform is archived.</p>
+</dd>
+<dt class="field-odd">Raises<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>ValueError</strong> – As <a class="reference internal" href="#osprey_connectors.simulation.archive.SeedKnobs.stored_waveform" title="osprey_connectors.simulation.archive.SeedKnobs.stored_waveform"><code class="xref py py-meth docutils literal notranslate"><span class="pre">stored_waveform()</span></code></a>.</p>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p>list[str]</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py property">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.archive.SeedKnobs.retention_s">
 <span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">retention_s</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">int</span></span><a class="headerlink" href="#osprey_connectors.simulation.archive.SeedKnobs.retention_s" title="Link to this definition">#</a></dt>
 <dd><p>Retention span in seconds.</p>
@@ -4072,7 +4118,7 @@ wherever the archive is written.</p>
 
 <dl class="py method">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.archive.SeedKnobs.__init__">
-<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">retention_days</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">30</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">hot_span_hours</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">48</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">hot_cadence_sec</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">10</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tail_cadence_sec</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">60</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">waveform_max_elements</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">500000</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">waveform_oversize</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'omit'</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#osprey_connectors.simulation.archive.SeedKnobs.__init__" title="Link to this definition">#</a></dt>
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">retention_days</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">30</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">hot_span_hours</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">48</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">hot_cadence_sec</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">10</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tail_cadence_sec</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">60</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">waveform_max_elements</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">500000</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">waveform_oversize</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'omit'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">waveform_cadence_sec</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#osprey_connectors.simulation.archive.SeedKnobs.__init__" title="Link to this definition">#</a></dt>
 <dd><dl class="field-list simple">
 </dl>
 </dd></dl>
@@ -4362,14 +4408,15 @@ That split is deliberate: the composite is not contractually thread-safe,
 while the round trip to the store is the part worth overlapping. Submission blocks once the pool is saturated, so memory
 stays bounded at a few chunks rather than the whole window.</p>
 <p>A <code class="docutils literal notranslate"><span class="pre">waveform</span></code> channel’s traces go to the <a class="reference internal" href="#osprey_connectors.simulation.archive.waveform_collection" title="osprey_connectors.simulation.archive.waveform_collection"><code class="xref py py-func docutils literal notranslate"><span class="pre">waveform_collection()</span></code></a> beside
-<code class="docutils literal notranslate"><span class="pre">collection</span></code>, one document per channel per coarse-cadence instant over the
-whole retention window (<a class="reference internal" href="#osprey_connectors.simulation.archive.waveform_document" title="osprey_connectors.simulation.archive.waveform_document"><code class="xref py py-func docutils literal notranslate"><span class="pre">waveform_document()</span></code></a>), written in the same
+<code class="docutils literal notranslate"><span class="pre">collection</span></code>, one document per channel per instant of the waveform
+cadence (<a class="reference internal" href="#osprey_connectors.simulation.archive.SeedKnobs.waveform_grid_s" title="osprey_connectors.simulation.archive.SeedKnobs.waveform_grid_s"><code class="xref py py-attr docutils literal notranslate"><span class="pre">SeedKnobs.waveform_grid_s</span></code></a>) over the whole retention
+window (<a class="reference internal" href="#osprey_connectors.simulation.archive.waveform_document" title="osprey_connectors.simulation.archive.waveform_document"><code class="xref py py-func docutils literal notranslate"><span class="pre">waveform_document()</span></code></a>), written in the same
 chunk loop and so also before the manifest. Each is stored as
 <a class="reference internal" href="#osprey_connectors.simulation.archive.SeedKnobs.stored_waveform" title="osprey_connectors.simulation.archive.SeedKnobs.stored_waveform"><code class="xref py py-meth docutils literal notranslate"><span class="pre">SeedKnobs.stored_waveform()</span></code></a> says: a channel above
 <code class="docutils literal notranslate"><span class="pre">waveform_max_elements</span></code> is left out or stored as block means, and the
 log names it. A waveform without a <code class="docutils literal notranslate"><span class="pre">pulse</span></code> seed holds one trace over the
-whole window, so its stored trace is computed once, and the documents of
-a chunk hold one list of it between them.</p>
+whole window, so its stored trace is computed and encoded once, and each
+of its documents is that encoding between a date and an expiry.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -4417,9 +4464,10 @@ from (<a class="reference internal" href="#osprey_connectors.simulation.pulse.SH
 top-off sawtooth every stored decaying current is drawn from
 (<a class="reference internal" href="#osprey_connectors.simulation.topoff.SHAPE_VERSION" title="osprey_connectors.simulation.topoff.SHAPE_VERSION"><code class="xref py py-data docutils literal notranslate"><span class="pre">SHAPE_VERSION</span></code></a>). Nothing here is an instant or a count — those move
 on every deploy and would make the comparison a coin flip.</p>
-<p>The two waveform knobs are <code class="docutils literal notranslate"><span class="pre">None</span></code> at their defaults, which is also what
-a manifest written before they existed answers for them: a store seeded
-without the size rule still matches until a profile moves one of them.</p>
+<p>The waveform knobs are <code class="docutils literal notranslate"><span class="pre">None</span></code> at their defaults (the waveform cadence
+while it is the tail cadence), which is also what a manifest written
+before they existed answers for them: a store seeded without them still
+matches until a profile moves one of them.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -4893,7 +4941,7 @@ active, and answers again, with its current value, once it is not.</p>
 the composite share one table.</p>
 <dl class="py data">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.channel_faults.CHANNEL_FAULTS">
-<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.channel_faults.</span></span><span class="sig-name descname"><span class="pre">CHANNEL_FAULTS</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Mapping</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><a class="reference internal" href="#osprey_connectors.simulation.channel_faults.ChannelFault" title="osprey_connectors.simulation.channel_faults.ChannelFault"><span class="pre">ChannelFault</span></a><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">mappingproxy({'stuck':</span> <span class="pre">ChannelFault(roles=frozenset({'setpoint'}),</span> <span class="pre">write=True,</span> <span class="pre">read=None,</span> <span class="pre">severity=None),</span> <span class="pre">'frozen':</span> <span class="pre">ChannelFault(roles=frozenset({'none',</span> <span class="pre">'readback'}),</span> <span class="pre">write=False,</span> <span class="pre">read=&lt;function</span> <span class="pre">_snapshot&gt;,</span> <span class="pre">severity=None),</span> <span class="pre">'disconnected':</span> <span class="pre">ChannelFault(roles=frozenset({'none',</span> <span class="pre">'setpoint',</span> <span class="pre">'readback'}),</span> <span class="pre">write=True,</span> <span class="pre">read=&lt;function</span> <span class="pre">_not_a_number&gt;,</span> <span class="pre">severity='udf')})</span></span><a class="headerlink" href="#osprey_connectors.simulation.channel_faults.CHANNEL_FAULTS" title="Link to this definition">#</a></dt>
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.channel_faults.</span></span><span class="sig-name descname"><span class="pre">CHANNEL_FAULTS</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Mapping</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><a class="reference internal" href="#osprey_connectors.simulation.channel_faults.ChannelFault" title="osprey_connectors.simulation.channel_faults.ChannelFault"><span class="pre">ChannelFault</span></a><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">mappingproxy({'stuck':</span> <span class="pre">ChannelFault(roles=frozenset({'setpoint'}),</span> <span class="pre">write=True,</span> <span class="pre">read=None,</span> <span class="pre">severity=None),</span> <span class="pre">'frozen':</span> <span class="pre">ChannelFault(roles=frozenset({'readback',</span> <span class="pre">'none'}),</span> <span class="pre">write=False,</span> <span class="pre">read=&lt;function</span> <span class="pre">_snapshot&gt;,</span> <span class="pre">severity=None),</span> <span class="pre">'disconnected':</span> <span class="pre">ChannelFault(roles=frozenset({'readback',</span> <span class="pre">'setpoint',</span> <span class="pre">'none'}),</span> <span class="pre">write=True,</span> <span class="pre">read=&lt;function</span> <span class="pre">_not_a_number&gt;,</span> <span class="pre">severity='udf')})</span></span><a class="headerlink" href="#osprey_connectors.simulation.channel_faults.CHANNEL_FAULTS" title="Link to this definition">#</a></dt>
 <dd><p>Every channel fault, by its word.</p>
 </dd></dl>
 
@@ -6727,10 +6775,13 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.SeedKnobs.tail_cadence_sec"><code class="docutils literal notranslate"><span class="pre">SeedKnobs.tail_cadence_sec</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.SeedKnobs.waveform_max_elements"><code class="docutils literal notranslate"><span class="pre">SeedKnobs.waveform_max_elements</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.SeedKnobs.waveform_oversize"><code class="docutils literal notranslate"><span class="pre">SeedKnobs.waveform_oversize</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.SeedKnobs.waveform_cadence_sec"><code class="docutils literal notranslate"><span class="pre">SeedKnobs.waveform_cadence_sec</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.SeedKnobs.from_config"><code class="docutils literal notranslate"><span class="pre">SeedKnobs.from_config()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.SeedKnobs.validate"><code class="docutils literal notranslate"><span class="pre">SeedKnobs.validate()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.SeedKnobs.stored_waveform"><code class="docutils literal notranslate"><span class="pre">SeedKnobs.stored_waveform()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.SeedKnobs.waveform_note"><code class="docutils literal notranslate"><span class="pre">SeedKnobs.waveform_note()</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.SeedKnobs.waveform_grid_s"><code class="docutils literal notranslate"><span class="pre">SeedKnobs.waveform_grid_s</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.SeedKnobs.waveform_cost_notes"><code class="docutils literal notranslate"><span class="pre">SeedKnobs.waveform_cost_notes()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.SeedKnobs.retention_s"><code class="docutils literal notranslate"><span class="pre">SeedKnobs.retention_s</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.SeedKnobs.hot_span_s"><code class="docutils literal notranslate"><span class="pre">SeedKnobs.hot_span_s</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.archive.SeedKnobs.__init__"><code class="docutils literal notranslate"><span class="pre">SeedKnobs.__init__()</span></code></a></li>
