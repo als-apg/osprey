@@ -368,7 +368,7 @@ def apply_scenarios(
         if seed_archive:
             rewrite = rebuild_archive if rebuild else seed_archiver
             archiver = rewrite(project_dir, config, list(names), t0, archive_job=archive_job)
-            if not archiver.skipped:
+            if archiver is not None and not archiver.skipped:
                 done.append(step)
 
         step = "sessions"
