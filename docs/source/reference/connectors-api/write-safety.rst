@@ -5,9 +5,11 @@ Write Safety
 
 The records and verdicts a write passes before anything is put: the read-only
 run, the write switch, a program's bounded write authorization, held sessions,
-the run lock that admits one read-write run per target, the refusal words,
-which machine a write lands on, waiting for a readback to settle, and firing a command: writing it once and waiting for its status to
-report that what it started is over. :doc:`/architecture/safety-chain` describes how they fit together.
+the refusal words, which machine a write lands on, waiting for a readback
+to settle, and firing a command: writing it once and waiting for its status to
+report that what it started is over. A run, not a single write, also holds
+its target's run lock, which admits one read-write run per target.
+:doc:`/architecture/safety-chain` describes how they fit together.
 
 .. automodule:: osprey_connectors.posture_env
 

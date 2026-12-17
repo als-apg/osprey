@@ -1,78 +1,66 @@
 """The run lock: one read-write run per control target.
 
-A read-write run holds its control target's run lock for the whole run, so two
-runs never drive one machine at once, from any process and any container of
-the deployment. The lock is a non-blocking ``flock`` on
-``<lock directory>/<target>/run.lock``. That only works if every process of
-the deployment resolves the SAME file for a target, so the lock directory is
-deployment-wide, never under a per-container agent-data root. Each target's
-directory holds no file but ``run.lock``.
+A read-write run (a script, a pyAML measurement, a Bluesky plan) holds its
+control target's run lock for the whole run, so one machine is driven by one
+run at a time, whichever process or container of the deployment started it.
+A single write outside a run takes no lock and is not checked against it.
+Nothing here records or restores a setpoint: a run that is killed or fails
+leaves the machine where it stopped.
 
-**The lock directory.** Every call that reaches the lock takes ``root``, the
-directory holding one subdirectory per target. It is resolved in this order:
+**Taking it.** ``with lock(target, context=...)`` takes the lock without
+waiting and releases it when the body ends. A second run on the target raises
+:class:`OspreyRunBusy`; a readonly run raises :class:`OspreyWriteRefused`
+before the lock is taken. The lock belongs to the process, not the thread: a
+process holds one run lock at a time, and code that runs under the process's
+hold says so with ``lock(target, join=True)``. :func:`held_context` gives the
+held run's :class:`ActionContext`.
+
+**The target.** The lock is keyed by the target name (``live``, ``va`` or
+``standin``), so two runs aimed at one machine contend for one lock however
+each was launched. ``None`` reads the process's stamp
+(``OSPREY_CONTROL_TARGET``); an unstamped process is on the deployment's
+baseline target.
+
+**The lock directory.** The lock file is ``<lock directory>/<target>/run.lock``.
+Every process of the deployment must resolve the same file, so the lock
+directory is deployment-wide. It is, in this order:
 
 1. ``root``, when given;
 2. :data:`LOCK_DIR_ENV_VAR` (``OSPREY_GUARDED_RUN_DIR``), when set and not blank;
 3. ``<project root>/var/guarded_run``, when the process belongs to a deployment
-   repo (:func:`~osprey_connectors.workspace.resolve_project_root`, accepted
-   only when it holds the repo's ``profile.yml`` or a rendered config).
+   repo (one holding ``profile.yml`` or a rendered config).
 
 With none of these the call raises :class:`GuardedRunDirError`: there is no
-default directory, and no run without a lock. A ``root`` or variable that is
-not an absolute path is refused, because a relative one names another file in
-every process started elsewhere.
+default directory, and no run without a lock. A relative ``root`` or variable
+is refused. The deploy provisions ``var/guarded_run`` on the host and binds it
+at the same place in every container that runs the agent; a missing directory
+is created, each guarded-run level at :data:`GUARDED_RUN_DIR_MODE`.
 
-The deploy provisions ``var/guarded_run/<target>/`` on the host before compose
-runs and binds ``var/guarded_run`` read-write at the same place under the
-container repo root of every container that runs the agent, so the path
-resolved inside a container names the one host directory. A process run on the
-host itself has no mount to rely on, and the directory is created here when it
-is missing: ``var/`` at the process's default mode, ``guarded_run`` and each
-target's directory at :data:`GUARDED_RUN_DIR_MODE`. A ``root`` given by
-argument or variable is the caller's: it is opened as named and created at the
-process's default mode when missing, and each target's directory under it at
-:data:`GUARDED_RUN_DIR_MODE`.
+**Busy.** While a run holds the lock, ``run.lock`` holds its holder record,
+one JSON object with the keys ``pid``, ``started`` (ISO-8601 UTC), ``owner``,
+``target``, ``identity`` and ``tool``, emptied on release. A reader ignores a
+key it does not know, and treats a missing key or one of another type as
+unknown. :class:`OspreyRunBusy` names what the record names, one fact a line::
 
-The target's directory is keyed by the target NAME (``live``, ``va`` or
-``standin``), so two runs aimed at one machine contend for one lock however
-each was launched. A process carries the target it was stamped with
-(``OSPREY_CONTROL_TARGET``); an unstamped process, and the executor's
-``baseline`` stand-in for "no recorded target", are on the deployment's own
-baseline target, and resolve to its name.
-
-**The holder record.** :func:`lock` takes the target's lock without blocking
-and writes its holder into the lock file, emptied on release: one JSON object
-with the keys ``pid`` (int), ``started`` (ISO-8601 UTC, to the second),
-``owner``, ``target``, ``identity`` and ``tool`` (each a string or ``null``).
-It is a stored format that every release reads: a reader ignores a key it does
-not know, and a key that is missing, or holds a value of another type, is
-unknown. A second run on the target, from this or any other process or
-container, raises :class:`OspreyRunBusy`, which names only what the record
-names. A readonly run raises :class:`OspreyWriteRefused` before the lock is
-taken.
-
-The lock belongs to the process, not to the thread that took it. A process
-holds one run lock at a time; a thread that asks again is busy like any second
-run, and a caller that means to run under the process's hold says so
-(``lock(target, join=True)``). The hold keeps the run's :class:`ActionContext`
-(:func:`held_context`): whose run it is and on what target it was admitted.
-
-A forked child never holds the run lock, at any moment, from any thread. A
-lock entry, from the open of the directory to publishing the hold, and a
-release run under one process-wide lock, and a fork takes that lock before it
-forks, so it waits at most for a lock entry's system calls; the child then
-closes every descriptor of the hold without unlocking the parent's. A child
-started with ``subprocess`` or ``exec`` never inherits the lock, because its
-descriptors are close-on-exec.
-
-Nothing here records or restores a setpoint: a run that is killed or fails
-leaves the machine where it stopped. A single write outside a run takes no
-lock and is not checked against it.
-
-This module imports only the standard library at import time, and the
-package's ``types``, ``workspace`` and ``posture_env`` when a lock is asked
-for. ``fcntl`` makes it POSIX-only.
+    target live is busy: a Bluesky plan is running on it
+    owner alice
+    since 2026-12-17T09:30:00Z
+    pid 4711
+    identity ops
+    lock /srv/deploy/var/guarded_run/live
 """
+
+# A forked child never holds the run lock, at any moment, from any thread. A
+# lock entry, from the open of the directory to publishing the hold, and a
+# release run under one process-wide lock (_LOCK), and a fork takes that lock
+# before it forks, so it waits at most for a lock entry's system calls; the
+# child then closes every descriptor of the hold without unlocking the
+# parent's. Descriptors are close-on-exec, so a subprocess never inherits the
+# lock. The lock directory is never under a per-container agent-data root.
+#
+# This module imports only the standard library at import time, and the
+# package's ``types``, ``workspace`` and ``posture_env`` when a lock is asked
+# for. ``fcntl`` makes it POSIX-only.
 
 from __future__ import annotations
 
@@ -675,8 +663,7 @@ def guarded_run_dir(target: str | None, *, root: Path | str | None = None) -> Pa
     """The directory holding the run lock of *target*, existing and writable.
 
     ``<lock directory>/<target name>/``, the lock directory resolved as the
-    module doc states. Inside a container the deploy has provisioned and
-    mounted it; anywhere else it is created when missing.
+    module doc states, created when missing.
 
     Args:
         target: The target the run is for, or ``None`` for the process's own
@@ -862,9 +849,9 @@ def lock(
             *context* names another target than the resolved one, or says
             limits checking is off when the target's posture does not (or the
             reverse); or a join names a context other than the held one.
-        GuardedRunDirError: No lock directory resolves, a directory on the way
-            is a link, or the lock is a link, has more than one hard link or is
-            not a regular file.
+        GuardedRunDirError: The target is not a control target, no lock
+            directory resolves, a directory on the way is a link, or the lock
+            is a link, has more than one hard link or is not a regular file.
         OspreyRunBusy: Another run holds the target's lock.
         OSError: The lock could not be opened.
     """
