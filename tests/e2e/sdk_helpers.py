@@ -50,6 +50,7 @@ from osprey_facility import source_tree
 from tests.e2e import refusals
 from tests.e2e.profile_edits import e2e_scenario_pin, set_pairs
 from tests.e2e.provider import build_model, build_provider
+from tests.e2e.tool_errors import tool_error_count
 
 # SDK imports — skip entire module if not installed
 try:
@@ -1480,7 +1481,9 @@ def _log_query_timing(workflow: SDKWorkflowResult, render: Path) -> None:
     ``results/<model>__seed<seed>.queries.jsonl``; the dashboard reads it to show
     how long each model takes and how much of that time is spent waiting on the
     model rather than in OSPREY's tools. Durations, turns and tokens are the
-    agent SDK's own accounting on the final ``ResultMessage``; the wait on the
+    agent SDK's own accounting on the final ``ResultMessage``; ``tool_calls``
+    and ``tool_errors`` count the query's tool traces, subagents' included, and
+    an error the agent corrected is counted like any other; the wait on the
     model (``model_wait_ms`` over ``span_ms``) comes from the session's
     transcripts (:func:`model_wait`). Off unless the variable is set.
     """
@@ -1497,6 +1500,8 @@ def _log_query_timing(workflow: SDKWorkflowResult, render: Path) -> None:
         "input_tokens": usage.get("input_tokens"),
         "output_tokens": usage.get("output_tokens"),
         "is_error": getattr(result, "is_error", None),
+        "tool_calls": len(workflow.tool_traces),
+        "tool_errors": tool_error_count(workflow),
     }
     wait = None
     with contextlib.suppress(OSError):
