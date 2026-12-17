@@ -853,7 +853,8 @@ codes you will actually meet:</p>
 <dl class="simple">
 <dt><code class="docutils literal notranslate"><span class="pre">stale_draft_revision</span></code> / <code class="docutils literal notranslate"><span class="pre">draft_revision_already_launched</span></code></dt><dd><p class="sd-card-text">The draft changed since you looked, or that exact revision has already
 been queued once. Re-read the draft; edit it to mint a fresh revision
-for a repeat.</p>
+for a repeat. After an emergency stop, the stopped revision can be
+added again unchanged, once its copy is out of the queue.</p>
 </dd>
 <dt><code class="docutils literal notranslate"><span class="pre">launch_token_invalid</span></code></dt><dd><p class="sd-card-text">The operation was armed and the caller held no valid token. Nothing was
 started. An agent meets this where the deployment did not grant it a
@@ -914,8 +915,9 @@ attempt to start the queue is refused — a plan someone emergency-stopped
 can never sneak back onto the machine.</p>
 <p class="sd-card-text">Removing it is the deliberate step: the ✕ on its queue row, or the
 assistant’s <code class="docutils literal notranslate"><span class="pre">queue_remove</span></code> tool — which asks for your approval, so the
-decision stays yours either way. To actually run it again afterwards,
-stage it through the draft and add it afresh.</p>
+decision stays yours either way. To run it again afterwards, add the
+draft again. The stopped revision is accepted once more without an edit,
+and the start that runs it asks for approval like any other.</p>
 </div>
 </details><details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3">
 <summary class="sd-summary-title sd-card-header sd-bg-info sd-bg-text-info">
