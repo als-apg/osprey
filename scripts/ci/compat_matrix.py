@@ -37,7 +37,8 @@ releases that end it:
 * **R3** Every listed and retired release is such a tag, and none is both.
 * **R4** ``floor-pending`` holds only while no final connectors release newer
   than the floor is reachable: once one is tagged, the floor is raised to it
-  and the declaration removed.
+  and the declaration removed. While it is declared, ``check --before-tagging``
+  refuses a framework tag.
 
 Usage::
 
@@ -58,6 +59,7 @@ runner's ``python3``.
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import os
 import re
@@ -69,6 +71,12 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+#: The V1 contract release whose tests the contract lane runs
+#: (scripts/check_connectors_v1_freeze.py ``V1_CONTRACT_TAG``).
+V1_CONTRACT_TAG = "osprey-connectors-v2026.12.2"
+#: Where a contract test node id is rooted in the tag's tree.
+_CONTRACT_PACKAGE_DIR = "packages/osprey-connectors"
 
 #: The first ``osprey-connectors`` released from its own tag. A floor below it
 #: names a build cut from the framework's tags, older than anything HEAD of
@@ -301,6 +309,66 @@ def retired_contract_tests(
     return dict(listed)
 
 
+def has_tag(repo: Path, tag: str) -> bool:
+    """Whether the clone at *repo* has *tag*."""
+    try:
+        found = subprocess.run(
+            ["git", "rev-parse", "--verify", "--quiet", f"refs/tags/{tag}^{{commit}}"],
+            cwd=repo,
+            capture_output=True,
+            check=False,
+            timeout=60,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return found.returncode == 0
+
+
+def missing_contract_tests(
+    listed: Iterable[str], *, root: Path = REPO_ROOT, tag: str = V1_CONTRACT_TAG
+) -> list[str]:
+    """The ``retired-contract-tests`` entries that name no test *tag* defines.
+
+    A misspelled entry deselects nothing, so the list would state a retirement
+    the lane never makes. The test function is looked up in the tag's file; a
+    parameter in brackets is not checked. Nothing is checked, and ``[]`` is
+    answered, while the clone lacks *tag*.
+    """
+    if not has_tag(root, tag):
+        return []
+    found: list[str] = []
+    defined: dict[str, set[str] | None] = {}
+    for node_id in listed:
+        path, _, name = node_id.partition("::")
+        if path not in defined:
+            shown = subprocess.run(
+                ["git", "show", f"{tag}:{_CONTRACT_PACKAGE_DIR}/{path}"],
+                cwd=root,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=60,
+            )
+            defined[path] = (
+                {
+                    node.name
+                    for node in ast.parse(shown.stdout).body
+                    if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+                }
+                if shown.returncode == 0
+                else None
+            )
+        names = defined[path]
+        if names is None:
+            found.append(f"retired-contract-tests names {node_id}, but {tag} has no {path}")
+        elif name.partition("[")[0] not in names:
+            found.append(
+                f"retired-contract-tests names {node_id}, but {tag} defines no "
+                f"{name.partition('[')[0]} in {path}"
+            )
+    return found
+
+
 def floor(
     package: Package, document: Mapping[str, Any] | None = None, *, root: Path = REPO_ROOT
 ) -> str | None:
@@ -518,6 +586,13 @@ def problems(
         if about_to_tag is None:
             raise ValueError(f"not a framework release tag: {before_tagging!r} (expected vX.Y.Z)")
         owed = released - {about_to_tag}
+        # R4: the framework at HEAD needs a connectors release no tag carries yet.
+        if pending is not None:
+            found.append(
+                f"floor-pending is declared ({pending}): framework {before_tagging} would ship "
+                "a framework its connectors floor cannot run; release osprey-connectors and "
+                "raise the floor first"
+            )
     else:
         owed = released - {max(released, key=version_key)} if released else set()
     found.extend(
@@ -607,7 +682,7 @@ def main(argv: Iterable[str] | None = None) -> int:
         retired = retired_frameworks(package, root=root)
         declared = floor(package, root=root)
         tests = source_text_tests(package, root=root)
-        retired_contract_tests(package, root=root)
+        contract = retired_contract_tests(package, root=root)
         pending = floor_pending(root=root)
         connectors_floor = declared if package is CONNECTORS else floor(CONNECTORS, root=root)
         found = problems(
@@ -619,6 +694,7 @@ def main(argv: Iterable[str] | None = None) -> int:
             before_tagging=args.before_tagging,
             pending=pending,
         )
+        found.extend(missing_contract_tests(contract, root=root))
         for version in (args.framework, args.version):
             if version:
                 version_key(version)

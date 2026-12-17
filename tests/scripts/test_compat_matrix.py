@@ -537,29 +537,61 @@ def test_a_retired_contract_test_names_one_parameter_with_its_reason() -> None:
     assert compat.retired_contract_tests(compat.CONNECTORS, table) == entries
 
 
-def test_every_retired_contract_test_names_a_test_at_the_contract_tag() -> None:
-    """A deselect entry that matches nothing would deselect nothing, silently."""
+def test_the_contract_tag_is_the_freeze_guards() -> None:
     freeze = _load(
         "check_connectors_v1_freeze", REPO_ROOT / "scripts" / "check_connectors_v1_freeze.py"
     )
-    tag = freeze.V1_CONTRACT_TAG
-    if not freeze.has_tag(REPO_ROOT, tag):
+    assert compat.V1_CONTRACT_TAG == freeze.V1_CONTRACT_TAG
+
+
+_CONTRACT_FILE = "tests/osprey_connectors_tests/contract_v1/test_write_channel_access.py"
+
+
+def _with_the_contract_tag() -> None:
+    if not compat.has_tag(REPO_ROOT, compat.V1_CONTRACT_TAG):
         pytest.skip("the clone lacks the V1 contract tag")
-    for node_id in compat.retired_contract_tests(compat.CONNECTORS):
-        path, _, name = node_id.partition("::")
-        text = subprocess.run(
-            ["git", "show", f"{tag}:packages/osprey-connectors/{path}"],
-            cwd=REPO_ROOT,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout
-        defined = {
-            node.name
-            for node in ast.parse(text).body
-            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
-        }
-        assert name.partition("[")[0] in defined, node_id
+
+
+def test_a_retired_contract_test_the_tag_does_not_define_is_a_problem() -> None:
+    """A misspelled id would deselect nothing, and the lane would go red for a reason
+    the list claims to have stated."""
+    _with_the_contract_tag()
+    listed = {
+        f"{_CONTRACT_FILE}::test_write_channel_confirms_the_value_the_ioc_now_holds[x]": "kept",
+        f"{_CONTRACT_FILE}::test_no_such_test[virtual_accelerator]": "misspelled",
+        "tests/osprey_connectors_tests/contract_v1/test_no_such_file.py::test_x": "no file",
+    }
+    found = compat.missing_contract_tests(listed, root=REPO_ROOT)
+    assert len(found) == 2, found
+    assert any("test_no_such_test" in problem for problem in found)
+    assert any("test_no_such_file.py" in problem for problem in found)
+    assert all(compat.V1_CONTRACT_TAG in problem for problem in found)
+
+
+def test_the_retired_contract_tests_all_name_a_test_at_the_tag() -> None:
+    _with_the_contract_tag()
+    listed = compat.retired_contract_tests(compat.CONNECTORS)
+    assert compat.missing_contract_tests(listed, root=REPO_ROOT) == []
+
+
+def test_without_the_contract_tag_nothing_is_checked(tmp_path: Path) -> None:
+    listed = {f"{_CONTRACT_FILE}::test_no_such_test": "misspelled"}
+    assert compat.missing_contract_tests(listed, root=tmp_path) == []
+
+
+def test_check_fails_on_a_retired_contract_test_the_tag_does_not_define(
+    monkeypatch, capsys
+) -> None:
+    _with_the_contract_tag()
+    real = compat.retired_contract_tests
+
+    def misspelled(package, document=None, *, root=REPO_ROOT):
+        listed = real(package, document, root=root)
+        return {**listed, f"{_CONTRACT_FILE}::test_no_such_test": "misspelled"}
+
+    monkeypatch.setattr(compat, "retired_contract_tests", misspelled)
+    assert compat.main(["--package", "connectors", "check"]) == 1
+    assert "test_no_such_test" in capsys.readouterr().err
 
 
 def test_the_pyaml_backend_declares_the_framework_floor() -> None:
@@ -892,3 +924,15 @@ def test_a_pending_connectors_floor_stands_both_floor_lanes_down(
     pairs = dict(line.split("=", 1) for line in capsys.readouterr().out.splitlines())
     assert pairs["floor-applicable"] == "true"
     assert pairs["floor-reason"] == ""
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_a_framework_tag_is_refused_while_the_floor_is_pending(case: Case) -> None:
+    """The framework at HEAD needs a connectors release first: tagging it alone ships an
+    osprey-framework whose floor cannot import it."""
+    tag = f"v{case.untagged}"
+    found = _problems(case, before_tagging=tag, pending=_PENDING)
+    assert any("release osprey-connectors and raise the floor first" in p for p in found), found
+    assert not any("raise the floor first" in p for p in _problems(case, before_tagging=tag))
+    # Without a tag about to be cut, the pending floor is not a problem by itself.
+    assert not any("raise the floor first" in p for p in _problems(case, pending=_PENDING))
