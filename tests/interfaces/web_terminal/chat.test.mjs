@@ -50,6 +50,8 @@ const transport = {
   followChat: vi.fn(),
   uploadChatAttachment: vi.fn(),
   removeChatAttachment: vi.fn(),
+  fetchSpeechStatus: vi.fn(),
+  transcribeSpeech: vi.fn(),
   queuePrompt: vi.fn(),
   fetchQueue: vi.fn(),
   takeBackQueued: vi.fn(),
@@ -78,6 +80,8 @@ vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/chat-client.js', 
     transport.uploadChatAttachment(key, file, o),
   removeChatAttachment: (/** @type {any} */ key, /** @type {any} */ name, /** @type {any} */ o) =>
     transport.removeChatAttachment(key, name, o),
+  fetchSpeechStatus: () => transport.fetchSpeechStatus(),
+  transcribeSpeech: (/** @type {any} */ clip) => transport.transcribeSpeech(clip),
 }));
 
 // terminal.js is xterm glue; the console only needs its panel broadcast, and
@@ -211,6 +215,11 @@ beforeEach(() => {
       type: file.type,
     }));
   transport.removeChatAttachment.mockReset().mockResolvedValue(undefined);
+  // No speech-to-text on the server unless a test says so.
+  transport.fetchSpeechStatus
+    .mockReset()
+    .mockResolvedValue({ available: false, model: null, reason: 'off', inputs: [], key: '' });
+  transport.transcribeSpeech.mockReset();
   transport.queuePrompt.mockReset().mockResolvedValue({});
   transport.fetchQueue.mockReset().mockResolvedValue([]);
   transport.takeBackQueued.mockReset().mockRejectedValue(transportError(404, 'not_queued'));
@@ -350,6 +359,45 @@ async function busModule() {
     await import(EVENTS_JS)
   );
 }
+
+describe('voice input', () => {
+  /** A browser that can record, as far as the mic icon needs to know. */
+  class Recorder {
+    static isTypeSupported() {
+      return false;
+    }
+  }
+
+  test('the mic icon stands before Send once the server says it can transcribe', async () => {
+    vi.stubGlobal('MediaRecorder', Recorder);
+    transport.fetchSpeechStatus.mockResolvedValue({
+      available: true,
+      model: 'base.en',
+      reason: null,
+      inputs: ['button'],
+      key: 'Ctrl+Shift+Space',
+    });
+    try {
+      await mountChat({ pointer: 'K1' });
+      const mic = /** @type {HTMLButtonElement} */ (one('.op-input-controls .op-mic-btn'));
+      await vi.waitFor(() => expect(mic.hidden).toBe(false));
+      expect(mic.nextElementSibling?.nextElementSibling).toBe(one('.op-send-btn'));
+      expect(mic.title).toBe('Hold to talk');
+      expect(one('.op-input-area textarea')?.getAttribute('placeholder')).toMatch(
+        /hold the mic to talk/
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test('without speech-to-text on the server there is no mic icon, and the box keeps its hint', async () => {
+    await mountChat({ pointer: 'K1' });
+    await vi.waitFor(() => expect(transport.fetchSpeechStatus).toHaveBeenCalled());
+    expect(/** @type {HTMLElement} */ (one('.op-mic-btn')).hidden).toBe(true);
+    expect(one('.op-input-area textarea')?.getAttribute('placeholder')).toBe('Message the agent…');
+  });
+});
 
 describe('the busy signal', () => {
   /** Every `busy` value the bus carried, in order. */

@@ -77,6 +77,12 @@ const transport = vi.hoisted(() => ({
   fetchChatModels: vi.fn(() => Promise.resolve([])),
   chooseChatModel: vi.fn(),
   followChat: vi.fn(() => ({ close: () => {} })),
+  // Voice input asks whether speech-to-text works here; it plays no part in
+  // first contact, so the answer is no.
+  fetchSpeechStatus: vi.fn(() =>
+    Promise.resolve({ available: false, model: null, reason: 'off', inputs: [], key: '' })
+  ),
+  transcribeSpeech: vi.fn(),
 }));
 
 vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/chat-client.js', () => transport);

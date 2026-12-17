@@ -536,6 +536,7 @@ section. The keys below:
 - bound how long a panel's own server gets to start
 - set how often the file watchers re-read the tree
 - configure the CANOPY panel
+- configure voice input for the chat
 
 .. _feedback-configuration:
 
@@ -667,6 +668,77 @@ configuration at all.
 
 A build profile overrides any of these keys from its ``config:`` block in the
 dotted form, e.g. ``web.feedback.email: controls-support@example.org``.
+
+.. _config-web-voice:
+
+Voice input keys
+~~~~~~~~~~~~~~~~
+
+The Simple-view chat can take voice input: a mic icon beside **Send** records
+the operator, a Whisper model on the server changes the speech into text, and
+the text goes into the message box. The operator reads the text and sends it;
+nothing is sent automatically, and no audio is kept.
+
+The chat shows the mic only when the server has all three of these:
+
+1. Whisper, from the ``voice`` extra: ``pip install "osprey-framework[voice]"``.
+   Plain pip installs the PyTorch with CUDA libraries (several GB); for a
+   server without a GPU, install PyTorch from the CPU index first:
+   ``pip install torch --index-url https://download.pytorch.org/whl/cpu``.
+2. The ``ffmpeg`` command on the ``PATH``.
+3. The model file in ``web.voice.model_dir``. The server does not download it,
+   because a control-room network can have no route to the internet. Get it
+   once, on a computer that has a route, and copy the directory if necessary:
+   ``python -c "import whisper; whisper.load_model('small.en', download_root='DIR')"``.
+
+The images that ``osprey build`` makes do not have these yet, so voice input
+works only where the web terminal runs from a Python environment on the host.
+
+The model does not load in the web terminal's process. It loads in one worker
+process on the first clip, and the worker stops after ``idle_minutes`` without
+a clip. A loaded ``small.en`` uses approximately 1.3 GB of memory, so an
+operator who does not use voice input costs nothing.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 26 44
+
+   * - Key
+     - Default
+     - What it does
+   * - ``web.voice.inputs``
+     - ``[button]``
+     - The ways to talk. ``button``: hold the mic icon. ``key``: hold
+       ``web.voice.key``. ``mic``: click the icon to listen, for a
+       push-to-talk microphone whose own button gates the sound. ``button``
+       and ``mic`` both use the icon, so a list with both uses ``mic``.
+       ``[]`` turns voice input off. Unknown entries are ignored with a
+       warning in the server log.
+   * - ``web.voice.key``
+     - ``Ctrl+Shift+Space``
+     - The key to hold for the ``key`` input: modifiers and one key joined by
+       ``+`` (for example ``F8`` or ``Alt+M``). The chat refuses a key that the
+       terminal already uses, and tells the operator.
+   * - ``web.voice.model``
+     - ``small.en``
+     - The Whisper model, by name (``base.en`` is faster and less accurate).
+       The server loads ``<name>.pt`` from ``web.voice.model_dir``, so a site's
+       own model goes there under its own name.
+   * - ``web.voice.model_dir``
+     - ``~/.cache/whisper``
+     - The directory that holds the model files. A relative path is read from
+       the project root. When the key is set, ``osprey build`` protects the
+       directory from the agent's Python executor, so agent code cannot replace
+       a model.
+   * - ``web.voice.threads``
+     - ``4``
+     - The CPU threads for one transcription. Each process transcribes one
+       clip at a time, so on a host with many users this limits the CPU that
+       voice input can take.
+   * - ``web.voice.idle_minutes``
+     - ``10``
+     - The minutes without a clip after which the worker stops and releases
+       its memory. ``0`` stops it after each clip.
 
 .. _config-web-tour:
 

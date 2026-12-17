@@ -488,6 +488,13 @@ optimizer = [
     # same-checkout build satisfies; the same rule as pyaml-cs-osprey above.
     "osprey-optimizer>=2026.6.2",
 ]
+# Voice input for the web terminal's chat (`web.voice`): Whisper, on the
+# PyTorch that [tool.uv.sources] takes from the CPU index. It also needs the
+# system's `ffmpeg` and a model file on the server; without any of the three
+# the chat hides its mic.
+voice = [
+    "openai-whisper>=20250625",
+]
 
 # All optional dependencies for complete installation
 all = [

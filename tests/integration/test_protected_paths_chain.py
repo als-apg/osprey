@@ -515,6 +515,15 @@ STATED: tuple[Stated, ...] = (
         _config_relative("theme/site.json"),
     ),
     Stated(
+        "web.voice.model_dir",
+        "web.voice.model_dir",
+        BASE,
+        "models/whisper",
+        "dir",
+        "resolve_config_relative_path",
+        _config_relative("models/whisper"),
+    ),
+    Stated(
         "images.site_ca",
         "images.site_ca",
         EXTENDED,
