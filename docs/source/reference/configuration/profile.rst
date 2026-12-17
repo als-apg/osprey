@@ -1550,6 +1550,13 @@ presence is the decision, not its contents.
        leaves the channel out of the archive. ``downsample`` stores it as block
        means over its ``shape``, and every read reports the stored shape and the
        reduction (see :ref:`va-archive-waveform-size`).
+   * - ``waveform_cadence_sec``
+     - ``tail_cadence_sec``
+     - Seconds between the archived traces of a waveform channel, reduced or
+       not. A whole multiple of ``tail_cadence_sec``. The seed and the recorder
+       both follow it, every trace is kept for ``retention_days``, and the
+       build states what the archived waveforms cost at it (see
+       :ref:`va-archive-waveform-cadence`).
    * - ``freshness_channel``
      - derived
      - Canary channel for a derived ``archiver_freshness`` health check. The

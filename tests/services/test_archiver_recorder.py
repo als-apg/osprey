@@ -1780,3 +1780,52 @@ def test_a_reduced_trace_is_stored_as_the_seed_stores_it(
     assert whole[IMAGE] == frame.astype(float).tolist()
     assert "reduction" not in whole
     assert waveform_handle.count_documents({"date": timestamp}) == 1
+
+
+# ---------------------------------------------------------------------------
+# The waveform cadence, as the seed follows it
+# ---------------------------------------------------------------------------
+
+
+def test_the_recorder_takes_the_waveform_cadence_from_the_config(tmp_path: Path) -> None:
+    unstated = load_settings(_write_config(tmp_path / "a.yml"))
+    stated = load_settings(_rule_config(tmp_path / "b.yml", waveform_cadence_sec=3600))
+
+    assert unstated.waveform_cadence_sec is None
+    assert unstated.waveform_grid_s == unstated.tail_cadence_sec == 60
+    assert stated.waveform_grid_s == 3600
+    assert _settings().waveform_grid_s == 60
+
+
+def test_a_waveform_cadence_off_the_tail_grid_stops_the_recorder(tmp_path: Path) -> None:
+    config = _rule_config(tmp_path / "config.yml", waveform_cadence_sec=90)
+
+    with pytest.raises(RecorderConfigError, match=r"waveform_cadence_sec \(90\).*whole multiple"):
+        load_settings(config)
+
+
+async def test_waveforms_are_recorded_on_the_waveform_grid_and_scalars_on_their_own(
+    tmp_path: Path,
+) -> None:
+    """A trace is stored on the hour alone; every slot still stores the scalars,
+    and the trace's expiry is the retention span, as the seed stamps it."""
+    _image_view(tmp_path)
+    config = _rule_config(tmp_path / "config.yml", waveform_cadence_sec=3600)
+    channels = resolve_channel_addresses(tmp_path, config_path=config)
+    settings = _settings(waveform_cadence_sec=3600)
+
+    async def read(addresses):
+        values = {"T:RB": 1.0, IMAGE: np.zeros(24), "dev/screen/profile": np.ones(4)}
+        return {a: values[a] for a in addresses}
+
+    writer = _RuleWriter()
+    recorder = Recorder(
+        settings=settings, addresses=channels, writer=writer, config_path=config, reader=read
+    )
+
+    hour = datetime(2026, 8, 10, 12, 0, 0, tzinfo=UTC)
+    for offset in (0, 10, 60, 600, 1800, 3600):
+        await recorder.tick(hour + timedelta(seconds=offset))
+
+    assert len(writer.calls) == 2
+    assert expiry_for(hour, settings) == hour + timedelta(days=settings.retention_days)

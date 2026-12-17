@@ -1870,8 +1870,10 @@ current pulse — is archived beside the scalars, not among them:
   tail cadence: **every 60 seconds** at the shipped defaults
   (``tail_cadence_sec``). Neither writes one at the 10-second scalar cadence, so
   the hot span holds no denser waveform history than the rest of the window. The
-  build requires the recorder's waveform cadence (``recorder_tail_cadence_sec``)
+  build requires the recorder's tail cadence (``recorder_tail_cadence_sec``)
   to equal the seed's, so both write one history on one grid.
+  ``waveform_cadence_sec`` archives waveforms less often than that; see
+  :ref:`va-archive-waveform-cadence`.
 - **raw reads only.** The archiver connector returns a waveform channel's value
   as ``list[float]``, every stored trace in range, unbinned. Raw is the only
   processing defined for a waveform; asking for an average, a min/max or any
@@ -1952,18 +1954,58 @@ file, and names the reduced channels in ``summary.waveforms.reduced``.
 Changing either key changes what the archive holds, so the next ``osprey up``
 reseeds it.
 
+.. _va-archive-waveform-cadence:
+
+How often a waveform is archived
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A trace is a document of its own for each channel and instant, so the size of
+an archive of images is set by how often a trace is stored. One key of the
+``va_archiver:`` block states it, apart from the cadence of the scalars:
+
+.. code-block:: yaml
+
+   va_archiver:
+     waveform_oversize: downsample
+     waveform_max_elements: 16000
+     waveform_cadence_sec: 3600     # one trace an hour
+
+``waveform_cadence_sec`` is the seconds between the archived traces of every
+waveform channel, reduced or whole, pulsed or held. Left out, it is
+``tail_cadence_sec``, which is what the archive did before the key existed. It
+must be a whole multiple of ``tail_cadence_sec``: every trace then sits on an
+instant that also holds a sample of each scalar, so a read of a waveform beside
+a scalar finds both at the trace's instant. The scalars keep their own two
+cadences.
+
+The seed and the recorder follow the key alike. Every trace is kept for
+``retention_days``; the hot span holds no denser traces, as before. Changing
+the key changes what the archive holds, so the next ``osprey up`` reseeds it.
+
+Where a waveform is stored as block means, ``osprey build`` states the cadence
+in force, the documents it makes of one channel over the retention window and
+their size as the store receives them, before it compresses them:
+
+.. code-block:: text
+
+   a waveform is archived every 3,600 s (va_archiver.waveform_cadence_sec) over 30 days: 720 documents a channel
+   waveform CAM:image: 720 documents of [104, 139] block means, about 148.2 MB
+   1 archived waveform: about 148.2 MB before the store compresses it
+
+The build warns, and goes on, where the archived waveforms together are above
+100 GB before compression. The store compresses an image to between a sixth and
+a third, so such an archive is tens of gigabytes on disk or more, which a
+volume should be given on purpose. The seed job logs the same lines.
+
 .. warning::
 
-   A reduced image is still a large document, and the archive writes one for
-   every channel at every tail-cadence instant of the retention window. At the
-   defaults (one a minute for 30 days) that is 43,200 documents per channel.
+   A reduced image is still a large document. At the default cadence (one a
+   minute for 30 days) the archive writes 43,200 documents per channel.
    Forty-six cameras of 1038 x 1390 16-bit pixels reduced to the default limit
-   are about 1.8 TB on disk and about a day of seeding; reduced to 16,000
-   elements they are still about 130 GB and close to an hour. Before turning
-   ``downsample`` on for images, lower ``waveform_max_elements``, shorten
-   ``retention_days``, or raise ``tail_cadence_sec`` (and
-   ``recorder_tail_cadence_sec`` with it), and give the store's volume the
-   room.
+   are then about 1.8 TB on disk; reduced to 16,000 elements they are still
+   about 130 GB. Before turning ``downsample`` on for images, set
+   ``waveform_cadence_sec``, lower ``waveform_max_elements`` or shorten
+   ``retention_days``, and give the store's volume the room.
 
 What the archive will not claim
 -------------------------------

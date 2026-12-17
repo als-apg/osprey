@@ -203,6 +203,14 @@ class VAArchiverConfig:
     the limit or below; each stored trace states the reduction, and a read
     reports it. Either way the build names the channel."""
 
+    waveform_cadence_sec: int | None = None
+    """Seconds between the archived traces of a waveform channel, reduced or
+    not. A whole multiple of :attr:`tail_cadence_sec`; unstated, it is the
+    tail cadence. A trace is a document of its own for each channel and
+    instant, so this is what sets the size of an archive of images. The seed
+    and the recorder both follow it, and every trace is kept for
+    :attr:`retention_days`: the hot span holds no denser traces."""
+
     port_host: int = layout_port_field("mongo")
     """Host port the store publishes on, at the layout's ``mongo`` slot — that
     slot at the layout's own base here, and at the profile's resolved base once
@@ -341,6 +349,10 @@ def parse_va_archiver_block(
     for key in _STRING_KEYS:
         if key in block:
             values[key] = _parse_str(block[key], key, problems)
+    if block.get("waveform_cadence_sec") is not None:
+        values["waveform_cadence_sec"] = _parse_int(
+            block["waveform_cadence_sec"], "waveform_cadence_sec", problems
+        )
     if "memory" in block:
         values["memory"] = _parse_memory_value(block["memory"], problems)
     for optional in ("host", "freshness_channel"):
@@ -436,6 +448,20 @@ def va_archiver_errors(
             f"va_archiver.waveform_oversize must be one of "
             f"{', '.join(WAVEFORM_OVERSIZE_MODES)} (got {cfg.waveform_oversize!r})"
         )
+
+    # A trace sits on an instant of the tail grid, beside a snapshot of the
+    # scalars, and lives as long as that snapshot does.
+    if cfg.waveform_cadence_sec is not None:
+        if cfg.waveform_cadence_sec < 1:
+            errors.append(
+                f"va_archiver.waveform_cadence_sec must be >= 1 (got {cfg.waveform_cadence_sec})"
+            )
+        elif cfg.tail_cadence_sec >= 1 and cfg.waveform_cadence_sec % cfg.tail_cadence_sec:
+            errors.append(
+                f"va_archiver.waveform_cadence_sec ({cfg.waveform_cadence_sec}) must be a "
+                f"whole multiple of tail_cadence_sec ({cfg.tail_cadence_sec}), so every "
+                f"archived trace has a scalar sample at its instant"
+            )
 
     # The seed and the live recorder write the same history, waveforms
     # included: the seed lays its tail down at one cadence and the recorder
@@ -640,6 +666,10 @@ def va_archiver_config_overrides(va_archiver: VAArchiverConfig | None) -> dict[s
     overrides.update(
         {f"{KNOBS_CONFIG_PREFIX}.{knob}": getattr(cfg, knob) for knob in _KNOB_CONFIG_KEYS}
     )
+    # Stated only where the profile states it: without it the seed and the
+    # recorder archive waveforms at the tail cadence.
+    if cfg.waveform_cadence_sec is not None:
+        overrides[f"{KNOBS_CONFIG_PREFIX}.waveform_cadence_sec"] = cfg.waveform_cadence_sec
     return overrides
 
 

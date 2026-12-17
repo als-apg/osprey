@@ -1009,3 +1009,45 @@ def test_validate_refuses_a_rule_the_store_cannot_honour(runner: CliRunner, tmp_
 
     assert result.exit_code != 0
     assert "waveform_max_elements" in result.output
+
+
+# ---------------------------------------------------------------------------
+# The cadence of archived waveforms
+# ---------------------------------------------------------------------------
+
+
+def test_the_waveform_cadence_is_the_tail_cadence_unless_stated(tmp_path: Path) -> None:
+    default = load_profile(_write_profile(tmp_path, {})).va_archiver
+    asked = parse_va_archiver_block(
+        {"name": "Facility", "va_archiver": {"waveform_cadence_sec": 3600}}
+    )
+    null = parse_va_archiver_block(
+        {"name": "Facility", "va_archiver": {"waveform_cadence_sec": None}}
+    )
+
+    assert default is not None and asked is not None and null is not None
+    assert default.waveform_cadence_sec is None and null.waveform_cadence_sec is None
+    assert asked.waveform_cadence_sec == 3600
+    assert _errors(waveform_cadence_sec=3600) == []
+
+
+def test_the_waveform_cadence_reaches_the_rendered_config_only_where_stated() -> None:
+    key = f"{KNOBS_CONFIG_PREFIX}.waveform_cadence_sec"
+
+    assert key not in va_archiver_config_overrides(VAArchiverConfig())
+    assert va_archiver_config_overrides(VAArchiverConfig(waveform_cadence_sec=3600))[key] == 3600
+
+
+@pytest.mark.parametrize("cadence", [90, 30, 3601])
+def test_a_waveform_cadence_off_the_tail_grid_is_refused(cadence: int) -> None:
+    (error,) = _errors(waveform_cadence_sec=cadence)
+
+    assert f"va_archiver.waveform_cadence_sec ({cadence}) must be a whole multiple of" in error
+    assert "tail_cadence_sec (60)" in error
+
+
+def test_a_waveform_cadence_that_is_no_positive_integer_is_refused() -> None:
+    assert _errors(waveform_cadence_sec=0) == [
+        "va_archiver.waveform_cadence_sec must be >= 1 (got 0)"
+    ]
+    assert "waveform_cadence_sec" in _parse_refusal({"waveform_cadence_sec": "hourly"})

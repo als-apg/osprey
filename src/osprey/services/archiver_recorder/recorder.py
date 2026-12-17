@@ -20,8 +20,9 @@ written to avoid:
 
 Waveform channels take their own path. A trace is not one number, so it is read
 apart from the scalar channels and written into the waveform collection, one
-document per channel per instant, and only on the tail grid: a trace is hundreds
-of samples, and the tail cadence is the density the seeder stores them at.
+document per channel per instant, and only on the waveform grid: a trace is
+hundreds of samples or an image, and ``waveform_cadence_sec`` (the tail cadence
+where it is not stated) is the density the seeder stores them at.
 """
 
 from __future__ import annotations
@@ -152,7 +153,7 @@ class Recorder:
                     len(self._addresses),
                     self._settings.cadence_sec,
                     len(self._waveforms),
-                    self._settings.tail_cadence_sec,
+                    self._settings.waveform_grid_s,
                     self._settings.database,
                     self._settings.collection,
                     RECORDED_TARGET,
@@ -228,15 +229,16 @@ class Recorder:
         return True
 
     async def _record_waveforms(self, slot: int) -> bool:
-        """Record the waveform channels, when ``slot`` is a tail-grid instant.
+        """Record the waveform channels, when ``slot`` is an instant of the waveform grid.
 
-        Only the tail grid's own instants are recorded — the ones the seeder
-        stores traces at — so a slot the loop missed is a gap rather than a
-        trace stamped with an instant it was not read at.
+        Only the grid's own instants are recorded — the ones the seeder
+        stores traces at, every ``waveform_cadence_sec`` or, where that is
+        not stated, every tail cadence — so a slot the loop missed is a gap
+        rather than a trace stamped with an instant it was not read at.
         """
         if (
             not self._waveforms
-            or slot % self._settings.tail_cadence_sec != 0
+            or slot % self._settings.waveform_grid_s != 0
             or slot == self._last_waveform_slot
         ):
             return False
