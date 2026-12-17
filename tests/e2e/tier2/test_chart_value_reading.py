@@ -81,6 +81,7 @@ from tests.e2e.ariel_picture import assert_no_ariel_errors, assert_viewed_in_log
 from tests.e2e.fixtures.chart_value_reading import plot_spec as fixture
 from tests.e2e.judge import LLMJudge, Reference, WorkflowResult, check_reported
 from tests.e2e.profile_edits import e2e_scenario_pin, set_pairs
+from tests.e2e.project_build import init_and_build
 from tests.e2e.provider import build_model, e2e_provider
 from tests.e2e.sdk_helpers import (
     HAS_SDK,
@@ -277,31 +278,25 @@ def _build_project(output_dir: Path) -> Path:
     Its own two verbs rather than the plan-stack builder, which pins a bluesky
     bridge this lane does not deploy.
     """
-    osprey_bin = _orm_stack.find_osprey_console_script()
     repo = output_dir / PROJECT_NAME
-    result = run_command(
-        [str(osprey_bin), "init", *_init_args(repo)], output_dir, BUILD_TIMEOUT_SEC
-    )
-    assert result.returncode == 0, f"osprey init failed:\n{result.stdout}\n{result.stderr}"
 
-    # Between the two verbs: the build reads <repo>/facility into the render
-    # and its simulator view, so a scenario written now exists in every tree
-    # concealment scrubs.
-    fixture.install_scenarios(
-        repo / repo_layout.entry("facility").path / source_tree.path("scenarios")
-    )
+    def install_scenarios(repo: Path) -> None:
+        # Between the two verbs: the build reads <repo>/facility into the render
+        # and its simulator view, so a scenario written now exists in every tree
+        # concealment scrubs.
+        fixture.install_scenarios(
+            repo / repo_layout.entry("facility").path / source_tree.path("scenarios")
+        )
 
-    build = [
-        str(osprey_bin),
-        "build",
-        "--repo",
-        str(repo),
-        "--skip-deps",
-        "--skip-lifecycle",
-        "--dev",
-    ]
-    result = run_command(build, output_dir, BUILD_TIMEOUT_SEC)
-    assert result.returncode == 0, f"osprey build failed:\n{result.stdout}\n{result.stderr}"
+    init_and_build(
+        repo,
+        _init_args(repo),
+        build_args=["--skip-deps", "--skip-lifecycle", "--dev"],
+        init_timeout=BUILD_TIMEOUT_SEC,
+        build_timeout=BUILD_TIMEOUT_SEC,
+        cwd=output_dir,
+        pre_build=install_scenarios,
+    )
 
     _orm_stack.assert_off_default_block(repo, PROJECT_NAME)
     # An extra service lands on a host port a developer box may already hold,
