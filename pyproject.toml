@@ -1026,6 +1026,10 @@ name = "The connector package's top-level modules, in layers"
 # posture grammar from `posture_store`; `workspace` loads config through
 # `config`'s singleton, and `config` resolves paths through `workspace`.
 #
+# `run_lock` resolves the lock directory through `workspace` and the target
+# through `types`, and nothing in the package imports it, so it sits beside
+# `logger`, just above the config loader.
+#
 # `command` fires a command through any control-system connector and compares
 # its status by the control-system contract's own rule, so it sits above them.
 #
@@ -1051,7 +1055,7 @@ layers = [
     "osprey_connectors.errors | osprey_connectors.write_target",
     "osprey_connectors.write_authorization",
     "osprey_connectors.control_context : osprey_connectors.posture_store",
-    "osprey_connectors.logger",
+    "osprey_connectors.logger | osprey_connectors.run_lock",
     "osprey_connectors.config : osprey_connectors.workspace",
     "osprey_connectors.archive_targets",
     "osprey_connectors.simulator",
