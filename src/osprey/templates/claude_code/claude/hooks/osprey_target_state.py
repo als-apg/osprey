@@ -383,6 +383,7 @@ __all__ = [
     "parse_switch",
     "parse_switch_record",
     "published_machine_kind",
+    "target_kind",
     "posture_unknown",
     "read_json_file",
     "read_record",
@@ -1129,8 +1130,9 @@ SWITCH_ALLOWED = "allowed"
 _SWITCH_LEGACY_ON = "on"
 
 #: The kind of machine each target names by its name alone. Mirrors
-#: ``types._MACHINE_KINDS``: ``standin`` is ``real`` by name, and only the
-#: published report (:func:`published_machine_kind`) calls it the rehearsal.
+#: ``types._MACHINE_KINDS``: ``standin`` is ``real`` by name; the published
+#: report, or with none the configuration (:func:`published_machine_kind`),
+#: calls it the rehearsal.
 _MACHINE_KINDS = {TARGET_LIVE: "real", TARGET_STANDIN: "real", TARGET_VA: "virtual"}
 
 #: The report key a target's published kind sits under. Mirrors ``types._MACHINE_KIND_KEY``.
@@ -1381,29 +1383,112 @@ def machine_kind(section, target):
         return None
 
 
-def published_machine_kind(target, *, state_dir=None, hook_input=None):
+def published_machine_kind(target, *, state_dir=None, hook_input=None, config=None):
     """The kind of machine *target* is, as the controls server publishes it.
 
-    Mirrors ``types.published_machine_kind``: ``standin`` is ``rehearsal`` only
-    when the first live server's report says so for it — no key or any other
-    value reads ``real``. Unlike the twin it reads no configuration (a hook is
-    stdlib-only), so with no live report it answers ``real``; with no server
-    running no write reaches the machine either. Every other target answers
-    from the name table (``va`` virtual, ``live`` and anything unknown real). *state_dir* names the reports' directory; ``None`` resolves it
-    through :func:`resolve_state_dir` from *hook_input*. Never raises.
+    Mirrors ``types.published_machine_kind``. For ``standin`` the first live
+    server's report that names it answers: ``rehearsal`` when it says so,
+    ``real`` for a missing key or any other value. Where no live report names
+    it, :func:`target_kind` answers from the deployment's configuration, so the
+    hook names the same kind as every other reader; with no readable
+    configuration it answers ``real``. Every other target answers from the
+    name table (``va`` virtual, ``live`` and anything unknown real).
+
+    *state_dir* names the reports' directory; ``None`` resolves it through
+    :func:`resolve_state_dir` from *hook_input*. *config* is the full config
+    mapping a caller already loaded; ``None`` loads it with
+    ``load_osprey_config``. Never raises.
     """
     if target != TARGET_STANDIN:
         return _MACHINE_KINDS.get(target, "real") if isinstance(target, str) else "real"
     try:
         directory = resolve_state_dir(hook_input) if state_dir is None else os.fspath(state_dir)
-        if not directory:
-            return "real"
-        meta = _published_targets_in(directory).get(TARGET_STANDIN)
+        meta = _published_targets_in(directory).get(TARGET_STANDIN) if directory else None
+    except Exception:
+        meta = None
+    if meta is not None:  # the server states the stand-in: its word, or the cautious one
+        if isinstance(meta, dict) and meta.get(_MACHINE_KIND_KEY) == "rehearsal":
+            return "rehearsal"
+        return "real"
+    try:
+        if config is None:
+            config = load_osprey_config(hook_input)
+        return target_kind(config, target) or "real"
     except Exception:
         return "real"
-    if isinstance(meta, dict) and meta.get(_MACHINE_KIND_KEY) == "rehearsal":
-        return "rehearsal"
-    return "real"
+
+
+#: Where the deployment states its stand-in's port. Mirrors ``standin.LIVE_STANDIN_PORT_KEY``.
+LIVE_STANDIN_PORT_KEY = ("services", "live_standin", "port")
+
+
+def _coerce_port(value):
+    """*value* as a port number, or ``None``. Mirrors ``_config_read.coerce_port``."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str):
+        try:
+            return int(value.strip())
+        except ValueError:
+            return None
+    return None
+
+
+def _is_loopback(host):
+    """Whether *host* names this machine's loopback. Mirrors ``_config_read.is_loopback``."""
+    import ipaddress
+
+    candidate = host.strip() if isinstance(host, str) else ""
+    if not candidate:
+        return False
+    if candidate.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(candidate).is_loopback
+    except ValueError:
+        return False
+
+
+def _mapping_at(node, *keys):
+    """The mapping under *keys* in *node*, or ``{}``. Mirrors ``types._mapping_at``."""
+    for key in keys:
+        node = node.get(key) if isinstance(node, dict) else None
+    return node if isinstance(node, dict) else {}
+
+
+def target_kind(config, target):
+    """The kind of *target* in this deployment, or ``None`` when it does not resolve.
+
+    Mirrors ``types.target_kind``: ``standin`` is ``rehearsal`` when every
+    gateway of its ``control_system.connector.live_standin`` block dials
+    loopback at the port ``services.live_standin.port`` states (mirrors
+    ``standin.live_standin_active``), and ``real`` otherwise. Every other
+    target answers :func:`machine_kind`. *config* is the full config mapping,
+    not the ``control_system:`` section: the port is stated under ``services:``.
+    Never raises.
+    """
+    section = config.get("control_system") if isinstance(config, dict) else None
+    named = machine_kind(section if isinstance(section, dict) else {}, target)
+    if named is None or target != TARGET_STANDIN or not isinstance(section, dict):
+        return named
+    try:
+        port = _coerce_port(_mapping_at(config, *LIVE_STANDIN_PORT_KEY[:-1]).get("port"))
+        gateways = _mapping_at(section, "connector", LIVE_STANDIN_TYPE, "gateways")
+        rows = [row for row in gateways.values() if isinstance(row, dict) and row]
+        if (
+            port is not None
+            and rows
+            and all(
+                _coerce_port(row.get("port")) == port and _is_loopback(row.get("address", ""))
+                for row in rows
+            )
+        ):
+            return "rehearsal"
+    except Exception:
+        pass
+    return named
 
 
 def launch_pin_term(target):
@@ -1727,7 +1812,9 @@ def _write_refusal(section, target, owner, ignore_launch_pin, hook_input):
     return None, min(stored, ceiling, key=_LOGIN_TIERS.index)
 
 
-def write_verdict(section, target, *, owner=None, ignore_launch_pin=False, hook_input=None):
+def write_verdict(
+    section, target, *, owner=None, ignore_launch_pin=False, hook_input=None, config=None
+):
     """The verdict on one write to *target*: one total order, first refusal wins.
 
     The stdlib twin of ``posture_store.write_verdict``, term for term:
@@ -1752,6 +1839,9 @@ def write_verdict(section, target, *, owner=None, ignore_launch_pin=False, hook_
         ignore_launch_pin: Skip the last term.
         hook_input: The hook's stdin payload, for repo-root resolution of the
             host record.
+        config: The full config mapping the caller loaded, which the
+            verdict's kind falls back to (:func:`published_machine_kind`);
+            ``None`` loads it.
 
     Returns:
         A :class:`WriteVerdict`. Never raises: an exception in any term
@@ -1760,7 +1850,7 @@ def write_verdict(section, target, *, owner=None, ignore_launch_pin=False, hook_
     named = target if isinstance(target, str) else None
     kind = machine_kind(section, target)
     if kind is not None:
-        kind = published_machine_kind(target, hook_input=hook_input)
+        kind = published_machine_kind(target, hook_input=hook_input, config=config)
     try:
         reason, position = _write_refusal(section, target, owner, ignore_launch_pin, hook_input)
     except Exception:
@@ -1874,7 +1964,9 @@ def hold_applies(section):
         return False
 
 
-def execution_verdict(section, target, *, owner=None, ignore_launch_pin=False, hook_input=None):
+def execution_verdict(
+    section, target, *, owner=None, ignore_launch_pin=False, hook_input=None, config=None
+):
     """The verdict on one write about to execute: :func:`write_verdict` plus the hold.
 
     The stdlib twin of ``posture_store.execution_verdict``, in its order:
@@ -1887,6 +1979,7 @@ def execution_verdict(section, target, *, owner=None, ignore_launch_pin=False, h
         owner: As for :func:`write_verdict`.
         ignore_launch_pin: As for :func:`write_verdict`.
         hook_input: As for :func:`write_verdict`.
+        config: As for :func:`write_verdict`.
 
     Returns:
         A :class:`WriteVerdict` with the ``target`` and ``kind`` of
@@ -1898,6 +1991,7 @@ def execution_verdict(section, target, *, owner=None, ignore_launch_pin=False, h
         owner=owner,
         ignore_launch_pin=ignore_launch_pin,
         hook_input=hook_input,
+        config=config,
     )
     if not hold_applies(section):
         return verdict

@@ -159,3 +159,98 @@ def test_a_round_trip_keeps_the_key(report_dir, config_kwargs, expected):
     assert published_machine_kind("standin") == expected
     assert reader.published_machine_kind("standin") == expected
     assert reader.published_machine_kind("standin", state_dir=str(report_dir)) == expected
+
+
+# -- no report: both readers fall back to the configuration -----------------
+
+#: Sentinel for "this process has no readable configuration".
+NO_CONFIG = object()
+
+
+@pytest.fixture(autouse=True)
+def config_of_this_process(monkeypatch):
+    """Pin the configuration each reader falls back to; by default there is none.
+
+    The package's reader loads it through ``osprey_connectors.config.load_config``,
+    the hook's through ``load_osprey_config``, which answers ``{}`` on any
+    failure. Without the pin, a config another test cached in the same worker
+    would decide the no-report fixtures above.
+    """
+
+    def pin(config: Any) -> None:
+        def package_load(*_args: Any, **_kwargs: Any) -> Any:
+            if config is NO_CONFIG:
+                raise FileNotFoundError("no config.yml")
+            return config
+
+        monkeypatch.setattr("osprey_connectors.config.load_config", package_load)
+        monkeypatch.setattr(
+            reader, "load_osprey_config", lambda *_a, **_k: {} if config is NO_CONFIG else config
+        )
+
+    pin(NO_CONFIG)
+    return pin
+
+
+#: (id, configuration or NO_CONFIG, report targets or None, target, expected kind).
+CONFIG_FIXTURES: list[tuple[str, Any, dict[str, Any] | None, str, str]] = [
+    ("own-standin-no-report", standin_config(), None, "standin", "rehearsal"),
+    (
+        "own-standin-report-says-real",
+        standin_config(),
+        {"standin": {"machine_kind": "real"}},
+        "standin",
+        "real",
+    ),
+    (
+        "foreign-endpoint-no-report",
+        standin_config(gateway_host="gateway.example.org"),
+        None,
+        "standin",
+        "real",
+    ),
+    (
+        "foreign-endpoint-report-says-rehearsal",
+        standin_config(gateway_host="gateway.example.org"),
+        _REHEARSAL,
+        "standin",
+        "rehearsal",
+    ),
+    ("port-mismatch", standin_config(gateway_port=5099), None, "standin", "real"),
+    ("no-standin-deployed", standin_config(standin_port=None), None, "standin", "real"),
+    ("split-rows-one-off-port", standin_config(write_port=5099), None, "standin", "real"),
+    ("loopback-address", standin_config(gateway_host="127.0.0.1"), None, "standin", "rehearsal"),
+    ("port-as-text", standin_config(standin_port="5074 "), None, "standin", "rehearsal"),
+    ("port-as-bool", standin_config(standin_port=True), None, "standin", "real"),
+    ("no-config", NO_CONFIG, None, "standin", "real"),
+    ("empty-config", {}, None, "standin", "real"),
+    ("va-by-name", standin_config(), None, "va", "virtual"),
+    ("live-by-name", standin_config(), None, "live", "real"),
+]
+
+
+@pytest.mark.parametrize(
+    ("config", "targets", "target", "expected"),
+    [fixture[1:] for fixture in CONFIG_FIXTURES],
+    ids=[fixture[0] for fixture in CONFIG_FIXTURES],
+)
+def test_both_readers_agree_over_the_configurations(
+    tmp_path, config_of_this_process, config, targets, target, expected
+):
+    """One kind for every reader: where no live report names the stand-in, the
+    hook decides from the configuration by the rule ``target_kind`` uses."""
+    config_of_this_process(config)
+    if targets is not None:
+        _write_reports(tmp_path, [(None, {"targets": targets})])
+
+    package = published_machine_kind(target, state_dir=tmp_path)
+    twin = reader.published_machine_kind(target, state_dir=str(tmp_path))
+
+    assert package == twin == expected
+
+
+def test_the_hook_reads_the_configuration_a_caller_hands_it(tmp_path):
+    """A caller that already loaded the config passes it, and that one decides."""
+    kind = reader.published_machine_kind
+    assert kind("standin", state_dir=str(tmp_path), config=standin_config()) == "rehearsal"
+    assert kind("standin", state_dir=str(tmp_path), config={}) == "real"

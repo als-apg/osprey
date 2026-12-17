@@ -811,9 +811,10 @@ def _target_kind(target, hook_input=None):
     Never the ``real_machine`` claim and never the label string: a label is
     display text a writer minted, and a claim is a second source that can
     disagree with the one every other surface reads. The reader answers
-    ``rehearsal`` only while a live controls server publishes *target* as this
-    deployment's stand-in; every other answer — no live report, a ``standin``
-    pointing anywhere else, a name the reader does not know — is ``real``, so
+    ``rehearsal`` only for this deployment's own stand-in, as a live controls
+    server publishes it or, with no report naming it, as the configuration
+    shows it; every other answer — a ``standin`` pointing anywhere else, no
+    readable configuration, a name the reader does not know — is ``real``, so
     the one direction a wrong answer can go is towards the louder words.
     """
     kind = _target_state.published_machine_kind(target, hook_input=hook_input)
@@ -3531,7 +3532,9 @@ def _call_write_posture(config, tool_name, short_name, tool_input, hook_input):
             # does not carry, a lane serving no known target) keeps its prompt.
             return _unanswerable_posture(short_name)
         section = config.get("control_system") if isinstance(config, dict) else None
-        return _target_state.write_verdict(section, placed, hook_input=hook_input).allowed
+        return _target_state.write_verdict(
+            section, placed, hook_input=hook_input, config=config
+        ).allowed
     except Exception:
         return _unanswerable_posture(short_name)
 
@@ -3552,7 +3555,7 @@ def _governed_position(config, tool_name, short_name, tool_input, hook_input):
         if placed is None or placed is _target_state.UNRESOLVED:
             return None
         section = config.get("control_system") if isinstance(config, dict) else None
-        verdict = _target_state.write_verdict(section, placed, hook_input=hook_input)
+        verdict = _target_state.write_verdict(section, placed, hook_input=hook_input, config=config)
         return verdict.position if verdict.allowed else None
     except Exception:
         return None

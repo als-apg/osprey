@@ -274,7 +274,9 @@ def current_state(hook_input):
     writes = {}
     machines = {}
     for target in sorted(_target_state.session_types(section)):
-        verdict = _target_state.write_verdict(section, target, owner=login, hook_input=hook_input)
+        verdict = _target_state.write_verdict(
+            section, target, owner=login, hook_input=hook_input, config=config
+        )
         if record is None and verdict.reason == _SWITCH_OFF_REASON:
             # A record the reader rejected is not a record with the switch off.
             writes[target] = f"{WRITES_REFUSED}:{_RECORD_UNAVAILABLE}"
