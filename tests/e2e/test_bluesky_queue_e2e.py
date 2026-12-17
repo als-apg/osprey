@@ -1479,7 +1479,7 @@ def _stage_the_queue_tools(
 
 
 def _switch_on_for_this_login() -> None:
-    """Turn this login's switch on for the baseline target, in the record the tools read.
+    """Turn this login's switch on for the default target, in the record the tools read.
 
     The tier above allows writes; the switch is the other half of the verdict
     the queue tools ask before they relay a start. Written through the

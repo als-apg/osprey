@@ -1643,7 +1643,7 @@ def test_raw_client_write_deny_files_a_refused_record(
 # Guarded runs: the target's run lock on the execute prompt
 # ---------------------------------------------------------------------------
 
-#: Asks for every execute call, on a deployment whose baseline target is ``va``.
+#: Asks for every execute call, on a deployment whose default target is ``va``.
 GUARDED_ALWAYS_CONFIG = {
     "approval": {
         "enabled": True,

@@ -149,7 +149,7 @@ def resolve_target_situation() -> TargetSituation:
     try:
         baseline = resolve_default_target()
     except Exception:  # pragma: no cover - config layer is defensive already
-        logger.debug("Could not resolve the deployment baseline target", exc_info=True)
+        logger.debug("Could not resolve the deployment default target", exc_info=True)
         return TargetSituation(control_target=TARGET_LIVE, default_target=TARGET_LIVE)
 
     try:
@@ -213,7 +213,7 @@ def baseline_refusal(
         f"not the '{situation.control_target}' one."
     )
     suggestions = [
-        f"Switch the deployment back to its baseline target: "
+        f"Switch the deployment back to its default target: "
         f"control_target_set(target='{situation.default_target}').",
         f"Or act on the '{situation.control_target}' target through the control-system "
         f"tools, which follow the deployment's target.",

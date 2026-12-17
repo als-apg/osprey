@@ -56,7 +56,7 @@ SWITCHABLE = {
 #: A deployment with one target, which cannot switch.
 SINGLE = {"type": "epics", "connector": {"epics": {"server": "epics-server"}}}
 
-#: A deployment serving the simulator in process; its baseline target is ``va``.
+#: A deployment serving the simulator in process; its default target is ``va``.
 IN_PROCESS = {
     "type": "virtual_accelerator",
     "connector": {"virtual_accelerator": {"serving": "in_process", "server": "va-server"}},

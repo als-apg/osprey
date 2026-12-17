@@ -1595,7 +1595,7 @@ def render_served_models_error(
     """Refuse a render's served-model list on a render served by a container.
 
     A render's ``simulation.models`` selects what its simulator in process
-    runs. A render whose baseline target is a VA instance (``va`` or
+    runs. A render whose default target is a VA instance (``va`` or
     ``standin``) reached over the network is served by the deployment's
     container, which serves one list: the deployment render's. A list in the
     delta would silently not apply.
@@ -1607,7 +1607,7 @@ def render_served_models_error(
 
     Returns:
         The ``profile-invalid`` stop, or ``None`` when the delta leaves the key
-        alone or the render's baseline target is not a VA instance.
+        alone or the render's default target is not a VA instance.
     """
     simulation = _expand_dotted(delta.get("config")).get("simulation")
     if not (isinstance(simulation, dict) and "models" in simulation):

@@ -3835,7 +3835,7 @@ def _guarded_run_target(hook_input, read_record) -> str:
     """The control target a guarded run of this call is on.
 
     The recorded target, from the same read the prompt's ``Target:`` line is
-    rendered from; with no usable record, the deployment's baseline target.
+    rendered from; with no usable record, the deployment's default target.
     """
     record = read_record()
     target = _target_state.selected_target(record) if _target_state is not None else None

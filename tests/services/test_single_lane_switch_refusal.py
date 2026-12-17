@@ -75,7 +75,7 @@ def _reset_bluesky_context():
 
 @pytest.fixture
 def deployment(tmp_path, monkeypatch):
-    """Stage a deployment: a baseline target, an armed posture, an empty state root.
+    """Stage a deployment: a default target, an armed posture, an empty state root.
 
     Returns a callable taking a key of :data:`_BASELINE_TYPES`, so a test names
     the baseline it wants ("live", "va") rather than the connector type that

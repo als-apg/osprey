@@ -206,7 +206,7 @@ def _reset_bluesky_context():
 def deployment(tmp_path, monkeypatch):
     """Stage a rendered deployment of one or two lanes and arm the fake bridges.
 
-    Returns a callable taking the baseline target and the second lane's target
+    Returns a callable taking the default target and the second lane's target
     (``None`` for a single-lane deployment), plus an optional override of the
     second lane's config block — which is how the "renders a lane it cannot
     address" case is staged — and of the whole ``control_system`` section.

@@ -125,7 +125,7 @@ deployment can reach. :func:`session_types` answers it, restating the
 reachable set of ``osprey_connectors.types.most_restrictive_limits_posture`` —
 the deployment's CONFIGURED targets where it renders the target switch, and
 otherwise the single type ``control_system.type`` builds, read by TYPE under
-the baseline target that names it. Iterating the target vocabulary instead
+the default target that names it. Iterating the target vocabulary instead
 would answer for a machine no session here ever reaches: without the switch, ``live`` names a block the
 connector the runtime built never serves, and a deployment with no
 ``live_standin`` block would grow a ``standin`` slot for a soft IOC nobody
@@ -1012,11 +1012,11 @@ def session_types(section):
     ``osprey_connectors.types.most_restrictive_limits_posture``, and what a
     caller with no target of its own iterates instead of the target vocabulary. Every :func:`_configured_targets` target
     on a deployment that renders the switch; otherwise the one type
-    ``control_system.type`` builds, under the baseline target that names it — by
+    ``control_system.type`` builds, under the default target that names it — by
     type on purpose, because ``live`` is the switch's own derivation and without
     the switch it can name a machine the built connector is not.
 
-    Never raises: every section is at minimum one baseline target holding the
+    Never raises: every section is at minimum one default target holding the
     simulator, which is what the factory would build from it.
     """
     if _switch_capable(section):

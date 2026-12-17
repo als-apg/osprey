@@ -349,7 +349,7 @@ def _stop_pool_loop() -> None:
 async def _pooled_connector_locked(target: str | None) -> Any:
     """The pool's connector for *target*, building the pool on first need.
 
-    An unstamped cell is served the deployment's baseline target, the machine
+    An unstamped cell is served the deployment's default target, the machine
     it would read with no switch made: ``va`` on a deployment serving the
     simulator in process. The lock must be held already.
     """
@@ -525,7 +525,7 @@ async def _get_connector():
     target instead of for the config's baseline type, and the same target is
     stamped onto the instance so the reference monitor inside it reads the
     session posture for the target this run was launched against. An unstamped
-    process is built for the deployment's baseline target
+    process is built for the deployment's default target
     (:func:`osprey_connectors.types.default_target`), the machine the pooled
     path serves it as, so its writes are decided by that machine's switch.
 
@@ -591,7 +591,7 @@ async def _get_connector():
                     stamp[0],
                     config["type"],
                 )
-            # An unstamped process is on the deployment's baseline target, as the
+            # An unstamped process is on the deployment's default target, as the
             # pooled path serves it: the monitor then decides its writes by that
             # machine's switch rather than refusing a machine it cannot name.
             target = stamp[0] if stamp[0] is not None else default_target(_control_system_section())

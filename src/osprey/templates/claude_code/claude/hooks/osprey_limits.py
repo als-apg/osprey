@@ -259,7 +259,7 @@ def main():
         target = _control_target(hook_input)
         if target is None:
             # The posture every target a session here could reach agrees on. A
-            # baseline fallback still NAMES the deployment's baseline target,
+            # baseline fallback still NAMES the deployment's default target,
             # and validating under it would apply one machine's posture to a
             # session that may have switched away from it.
             validator = LimitsValidator.from_config_most_restrictive()

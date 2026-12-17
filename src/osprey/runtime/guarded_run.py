@@ -19,7 +19,7 @@ The directory is keyed by the target NAME (``live``, ``va`` or ``standin``),
 so two runs aimed at one machine contend for one lock however each was
 launched. A process carries the target it was stamped with; an unstamped
 process, and the executor's ``baseline`` stand-in for "no recorded target", are
-on the deployment's own baseline target, and resolve to its name.
+on the deployment's own default target, and resolve to its name.
 
 :func:`lock` takes the target's lock without blocking and records its holder
 (pid, start time, owner, target, control identity and tool) in the lock file,
@@ -342,7 +342,7 @@ def guarded_run_target(target: str | None) -> str:
         target: The target the run is for. ``None`` reads the process's target
             stamp (:data:`osprey.runtime.ENV_CONTROL_TARGET`). An absent stamp
             and the executor's ``baseline`` both mean the deployment's own
-            baseline target, and resolve to the name
+            default target, and resolve to the name
             :func:`osprey_connectors.types.default_target` gives the resolved
             config's ``control_system`` section.
 

@@ -771,7 +771,7 @@ class ConnectorHostManager:
 
     @property
     def baseline(self) -> str:
-        """The deployment's own baseline target."""
+        """The deployment's own default target."""
         return self._baseline
 
     def is_started(self) -> bool:

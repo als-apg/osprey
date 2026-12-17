@@ -2823,7 +2823,7 @@ def _connector_block(control_system, connector_type):
 
 
 def _ca_name_servers(config):
-    """The ``<host>:<port>`` a bridge container reaches the baseline target's Channel Access at.
+    """The ``<host>:<port>`` a bridge container reaches the default target's Channel Access at.
 
     A simulator or stand-in baseline is a container this deployment runs, named
     by its compose service on the port its block states; only the first instance,

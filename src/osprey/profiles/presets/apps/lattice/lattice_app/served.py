@@ -1,11 +1,11 @@
 """Served models: a simulated line's channels, read fresh as the single-pass tables.
 
 A served model has no deck to compute from. Its analyses are what the simulator serves
-right now, read through a connector to the deployment's baseline target, which must be
+right now, read through a connector to the deployment's default target, which must be
 the virtual accelerator. Nothing is cached: every answer is a fresh read, stamped with
 its ``read_at`` time.
 
-A read never fails the request. Whatever stops it (another baseline target, a model the
+A read never fails the request. Whatever stops it (another default target, a model the
 simulator no longer serves, a connector that refuses, fails or hangs) is an answer with
 ``status: unavailable`` and a ``reason``, given within :data:`DEADLINE_S`: one deadline
 covers the connect and every read, and the channels are read concurrently.
@@ -165,7 +165,7 @@ def _waveform(value: Any, curve: Any) -> list[float]:
 
 
 class ServedReader:
-    """Reads served models' tables through one connector to the baseline target."""
+    """Reads served models' tables through one connector to the default target."""
 
     def __init__(
         self,
@@ -211,12 +211,12 @@ class ServedReader:
             await asyncio.wait_for(connector.disconnect(), self._deadline_s)
 
     async def _read(self, addresses: list[str]) -> dict[str, Any]:
-        """Every address's value, read concurrently on the baseline target."""
+        """Every address's value, read concurrently on the default target."""
         target = self._target()
         if target != TARGET_VA:
             raise Unavailable(
                 "a served model is read on the virtual accelerator, and this deployment's "
-                f"baseline target is {target}"
+                f"default target is {target}"
             )
         connector = await self._connected(target)
         values = await asyncio.gather(*(connector.read_channel(a) for a in addresses))

@@ -1400,7 +1400,7 @@ def _inject_bluesky(
     sets ``bluesky.second_lane``, in which case it deploys two: one per
     control-system target, so a session switched away from the deployment
     baseline still has a lane to queue plans on. Lane 1 keeps the ``bluesky``
-    service key and serves the baseline target; lane 2 is a sibling block named
+    service key and serves the default target; lane 2 is a sibling block named
     for the target it serves (a key from
     :data:`~osprey.bluesky_bridge_connection.SECOND_LANE_KEYS`), on its own
     derived port. Tiled is the one shared component and stays on lane 1.

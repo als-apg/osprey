@@ -2942,7 +2942,7 @@ keys:
     evidence: 'fleet\.get\("targets"\)'
     default: derived
     default_note: >-
-      the deployment's baseline target; a virtual accelerator served in process
+      the deployment's default target; a virtual accelerator served in process
       is never refreshed
   channel_directory.fleet.period_s: {evidence: 'fleet\.get\("period_s"\)', default: 30.0}
   channel_directory.fleet.retention_days: {rendered: false, evidence: 'fleet\.get\("retention_days"\)', default: 7.0}

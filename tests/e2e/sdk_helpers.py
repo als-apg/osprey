@@ -645,7 +645,7 @@ def switch_record_path(repo: Path, owner: str) -> Path:
 
 
 def _default_switch_targets(repo: Path) -> list[str]:
-    """The machine a fresh session on *repo* sits on: its baseline target."""
+    """The machine a fresh session on *repo* sits on: its default target."""
     section = _render_config(repo).get("control_system") or {}
     return [default_target(section)]
 
@@ -668,7 +668,7 @@ def set_switch_in_record(
     epoch-less record is stamped by the first attempt and armed by the retry,
     the same one retry the chip makes.
 
-    *targets* defaults to the deployment's baseline target. *position* is the
+    *targets* defaults to the deployment's default target. *position* is the
     narrowest arming word by default: ``"asked"`` when a lane only needs an armed
     machine, ``"allowed"`` when its subject is the path without a prompt. Returns
     the record as stored.
@@ -866,7 +866,7 @@ def arm_writes(
       written where the verdict reads *owner*'s record.
 
     *position* is ``"asked"`` unless the lane's subject is the no-prompt path.
-    *targets* defaults to the deployment's baseline target. A queue add that
+    *targets* defaults to the deployment's default target. A queue add that
     is meant to write names the same *owner* (``_queue_drive.enqueue(...,
     owner=...)``): an ownerless add has no switch to follow.
     """
@@ -917,7 +917,7 @@ def arm_deployed_queue_owner(
 
     The login is :func:`~osprey_connectors.posture_store.current_owner`, the
     same ladder an in-process tool walks. *targets* defaults to the deployment's
-    baseline target; *position* is passed to :func:`set_switch_in_record`.
+    default target; *position* is passed to :func:`set_switch_in_record`.
 
     At ``asked`` the worker asks a person to approve each plan's write
     authorization before it writes, so a lane armed there runs its plans inside

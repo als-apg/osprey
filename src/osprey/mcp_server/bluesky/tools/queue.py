@@ -293,7 +293,7 @@ _REFUSAL_HINTS: dict[str, list[str]] = {
     REASON_CONTROL_TARGET_MISMATCH: [
         "The deployment is on a control target its plan lane does not serve, so a "
         "Bluesky PLAN queued here would run somewhere else.",
-        "Switch the deployment back to its baseline target with control_target_set, or do "
+        "Switch the deployment back to its default target with control_target_set, or do "
         "this work with the control-system tools, which follow the deployment's target.",
     ],
     "manager_not_configured": [

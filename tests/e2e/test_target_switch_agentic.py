@@ -751,7 +751,7 @@ def clear_control_state(repo: Path) -> list[Path]:
 
 @pytest.fixture(autouse=True)
 def deployment_starts_at_baseline(request: pytest.FixtureRequest) -> None:
-    """Put the deployment back on its baseline target before each scenario.
+    """Put the deployment back on its default target before each scenario.
 
     The control-context record is one file per DEPLOYMENT and IDENTITY, and
     outlives every process that reads it, so a scenario that ends on the live machine leaves

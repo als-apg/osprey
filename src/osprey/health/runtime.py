@@ -248,7 +248,7 @@ class HealthRuntime:
         a control-target switch does not move them. That is
         the never-swap ruling, and this row does not change it — it makes it
         visible. While the deployment is switched away, a reader would otherwise take
-        an ``ok`` row about the baseline target as an ``ok`` row about the target
+        an ``ok`` row about the default target as an ``ok`` row about the target
         they are working on.
 
         The sentence comes from

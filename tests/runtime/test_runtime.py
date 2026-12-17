@@ -111,7 +111,7 @@ def clear_runtime_state(monkeypatch):
     """Clear runtime module state before each test.
 
     An unstamped build reads the deployment's ``control_system`` section for its
-    baseline target. These tests patch the connector factory and load no config,
+    default target. These tests patch the connector factory and load no config,
     so the section reads as empty.
     """
     import osprey.runtime as runtime
