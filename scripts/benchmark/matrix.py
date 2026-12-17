@@ -82,6 +82,10 @@ class Cell:
     # from *this* var (CBORG_API_KEY, STANFORD_API_KEY, ...). None when keyless.
     sut_key_env: str | None = None
     judge_key_env: str | None = None
+    # Facts about the served model that belong in the provider's catalog entry
+    # (CATALOG_FACTS), as sorted (key, value) pairs. Every project the cell
+    # builds carries them in its providers.yml.
+    catalog: tuple[tuple[str, Any], ...] = ()
 
     @property
     def route(self) -> str:
@@ -165,6 +169,44 @@ def _model_field(model: dict[str, Any], defaults: dict[str, Any], key: str, fall
     return fallback
 
 
+#: Keys a provider entry or a model row may carry that describe the served model
+#: rather than the route to it. They are catalog facts: the cell's projects get
+#: them in the provider's ``providers.yml`` entry, the same place a deployment
+#: serving that model states them.
+CATALOG_FACTS = ("context_window", "supports_images")
+
+
+def catalog_facts(model: dict[str, Any], pconf: dict[str, Any]) -> tuple[tuple[str, Any], ...]:
+    """The catalog facts one cell declares: the model row's, else its provider's.
+
+    A row wins because one provider name can serve models that differ in them
+    (two vLLM models with different ``--max-model-len``). Each value is checked
+    by the catalog's own rule, so a bad one stops the run at the plan and not
+    at the first project build of a cell.
+
+    Raises:
+        ValueError: when a declared fact is not a value the catalog accepts.
+    """
+    from osprey.profiles.providers import is_context_window
+
+    facts: dict[str, Any] = {}
+    for key in CATALOG_FACTS:
+        source = model if key in model else pconf
+        if key in source:
+            facts[key] = source[key]
+    where = f"model '{model.get('id')}' (provider '{model.get('provider')}')"
+    if "context_window" in facts and not is_context_window(facts["context_window"]):
+        raise ValueError(
+            f"{where}: context_window must be a positive whole number of tokens, "
+            f"got {facts['context_window']!r}"
+        )
+    if "supports_images" in facts and not isinstance(facts["supports_images"], bool):
+        raise ValueError(
+            f"{where}: supports_images must be true or false, got {facts['supports_images']!r}"
+        )
+    return tuple(sorted(facts.items()))
+
+
 def build_cell(cfg: MatrixConfig, model: dict[str, Any], seed: int) -> Cell:
     """Resolve one model row + seed into a fully-wired :class:`Cell`."""
     provider = model["provider"]
@@ -206,6 +248,7 @@ def build_cell(cfg: MatrixConfig, model: dict[str, Any], seed: int) -> Cell:
         key=resolve_key(pconf),
         sut_key_env=provider_key_env(provider, pconf),
         judge_key_env=provider_key_env(judge_via, judge_pconf),
+        catalog=catalog_facts(model, pconf),
     )
 
 
@@ -321,6 +364,14 @@ def cell_env(cell: Cell) -> dict[str, str]:
         # proxy for an Anthropic-direct cell. conftest treats "" as "no proxy".
         env["OSPREY_E2E_PROXY_UPSTREAM"] = ""
         env["OSPREY_E2E_PROXY_KEY"] = ""
+
+    # --- catalog facts about the served model ------------------------------
+    # tests/e2e/provider.py writes them into the provider entry of every
+    # project the cell builds. Blank when the cell declares none, so a stale
+    # overlay in the ambient env cannot describe this cell's model.
+    env["OSPREY_E2E_CATALOG_OVERLAY"] = (
+        json.dumps(dict(cell.catalog), sort_keys=True) if cell.catalog else ""
+    )
 
     # --- LLM judge (tests/e2e/judge.py reads these three) -----------------
     env["ALS_APG_BASE_URL"] = cell.judge_base_url
@@ -547,6 +598,7 @@ def plan_lines(cfg: MatrixConfig, only: str | None, providers: set[str] | None =
             f"route={cell.route:<6} protocol={cell.protocol:<9} "
             f"budget_scale={_fmt_scale(cell.budget_scale)} "
             f"judge={cell.judge_model}@{cell.judge_base_url} sut={keymark}"
+            + "".join(f" {key}={value}" for key, value in cell.catalog)
         )
     return lines
 
