@@ -440,7 +440,7 @@ _OPTIONAL_TARGET_KEYS = ("probe_channel", "selected_role")
 #: may carry (C-KIND). Read back by ``osprey_connectors.types.published_machine_kind``
 #: and its hook twin.
 _MACHINE_KIND_KEY = "machine_kind"
-_MACHINE_KINDS = frozenset({"real", "rehearsal", "simulator"})
+_MACHINE_KINDS = frozenset({"real", "rehearsal", "virtual"})
 
 
 def _normalize_target_meta(value: Any) -> dict[str, Any]:

@@ -797,7 +797,7 @@ def test_the_roster_on_a_standin_baseline(
             config,
             target,
             control_target=STANDIN,
-            baseline_target=STANDIN,
+            default_target=STANDIN,
             writes_enabled=False,
             readonly_run=False,
         )
@@ -823,7 +823,7 @@ def test_the_roster_reports_a_repointed_standin_block_as_not_deployed() -> None:
         config,
         STANDIN,
         control_target=VA,
-        baseline_target=STANDIN,
+        default_target=STANDIN,
         writes_enabled=False,
         readonly_run=False,
     )
@@ -1173,12 +1173,8 @@ def test_the_eligibility_default_is_the_verdict_not_the_tier(verdict_root, monke
 
     monkeypatch.setattr(te, "derive_endpoints", spy)
 
-    te.target_availability(
-        config, VA, control_target=LIVE, baseline_target=LIVE, readonly_run=False
-    )
-    te.target_availability(
-        config, LIVE, control_target=VA, baseline_target=LIVE, readonly_run=False
-    )
+    te.target_availability(config, VA, control_target=LIVE, default_target=LIVE, readonly_run=False)
+    te.target_availability(config, LIVE, control_target=VA, default_target=LIVE, readonly_run=False)
 
     assert set(seen) == {(VA, True), (LIVE, False)}
 
@@ -1337,7 +1333,7 @@ def test_the_active_target_reports_already_active() -> None:
         _config(),
         LIVE,
         control_target=LIVE,
-        baseline_target=LIVE,
+        default_target=LIVE,
         writes_enabled=False,
         readonly_run=False,
     )
@@ -1358,7 +1354,7 @@ def test_already_active_does_not_hide_that_the_target_is_misconfigured() -> None
         config,
         LIVE,
         control_target=LIVE,
-        baseline_target=LIVE,
+        default_target=LIVE,
         writes_enabled=False,
         readonly_run=False,
     )
@@ -1379,7 +1375,7 @@ def test_eligible_from_baseline_is_the_static_view_of_a_live_baseline() -> None:
         config,
         LIVE,
         control_target=VA,
-        baseline_target=LIVE,
+        default_target=LIVE,
         writes_enabled=False,
         readonly_run=False,
     )
@@ -1389,7 +1385,7 @@ def test_eligible_from_baseline_is_the_static_view_of_a_live_baseline() -> None:
 
 
 @pytest.mark.parametrize(
-    ("target", "control_target", "baseline_target", "expected"),
+    ("target", "control_target", "default_target", "expected"),
     [
         (LIVE, VA, LIVE, te.DIRECTION_BACK),
         (VA, LIVE, VA, te.DIRECTION_BACK),
@@ -1407,9 +1403,9 @@ def test_eligible_from_baseline_is_the_static_view_of_a_live_baseline() -> None:
     ],
 )
 def test_switch_direction(
-    target: str, control_target: str, baseline_target: str, expected: str
+    target: str, control_target: str, default_target: str, expected: str
 ) -> None:
-    assert te.switch_direction(target, control_target, baseline_target) == expected
+    assert te.switch_direction(target, control_target, default_target) == expected
 
 
 # ---------------------------------------------------------------------------
@@ -1486,12 +1482,12 @@ def test_availability_matrix(
     va_available: bool,
     va_reason: str | None,
 ) -> None:
-    baseline_target = LIVE if baseline == "live" else VA
-    other = VA if baseline_target == LIVE else LIVE
-    control_target = baseline_target if direction == "away" else other
+    default_target = LIVE if baseline == "live" else VA
+    other = VA if default_target == LIVE else LIVE
+    control_target = default_target if direction == "away" else other
 
     config = _config(
-        control_system_type=EPICS_TYPE if baseline_target == LIVE else VA_TYPE,
+        control_system_type=EPICS_TYPE if default_target == LIVE else VA_TYPE,
         limits=limits,
         ack=ack,
     )
@@ -1500,7 +1496,7 @@ def test_availability_matrix(
         config,
         LIVE,
         control_target=control_target,
-        baseline_target=baseline_target,
+        default_target=default_target,
         writes_enabled=False,
         readonly_run=False,
     )
@@ -1508,7 +1504,7 @@ def test_availability_matrix(
         config,
         VA,
         control_target=control_target,
-        baseline_target=baseline_target,
+        default_target=default_target,
         writes_enabled=False,
         readonly_run=False,
     )

@@ -331,7 +331,7 @@ The first part names the machine this deployment stands on, by what it **is**:
 - **Live** --- the facility's own. Writes move hardware.
 - **Rehearsal** --- a copy of the real machine's controls, same channel names,
   no hardware behind it. Nothing moves.
-- **Simulator** --- the virtual accelerator: a physics model with beam in it,
+- **Virtual** --- the virtual accelerator: a physics model with beam in it,
   served from its container or in process. Nothing moves.
 
 A deployment can put its own names on its machines (*Example Research
@@ -527,8 +527,8 @@ write.
 that holds. Locks that no click lifts are checked before the switch. The chip
 shows that reason's phrase on the row, and the agent is refused in the same
 words.
-Each phrase ends by naming the machine --- *(Concerns the rehearsal
-machine.)*:
+Each phrase ends by naming the control target --- *(Concerns the
+stand-in.)*:
 
 .. list-table::
    :header-rows: 1
@@ -617,7 +617,7 @@ only see from the page you happen to be on is not a safety control.
 Both are recorded together on disk. They are written as soon as you click and
 read back when a server starts. Restarting the container therefore never
 quietly widens a switch or moves the deployment off the machine somebody put
-it on. Coming back to the deployment baseline is a switch like any other.
+it on. Coming back to the deployment's default target is a switch like any other.
 
 That record sits in a directory named for whoever the terminal is acting as:
 ``var/agent_data/control_target/<name>/control_context.json``. On a multi-user

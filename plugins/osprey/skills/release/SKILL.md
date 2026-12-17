@@ -682,6 +682,8 @@ python3 scripts/ci/compat_matrix.py --package facility check --before-tagging vY
 Every earlier framework release after that package's cutoff must already be
 listed (or retired) in `[tool.osprey-connectors.compat]` or
 `[tool.osprey-facility.compat]`, or the next PR after the tag goes red.
+While `floor-pending` is declared in `[tool.osprey-connectors.compat]`, the
+check refuses the tag: release osprey-connectors and raise the floor first.
 
 Tags can be pushed directly; branch protection covers branches, not tags:
 

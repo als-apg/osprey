@@ -461,8 +461,8 @@ unless a deployment switches them on), ``phoebus_drive`` clicks a control or typ
 a widget of a display open in a running Phoebus product. Under the default, ``read``, the agent
 is not offered the tool and the server refuses a call to it. The call passes the write verdict
 and the approval prompt, like the other tool paths, and is refused while the control target is
-switched away from the deployment's baseline, because the Phoebus product stays connected to
-the baseline machine. The switch is judged once, when the call passes the verdict.
+switched away from the deployment's default target, because the Phoebus product stays connected to
+the default target. The switch is judged once, when the call passes the verdict.
 ``phoebus.agent_access`` is all or nothing, because a panel runs whatever its widgets are wired
 to; finer control belongs to the EPICS gateway or access security the Phoebus product connects
 through.

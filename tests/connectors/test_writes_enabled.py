@@ -199,7 +199,7 @@ class TestMockWritesDisabledViaBaseClass:
         assert isinstance(result, ChannelWriteResult)
         assert result.outcome is WriteOutcome.REFUSED
         assert "BEAM:CURRENT" in result.error_message
-        assert refusal_phrase("tier_never", "simulator") in result.error_message
+        assert refusal_phrase("tier_never", "virtual") in result.error_message
 
     @pytest.mark.asyncio
     @pytest.mark.usefixtures("switch_on")

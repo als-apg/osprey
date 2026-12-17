@@ -1215,7 +1215,7 @@ export function describeProgress(progress) {
  * `detail.code` is the discriminator and `detail.detail` is the sentence to
  * show the operator VERBATIM — it is the bridge's own wording, and it carries
  * the remedy (the
- * `osprey set config.control_system.connector.virtual_accelerator.serving=served`
+ * `osprey set config.control_system.connector.virtual_accelerator.serving=container`
  * flip command for a deployment serving the simulator in process, which
  * arming header is missing on `launch_token_invalid`). Rewording it here
  * would put a second, drifting copy of the bridge's policy in the panel.

@@ -191,7 +191,8 @@ class TestDirectorySources:
 
     def test_facility_type_serves_live_and_standin(self):
         row = _table(FULL_SECTION)["directory"]
-        for target, rehearsal in ((TARGET_LIVE, False), (TARGET_STANDIN, True)):
+        # No stand-in built here, so standin counts as real (test_target_kind.py).
+        for target, rehearsal in ((TARGET_LIVE, False), (TARGET_STANDIN, False)):
             assert row[target].type == "channelfinder"
             assert row[target].target == target
             assert row[target].rehearsal is rehearsal
@@ -242,7 +243,7 @@ class TestAlarmStateSources:
         assert row[TARGET_VA] is None
         assert row[TARGET_LIVE].type == "phoebus_alarm_server"
         assert row[TARGET_STANDIN].type == "phoebus_alarm_server"
-        assert row[TARGET_STANDIN].rehearsal is True
+        assert row[TARGET_STANDIN].rehearsal is False  # no stand-in built here
 
     def test_type_and_replay_serve_different_targets(self):
         row = _table(FULL_SECTION)["alarm_state"]
@@ -265,7 +266,7 @@ class TestLogsServeTheFacilityOnly:
         assert row[TARGET_VA] is None
         assert row[TARGET_LIVE].kind == kind
         assert row[TARGET_LIVE].rehearsal is False
-        assert row[TARGET_STANDIN].rehearsal is True
+        assert row[TARGET_STANDIN].rehearsal is False  # no stand-in built here
         assert row[TARGET_LIVE].settings["url"] == FULL_SECTION[kind]["settings"]["url"]
 
     @pytest.mark.parametrize("kind", ["alarm_log", "put_log"])

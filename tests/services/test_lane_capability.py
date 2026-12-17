@@ -13,7 +13,7 @@ What these tests pin, in the order the record is built:
    disagreement is the normal shape of the second lane, not an error.
 2. **A legacy deployment still gets an honest answer.** No ``target:`` key is
    every single-lane deployment shipped so far; those derive the baseline by
-   the SAME rule the host side uses (``target_banner.resolve_baseline_target``),
+   the SAME rule the host side uses (``target_banner.resolve_default_target``),
    and the two are asserted equal here rather than assumed.
 3. **The record is STATIC.** The whole point of the producer split: the bridge
    reports its lane, the host composes the active/inactive view. A fabricated
@@ -206,7 +206,7 @@ async def test_the_legacy_fallback_agrees_with_the_host_side_baseline(
     """
     deployment(control_system_type=control_system_type, targets=None)
 
-    assert (await _capability()).lane_target == target_banner.resolve_baseline_target()
+    assert (await _capability()).lane_target == target_banner.resolve_default_target()
 
 
 async def test_an_unreadable_config_still_yields_a_lane_identity(monkeypatch) -> None:

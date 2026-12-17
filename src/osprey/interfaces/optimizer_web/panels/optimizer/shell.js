@@ -42,7 +42,7 @@ const NARROW_PX = 1040;
  */
 export const TARGETS = Object.freeze({
   va: {
-    label: 'Simulator',
+    label: 'Virtual',
     icon: 'monitor',
     tone: '',
     detail: 'Writes go to the virtual accelerator, not to the machine.',
@@ -54,7 +54,7 @@ export const TARGETS = Object.freeze({
     detail: 'Writes go to the rehearsal stand-in, not to the machine.',
   },
   live: {
-    label: 'Real machine',
+    label: 'Live',
     icon: 'radiation',
     tone: 'err',
     detail: 'Writes go to the accelerator itself.',

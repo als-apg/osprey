@@ -692,7 +692,7 @@ def test_the_pairing_is_reported_with_the_profiles_other_problems(
     path = _write_profile(
         tmp_path,
         None,
-        config={"control_system.type": _VA, _SERVING: "served"},
+        config={"control_system.type": _VA, _SERVING: "container"},
         channel_finder_mode="in-context",
     )
     result = runner.invoke(profile, ["validate", str(path)])
@@ -709,7 +709,7 @@ def test_declaring_the_block_alone_does_not_lift_the_refusal(
     the deployment reads. A profile that declares the store and then leaves the
     connector on the mock deploys a store nothing reads."""
     path = _write_profile(
-        tmp_path, {"retention_days": 2}, config={"control_system.type": _VA, _SERVING: "served"}
+        tmp_path, {"retention_days": 2}, config={"control_system.type": _VA, _SERVING: "container"}
     )
     result = runner.invoke(profile, ["validate", str(path)])
 
@@ -723,7 +723,7 @@ def test_a_profile_that_pairs_honestly_validates(runner: CliRunner, tmp_path: Pa
         {"retention_days": 2, "hot_span_hours": 2},
         config={
             "control_system.type": _VA,
-            _SERVING: "served",
+            _SERVING: "container",
             "archiver.type": "mongodb_archiver",
         },
     )

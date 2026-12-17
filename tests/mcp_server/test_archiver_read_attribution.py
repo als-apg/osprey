@@ -83,9 +83,9 @@ async def test_a_stand_in_session_is_not_shown_the_simulators_store(
     envelope = ctx["envelope"]
     assert envelope["details"] == {"target": "standin", "archive_targets": ["va"]}
     # No controls server has vouched for the stand-in, so it is named the live
-    # machine, the cautious words; the store it is refused is the simulator's.
+    # machine, the cautious words; the store it is refused is the virtual accelerator's.
     assert "No archive for the live machine here" in envelope["error_message"]
-    assert "holds the past of the simulator" in envelope["error_message"]
+    assert "holds the past of the virtual accelerator" in envelope["error_message"]
     connector.get_data.assert_not_called()
 
 

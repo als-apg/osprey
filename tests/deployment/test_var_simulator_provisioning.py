@@ -199,7 +199,7 @@ def test_two_writers_append_to_one_log_under_the_container_umask(tmp_path: Path)
     previous = os.umask(0o022)
     try:
         _append(log_dir, "virtual_accelerator")
-        _append(log_dir, "inprocess")
+        _append(log_dir, "in_process")
     finally:
         os.umask(previous)
 
@@ -224,7 +224,7 @@ def test_two_uids_in_one_group_append_to_one_log_from_two_containers(tmp_path: P
     gid = ensure_simulator_log_dirs(tmp_path)
     assert gid is not None
     log_dir = tmp_path / "var" / "simulator"
-    for uid, instance in ((60001, "virtual_accelerator"), (60002, "inprocess")):
+    for uid, instance in ((60001, "virtual_accelerator"), (60002, "in_process")):
         result = _append_in_container(log_dir, uid, gid, instance)
         assert result.returncode == 0, result.stderr
         assert "cannot append" not in result.stderr + result.stdout
@@ -237,4 +237,4 @@ def test_two_uids_in_one_group_append_to_one_log_from_two_containers(tmp_path: P
     lines = log.read_text(encoding="utf-8").splitlines()
     assert len(lines) == 2, lines
     assert len([line for line in lines if "virtual_accelerator" in line]) == 1, lines
-    assert len([line for line in lines if "inprocess" in line]) == 1, lines
+    assert len([line for line in lines if "in_process" in line]) == 1, lines

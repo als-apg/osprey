@@ -68,7 +68,7 @@ export function isConfirmUp() {
  *   `focus` names the button that has focus when the dialog opens:
  *   `'confirm'` (the default) or `'cancel'`, for a question whose safe answer
  *   is the one a stray Enter should give. `targetKind` is the machine kind
- *   the dialog is about (`real` | `rehearsal` | `simulator`), set on the
+ *   the dialog is about (`real` | `rehearsal` | `virtual`), set on the
  *   dialog as `data-target-kind`; `to` is the position the move lands on
  *   (`off` | `asked` | `allowed`), set as `data-to`. The stylesheet tones the
  *   banner and the confirm button from them. A dialog about no machine has neither.

@@ -1,0 +1,1 @@
+**Breaking change:** `types.baseline_target` is renamed `default_target`, `types.SERVED` is replaced by `types.CONTAINER` (`"container"`), and the kind `simulator` is `virtual` in `KIND_BANNERS`, `KIND_WORDS` and every kind a function returns; the old names and values are gone, not aliased. The in-process venue's journal folder and log records are named `in_process`.

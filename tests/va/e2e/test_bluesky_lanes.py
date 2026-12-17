@@ -909,7 +909,7 @@ async def test_the_host_composes_the_active_lane_and_moves_it_on_a_switch(
     session_state("va")
     on_va = _tool_result(await status_fn())
     assert on_va["active_lane"] == LANE_VA, f"session on va did not activate lane 1: {on_va}"
-    assert on_va["control_target"] == "va" and on_va["baseline_target"] == "va", on_va
+    assert on_va["control_target"] == "va" and on_va["default_target"] == "va", on_va
 
     session_state("live")
     on_live = _tool_result(await status_fn())

@@ -2456,7 +2456,7 @@ describe('queueOutcomeBanner', () => {
       'This deployment serves the simulator in process, which speaks no Channel Access, ' +
       'so plans can be composed and validated but not executed. To execute plans, ' +
       'serve it from its container ' +
-      '(`osprey set config.control_system.connector.virtual_accelerator.serving=served`) ' +
+      '(`osprey set config.control_system.connector.virtual_accelerator.serving=container`) ' +
       'and redeploy.';
     expect(
       queueOutcomeBanner({
@@ -2506,7 +2506,7 @@ describe('classifyCapability', () => {
       'This deployment serves the simulator in process, which speaks no Channel Access, ' +
       'so plans can be composed and validated but not executed. To execute plans, ' +
       'serve it from its container ' +
-      '(`osprey set config.control_system.connector.virtual_accelerator.serving=served`) ' +
+      '(`osprey set config.control_system.connector.virtual_accelerator.serving=container`) ' +
       'and redeploy.';
     expect(
       classifyCapability(200, {
@@ -2642,7 +2642,7 @@ describe('capabilityBanner', () => {
       'This deployment serves the simulator in process, which speaks no Channel Access, ' +
       'so plans can be composed and validated but not executed. To execute plans, ' +
       'serve it from its container ' +
-      '(`osprey set config.control_system.connector.virtual_accelerator.serving=served`) ' +
+      '(`osprey set config.control_system.connector.virtual_accelerator.serving=container`) ' +
       'and redeploy.';
     expect(capabilityBanner(cannot('browse_only_connector', detail))?.message).toBe(detail);
   });

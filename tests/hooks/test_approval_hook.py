@@ -19,7 +19,7 @@ import pytest
 import yaml
 
 from osprey_connectors.control_context import _record_path_under
-from osprey_connectors.types import baseline_target
+from osprey_connectors.types import default_target
 from osprey_connectors_tests._harness import (
     pin_identity,
     state_dir_under,
@@ -86,7 +86,7 @@ def make_config(make_config, tmp_path):
         root = Path(stamped) if stamped else tmp_path / "var" / "agent_data"
         if not _record_path_under(root).exists():
             section = config_dict.get("control_system") if isinstance(config_dict, dict) else None
-            write_control_context(root, target=baseline_target(section), switch=SWITCHED_ON)
+            write_control_context(root, target=default_target(section), switch=SWITCHED_ON)
         return path
 
     return _make
@@ -1643,7 +1643,7 @@ def test_raw_client_write_deny_files_a_refused_record(
 # Guarded runs: the target's run lock on the execute prompt
 # ---------------------------------------------------------------------------
 
-#: Asks for every execute call, on a deployment whose baseline target is ``va``.
+#: Asks for every execute call, on a deployment whose default target is ``va``.
 GUARDED_ALWAYS_CONFIG = {
     "approval": {
         "enabled": True,

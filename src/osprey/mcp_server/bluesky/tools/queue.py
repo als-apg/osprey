@@ -183,7 +183,7 @@ from osprey.mcp_server.http import notify_agent_activity_async
 from osprey.utils.launch_token import LAUNCH_TOKEN_INVALID, LAUNCH_TOKEN_REQUIRED
 from osprey.utils.session_hold_api import execution_verdict, refusal_detail
 from osprey_connectors import posture_store
-from osprey_connectors.types import baseline_target
+from osprey_connectors.types import default_target
 
 # The capability reason code for "the deployment is on a control target
 # its single plan lane does not serve". Defined as a constant in
@@ -235,10 +235,11 @@ _REFUSAL_HINTS: dict[str, list[str]] = {
         "and add the revision it reports now.",
     ],
     "draft_revision_already_launched": [
-        "This revision is already queued; edit the draft with set_draft to mint a new "
-        "revision, then add that one.",
-        "Re-running the same plan unchanged still needs a draft edit — a revision is "
-        "consumed exactly once.",
+        "This revision was already queued. To queue a changed plan, edit the draft with "
+        "set_draft and add the new revision.",
+        "After stop_run aborted this revision's run, add the same revision again; no "
+        "draft edit is needed. If details.item_uid is set, the aborted item is still in "
+        "the queue or running: remove it with queue_remove first.",
     ],
     # Raised by queue_add's device pre-check and by validate_plan's. The name
     # is wrong, not the draft — so the hint must NOT send the agent back to
@@ -293,7 +294,7 @@ _REFUSAL_HINTS: dict[str, list[str]] = {
     REASON_CONTROL_TARGET_MISMATCH: [
         "The deployment is on a control target its plan lane does not serve, so a "
         "Bluesky PLAN queued here would run somewhere else.",
-        "Switch the deployment back to its baseline target with control_target_set, or do "
+        "Switch the deployment back to its default target with control_target_set, or do "
         "this work with the control-system tools, which follow the deployment's target.",
     ],
     "manager_not_configured": [
@@ -362,8 +363,9 @@ _REFUSAL_HINTS: dict[str, list[str]] = {
         "bridge re-reads the queue on every start and refuses while the copy is there.",
         "Name the plan and its exit status from this error, then remove the copy with "
         "queue_remove(uid=<details.item_uid>) — the removal is approval-gated, so the "
-        "human decides at that prompt. Only if they want the plan to run again, "
-        "re-stage it through the draft and enqueue it afresh, deliberately.",
+        "human decides at that prompt. Only if they want the plan to run again, add "
+        "the draft with queue_add and start the queue. A revision whose run stop_run "
+        "aborted is accepted again unchanged; otherwise edit the draft first.",
     ],
 }
 
@@ -405,7 +407,7 @@ def _lane_verdict(lane_target: str | None) -> posture_store.WriteVerdict:
         from osprey_connectors.config import get_config_value
 
         section = get_config_value("control_system", {})
-        target = lane_target or baseline_target(section)
+        target = lane_target or default_target(section)
         return execution_verdict(section, target)
     except Exception:  # unknown posture must not arm hardware
         logger.warning("Write verdict for lane target %r could not be reached", lane_target)
@@ -430,7 +432,7 @@ def _halt_lane_target(halt_lane: str | None) -> str | None:
         from osprey_connectors.config import get_config_value
 
         section = get_config_value("control_system", {})
-        lanes = discover_lanes(baseline_target(section))
+        lanes = discover_lanes(default_target(section))
     except Exception:
         logger.debug("Could not map the halt lane %r to a target", halt_lane, exc_info=True)
         return None
@@ -601,7 +603,7 @@ def _check_control_target(action: str, situation: TargetSituation) -> None:
             "code": REASON_CONTROL_TARGET_MISMATCH,
             "detail": message,
             "control_target": situation.control_target,
-            "baseline_target": situation.baseline_target,
+            "default_target": situation.default_target,
             "retryable": False,
             "capability": {
                 "can_execute": False,
@@ -627,7 +629,7 @@ def _lane_details(code: str, message: str, situation: LaneSituation) -> dict:
         "code": code,
         "detail": message,
         "control_target": situation.control_target,
-        "baseline_target": situation.baseline_target,
+        "default_target": situation.default_target,
         "lanes": lane_roster(situation),
         "active_lane": situation.active.key if situation.active else None,
         "retryable": False,
@@ -984,7 +986,7 @@ async def _lane_status_view(situation: LaneSituation) -> dict:
         "lanes": entries,
         "active_lane": situation.active.key if situation.active else None,
         "control_target": situation.control_target,
-        "baseline_target": situation.baseline_target,
+        "default_target": situation.default_target,
     }
     if active_entry is not None:
         view["status"] = active_entry.get("status")
@@ -1185,7 +1187,11 @@ async def queue_add(draft_revision: int, lane: str | None = None) -> str:
     A revision is consumable exactly once. Queuing the same plan twice — a
     repeat plan, a retry — needs a draft edit (set_draft) to mint a new
     revision first; re-adding the spent one is refused, by design, so a
-    duplicated call cannot silently double-queue a plan.
+    duplicated call cannot silently double-queue a plan. The exception is an
+    abort: after stop_run aborted the run a revision launched, that revision
+    can be added once more unchanged, after the aborted item has left the
+    queue (queue_remove). Running it still needs a queue_start like any
+    other launch.
 
     Args:
         draft_revision: The draft revision to queue, as returned by get_draft
@@ -1238,7 +1244,9 @@ async def queue_add(draft_revision: int, lane: str | None = None) -> str:
         - stale_draft_revision: the draft changed after you pinned it. Re-read
           get_draft and add the revision it reports now.
         - draft_revision_already_launched: this revision was already queued.
-          Edit the draft to mint a new revision.
+          Edit the draft to mint a new revision. After an abort of its run, add
+          the same revision again; when ``details.item_uid`` is set, the
+          aborted item is still queued or running, so remove it first.
         - unknown_device: a device name in the staged plan is not one this
           worker built, caught before the item was queued rather than as a
           failed run. ``details.available_devices`` lists the names it does
@@ -1272,7 +1280,7 @@ async def queue_add(draft_revision: int, lane: str | None = None) -> str:
           baseline; on a two-lane one it means the rendered pair does not cover
           the deployment's target, which is a deployment problem. Refused before
           the bridge is called. ``details.control_target`` /
-          ``details.baseline_target`` name both targets, and ``details.lanes``
+          ``details.default_target`` name both targets, and ``details.lanes``
           lists what this deployment renders. Switch back with
           control_target_set, or do the work with the control-system tools,
           which follow the deployment's target.
@@ -1593,7 +1601,7 @@ async def queue_start(lane: str | None = None) -> str:
           this deployment's single plan lane does not serve, so starting would
           run the queue against the other machine. Refused before the bridge is
           called; nothing started. ``details.control_target`` /
-          ``details.baseline_target`` name both targets.
+          ``details.default_target`` name both targets.
         - lane_required (two-lane deployments only): this deployment renders
           two plan lanes and the start named neither. Pass the ``lane`` the
           ``queue_add`` result reported.

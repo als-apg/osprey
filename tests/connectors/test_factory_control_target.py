@@ -243,7 +243,7 @@ class TestRuntimeSandbox:
         ("section", "baseline"),
         [({}, "va"), ({"type": "epics"}, "live")],
     )
-    async def test_unstamped_sandbox_names_the_baseline_target(
+    async def test_unstamped_sandbox_names_the_default_target(
         self, recording_factory, monkeypatch, tmp_path, section, baseline
     ):
         """An unstamped sandbox is on the deployment's baseline, as the pool serves it.
@@ -287,7 +287,7 @@ class TestServerContextInProcess:
         return context
 
     @pytest.mark.asyncio
-    async def test_baseline_target_is_named(self, recording_factory):
+    async def test_default_target_is_named(self, recording_factory):
         """A virtual-accelerator deployment's in-process connector says ``va``."""
         context = self._context(
             {"control_system": {"type": "virtual_accelerator", "connector": {}}}

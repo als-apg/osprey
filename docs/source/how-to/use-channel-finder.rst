@@ -315,8 +315,10 @@ The section serves the agent and the operator from the same sources:
   `The Directory, Servers, Alarms and Archive Views`_.
 
 Every answer comes from the machine the control-target chip shows. On
-*Simulator* the answers are the simulator's own channels and its replayed
+*Virtual* the answers are the simulator's own channels and its replayed
 alarm feed. On *Live* and *Rehearsal* they come from the facility's services.
+The logbook is the one exception: a deployment has one, and every target
+shows it.
 When the current target has no source for an answer, the answer reads
 ``Not available for this target``. :doc:`/reference/connectors-api/services`
 has the table of sources per target.

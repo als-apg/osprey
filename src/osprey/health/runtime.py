@@ -39,7 +39,7 @@ from typing import TYPE_CHECKING, Any
 
 from osprey.health.models import CheckResult, Status
 from osprey_connectors.control_system import ControlSystemConnector
-from osprey_connectors.types import baseline_target
+from osprey_connectors.types import default_target
 
 if TYPE_CHECKING:
     from osprey_connectors.archiver import ArchiverConnector
@@ -169,7 +169,7 @@ class HealthRuntime:
                 # A health run is not a session and never switches: the target
                 # it probes is the one its own configured section describes.
                 connector = await ConnectorFactory.create_control_system_connector(
-                    self._config, control_target=baseline_target(self._config)
+                    self._config, control_target=default_target(self._config)
                 )
                 if self._closed:
                     # shutdown() ran during construction: it found the slot
@@ -248,7 +248,7 @@ class HealthRuntime:
         a control-target switch does not move them. That is
         the never-swap ruling, and this row does not change it — it makes it
         visible. While the deployment is switched away, a reader would otherwise take
-        an ``ok`` row about the baseline target as an ``ok`` row about the target
+        an ``ok`` row about the default target as an ``ok`` row about the target
         they are working on.
 
         The sentence comes from

@@ -720,7 +720,7 @@ class TestAFailedSwitchLeavesThePreviousTargetActive:
         summary = roster["summary"]
         assert summary["target"] == "live"
         assert summary["generation"] == 0
-        assert summary["baseline_target"] == "live"
+        assert summary["default_target"] == "live"
         assert summary["connector_host_alive"] is True
         rows = roster["access_details"]["targets"]
         assert rows["live"]["active"] is True

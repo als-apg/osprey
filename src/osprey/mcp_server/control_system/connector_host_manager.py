@@ -117,7 +117,6 @@ from osprey.mcp_server.control_system.target_eligibility import (
     PROBE_CHANNEL_KEY,
     REASON_PROBE_CHANNEL_MISSING,
     REASON_TARGET_UNRESOLVABLE,
-    endpoint_is_live_standin,
 )
 from osprey.utils.seconds import non_negative_seconds, positive_seconds
 from osprey_connectors import posture_store
@@ -145,13 +144,12 @@ from osprey_connectors.posture_env import is_readonly_run
 from osprey_connectors.process import DEFAULT_TERMINATE_GRACE_S, reap_exit_code
 from osprey_connectors.recovery import RecoveryAction
 from osprey_connectors.types import (
-    SIMULATED_TYPES,
-    TARGET_LIVE,
     TARGET_STANDIN,
     TARGET_VA,
+    target_kind,
 )
-from osprey_connectors.types import baseline_target as types_baseline_target
 from osprey_connectors.types import configured_targets as types_configured_targets
+from osprey_connectors.types import default_target as types_default_target
 from osprey_connectors.types import switch_capable as types_switch_capable
 from osprey_connectors.write_target import KIND_BANNERS
 
@@ -183,7 +181,7 @@ __all__ = [
     "NoConnectorHostError",
     "RecoveryRecord",
     "SwitchError",
-    "baseline_target",
+    "default_target",
     "reset_target_state",
     "switch_capable",
     "target_display_metadata",
@@ -241,7 +239,7 @@ REASON_NO_CHILD = "no_connector_host"
 _DISPLAY_NAME_DEFAULTS = {
     "machine": "Live",
     "standin": "Rehearsal",
-    "va": "Simulator",
+    "va": "Virtual",
 }
 
 
@@ -434,14 +432,14 @@ def _control_system_section(config: Any) -> Any:
     return config.get("control_system") if isinstance(config, dict) else None
 
 
-def baseline_target(config: Any) -> str:
+def default_target(config: Any) -> str:
     """The target this deployment's own config selects.
 
-    The whole-config spelling of :func:`osprey_connectors.types.baseline_target`,
+    The whole-config spelling of :func:`osprey_connectors.types.default_target`,
     for callers holding a rendered config rather than a ``control_system:``
     section.
     """
-    return types_baseline_target(_control_system_section(config))
+    return types_default_target(_control_system_section(config))
 
 
 def configured_targets(config: Any) -> list[str]:
@@ -544,7 +542,7 @@ def target_display_metadata(
 
     Each entry carries ``label``, ``display_name``, ``endpoint``,
     ``selected_role``, ``real_machine``, ``probe_channel`` and ``machine_kind``
-    (``real``/``rehearsal``/``simulator``, see :func:`_machine_kind`) — the
+    (``real``/``rehearsal``/``virtual``, see :func:`_machine_kind`) — the
     destination's probe channel travels with the metadata so a describer can
     name it without opening ``config.yml``.
 
@@ -598,11 +596,11 @@ def target_display_metadata(
             }
             continue
         block = _connector_block(config, ceiling.connector_type)
-        # Asked of the ceiling endpoint, so the rehearsal words cannot move under a
-        # narrowing: a deployment whose two gateway rows sit on different ports
-        # would otherwise be a stand-in with writes armed and the real machine
-        # without them.
-        standin = _is_live_standin(config, target, ceiling.selected_endpoint())
+        # The one target kind every reader uses (C-KIND), asked of the config
+        # rather than of this session's narrowed endpoint, so the rehearsal
+        # words cannot move when a session gives up writes.
+        kind = target_kind(config, target)
+        standin = kind == "rehearsal"
         selected = derive_endpoints(
             config,
             target,
@@ -614,54 +612,14 @@ def target_display_metadata(
             "display_name": _display_name(config, target, standin=standin),
             "endpoint": _endpoint_text(selected.selected_endpoint()),
             "selected_role": selected.selected_role,
-            # True for the stand-in as well as the facility's machine, and the
-            # question is the connector type alone rather than which target
-            # asked: a stand-in is a real-machine posture, so every strict
-            # limit, approval prompt and banner hardware gets, it gets. Only
-            # the name on the label moves.
-            "real_machine": ceiling.connector_type not in SIMULATED_TYPES,
+            # The target kind again: the stand-in this deployment runs for
+            # itself is not the real machine, one the config cannot vouch for
+            # is. Write rules do not read this: they are one set for every target.
+            "real_machine": kind == "real",
             "probe_channel": str(block.get(PROBE_CHANNEL_KEY) or ""),
             "machine_kind": _machine_kind(target, standin=standin),
         }
     return metadata
-
-
-def _is_live_standin(config: Any, target: str, endpoint: Any) -> bool:
-    """Whether *endpoint* is this deployment's stand-in container.
-
-    Derived here because here is where every other display fact is derived:
-    this function is the state file's single writer, and its readers — the
-    prompt hook, the roster, the approval banner, the web badge — render the
-    label they are handed and never ask the config again. Two derivations of
-    "is this the real machine" can disagree, and a disagreement about *that*
-    is an operator being told they are somewhere they are not.
-
-    The predicate itself is
-    :func:`~osprey.mcp_server.control_system.target_eligibility.endpoint_is_live_standin`
-    over :func:`osprey_connectors.standin.live_standin_active`, shared with the
-    archiver's enablement gate and the build derivation that points the gateways
-    at the stand-in in the first place. An SSH tunnel is the case it must not
-    claim: forwarding a real gateway to ``localhost:5064`` is loopback and
-    nothing more, so the port conjunct fails and the label stays the real
-    machine's — which is the truth, because the operator is one hop from
-    hardware.
-
-    Asked of the CEILING endpoint rather than of the one a narrowed session
-    lands on. The rehearsal words are an identity fact, and identity does not move
-    when a session gives up writes: a deployment whose two gateway rows sit on
-    different ports would otherwise be a stand-in while writes are armed and
-    the facility's own machine once they are not.
-
-    Asked of the live family — ``live`` and ``standin``, the two targets that
-    dial a Channel Access gateway. ``va`` is not asked at all: the simulator is
-    described by its own branch, and a sandbox that happened to be configured
-    on the stand-in's port is still a simulator. Membership in the family is
-    not the same as carrying the rehearsal words, which is :func:`_label`'s to
-    decide and is the ``standin`` target's alone — see there.
-    """
-    if target not in (TARGET_LIVE, TARGET_STANDIN):
-        return False
-    return endpoint_is_live_standin(config, endpoint)
 
 
 def _label(target: str, connector_type: str | None, *, standin: bool = False) -> str:
@@ -671,9 +629,9 @@ def _label(target: str, connector_type: str | None, *, standin: bool = False) ->
     (:data:`osprey_connectors.write_target.KIND_BANNERS`), read off
     :func:`_machine_kind` and nothing else, so the label and the published kind
     cannot describe different machines: the roster, the prompt hook's identity
-    line and a connector tool's error text all name the real machine "Real
-    machine — writes move hardware", this deployment's stand-in "Rehearsal —
-    nothing moves" and the simulator "Simulator — nothing moves". A real-machine
+    line and a connector tool's error text all name the real machine "Live —
+    writes move hardware", this deployment's stand-in "Rehearsal —
+    nothing moves" and the virtual accelerator "Virtual — nothing moves". A real-machine
     target no connector is configured for says so after its banner.
 
     The rehearsal words belong to the ``standin`` target alone, and only while
@@ -697,13 +655,13 @@ def _machine_kind(target: str, *, standin: bool = False) -> str:
 
     :func:`_label` is this kind's banner, so the label and the kind cannot
     describe different machines: ``standin`` is
-    ``rehearsal`` only when its endpoint really is this deployment's stand-in
-    container, and otherwise ``real``. ``va`` is the simulator; ``live`` is
-    always the real machine. Readers take this from the report through
+    ``rehearsal`` only when the target kind says so
+    (:func:`osprey_connectors.types.target_kind`), and otherwise ``real``.
+    ``va`` is ``virtual``; ``live`` is always ``real``. Readers take this from the report through
     :func:`osprey_connectors.types.published_machine_kind` and never derive it.
     """
     if target == TARGET_VA:
-        return "simulator"
+        return "virtual"
     return "rehearsal" if (target == TARGET_STANDIN and standin) else "real"
 
 
@@ -791,7 +749,7 @@ class ConnectorHostManager:
         self._config = config
         self._lock = asyncio.Lock()
         self._child: _Child | None = None
-        self._baseline = baseline_target(config.raw)
+        self._baseline = default_target(config.raw)
         #: The target of record. It survives the death of a child: a session on
         #: 'va' whose child died is still a session on 'va', and saying
         #: otherwise would be inventing a switch nobody made.
@@ -813,7 +771,7 @@ class ConnectorHostManager:
 
     @property
     def baseline(self) -> str:
-        """The deployment's own baseline target."""
+        """The deployment's own default target."""
         return self._baseline
 
     def is_started(self) -> bool:
@@ -852,7 +810,7 @@ class ConnectorHostManager:
         return {
             "target": self._target,
             "generation": self._generation,
-            "baseline_target": self._baseline,
+            "default_target": self._baseline,
             "started": self._started,
             "child_alive": child is not None,
             "child_pid": child.pid if child is not None else None,

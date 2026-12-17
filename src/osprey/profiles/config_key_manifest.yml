@@ -1591,8 +1591,8 @@ keys:
       name they are handed and never read this key again.
     default: {}
   control_system.target_display_names.live: {covered-by: control_system.target_display_names, rendered: false, default: derived, default_note: "'Live'"}
-  control_system.target_display_names.standin: {covered-by: control_system.target_display_names, rendered: false, default: derived, default_note: "'Rehearsal' when a stand-in is deployed, else the machine name"}
-  control_system.target_display_names.va: {covered-by: control_system.target_display_names, rendered: false, default: derived, default_note: "'Simulator'"}
+  control_system.target_display_names.standin: {covered-by: control_system.target_display_names, rendered: false, default: derived, default_note: "'Rehearsal' when a stand-in is deployed, else 'Live'"}
+  control_system.target_display_names.va: {covered-by: control_system.target_display_names, rendered: false, default: derived, default_note: "'Virtual'"}
   control_system.read_inline_max_elements:
     evidence: '"control_system\.read_inline_max_elements"'
     default: 2000
@@ -2942,7 +2942,7 @@ keys:
     evidence: 'fleet\.get\("targets"\)'
     default: derived
     default_note: >-
-      the deployment's baseline target; a virtual accelerator served in process
+      the deployment's default target; a virtual accelerator served in process
       is never refreshed
   channel_directory.fleet.period_s: {evidence: 'fleet\.get\("period_s"\)', default: 30.0}
   channel_directory.fleet.retention_days: {rendered: false, evidence: 'fleet\.get\("retention_days"\)', default: 7.0}

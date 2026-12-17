@@ -384,7 +384,7 @@ class TestTheRenderedConfigDescribesTheStandIn:
             assert "LIVE MACHINE" not in metadata["standin"]["label"], name
             assert NOTHING_MOVES not in metadata["live"]["label"].lower(), name
             assert metadata["va"]["label"] != REHEARSAL_LABEL, name
-            assert metadata["va"]["machine_kind"] == "simulator", name
+            assert metadata["va"]["machine_kind"] == "virtual", name
 
     def test_live_standin_render_derives_no_operator_acknowledgment(self, standin_build) -> None:
         """``live`` has nothing to acknowledge that the operator did not say.
@@ -599,7 +599,7 @@ class TestABuildWithoutTheKeyIsUntouched:
             for target, meta in metadata.items():
                 assert meta["label"] != REHEARSAL_LABEL, f"{name}/{target}"
                 assert meta["machine_kind"] != "rehearsal", f"{name}/{target}"
-                if meta["machine_kind"] != "simulator":
+                if meta["machine_kind"] != "virtual":
                     assert NOTHING_MOVES not in meta["label"].lower(), f"{name}/{target}"
             assert metadata["standin"]["machine_kind"] == "real", name
 

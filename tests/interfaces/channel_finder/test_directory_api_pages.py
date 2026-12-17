@@ -387,14 +387,18 @@ def _with_ariel(config: dict[str, Any]) -> dict[str, Any]:
     return {**config, "ariel": ARIEL, "web": {"panels": {"ariel": True}}}
 
 
-def test_the_logbook_is_not_available_on_the_va(start, tmp_path: Path, record: _Record) -> None:
+def test_the_logbook_is_offered_on_the_va(start, tmp_path: Path, record: _Record) -> None:
+    """A deployment has one logbook, and every control target is offered it."""
     record.move("va", 1)
     config = _with_ariel(_config(tmp_path, VA_BUILD, FACILITY))
     with start(config) as (_app, client):
         assert client.get("/api/info").json()["directory"]["ariel"] is True
         answer = client.get("/api/directory/logbook/availability").json()
 
-    assert answer == {"available": False, "source": None, "reason": _NO_SOURCE}
+    assert answer == {
+        "available": True,
+        "source": {"target": "va", "service": "ariel", "label": "ariel", "rehearsal": False},
+    }
 
 
 def test_the_logbook_on_live_follows_the_descriptor(start, tmp_path: Path) -> None:
@@ -417,9 +421,12 @@ def test_the_logbook_follows_a_target_move(start, tmp_path: Path, record: _Recor
     config = _with_ariel(_config(tmp_path, LIVE_BUILD, FACILITY))
     config["services"] = {"virtual_accelerator": {"port": 5064}}
     with start(config) as (_app, client):
-        assert client.get("/api/directory/logbook/availability").json()["available"] is True
+        live = client.get("/api/directory/logbook/availability").json()
         record.move("va", 1)
-        assert client.get("/api/directory/logbook/availability").json()["available"] is False
+        va = client.get("/api/directory/logbook/availability").json()
+
+    assert (live["available"], live["source"]["target"]) == (True, "live")
+    assert (va["available"], va["source"]["target"]) == (True, "va")
 
 
 def test_no_ariel_client_is_reachable_from_the_module() -> None:
