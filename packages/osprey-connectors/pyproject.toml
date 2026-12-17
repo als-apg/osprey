@@ -124,7 +124,7 @@ retired = [
 # The framework at HEAD imports names no connectors release carries yet, so it
 # cannot run on its floor; the two ship together in the next release, which
 # raises the floor and ends this (R4 in scripts/ci/compat_matrix.py).
-floor-pending = "the target vocabulary renames: the framework imports default_target and target_kind from osprey_connectors.types; and the scenario errors: the framework writes scenarios.json schema 4 and its engines declare error_variables"
+floor-pending = "the target vocabulary renames (the framework imports default_target and target_kind from osprey_connectors.types) and the scenario errors (the framework writes scenarios.json schema 4, and its engines declare error_variables)"
 # Tests of the framework (Lane B) that read the connectors' source tree as
 # text rather than drive the connectors: the tree they read is HEAD's
 # checkout, never the connectors under test, so they prove nothing about the

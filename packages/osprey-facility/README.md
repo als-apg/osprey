@@ -40,7 +40,10 @@ tags.
   reachable from HEAD.
 - **Floor, never pin.** A framework release requires `osprey-facility` with a
   floor and no ceiling; the `framework-at-facility-floor` lane installs that
-  published floor under HEAD's framework.
+  published floor under HEAD's framework. When the framework needs a name that
+  no release of this package carries yet, the two are released together, and
+  until then `floor-pending` in `[tool.osprey-facility.compat]` stands that
+  lane down with its reason.
 - **Schema `$id`.** The `$id` of the schema for format version N names the
   newest additive form of N; a change that is not additive bumps N.
 
