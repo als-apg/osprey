@@ -34,7 +34,6 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import os
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -43,6 +42,7 @@ from typing import Any, NoReturn
 
 from osprey.mcp_server.errors import make_error
 from osprey.mcp_server.python_executor.tools._pyaml_view_script import VIEW_PRELUDE, literals
+from osprey_connectors.safety_file import SHARED_FILE_MODE, atomic_replace
 
 __all__ = [
     "APPLY_TAG",
@@ -118,10 +118,7 @@ def store_record(record: Mapping[str, Any]) -> str:
     name = hashlib.sha256(data).hexdigest()
     directory = _directory()
     directory.mkdir(parents=True, exist_ok=True)
-    path = directory / f"{name}.json"
-    partial = directory / f".{name}.{os.getpid()}.tmp"
-    partial.write_bytes(data)
-    os.replace(partial, path)
+    atomic_replace(directory / f"{name}.json", data, mode=SHARED_FILE_MODE)
     return name
 
 
