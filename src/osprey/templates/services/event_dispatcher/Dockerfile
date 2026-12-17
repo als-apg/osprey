@@ -238,6 +238,8 @@ RUN export http_proxy="${http_proxy:-${HTTP_PROXY:-}}" https_proxy="${https_prox
 # successful update would silently replace the pinned version. Same rationale
 # as the project image (Dockerfile.j2); bump the pin and rebuild instead.
 ENV DISABLE_AUTOUPDATER=1
+# No calls beyond the model API either; same rationale as the project image.
+ENV CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
 
 
 # ── wheel layer ──────────────────────────────────────────────────────────────

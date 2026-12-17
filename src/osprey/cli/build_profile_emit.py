@@ -302,6 +302,11 @@ _VA_ARCHIVER_EXAMPLE = "\n".join(
             VAArchiverConfig.waveform_oversize,
             "a larger one: " + " | ".join(WAVEFORM_OVERSIZE_MODES),
         ),
+        _example_line(
+            "waveform_cadence_sec",
+            VAArchiverConfig.tail_cadence_sec,
+            "seconds between archived waveforms",
+        ),
         _example_line("port_host", "<host port>"),
         _example_line("database", VAArchiverConfig.database),
         _example_line("collection", VAArchiverConfig.collection),

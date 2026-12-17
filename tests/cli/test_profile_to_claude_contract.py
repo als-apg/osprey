@@ -329,6 +329,7 @@ _FRAMEWORK_AGENT_EXPECTED: dict[str, dict[str, list[str]]] = {
             "mcp__ariel__entry_get",
             "mcp__ariel__capabilities",
             "mcp__ariel__attachment_view",
+            "mcp__osprey_workspace__facility_description",
             "mcp__osprey_workspace__submit_response",
         ],
         "disallowedTools": [
@@ -358,6 +359,7 @@ _FRAMEWORK_AGENT_EXPECTED: dict[str, dict[str, list[str]]] = {
             "mcp__ariel__sql_query",
             "mcp__ariel__entries_by_ids",
             "mcp__ariel__attachment_view",
+            "mcp__osprey_workspace__facility_description",
             "mcp__osprey_workspace__submit_response",
         ],
         "disallowedTools": [

@@ -17,6 +17,15 @@ Two independent axes
 - **The model** is a configuration choice. Any endpoint OSPREY can reach — remote
   or self-hosted — is set in configuration, not in code.
 
+Hosted or on site
+-----------------
+
+A hosted model (Claude through a provider) needs no hardware and is the most
+capable option today. An open model on your own GPUs keeps every prompt on the
+site network and works without internet access, at the cost of the GPUs and a
+less capable model. How much model you can run is set by your GPU memory; see
+:ref:`open-model-hardware`.
+
 How open models are routed
 --------------------------
 
@@ -41,9 +50,9 @@ Add the entry in ``providers.yml``, beside the deployment's ``profile.yml``:
      cborg-open:
        api_key: ${CBORG_OPEN_API_KEY}
        base_url: https://api.cborg.lbl.gov/v1   # keep the /v1
-       default_model: gpt-oss-120b
+       default_model: <model-id>   # a model ID from CBORG's catalogue
        models:
-         - gpt-oss-120b
+         - <model-id>
 
 and in ``profile.yml``:
 
@@ -51,9 +60,10 @@ and in ``profile.yml``:
 
    provider: cborg-open
 
-The entry names ``gpt-oss-120b`` as its default, so the profile needs no
-``model:``. The provider serves no Claude models, so the build prints one line
-saying Claude Code's haiku, sonnet and opus aliases point at ``gpt-oss-120b``.
+``default_model`` is the model the entry uses when the profile names none, so
+the profile needs no ``model:``. The provider serves no Claude models, so the
+build prints one line saying Claude Code's haiku, sonnet and opus aliases point
+at that model. Which open models pass the suite is under `Which models work`_.
 
 A provider you add yourself takes its key from ``<NAME>_API_KEY``, with the
 name uppercased and dashes turned to underscores. So ``cborg-open`` reads
@@ -63,26 +73,105 @@ repo's ``.env``. The same CBORG key serves both entries.
 Any model ID from CBORG's catalogue works in the ``models`` list. The provider
 list and the keys behind it are in :doc:`configure-providers`.
 
-For a model you serve yourself with vLLM, the packaged ``vllm`` provider is
-keyless and points at ``http://localhost:8000/v1``; set ``VLLM_BASE_URL`` for a
-server elsewhere and list its ``--served-model-name`` under the entry's
-``models`` in ``providers.yml``.
+Serve a model yourself
+----------------------
 
-Which models are known to work
-------------------------------
+The packaged ``vllm`` provider is keyless and points at
+``http://localhost:8000/v1``. Set ``VLLM_BASE_URL`` for a server elsewhere.
 
-These open families were verified to complete the **full OSPREY end-to-end
-suite**. For an agentic system, "runs" means sustaining a multi-step
-tool-calling loop across that suite, not just emitting plausible text.
+For one 80 GB GPU, ``Qwen/Qwen4-35B-A3B-FP8`` is the strongest open model we
+know of that fits (December 2026). It needs a recent vLLM nightly build and
+about 20 GB of host RAM beside the GPU:
 
-- ``gpt-oss`` (20B and 120B)
-- ``gemma`` (``gemma-4``)
-- ``cborg-coder``
-- ``qwen-3`` / ``qwen-3-coder``
+.. code-block:: bash
 
-This set was chosen from the open models **available on the CBORG provider** — it
-reflects CBORG's catalogue at benchmark time, not an exhaustive survey of open
-models. Capability varies widely across the set.
+   vllm serve Qwen/Qwen4-35B-A3B-FP8 \
+     --served-model-name qwen4-35b \
+     --max-model-len 262144 \
+     --kv-cache-dtype fp8 \
+     --enable-prefix-caching \
+     --enable-auto-tool-choice \
+     --tool-call-parser qwen4 \
+     --reasoning-parser qwen4 \
+     --speculative-config '{"method": "mtp", "num_speculative_tokens": 3}'
+
+The tool-call parser is what lets the agent call tools; without it the model
+answers in plain text. In the project's ``providers.yml``, list ``qwen4-35b``
+under the ``vllm`` entry's ``models``; in ``profile.yml``, set
+``provider: vllm`` and ``model: qwen4-35b``.
+
+Ollama serves the model as ``qwen4:35b-a3b``, the ``ollama`` provider's
+default model. Its weights are a different quantization from the FP8 build
+measured here. Run ``ollama pull qwen4:35b-a3b`` before the first use.
+
+Which models work
+-----------------
+
+Running the end-to-end suite is not the same as passing it. A model works for
+OSPREY when it sustains the multi-step tool-calling loop and gets the tasks
+right, so this page names only models whose pass rates we measured on the
+current suite.
+
+- ``Qwen4-35B-A3B-FP8``, self-hosted with vLLM on one GPU, passes nearly all
+  of it.
+- ``cborg-coder`` on CBORG passes nearly all of it.
+- ``gemma-4`` on CBORG does not work: it does not delegate logbook searches
+  to the subagent and gets channel-finder selections wrong.
+- ``Muse Glimmer 30B``, self-hosted with vLLM, does not work: long tasks
+  overflow its 131K-token context.
+- ``Nemotron 3.5 Lightning``, self-hosted with vLLM, does not work: it takes
+  no image input and retries refused writes on another machine.
+- ``gpt-oss`` (20B and 120B) does not work: it failed most of the suite in
+  our October 2026 run.
+
+The numbers are under :ref:`Benchmark results <open-model-benchmark-results>`.
+``qwen-3`` and ``qwen-3-coder`` on CBORG could not be measured: CBORG gives
+no access to the models behind them.
+
+.. _open-model-hardware:
+
+Hardware for an open model
+--------------------------
+
+The GPU's memory holds the model weights and the context of every open
+conversation. Its memory bandwidth sets how fast tokens come out. Measured with
+``Qwen4-35B-A3B-FP8`` and the ``vllm serve`` command above on one GPU, December
+2026. The weights take 37 GiB; the rest holds context.
+
+=================================  ======================  ======================
+\                                  H100 PCIe 80 GB         H200 NVL 141 GB
+=================================  ======================  ======================
+Context room after the weights     2.6M tokens, about ten  6.5M tokens, about 25
+                                   conversations at 262K   conversations at 262K
+1 user, 30K prompt                 1.0 s, 255 tokens/s     0.7 s, 380 tokens/s
+4 users at once, per user          150 tokens/s            145 tokens/s
+16 users at once, per user         47 tokens/s             55 tokens/s
+16 users, slowest first token      16 s                    11 s
+First token, 128K / 256K prompt    4.5 s / 9.4 s           3.1 s / 6.6 s
+=================================  ======================  ======================
+
+The larger card mostly buys room for more users. Speed per user is
+similar once several users share a card.
+
+A Mac with Apple silicon can run the same model for one person trying it out
+(about 40 tokens/s on an M3 Ultra, but 15 s to the first token of a 30K prompt).
+It is not a shared host: with four users the first token takes minutes.
+
+For comparison, Claude models through a hosted gateway (first-token times
+include a long-distance network round trip):
+
+=================  =================  ===============================
+Model              Tokens per second  First token, short / 30K prompt
+=================  =================  ===============================
+Claude Haiku 5.5   about 185          0.8–1.6 s / 3.2 s
+Claude Sonnet 5.5  about 118          0.6–0.8 s / 1.7 s
+Claude Opus 5.5    about 102          2.5–3.1 s / 4.0 s
+Claude Fable 5.2   about 96           about 2.1 s / 4.1 s
+=================  =================  ===============================
+
+A local model can be faster per token than a hosted one. How long a task takes
+also depends on how many turns the model needs to get it right, which is where
+the larger hosted models gain back time.
 
 Benchmark it yourself
 ---------------------
@@ -130,21 +219,68 @@ dashboard scores each test on its first attempt, without reruns:
    scripts/benchmark/matrix.py --dry-run
 
    # one model (substring filter), serially
-   scripts/benchmark/matrix.py --only gpt-oss-20b --parallel 1
+   scripts/benchmark/matrix.py --only <model-id> --parallel 1
 
    # a smoke run: only the tests a pytest -k expression selects
-   scripts/benchmark/matrix.py --only gpt-oss-20b --select vacuum_burst --results-dir results-smoke
+   scripts/benchmark/matrix.py --only <model-id> --select vacuum_burst --results-dir results-smoke
 
    # the whole grid, then render the dashboard
    scripts/benchmark/build_board_images.sh   # the images a full run needs, once per revision
    scripts/benchmark/matrix.py --parallel 4
    scripts/benchmark/matrix_dashboard.py --results-dir results --out dashboard.html
 
+.. _open-model-benchmark-results:
+
 .. admonition:: Benchmark results
    :class: important
 
-   Results by model and test (pass rate, time and token use per task) will be
-   published here after the next full benchmark run.
+   Three seeds, first attempt only, December 2026. Tier 1 has 28 tests and
+   Tier 2 has 16, so 84 and 48 runs per model. Time is the median per query.
+
+   .. list-table::
+      :header-rows: 1
+      :widths: 40 20 20 20
+
+      * - Model
+        - Tier 1
+        - Tier 2
+        - Time per query
+      * - ``claude-opus-5-5``
+        - 84/84
+        - 48/48
+        - 39 s
+      * - ``claude-sonnet-5-5``
+        - 83/84
+        - 46/48
+        - 28 s
+      * - ``claude-haiku-5-5``
+        - 84/84
+        - 45/48
+        - 32 s
+      * - ``cborg-coder`` (CBORG)
+        - 82/84
+        - 46/48
+        - 20 s
+      * - ``Qwen4-35B-A3B-FP8`` (vLLM, one H200)
+        - 80/84
+        - 47/48
+        - 15 s
+      * - ``gemma-4`` (CBORG)
+        - 58/84
+        - 27/48
+        - 36 s
+      * - ``Muse Glimmer 30B`` (vLLM)
+        - 55/84
+        - 27/48
+        - 88 s
+      * - ``Nemotron 3.5 Lightning`` (vLLM)
+        - 50/84
+        - 27/48
+        - 18 s
+
+   Claude times include a long-distance network round trip to the hosted
+   gateway. The orbit-response test was rerun for every model after a bridge
+   fix, and the Tier 1 column counts the rerun.
 
 .. seealso::
 

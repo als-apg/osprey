@@ -983,6 +983,39 @@ def test_a_queue_add_names_its_owner_in_the_owner_header(owner):
     assert headers.get(_queue_drive.LAUNCH_TOKEN_HEADER) == "tok"
 
 
+def test_the_posture_wait_holds_until_the_bridge_has_armed_the_queue():
+    """The flag reads unarmed for a while after the environment opens; the wait outlasts that."""
+    flags = iter([False, False, True])
+
+    def answers(_method, _path, _body):
+        return 200, {"status": {"queue_autostart_enabled": next(flags)}, "items": []}
+
+    with _FakeTerminal(answers) as bridge:
+        _queue_drive.wait_for_queue_posture(bridge.base_url, armed=True, poll=0.01)
+
+    assert [path for _m, path, _h, _b in bridge.seen] == ["/queue"] * 3
+
+
+def test_the_posture_wait_names_the_flag_it_never_saw():
+    def answers(_method, _path, _body):
+        return 200, {"status": {"queue_autostart_enabled": False}, "items": []}
+
+    with _FakeTerminal(answers) as bridge, pytest.raises(AssertionError, match="never read True"):
+        _queue_drive.wait_for_queue_posture(bridge.base_url, armed=True, timeout=0.05, poll=0.01)
+
+
+@pytest.mark.parametrize(
+    ("bluesky", "armed"),
+    [({"queue_autostart": True}, True), ({"queue_autostart": "yes"}, False), (None, False)],
+)
+def test_the_configured_posture_is_read_off_the_rendered_config(tmp_path, bluesky, armed):
+    (tmp_path / "build").mkdir()
+    rendered = {} if bluesky is None else {"bluesky": bluesky}
+    (tmp_path / "build" / "config.yml").write_text(yaml.safe_dump(rendered), encoding="utf-8")
+
+    assert _queue_drive.configured_autostart(tmp_path) is armed
+
+
 def test_the_arming_helpers_spell_no_retired_posture_key():
     retired = "writes" + "_enabled"
     for module in (sdk_helpers, _queue_drive):

@@ -176,7 +176,7 @@ For chromaticity, call `at.get_optics(lattice4d, get_chrom=True, dp=1e-6)` and r
 
 ## Returning Results
 
-Your last action is one `submit_response` call carrying your answer:
+Your last action is one `mcp__osprey_workspace__submit_response` call carrying your answer:
 
 - `title`: Short descriptive title (e.g. "Optics at BPM01 and BPM03")
 - `content`: The full answer (markdown) — every quantity you were asked for, the
@@ -202,7 +202,7 @@ answer so the parent can hand it to `data-visualizer`.
 
 ## Handing Back
 
-`submit_response` files your answer as an artifact and returns its `artifact_id`.
+`mcp__osprey_workspace__submit_response` files your answer as an artifact and returns its `artifact_id`.
 The artifact is the deliverable. Your reply to the parent is a pointer to it, not
 a copy of it: the parent shows it to the user by focusing it in the gallery, and
 reads it with `artifact_read` only when the next step needs the detail. Your

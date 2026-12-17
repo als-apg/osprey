@@ -795,6 +795,11 @@ def _report_archived_waveforms(inputs: ViewInputs, channels: Iterable[Mapping[st
     learns of a missing or reduced channel from the archive. The rule itself
     is checked with the profile: a limit above what one document of the store
     holds never reaches a render.
+
+    Where a waveform is stored as block means, or the archived waveforms
+    together are above the size the cost note warns at, the build also states
+    the waveform cadence in force, the documents it makes of a channel and
+    their size.
     """
     from osprey.facility.views import report_note
     from osprey_connectors.simulation.archive import SeedKnobs
@@ -807,12 +812,25 @@ def _report_archived_waveforms(inputs: ViewInputs, channels: Iterable[Mapping[st
     note_of = getattr(knobs, "waveform_note", None)
     if note_of is None:
         return
+    shapes: dict[str, list[int]] = {}
     for channel in channels:
         if not is_waveform(channel.get("value_type")) or not channel.get("shape"):
             continue
+        shapes[str(channel["address"])] = list(channel["shape"])
         note = note_of(str(channel["address"]), list(channel["shape"]))
         if note is not None:
             report_note(inputs, note)
+    # What the archived waveforms cost at the cadence in force, so a store of
+    # hundreds of gigabytes is read here and not found at `osprey up`. An
+    # osprey-connectors from before the waveform cadence states no cost.
+    cost_of = getattr(knobs, "waveform_cost_notes", None)
+    if cost_of is None:
+        return
+    lines = cost_of(shapes)
+    # The cadence and the total alone are no news for a view of small traces.
+    if len(lines) > 2:
+        for line in lines:
+            report_note(inputs, line)
 
 
 def withdraw_scenarios(root: Path, names: Iterable[str]) -> None:

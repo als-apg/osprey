@@ -122,9 +122,18 @@ BUILD_TIMEOUT_SEC = 600
 DEPLOY_UP_TIMEOUT_SEC = 2400
 DOWN_TIMEOUT_SEC = 300
 
-#: What the trimmed profile must deploy: the two services it keeps plus the
-#: three the virtual-accelerator and archiver injectors add at build.
-DEPLOYED_SERVICES = ["archiver_recorder", "mongodb", "postgresql", "qmd", "virtual_accelerator"]
+#: What the trimmed profile must deploy: the two services it keeps, the three
+#: the virtual-accelerator and archiver injectors add at build, and the server
+#: fleet and panel builder the demo preset turns on.
+DEPLOYED_SERVICES = [
+    "archiver_recorder",
+    "mongodb",
+    "panel-builder",
+    "postgresql",
+    "qmd",
+    "server_fleet",
+    "virtual_accelerator",
+]
 
 #: The operator's question: names the logbook and the quantity, hides the
 #: channel, the window, the entry and both numbers.

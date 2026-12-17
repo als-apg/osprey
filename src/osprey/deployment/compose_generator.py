@@ -1547,6 +1547,45 @@ def _transcript_volume_sources(config):
     return {"terminals": terminals, "workers": _dispatch_workspaces(config)}
 
 
+#: PostgreSQL's stock ``max_connections``: headroom for the shared services
+#: (ARIEL sync, the qmd export, CLI runs) and the floor for a deployment with
+#: no agents.
+POSTGRES_BASE_CONNECTIONS = 100
+
+#: Connections one agent can hold on the ARIEL store: its search pool and its
+#: read-only pool, both full.
+POSTGRES_CONNECTIONS_PER_AGENT = 13
+
+
+def _resolve_postgres_render_context(config):
+    """Build the ``osprey_postgres`` render context for the ARIEL store template.
+
+    Every web-terminal user and every dispatch worker runs its own ARIEL
+    service with its own pools, so the store's ``max_connections`` grows with
+    the roster: the stock 100 left a 48-user deployment refusing logbook
+    searches. Derived from the same roster and worker inputs the web and
+    dispatch templates render from.
+
+    :param config: Configuration dictionary
+    :type config: dict
+    :return: ``max_connections``
+    :rtype: dict
+    """
+    from osprey.deployment.web_terminals.roster import roster_entries
+
+    config = config or {}
+    web_terminals = (config.get("modules") or {}).get("web_terminals")
+    # People and shared logins alike: every card is a container with an agent.
+    cards = (
+        roster_entries(web_terminals, strict=False)
+        if isinstance(web_terminals, dict) and web_terminals.get("enabled")
+        else []
+    )
+    workers = sum(len(workspace["services"]) for workspace in _dispatch_workspaces(config))
+    agents = len(cards) + workers
+    return {"max_connections": POSTGRES_BASE_CONNECTIONS + POSTGRES_CONNECTIONS_PER_AGENT * agents}
+
+
 def _resolve_archive_render_context(config):
     """Build the ``osprey_archive`` render context for the archive service template.
 
@@ -3327,6 +3366,8 @@ def _inject_project_metadata(config):
     # same roster, worker and lane inputs their owner templates render from —
     # and its two binds. Injected unconditionally, like every derived key here.
     config_with_labels["osprey_archive"] = _resolve_archive_render_context(config)
+    # The ARIEL store's connection limit, sized to the agents that reach it.
+    config_with_labels["osprey_postgres"] = _resolve_postgres_render_context(config)
     # agent-record's transcript roots, its spool and record binds, its
     # credential files and its loopback port. Every deployment renders it.
     config_with_labels["osprey_agent_record"] = _resolve_agent_record_render_context(config)
