@@ -1542,12 +1542,14 @@ the current directory is used.
    and seed their stored data: the ARIEL logbook is purged and reseeded from
    the set's logbook entries, and the stored archive is rebuilt: its generated
    history is recomputed under the set up to the apply time, and its recorded
-   history is deleted. A store no deploy has seeded is left alone, and the
-   command says so. The past sessions earlier scenarios laid down in the Web
+   history is deleted. A store no deploy has seeded is left alone without a
+   prompt, and the command says so. The past sessions earlier scenarios laid down in the Web
    Terminal are replaced with the set's, none when it states none; sessions
    the operators started are kept. The set is judged on the simulator view
    before anything is written: two scenarios that write one
-   target are refused, naming that target, and the command exits 1.
+   target are refused, naming that target, and the command exits 1. A step
+   that fails after the set is active exits 1 naming what changed and the
+   command that finishes the apply.
    ``--no-seed-logbook`` leaves the logbook untouched, ``--no-seed-archiver``
    the stored archive, and ``--no-seed`` both and the past sessions.
    ``--yes`` (``-y``) skips the confirmation prompts before the purge and the

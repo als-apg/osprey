@@ -235,3 +235,80 @@ def test_apply_asks_before_a_purge_only_when_one_will_happen(deployment, ingeste
 
     assert result.exit_code == 0, result.output
     assert ("This will PURGE 40 existing logbook entries" in result.output) is asked
+
+
+#: The store a preflight hands back for a project that declares one.
+_STORE = {"host": "localhost", "port": 27017, "database": "archive", "collection": "samples"}
+
+
+def _invoke_with_store(deployment: Path, args, *, seeded: bool | None):
+    with (
+        patch("osprey.cli.sim.load_config", return_value={}),
+        patch("osprey.simulation.apply.preflight_archive_rewrite", return_value=_STORE),
+        patch("osprey.simulation.apply.archive_seeded", return_value=seeded),
+        patch("osprey.simulation.apply.apply_scenarios", return_value=_FAKE_RESULT) as apply_mock,
+    ):
+        outcome = CliRunner().invoke(sim_group, [*args, "--repo", str(deployment)], input="n\n")
+    return outcome, apply_mock
+
+
+def test_apply_asks_for_the_destructive_steps_by_name(deployment):
+    """``apply_scenarios`` replaces nothing by default: the command asks for both."""
+    result, apply_mock = _invoke(deployment, ["apply", "nominal", "--yes"])
+
+    assert result.exit_code == 0, result.output
+    assert apply_mock.call_args.kwargs["seed_sessions"] is True
+    assert apply_mock.call_args.kwargs["rebuild"] is True
+
+
+@pytest.mark.parametrize(("seeded", "asked"), [(True, True), (None, True), (False, False)])
+def test_apply_asks_before_a_rebuild_only_of_a_seeded_store(deployment, seeded, asked):
+    """A store no deploy has seeded holds nothing to lose, so there is nothing to confirm."""
+    result, apply_mock = _invoke_with_store(deployment, ["apply", "nominal"], seeded=seeded)
+
+    assert ("REBUILD" in result.output) is asked
+    assert apply_mock.called is not asked
+    assert result.exit_code == (1 if asked else 0), result.output
+
+
+def test_apply_says_when_and_how_the_past_sessions_are_replaced(deployment):
+    done = SimpleNamespace(**{**vars(_FAKE_RESULT), "session_seeds": (Path("seed.json"),)})
+    with (
+        patch("osprey.cli.sim.load_config", return_value={}),
+        patch("osprey.simulation.apply.apply_scenarios", return_value=done),
+    ):
+        result = CliRunner().invoke(
+            sim_group, ["apply", "nominal", "--yes", "--repo", str(deployment)]
+        )
+
+    assert result.exit_code == 0, result.output
+    assert "next session listing" in result.output
+    assert "once nothing holds it" in result.output
+
+
+def test_apply_notes_a_session_seed_that_could_not_be_written(deployment):
+    result, _ = _invoke(deployment, ["apply", "nominal", "--yes"])
+
+    assert result.exit_code == 0, result.output
+    assert "no session seed could be written" in result.output
+
+
+def test_apply_that_stops_after_activation_says_so(deployment):
+    from osprey.simulation.apply import ApplyIncompleteError
+
+    message = "Changed: the active set.\nRun `osprey sim apply burst --target va` to finish."
+    with (
+        patch("osprey.cli.sim.load_config", return_value={}),
+        patch(
+            "osprey.simulation.apply.apply_scenarios",
+            side_effect=ApplyIncompleteError(message),
+        ),
+    ):
+        result = CliRunner().invoke(
+            sim_group, ["apply", "nominal", "--yes", "--repo", str(deployment)]
+        )
+
+    assert result.exit_code == 1
+    assert "applied in part" in result.output
+    assert "Changed: the active set." in result.output
+    assert "osprey sim apply burst --target va" in result.output

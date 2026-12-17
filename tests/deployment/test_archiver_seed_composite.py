@@ -400,9 +400,7 @@ def _apply(root: Path, names: list[str]):
 
     # The window rewrite, onto the base this module seeds: an apply's full
     # rebuild would replace the stored samples these tests plant and compare.
-    return apply_scenarios(
-        root, names, seed_logbook=False, seed_sessions=False, windows_only=True, now=ANCHOR
-    )
+    return apply_scenarios(root, names, seed_logbook=False, seed_sessions=False, now=ANCHOR)
 
 
 def _stored(collection) -> dict[datetime, dict[str, Any]]:
