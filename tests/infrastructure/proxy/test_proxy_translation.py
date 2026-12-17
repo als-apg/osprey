@@ -129,9 +129,11 @@ def test_embedded_system_block_list_is_flattened():
     assert out["messages"][1] == {"role": "user", "content": "hi"}
 
 
-def test_top_level_and_embedded_system_both_preserved():
-    """When both a top-level ``system`` and an embedded ``role: system`` message
-    are present, both survive, with the top-level prompt first."""
+def test_top_level_and_embedded_system_become_one_system_message():
+    """A top-level ``system`` and an embedded ``role: system`` entry reach the
+    upstream as one system message, top-level text first. Some chat templates
+    render every tool definition once per system message, so a second one
+    doubles the prompt."""
     body = {
         "model": "cborg-coder",
         "system": "Top-level system.",
@@ -141,9 +143,26 @@ def test_top_level_and_embedded_system_both_preserved():
         ],
     }
     out = anthropic_to_openai_request(body).body
-    assert [m["role"] for m in out["messages"]] == ["system", "system", "user"]
-    assert out["messages"][0]["content"] == "Top-level system."
-    assert out["messages"][1]["content"] == "Embedded system."
+    assert out["messages"] == [
+        {"role": "system", "content": "Top-level system.\n\nEmbedded system."},
+        {"role": "user", "content": "go"},
+    ]
+
+
+def test_a_system_entry_later_in_the_conversation_joins_the_leading_one():
+    body = {
+        "model": "m",
+        "system": "Base.",
+        "messages": [
+            {"role": "user", "content": "one"},
+            {"role": "assistant", "content": "two"},
+            {"role": "system", "content": "Late note."},
+            {"role": "user", "content": "three"},
+        ],
+    }
+    out = anthropic_to_openai_request(body).body
+    assert [m["role"] for m in out["messages"]] == ["system", "user", "assistant", "user"]
+    assert out["messages"][0]["content"] == "Base.\n\nLate note."
 
 
 def test_tool_definitions_become_openai_functions():

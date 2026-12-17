@@ -141,14 +141,14 @@ def _convert_messages(
     system: str | list | None,
     notes: _Notes,
 ) -> list[dict]:
-    """Convert Anthropic message array to OpenAI message array."""
-    openai_messages: list[dict] = []
+    """Convert Anthropic message array to OpenAI message array.
 
-    # Top-level system prompt
-    if system:
-        text = _system_text(system)
-        if text:
-            openai_messages.append({"role": "system", "content": text})
+    Every system text, the top-level ``system`` first, goes into one leading
+    system message. Some chat templates render every tool definition once per
+    system message, so a second system message doubles the prompt.
+    """
+    openai_messages: list[dict] = []
+    system_texts = [_system_text(system)] if system else []
 
     for msg in anthropic_messages:
         role = msg.get("role", "user")
@@ -161,12 +161,13 @@ def _convert_messages(
         elif role == "system":
             # The Anthropic API carries the system prompt in the top-level
             # ``system`` field, but some clients put a ``role: system`` entry in
-            # the array. Hoist it into an OpenAI system message rather than
-            # dropping it on the floor and silently losing the instruction.
-            text = _system_text(content)
-            if text:
-                openai_messages.append({"role": "system", "content": text})
+            # the array. Hoist it into the system message rather than dropping
+            # it on the floor and silently losing the instruction.
+            system_texts.append(_system_text(content))
 
+    system_text = "\n\n".join(t for t in system_texts if t)
+    if system_text:
+        openai_messages.insert(0, {"role": "system", "content": system_text})
     return openai_messages
 
 
