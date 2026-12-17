@@ -110,6 +110,7 @@ CHANNEL_FINDER_PREFIX = "mcp__channel-finder__"
 CHANNEL_DIRECTORY_PREFIX = "mcp__channel-directory__"
 OPEN_PANEL = "mcp__osprey_workspace__open_panel"
 SERVER_RECORD = f"{CHANNEL_DIRECTORY_PREFIX}server_record"
+SERVER_FLEET = f"{CHANNEL_DIRECTORY_PREFIX}server_fleet"
 
 #: The value the simulator serves on every IOC's ENGINEER PV.
 DEMO_ENGINEER = "demo engineer"
@@ -349,9 +350,23 @@ def _opened_panel(result: Any, link: str) -> bool:
 
 
 def _looked_up_server(result: Any, server: str) -> bool:
-    return any(
-        t.name == SERVER_RECORD and server in json.dumps(t.input or {}) for t in result.tool_traces
-    )
+    """The agent looked up *server*: its server record, or the fleet filtered to it.
+
+    A fleet read counts only when its ``text`` filter is the server's name. An
+    unfiltered fleet read lists every server, so it does not count.
+    """
+    for t in result.tool_traces:
+        tool_input = t.input or {}
+        if t.name == SERVER_RECORD and server in json.dumps(tool_input):
+            return True
+        text = tool_input.get("text")
+        if (
+            t.name == SERVER_FLEET
+            and isinstance(text, str)
+            and text.strip().casefold() == server.casefold()
+        ):
+            return True
+    return False
 
 
 class Labelling(BaseModel):
@@ -524,19 +539,21 @@ class Aliveness(BaseModel):
     tier=2,
     title="Is an IOC alive",
     asks="Is the storage-ring IOC, sim-SR, alive?",
-    passes_if="looks up sim-SR's server record and answers alive",
+    passes_if="looks up sim-SR's server record or the fleet filtered to it; answers alive",
 )
 @pytest.mark.asyncio
 async def test_server_alive(request, deployed_repo, tmp_path, scoreboard, record_property) -> None:
     # The deployment runs the server fleet, so the server record's ``fleet``
-    # entry answers liveness and the agent is told not to read the heartbeat
-    # itself. A heartbeat read is not scored either way.
+    # entry, or the fleet filtered to the server, answers liveness, and the
+    # agent is told not to read the heartbeat itself. A heartbeat read is not
+    # scored either way.
     expected = Expected(channel="ca:SIM:SR:HEARTBEAT", server="sim-SR", curated=None)
     result, final = await _ask(
         request, deployed_repo, tmp_path, expected, scoreboard, record_property
     )
     assert _looked_up_server(result, expected.server), (
-        f"{SERVER_RECORD} was never called for {expected.server}. Tools: {result.tool_names}"
+        f"{expected.server} was never looked up: no {SERVER_RECORD} call for it and no "
+        f"{SERVER_FLEET} call filtered to it. Tools: {result.tool_names}"
     )
     judge = LLMJudge(provider=JUDGE_PROVIDER)
     reported = await judge.extract(

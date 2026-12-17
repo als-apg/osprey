@@ -1048,6 +1048,21 @@ class QueueBackend:
                 return item
         return None
 
+    async def held_item(self, run_id: str) -> dict[str, Any] | None:
+        """The pending or running item that carries *run_id*, or ``None``.
+
+        Read with ``reload=True``. History is not searched: a finished or
+        aborted run's history entry is not held by the queue.
+
+        Raises:
+            QueueBackendError: The manager could not be read.
+        """
+        queue_state = await self._call("queue_get", reload=True)
+        for item in [*(queue_state.get("items") or []), queue_state.get("running_item")]:
+            if isinstance(item, dict) and run_id_of(item) == run_id:
+                return item
+        return None
+
     async def clear_history(self) -> dict[str, Any]:
         """Drop every history entry. The running item and the queue are untouched.
 
