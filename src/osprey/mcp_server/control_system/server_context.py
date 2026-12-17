@@ -86,7 +86,7 @@ from osprey.mcp_server.control_system.connector_host_manager import (
     ConnectorHostManager,
     NoConnectorHostError,
     SwitchError,
-    baseline_target,
+    default_target,
     switch_capable,
 )
 from osprey.mcp_server.control_system.connector_host_manager import (
@@ -443,12 +443,12 @@ class ControlSystemContext:
         """The target this deployment's own config selects.
 
         Derived from the config through
-        :func:`~osprey.mcp_server.control_system.connector_host_manager.baseline_target`
+        :func:`~osprey.mcp_server.control_system.connector_host_manager.default_target`
         rather than asked of the connector-host supervisor: a deployment that
         serves its tools in-process must never construct one, and the baseline
         is a property of the file it was built from either way.
         """
-        return baseline_target(self.config.raw)
+        return default_target(self.config.raw)
 
     @property
     def targets(self) -> list[str]:

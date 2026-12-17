@@ -1065,7 +1065,7 @@ def test_live_reports_drop_a_report_whose_server_pid_is_a_bool(data_root, monkey
 
 _STATEMENT = {
     "reachable": {"state": "yes", "since": None, "reason": None},
-    "writes": {"allowed": False, "position": None, "reason": "switch_off", "kind": "simulator"},
+    "writes": {"allowed": False, "position": None, "reason": "switch_off", "kind": "virtual"},
 }
 
 
@@ -1125,6 +1125,9 @@ def test_a_controls_server_report_stays_ten_fields_and_not_display_only():
         {"reachable": None, "writes": {"allowed": "yes", "position": None, "reason": None}},
         {"reachable": None, "writes": {"allowed": True, "position": "on", "kind": "real"}},
         {"reachable": None, "writes": {"allowed": True, "position": "asked", "kind": "live"}},
+        # A statement written before the kind was renamed: read as stating nothing,
+        # never a crash; its writer states it again in the new words.
+        {"reachable": None, "writes": {"allowed": False, "position": None, "kind": "simulator"}},
         {"reachable": None, "writes": {"allowed": False, "reason": 3, "kind": "real"}},
     ],
 )
@@ -1166,7 +1169,7 @@ def test_write_statement_carries_the_verdicts_terms_and_nothing_else():
         allowed=False,
         reason="session_held",
         target="va",
-        kind="simulator",
+        kind="virtual",
         position=None,
         detail="a watchdog flagged the session",
     )
@@ -1177,7 +1180,7 @@ def test_write_statement_carries_the_verdicts_terms_and_nothing_else():
         "allowed": False,
         "position": None,
         "reason": "session_held",
-        "kind": "simulator",
+        "kind": "virtual",
     }
     report = control_context._parse_report(
         _display_payload(4321, statement={"reachable": None, "writes": writes})

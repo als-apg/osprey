@@ -23,9 +23,9 @@ import {
 /** A writable, reachable machine row, as GET /api/terminal/posture publishes it. */
 const rowOf = (/** @type {object} */ o = {}) => ({
   target: 'va',
-  label: 'Simulator — nothing moves',
+  label: 'Virtual — nothing moves',
   short_label: 'VIRTUAL',
-  machine_kind: 'simulator',
+  machine_kind: 'virtual',
   display_name: '',
   endpoint: '127.0.0.1:10064',
   real_machine: false,
@@ -81,7 +81,7 @@ describe('renderRow', () => {
     // A plain row: it holds buttons of its own, so it is no menu item.
     expect(node.hasAttribute('role')).toBe(false);
     expect(node.dataset.target).toBe('va');
-    expect(node.dataset.targetKind).toBe('simulator');
+    expect(node.dataset.targetKind).toBe('virtual');
     expect(node.dataset.state).toBe('asked');
     expect(node.querySelector('.ctc-name-line > .ctc-machine-glyph')).not.toBeNull();
     const group = /** @type {HTMLElement} */ (node.querySelector('.ctc-positions'));
@@ -155,7 +155,7 @@ describe('renderCard', () => {
 
     expect(card.classList.contains('ctc-card')).toBe(true);
     expect(card.querySelector('.ctc-card-title > .ctc-machine-glyph')).not.toBeNull();
-    expect(card.querySelector('.ctc-name')?.textContent).toBe('Simulator');
+    expect(card.querySelector('.ctc-name')?.textContent).toBe('Virtual');
     expect(card.querySelector('.ctc-switchwrap [role="radiogroup"]')).not.toBeNull();
     expect(card.querySelector('.ctc-card-eyebrow')).toBeNull();
   });

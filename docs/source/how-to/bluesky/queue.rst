@@ -400,7 +400,7 @@ quirks worth knowing:
 
    .. code-block:: bash
 
-      osprey set config.control_system.connector.virtual_accelerator.serving=served
+      osprey set config.control_system.connector.virtual_accelerator.serving=container
 
    Run ``osprey build`` and ``osprey up`` afterwards to carry the change into
    the running stack. That switch needs a real archive behind it: a deployment

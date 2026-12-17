@@ -60,10 +60,15 @@ def readonly_gateway_refusal(kind: str | None = None) -> str:
     ``write_access`` (:func:`_selected_role`), so on such a block it has nothing
     to read through, and the remedy is the deployment admin's — add a read
     gateway. ``EPICSConnector.connect()`` and the pool's config refusal both say
-    this. *kind* names the machine, as in every refusal.
+    this. *kind* names the control target, in the words every refusal uses
+    (:data:`~osprey_connectors.refusals.KIND_WORDS`).
     """
-    machine = f"This {kind} machine" if kind else "This machine"
+    # Imported here: refusals is a leaf, but this module is imported early.
+    from osprey_connectors.refusals import KIND_WORDS
+
+    words = KIND_WORDS.get(kind) if kind else None
+    subject = f"{words[0].upper()}{words[1:]}" if words else "This control target"
     return (
-        f"{machine} has no read-only gateway, and a read-only run never reads through "
+        f"{subject} has no read-only gateway, and a read-only run never reads through "
         "its write gateway; the deployment admin can add a read-only gateway."
     )

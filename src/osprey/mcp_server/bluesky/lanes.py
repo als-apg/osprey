@@ -119,9 +119,9 @@ class LaneSituation:
         return self.target_situation.control_target
 
     @property
-    def baseline_target(self) -> str:
+    def default_target(self) -> str:
         """The control target this deployment's config declares."""
-        return self.target_situation.baseline_target
+        return self.target_situation.default_target
 
     @property
     def lane_keys(self) -> tuple[str, ...]:
@@ -136,11 +136,11 @@ class LaneSituation:
         return None
 
 
-def discover_lanes(baseline_target: str) -> tuple[Lane, ...]:
+def discover_lanes(default_target: str) -> tuple[Lane, ...]:
     """Every plan lane this deployment renders, with the target each serves.
 
     A lane's target comes from its own ``services.<lane>.target`` key, which is
-    written only on a two-lane deploy. A lane without one gets *baseline_target*
+    written only on a two-lane deploy. A lane without one gets *default_target*
     — the same fallback the bridge applies to its own record
     (``queue_backend.resolve_lane_identity``), so host and bridge answer "which
     target does this lane serve" identically.
@@ -148,7 +148,7 @@ def discover_lanes(baseline_target: str) -> tuple[Lane, ...]:
     Never raises: an unreadable config yields the single-lane answer rather than
     a half-built lane set.
 
-    :param baseline_target: The deployment baseline, one of
+    :param default_target: The deployment baseline, one of
         :data:`~osprey_connectors.types.CONTROL_TARGETS`.
     """
     try:
@@ -164,7 +164,7 @@ def discover_lanes(baseline_target: str) -> tuple[Lane, ...]:
     lanes: list[Lane] = []
     for key in discover_lane_keys(config):
         target = lane_declared_target(key, config)
-        lanes.append(Lane(key=key, target=target or baseline_target))
+        lanes.append(Lane(key=key, target=target or default_target))
     return tuple(lanes)
 
 
@@ -184,7 +184,7 @@ def resolve_lane_situation() -> LaneSituation:
     plan would run on.
     """
     situation = target_banner.resolve_target_situation()
-    lanes = discover_lanes(situation.baseline_target)
+    lanes = discover_lanes(situation.default_target)
     matches = [lane for lane in lanes if lane.target == situation.control_target]
     if len(matches) != 1:
         if matches:

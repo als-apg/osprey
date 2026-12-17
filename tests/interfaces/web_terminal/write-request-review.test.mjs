@@ -443,7 +443,7 @@ describe('the answers', () => {
   ])('%s on the last waiting request closes it and says so at the row', async (_n, btn, said) => {
     document.body.insertAdjacentHTML(
       'beforeend',
-      '<span class="ctc-anchor"><button id="chip" type="button">Simulator</button></span>'
+      '<span class="ctc-anchor"><button id="chip" type="button">Virtual</button></span>'
     );
     waiting = [requestOf(A)];
     openWriteRequestReview();

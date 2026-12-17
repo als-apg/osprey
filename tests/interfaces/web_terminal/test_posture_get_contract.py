@@ -92,7 +92,7 @@ OTHER_TERMINAL_PORT = 8090
 #: Each machine kind's banner (C-WORDS, D4): the label every GET row carries.
 REAL_LABEL = "Live — writes move hardware"
 REHEARSAL_LABEL = "Rehearsal — nothing moves"
-SIM_LABEL = "Simulator — nothing moves"
+SIM_LABEL = "Virtual — nothing moves"
 
 #: Per-target display metadata in the shape a controls server publishes.
 TARGET_META = {
@@ -1047,14 +1047,14 @@ class TestTargetIdentity:
         with only_alive(SERVER_A):
             payload = get_posture(client)
         assert row_for(payload, "va")["label"] == SIM_LABEL
-        assert row_for(payload, "va")["machine_kind"] == "simulator"
+        assert row_for(payload, "va")["machine_kind"] == "virtual"
 
     def test_the_short_word_follows_the_published_kind(self, client, agent_data_root):
         write_server_report(agent_data_root, SERVER_A, targets=TARGET_META)
         with only_alive(SERVER_A):
             payload = get_posture(client)
         assert row_for(payload, "live")["short_label"] == "LIVE"
-        assert row_for(payload, "standin")["short_label"] == "STAND-IN"
+        assert row_for(payload, "standin")["short_label"] == "REHEARSAL"
         assert row_for(payload, "va")["short_label"] == "VIRTUAL"
         assert row_for(payload, "standin")["machine_kind"] == "rehearsal"
 
@@ -1087,7 +1087,7 @@ class TestTargetIdentity:
         with only_alive(SERVER_A):
             payload = get_posture(client)
         assert row_for(payload, "va")["short_label"] == "VIRTUAL"
-        assert row_for(payload, "va")["machine_kind"] == "simulator"
+        assert row_for(payload, "va")["machine_kind"] == "virtual"
         assert row_for(payload, "va")["label"] == SIM_LABEL
 
     def test_a_deployment_may_rename_the_rows(self, make_client, tmp_path):
@@ -1339,7 +1339,7 @@ class TestTheWriteColumns:
         assert va["switch"] == "asked"
         assert va["write_allowed"] is False
         assert va["write_reason"] == "tier_never"
-        assert va["write_phrase"] == refusal_phrase("tier_never", "simulator")
+        assert va["write_phrase"] == refusal_phrase("tier_never", "virtual")
         assert payload["any_armed"] is True
         assert payload["locks"] == {"readonly_run": False, "tier": "never"}
 

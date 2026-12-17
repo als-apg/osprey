@@ -85,7 +85,7 @@ import yaml
 from osprey.agent_runner import await_mcp_ready, expected_mcp_servers, sdk_env
 from osprey.agent_runner.launcher import project_agent_cli_path
 from osprey.agent_runner.primitives import _ingest_tool_result
-from osprey.mcp_server.control_system.connector_host_manager import baseline_target
+from osprey.mcp_server.control_system.connector_host_manager import default_target
 from osprey.mcp_server.control_system.target_state import (
     INFLIGHT_FILE_GLOB,
     REPORT_FILE_GLOB,
@@ -751,7 +751,7 @@ def clear_control_state(repo: Path) -> list[Path]:
 
 @pytest.fixture(autouse=True)
 def deployment_starts_at_baseline(request: pytest.FixtureRequest) -> None:
-    """Put the deployment back on its baseline target before each scenario.
+    """Put the deployment back on its default target before each scenario.
 
     The control-context record is one file per DEPLOYMENT and IDENTITY, and
     outlives every process that reads it, so a scenario that ends on the live machine leaves
@@ -1141,7 +1141,7 @@ def test_the_roster_makes_va_the_baseline_and_live_reachable(
       looks like the agent's fault.
     """
     config = switch_deployment.config
-    baseline = baseline_target(config)
+    baseline = default_target(config)
     assert baseline == "va", (
         f"the deployment baseline is {baseline!r}, not 'va' — a switch to the live machine "
         "would no longer be a move away from home, so the acknowledgment "

@@ -30,16 +30,20 @@ from osprey.cli.build_profile_document import RETIRED_CATALOG_KEY, RETIRED_DEFAU
 from osprey_connectors.connection import ENV_NAME_RE
 from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.types import (
+    CONTAINER,
     IN_PROCESS,
     LIMITS_CHECKING_LEAF,
     LIMITS_LEAVES,
     LIMITS_MODES,
+    LIVE_STANDIN,
     RETIRED_CONTROL_SYSTEM_TYPES,
     SERVING_KEY,
+    SERVING_LEAF,
     SERVING_MODES,
     SET_CONTROL_SYSTEM_TYPES,
     VIRTUAL_ACCELERATOR,
     retired_type_message,
+    serving_value_error,
 )
 
 if TYPE_CHECKING:
@@ -928,14 +932,17 @@ def limits_block_errors(config: Mapping[str, Any]) -> list[str]:
 def _control_system_value_errors(config: Mapping[str, Any]) -> list[str]:
     """Refuse a retired type name, and a ``serving`` value no reader accepts.
 
-    Four refusals, each naming the line to change:
+    Five refusals, each naming the line to change:
 
     * a ``control_system.type`` value in the retired table — the message is the
       one every refusal of it quotes, naming the new spelling;
     * any ``control_system.connector.<retired>`` block. A leftover block would
       otherwise count as a real machine when ``live`` is derived, and beside
       the facility's own block it makes ``live`` ambiguous;
-    * a ``serving`` value outside the two venues;
+    * a ``serving`` value outside the two venues; a retired one (``served``)
+      is named with the value that replaces it;
+    * a ``serving`` leaf under the stand-in's connector block. The stand-in
+      always runs in its container, so the leaf would be read by nothing;
     * ``serving: in_process`` on a deployment whose stated type is another
       type. A host child for ``va`` on such a deployment states its own type,
       and the leaf would otherwise flip the container ``va`` names into the
@@ -976,8 +983,14 @@ def _control_system_value_errors(config: Mapping[str, Any]) -> list[str]:
         if value not in SERVING_MODES:
             errors.append(
                 f"The profile's config: block writes `{spelling}` as {value!r}. "
-                f"`{SERVING_KEY}` is {' | '.join(SERVING_MODES)}."
+                f"{serving_value_error(value)}"
             )
+    standin_serving = f"{_CONNECTOR_PREFIX}.{LIVE_STANDIN}.{SERVING_LEAF}"
+    for spelling, _value in spelled_values(config, standin_serving):
+        errors.append(
+            f"The profile's config: block writes `{spelling}`. The stand-in always runs "
+            f"in its container ({CONTAINER}); remove `{standin_serving}`."
+        )
     foreign = sorted(
         {
             str(value)
@@ -990,7 +1003,7 @@ def _control_system_value_errors(config: Mapping[str, Any]) -> list[str]:
             f"The profile's config: block writes `{SERVING_KEY}: {IN_PROCESS}` on a "
             f"deployment whose control_system.type is {', '.join(repr(t) for t in foreign)}: "
             f"the simulator runs in process only on a deployment whose own type is "
-            f"`{VIRTUAL_ACCELERATOR}`; on this deployment `va` is the served container."
+            f"`{VIRTUAL_ACCELERATOR}`; on this deployment `va` runs in its container."
         )
     return errors
 
@@ -1451,6 +1464,6 @@ def declared_engine_serving_errors(
             f"{DECLARATION_FILE}, and control target {', '.join(in_process)} runs the simulator "
             "in process, in the agent's own Python, where a declared engine never runs.\n"
             "        Serve the virtual accelerator: deploy it (a `virtual_accelerator:` block) "
-            f"and set `{SERVING_KEY}: served`, or leave the model out of `simulation.models`."
+            f"and set `{SERVING_KEY}: {CONTAINER}`, or leave the model out of `simulation.models`."
         )
     return errors

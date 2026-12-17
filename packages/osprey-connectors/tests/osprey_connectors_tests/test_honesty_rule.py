@@ -345,7 +345,7 @@ def test_a_profile_whose_serving_spellings_disagree_fails_closed() -> None:
     """Either spelling may be the one that lands, so a served one refuses."""
     config = {
         "control_system": {"type": VA, "connector": {VA: {"serving": "in_process"}}},
-        "control_system.connector.virtual_accelerator.serving": "served",
+        "control_system.connector.virtual_accelerator.serving": "container",
         "archiver.type": MOCK_ARCHIVER,
     }
     assert pairing_in_profile(config).is_invented_history

@@ -450,7 +450,7 @@ async def test_a_switched_off_target_sends_the_operator_to_the_chip():
 
     envelope = ctx["envelope"]
     _assert_posture_envelope(envelope, source="store")
-    assert envelope["error_message"] == refusal_text("switch_off", "simulator")
+    assert envelope["error_message"] == refusal_text("switch_off", "virtual")
     assert envelope["details"] == {"reason": "switch_off", "target": ARMED_TARGET}
 
 

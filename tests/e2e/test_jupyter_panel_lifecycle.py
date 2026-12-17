@@ -1020,7 +1020,7 @@ def test_a_cell_cannot_load_a_client_library_while_a_runtime_write_lands(
     left loaded, and a runtime write after the refusals still lands.
     """
     assert terminal.session_id and terminal.first_target
-    # The baseline target is the only one whose limits make the setpoint writable.
+    # The default target is the only one whose limits make the setpoint writable.
     assert terminal.first_target == "va", terminal.first_target
     _wait_for_switch_to_settle(terminal, "va")
     # A fresh login's switch is off; the chip's turn-on is what arms this card.

@@ -18,7 +18,7 @@ from fastapi import APIRouter, HTTPException, Request
 from osprey import server_fleet_connection
 from osprey.services.channel_directory.resolve import predicates
 from osprey_connectors import control_context
-from osprey_connectors.types import baseline_target
+from osprey_connectors.types import default_target
 
 router = APIRouter()
 
@@ -28,7 +28,7 @@ def _current_target(config: Any) -> str:
     record = control_context.read_record()
     if record is not None:
         return str(record.target)
-    return str(baseline_target(config.get("control_system")))
+    return str(default_target(config.get("control_system")))
 
 
 @router.get("/fleet")

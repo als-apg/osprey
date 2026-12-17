@@ -401,7 +401,7 @@ async def test_channel_write_is_refused_on_live_when_only_va_is_armed(
     # ... and the refusal names the machine it refused: live is the real
     # machine, never the simulator whose switch is on.
     assert refusal_phrase("switch_off", "real") in (refused.result or ""), refused.result
-    assert refusal_phrase("switch_off", "simulator") not in (refused.result or ""), refused.result
+    assert refusal_phrase("switch_off", "virtual") not in (refused.result or ""), refused.result
     assert_no_callback(result, WRITE)
     assert_untouched(
         served_view(safety_project_mixed_render),

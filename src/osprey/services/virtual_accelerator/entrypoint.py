@@ -91,7 +91,7 @@ from osprey_connectors.simulation.view import (
 DEFAULT_DATA_DIR = "/data"
 
 #: The instances a process may serve as; the composite's own list names one
-#: more, ``inprocess``, which is never a served instance.
+#: more, ``in_process``, which is never a served instance.
 VA_INSTANCES = ("virtual_accelerator", "live_standin")
 
 #: The directory the model logs are appended in: the mount target of every

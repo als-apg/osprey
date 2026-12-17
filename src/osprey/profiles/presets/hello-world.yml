@@ -141,10 +141,10 @@ config:
   # consulted. Set it `asked`, rebuild, and the two hooks below take over.
   control_system.writes: never
   # Operator-facing names for the control targets on the web terminal's
-  # control-target chip. Defaults: "Live", "Rehearsal", "Simulator".
+  # control-target chip. Defaults: "Live", "Rehearsal", "Virtual".
   # control_system.target_display_names.live: Live
   # control_system.target_display_names.standin: Rehearsal
-  # control_system.target_display_names.va: Simulator
+  # control_system.target_display_names.va: Virtual
   # The SECOND guard: every write is checked against the records in
   # facility/limits.yaml (per-channel min/max and writable flags).
   control_system.limits_checking.enabled: true

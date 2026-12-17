@@ -7329,7 +7329,7 @@ def test_limits_mount_absent_for_an_unchecked_armed_deployment_whose_file_is_abs
 def test_limits_mount_refuses_when_only_the_armed_target_checks_limits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The baseline target checks limits while another configured target does not.
+    """The default target checks limits while another configured target does not.
 
     The tier is target-blind, so an ``allowed`` render can write to the VA,
     which checks limits; the lane that opens the database is the VA's, so the

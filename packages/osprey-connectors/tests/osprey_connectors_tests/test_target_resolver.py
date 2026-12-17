@@ -24,6 +24,7 @@ import pytest
 from osprey_connectors.types import (
     _ONE_REAL_MACHINE,
     _TRANSPORT_DOOCS,
+    CONTAINER,
     CONTROL_TARGETS,
     DOOCS,
     EPICS,
@@ -37,8 +38,8 @@ from osprey_connectors.types import (
     TRANSPORT_CA,
     TRANSPORT_IN_PROCESS,
     VIRTUAL_ACCELERATOR,
-    baseline_target,
     connector_transport,
+    default_target,
     is_simulated,
     resolve_control_system_type,
     resolve_target,
@@ -171,7 +172,7 @@ def test_live_passes_an_unknown_baseline_type_through_unjudged():
 
 
 @pytest.mark.parametrize(
-    "serving", ["served", IN_PROCESS], ids=["va-baseline", "in-process-baseline"]
+    "serving", [CONTAINER, IN_PROCESS], ids=["va-baseline", "in-process-baseline"]
 )
 def test_live_on_a_simulated_baseline_is_the_one_configured_live_block(serving: str):
     section = _section(
@@ -369,16 +370,16 @@ def test_the_no_argument_resolver_falls_back_to_the_simulator():
     ],
     ids=["va", "standin", "epics", "doocs"],
 )
-def test_the_baseline_target_is_the_machine_the_section_selects(
+def test_the_default_target_is_the_machine_the_section_selects(
     control_system_type: str, expected: str
 ):
-    assert baseline_target(_section(control_system_type)) == expected
+    assert default_target(_section(control_system_type)) == expected
 
 
 def test_a_deployment_that_named_no_machine_is_on_the_simulator():
     """A section that states no type is the simulator in process, baselined on ``va``."""
     for section in ({}, None, _section(), _section(None), _in_process()):
-        assert baseline_target(section) == TARGET_VA
+        assert default_target(section) == TARGET_VA
 
 
 def test_resolving_a_target_does_not_mutate_the_section():

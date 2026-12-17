@@ -205,7 +205,7 @@ __all__ = [
 logger = get_logger("simulation_composite")
 
 #: The serving instances a model log record names.
-_INSTANCES = ("virtual_accelerator", "live_standin", "inprocess")
+_INSTANCES = ("virtual_accelerator", "live_standin", "in_process")
 
 #: The longest status text, in UTF-8 bytes.
 _STATUS_MAX_BYTES = 1023
@@ -450,7 +450,7 @@ class Composite(LUMEModel):
         view: SimulatorView | Path | str,
         *,
         state_dir: Path | str | None = None,
-        instance: str = "inprocess",
+        instance: str = "in_process",
         clock: Callable[[], float] = time.time,
         model_log: bool = True,
         log_dir: Path | str | None = None,

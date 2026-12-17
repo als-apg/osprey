@@ -130,7 +130,7 @@ def _report(root: Path, kind: str | None, *, pid: int | None = None) -> None:
 def test_kind_names_the_machine(root):
     _host(root, switch={"va": "asked", "standin": "asked"})
     _report(root, "rehearsal")
-    assert write_verdict(STANDIN_SECTION, "va").kind == "simulator"
+    assert write_verdict(STANDIN_SECTION, "va").kind == "virtual"
     assert write_verdict(STANDIN_SECTION, "live").kind == "real"
     assert write_verdict(STANDIN_SECTION, "standin").kind == "rehearsal"
 

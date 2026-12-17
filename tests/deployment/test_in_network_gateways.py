@@ -24,7 +24,7 @@ def _config(address: str = "localhost") -> dict[str, Any]:
         "control_system": {
             "connector": {
                 "virtual_accelerator": {
-                    "serving": "served",
+                    "serving": "container",
                     "gateways": {"read_only": dict(row), "write_access": dict(row)},
                     "pva_gateway": dict(row, port=5075),
                 },

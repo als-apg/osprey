@@ -87,7 +87,7 @@ _VA_LANE_URL = f"http://127.0.0.1:{_VA_LANE_PORT}"
 _LANE_ONE_TOKEN = "lane-one-launch-token"
 _VA_LANE_TOKEN = "va-lane-launch-token"
 
-# Connector type per deployment baseline, as `target_banner.resolve_baseline_target`
+# Connector type per deployment baseline, as `target_banner.resolve_default_target`
 # reads it.
 _BASELINE_TYPES = {"live": "epics", "va": "virtual_accelerator"}
 
@@ -206,7 +206,7 @@ def _reset_bluesky_context():
 def deployment(tmp_path, monkeypatch):
     """Stage a rendered deployment of one or two lanes and arm the fake bridges.
 
-    Returns a callable taking the baseline target and the second lane's target
+    Returns a callable taking the default target and the second lane's target
     (``None`` for a single-lane deployment), plus an optional override of the
     second lane's config block — which is how the "renders a lane it cannot
     address" case is staged — and of the whole ``control_system`` section.
@@ -372,7 +372,7 @@ async def test_a_single_lane_still_refuses_a_switched_session(deployment, baseli
 
     assert bridges.calls == []
     assert ctx["envelope"]["details"]["control_target"] == session
-    assert ctx["envelope"]["details"]["baseline_target"] == baseline
+    assert ctx["envelope"]["details"]["default_target"] == baseline
 
 
 async def test_a_single_lane_start_needs_no_lane(deployment):
@@ -665,7 +665,7 @@ async def test_a_readonly_session_is_refused_even_on_the_switched_on_lane(deploy
 
     # Assert
     assert bridges.calls == []
-    assert refusal_phrase("readonly_run", "simulator") in ctx["envelope"]["error_message"]
+    assert refusal_phrase("readonly_run", "virtual") in ctx["envelope"]["error_message"]
     assert all("profile.yml" not in s for s in ctx["envelope"]["suggestions"])
 
 

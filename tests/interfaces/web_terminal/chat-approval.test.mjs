@@ -40,7 +40,7 @@ const targetLine = (el) => /** @type {HTMLElement | null} */ (el.querySelector('
 test.each([
   ['real', 'live', 'Live — writes move hardware'],
   ['rehearsal', 'standin', 'Rehearsal — nothing moves'],
-  ['simulator', 'va', 'Simulator — nothing moves'],
+  ['virtual', 'va', 'Virtual — nothing moves'],
 ])('a %s write names its machine and kind', (kind, key, words) => {
   const card = createApprovalCard(
     ask({ target: { key, machine_kind: kind, kind_words: words } }),

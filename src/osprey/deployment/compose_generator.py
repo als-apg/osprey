@@ -2862,7 +2862,7 @@ def _connector_block(control_system, connector_type):
 
 
 def _ca_name_servers(config):
-    """The ``<host>:<port>`` a bridge container reaches the baseline target's Channel Access at.
+    """The ``<host>:<port>`` a bridge container reaches the default target's Channel Access at.
 
     A simulator or stand-in baseline is a container this deployment runs, named
     by its compose service on the port its block states; only the first instance,
@@ -2881,11 +2881,11 @@ def _ca_name_servers(config):
         DEFAULT_VA_PORT,
         TARGET_STANDIN,
         TARGET_VA,
-        baseline_target,
+        default_target,
     )
 
     section = config.get("control_system")
-    target = baseline_target(section)
+    target = default_target(section)
     instance = {TARGET_VA: "virtual_accelerator", TARGET_STANDIN: "live_standin"}.get(target)
     if instance is not None:
         if instance not in (config.get("deployed_services") or []):

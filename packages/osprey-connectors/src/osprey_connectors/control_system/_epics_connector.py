@@ -68,7 +68,7 @@ from osprey_connectors.errors import (
 )
 from osprey_connectors.logger import get_logger
 from osprey_connectors.posture_env import is_readonly_run
-from osprey_connectors.types import WRITES_KEY, machine_kind
+from osprey_connectors.types import WRITES_KEY, machine_kind, published_machine_kind
 
 logger = get_logger("epics_connector")
 
@@ -1059,9 +1059,8 @@ class EPICSConnector(ControlSystemConnector):
             # Only a readonly run selects no gateway while a write gateway is
             # configured. Connecting with none would leave Channel Access to
             # search the ambient network, so the run refuses instead.
-            # The kind comes from the configured section, as the pool's refusal
-            # takes it: a readonly run's verdict reads no config, so it would
-            # leave the real machine unnamed.
+            # The section says whether the target resolves; its kind is the
+            # published one (C-KIND), the kind every write verdict names.
             try:
                 from osprey_connectors.config import get_config_value
 
@@ -1069,7 +1068,11 @@ class EPICSConnector(ControlSystemConnector):
             except (FileNotFoundError, RuntimeError):
                 section = {}
             raise ConnectionError(
-                readonly_gateway_refusal(machine_kind(section, self._control_target))
+                readonly_gateway_refusal(
+                    None
+                    if machine_kind(section, self._control_target) is None
+                    else published_machine_kind(self._control_target)
+                )
             )
         if gateway_role == "write_access" and not writes_enabled:
             logger.debug(

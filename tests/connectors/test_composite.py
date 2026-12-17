@@ -619,7 +619,7 @@ def test_the_log_appends_one_line_per_record_widened_past_the_umask(
     assert [record["error"][:6] for record in records] == ["xxxxxx", "broken"]
     assert all(len(line) < _LOG_RECORD_MAX_BYTES for line in raw)
     assert {(record["instance"], record["pid"]) for record in records} == {
-        ("inprocess", os.getpid())
+        ("in_process", os.getpid())
     }
     assert not (tmp_path / "var" / "simulator" / "texture.log").exists()
 
@@ -637,7 +637,7 @@ def test_an_event_is_appended_to_every_physics_models_log_only(
     assert records[-1] == {
         "address": "T:SP",
         "event": "noticed",
-        "instance": "inprocess",
+        "instance": "in_process",
         "model": "M",
         "pid": os.getpid(),
         "reason": "why",

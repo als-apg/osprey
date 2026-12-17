@@ -1076,6 +1076,13 @@ ignore_imports = [
     # read from the controls server's report beside the control-context record.
     "osprey_connectors.types -> osprey_connectors.control_context",
     "osprey_connectors.types -> osprey_connectors.posture_store",
+    # Where no server's report names the stand-in, its published kind is the
+    # one the configuration gives: one function-local import of the loader.
+    "osprey_connectors.types -> osprey_connectors.config",
+    # The target kind asks the stand-in's one predicate whether the stand-in
+    # block dials this deployment's own stand-in: one function-local import of
+    # a leaf beside it.
+    "osprey_connectors.types -> osprey_connectors.standin",
     # A stop is one gesture: the switch's one writer marks the program
     # authorizations on the stopped machines revoked inside its record lock,
     # through one function-local import of the grant format's own writer.

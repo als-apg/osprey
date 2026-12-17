@@ -366,7 +366,7 @@ async def test_an_object_with_no_control_target_at_all_is_refused_as_naming_none
     assert "names no control target" in (await _refused(connector, [ARM])).reason
 
 
-async def test_a_connector_on_the_baseline_stand_in_drives_the_baseline_target() -> None:
+async def test_a_connector_on_the_baseline_stand_in_drives_the_default_target() -> None:
     connector = _Connector(target="baseline")
 
     with lock(None, context=ALICE_LIVE):

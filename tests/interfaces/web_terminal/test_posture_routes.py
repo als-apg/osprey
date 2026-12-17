@@ -761,7 +761,7 @@ class TestWideningLocks:
             post_switch(client, target="va", state=state),
             403,
             reason="readonly_run",
-            phrase=refusal_phrase("readonly_run", "simulator"),
+            phrase=refusal_phrase("readonly_run", "virtual"),
         )
         assert switch_now() == {}
 

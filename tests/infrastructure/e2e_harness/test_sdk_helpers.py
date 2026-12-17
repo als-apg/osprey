@@ -22,7 +22,7 @@ from osprey.agent_runner.project_paths import claude_project_dir
 from osprey.utils.owner_header import OWNER_HEADER
 from osprey_connectors import control_context
 from osprey_connectors.identity import acting_identity
-from osprey_connectors.types import baseline_target
+from osprey_connectors.types import default_target
 from tests._scoped_stdlib import scoped
 from tests.e2e import _queue_drive, sdk_helpers
 from tests.e2e.sdk_helpers import (
@@ -689,7 +689,7 @@ def _builds(monkeypatch) -> list[list[str]]:
 
 
 def _baseline() -> str:
-    return baseline_target({"type": "virtual_accelerator"})
+    return default_target({"type": "virtual_accelerator"})
 
 
 def test_set_writes_tier_spells_the_tier_key_once_and_rebuilds(tmp_path, monkeypatch):

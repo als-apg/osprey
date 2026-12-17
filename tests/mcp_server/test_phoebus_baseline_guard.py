@@ -107,12 +107,12 @@ def bridge_fn(name):
         (None, target_state.TARGET_VA),
     ],
 )
-def test_baseline_target_follows_the_shared_resolver(
+def test_default_target_follows_the_shared_resolver(
     tmp_path, monkeypatch, control_system, expected
 ):
     """The simulator, in either venue or by default, has a ``va`` baseline."""
     set_config(tmp_path, monkeypatch, control_system)
-    assert target_banner.resolve_baseline_target() == expected
+    assert target_banner.resolve_default_target() == expected
 
 
 # ── target resolution: only what the reader's own suite does not cover ──────
@@ -166,18 +166,18 @@ def test_situation_reports_both_targets(
     set_config(tmp_path, monkeypatch, {"type": "virtual_accelerator"})
     write_control_context(control_context_root, target="live")
     situation = target_banner.resolve_target_situation()
-    assert (situation.baseline_target, situation.control_target) == ("va", "live")
+    assert (situation.default_target, situation.control_target) == ("va", "live")
     assert situation.switched is True
 
 
 # ── helper: rendering ───────────────────────────────────────────────────────
 def test_pinned_line_is_none_on_baseline():
-    situation = target_banner.TargetSituation(control_target="live", baseline_target="live")
+    situation = target_banner.TargetSituation(control_target="live", default_target="live")
     assert target_banner.baseline_pinned_line("Phoebus", situation) is None
 
 
 def test_pinned_line_names_baseline_then_session():
-    situation = target_banner.TargetSituation(control_target="va", baseline_target="live")
+    situation = target_banner.TargetSituation(control_target="va", default_target="live")
     assert target_banner.baseline_pinned_line("Phoebus", situation) == (
         "Phoebus is pinned to the deployment baseline (live); the deployment is on the va target"
     )
@@ -185,18 +185,18 @@ def test_pinned_line_names_baseline_then_session():
 
 def test_pinned_line_takes_the_subject_from_the_caller():
     """HealthRuntime renders its own row from the same helper."""
-    situation = target_banner.TargetSituation(control_target="live", baseline_target="va")
+    situation = target_banner.TargetSituation(control_target="live", default_target="va")
     line = target_banner.baseline_pinned_line("HealthRuntime", situation)
     assert line.startswith("HealthRuntime is pinned to the deployment baseline (va)")
 
 
 def test_refusal_is_none_on_baseline():
-    situation = target_banner.TargetSituation(control_target="va", baseline_target="va")
+    situation = target_banner.TargetSituation(control_target="va", default_target="va")
     assert target_banner.baseline_refusal("Phoebus", "Driving a widget", situation) is None
 
 
 def test_refusal_names_both_targets_and_the_way_back():
-    situation = target_banner.TargetSituation(control_target="va", baseline_target="live")
+    situation = target_banner.TargetSituation(control_target="va", default_target="live")
     message, suggestions = target_banner.baseline_refusal(
         "Phoebus", "Driving a Phoebus widget", situation
     )

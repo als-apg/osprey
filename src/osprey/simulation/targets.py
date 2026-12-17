@@ -27,7 +27,7 @@ from osprey_connectors.types import (
     TARGET_STANDIN,
     TARGET_VA,
     VIRTUAL_ACCELERATOR,
-    baseline_target,
+    default_target,
 )
 from osprey_connectors.workspace import resolve_simulation_state_dir
 
@@ -88,7 +88,7 @@ def default_simulator_target(config: Mapping[str, Any] | None) -> str:
     Args:
         config: The project's loaded ``config.yml``.
     """
-    baseline = baseline_target((config or {}).get("control_system"))
+    baseline = default_target((config or {}).get("control_system"))
     return baseline if baseline in SIMULATOR_TARGETS else TARGET_VA
 
 

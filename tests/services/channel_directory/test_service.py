@@ -225,6 +225,17 @@ def _config(
     return config
 
 
+def _own_standin(config: dict[str, Any]) -> dict[str, Any]:
+    """*config* with the stand-in this deployment runs for itself: its target kind is rehearsal."""
+    gateway = {"read_only": {"address": "localhost", "port": 5094}}
+    config["control_system"] = {
+        **config["control_system"],
+        "connector": {"live_standin": {"gateways": gateway}},
+    }
+    config.setdefault("services", {})["live_standin"] = {"port": 5094}
+    return config
+
+
 def _service(config: dict[str, Any], tmp_path: Path) -> Any:
     return service.DirectoryService(config, project_dir=tmp_path)
 
@@ -1022,7 +1033,7 @@ async def test_backend_per_target(tmp_path: Path, record: _Record) -> None:
         "alarm_log": {"type": "phoebus_alarm_logger", "settings": {"url": "http://al"}},
         "alarm_state": {"replay_file": "demo:example-alarms"},
     }
-    directory = _service(_config(tmp_path, VA_BUILD, section), tmp_path)
+    directory = _service(_own_standin(_config(tmp_path, VA_BUILD, section)), tmp_path)
 
     backend, source, reason = await directory.backend("channel_directory")
     assert (backend.spec.type, source.target, reason) == ("simulator_view", "va", None)
@@ -1168,10 +1179,14 @@ async def test_target_move_clears_the_cache(
 async def test_no_source_form_at_standin(tmp_path: Path, built: list[Any], record: _Record) -> None:
     record.move("standin", 1)
     section = {"alarm_state": {"replay_file": "demo:example-alarms"}}
-    directory = _service(_config(tmp_path, VA_BUILD, section), tmp_path)
+    config = _own_standin(_config(tmp_path, VA_BUILD, section))
+    directory = _service(config, tmp_path)
 
     expected = _connectors.unavailable_payload(
-        _connectors.NO_SOURCE_REASON, target="standin", words={"standin": EPICS_WORDS}
+        _connectors.NO_SOURCE_REASON,
+        target="standin",
+        words={"standin": EPICS_WORDS},
+        config=config,
     )
 
     assert await directory.search(words="SR") == _no_source_page(expected)
