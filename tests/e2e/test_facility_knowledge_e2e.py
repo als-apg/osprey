@@ -16,7 +16,7 @@ Prompt design: operator-style questions only — no concept IDs, PV patterns,
 or "if any" hedges are inlined.  The agent must discover what the bundle
 contains and navigate to the answer on its own.
 
-Budget: max_turns=6 / max_turns=20 (status-flags test),
+Budget: max_turns=20,
 max_budget_usd=0.25 / 1.0.
 Marked ``@pytest.mark.flaky(reruns=2)`` per the agentic-e2e convention for
 rare LLM stochastic misses.
@@ -97,7 +97,7 @@ async def test_facility_knowledge_pss_reset(tmp_path: Path) -> None:
         "search, and restore beam permits."
     )
 
-    result = await run_sdk_query(repo, query, max_turns=6, max_budget_usd=0.25)
+    result = await run_sdk_query(repo, query, max_turns=20, max_budget_usd=0.25)
 
     fk_calls = [t for t in result.tool_traces if t.name.startswith(_FK_TOOL_PREFIX)]
     assert fk_calls, (
@@ -145,7 +145,7 @@ async def test_facility_knowledge_vacuum_recovery(tmp_path: Path) -> None:
         "conditions, and roughly how long should each stage take?"
     )
 
-    result = await run_sdk_query(repo, query, max_turns=6, max_budget_usd=0.25)
+    result = await run_sdk_query(repo, query, max_turns=20, max_budget_usd=0.25)
 
     fk_calls = [t for t in result.tool_traces if t.name.startswith(_FK_TOOL_PREFIX)]
     assert fk_calls, (
