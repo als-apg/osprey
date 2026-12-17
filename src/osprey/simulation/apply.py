@@ -356,7 +356,7 @@ def apply_scenarios(
         seeded, purged, ingested = 0, False, 0
         if seed_logbook:
             seeded, purged, ingested = _apply_logbook(
-                config, project_dir, scenarios, active, view, t0, store_deadline_s
+                config, project_dir, scenarios, active, view, t0, store_deadline_s=store_deadline_s
             )
             if purged:
                 done.append(step)
@@ -441,6 +441,7 @@ def _apply_logbook(
     active: Sequence[str],
     view: Any,
     t0: datetime,
+    *,
     store_deadline_s: float | None,
 ) -> tuple[int, bool, int]:
     """Reseed the logbook from the active set: entries seeded, purged, entries ingested."""
