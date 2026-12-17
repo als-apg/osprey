@@ -644,7 +644,9 @@ def _refusal(app, keys: set[str]) -> str | None:
     return None
 
 
-def _delete_artifacts(app, tid: str, ledger: session_ledger.Ledger) -> list[str]:
+def _delete_artifacts(
+    app, tid: str, ledger: session_ledger.Ledger, actor: str = "human"
+) -> list[str]:
     """Delete the artifacts the tree lists under *tid*; the ids removed.
 
     The same set ``session-list`` shows (operator-visible, owned by *tid* over
@@ -666,7 +668,7 @@ def _delete_artifacts(app, tid: str, ledger: session_ledger.Ledger) -> list[str]
         e.id for e in store.list_entries() if operator_visible(e) and owner_of(e, ledger) == tid
     ]
     removed: list[str] = []
-    with artifact_mutation_actor("human"):
+    with artifact_mutation_actor(actor):
         for artifact_id in owned:
             removed.extend(e.id for e in store.delete_with_group(artifact_id))
     return removed
@@ -691,18 +693,23 @@ def _remove_transcript_files(tid: str, sessions_dir: Path | None) -> int:
 
 
 def _delete_session(
-    app, tid: str, ledger: session_ledger.Ledger, sessions_dir: Path | None
+    app,
+    tid: str,
+    ledger: session_ledger.Ledger,
+    sessions_dir: Path | None,
+    actor: str = "human",
 ) -> dict[str, Any]:
     """Tombstone *tid*, then delete its artifacts, ledger rows, map entries and files.
 
     The tombstone goes first, so a delete cut short leaves the session hidden
     rather than half-there. The agent record is not touched: for a session
-    only the record holds, the tombstone is the whole delete.
+    only the record holds, the tombstone is the whole delete. *actor* is who
+    the artifact deletes are audited as.
     """
     session_meta.mark_deleted(app, tid)
     pending: set[str] = getattr(app.state, "session_naming_pending", set())
     pending.discard(tid)
-    artifacts = _delete_artifacts(app, tid, ledger)
+    artifacts = _delete_artifacts(app, tid, ledger, actor)
     state_dir = session_meta.ledger_state_dir()
     session_ledger.remove_transcript(state_dir, tid)
     after = session_ledger.load(state_dir)
@@ -742,7 +749,8 @@ def remove_seeded_session(app, tid: str) -> str | None:
     chats = getattr(operators, "chats", None) if operators is not None else None
     if chats is not None and any(chats.get(key) is not None for key in keys):
         return "A chat holds this session."
-    _delete_session(app, tid, ledger, _sessions_dir(app))
+    # No person asked for this delete: a scenario apply replaced the session.
+    _delete_session(app, tid, ledger, _sessions_dir(app), actor="system")
     _announce_deleted(app, tid)
     return None
 
