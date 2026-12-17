@@ -340,8 +340,16 @@ class World:
         return self.seed(t0)
 
     def apply(self, names: list[str], *, at: datetime = T0):
-        """Activate a scenario set; the project has no ARIEL, so no logbook."""
-        return apply_scenarios(self.root, names, seed_logbook=False, now=at)
+        """Activate a scenario set and rewrite its event windows over the base.
+
+        The project has no ARIEL, so no logbook. These contracts are the window
+        rewrite's: an apply's full rebuild would replace the base they compare
+        against (``tests/simulation/test_archiver_scenario_seed.py`` holds the
+        rebuild's own).
+        """
+        return apply_scenarios(
+            self.root, names, seed_logbook=False, seed_sessions=False, windows_only=True, now=at
+        )
 
     # -- reading it back -----------------------------------------------------
 

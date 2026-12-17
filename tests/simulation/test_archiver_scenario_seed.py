@@ -1467,6 +1467,17 @@ class TestApplyRebuildsTheArchive:
         seeded_at = collection.find_one({"_id": MANIFEST_ID})["seeded_at"]
         assert seeded_at.replace(tzinfo=UTC) == T1
 
+    def test_the_summary_counts_the_generated_history_and_the_rewritten_windows(self, project):
+        root, _collection = project
+
+        result = apply_scenarios(root, ["burst"], seed_logbook=False, now=T1)
+
+        summary = result.archiver.describe()
+        assert result.archiver.generated > 0
+        assert result.archiver.updated > 0
+        assert f"{result.archiver.generated:,} samples of generated history" in summary
+        assert f"rewrote {result.archiver.updated:,} " in summary
+
     def test_samples_recorded_before_the_apply_are_gone(self, project):
         root, collection = project
         self._record(collection, T0 + timedelta(minutes=10))
