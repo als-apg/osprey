@@ -219,10 +219,9 @@ correct with on one side, the machine that disagrees with it on the other.
 
 - ``osprey sim apply --target standin <names>`` replaces the stand-in's set,
   ``--target va`` the simulator's. Without ``--target`` the command acts on
-  the default target, the deployment's own, and its output names the
-  instance. When the default target is the stand-in and this deployment runs
-  no stand-in, ``osprey sim apply`` and ``osprey sim list`` refuse and ask for
-  ``--target va``.
+  the default target when that is one of the two, else on ``va``, and its
+  output names the instance. A default target of ``standin`` on a deployment
+  that runs no stand-in is refused, with ``--target va`` as the fix.
 - ``osprey sim list --target standin`` marks the stand-in's active set, and
   ``osprey sim status`` prints the active set of the target it reports on.
 - A scenario file states where it starts: ``start: true`` on every instance,
@@ -458,7 +457,7 @@ default set, and by every ``osprey sim apply`` on ``va``. An apply replaces the
 past sessions earlier scenarios laid down with the ones the applied set states:
 a set without ``demo-history`` leaves none. Sessions the operators started are
 kept. The Web Terminal lays the new ones down when it next lists sessions; a
-session the agent is on is removed once the operator moves to another.
+session still open goes at a later listing, once nothing holds it.
 
 A session's plots are drawn from the machine's model, whose engines are
 installed in the Virtual Accelerator's image, so that deploy draws them in a
@@ -478,12 +477,10 @@ simulated machine shows now. ``nominal`` is always in the active set.
    entries you or the agent wrote since the last apply, and reseeds the
    logbook from the active scenarios. A logbook that holds entries ingested
    from a facility logbook is left as it is, and the command says so. It also
-   rebuilds the stored archive: the generated history is recomputed for the
-   applied set up to the apply time, and the recorded history, every sample
-   taken from the running machine before the apply, is deleted. It replaces
-   the past sessions of earlier scenarios too. The command asks before the
-   purge and the rebuild, unless you pass ``--yes``. To leave the stores and
-   the past sessions untouched, pass ``--no-seed``.
+   rebuilds the stored archive, deleting every sample recorded from the
+   running machine, and replaces the past sessions of earlier scenarios. The
+   command asks before the purge and the rebuild, unless you pass ``--yes``.
+   To leave the stores and the past sessions untouched, pass ``--no-seed``.
 
 To switch the simulated machine to the ``vacuum-burst`` scenario, run these
 commands in order:
@@ -500,8 +497,7 @@ commands in order:
    replaces the active set with the names you give it, plus ``nominal``. It
    then purges and reseeds the logbook, rebuilds the archive and replaces the
    past sessions. A stored archive has to be up for that rebuild (``osprey
-   up``); one no deploy has seeded yet is left for the deploy to seed. Live
-   values, history and narrative now tell one story.
+   up``). Live values, history and narrative now tell one story.
 #. Check the simulator with ``osprey sim status``. It shows each served
    simulated model's status and the log it writes, and names the models the
    facility declares that this deployment does not run.
@@ -1833,10 +1829,9 @@ it already covers them.
 Every seeded value is read from the machine's model, and the model's engines
 are installed in the Virtual Accelerator's image. So ``osprey up`` writes the
 seed in a one-shot job in that image. ``osprey sim apply`` rebuilds the archive
-through the same job, and needs the store up to do it. The rebuild writes the
-generated history again under the applied set, ending at the apply time, and
-deletes the recorded history: after an apply, everything in the archive is the
-set's.
+through the same job, and needs the store up to do it. The rebuild generates
+the history again under the applied set, up to the apply time, and deletes the
+recorded history: after an apply, everything in the archive is the set's.
 
 **The recorded present.** From then on the recorder samples the machine every
 10 seconds and stores what answered. A setpoint you write is readable out of the
