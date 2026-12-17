@@ -1127,15 +1127,18 @@ jobs:
         key: ${{ steps.playwright-key.outputs.key }}
 
     # `loadfile`: a file's tests share module fixtures. Every browser-marked module but those
-    # visual-theming-agent runs.
+    # visual-theming-agent runs. The slowest test takes about a minute and the step 14 to 18: a test
+    # stuck far past that fails at --timeout with its name and every thread's stack (`signal`, as in
+    # the unit lane), and the step cap ends anything else stuck before the runner is lost.
     - name: Run behavioral theming suite
+      timeout-minutes: 30
       run: |
         uv run pytest -n 4 --dist loadfile -m browser tests/interfaces tests/docs/screenshots \
           --ignore=tests/interfaces/test_watchdog_e2e.py \
           --ignore=tests/interfaces/web_terminal/test_auth_login_browser.py \
           --ignore=tests/interfaces/web_terminal/test_ariel_embedded_agent_browser.py \
           --ignore=tests/interfaces/design_system/test_visual.py \
-          -v --tb=short
+          -v --tb=short --timeout=600 --timeout-method=signal
 
   visual-theming-agent:
     # Playwright.
