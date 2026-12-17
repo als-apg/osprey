@@ -39,6 +39,7 @@ from osprey_connectors.types import CONTROL_TARGETS
 from .repo_resolver import find_repo_root, repo_option
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
+    from osprey.services.ariel_search.cli_operations import PurgeInfo
     from osprey_connectors.simulation.view import SimulatorView
 
 logger = get_logger("sim")
@@ -465,6 +466,7 @@ def apply_command(
     Active scenarios must touch disjoint channel sets. Seeding purges and
     reseeds the ARIEL logbook, and rewrites the affected windows of the stored
     archive, so the narrative and the history both match the active telemetry.
+    A logbook that holds entries ingested from a facility logbook is left as it is.
     Use --no-seed-logbook or --no-seed-archiver to leave one of them alone, or
     --no-seed for both.
 
@@ -531,10 +533,17 @@ def apply_command(
             raise SystemExit(1) from None
 
     if seed_logbook and not yes and ariel_config:
-        from osprey.services.ariel_search.cli_operations import get_purge_info
+        from osprey.services.ariel_search.cli_operations import (
+            get_purge_info,
+            ingested_entry_count,
+        )
 
+        info: PurgeInfo | None
         try:
             info = asyncio.run(get_purge_info(ariel_config, store_deadline_s=_STORE_DEADLINE_S))
+            # A logbook with facility entries is not purged, so there is nothing to confirm.
+            if asyncio.run(ingested_entry_count(ariel_config, store_deadline_s=_STORE_DEADLINE_S)):
+                info = None
         except Exception:
             info = None  # DB unreachable — apply will surface the error below
         if info is not None:
@@ -591,6 +600,11 @@ def apply_command(
         return
     if not seed_logbook:
         output.note("(logbook unchanged)")
+    elif result.ingested_entries:
+        output.note(
+            f"(logbook unchanged: it holds {result.ingested_entries:,} entries "
+            "ingested from a facility logbook)"
+        )
     elif result.logbook_seeded:
         output.report(f"✓ Seeded {result.logbook_seeded} logbook entries (purged and reseeded).")
     elif ariel_config is None:

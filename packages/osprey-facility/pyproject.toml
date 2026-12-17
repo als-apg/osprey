@@ -28,6 +28,12 @@ mml = [
     "scipy>=1.17.1",
     "accelerator-toolbox>=0.8.0",
 ]
+# The pyaml layer: reading a pyAML configuration and the lattice it names. The
+# pin is string-equal to the framework's and pyaml-cs-osprey's.
+pyaml = [
+    "accelerator-middle-layer-apg==0.4.0.post1",
+    "accelerator-toolbox>=0.8.0",
+]
 
 [project.urls]
 Repository = "https://github.com/als-apg/osprey"

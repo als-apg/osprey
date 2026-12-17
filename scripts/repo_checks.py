@@ -347,6 +347,7 @@ _MACOS_RUNS = (
     # Real children signalled, killed or reaped: process groups, signal delivery,
     # fork, ptys and the event loop's child watcher.
     "packages/osprey-connectors/tests/osprey_connectors_tests/process/test_process.py",
+    "packages/osprey-connectors/tests/osprey_connectors_tests/test_run_lock.py",
     "tests/cli/test_agent_record_cmd.py::test_a_clickhouse_project_with_no_stack_is_refused_naming_the_fix",
     "tests/cli/test_agent_record_cmd.py::test_export_on_a_no_stack_project_runs_catch_up_and_leaves_no_process",
     "tests/cli/test_agent_record_cmd.py::test_health_on_a_no_stack_project_answers_from_the_record_and_leaves_no_process",
@@ -427,7 +428,6 @@ _MACOS_RUNS = (
     "tests/mcp_server/test_switch_lifecycle.py::TestSuccessfulSwitch::test_a_reconcile_with_no_child_adopts_and_spawns_nothing",
     "tests/mcp_server/test_switch_lifecycle.py::TestSuccessfulSwitch::test_the_new_child_serves_reads_on_its_own_target",
     "tests/mcp_server/test_switch_lifecycle.py::TestSuccessfulSwitch::test_the_previous_child_process_actually_exits",
-    "tests/pyaml_cs_osprey/test_run_tool.py::TestRunLock::test_a_second_run_on_the_target_is_busy_and_never_calls_the_tool",
     "tests/pyaml_cs_osprey/test_run_tool.py::TestSigintAbort::test_sigint_abort_stops_script",
     "tests/pyaml_cs_osprey/test_run_tool.py::TestSigintAbort::test_sigint_during_span_aborts",
     "tests/pyaml_cs_osprey/test_run_tool.py::TestSigintAbort::test_sigint_in_nested_run_aborts_outer",

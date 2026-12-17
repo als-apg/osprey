@@ -76,17 +76,17 @@ def test_a_serving_value_outside_the_two_venues_is_refused() -> None:
     errors = limits_block_errors(
         {
             "control_system.type": "virtual_accelerator",
-            "control_system.connector.virtual_accelerator.serving": "container",
+            "control_system.connector.virtual_accelerator.serving": "mock",
         }
     )
 
     assert len(errors) == 1
-    assert "'container'" in errors[0]
-    assert "served | in_process" in errors[0]
+    assert "'mock'" in errors[0]
+    assert "'container' or 'in_process'" in errors[0]
 
 
 def test_in_process_on_a_deployment_of_another_type_is_refused() -> None:
-    """On an ``epics`` deployment ``va`` is the served container (and the leaf
+    """On an ``epics`` deployment ``va`` runs in its container (and the leaf
     would otherwise flip the host child that states its own type)."""
     errors = limits_block_errors(
         {
@@ -96,7 +96,7 @@ def test_in_process_on_a_deployment_of_another_type_is_refused() -> None:
     )
 
     assert len(errors) == 1
-    assert "on this deployment `va` is the served container" in errors[0]
+    assert "on this deployment `va` runs in its container" in errors[0]
 
 
 @pytest.mark.parametrize(

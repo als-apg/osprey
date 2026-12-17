@@ -259,7 +259,15 @@ class ViewContext:
             read by a named monitor, or ``None`` when the model has no design
             optics or a magnet has no column.
         matrix_drives_a_correction: Whether a matrix can drive a two-plane
-            correction.
+            correction; superseded by ``matrix_rank``.
+        matrix_rank: The rank of a matrix; a two-plane correction needs
+            rank two.
+
+    A context gives ``matrix_rank`` or ``matrix_drives_a_correction``; given
+    both, the rank decides.
+
+    Raises:
+        TypeError: The context gives neither.
     """
 
     model: str
@@ -270,7 +278,12 @@ class ViewContext:
     present: frozenset[str]
     alphac: float | None
     tuning_matrix: Callable[[str, str], Mapping[str, Any] | None]
-    matrix_drives_a_correction: Callable[[Mapping[str, Any]], bool]
+    matrix_drives_a_correction: Callable[[Mapping[str, Any]], bool] | None = None
+    matrix_rank: Callable[[Mapping[str, Any]], int] | None = None
+
+    def __post_init__(self) -> None:
+        if self.matrix_rank is None and self.matrix_drives_a_correction is None:
+            raise TypeError("a ViewContext needs matrix_rank or matrix_drives_a_correction")
 
 
 @dataclass(frozen=True)
@@ -281,10 +294,13 @@ class ViewSection:
         fields: The tool section's keys after its ``type`` and ``name``; the
             measurement-file values of the kind's ``tool_keys`` follow them.
         devices: Further devices, written after every kind's tool section.
+        notes: Why the writer left a device out, one sentence each; the build
+            prints each as a note naming the model.
     """
 
     fields: Mapping[str, Any] = field(default_factory=dict)
     devices: Sequence[Mapping[str, Any]] = ()
+    notes: Sequence[str] = ()
 
 
 @dataclass(frozen=True)
@@ -849,6 +865,40 @@ _CHROMATICITY_CORRECTION = KindTool(
 _CHROMATICITY_MONITOR_TYPE = "pyaml.tuning_tools.chromaticity_monitor"
 
 
+#: The rank a tune or chromaticity response matrix needs to drive a correction
+#: of both planes.
+_CORRECTION_RANK = 2
+
+
+def _correction(
+    context: ViewContext, matrix: Mapping[str, Any] | None, what: str, missing: str | None
+) -> tuple[bool, list[str]]:
+    """Whether the view gets the ``what`` correction, and the note when it does not.
+
+    ``missing`` names the device the view lacks for the matrix, or ``None``.
+    """
+    if missing is not None:
+        return False, [f"no {what} correction: the view has no {missing}"]
+    if matrix is None:
+        return False, [
+            f"no {what} correction: the design optics give no {what} response for every magnet"
+        ]
+    if context.matrix_rank is None:
+        assert context.matrix_drives_a_correction is not None  # __post_init__ holds one
+        if context.matrix_drives_a_correction(matrix):
+            return True, []
+        return False, [
+            f"no {what} correction: its response matrix cannot drive a two-plane correction"
+        ]
+    rank = context.matrix_rank(matrix)
+    if rank < _CORRECTION_RANK:
+        return False, [
+            f"no {what} correction: its response matrix has rank {rank}, and a "
+            f"two-plane correction needs rank {_CORRECTION_RANK}"
+        ]
+    return True, []
+
+
 def _trm_matrix(context: ViewContext) -> Mapping[str, Any] | None:
     if "tune_monitor" not in context.present:
         return None
@@ -872,7 +922,9 @@ def _matrix_text(matrix: Mapping[str, Any] | None) -> str | None:
 def _trm_section(context: ViewContext) -> ViewSection:
     devices: list[Mapping[str, Any]] = []
     matrix = _trm_matrix(context)
-    if matrix is not None and context.matrix_drives_a_correction(matrix):
+    missing = None if "tune_monitor" in context.present else "tune monitor"
+    corrects, notes = _correction(context, matrix, "tune", missing)
+    if corrects:
         devices.append(
             {
                 "type": _TUNE_CORRECTION.type,
@@ -888,6 +940,7 @@ def _trm_section(context: ViewContext) -> ViewSection:
             "betatron_tune_name": context.devices["tune_monitor"],
         },
         devices,
+        notes,
     )
 
 
@@ -906,7 +959,15 @@ def _crm_section(context: ViewContext) -> ViewSection:
             }
         )
     matrix = _crm_matrix(context)
-    if matrix is not None and context.matrix_drives_a_correction(matrix):
+    absent = [
+        name
+        for name, word in (("tune monitor", "tune_monitor"), ("RF plant", "rf_plant"))
+        if word not in context.present
+    ]
+    corrects, notes = _correction(
+        context, matrix, "chromaticity", " or ".join(absent) if absent else None
+    )
+    if corrects:
         devices.append(
             {
                 "type": _CHROMATICITY_CORRECTION.type,
@@ -922,6 +983,7 @@ def _crm_section(context: ViewContext) -> ViewSection:
             "chromaticity_name": names["chromaticity_monitor"],
         },
         devices,
+        notes,
     )
 
 

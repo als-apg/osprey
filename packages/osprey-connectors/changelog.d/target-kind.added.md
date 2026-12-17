@@ -1,0 +1,1 @@
+`types.target_kind(config, target)` answers `real`, `rehearsal` or `virtual` from the full config, and `types.serving_value_error(value)` says what is wrong with a venue value and what to write instead.

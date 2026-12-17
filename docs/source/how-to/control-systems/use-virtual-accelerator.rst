@@ -272,9 +272,9 @@ two venues. Where it runs is a setting under its connector block:
      type: virtual_accelerator
      connector:
        virtual_accelerator:
-         serving: in_process   # or: served (the default)
+         serving: in_process   # or: container (the default)
 
-- ``served`` --- the simulator's container, serving the facility's channels over
+- ``container`` --- the simulator's container, serving the facility's channels over
   Channel Access and PVAccess and answering the model RPC. This is the default
   whenever the type is stated, and what the rest of this page describes.
 - ``in_process`` --- the same simulator view and composite, run inside the
@@ -284,8 +284,8 @@ two venues. Where it runs is a setting under its connector block:
 A config whose ``control_system:`` section states no ``type`` gets the simulator
 in process, and its ``serving`` leaf is not read: a section that names nothing
 dials nothing. ``serving: in_process`` is refused on a deployment whose own type
-is not ``virtual_accelerator``; on such a deployment the ``va`` target is the
-served container.
+is not ``virtual_accelerator``; on such a deployment the ``va`` target runs in
+its container. ``served``, the old name of ``container``, is refused.
 
 An environment with no containers to depend on can run the tutorial on the
 simulator in process:
@@ -305,7 +305,7 @@ let one start and fail, the stack refuses earlier:
   draft, but the queue will not hold them.
 - Both the panels and the agent report a browse-only deployment, with the
   exact command that flips it back
-  (``osprey set config.control_system.connector.virtual_accelerator.serving=served``).
+  (``osprey set config.control_system.connector.virtual_accelerator.serving=container``).
 
 Everything that is not a plan --- channel reads and writes, the archiver, the
 Channel Finder --- works as before. The ``epics`` block keeps its production
@@ -324,7 +324,7 @@ simply stops growing, and it ages out under the retention window as usual.
 ``osprey health`` will report the archive as **stale** once the newest sample is
 older than the freshness threshold. Stale is a warning, not an error: it is the
 honest answer to "is this archive still being written". Flipping back to
-``served`` restarts recording within a poll too.
+``container`` restarts recording within a poll too.
 
 A stand-in beside the simulator changes none of this: it is never what the
 recorder samples.
@@ -469,12 +469,14 @@ simulated machine shows now. ``nominal`` is always in the active set.
 
 .. warning::
 
-   ``osprey sim apply`` deletes every entry in the ARIEL logbook and reseeds
-   the logbook from the active scenarios. It also rewrites windows of the
-   stored archive. On a virtual-accelerator deployment, those windows can
-   hold samples recorded from the running machine. The command asks before
-   each of these, unless you pass ``--yes``. To leave both stores untouched,
-   pass ``--no-seed``.
+   ``osprey sim apply`` deletes every entry in the ARIEL logbook, including
+   entries you or the agent wrote since the last apply, and reseeds the
+   logbook from the active scenarios. A logbook that holds entries ingested
+   from a facility logbook is left as it is, and the command says so. It also
+   rewrites windows of the stored archive. On a virtual-accelerator
+   deployment, those windows can hold samples recorded from the running
+   machine. The command asks before each of these, unless you pass
+   ``--yes``. To leave both stores untouched, pass ``--no-seed``.
 
 To switch the simulated machine to the ``vacuum-burst`` scenario, run these
 commands in order:
@@ -1639,8 +1641,11 @@ turn record that is not a float, and an input whose
 ``engine`` is not one ``{signal: ...}`` the ring reads. The model fails to
 build, with the text in its status channel, when an ``rf_switch`` is wired
 over a deck with no RF cavity. The container refuses to start when an array
-is larger than the configuration's ``max_array_bytes`` at 8 bytes a sample,
-naming the channel and both sizes.
+is larger than the configuration's ``max_array_bytes``, naming the channel and
+both sizes. A sample counts as Channel Access carries it: 8 bytes for a
+waveform of a float ``element_type``, which is every waveform that states
+none, and of ``uint32``; 4 bytes for ``uint16`` and ``int32``; 2 for
+``int16``; 1 for ``uint8`` and ``int8``.
 
 **The response matrix.** ``model_response_matrix`` takes ``kind``, in the
 Python executor tool (:doc:`/reference/contracts/python-executor`) and in
@@ -1865,8 +1870,10 @@ current pulse — is archived beside the scalars, not among them:
   tail cadence: **every 60 seconds** at the shipped defaults
   (``tail_cadence_sec``). Neither writes one at the 10-second scalar cadence, so
   the hot span holds no denser waveform history than the rest of the window. The
-  build requires the recorder's waveform cadence (``recorder_tail_cadence_sec``)
+  build requires the recorder's tail cadence (``recorder_tail_cadence_sec``)
   to equal the seed's, so both write one history on one grid.
+  ``waveform_cadence_sec`` archives waveforms less often than that; see
+  :ref:`va-archive-waveform-cadence`.
 - **raw reads only.** The archiver connector returns a waveform channel's value
   as ``list[float]``, every stored trace in range, unbinned. Raw is the only
   processing defined for a waveform; asking for an average, a min/max or any
@@ -1882,6 +1889,123 @@ current pulse — is archived beside the scalars, not among them:
 The EPICS archiver connector does not support arrays: reading a waveform PV
 through it is refused with ``Waveform PVs not supported``. Waveform history is
 only available from the store this stack deploys.
+
+.. _va-archive-waveform-size:
+
+Large waveforms
+~~~~~~~~~~~~~~~
+
+The store holds a trace as one document, and one document holds at most
+1,000,000 elements. Two keys of the ``va_archiver:`` block say what the
+archive does with a large waveform, an image for example:
+
+.. code-block:: yaml
+
+   va_archiver:
+     waveform_max_elements: 500000   # largest waveform archived as it is
+     waveform_oversize: omit         # a larger one: omit | downsample
+
+``waveform_max_elements`` is the most elements a waveform may have to be
+archived as it is. The default is 500,000, half of what one document holds, and
+the build refuses a value above 1,000,000. ``waveform_oversize`` says what
+happens to a larger waveform:
+
+- ``omit`` (the default) leaves the channel out of the archive. The simulator
+  still serves it; it has no history.
+- ``downsample`` stores the channel as block means.
+
+The seed and the recorder apply the same rule, so the history is the same on
+both sides of the first deploy. Neither mode is silent: ``osprey build``, the
+seed job's log and the recorder's log each name every such channel with its
+size, the limit and, for a reduced one, the factors:
+
+.. code-block:: text
+
+   waveform CAM:image (1,442,820 elements, shape [1038, 1390]) is above va_archiver.waveform_max_elements (500,000) and is archived as block means: factors [2, 2], stored shape [519, 695], 360,705 elements (va_archiver.waveform_oversize: downsample)
+
+**How a waveform is reduced.** The channel's ``shape`` is cut into blocks of
+the same length along every axis, and each block is stored as the mean of its
+elements. The block length is the smallest that brings the result to the limit
+or below, so the stored trace is the largest one of the channel's proportions
+that fits. Where the length of an axis is not a multiple of the block length,
+the last block of that axis is shorter and its mean is taken over the elements
+it has: nothing is dropped and nothing is counted twice. An axis shorter than
+the block length becomes one block. A one-dimensional waveform is reduced the
+same way along its one axis. The means are stored as 64-bit floats whatever the
+channel's ``element_type``, because the mean of integers is seldom an integer;
+a float holds it without rounding.
+
+**What a reader sees.** A reduced document states its reduction, and every read
+passes it on in place of the live channel's shape:
+
+.. code-block:: json
+
+   {"shape": [1038, 1390], "stored_shape": [519, 695], "factors": [2, 2], "values": "mean"}
+
+``shape`` is the live channel's shape, ``stored_shape`` the shape of each
+returned trace (flat, row-major), ``factors`` the block length along each axis.
+The archiver connector's ``get_data`` returns it in the frame's
+``attrs["waveform_reductions"]``, by channel. ``archiver_read`` returns it as
+``reduction`` in the channel's summary entry and in its series in the data
+file, and names the reduced channels in ``summary.waveforms.reduced``.
+``archiver_downsample`` and the gallery's chart data carry the same
+``reduction``. A waveform archived whole states no reduction.
+
+Changing either key changes what the archive holds, so the next ``osprey up``
+reseeds it.
+
+.. _va-archive-waveform-cadence:
+
+How often a waveform is archived
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A trace is a document of its own for each channel and instant, so the size of
+an archive of images is set by how often a trace is stored. One key of the
+``va_archiver:`` block states it, apart from the cadence of the scalars:
+
+.. code-block:: yaml
+
+   va_archiver:
+     waveform_oversize: downsample
+     waveform_max_elements: 16000
+     waveform_cadence_sec: 3600     # one trace an hour
+
+``waveform_cadence_sec`` is the seconds between the archived traces of every
+waveform channel, reduced or whole, pulsed or held. Left out, it is
+``tail_cadence_sec``, which is what the archive did before the key existed. It
+must be a whole multiple of ``tail_cadence_sec``: every trace then sits on an
+instant that also holds a sample of each scalar, so a read of a waveform beside
+a scalar finds both at the trace's instant. The scalars keep their own two
+cadences.
+
+The seed and the recorder follow the key alike. Every trace is kept for
+``retention_days``; the hot span holds no denser traces, as before. Changing
+the key changes what the archive holds, so the next ``osprey up`` reseeds it.
+
+Where a waveform is stored as block means, ``osprey build`` states the cadence
+in force, the documents it makes of one channel over the retention window and
+their size as the store receives them, before it compresses them:
+
+.. code-block:: text
+
+   a waveform is archived every 3,600 s (va_archiver.waveform_cadence_sec) over 30 days: 720 documents a channel
+   waveform CAM:image: 720 documents of [104, 139] block means, about 148.2 MB
+   1 archived waveform: about 148.2 MB before the store compresses it
+
+The build warns, and goes on, where the archived waveforms together are above
+100 GB before compression. The store compresses an image to between a sixth and
+a third, so such an archive is tens of gigabytes on disk or more, which a
+volume should be given on purpose. The seed job logs the same lines.
+
+.. warning::
+
+   A reduced image is still a large document. At the default cadence (one a
+   minute for 30 days) the archive writes 43,200 documents per channel.
+   Forty-six cameras of 1038 x 1390 16-bit pixels reduced to the default limit
+   are then about 1.8 TB on disk; reduced to 16,000 elements they are still
+   about 130 GB. Before turning ``downsample`` on for images, set
+   ``waveform_cadence_sec``, lower ``waveform_max_elements`` or shorten
+   ``retention_days``, and give the store's volume the room.
 
 What the archive will not claim
 -------------------------------

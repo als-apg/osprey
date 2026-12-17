@@ -211,6 +211,7 @@ REFUSING: dict[str, list[list[str]]] = {
     "facility validate": [["facility", "validate", "--repo", "{repo}"]],
     "facility show": [["facility", "show", "--repo", "{repo}"]],
     "facility import mml": [["facility", "import", "mml", "{export}", "--repo", "{repo}"]],
+    "facility import pyaml": [["facility", "import", "pyaml", "{export}", "--repo", "{repo}"]],
     "facility import list": [["facility", "import", "list", "{export}", "--repo", "{repo}"]],
     "facility import relations": [
         ["facility", "import", "relations", "{export}", "--layer", "cables", "--repo", "{repo}"]

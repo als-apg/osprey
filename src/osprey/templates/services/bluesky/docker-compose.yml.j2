@@ -727,6 +727,11 @@ services:
     state: its directories in the two zones, bound below. #}
       OSPREY_SPOOL_DIR: {{ osprey_service_container_spool_dir }}/{{ qserver }}
       OSPREY_STATE_DIR: {{ osprey_service_container_state_dir }}/{{ qserver }}
+{#- The guarded-run root, bound below: a plan takes its target's run lock there
+    at its first write, so a plan and a script or pyAML measurement on one
+    target exclude each other. The manager runs as root, so no group is joined
+    to write the lock file. #}
+      OSPREY_GUARDED_RUN_DIR: {{ osprey_service_container_guarded_run_dir }}
       TZ: {{ system.timezone }}
 {%- if svc.target %}
       # Same lane identity as the bridge's, for the same reason: the RunEngine
@@ -897,6 +902,9 @@ services:
     no group step. #}
       - {{ osprey_spool_mount_source }}/{{ qserver }}:{{ osprey_service_container_spool_dir }}/{{ qserver }}
       - {{ osprey_state_zone_mount_source }}/{{ qserver }}:{{ osprey_service_container_state_dir }}/{{ qserver }}
+      # The deployment's guarded-run root, read-write: the run lock a plan
+      # holds on its target from its first write to its end.
+      - {{ osprey_guarded_run_mount.source }}:{{ osprey_service_container_guarded_run_dir }}
       # Plan/device permissions for the RE Manager. Without this file the
       # manager knows only a `root` group and rejects every request the bridge
       # makes as "Unknown user group: 'primary'" — see the file's own header

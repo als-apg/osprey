@@ -511,6 +511,89 @@ def test_a_malformed_source_text_test_is_refused(case: Case, entry: Any) -> None
         compat.source_text_tests(case.package, _table(case, [], **{"source-text-tests": [entry]}))
 
 
+_CONTRACT = "tests/osprey_connectors_tests/contract_v1/test_a.py::test_b"
+
+
+@pytest.mark.parametrize(
+    "entries",
+    [
+        {"tests/connectors/test_a.py::test_b": "reason"},
+        {f"{_CONTRACT}::c": "reason"},
+        {_CONTRACT: ""},
+        {_CONTRACT: "   "},
+        {_CONTRACT: 3},
+        [_CONTRACT],
+    ],
+)
+def test_a_malformed_retired_contract_test_is_refused(entries: Any) -> None:
+    table = _table(CONNECTORS, [], **{"retired-contract-tests": entries})
+    with pytest.raises(ValueError, match="node ids to a reason"):
+        compat.retired_contract_tests(compat.CONNECTORS, table)
+
+
+def test_a_retired_contract_test_names_one_parameter_with_its_reason() -> None:
+    entries = {f"{_CONTRACT}[virtual_accelerator]": "pins a retired spelling"}
+    table = _table(CONNECTORS, [], **{"retired-contract-tests": entries})
+    assert compat.retired_contract_tests(compat.CONNECTORS, table) == entries
+
+
+def test_the_contract_tag_is_the_freeze_guards() -> None:
+    freeze = _load(
+        "check_connectors_v1_freeze", REPO_ROOT / "scripts" / "check_connectors_v1_freeze.py"
+    )
+    assert compat.V1_CONTRACT_TAG == freeze.V1_CONTRACT_TAG
+
+
+_CONTRACT_FILE = "tests/osprey_connectors_tests/contract_v1/test_write_channel_access.py"
+
+
+def _with_the_contract_tag() -> None:
+    if not compat.has_tag(REPO_ROOT, compat.V1_CONTRACT_TAG):
+        pytest.skip("the clone lacks the V1 contract tag")
+
+
+def test_a_retired_contract_test_the_tag_does_not_define_is_a_problem() -> None:
+    """A misspelled id would deselect nothing, and the lane would go red for a reason
+    the list claims to have stated."""
+    _with_the_contract_tag()
+    listed = {
+        f"{_CONTRACT_FILE}::test_write_channel_confirms_the_value_the_ioc_now_holds[x]": "kept",
+        f"{_CONTRACT_FILE}::test_no_such_test[virtual_accelerator]": "misspelled",
+        "tests/osprey_connectors_tests/contract_v1/test_no_such_file.py::test_x": "no file",
+    }
+    found = compat.missing_contract_tests(listed, root=REPO_ROOT)
+    assert len(found) == 2, found
+    assert any("test_no_such_test" in problem for problem in found)
+    assert any("test_no_such_file.py" in problem for problem in found)
+    assert all(compat.V1_CONTRACT_TAG in problem for problem in found)
+
+
+def test_the_retired_contract_tests_all_name_a_test_at_the_tag() -> None:
+    _with_the_contract_tag()
+    listed = compat.retired_contract_tests(compat.CONNECTORS)
+    assert compat.missing_contract_tests(listed, root=REPO_ROOT) == []
+
+
+def test_without_the_contract_tag_nothing_is_checked(tmp_path: Path) -> None:
+    listed = {f"{_CONTRACT_FILE}::test_no_such_test": "misspelled"}
+    assert compat.missing_contract_tests(listed, root=tmp_path) == []
+
+
+def test_check_fails_on_a_retired_contract_test_the_tag_does_not_define(
+    monkeypatch, capsys
+) -> None:
+    _with_the_contract_tag()
+    real = compat.retired_contract_tests
+
+    def misspelled(package, document=None, *, root=REPO_ROOT):
+        listed = real(package, document, root=root)
+        return {**listed, f"{_CONTRACT_FILE}::test_no_such_test": "misspelled"}
+
+    monkeypatch.setattr(compat, "retired_contract_tests", misspelled)
+    assert compat.main(["--package", "connectors", "check"]) == 1
+    assert "test_no_such_test" in capsys.readouterr().err
+
+
 def test_the_pyaml_backend_declares_the_framework_floor() -> None:
     """pyaml-cs-osprey imports the connectors too, so it states the same floor."""
     with PYAML_PYPROJECT.open("rb") as handle:
@@ -593,7 +676,8 @@ def test_the_plan_job_output_names_every_key(
     monkeypatch.setattr(compat, "reachable_tags", _head_tags(case))
     assert compat.main(["--package", case.package.key, "github-output"]) == 0
     pairs = dict(line.split("=", 1) for line in output.read_text().splitlines())
-    assert set(pairs) == {"matrix", "floor", "floor-applicable"}
+    assert set(pairs) == {"matrix", "floor", "floor-applicable", "floor-reason"}
+    assert (pairs["floor-reason"] == "") == (pairs["floor-applicable"] == "true")
     frameworks = compat.supported_frameworks(case.package)
     assert json.loads(pairs["matrix"]) == compat.matrix(case.package, frameworks)
     assert pairs["floor"] == (compat.floor(case.package) or "")
@@ -669,6 +753,7 @@ def _scratch_root(
     facility: list[str] | None = None,
     facility_retired: list[str] | None = None,
     connectors: list[str] | None = None,
+    connectors_extra: str = "",
     tags: tuple[str, ...] | list[str] = (),
 ) -> Path:
     """A repository holding the root and both packages' pyprojects, tagged ``tags``."""
@@ -677,15 +762,15 @@ def _scratch_root(
     (root / "pyproject.toml").write_text(
         f'[project]\nname = "scratch"\ndependencies = {_toml_list(dependencies)}\n'
     )
-    for dist, listed, retired in (
-        ("osprey-facility", facility or [], facility_retired or []),
-        ("osprey-connectors", connectors or [], []),
+    for dist, listed, retired, extra in (
+        ("osprey-facility", facility or [], facility_retired or [], ""),
+        ("osprey-connectors", connectors or [], [], connectors_extra),
     ):
         package = root / "packages" / dist
         package.mkdir(parents=True)
         (package / "pyproject.toml").write_text(
             f"[tool.{dist}.compat]\nframeworks = {_toml_list(listed)}\n"
-            f"retired = {_toml_list(retired)}\n"
+            f"retired = {_toml_list(retired)}\n{extra}"
         )
     subprocess.run([*_GIT, "init", "-q", str(root)], check=True, timeout=60)
     subprocess.run([*_GIT, "-C", str(root), "add", "."], check=True, timeout=60)
@@ -783,3 +868,71 @@ def test_a_facility_release_after_the_cutoff_must_be_listed_or_retired(
         tmp_path / "b", _HEAD_DEPENDENCIES, facility_retired=["2026.12.0"], tags=tags
     )
     assert compat.main(["--package", "facility", "--root", str(retired), "check"]) == 0
+
+
+# -- a connectors floor the framework at HEAD has outgrown ------------------------
+
+_PENDING = "the framework at HEAD imports default_target, which no release carries yet"
+
+
+def test_a_pending_floor_is_read_from_the_connectors_table() -> None:
+    assert compat.floor_pending(_table(CONNECTORS, [])) is None
+    assert compat.floor_pending(_table(CONNECTORS, [], **{"floor-pending": _PENDING})) == _PENDING
+
+
+@pytest.mark.parametrize("value", ["", "   ", 3, ["a reason"], {"why": "x"}])
+def test_a_pending_floor_without_a_reason_is_refused(value: Any) -> None:
+    with pytest.raises(ValueError, match="floor-pending must state why"):
+        compat.floor_pending(_table(CONNECTORS, [], **{"floor-pending": value}))
+
+
+def test_a_pending_floor_is_refused_once_a_newer_connectors_release_is_tagged() -> None:
+    floor = CONNECTORS.first
+    tags = [*CONNECTORS.today, _tag(CONNECTORS, floor)]
+    assert _problems(CONNECTORS, floor=floor, tags=tags, pending=_PENDING) == []
+    # A pre-release past the floor is not the release that ends the wait.
+    pre = [*tags, _tag(CONNECTORS, "2026.10.1rc1")]
+    assert _problems(CONNECTORS, floor=floor, tags=pre, pending=_PENDING) == []
+    newer = [*tags, _tag(CONNECTORS, "2026.10.1")]
+    found = _problems(CONNECTORS, floor=floor, tags=newer, pending=_PENDING)
+    assert any("raise the floor to it and remove floor-pending" in p for p in found), found
+    assert _problems(CONNECTORS, floor=floor, tags=newer) == []
+
+
+@pytest.mark.parametrize("key", ["connectors", "facility"])
+def test_a_pending_connectors_floor_stands_both_floor_lanes_down(
+    key: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The facility lane installs the connectors floor too, so it waits on the same release."""
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    dependencies = ["osprey-connectors>=2026.11.15", "osprey-facility>=2026.12.0"]
+    tags = [*_HEAD_TAGS, "osprey-facility-v2026.12.0"]
+    extra = f"floor-pending = {json.dumps(_PENDING)}\n"
+    root = _scratch_root(
+        tmp_path, dependencies, connectors=["2026.11.0"], connectors_extra=extra, tags=tags
+    )
+    assert compat.main(["--package", key, "--root", str(root), "github-output"]) == 0
+    captured = capsys.readouterr()
+    pairs = dict(line.split("=", 1) for line in captured.out.splitlines())
+    assert pairs["floor-applicable"] == "false"
+    assert _PENDING in pairs["floor-reason"]
+    assert "2026.11.15" in pairs["floor-reason"]
+    assert pairs["floor-reason"] in captured.err
+
+    plain = _scratch_root(tmp_path / "plain", dependencies, connectors=["2026.11.0"], tags=tags)
+    assert compat.main(["--package", key, "--root", str(plain), "github-output"]) == 0
+    pairs = dict(line.split("=", 1) for line in capsys.readouterr().out.splitlines())
+    assert pairs["floor-applicable"] == "true"
+    assert pairs["floor-reason"] == ""
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_a_framework_tag_is_refused_while_the_floor_is_pending(case: Case) -> None:
+    """The framework at HEAD needs a connectors release first: tagging it alone ships an
+    osprey-framework whose floor cannot import it."""
+    tag = f"v{case.untagged}"
+    found = _problems(case, before_tagging=tag, pending=_PENDING)
+    assert any("release osprey-connectors and raise the floor first" in p for p in found), found
+    assert not any("raise the floor first" in p for p in _problems(case, before_tagging=tag))
+    # Without a tag about to be cut, the pending floor is not a problem by itself.
+    assert not any("raise the floor first" in p for p in _problems(case, pending=_PENDING))

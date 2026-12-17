@@ -42,7 +42,7 @@ import { installFocusTrap, removeFocusTrap } from '/design-system/js/focus-trap.
 import { isMacPlatform, paletteChord } from '/design-system/js/platform.js';
 import { scopedStorageKey } from '/design-system/js/storage-scope.js';
 import { hintFor } from './key-bindings.js';
-import { KIND_REAL, KIND_REHEARSAL, KIND_SIMULATOR, KIND_WORDS } from './control-target-facts.js';
+import { KIND_REAL, KIND_REHEARSAL, KIND_VIRTUAL, KIND_WORDS } from './control-target-facts.js';
 import { capabilitySentence, chipRow, starterPrompts } from './first-contact.js';
 import { createSpotlight } from './tour-spotlight.js';
 
@@ -272,8 +272,8 @@ const STEPS = [
         ' machine, a ',
         name(KIND_REHEARSAL),
         ' (a copy of the real controls — nothing moves), or a ',
-        name(KIND_SIMULATOR),
-        '.',
+        name(KIND_VIRTUAL),
+        ' accelerator.',
       ];
       const c = chipFacts();
       if (c) {

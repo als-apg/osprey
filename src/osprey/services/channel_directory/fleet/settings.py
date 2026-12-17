@@ -288,13 +288,13 @@ def resolve_fleet(config: Mapping[str, Any], block: Any) -> FleetSettings:
 def _targets(value: Any, control_system: Any) -> tuple[FleetTarget, ...]:
     from osprey_connectors.types import (
         CONTROL_TARGETS,
-        baseline_target,
         configured_targets,
+        default_target,
     )
 
     key = f"{FLEET_KEY}.targets"
     if value is None:
-        names = [baseline_target(control_system)]
+        names = [default_target(control_system)]
     else:
         if not isinstance(value, list) or not value:
             raise SectionError(key, "must be a non-empty list of target names")

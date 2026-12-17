@@ -103,6 +103,11 @@ selects one of those tests. The VA image
 is linux/amd64, so on Apple Silicon each cell boots it under emulation: leave memory
 for `--parallel` of them in the container VM.
 
+Each running cell holds one of five port blocks through a lock file in the system
+temp dir, so two `matrix.py` runs on one host take different blocks; at most five
+cells run on a host at once. A cell's pytest temporary roots live in a directory of
+the cell's own, removed when the cell ends.
+
 The plan-stack and chart-reading tests deploy a stack with a fixed project name and
 ports, so parallel cells take turns on a host-wide lock. A test's timeout and its
 reported time cover its call, not that wait or the stack build. A test that dies in

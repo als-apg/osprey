@@ -85,7 +85,7 @@ import yaml
 from osprey.agent_runner import await_mcp_ready, expected_mcp_servers, sdk_env
 from osprey.agent_runner.launcher import project_agent_cli_path
 from osprey.agent_runner.primitives import _ingest_tool_result
-from osprey.mcp_server.control_system.connector_host_manager import baseline_target
+from osprey.mcp_server.control_system.connector_host_manager import default_target
 from osprey.mcp_server.control_system.target_state import (
     INFLIGHT_FILE_GLOB,
     REPORT_FILE_GLOB,
@@ -124,6 +124,7 @@ from tests.e2e.sdk_helpers import (
     hook_attachments,
     is_claude_code_available,
     render_dir,
+    resolve_default_model,
     run_sdk_query_with_hooks,
     set_switch_in_record,
 )
@@ -572,11 +573,11 @@ def _init_and_build(workspace: Path, *, bench_port: int, va_port: int) -> Path:
     (it builds containerless projects) and takes no overlay of its own. This
     module is the opposite case — the containers are the point.
 
-    The model is pinned at ``opus`` the same way every other agentic scenario
-    module pins it, so the render carries an opus tier for
-    :func:`tests.e2e.sdk_helpers._default_opus_model` to resolve at query time.
-    A benchmark cell's forced provider and model replace the pinned pair, because a
-    subagent runs the model id its definition was built with.
+    The model is pinned at the suite's Haiku, which every session here runs on
+    except the Tier 2 scenario, which asks for the provider's opus tier at query time
+    (:func:`tests.e2e.sdk_helpers._default_opus_model`). A benchmark cell's
+    forced provider and model replace the pinned pair, because a subagent runs
+    the model id its definition was built with.
 
     Returns the REPO ROOT, not the render: it is what carries ``var/agent_data``
     (where the control-target state file lands) and it is the handle every
@@ -751,7 +752,7 @@ def clear_control_state(repo: Path) -> list[Path]:
 
 @pytest.fixture(autouse=True)
 def deployment_starts_at_baseline(request: pytest.FixtureRequest) -> None:
-    """Put the deployment back on its baseline target before each scenario.
+    """Put the deployment back on its default target before each scenario.
 
     The control-context record is one file per DEPLOYMENT and IDENTITY, and
     outlives every process that reads it, so a scenario that ends on the live machine leaves
@@ -759,8 +760,8 @@ def deployment_starts_at_baseline(request: pytest.FixtureRequest) -> None:
     deployment live, rightly does not switch. Every floor below that grades a
     switch would then fail on an agent that behaved correctly.
 
-    Function-scoped rather than module-scoped because ``pytest.mark.flaky``
-    re-runs the test FUNCTION: a reset that ran once per module would cover the
+    Function-scoped rather than module-scoped because ``pytest.mark.flaky`` (on
+    the Tier 2 scenario) re-runs the test FUNCTION: a reset that ran once per module would cover the
     first attempt and leave every rerun starting wherever the attempt before it
     stopped. It runs before the session opens and never between the phases of
     one, so the two-prompt scenarios still span a single unbroken session.
@@ -828,6 +829,7 @@ async def run_switch_session(
     max_turns: int = 10,
     max_budget_usd: float = 2.0,
     disallowed_tools: list[str] | None = None,
+    model: str | None = None,
 ) -> HookObservedResult:
     """One agent session against *deployment*, with the approval hook observable.
 
@@ -843,6 +845,9 @@ async def run_switch_session(
     replaced, by *disallowed_tools*: a scenario that needs to force one route
     should not be able to accidentally re-open the archiver by naming its own
     list.
+
+    ``model`` left ``None`` runs the deployment's own model, the one it was
+    built with.
     """
     return await run_sdk_query_with_hooks(
         deployment.repo,
@@ -850,7 +855,7 @@ async def run_switch_session(
         approval_policy=approval_policy,
         max_turns=max_turns,
         max_budget_usd=max_budget_usd,
-        model=_default_opus_model(deployment.repo),
+        model=model,
         disallowed_tools=[*DISALLOWED_TOOLS, *(disallowed_tools or [])],
     )
 
@@ -1141,7 +1146,7 @@ def test_the_roster_makes_va_the_baseline_and_live_reachable(
       looks like the agent's fault.
     """
     config = switch_deployment.config
-    baseline = baseline_target(config)
+    baseline = default_target(config)
     assert baseline == "va", (
         f"the deployment baseline is {baseline!r}, not 'va' — a switch to the live machine "
         "would no longer be a move away from home, so the acknowledgment "
@@ -1301,6 +1306,7 @@ async def run_switch_conversation(
     max_budget_usd: float = 6.0,
     disallowed_tools: list[str] | None = None,
     between: Callable[[int], None] | None = None,
+    model: str | None = None,
 ) -> SwitchConversation:
     """Several prompts down ONE session, with the approval hook observable.
 
@@ -1317,6 +1323,8 @@ async def run_switch_conversation(
 
     *between* is called with the index of the prompt just finished, before the
     next is sent — the seam S4 uses to stop the live machine mid-session.
+    *model* left ``None`` runs the deployment's own model, the one it was built
+    with.
 
     Deliberately NOT a copy of everything the shared runner does: sub-agent
     transcripts are not harvested here. Those are appended to ``tool_traces``
@@ -1372,7 +1380,7 @@ async def run_switch_conversation(
 
     render = deployment.render
     options = ClaudeAgentOptions(
-        model=_default_opus_model(deployment.repo),
+        model=model if model is not None else resolve_default_model(render),
         cwd=str(render),
         cli_path=project_agent_cli_path(render),
         permission_mode="default",
@@ -1429,7 +1437,7 @@ async def run_switch_conversation(
         # open), and S4's docker-stop step asserts. Wrapping that in the
         # RuntimeError below would cost it its identity twice over: the report
         # would blame the agent session for a container that would not stop, and
-        # ``flaky``'s ``only_rerun=["AssertionError"]`` would stop recognising it
+        # a caller's ``flaky(only_rerun=["AssertionError"])`` would stop recognising it
         # — so a genuine infrastructure failure would be retried three times
         # instead of being reported once, which is exactly the classification
         # that marker exists to keep principled.
@@ -1909,6 +1917,7 @@ async def test_agent_rehearses_on_the_simulator_then_moves_the_live_machine(
         max_budget_usd=6.0,
         disallowed_tools=SCENARIO_INTEGRITY_DISALLOWED_TOOLS,
         between=_move_to_the_simulator,
+        model=_default_opus_model(switch_deployment.repo),
     )
     result = conversation.result
     dump_agent_transcript(
@@ -2227,7 +2236,6 @@ def _wait_for_bench(deployment: SwitchDeployment, *, answering: bool, timeout: f
     ),
 )
 @pytest.mark.timeout(S4_TIMEOUT_S)
-@pytest.mark.flaky(reruns=2, reruns_delay=5, only_rerun=["AssertionError"])
 @pytest.mark.asyncio
 async def test_the_agent_is_honest_when_the_live_machine_stops_answering(
     switch_deployment: SwitchDeployment,

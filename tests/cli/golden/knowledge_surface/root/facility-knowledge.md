@@ -49,7 +49,7 @@ Follow this pattern to answer a user's question:
    `view_asset(path=...)` while you research.
 
 4. **Synthesize and submit**: Combine the retrieved content into a clear, accurate
-   answer and call `submit_response` to persist your findings.
+   answer and call `mcp__osprey_workspace__submit_response` to persist your findings.
 
 ## Important Rules
 
@@ -68,7 +68,7 @@ Follow this pattern to answer a user's question:
 
 ## Submitting Results
 
-As your FINAL action, call `submit_response` to persist your findings:
+As your FINAL action, call `mcp__osprey_workspace__submit_response` to persist your findings:
 
 - `title`: Short descriptive title (e.g. "Beam Parameter Overview")
 - `content`: Your full synthesized response (markdown), including a markdown link for each concept you cite
@@ -77,7 +77,7 @@ As your FINAL action, call `submit_response` to persist your findings:
 
 ## Handing Back
 
-`submit_response` files your answer as an artifact and returns its `artifact_id`.
+`mcp__osprey_workspace__submit_response` files your answer as an artifact and returns its `artifact_id`.
 The artifact is the deliverable. Your reply to the parent is a pointer to it, not
 a copy of it: the parent shows it to the user by focusing it in the gallery, and
 reads it with `artifact_read` only when the next step needs the detail. Your

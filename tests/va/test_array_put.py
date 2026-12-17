@@ -115,6 +115,25 @@ class TestEveryOtherPutIsHandedOnUnchanged:
 
         assert (whole.dtype, whole.tolist()) == (np.int32, [4, 5, 0, 0, 0])
 
+    def test_signed_whole_numbers_fill_an_unsigned_array_they_fit(self) -> None:
+        whole = filled(np.array([4, 65535], dtype=np.int32), LENGTH, np.uint16)
+
+        assert (whole.dtype, whole.tolist()) == (np.uint16, [4, 65535, 0, 0, 0])
+
+    @pytest.mark.parametrize(
+        ("put", "dtype"),
+        [([4, 70000], np.uint16), ([4, -1], np.uint8), ([40000], np.int16)],
+        ids=["above uint16", "below uint8", "above int16"],
+    )
+    def test_a_number_outside_the_arrays_type_is_not_wrapped(
+        self, put: list[int], dtype: Any
+    ) -> None:
+        """It is filled in its own type, so the model refuses it for its value."""
+        whole = filled(put, LENGTH, dtype)
+
+        assert whole.dtype != np.dtype(dtype)
+        assert whole.tolist() == [*put, *([0] * (LENGTH - len(put)))]
+
 
 class TestAnArrayOfAnotherCountIsNamed:
     @pytest.mark.parametrize("count", [0, LENGTH + 1, 3 * LENGTH])

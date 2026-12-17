@@ -108,7 +108,7 @@ class TestDefaults:
 
 
 class TestTargets:
-    def test_default_is_the_baseline_target(self) -> None:
+    def test_default_is_the_default_target(self) -> None:
         assert [t.name for t in _resolve({}, _SERVED_VA).targets] == ["va"]
 
     def test_named_targets_keep_their_order_and_read_bounds(self) -> None:

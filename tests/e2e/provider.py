@@ -10,6 +10,8 @@ importing another is not a seam worth opening.
 import os
 from collections.abc import Sequence
 
+from osprey.profiles.providers import load_provider_catalog
+
 #: Environment variable naming the provider the build-and-run e2e lanes drive.
 #:
 #: These lanes init a real deployment repo and run an agent against it, so they
@@ -84,6 +86,20 @@ def e2e_provider() -> str:
     if selected:
         return selected
     raise RuntimeError(provider_refusal())
+
+
+def declared_supports_images(provider: str) -> bool | None:
+    """The ``supports_images`` *provider*'s packaged catalog entry declares, or ``None``.
+
+    ``None`` leaves the answer to the provider's adapter class, as a build does
+    for an entry that says nothing. The session proxy passes this on, so a
+    benchmark cell carries images exactly when a deployment built with the
+    same catalog would.
+    """
+    entry = load_provider_catalog(None).entries.get(provider)
+    if not isinstance(entry, dict) or "supports_images" not in entry:
+        return None
+    return bool(entry["supports_images"])
 
 
 def build_provider(pinned: str) -> str:

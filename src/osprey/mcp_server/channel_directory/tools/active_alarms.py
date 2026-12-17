@@ -30,7 +30,9 @@ async def active_alarms(severities: list[str] | None = None, limit: int = 100) -
     severity first), then newest first. A row holds ``channel`` (the channel address),
     ``path`` (its place in the alarm tree), ``severity``, ``status``,
     ``latched``, ``acknowledged``, ``message``, ``time``, ``stale`` and
-    ``links.panel``, the panel page showing that channel. ``stale`` means the
+    ``links.panel``, the panel page showing that channel. A ``latched`` row
+    stays in alarm at its ``severity`` until it is acknowledged, even once
+    ``status`` shows the condition has cleared. ``stale`` means the
     alarm feed is not updating: the severities are the last received, not a
     clear state. ``feed`` is ``live`` or ``replay`` (states replayed from a
     file, not the machine's). ``last_contact`` is when a live feed was last

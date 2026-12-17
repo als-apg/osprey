@@ -52,7 +52,7 @@ async def logbook_availability(request: Request) -> dict[str, Any]:
     config = request.app.state.config
     ariel = directory_api.ariel_configured(config)
     target = (await request.app.state.directory_service.count())["source"]["target"]
-    source = logbook_source(target, ariel_configured=ariel)
+    source = logbook_source(target, ariel_configured=ariel, config=config)
     if source is None:
         return {"available": False, "source": None, "reason": NO_SOURCE_REASON}
     return {"available": True, "source": as_payload(source)}

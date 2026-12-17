@@ -234,7 +234,7 @@ async function bootPanel({ now, stub = sidecar(), waitStart = true } = {}) {
 test("follows jobs/current to the agent's draft and names its target and environment", async () => {
   await bootPanel();
   expect(field('method')?.textContent).toContain('upper_confidence_bound');
-  expect($('#target-slot')?.textContent).toBe('Simulator');
+  expect($('#target-slot')?.textContent).toBe('Virtual');
   expect($('#env-text')?.textContent).toBe('Injector');
   expect(screenId()).toBe('review');
 });
@@ -333,7 +333,7 @@ test('a panel opened during a run shows the run: no Start anywhere, the controls
   await bootPanel({ stub, waitStart: false });
   await vi.waitFor(() => expect($('.opt-rp-head')).not.toBeNull());
   expect(screenId()).toBe('running');
-  expect($('#target-slot')?.textContent).toBe('Simulator');
+  expect($('#target-slot')?.textContent).toBe('Virtual');
   expect($('#start-btn')).toBeNull();
   expect($('#primary-slot')?.children).toHaveLength(0);
   expect($('#status-label')?.textContent).toContain('Running');
@@ -705,7 +705,7 @@ describe('the runs list', () => {
     expect(facts).toMatchObject({ evaluations: '2 of 33', before: '1', best: '2' });
     expect(facts.status).toBeUndefined();
     expect(screenId()).toBe('result');
-    expect($('#target-slot')?.textContent).toBe('Simulator');
+    expect($('#target-slot')?.textContent).toBe('Virtual');
   });
 });
 

@@ -115,7 +115,7 @@ ENDPOINT_TARGET = "live"
 #: ``data-target-kind`` speaks in these words, never in target names.
 KINDS = {
     "live": "real",
-    "va": "simulator",
+    "va": "virtual",
     "standin": "real",
 }
 
@@ -136,7 +136,7 @@ LABELS = {target: KIND_BANNERS[kind] for target, kind in KINDS.items()}
 #: never the labels above.
 NAMES = {
     "live": "Live",
-    "va": "Simulator",
+    "va": "Virtual",
     "standin": "Rehearsal",
 }
 

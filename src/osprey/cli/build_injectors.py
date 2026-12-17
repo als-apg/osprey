@@ -277,10 +277,21 @@ def _copy_shared_service_partials(dest_services_root: Path) -> int:
 #: to the injector that writes the block. No injector derives them: `env` is a
 #: name list, `network` is the attachment the service's template renders,
 #: `http` is what the deploy summary prints, and `listens` / `bind_env` say what
-#: the service binds on the host network. Everything else an injector puts there
+#: the service binds on the host network. The image keys name the image a
+#: container runs in place of the one OSPREY builds or pins, and the compose
+#: templates read them off the block. Everything else an injector puts there
 #: it derives from its own profile block (a port, a trigger, a path), so
 #: replacing the block wholesale is right for those and wrong for these.
-_AUTHORED_SERVICE_KEYS = ("env", "network", "http", LISTENS_KEY, BIND_ENV_KEY)
+_AUTHORED_SERVICE_KEYS = (
+    "env",
+    "network",
+    "http",
+    LISTENS_KEY,
+    BIND_ENV_KEY,
+    "image",
+    "tiled_image",
+    "redis_image",
+)
 
 #: Service key of the second virtual accelerator a deployment stands up as its
 #: ``live`` target. Derived from the dotted path every READER of the stand-in
@@ -1053,7 +1064,7 @@ def _inject_dispatch(
 #: Channel Access, the one the queue worker can build devices over
 #: (:func:`~osprey_connectors.types.speaks_channel_access`), and each value is
 #: the target that type is the baseline of
-#: (:func:`~osprey_connectors.types.baseline_target`), so a type added to either
+#: (:func:`~osprey_connectors.types.default_target`), so a type added to either
 #: upstream reaches the lane renderer without a second edit here. ``DOOCS``
 #: falls out for the reason it was left out by hand: a lane the worker cannot
 #: execute over is not a lane to render. The simulator served in process keeps
@@ -1066,7 +1077,7 @@ def _inject_dispatch(
 #: gets a lane that says ``standin``, which is what keeps ``live`` meaning the
 #: facility's own machine on the very deployments that run both.
 _LANE_TARGET_BY_CONTROL_SYSTEM_TYPE = {
-    cs_type: connector_types.baseline_target({"type": cs_type})
+    cs_type: connector_types.default_target({"type": cs_type})
     for cs_type in connector_types.SET_CONTROL_SYSTEM_TYPES
     if connector_types.speaks_channel_access({"type": cs_type})
 }
@@ -1389,7 +1400,7 @@ def _inject_bluesky(
     sets ``bluesky.second_lane``, in which case it deploys two: one per
     control-system target, so a session switched away from the deployment
     baseline still has a lane to queue plans on. Lane 1 keeps the ``bluesky``
-    service key and serves the baseline target; lane 2 is a sibling block named
+    service key and serves the default target; lane 2 is a sibling block named
     for the target it serves (a key from
     :data:`~osprey.bluesky_bridge_connection.SECOND_LANE_KEYS`), on its own
     derived port. Tiled is the one shared component and stays on lane 1.

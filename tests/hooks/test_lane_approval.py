@@ -13,7 +13,7 @@ What these tests hold the hook to:
   safety surface of every project that never asked for lanes. Pinned literally,
   and pinned against a config that has no ``services`` block at all;
 * **a two-lane deployment names the lane and its target in the identity voice
-  the ``Target:`` line uses** — the kind banners ("Simulator — nothing moves",
+  the ``Target:`` line uses** — the kind banners ("Virtual — nothing moves",
   "Live — writes move hardware (<endpoint>)") — because two different phrasings for one machine on one
   prompt is the ambiguity the identity line exists to remove;
 * **the detail comes from the addressed lane's own bridge.** Each lane holds its
@@ -57,7 +57,7 @@ VA_ENDPOINT = "pva://127.0.0.1:5074"
 
 #: How the two targets are spoken of, everywhere on the prompt.
 LIVE_PHRASE = f"{KIND_BANNERS['real']} ({LIVE_ENDPOINT})"
-VA_PHRASE = KIND_BANNERS["simulator"]
+VA_PHRASE = KIND_BANNERS["virtual"]
 
 #: Lane 1's bridge, as the rendered config names it, and lane 2's, as the
 #: second-lane slot the build publishes for it implies.
@@ -553,10 +553,10 @@ def test_the_baseline_a_lane_falls_back_to_follows_the_control_system_type(appro
     """The baseline is read from the key the framework reads, and every other
     control-system type is the live machine — the direction a wrong answer must
     fail toward."""
-    assert approval._baseline_target({"control_system": {"type": "virtual_accelerator"}}) == "va"
-    assert approval._baseline_target({"control_system": {"type": "epics"}}) == "live"
-    assert approval._baseline_target({}) == "live"
-    assert approval._baseline_target({"control_system": "not-a-mapping"}) == "live"
+    assert approval._default_target({"control_system": {"type": "virtual_accelerator"}}) == "va"
+    assert approval._default_target({"control_system": {"type": "epics"}}) == "live"
+    assert approval._default_target({}) == "live"
+    assert approval._default_target({"control_system": "not-a-mapping"}) == "live"
 
 
 def test_a_start_on_an_unaddressable_lane_says_so_rather_than_unreachable(

@@ -391,7 +391,7 @@ class TestRoutingFollowsTheActiveTarget:
         roster = json.loads(await get_tool_fn(control_target)())
         assert roster["summary"]["target"] == "va"
         assert roster["summary"]["generation"] == 1
-        assert roster["summary"]["baseline_target"] == "live"
+        assert roster["summary"]["default_target"] == "live"
         assert roster["summary"]["connector_host_alive"] is True
         assert roster["access_details"]["targets"]["va"]["active"] is True
         assert roster["access_details"]["targets"]["live"]["active"] is False

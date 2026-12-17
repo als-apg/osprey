@@ -702,3 +702,33 @@ def test_a_declared_plot_is_rendered_with_no_store_and_nothing_running(tmp_path:
     payload = plots["burst"][("burst-review", "pressure")]
     assert payload.artifact_type == "plot_html"
     assert PLOT_DIV_ID in payload.content.decode("utf-8")
+
+
+# ---------------------------------------------------------------------------
+# A knob the image's seed is older than
+# ---------------------------------------------------------------------------
+
+
+def test_a_knob_the_image_s_seed_lacks_is_dropped_at_its_default_and_refused_when_moved() -> None:
+    from dataclasses import dataclass
+
+    from osprey.simulation.archive_job import _knobs_this_seed_takes
+    from osprey_connectors.simulation.archive import SeedKnobs
+
+    @dataclass(frozen=True)
+    class Older:
+        retention_days: int = 30
+
+    stated = {
+        "retention_days": 7,
+        "waveform_max_elements": 500_000,
+        "waveform_oversize": "omit",
+        "waveform_cadence_sec": None,
+    }
+
+    assert _knobs_this_seed_takes(stated, Older) == {"retention_days": 7}
+    assert _knobs_this_seed_takes(stated, SeedKnobs) == stated
+    with pytest.raises(ValueError, match=r"va_archiver\.waveform_oversize.*osprey build"):
+        _knobs_this_seed_takes({**stated, "waveform_oversize": "downsample"}, Older)
+    with pytest.raises(ValueError, match=r"va_archiver\.waveform_cadence_sec.*osprey build"):
+        _knobs_this_seed_takes({**stated, "waveform_cadence_sec": 3600}, Older)

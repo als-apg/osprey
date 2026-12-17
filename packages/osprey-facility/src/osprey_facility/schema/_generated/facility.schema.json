@@ -137,6 +137,18 @@
           "description": "What this channel is. When a source states none and the channel names a `signal`, the build composes one from its owner, its signal and its unit, and records it in `provenance.defaults`.",
           "title": "Description"
         },
+        "element_type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ElementTypeEnum"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The type of one element of a waveform channel. Absent means float64. Only on a waveform channel."
+        },
         "endpoint_of": {
           "anyOf": [
             {
@@ -862,6 +874,21 @@
       ],
       "title": "Drift",
       "type": "object"
+    },
+    "ElementTypeEnum": {
+      "description": "The type of one element of a waveform channel.",
+      "enum": [
+        "float64",
+        "float32",
+        "uint8",
+        "int8",
+        "uint16",
+        "int16",
+        "uint32",
+        "int32"
+      ],
+      "title": "ElementTypeEnum",
+      "type": "string"
     },
     "EnergyScalingEnum": {
       "description": "How a calibration scales with the reference energy.",

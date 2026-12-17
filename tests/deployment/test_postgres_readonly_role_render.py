@@ -50,6 +50,7 @@ def _context(**postgresql_block: object) -> dict:
             "project_root": "/r/probe-test",
         },
         "osprey_ports": layout_ports(DEFAULT_PORT_BASE),
+        "osprey_postgres": {"max_connections": 100},
         "upstream_images": resolve_upstream_images({}),
     }
 

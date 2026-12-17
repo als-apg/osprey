@@ -1739,7 +1739,7 @@ async def test_the_verdict_refuses_before_the_record_is_asked_for(tmp_path, monk
 
     envelope = ctx["envelope"]
     assert envelope["details"] == {"reason": "switch_off", "target": "va"}
-    assert envelope["error_message"].startswith(refusal_phrase("switch_off", "simulator"))
+    assert envelope["error_message"].startswith(refusal_phrase("switch_off", "virtual"))
     assert "writes_enabled" not in envelope["error_message"]
     asked.assert_not_called()
     connector.write_channel.assert_not_awaited()

@@ -48,7 +48,6 @@ from osprey.deployment.compose_generator import (
     _host_dial_address,
     derived_compose_dirs,
     find_existing_compose_files,
-    guarded_run_relpath,
     prepare_compose_files,
     resolve_project_name,
     resolve_upstream_images,
@@ -66,6 +65,7 @@ from osprey.deployment.web_terminals.render import render_web_terminals
 from osprey.port_layout import CA_DEFAULT_PORT, default_port, layout_ports, resolve_port_base
 from osprey_connectors.workspace import DEFAULT_AGENT_DATA_BASE_DIR, RENDERED_CONFIG_RELPATH
 from tests._preset_data import bundle_source_root
+from tests._queueserver_context import queueserver_context
 from tests._renders import tier_render
 from tests._scoped_stdlib import scoped
 from tests.deployment.web_terminals.test_golden_render import EXAMPLE_CONFIG
@@ -373,20 +373,6 @@ def _render_worker_template(
 
 #: Path of the dispatcher's compose template, from the packaged templates root.
 _DISPATCHER_TEMPLATE = "services/event_dispatcher/docker-compose.yml.j2"
-
-
-def _control_identity_context() -> dict[str, Any]:
-    """The control-identity keys ``_inject_project_metadata`` injects, for hand-built ctx.
-
-    Every bluesky lane's queueserver renames root to its lane identity before
-    ``start-re-manager`` runs, so the template reads both keys with no fallback:
-    a context without them is not a render any deploy produces.
-    """
-    return {
-        "control_identity_container_path": CONTROL_IDENTITY_CONTAINER_PATH,
-        "control_identity_container_dir": CONTROL_IDENTITY_CONTAINER_DIR,
-        "lane_control_identities": {lane: lane_control_identity(lane) for lane in LANE_KEYS},
-    }
 
 
 def _image_defaults(project_name: str = "p") -> dict[str, str]:
@@ -1784,7 +1770,7 @@ def _render_bluesky_template(
         "upstream_images": resolve_upstream_images({}),
         "osprey_ports": _layout_ports_for(),
         "osprey_version": "",
-        **_control_identity_context(),
+        **queueserver_context(),
     }
     # control_system is omitted by default (matching every pre-existing call
     # site below). The template reads each lane's posture from
@@ -2783,9 +2769,10 @@ def test_find_service_config_resolves_flat_names_only() -> None:
 # `ariel-postgres` resolvable via an explicit network alias, or every in-network
 # DSN consumer breaks with "could not translate host name".
 # ---------------------------------------------------------------------------
-def _render_postgres_template(project_name: str) -> str:
+def _render_postgres_template(project_name: str, max_connections: int = 100) -> str:
     template = _packaged_compose_template("services/postgresql/docker-compose.yml.j2")
     return template.render(
+        osprey_postgres={"max_connections": max_connections},
         services={"postgresql": {"port_host": 5432}},
         deployment={},
         system={"timezone": "UTC"},
@@ -2850,6 +2837,7 @@ def test_postgres_image_follows_env_config_default_chain() -> None:
         system={"timezone": "UTC"},
         osprey_labels={"project_name": "p", "project_root": "/r/p"},
         osprey_ports=_layout_ports_for(),
+        osprey_postgres={"max_connections": 100},
         upstream_images=resolve_upstream_images({}),
         osprey_version="",
     )
@@ -3310,11 +3298,7 @@ def _render_service_template(rel_path: str, project_name: str, **overrides: obje
             "virtual_accelerator": f"./{DEFAULT_AGENT_DATA_BASE_DIR}/simulation",
             "live_standin": f"./{DEFAULT_AGENT_DATA_BASE_DIR}/simulation/standin",
         },
-        "osprey_guarded_run_mount": {
-            "source": f"./{guarded_run_relpath()}",
-            "target": f"/app/{project_name}/{guarded_run_relpath()}",
-        },
-        **_control_identity_context(),
+        **queueserver_context(project_name),
     }
     ctx.update(overrides)
     # After the overrides, never before: a caller that hands this helper its own
@@ -7345,7 +7329,7 @@ def test_limits_mount_absent_for_an_unchecked_armed_deployment_whose_file_is_abs
 def test_limits_mount_refuses_when_only_the_armed_target_checks_limits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The baseline target checks limits while another configured target does not.
+    """The default target checks limits while another configured target does not.
 
     The tier is target-blind, so an ``allowed`` render can write to the VA,
     which checks limits; the lane that opens the database is the VA's, so the
@@ -9511,7 +9495,6 @@ def test_inject_project_metadata_carries_control_identity_keys(
     """The container directory the staged script is bound at, the script's path
     inside it, and each lane's identity reach every render context, goldens
     included."""
-    from osprey.bluesky_bridge_connection import LANE_KEYS, lane_control_identity
     from osprey.deployment.compose_generator import _inject_project_metadata
 
     monkeypatch.chdir(tmp_path)

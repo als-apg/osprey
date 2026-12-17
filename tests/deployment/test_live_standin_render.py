@@ -155,18 +155,16 @@ def test_the_standin_slot_is_labelled_a_stand_in(standin_repo, render: str) -> N
     """The roster says stand-in on the ``standin`` slot, from the render's
     own reduced config.
 
-    ``real_machine`` stays true, deliberately: the stand-in is a real
-    machine's posture — every strict limit, approval prompt and banner
-    hardware gets, it gets. Only the name on the label moves, which is why a
-    reader that keys off ``real_machine`` will call it real and must take its
-    wording from the label instead.
+    ``real_machine`` follows the target kind: the stand-in this deployment
+    runs for itself is ``rehearsal``, so it is not the real machine. Limits
+    and approval prompts do not read it; they are one set for every target.
     """
     metadata = target_display_metadata(_render_config(standin_repo, render))["standin"]
 
     assert metadata["label"] == STANDIN_LABEL
     assert LIVE_LABEL not in metadata["label"]
     assert metadata["machine_kind"] == "rehearsal"
-    assert metadata["real_machine"] is True
+    assert metadata["real_machine"] is False
     assert metadata["endpoint"] == f"localhost:{STANDIN_PORT}"
 
 
@@ -311,7 +309,7 @@ def _write_report(state_dir: Path, pid: int, *, kind: str | None, age_s: float) 
     (state_dir / f"server_{pid}.json").write_text(json.dumps(payload), encoding="utf-8")
 
 
-@pytest.mark.parametrize(("target", "kind"), [("live", "real"), ("va", "simulator")])
+@pytest.mark.parametrize(("target", "kind"), [("live", "real"), ("va", "virtual")])
 def test_status_names_live_and_va_from_the_name_table(tmp_path, target, kind) -> None:
     # A report cannot rename them, so even one claiming a rehearsal is ignored.
     _write_report(tmp_path, 4242, kind="rehearsal", age_s=1)

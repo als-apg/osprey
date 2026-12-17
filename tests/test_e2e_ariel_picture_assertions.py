@@ -107,5 +107,18 @@ def test_an_absent_qmd_sidecar_is_not_an_error() -> None:
     assert_no_ariel_errors([absent])
 
 
+def test_a_refused_ariel_request_the_agent_corrected_is_not_an_error() -> None:
+    refused = _trace(
+        "mcp__ariel__keyword_search",
+        result='{"error": true, "error_type": "validation_error", "error_message": "bad date"}',
+        is_error=True,
+    )
+    answered = _trace("mcp__ariel__keyword_search", result='{"entries": []}')
+
+    assert_no_ariel_errors([refused, answered])
+    with pytest.raises(AssertionError, match="mcp__ariel__keyword_search"):
+        assert_no_ariel_errors([answered, refused])
+
+
 def test_errors_from_other_servers_are_not_counted() -> None:
     assert_no_ariel_errors([_trace("mcp__controls__archiver_read", is_error=True)])

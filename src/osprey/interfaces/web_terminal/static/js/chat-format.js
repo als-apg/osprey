@@ -105,10 +105,11 @@ function textOf(value) {
 
 /**
  * What the caller knows about each control target's kind: target key →
- * `machine_kind` (`real` | `rehearsal` | `simulator`), exactly as the chip
+ * `machine_kind` (`real` | `rehearsal` | `virtual`), exactly as the chip
  * read it from `GET /api/terminal/posture` (or as a permission frame carried
- * it). Never derived here from the target's name: a `standin` no live server
- * vouched for is the real machine, and only GET knows which one it is.
+ * it). Never derived here from the target's name: a `standin` is a rehearsal
+ * or the real machine by the deployment's configuration, and only GET knows
+ * which one it is.
  * @typedef {Record<string, string>} TargetKinds
  */
 

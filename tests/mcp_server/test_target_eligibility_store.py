@@ -215,8 +215,8 @@ class TestEligibilityFollowsTheStore:
         config = _config()
         arm(store_root, LIVE)
 
-        toward = te.target_availability(config, VA, control_target=LIVE, baseline_target=LIVE)
-        away = te.target_availability(config, LIVE, control_target=VA, baseline_target=LIVE)
+        toward = te.target_availability(config, VA, control_target=LIVE, default_target=LIVE)
+        away = te.target_availability(config, LIVE, control_target=VA, default_target=LIVE)
 
         assert toward.available_now is True
         assert toward.reason is None

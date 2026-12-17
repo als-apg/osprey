@@ -29,7 +29,7 @@ resolution-markers = [
 [options.exclude-newer-package]
 lume-pyat = "2026-09-18T00:00:00Z"
 accelerator-middle-layer-apg = "2026-12-16T00:00:00Z"
-lume-pva-apg = "2026-12-15T00:00:00Z"
+lume-pva-apg = "2026-12-17T00:00:00Z"
 asyncua = "2026-12-03T00:00:00Z"
 
 [manifest]
@@ -4157,15 +4157,15 @@ wheels = [
 
 [[package]]
 name = "lume-pva-apg"
-version = "0.1.7"
+version = "0.2.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "lume-base" },
     { name = "numpy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/09/aa/774cf5d62fcefb43a833db794c0d0431390430a39b5951bb922845d00303/lume_pva_apg-0.1.7.tar.gz", hash = "sha256:cc0cd2cfb5d2b42196cd489013cb74b9846b4323b4249065d9dbfdedb2d381ed", size = 132377, upload-time = "2026-12-14T11:13:02.31Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/9b/03/a83eb30dfff470a763d92e8c64af3caa886672193d51392ccaf5dcba0e07/lume_pva_apg-0.2.1.tar.gz", hash = "sha256:9aeec8e437fe4a02d32d7de7eded30d993ddcfd3048b0aca8685dbd04acd9a3a", size = 145381, upload-time = "2026-12-16T21:19:13.529Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f9/f8/242d30aee5ee695e3406e41724477a30715b7dcb2be0f30e7bbf64a540d4/lume_pva_apg-0.1.7-py3-none-any.whl", hash = "sha256:f0d2b061be86783b404edd57c02dde930a5e47efc32aa7e965c74aff44a16b47", size = 107861, upload-time = "2026-12-14T11:13:01.192Z" },
+    { url = "https://files.pythonhosted.org/packages/64/10/575c9ac0d66c29560f56c8992ff2cde768c772d3e9e46cf3aee9b0b65a6a/lume_pva_apg-0.2.1-py3-none-any.whl", hash = "sha256:97b791f5b7b3cf4c1f6c1d5f1392677926bd38684029b16ec5001cd288ac7574", size = 118436, upload-time = "2026-12-16T21:19:12.266Z" },
 ]
 
 [package.optional-dependencies]
@@ -5542,6 +5542,10 @@ mml = [
     { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "scipy", version = "1.18.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
 ]
+pyaml = [
+    { name = "accelerator-middle-layer-apg" },
+    { name = "accelerator-toolbox" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -5554,7 +5558,9 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "accelerator-middle-layer-apg", marker = "extra == 'pyaml'", specifier = "==0.4.0.post1" },
     { name = "accelerator-toolbox", marker = "extra == 'mml'", specifier = ">=0.8.0" },
+    { name = "accelerator-toolbox", marker = "extra == 'pyaml'", specifier = ">=0.8.0" },
     { name = "numpy", specifier = ">=2.2.6" },
     { name = "osprey-connectors", editable = "packages/osprey-connectors" },
     { name = "packaging", specifier = ">=26.3" },
@@ -5562,7 +5568,7 @@ requires-dist = [
     { name = "pyyaml", specifier = ">=6.0.2" },
     { name = "scipy", marker = "extra == 'mml'", specifier = ">=1.17.1" },
 ]
-provides-extras = ["mml"]
+provides-extras = ["mml", "pyaml"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -5855,7 +5861,7 @@ requires-dist = [
     { name = "linkml", marker = "extra == 'dev'", specifier = "==1.11.1" },
     { name = "litellm", specifier = ">=1.56.0" },
     { name = "lume-base", specifier = "==0.5.0" },
-    { name = "lume-pva-apg", extras = ["ca", "pva"], marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra == 'virtual-accelerator') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'virtual-accelerator')", specifier = "==0.1.7" },
+    { name = "lume-pva-apg", extras = ["ca", "pva"], marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra == 'virtual-accelerator') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'virtual-accelerator')", specifier = "==0.2.1" },
     { name = "lume-pyat", specifier = "==0.2.0" },
     { name = "markdown", specifier = ">=3.5" },
     { name = "markupsafe", specifier = ">=3.0.2" },

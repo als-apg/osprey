@@ -99,7 +99,7 @@ class TestDisplayName:
 
     @pytest.mark.usefixtures("va_session")
     async def test_the_virtual_accelerator_is_the_simulator(self):
-        assert await _display_name() == "Simulator"
+        assert await _display_name() == "Virtual"
 
     async def test_the_configured_name_in_the_full_config_wins(self, va_session):
         # The section the session builds its connector from carries no names;

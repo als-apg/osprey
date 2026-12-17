@@ -3,9 +3,8 @@
 Exercises the full apply path end to end against a real database: compose the
 active scenarios, purge the logbook, reseed from the scenarios' relative-timestamp
 entries against a fixed anchor, and assert the DB holds exactly the expected
-entries with timestamps pinned to the documented time-of-day. Uses the
-``database_url`` fixture, a database of the session's own (skips when no Postgres
-is available).
+entries with timestamps pinned to the documented time-of-day. Each test gets a
+fresh database on the session's server (skips when no Postgres is available).
 """
 
 from __future__ import annotations
@@ -19,6 +18,7 @@ import yaml
 
 from osprey.simulation.apply import apply_scenarios
 from tests._simulator_view import facility_scenarios, write_scenarios_view
+from tests.services.ariel_search.integration._support import fresh_database
 
 # xdist_group("docker"): pins every container-starting test file onto one worker, so
 # a run has a single testcontainers session and a single ryuk reaper -- concurrent
@@ -32,29 +32,16 @@ TEMPLATE_FACILITY = Path(__file__).resolve().parents[3] / "src/osprey/templates/
 T0 = datetime(2026, 6, 13, 12, 0, 0, tzinfo=UTC)
 
 
-@pytest.fixture(autouse=True)
-def _restore_schema_after(integration_ariel_config, database_url):
-    """Re-run migrations after each test to undo apply's full-DB purge.
+@pytest.fixture
+def database_url(database_url: str):
+    """A fresh database per test on the session's server, dropped afterwards.
 
-    ``apply_scenarios`` purges the logbook (truncates entries, drops the
-    ``text_embeddings_*`` tables). Tests in this session share one database and
-    migrate only once (the session ``_migrations_applied`` guard), so without
-    this restore an embedding table dropped here would never be recreated and
-    later embedding integration tests would fail. Migrations are idempotent.
+    Apply purges and reseeds only a logbook that holds no facility entries, so
+    each test needs a logbook nothing else wrote to; the session database holds
+    other modules' seeded entries. Apply runs the migrations itself.
     """
-    yield
-
-    async def _remigrate() -> None:
-        from osprey.services.ariel_search.config import DatabaseConfig
-        from osprey.services.ariel_search.database import (
-            create_connection_pool,
-            run_migrations,
-        )
-
-        async with await create_connection_pool(DatabaseConfig(uri=database_url)) as pool:
-            await run_migrations(pool, integration_ariel_config)
-
-    asyncio.run(_remigrate())
+    with fresh_database(database_url) as uri:
+        yield uri
 
 
 def _make_project(tmp_path: Path, database_url: str) -> Path:
@@ -132,6 +119,77 @@ def test_reapply_is_idempotent(tmp_path, database_url):
 
     entries = asyncio.run(_fetch(database_url))
     assert len(entries) == 32  # no duplication across re-applies
+
+
+async def _write_entry(database_url: str, entry_id: str, source_system: str) -> None:
+    """Store one entry under ``source_system``, as an ingest or a deployment write would."""
+    from osprey.services.ariel_search.config import ARIELConfig
+    from osprey.services.ariel_search.database import create_connection_pool
+    from osprey.services.ariel_search.database.repository import ARIELRepository
+
+    config = ARIELConfig.from_dict({"database": {"uri": database_url}})
+    async with await create_connection_pool(config.database) as pool:
+        await ARIELRepository(pool, config).upsert_entry(
+            {
+                "entry_id": entry_id,
+                "source_system": source_system,
+                "timestamp": T0,
+                "author": "operator",
+                "raw_text": f"{entry_id}\n\nwritten outside the scenarios",
+                "attachments": [],
+                "metadata": {},
+                "created_at": T0,
+                "updated_at": T0,
+            }
+        )
+
+
+def test_apply_leaves_a_logbook_with_ingested_entries_alone(tmp_path, database_url):
+    """A logbook holding ingested facility entries is history apply may not delete:
+    no purge and no seed, while the active set still changes."""
+    from osprey.services.ariel_search.ingestion.adapters.als import ALS_SOURCE_SYSTEM
+
+    project = _make_project(tmp_path, database_url)
+    apply_scenarios(project, ["rf-thermal"], now=T0)
+    asyncio.run(_write_entry(database_url, "elog-1001", ALS_SOURCE_SYSTEM))
+
+    result = apply_scenarios(project, ["vacuum-burst"], now=T0)
+
+    assert result.active == ("nominal", "vacuum-burst")
+    assert result.purged is False
+    assert result.logbook_seeded == 0
+    assert result.ingested_entries == 1
+    entries = asyncio.run(_fetch(database_url))
+    assert "elog-1001" in entries
+    # Not reseeded either: the earlier narrative is still the one stored.
+    assert len(entries) == 33 and "DEMO-026" in entries
+
+
+def test_apply_resets_a_logbook_of_scenario_and_deployment_entries(tmp_path, database_url):
+    """Entries the agent or a person wrote on the simulated deployment go with the
+    scenario narrative: apply resets such a logbook in full."""
+    from osprey.services.ariel_search.entry_url import (
+        ARIEL_NATIVE_SOURCE_SYSTEM,
+        LEGACY_LOGBOOK_WEB_SOURCE_SYSTEM,
+        LOGBOOK_WEB_SOURCE_SYSTEM,
+    )
+
+    project = _make_project(tmp_path, database_url)
+    apply_scenarios(project, ["rf-thermal"], now=T0)
+    for entry_id, source in (
+        ("ariel-agent", ARIEL_NATIVE_SOURCE_SYSTEM),
+        ("ariel-web", LOGBOOK_WEB_SOURCE_SYSTEM),
+        ("ariel-legacy", LEGACY_LOGBOOK_WEB_SOURCE_SYSTEM),
+    ):
+        asyncio.run(_write_entry(database_url, entry_id, source))
+
+    result = apply_scenarios(project, ["vacuum-burst"], now=T0)
+
+    assert result.purged is True
+    assert result.logbook_seeded == 29
+    entries = asyncio.run(_fetch(database_url))
+    assert len(entries) == 29
+    assert not {"ariel-agent", "ariel-web", "ariel-legacy", "DEMO-026"} & set(entries)
 
 
 async def _embedding_tables(database_url: str) -> set[str]:

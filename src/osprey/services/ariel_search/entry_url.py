@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "ARIEL_NATIVE_SOURCE_SYSTEM",
+    "ARIEL_ONLY_SOURCE_SYSTEMS",
     "LEGACY_LOGBOOK_WEB_SOURCE_SYSTEM",
     "LOGBOOK_WEB_SOURCE_SYSTEM",
     "SIMULATION_SOURCE_SYSTEM",
@@ -45,6 +46,16 @@ LEGACY_LOGBOOK_WEB_SOURCE_SYSTEM = "ARIEL Web"
 
 # The source_system value of an entry seeded from a simulation scenario bundle.
 SIMULATION_SOURCE_SYSTEM = "Simulation"
+
+#: The source systems of entries that only ever live in ARIEL: written by the
+#: agent or the Logbook panel on the deployment itself, or seeded from scenarios.
+#: No ingestion adapter stamps any of them.
+ARIEL_ONLY_SOURCE_SYSTEMS = (
+    ARIEL_NATIVE_SOURCE_SYSTEM,
+    LOGBOOK_WEB_SOURCE_SYSTEM,
+    LEGACY_LOGBOOK_WEB_SOURCE_SYSTEM,
+    SIMULATION_SOURCE_SYSTEM,
+)
 
 # One-time guard so a malformed template does not spam the per-entry hot path.
 _entry_url_template_warned = False

@@ -177,6 +177,8 @@ ERROR_CLASS_MAP = {
     "no_draft": "Data",
     "unknown_plan": "Data",
     "unknown_run": "Data",
+    # The run is known and recorded nothing: report its status and error.
+    "no_run_data": "Data",
     "unknown_session_plan": "Data",
     "window_not_found": "Data",
     # The bridge answered: it has no source file for that plan name.

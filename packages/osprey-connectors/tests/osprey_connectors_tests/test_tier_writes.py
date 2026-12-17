@@ -213,7 +213,7 @@ def test_tier_reading_never_mutates_the_section() -> None:
 
 @pytest.mark.parametrize(
     ("target", "kind"),
-    [(TARGET_LIVE, "real"), (TARGET_STANDIN, "real"), (TARGET_VA, "simulator")],
+    [(TARGET_LIVE, "real"), (TARGET_STANDIN, "real"), (TARGET_VA, "virtual")],
 )
 def test_machine_kind_per_target(target: str, kind: str) -> None:
     assert machine_kind(_section(), target) == kind
@@ -228,7 +228,7 @@ def test_machine_kind_of_live_with_no_real_machine_is_none() -> None:
     """Baselined on the simulator with no real block: ``live`` does not resolve."""
     section = {"type": VIRTUAL_ACCELERATOR}
     assert machine_kind(section, TARGET_LIVE) is None
-    assert machine_kind(section, TARGET_VA) == "simulator"
+    assert machine_kind(section, TARGET_VA) == "virtual"
     assert machine_kind(section, TARGET_STANDIN) == "real"
 
 
@@ -239,7 +239,7 @@ def test_machine_kind_of_live_derived_from_the_connector_table_is_real() -> None
 
 @pytest.mark.parametrize("section", [None, "epics", 3])
 def test_machine_kind_on_a_section_that_is_not_a_mapping_never_raises(section: Any) -> None:
-    assert machine_kind(section, TARGET_VA) == "simulator"
+    assert machine_kind(section, TARGET_VA) == "virtual"
     assert machine_kind(section, "nope") is None
     # live on an unreadable section either resolves or is None; it never raises.
     assert machine_kind(section, TARGET_LIVE) in ("real", None)
@@ -270,9 +270,50 @@ def test_published_kind_of_a_standin_not_vouched_for_is_real(tmp_path: Path, met
     assert published_machine_kind(TARGET_STANDIN, state_dir=tmp_path) == "real"
 
 
+def _anchored_config(tmp_path: Path, *, standin_port: int | None):
+    """Anchor this process's config at one whose stand-in gateway dials loopback:5094."""
+    import yaml
+
+    from osprey_connectors.config import config_anchored_at
+
+    config: dict[str, Any] = {
+        "control_system": {
+            "type": "epics",
+            "connector": {
+                "live_standin": {"gateways": {"read_only": {"address": "localhost", "port": 5094}}},
+            },
+        },
+    }
+    if standin_port is not None:
+        config["services"] = {"live_standin": {"port": standin_port}}
+    path = tmp_path / "config.yml"
+    path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    return config_anchored_at(path)
+
+
 def test_published_kind_with_no_report_is_real(tmp_path: Path) -> None:
-    assert published_machine_kind(TARGET_STANDIN, state_dir=tmp_path) == "real"
-    assert published_machine_kind(TARGET_STANDIN, state_dir=tmp_path / "missing") == "real"
+    """No server report and a config that shows no stand-in of its own: the real machine."""
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    with _anchored_config(tmp_path, standin_port=None):
+        assert published_machine_kind(TARGET_STANDIN, state_dir=reports) == "real"
+        assert published_machine_kind(TARGET_STANDIN, state_dir=tmp_path / "missing") == "real"
+
+
+def test_published_kind_with_no_report_reads_the_configured_kind(tmp_path: Path) -> None:
+    """A process that sees no running server (an executor sandbox, a bluesky container)
+    answers what ``target_kind`` answers from the configuration, so every reader agrees."""
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    with _anchored_config(tmp_path, standin_port=5094):
+        assert published_machine_kind(TARGET_STANDIN, state_dir=reports) == "rehearsal"
+        assert published_machine_kind(TARGET_STANDIN, state_dir=tmp_path / "missing") == "rehearsal"
+
+
+def test_published_kind_prefers_a_live_report_over_the_configuration(tmp_path: Path) -> None:
+    _report(tmp_path, os.getpid(), {"standin": {"machine_kind": "real"}})
+    with _anchored_config(tmp_path, standin_port=5094):
+        assert published_machine_kind(TARGET_STANDIN, state_dir=tmp_path) == "real"
 
 
 def test_published_kind_ignores_a_dead_servers_report(tmp_path: Path) -> None:
@@ -291,7 +332,7 @@ def test_published_kind_reads_the_first_live_report_with_targets(tmp_path: Path)
 
 @pytest.mark.parametrize(
     ("target", "kind"),
-    [(TARGET_LIVE, "real"), (TARGET_VA, "simulator"), ("nope", "real"), (None, "real")],
+    [(TARGET_LIVE, "real"), (TARGET_VA, "virtual"), ("nope", "real"), (None, "real")],
 )
 def test_published_kind_of_other_targets_is_the_name_table(
     tmp_path: Path, target: Any, kind: str

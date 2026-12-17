@@ -248,7 +248,7 @@ from osprey_connectors.ipc._verification import (
 from osprey_connectors.posture_env import is_readonly_run
 from osprey_connectors.process import DEFAULT_TERMINATE_GRACE_S, reap_exit_code, terminate
 from osprey_connectors.recovery import RecoveryAction, RecoveryPolicy, Timing
-from osprey_connectors.types import TRANSPORT_CA, machine_kind
+from osprey_connectors.types import TRANSPORT_CA, machine_kind, published_machine_kind
 
 __all__ = [
     "DEFAULT_CALL_DEADLINE_S",
@@ -1282,7 +1282,11 @@ class ConnectorHostPool:
                 # Only a readonly run selects no endpoint while a write gateway
                 # is configured: it never selects write_access, and this block
                 # has no read gateway for it.
-                return readonly_gateway_refusal(machine_kind(section, target))
+                return readonly_gateway_refusal(
+                    None
+                    if machine_kind(section, target) is None
+                    else published_machine_kind(target)
+                )
             configured = sorted(derivation.endpoints) or "none"
             return (
                 f"it resolves to {connector_type!r}, which speaks Channel Access, and "

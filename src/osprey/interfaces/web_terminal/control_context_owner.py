@@ -568,12 +568,12 @@ class ControlContextOwnerTask:
         import, and the controls-server package is a heavier dependency than a
         record writer should carry.
         """
-        from osprey.mcp_server.control_system.connector_host_manager import baseline_target
+        from osprey.mcp_server.control_system.connector_host_manager import default_target
 
         config = self._rendered_config()
         if config is UNREADABLE:
             raise ValueError(unreadable_config_refusal(self._config_path() or ""))
-        return baseline_target(config)
+        return default_target(config)
 
     def _targets(self) -> list[str]:
         """The targets this deployment's own config configures; raises as :meth:`_baseline` does."""

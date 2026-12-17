@@ -45,12 +45,18 @@ class ActionContext:
             of the deployment, never the caller's: the lock refuses a context
             whose ``limits_off`` is not what the target's posture says
             (:func:`osprey.runtime.guarded_run.target_limits_off`).
+        tool: The executor tool the run was admitted for (``execute``,
+            ``execute_file``, ``pyaml_measure``), written into the sandbox
+            wrapper by the executor that checked the call; ``None`` for a run
+            no executor admitted. A pyAML write is accepted only under a hold
+            whose tool is ``pyaml_measure``.
     """
 
     target: str
     owner: str | None
     approved_target: str
     limits_off: bool = False
+    tool: str | None = None
 
 
 @dataclass(frozen=True)

@@ -333,6 +333,7 @@ services:
       OSPREY_AUDIT_IDENTITY: queueserver
       OSPREY_SPOOL_DIR: /app/project/var/spool/queueserver
       OSPREY_STATE_DIR: /app/project/var/state/queueserver
+      OSPREY_GUARDED_RUN_DIR: /app/project/var/guarded_run
       TZ: UTC
       # ── queue control plane (server side) ────────────────────────────────
       # Upstream-spelled: `start-re-manager` reads the private key from
@@ -383,6 +384,9 @@ services:
       - ./build/services/bluesky/config.yml:/app/project/config.yml:ro
       - ./var/spool/queueserver:/app/project/var/spool/queueserver
       - ./var/state/queueserver:/app/project/var/state/queueserver
+      # The deployment's guarded-run root, read-write: the run lock a plan
+      # holds on its target from its first write to its end.
+      - ./var/guarded_run:/app/project/var/guarded_run
       # Plan/device permissions for the RE Manager. Without this file the
       # manager knows only a `root` group and rejects every request the bridge
       # makes as "Unknown user group: 'primary'" — see the file's own header

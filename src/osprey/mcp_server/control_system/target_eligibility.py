@@ -671,7 +671,7 @@ def evaluate_eligibility(
     )
 
 
-def switch_direction(target: str, control_target: str, baseline_target: str) -> str:
+def switch_direction(target: str, control_target: str, default_target: str) -> str:
     """Which way a switch to *target* runs, from where the deployment is standing.
 
     A switch is a *return* only when the target is this deployment's own baseline
@@ -679,7 +679,7 @@ def switch_direction(target: str, control_target: str, baseline_target: str) -> 
     happens to be the baseline while the session already sits on it — is a switch
     away, because there is no return in progress to exempt.
     """
-    if target == baseline_target and control_target != baseline_target:
+    if target == default_target and control_target != default_target:
         return DIRECTION_BACK
     return DIRECTION_AWAY
 
@@ -688,7 +688,7 @@ def target_availability(
     config: Any,
     target: str,
     control_target: str,
-    baseline_target: str,
+    default_target: str,
     *,
     writes_enabled: bool | None = None,
     readonly_run: bool | None = None,
@@ -712,7 +712,7 @@ def target_availability(
         config: The full rendered config mapping.
         target: The prospective target being judged.
         control_target: The target the deployment is on right now.
-        baseline_target: The target the deployment's own config selects.
+        default_target: The target the deployment's own config selects.
         writes_enabled: See :func:`evaluate_eligibility`. Resolved once here and
             handed to both verdicts below: the two differ only in direction, and
             a verdict read twice could differ between them if the operator
@@ -721,7 +721,7 @@ def target_availability(
         config_path: See :func:`evaluate_eligibility`.
     """
     resolved_writes = _resolved_writes(config, target, writes_enabled)
-    direction = switch_direction(target, control_target, baseline_target)
+    direction = switch_direction(target, control_target, default_target)
     verdict = evaluate_eligibility(
         config,
         target,
@@ -733,7 +733,7 @@ def target_availability(
     from_baseline = evaluate_eligibility(
         config,
         target,
-        direction=switch_direction(target, baseline_target, baseline_target),
+        direction=switch_direction(target, default_target, default_target),
         writes_enabled=resolved_writes,
         readonly_run=readonly_run,
         config_path=config_path,

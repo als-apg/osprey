@@ -171,7 +171,7 @@ async def test_unreadable_record_stamps_the_baseline_spelling(
 async def test_a_record_sitting_on_the_baseline_is_spelled_baseline(
     archiver_project, control_context_root, write_control_context
 ):
-    """A record naming the baseline target is the same claim as no record."""
+    """A record naming the default target is the same claim as no record."""
     write_control_context(control_context_root, target="live")
 
     _, query = await read_and_load(archiver_project)

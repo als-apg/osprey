@@ -1401,7 +1401,7 @@ def _configured_target_names(section: Any) -> tuple[str, ...]:
         return ()
 
 
-def _baseline_target(section: Any) -> str:
+def _default_target(section: Any) -> str:
     """The control target this deployment's own config selects.
 
     ``live`` for a render nobody can classify, which is where every other
@@ -1412,9 +1412,9 @@ def _baseline_target(section: Any) -> str:
     if section is UNREADABLE:
         return "live"
     try:
-        from osprey_connectors.types import baseline_target
+        from osprey_connectors.types import default_target
 
-        return str(baseline_target(section))
+        return str(default_target(section))
     except Exception:  # a render we cannot classify is `live`
         logger.warning("Could not resolve the deployment's baseline control target")
         return "live"
@@ -1568,7 +1568,7 @@ def _target_request_facts(app: Any, config_path: Path | None) -> _TargetRequestF
         config=config,
         config_path=str(config_path) if config_path else None,
         section=section,
-        baseline=_baseline_target(section),
+        baseline=_default_target(section),
         in_flight=in_flight,
         reports=_live_reports(),
         kernel_names=_notebook_names(app, in_flight),
@@ -2278,12 +2278,12 @@ async def set_terminal_posture(body: PostureRequest, request: Request):
 #: an operator has to read off the chip is the consequence, and on a stand-in
 #: deployment the name and the consequence disagree by design.
 SHORT_LIVE = "LIVE"
-SHORT_STANDIN = "STAND-IN"
+SHORT_REHEARSAL = "REHEARSAL"
 SHORT_VIRTUAL = "VIRTUAL"
 
 #: The short word per published machine kind (C-KIND). The kind is the one value
 #: every surface reads, so the chip's word can never disagree with the verdict's.
-_SHORT_BY_KIND = {"real": SHORT_LIVE, "rehearsal": SHORT_STANDIN, "simulator": SHORT_VIRTUAL}
+_SHORT_BY_KIND = {"real": SHORT_LIVE, "rehearsal": SHORT_REHEARSAL, "virtual": SHORT_VIRTUAL}
 
 #: The two reachability states the prober never publishes, because both are
 #: read-time verdicts: ``unknown`` is the absence of a row (no live server has
@@ -2799,8 +2799,9 @@ def _target_display(
         if isinstance(row, dict) and row.get("label"):
             # MERGED over the derivation, never substituted for it. A writer
             # from an older build publishes a label and no ``real_machine``,
-            # and losing the derived key would render a stand-in as a muted
-            # simulator on the one surface whose job is write safety.
+            # and losing the derived key would render the real machine as a
+            # muted virtual accelerator on the one surface whose job is write
+            # safety.
             # Published fields still win where they exist.
             meta[str(target)] = {**(meta.get(str(target)) or {}), **row}
     return meta
@@ -2951,7 +2952,7 @@ def _posture_view(
     reports = _live_reports()
     login = acting_identity()
 
-    baseline = _baseline_target(section)
+    baseline = _default_target(section)
     control_target = record.target if record is not None else baseline
 
     configured = list(_configured_target_names(section))
@@ -3068,11 +3069,10 @@ async def get_terminal_posture(request: Request, session_id: str | None = None):
       is on, or the one this render derives where no server has published one;
       ``display_name`` is the operator-facing name minted beside it
       (``control_system.target_display_names`` renames it per deployment).
-      ``machine_kind`` (``real`` | ``rehearsal`` | ``simulator``) is the write
+      ``machine_kind`` (``real`` | ``rehearsal`` | ``virtual``) is the write
       verdict's kind, read from the controls server's published report
-      (C-KIND), and ``short_label`` follows it — never the label's shape or
-      the target name, so a stand-in no server vouched for reads as the real
-      machine.
+      (C-KIND) or, where no server runs, from the configuration, and
+      ``short_label`` follows it — never the label's shape or the target name.
     * ``program_hold`` / ``programs`` — whether a program's write
       authorization of this login is in force on the machine, and each one's
       ``{id, holder, label, steps, used, expires_in_s, self_issued}``; ``used``

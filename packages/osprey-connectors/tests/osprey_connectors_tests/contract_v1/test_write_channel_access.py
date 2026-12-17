@@ -152,7 +152,7 @@ class Route:
             return _section(self.connector_type, block, writes), {}
         # The served VA's gateway names no port: it follows the deployed VA's port.
         gateway = {"address": ioc.host, "use_name_server": False}
-        block = {"serving": "served", "timeout_s": 5.0, "gateways": {"read_only": gateway}}
+        block = {"serving": "container", "timeout_s": 5.0, "gateways": {"read_only": gateway}}
         return (
             _section(self.connector_type, block, writes),
             {"services": {"virtual_accelerator": {"port": ioc.ports.ca_server}}},

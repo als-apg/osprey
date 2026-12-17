@@ -137,6 +137,34 @@ def test_the_retired_mock_refusal_is_quoted_word_for_word():
     assert quoted == retired_type_message("mock")
 
 
+def test_the_large_waveform_example_is_the_rule_s_own_words_and_numbers():
+    """The build's line, the reduction a reader sees and the two defaults are
+    what the archive's size rule answers for the frame the page describes."""
+    from osprey.cli.build_profile_archiver import VAArchiverConfig
+    from osprey_connectors.simulation.archive import SeedKnobs
+
+    knobs = SeedKnobs(waveform_oversize="downsample")
+    frame = [1038, 1390]
+
+    quoted = _code_block(VA_PAGE, "text", "for a reduced one, the factors")
+    assert quoted == knobs.waveform_note("CAM:image", frame)
+
+    reduction = json.loads(_code_block(VA_PAGE, "json", "**What a reader sees.**"))
+    assert reduction == knobs.stored_waveform("CAM:image", frame).metadata()
+
+    hourly = SeedKnobs(
+        **yaml.safe_load(_code_block(VA_PAGE, "yaml", "apart from the cadence"))["va_archiver"]
+    )
+    cost = _code_block(VA_PAGE, "text", "before it compresses them:")
+    assert cost.splitlines() == hourly.waveform_cost_notes({"CAM:image": frame})
+
+    block = yaml.safe_load(_code_block(VA_PAGE, "yaml", "Large waveforms"))["va_archiver"]
+    assert block == {
+        "waveform_max_elements": VAArchiverConfig.waveform_max_elements,
+        "waveform_oversize": VAArchiverConfig.waveform_oversize,
+    }
+
+
 # ---------------------------------------------------------------------------
 # import-mml-export.rst
 # ---------------------------------------------------------------------------

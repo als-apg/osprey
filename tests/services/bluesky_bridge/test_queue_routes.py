@@ -3045,3 +3045,130 @@ def test_a_malformed_call_header_costs_the_attribution_not_the_add(
     meta = add_kwargs["item"]["meta"]
     assert meta[qb.SESSION_META_KEY] == "conv-7"
     assert qb.TOOL_USE_META_KEY not in meta
+
+
+# ---------------------------------------------------------------------------
+# Re-adding a draft revision after an abort
+#
+# A revision is consumed once. An abort gives it back: the plan the operator
+# stopped can go on the queue again from the unchanged draft, with no edit.
+# Only once its interrupted copy has left the queue, and only once per abort.
+# ---------------------------------------------------------------------------
+
+
+def _add_and_abort(client: TestClient, *, stopped_run_id: str | None = None) -> tuple[int, str]:
+    """Add the draft, then abort the run it launched; return its revision and run id."""
+    install_backend(
+        FakeManager(status=status_doc(), item_add={"success": True, "item": {"item_uid": "u1"}})
+    )
+    revision = _make_draft(client)
+    added = client.post("/queue/items", json={"draft_revision": revision})
+    assert added.status_code == 200
+    run_id = added.json()["run_id"]
+
+    running = {"item_uid": "u1", "meta": {qb.RUN_ID_META_KEY: stopped_run_id or run_id}}
+    install_abort_backend(
+        FakeManager(
+            status=[
+                status_doc(manager_state="executing_queue", running_item_uid="u1"),
+                status_doc(manager_state="paused", running_item_uid="u1"),
+                status_doc(manager_state="idle"),
+            ],
+            queue_get={"success": True, "items": [], "running_item": running},
+            re_abort={"success": True, "msg": "aborted"},
+        )
+    )
+    assert client.post("/queue/abort").status_code == 200
+    return revision, run_id
+
+
+def _queue_holding(*items: dict[str, Any], running: dict[str, Any] | None = None) -> FakeManager:
+    manager = FakeManager(
+        status=status_doc(items_in_queue=len(items)),
+        queue_get={"success": True, "items": list(items), "running_item": running or {}},
+        item_add={"success": True, "item": {"item_uid": "u2"}},
+    )
+    install_backend(manager)
+    return manager
+
+
+def test_after_an_abort_the_unchanged_draft_revision_can_be_added_again(
+    client: TestClient, connector
+) -> None:
+    connector("virtual_accelerator")
+    revision, run_id = _add_and_abort(client)
+    manager = _queue_holding()
+
+    again = client.post("/queue/items", json={"draft_revision": revision})
+
+    assert again.status_code == 200, again.json()
+    body = again.json()
+    assert body["revision"] == revision
+    assert body["run_id"] != run_id
+    assert len(manager.kwargs_for("item_add")) == 1
+
+
+def test_a_revision_re_added_after_an_abort_is_consumed_again(
+    client: TestClient, connector
+) -> None:
+    connector("virtual_accelerator")
+    revision, _ = _add_and_abort(client)
+    _queue_holding()
+    assert client.post("/queue/items", json={"draft_revision": revision}).status_code == 200
+
+    third = client.post("/queue/items", json={"draft_revision": revision})
+
+    assert third.status_code == 409
+    assert third.json()["detail"]["code"] == "draft_revision_already_launched"
+
+
+def test_after_an_abort_the_revision_is_refused_while_its_interrupted_copy_is_queued(
+    client: TestClient, connector
+) -> None:
+    connector("virtual_accelerator")
+    revision, run_id = _add_and_abort(client)
+    requeued = {
+        "item_uid": "u1-copy",
+        "meta": {qb.RUN_ID_META_KEY: run_id},
+        "result": {"exit_status": "aborted"},
+    }
+    manager = _queue_holding(requeued)
+
+    again = client.post("/queue/items", json={"draft_revision": revision})
+
+    assert again.status_code == 409
+    detail = again.json()["detail"]
+    assert detail["code"] == "draft_revision_already_launched"
+    assert "u1-copy" in detail["detail"]
+    assert manager.kwargs_for("item_add") == []
+    # Refused before anything reached the queue, so the revision is still
+    # free once the copy is removed.
+    _queue_holding()
+    assert client.post("/queue/items", json={"draft_revision": revision}).status_code == 200
+
+
+def test_after_an_abort_the_revision_is_refused_while_its_run_is_still_running(
+    client: TestClient, connector
+) -> None:
+    connector("virtual_accelerator")
+    revision, run_id = _add_and_abort(client)
+    manager = _queue_holding(running={"item_uid": "u1", "meta": {qb.RUN_ID_META_KEY: run_id}})
+
+    again = client.post("/queue/items", json={"draft_revision": revision})
+
+    assert again.status_code == 409
+    assert again.json()["detail"]["code"] == "draft_revision_already_launched"
+    assert manager.kwargs_for("item_add") == []
+
+
+def test_an_abort_of_another_run_does_not_give_the_revision_back(
+    client: TestClient, connector
+) -> None:
+    connector("virtual_accelerator")
+    revision, _ = _add_and_abort(client, stopped_run_id="some-other-run")
+    _queue_holding()
+
+    again = client.post("/queue/items", json={"draft_revision": revision})
+
+    assert again.status_code == 409
+    assert again.json()["detail"]["code"] == "draft_revision_already_launched"

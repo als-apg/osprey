@@ -3,6 +3,10 @@
 Your specialized agents handle domain-specific tasks. Delegate to them —
 do not attempt their work with your own tools.
 
+Start every delegation with the operator's question in their words, then add
+what your next step needs from the agent. An agent handed only your next step
+cannot tell you when it finds the answer to the question itself.
+
 - **channel-finder** — Finds channel/PV addresses. You do NOT have channel-finding tools.
   For ANY channel/PV/signal lookup — even a single name — delegate to **channel-finder**. Do NOT call `build_channels`, `get_options`, `view_examples`, `mcp__python__execute`, `mcp__python__execute_file`, or `Write` yourself; only the subagent has the indexed hierarchy traversal needed to resolve user descriptions to real addresses. Channel-finder returns *addresses*, not values — feed them into the appropriate archiver or live-read tool yourself, then to **data-visualizer** if a plot is needed.
 

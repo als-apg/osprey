@@ -212,7 +212,7 @@ async def test_a_write_gateway_only_machine_reads_through_it_while_off(
     assert connector.selected_gateway_role == "write_access"
     assert reading.value == 1.0
     assert result.outcome is WriteOutcome.REFUSED
-    assert refusal_phrase("switch_off", "simulator") in result.error_message
+    assert refusal_phrase("switch_off", "virtual") in result.error_message
     assert aioca.puts == []
 
 
@@ -277,7 +277,7 @@ async def test_a_connector_lagging_the_switch_refuses_switching(monkeypatch, rec
 
     assert result.outcome is WriteOutcome.REFUSED
     assert result.refusal_reason == "WRITES_DISABLED"
-    assert refusal_phrase("switching", "simulator") in result.error_message
+    assert refusal_phrase("switching", "virtual") in result.error_message
     assert aioca.puts == []
 
 
@@ -290,7 +290,7 @@ async def test_a_lagging_connector_turned_off_again_refuses_switch_off(monkeypat
     turn_switch(ARMED_TARGET, "off")
     result = await connector.write_channel(SP, 2.0)
 
-    assert refusal_phrase("switch_off", "simulator") in result.error_message
+    assert refusal_phrase("switch_off", "virtual") in result.error_message
 
 
 async def test_reconnecting_after_the_turn_on_selects_the_write_gateway(
@@ -320,7 +320,7 @@ async def test_a_connector_on_the_write_gateway_refuses_after_turn_off(
     turn_switch(ARMED_TARGET, "off")
     result = await connector.write_channel(SP, 2.0)
 
-    assert refusal_phrase("switch_off", "simulator") in result.error_message
+    assert refusal_phrase("switch_off", "virtual") in result.error_message
     assert aioca.puts == []
 
 
@@ -348,7 +348,7 @@ async def test_a_batch_on_a_lagging_connector_refuses_every_operation(
     results = await connector.write_multiple_channels([(SP, 1.0), (SP, 2.0)])
 
     assert [r.outcome for r in results] == [WriteOutcome.REFUSED, WriteOutcome.REFUSED]
-    assert all(refusal_phrase("switching", "simulator") in r.error_message for r in results)
+    assert all(refusal_phrase("switching", "virtual") in r.error_message for r in results)
     assert aioca.puts == []
 
 
@@ -436,9 +436,9 @@ async def test_each_write_of_such_a_process_is_judged_under_its_owner(
     assert written.outcome is not WriteOutcome.REFUSED
     assert aioca.puts == [(SP, 2.0, False)]
     assert off.outcome is WriteOutcome.REFUSED
-    assert refusal_phrase("switch_off", "simulator") in off.error_message
+    assert refusal_phrase("switch_off", "virtual") in off.error_message
     assert nobody.outcome is WriteOutcome.REFUSED
-    assert refusal_phrase("owner_unknown", "simulator") in nobody.error_message
+    assert refusal_phrase("owner_unknown", "virtual") in nobody.error_message
 
 
 async def test_such_a_process_under_a_tier_that_never_writes_stays_on_read_only(

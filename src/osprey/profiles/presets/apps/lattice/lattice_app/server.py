@@ -119,7 +119,7 @@ def create_app(
             omitted.
         cache: Where results are kept; the declared state directory when omitted.
         runner: Runs one worker.
-        served: Reads served models; one to the deployment's baseline target when
+        served: Reads served models; one to the deployment's default target when
             omitted.
     """
     error: str | None = None

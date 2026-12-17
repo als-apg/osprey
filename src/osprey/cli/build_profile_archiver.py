@@ -117,7 +117,18 @@ _KNOB_CONFIG_KEYS: tuple[str, ...] = (
     "recorder_cadence_sec",
     "recorder_tail_cadence_sec",
     "recorder_poll_sec",
+    "waveform_max_elements",
+    "waveform_oversize",
 )
+
+#: What ``waveform_oversize`` may say: leave a waveform above
+#: ``waveform_max_elements`` out of the archive, or store it as block means.
+WAVEFORM_OVERSIZE_MODES: tuple[str, ...] = ("omit", "downsample")
+
+#: The largest ``waveform_max_elements``: the most elements one document of the
+#: store holds. A stored trace is an array of doubles at up to 16 bytes an
+#: element, and the store refuses a document above 16 MiB.
+WAVEFORM_MAX_ELEMENTS_CEILING = 1_000_000
 
 #: Mongo database names may not contain these, and a name that does is refused
 #: at connect time with a pymongo error nobody reads as "fix your profile".
@@ -176,6 +187,29 @@ class VAArchiverConfig:
     it should be recording at all. It records only for a simulated control
     system, and that setting is a documented post-build flip — polling is what
     lets the flip take effect without restarting the service."""
+
+    waveform_max_elements: int = 500_000
+    """The most elements a waveform channel may have to be archived as it is.
+    The archive stores a trace as one document per channel and instant, and the
+    default is half of what one document holds
+    (:data:`WAVEFORM_MAX_ELEMENTS_CEILING`). What happens to a larger waveform
+    is :attr:`waveform_oversize`. The seed and the recorder apply the same
+    rule, so the archive is one history across the seed boundary."""
+
+    waveform_oversize: str = "omit"
+    """What the archive does with a waveform above :attr:`waveform_max_elements`.
+    ``omit`` leaves the channel out of the archive. ``downsample`` stores it as
+    block means over its ``shape``, at the smallest factor that brings it to
+    the limit or below; each stored trace states the reduction, and a read
+    reports it. Either way the build names the channel."""
+
+    waveform_cadence_sec: int | None = None
+    """Seconds between the archived traces of a waveform channel, reduced or
+    not. A whole multiple of :attr:`tail_cadence_sec`; unstated, it is the
+    tail cadence. A trace is a document of its own for each channel and
+    instant, so this is what sets the size of an archive of images. The seed
+    and the recorder both follow it, and every trace is kept for
+    :attr:`retention_days`: the hot span holds no denser traces."""
 
     port_host: int = layout_port_field("mongo")
     """Host port the store publishes on, at the layout's ``mongo`` slot — that
@@ -254,6 +288,7 @@ _POSITIVE_INT_KEYS: tuple[str, ...] = (
     "recorder_tail_cadence_sec",
     "recorder_poll_sec",
     "timeout_sec",
+    "waveform_max_elements",
 )
 
 _STRING_KEYS: tuple[str, ...] = (
@@ -263,6 +298,7 @@ _STRING_KEYS: tuple[str, ...] = (
     "username",
     "auth_database",
     "password_env",
+    "waveform_oversize",
 )
 
 
@@ -313,6 +349,10 @@ def parse_va_archiver_block(
     for key in _STRING_KEYS:
         if key in block:
             values[key] = _parse_str(block[key], key, problems)
+    if block.get("waveform_cadence_sec") is not None:
+        values["waveform_cadence_sec"] = _parse_int(
+            block["waveform_cadence_sec"], "waveform_cadence_sec", problems
+        )
     if "memory" in block:
         values["memory"] = _parse_memory_value(block["memory"], problems)
     for optional in ("host", "freshness_channel"):
@@ -394,6 +434,33 @@ def va_archiver_errors(
             errors.append(
                 f"va_archiver.{sparse} ({coarse}) must be a whole multiple of "
                 f"{dense} ({fine}), so both tiers land on the same timestamps"
+            )
+
+    if cfg.waveform_max_elements > WAVEFORM_MAX_ELEMENTS_CEILING:
+        errors.append(
+            f"va_archiver.waveform_max_elements ({cfg.waveform_max_elements}) is above "
+            f"{WAVEFORM_MAX_ELEMENTS_CEILING}, the most elements one document of the store "
+            f"holds — a waveform that large is archived only as block means "
+            f"(`waveform_oversize: downsample`)"
+        )
+    if cfg.waveform_oversize not in WAVEFORM_OVERSIZE_MODES:
+        errors.append(
+            f"va_archiver.waveform_oversize must be one of "
+            f"{', '.join(WAVEFORM_OVERSIZE_MODES)} (got {cfg.waveform_oversize!r})"
+        )
+
+    # A trace sits on an instant of the tail grid, beside a snapshot of the
+    # scalars, and lives as long as that snapshot does.
+    if cfg.waveform_cadence_sec is not None:
+        if cfg.waveform_cadence_sec < 1:
+            errors.append(
+                f"va_archiver.waveform_cadence_sec must be >= 1 (got {cfg.waveform_cadence_sec})"
+            )
+        elif cfg.tail_cadence_sec >= 1 and cfg.waveform_cadence_sec % cfg.tail_cadence_sec:
+            errors.append(
+                f"va_archiver.waveform_cadence_sec ({cfg.waveform_cadence_sec}) must be a "
+                f"whole multiple of tail_cadence_sec ({cfg.tail_cadence_sec}), so every "
+                f"archived trace has a scalar sample at its instant"
             )
 
     # The seed and the live recorder write the same history, waveforms
@@ -599,6 +666,10 @@ def va_archiver_config_overrides(va_archiver: VAArchiverConfig | None) -> dict[s
     overrides.update(
         {f"{KNOBS_CONFIG_PREFIX}.{knob}": getattr(cfg, knob) for knob in _KNOB_CONFIG_KEYS}
     )
+    # Stated only where the profile states it: without it the seed and the
+    # recorder archive waveforms at the tail cadence.
+    if cfg.waveform_cadence_sec is not None:
+        overrides[f"{KNOBS_CONFIG_PREFIX}.waveform_cadence_sec"] = cfg.waveform_cadence_sec
     return overrides
 
 

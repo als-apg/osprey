@@ -469,10 +469,10 @@ TICK = 0.01
 #: The claims the bound ``va`` target (a simulator) is stated with.
 ON = {"state": "on", "reason": None, "cause": None}
 ASKED = {"state": "asked", "reason": None, "cause": "asked"}
-OFF = {"state": "off", "reason": refusal_phrase("switch_off", "simulator"), "cause": "switch_off"}
+OFF = {"state": "off", "reason": refusal_phrase("switch_off", "virtual"), "cause": "switch_off"}
 SWITCHING = {
     "state": "applying",
-    "reason": refusal_phrase("switching", "simulator"),
+    "reason": refusal_phrase("switching", "virtual"),
     "cause": "switching",
 }
 
@@ -688,7 +688,7 @@ def _raise_hold(root: Path, key: str) -> None:
 #: The claim a hold raised by ``watchdog:limits`` is stated with.
 HELD = {
     "state": "held",
-    "reason": refusal_phrase("session_held", "simulator") + " Raised by: watchdog:limits.",
+    "reason": refusal_phrase("session_held", "virtual") + " Raised by: watchdog:limits.",
     "cause": "session_held",
 }
 

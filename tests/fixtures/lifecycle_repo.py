@@ -364,6 +364,8 @@ va_archiver:
   recorder_cadence_sec: 10  # how often the recorder samples the machine
   recorder_tail_cadence_sec: 60      # how often a recorded sample is kept for the full span
   recorder_poll_sec: 30              # how often the recorder re-reads config.yml
+  waveform_max_elements: 500000      # largest waveform archived as it is, in elements
+  waveform_oversize: omit            # a larger one: omit | downsample
   database: osprey_archiver          # database holding the history
   collection: pv_history             # collection the samples go to
   compression: zstd                  # zstd | snappy | zlib | none
@@ -471,10 +473,10 @@ config:
   # login's own switch for each machine decides, so a ceiling arms nothing.
   control_system.writes: asked
   # Operator-facing names for the control targets on the web terminal's
-  # control-target chip. Defaults: "Live", "Rehearsal", "Simulator".
+  # control-target chip. Defaults: "Live", "Rehearsal", "Virtual".
   # control_system.target_display_names.live: Live
   # control_system.target_display_names.standin: Rehearsal
-  # control_system.target_display_names.va: Simulator
+  # control_system.target_display_names.va: Virtual
   # Limits are optional. `enabled: false` = no limits at all. `mode:
   # exclusive` = only channels in the limits file can be written. `mode:
   # optional` = channels in the file are held to their limits, every other
@@ -505,9 +507,9 @@ config:
   #
   # Channel Access timeout in seconds.
   control_system.connector.virtual_accelerator.timeout_s: 5.0
-  # Where the simulator runs: `served` is its container over Channel Access; `in_process` is inside this process, with no container.
-  # control_system.connector.virtual_accelerator.serving: served
-  # Milliseconds each read and write takes when the simulator is served in process; unread when served.
+  # Where the virtual accelerator runs: `container` runs it in its own container, over Channel Access; `in_process` runs it inside this process, with no container.
+  # control_system.connector.virtual_accelerator.serving: container
+  # Milliseconds each read and write takes when the virtual accelerator runs in process; unread in its container.
   # control_system.connector.virtual_accelerator.response_delay_ms: 10
   # The build derives `probe_channel`, the channel the target switch reads, from
   # the facility file; a stated line is an override checked against it.

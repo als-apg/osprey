@@ -19,8 +19,10 @@ row              ``va``                           ``live`` and ``standin``
 
 The facility's services belong to the facility's machine and the stand-in
 rehearses that machine, as :mod:`osprey_connectors.archive_targets` has it, so
-the two share :data:`~osprey_connectors.archive_targets.APPLIANCE_TARGETS` and
-a ``standin`` spec is marked ``rehearsal``. A simulator spec carries none of the
+the two share :data:`~osprey_connectors.archive_targets.APPLIANCE_TARGETS`. A
+``standin`` spec is marked ``rehearsal`` when the target kind says so
+(:func:`~osprey_connectors.types.target_kind`): the stand-in this deployment
+runs for itself, and not a ``standin`` block pointed at another endpoint. A simulator spec carries none of the
 facility's settings, and a facility spec no ``replay_file``. ``replay_file`` is
 passed verbatim: only the framework reads its ``demo:`` spelling.
 
@@ -43,7 +45,13 @@ from typing import Literal
 from osprey_connectors.archive_targets import APPLIANCE_TARGETS
 from osprey_connectors.service_answers import BackendSpec
 from osprey_connectors.simulator import has_simulator
-from osprey_connectors.types import CONTROL_TARGETS, TARGET_STANDIN, TARGET_VA, ControlTarget
+from osprey_connectors.types import (
+    CONTROL_TARGETS,
+    TARGET_STANDIN,
+    TARGET_VA,
+    ControlTarget,
+    target_kind,
+)
 
 __all__ = ["service_targets"]
 
@@ -87,11 +95,12 @@ def service_targets(config: object) -> dict[str, dict[str, BackendSpec | None]]:
     alarm_state = _mapping(section.get("alarm_state"))
     replay_file = _text(alarm_state.get("replay_file"))
 
+    rehearsal = target_kind(config, TARGET_STANDIN) == "rehearsal"
     table: dict[str, dict[str, BackendSpec | None]] = {
-        "directory": _facility_row(key, "directory", section, directory_fold),
-        "alarm_log": _facility_row(key, "alarm_log", _mapping(section.get("alarm_log"))),
-        "alarm_state": _facility_row(key, "alarm_state", alarm_state),
-        "put_log": _facility_row(key, "put_log", _mapping(section.get("put_log"))),
+        "directory": _facility_row(key, "directory", section, rehearsal, directory_fold),
+        "alarm_log": _facility_row(key, "alarm_log", _mapping(section.get("alarm_log")), rehearsal),
+        "alarm_state": _facility_row(key, "alarm_state", alarm_state, rehearsal),
+        "put_log": _facility_row(key, "put_log", _mapping(section.get("put_log")), rehearsal),
     }
     if has_simulator(config):
         table["directory"][TARGET_VA] = _spec(
@@ -112,13 +121,19 @@ def _facility_row(
     section: str,
     kind: _Kind,
     block: Mapping[str, object],
+    rehearsal: bool,
     fold: Mapping[str, object] | None = None,
 ) -> dict[str, BackendSpec | None]:
-    """A row with *block*'s ``type`` on the facility's targets and nothing elsewhere."""
+    """A row with *block*'s ``type`` on the facility's targets and nothing elsewhere.
+
+    *rehearsal* is whether ``standin`` is this deployment's own stand-in.
+    """
     service = _text(block.get("type"))
     settings = {**_mapping(block.get("settings")), **(_caveats(block) if fold is None else fold)}
     return {
-        target: _spec(section, kind, service, target, settings)
+        target: _spec(
+            section, kind, service, target, settings, rehearsal and target == TARGET_STANDIN
+        )
         if service and target in APPLIANCE_TARGETS
         else None
         for target in CONTROL_TARGETS
@@ -126,14 +141,19 @@ def _facility_row(
 
 
 def _spec(
-    section: str, kind: _Kind, service: str, target: ControlTarget, settings: Mapping[str, object]
+    section: str,
+    kind: _Kind,
+    service: str,
+    target: ControlTarget,
+    settings: Mapping[str, object],
+    rehearsal: bool = False,
 ) -> BackendSpec:
     return BackendSpec(
         kind=kind,
         type=service,
         target=target,
         settings=_copied(settings),
-        rehearsal=target == TARGET_STANDIN,
+        rehearsal=rehearsal,
         section=section,
     )
 

@@ -38,7 +38,7 @@ its entry was journalled at.
 the limits validator and a successful put it appends ``[seq, address, value,
 t_s]``, ``t_s`` the instant the composite wrote it at
 (:meth:`~osprey_connectors.simulation.composite.Composite.write`), to
-``<simulation state dir>/inprocess/writes.json``, a document
+``<simulation state dir>/in_process/writes.json``, a document
 ``{active_set_sha256, seq, writes}`` updated under ``flock`` on
 ``writes.json.lock`` and replaced atomically; an entry ``[seq, address,
 value]`` reads as a write with no time. Every operation reads the active
@@ -149,9 +149,27 @@ UDF_STATUS = "UDF"
 _RENDERED_CONFIG = "config.yml"
 
 #: The session-writes journal, under the simulation state directory.
-JOURNAL_DIR = "inprocess"
+JOURNAL_DIR = "in_process"
 JOURNAL_FILE = "writes.json"
 _JOURNAL_LOCK = f"{JOURNAL_FILE}.lock"
+
+#: The folder the journal lived in before the venue was spelled ``in_process``.
+#: It is never read; a connector that finds it says so once per process.
+_RETIRED_JOURNAL_DIR = "inprocess"
+_retired_journals_named: set[Path] = set()
+
+
+def _name_a_retired_journal(state_dir: Path) -> None:
+    """Log once that a journal under the retired folder is not read."""
+    folder = state_dir / _RETIRED_JOURNAL_DIR
+    if folder in _retired_journals_named or not folder.is_dir():
+        return
+    _retired_journals_named.add(folder)
+    logger.warning(
+        f"{folder} is not read: session writes journalled there before the upgrade "
+        f"are not carried over; the journal is now {state_dir / JOURNAL_DIR}"
+    )
+
 
 #: The line a journal that is not replayed logs, before ``<address>: <reason>``.
 JOURNAL_REJECTED = "writes journal rejected"
@@ -466,13 +484,14 @@ class VAInProcessConnector(ControlSystemConnector):
                 from osprey_connectors.simulation.composite import Composite
 
                 return Composite(
-                    view, state_dir=state_dir, instance="inprocess", evolve=self._evolve
+                    view, state_dir=state_dir, instance="in_process", evolve=self._evolve
                 )
 
             self._composite = await asyncio.to_thread(build)
         except ViewSchemaError as error:
             raise RuntimeError(str(error)) from None
         self._journal = _Journal(state_dir)
+        _name_a_retired_journal(state_dir)
         from osprey_connectors.simulation.state import ACTIVE_SCENARIOS_FILENAME
 
         self._state_file = state_dir / ACTIVE_SCENARIOS_FILENAME
@@ -736,7 +755,8 @@ class VAInProcessConnector(ControlSystemConnector):
             import numpy as np
 
             shape = tuple(int(size) for size in record.get("shape") or ())
-            return np.asarray(value, dtype=np.float64).reshape(shape or (-1,))
+            dtype = np.dtype(record.get("element_type") or "float64")
+            return np.asarray(value, dtype=dtype).reshape(shape or (-1,))
         return value
 
     def _metadata(self, address: str, composite: Composite) -> ChannelMetadata:
@@ -1167,7 +1187,7 @@ class VAInProcessConnector(ControlSystemConnector):
         """
         composite = self._require(channel_address)
         self._sync()
-        sub_id = f"inprocess_{channel_address}_{id(callback)}"
+        sub_id = f"in_process_{channel_address}_{id(callback)}"
         connected = channel_address not in composite.stopped()
         self._subscriptions[sub_id] = _Subscription(
             channel_address, callback, on_connection, connected

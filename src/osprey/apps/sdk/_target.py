@@ -20,7 +20,7 @@ from typing import Any
 
 from osprey_connectors.control_context import RECORD_FILENAME, parse_record
 from osprey_connectors.posture_store import CONTROL_CONTEXT_TREE_ENV_VAR, CONTROL_TREE_MARKER_NAME
-from osprey_connectors.types import baseline_target
+from osprey_connectors.types import default_target
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +80,7 @@ def owner_target(section: Any, owner: str | None) -> str | None:
     """
     bind = _tree_bind()
     if owner is None or not bind:
-        return baseline_target(section)
+        return default_target(section)
     tree = os.path.expanduser(bind)
     if not os.path.isabs(tree) or not _is_segment(owner):
         logger.warning("No control target for %r: the tree bind or the name is unusable", owner)
@@ -93,4 +93,4 @@ def owner_target(section: Any, owner: str | None) -> str | None:
     if not read:
         logger.warning("No control target for %r: its record is not a record", owner)
         return None
-    return target if target is not None else baseline_target(section)
+    return target if target is not None else default_target(section)

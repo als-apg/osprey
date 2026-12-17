@@ -20,12 +20,7 @@ nothing.
 from typing import TYPE_CHECKING
 
 from osprey.services.ariel_search.database.migrations import BaseMigration
-from osprey.services.ariel_search.entry_url import (
-    ARIEL_NATIVE_SOURCE_SYSTEM,
-    LEGACY_LOGBOOK_WEB_SOURCE_SYSTEM,
-    LOGBOOK_WEB_SOURCE_SYSTEM,
-    SIMULATION_SOURCE_SYSTEM,
-)
+from osprey.services.ariel_search.entry_url import ARIEL_ONLY_SOURCE_SYSTEMS
 from osprey.services.ariel_search.models import SyncStatus
 from osprey_connectors.logger import get_logger
 
@@ -33,14 +28,6 @@ if TYPE_CHECKING:
     from psycopg import AsyncConnection
 
 logger = get_logger("ariel")
-
-#: The source systems of entries that only ever live in ARIEL.
-ARIEL_ONLY_SOURCE_SYSTEMS = (
-    ARIEL_NATIVE_SOURCE_SYSTEM,
-    LOGBOOK_WEB_SOURCE_SYSTEM,
-    LEGACY_LOGBOOK_WEB_SOURCE_SYSTEM,
-    SIMULATION_SOURCE_SYSTEM,
-)
 
 _STAMP_SQL = """
     UPDATE enhanced_entries

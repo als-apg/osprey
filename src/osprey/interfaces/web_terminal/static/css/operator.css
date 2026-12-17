@@ -1338,7 +1338,7 @@ html[data-agent-surface="terminal"] #operator-container {
   border-color: color-mix(in srgb, var(--color-error) 40%, transparent);
 }
 
-.op-card-target:is([data-target-kind="rehearsal"], [data-target-kind="simulator"]) {
+.op-card-target:is([data-target-kind="rehearsal"], [data-target-kind="virtual"]) {
   color: var(--color-warning);
   background: color-mix(in srgb, var(--color-warning) 15%, transparent);
   border-color: color-mix(in srgb, var(--color-warning) 40%, transparent);

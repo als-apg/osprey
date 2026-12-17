@@ -34,6 +34,7 @@ from typing import ClassVar
 
 import pytest
 from tests._coverage_handoff import without_coverage_handoff
+from tests._scoped_stdlib import scoped
 
 _REPO = Path(__file__).resolve().parents[2]
 _BENCH = _REPO / "scripts" / "benchmark"
@@ -359,6 +360,47 @@ class TestBoardImagesGate:
         monkeypatch.setattr(gate, "_revision", lambda _root: "rev2")
         problems = gate.check_board_images(_REPO, self.ENTRIES, stamp)
         assert "built at rev1" in problems[0] and "this checkout is rev2" in problems[0]
+
+    def test_a_runtime_too_busy_to_answer_is_not_a_missing_image(self, gate, tmp_path, monkeypatch):
+        """Parallel builds hold the image store's lock; an inspect that outlasts its
+        limit then said "not on this host" and sent the operator off to rebuild."""
+        stamp = tmp_path / "stamp.json"
+        gate.record_board_images(_REPO, self.ENTRIES, stamp)
+
+        def busy(image):
+            raise gate.ImageStoreBusy(image)
+
+        monkeypatch.setattr(gate, "_image_id", busy)
+        problems = gate.check_board_images(_REPO, self.ENTRIES, stamp)
+        assert len(problems) == 2
+        for problem in problems:
+            assert "did not answer" in problem
+            assert "not on this host" not in problem
+            assert gate.BUILD_IMAGES_COMMAND not in problem
+
+    def test_a_slow_inspect_is_asked_again_before_it_counts_as_busy(self, monkeypatch):
+        gate = _load("check_e2e_coverage")
+        calls: list[float] = []
+
+        def slow_then_answers(argv, *, timeout, **_kwargs):
+            calls.append(timeout)
+            if len(calls) == 1:
+                raise subprocess.TimeoutExpired(argv, timeout)
+            return SimpleNamespace(returncode=0, stdout="sha:va\n")
+
+        scoped(monkeypatch, gate, "subprocess", run=slow_then_answers)
+        assert gate._image_id("va:latest") == "sha:va"
+        assert len(calls) == 2
+
+    def test_an_inspect_that_never_answers_raises_busy(self, monkeypatch):
+        gate = _load("check_e2e_coverage")
+
+        def never(argv, *, timeout, **_kwargs):
+            raise subprocess.TimeoutExpired(argv, timeout)
+
+        scoped(monkeypatch, gate, "subprocess", run=never)
+        with pytest.raises(gate.ImageStoreBusy):
+            gate._image_id("va:latest")
 
     def test_the_override_variable_names_the_image_to_check(self, gate, tmp_path, monkeypatch):
         monkeypatch.setenv("BOARD_TEST_VA_IMAGE", "side:build")

@@ -106,10 +106,10 @@ def _request_shape(provider: str | None, supports_images: bool | None = None) ->
 
     An unregistered or absent provider gets ``max_tokens`` and no temperature
     rule (every model sent the caller's temperature), the OpenAI Chat
-    Completions defaults. Whether the route carries images is the provider
-    entry's own declaration (*supports_images*) when it makes one, else the
-    adapter's; an unregistered or absent provider with no declaration takes
-    none.
+    Completions defaults, and no usage on every stream chunk. Whether the
+    route carries images is the provider entry's own declaration
+    (*supports_images*) when it makes one, else the adapter's; an unregistered
+    or absent provider with no declaration takes none.
     """
     provider_class = None
     if provider:
@@ -126,6 +126,7 @@ def _request_shape(provider: str | None, supports_images: bool | None = None) ->
             if supports_images is not None
             else bool(getattr(provider_class, "supports_images", False))
         ),
+        "usage_per_chunk": bool(getattr(provider_class, "usage_per_chunk", False)),
     }
 
 

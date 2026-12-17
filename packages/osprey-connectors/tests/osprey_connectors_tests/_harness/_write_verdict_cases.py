@@ -120,7 +120,7 @@ _POSITIONS = frozenset({"asked", "allowed"})
 _RECORD_STATUSES = frozenset({"ok", "corrupt", "foreign_schema"})
 _TREE_RECORD_STATUSES = frozenset({"ok", "corrupt", "foreign_schema", "dir_only", "planted_link"})
 _TREE_BINDS = frozenset({"provisioned", "unprovisioned", "relative"})
-_KINDS = frozenset({"real", "rehearsal", "simulator"})
+_KINDS = frozenset({"real", "rehearsal", "virtual"})
 _BACKSTOP_ONLY_KEYS = frozenset({"section", "section_from", "env", "record", "tree"})
 _REPORT_SERVERS = frozenset({"live", "dead"})
 

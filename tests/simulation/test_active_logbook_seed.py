@@ -52,7 +52,7 @@ def _activate(project: Path, monkeypatch, names: list[str], *, now: datetime | N
     """Activate scenarios the way an operator would, without touching a database."""
 
     async def _no_seed(_ariel_config, _entries, _pictures, *, store_deadline_s=None):  # noqa: ARG001 - the signature it stands in for
-        return 0, False
+        return 0, False, 0
 
     monkeypatch.setattr("osprey.simulation.apply._seed_logbook", _no_seed)
     apply_scenarios(project, names, seed_archive=False, now=now)
@@ -182,7 +182,7 @@ def _apply_seeding(project: Path, monkeypatch, names: list[str]) -> list[dict]:
 
     async def _capture(_ariel_config, entries, _pictures, *, store_deadline_s=None):  # noqa: ARG001 - the signature it stands in for
         seeded.extend(entries)
-        return len(entries), True
+        return len(entries), True, 0
 
     monkeypatch.setattr("osprey.simulation.apply._seed_logbook", _capture)
     apply_scenarios(project, names, seed_archive=False)

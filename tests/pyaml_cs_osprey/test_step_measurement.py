@@ -29,6 +29,7 @@ from pyaml_cs_osprey import _run
 from pyaml_cs_osprey.errors import OspreyWriteFailed
 from pyaml_cs_osprey.measure import RESPONSE_MATRIX_DATA, StepMeasurement
 from pyaml_cs_osprey.run_tool import run_tool
+from tests._guarded_run import measure_hold
 from tests.pyaml_cs_osprey.conftest import Clock, DictConnector, plant_facility
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -205,11 +206,11 @@ UNTOLERANCED: dict[str, tuple[str, float | None]] = {
 
 @pytest.fixture
 def connector(monkeypatch: pytest.MonkeyPatch, guarded_repo: Path) -> Iterator[ModelConnector]:
-    """The model machine, served to ``osprey.runtime`` for the test, its setpoints planted."""
+    """The model machine, served to ``osprey.runtime`` under a ``pyaml_measure`` hold."""
     plant_facility(guarded_repo, UNTOLERANCED)
     monkeypatch.setattr(osprey.runtime, "_limits_validator", None)
     machine = ModelConnector()
-    with patch("osprey.runtime._get_connector", new_callable=AsyncMock) as get:
+    with measure_hold(), patch("osprey.runtime._get_connector", new_callable=AsyncMock) as get:
         get.return_value = machine
         yield machine
     assert _run.moved() == {}
@@ -549,7 +550,7 @@ class TestSettle:
     def lagging(
         self, monkeypatch: pytest.MonkeyPatch, guarded_repo: Path
     ) -> Iterator[Callable[..., LaggingConnector]]:
-        """Serve a lagging machine, with the tolerances planted beside the render."""
+        """Serve a lagging machine under a ``pyaml_measure`` hold, its tolerances planted."""
         plant_facility(guarded_repo, {**UNTOLERANCED, **TOLERANCES})
         monkeypatch.setattr(osprey.runtime, "_limits_validator", None)
         clock = Clock.install(monkeypatch)
@@ -561,7 +562,10 @@ class TestSettle:
             served.append(machine)
             return machine
 
-        with patch("osprey.runtime._get_connector", new_callable=AsyncMock) as get:
+        with (
+            measure_hold(),
+            patch("osprey.runtime._get_connector", new_callable=AsyncMock) as get,
+        ):
             get.side_effect = lambda *_a, **_k: served[-1]
             yield serve
         assert _run.moved() == {}

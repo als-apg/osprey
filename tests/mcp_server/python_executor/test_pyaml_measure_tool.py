@@ -195,7 +195,7 @@ def test_a_switched_off_machine_is_refused_by_the_real_clamp(tmp_path, monkeypat
     envelope = _error(kind="orm")
 
     assert envelope["error_type"] == "safety_error"
-    assert envelope["error_message"] == refusal_text("switch_off", "simulator")
+    assert envelope["error_message"] == refusal_text("switch_off", "virtual")
     assert envelope["details"] == {"reason": "switch_off", "target": ARMED_TARGET}
 
 

@@ -62,7 +62,7 @@ CHIP_JS = (
     "control-target-lab-bar.js",
 )
 
-KINDS = ("real", "rehearsal", "simulator")
+KINDS = ("real", "rehearsal", "virtual")
 
 
 def _import_hook(name: str) -> ModuleType:
@@ -152,7 +152,7 @@ def test_the_table_classes_each_word_once():
 
 def test_the_banner_source_names_every_kind():
     assert tuple(write_target.KIND_BANNERS) == KINDS
-    assert write_target.KIND_BANNERS["simulator"] == "Simulator — nothing moves"
+    assert write_target.KIND_BANNERS["virtual"] == "Virtual — nothing moves"
     assert all("LIVE MACHINE" not in words for words in write_target.KIND_BANNERS.values())
 
 

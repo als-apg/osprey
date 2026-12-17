@@ -426,6 +426,7 @@ def test_reads_on_a_write_only_reference_are_refused(runtime: _Runtime, method: 
 # --- indexed references -----------------------------------------------------
 
 
+@pytest.mark.usefixtures("in_run")
 def test_indexed_device_reads_and_refuses_set(monkeypatch: pytest.MonkeyPatch) -> None:
     """``A@1`` reads element 1 of ``A``; scalars, short arrays and every write are refused."""
     fake = _Runtime({"A": [0.1, 0.2, 0.3], "S": 4.0, "M": (1.0, 2.0)})
@@ -452,11 +453,10 @@ def test_indexed_device_reads_and_refuses_set(monkeypatch: pytest.MonkeyPatch) -
     assert "M@2" in str(short.value) and "length 2" in str(short.value)
     assert OspreyDevice(parse_reference("M@2")).check_device_availability() is False
 
-    with _run.opened("live"):
-        for write in (lambda: dev.set(0.5), lambda: dev.set_and_wait(0.5)):
-            with pytest.raises(PyAMLException, match="A@1"):
-                write()
-        assert _run.moved() == {}
+    for write in (lambda: dev.set(0.5), lambda: dev.set_and_wait(0.5)):
+        with pytest.raises(PyAMLException, match="A@1"):
+            write()
+    assert _run.moved() == {}
 
     assert dev.get_range() == [None, None]
     assert fake.writes == []

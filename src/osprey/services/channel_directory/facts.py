@@ -282,7 +282,10 @@ class Facts:
         connector, source, reason = await self._service.archive(fresh=True)
         if connector is None:
             payload = unavailable_payload(
-                reason or NO_SOURCE_REASON, target=target, words=self._service.words
+                reason or NO_SOURCE_REASON,
+                target=target,
+                words=self._service.words,
+                config=self._config,
             )
             return {**payload, **fixed}
         extent = await self._service.archive_extent(fresh=True)
@@ -413,7 +416,10 @@ class Facts:
         if not isinstance(answer, _NoSource):
             return answer
         payload = unavailable_payload(
-            answer.reason, target=target or await self._target(), words=self._service.words
+            answer.reason,
+            target=target or await self._target(),
+            words=self._service.words,
+            config=self._config,
         )
         return {**payload, "caveats": [], **answer.fields}
 

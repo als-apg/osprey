@@ -80,7 +80,7 @@ def test_an_existing_directory_keeps_its_mode(
 
 
 @pytest.mark.parametrize("stamp", [None, "baseline"], ids=["unstamped", "baseline-literal"])
-def test_no_target_is_the_baseline_target_name(
+def test_no_target_is_the_default_target_name(
     stamp: str | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repo = _host_repo(tmp_path, VA_BASELINE, monkeypatch)
