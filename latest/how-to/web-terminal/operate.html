@@ -846,7 +846,7 @@ second line.</p>
 <li><p><strong>Live</strong> — the facility’s own. Writes move hardware.</p></li>
 <li><p><strong>Rehearsal</strong> — a copy of the real machine’s controls, same channel names,
 no hardware behind it. Nothing moves.</p></li>
-<li><p><strong>Simulator</strong> — the virtual accelerator: a physics model with beam in it,
+<li><p><strong>Virtual</strong> — the virtual accelerator: a physics model with beam in it,
 served from its container or in process. Nothing moves.</p></li>
 </ul>
 <p>A deployment can put its own names on its machines (<em>Example Research
@@ -1025,8 +1025,8 @@ the next one follows (<a class="reference internal" href="notebooks.html"><span 
 that holds. Locks that no click lifts are checked before the switch. The chip
 shows that reason’s phrase on the row, and the agent is refused in the same
 words.
-Each phrase ends by naming the machine — <em>(Concerns the rehearsal
-machine.)</em>:</p>
+Each phrase ends by naming the control target — <em>(Concerns the
+stand-in.)</em>:</p>
 <div class="pst-scrollable-table-container"><table class="table">
 <colgroup>
 <col style="width: 50.0%" />
@@ -1121,7 +1121,7 @@ only see from the page you happen to be on is not a safety control.</p>
 <p>Both are recorded together on disk. They are written as soon as you click and
 read back when a server starts. Restarting the container therefore never
 quietly widens a switch or moves the deployment off the machine somebody put
-it on. Coming back to the deployment baseline is a switch like any other.</p>
+it on. Coming back to the deployment’s default target is a switch like any other.</p>
 <p>That record sits in a directory named for whoever the terminal is acting as:
 <code class="docutils literal notranslate"><span class="pre">var/agent_data/control_target/&lt;name&gt;/control_context.json</span></code>. On a multi-user
 deployment every user has their own container and their own volumes

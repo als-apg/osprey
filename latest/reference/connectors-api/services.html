@@ -1554,8 +1554,10 @@ machine’s data under the selected machine’s name.</p>
 </div>
 <p>The facility’s services belong to the facility’s machine and the stand-in
 rehearses that machine, as <a class="reference internal" href="deployment.html#module-osprey_connectors.archive_targets" title="osprey_connectors.archive_targets"><code class="xref py py-mod docutils literal notranslate"><span class="pre">osprey_connectors.archive_targets</span></code></a> has it, so
-the two share <a class="reference internal" href="deployment.html#osprey_connectors.archive_targets.APPLIANCE_TARGETS" title="osprey_connectors.archive_targets.APPLIANCE_TARGETS"><code class="xref py py-data docutils literal notranslate"><span class="pre">APPLIANCE_TARGETS</span></code></a> and
-a <code class="docutils literal notranslate"><span class="pre">standin</span></code> spec is marked <code class="docutils literal notranslate"><span class="pre">rehearsal</span></code>. A simulator spec carries none of the
+the two share <a class="reference internal" href="deployment.html#osprey_connectors.archive_targets.APPLIANCE_TARGETS" title="osprey_connectors.archive_targets.APPLIANCE_TARGETS"><code class="xref py py-data docutils literal notranslate"><span class="pre">APPLIANCE_TARGETS</span></code></a>. A
+<code class="docutils literal notranslate"><span class="pre">standin</span></code> spec is marked <code class="docutils literal notranslate"><span class="pre">rehearsal</span></code> when the target kind says so
+(<a class="reference internal" href="building.html#osprey_connectors.types.target_kind" title="osprey_connectors.types.target_kind"><code class="xref py py-func docutils literal notranslate"><span class="pre">target_kind()</span></code></a>): the stand-in this deployment
+runs for itself, and not a <code class="docutils literal notranslate"><span class="pre">standin</span></code> block pointed at another endpoint. A simulator spec carries none of the
 facility’s settings, and a facility spec no <code class="docutils literal notranslate"><span class="pre">replay_file</span></code>. <code class="docutils literal notranslate"><span class="pre">replay_file</span></code> is
 passed verbatim: only the framework reads its <code class="docutils literal notranslate"><span class="pre">demo:</span></code> spelling.</p>
 <p>Pure, and never raises: the answer is a function of the mapping alone. A block

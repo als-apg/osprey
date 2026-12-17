@@ -582,8 +582,8 @@ build with a <code class="docutils literal notranslate"><span class="pre">profil
 not hold stops the build with a <code class="docutils literal notranslate"><span class="pre">profile-invalid</span></code> line that lists the valid
 names.</p>
 <p>A tier’s list applies when its simulator is served in process: each
-process holds its own composite. On a tier whose baseline target is a
-served <code class="docutils literal notranslate"><span class="pre">va</span></code> or <code class="docutils literal notranslate"><span class="pre">standin</span></code> the deployment’s container serves the deployment’s
+process holds its own composite. On a tier whose default target is <code class="docutils literal notranslate"><span class="pre">va</span></code>
+or <code class="docutils literal notranslate"><span class="pre">standin</span></code> in a container, that container serves the deployment’s
 list, so a tier that sets the key there stops the build with
 <code class="docutils literal notranslate"><span class="pre">profile-invalid</span></code>.</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="c1"># profile.yml, under config:</span>

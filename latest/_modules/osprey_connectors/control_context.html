@@ -430,7 +430,7 @@
   <h1>Source code for osprey_connectors.control_context</h1><div class="highlight"><pre>
 <span></span><span class="sd">&quot;&quot;&quot;The control-context record — one file per identity.</span>
 
-<span class="sd">Which machine a deployment is pointed at, how many times that has moved, and</span>
+<span class="sd">Which control target a deployment is pointed at, how many times that has moved, and</span>
 <span class="sd">what one operator has narrowed are properties of the deployment as that</span>
 <span class="sd">operator holds it, not of any process tree inside it. They live in a single</span>
 <span class="sd">JSON file, :data:`RECORD_FILENAME` inside the acting identity&#39;s directory</span>
@@ -472,7 +472,7 @@
 <span class="sd">  the next process take the file over instead of stalling behind a ghost.</span>
 <span class="sd">* ``posture`` → ``{}``. A mirror of ``switch`` kept for old readers, never</span>
 <span class="sd">  an input: :meth:`ControlContext.to_payload` writes ``sandbox`` for every</span>
-<span class="sd">  machine in :data:`~osprey_connectors.types.CONTROL_TARGETS` whose position</span>
+<span class="sd">  control target in :data:`~osprey_connectors.types.CONTROL_TARGETS` whose position</span>
 <span class="sd">  is off (:func:`_posture_mirror`), whatever the record it was built</span>
 <span class="sd">  from carried, and no write decision reads it back. A file written before</span>
 <span class="sd">  the mirror may still hold an old narrowing; it is parsed by the posture</span>
@@ -485,7 +485,7 @@
 <span class="sd">  write that moves nothing else**: the same target, the same generation, the</span>
 <span class="sd">  same posture, a new ``last_switch``. That is the whole of how a refusal is</span>
 <span class="sd">  reported.</span>
-<span class="sd">* ``switch`` → ``{}``, every machine&#39;s writes off. A per-target map of which</span>
+<span class="sd">* ``switch`` → ``{}``, every control target&#39;s writes off. A per-target map of which</span>
 <span class="sd">  only ``&quot;asked&quot;`` and ``&quot;allowed&quot;`` leaves survive, and a target absent from</span>
 <span class="sd">  it is off. The legacy ``&quot;on&quot;`` reads as ``&quot;asked&quot;``, and any write stores the</span>
 <span class="sd">  whole map in the new spelling; any other value is dropped on parse, so a</span>
@@ -513,7 +513,7 @@
 <span class="sd">``switch`` and ``switch_epoch`` substituted: whatever a caller read earlier,</span>
 <span class="sd">no writer but the person&#39;s own switch gesture (:func:`set_switch`,</span>
 <span class="sd">which reads, compares and writes in one hold) moves either field, so a</span>
-<span class="sd">target switch or a refusal terminus racing a stop cannot turn a machine</span>
+<span class="sd">target switch or a refusal terminus racing a stop cannot turn a control target</span>
 <span class="sd">back on. A write that finds the record missing or unreadable writes the</span>
 <span class="sd">switch empty and stamps a fresh epoch, never 0. What a caller changes in</span>
 <span class="sd">the other fields, and whether it is still entitled to, remains the owner&#39;s</span>
@@ -541,7 +541,7 @@
 <span class="sd">**6. Whether anything may act.** The record says where the deployment is</span>
 <span class="sd">pointed; the reports say who has got there. :func:`converged` is the one place</span>
 <span class="sd">those two are compared, and it is what the executor&#39;s stamp, a notebook cell</span>
-<span class="sd">and a controls server&#39;s write tools ask before they touch a machine: a swap in</span>
+<span class="sd">and a controls server&#39;s write tools ask before they touch a control target: a swap in</span>
 <span class="sd">flight stops everyone, a server acquiring its first connector stops only its</span>
 <span class="sd">own session, a server that could not follow stops only its own session, and</span>
 <span class="sd">nothing else stops anybody.</span>
@@ -690,13 +690,13 @@
 
 <span class="n">_Parsed</span> <span class="o">=</span> <span class="n">TypeVar</span><span class="p">(</span><span class="s2">&quot;_Parsed&quot;</span><span class="p">)</span>
 
-<span class="c1">#: A machine&#39;s three positions. ``off`` is never stored: it is a target absent</span>
+<span class="c1">#: A control target&#39;s three positions. ``off`` is never stored: it is a target absent</span>
 <span class="c1">#: from the map.</span>
 <span class="n">_SWITCH_OFF</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;off&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="s2">&quot;off&quot;</span>
 <span class="n">_SWITCH_ASKED</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;asked&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="s2">&quot;asked&quot;</span>
 <span class="n">_SWITCH_ALLOWED</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;allowed&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="s2">&quot;allowed&quot;</span>
 
-<span class="c1">#: The word a record written before the three positions arms a machine with.</span>
+<span class="c1">#: The word a record written before the three positions arms a control target with.</span>
 <span class="c1">#: Read, and taken by :func:`set_switch`, as :data:`_SWITCH_ASKED`; never written. Every other value a payload</span>
 <span class="c1">#: carries under ``switch`` is dropped on parse (rule 2).</span>
 <span class="n">_SWITCH_LEGACY_ON</span> <span class="o">=</span> <span class="s2">&quot;on&quot;</span>
@@ -770,7 +770,7 @@
 <span class="sd">            ever stored, and no write decision reads it.</span>
 <span class="sd">        last_switch: The terminus of the last switch request, verbatim, or</span>
 <span class="sd">            ``None`` when no request has reached one.</span>
-<span class="sd">        switch: The position the person has put each machine at,</span>
+<span class="sd">        switch: The position the person has put each control target at,</span>
 <span class="sd">            ``{target: &quot;asked&quot; | &quot;allowed&quot;}``; an absent target is off, and</span>
 <span class="sd">            :func:`switch_position` is how it is read. :func:`write_record`</span>
 <span class="sd">            never changes it — it keeps whatever the file on disk says.</span>
@@ -815,9 +815,9 @@
 <span class="k">def</span><span class="w"> </span><span class="nf">_posture_mirror</span><span class="p">(</span><span class="n">switch</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;The ``posture`` field a record with *switch* stores — ``{target: &quot;sandbox&quot;}``.</span>
 
-<span class="sd">    ``sandbox`` for every machine in</span>
+<span class="sd">    ``sandbox`` for every control target in</span>
 <span class="sd">    :data:`~osprey_connectors.types.CONTROL_TARGETS` at off, so an old reader</span>
-<span class="sd">    of the field refuses every machine the person has not turned on; ``asked``</span>
+<span class="sd">    of the field refuses every control target the person has not turned on; ``asked``</span>
 <span class="sd">    and ``allowed`` both store no entry, which is how the old grammar spells</span>
 <span class="sd">    &quot;writes&quot;. Derived on every write and never read by a write decision: the</span>
 <span class="sd">    switch is the state, this is its shadow in the old grammar.</span>
@@ -845,7 +845,7 @@
 
 <span class="sd">    Args:</span>
 <span class="sd">        record: The record, or ``None`` when there is none.</span>
-<span class="sd">        target: The machine.</span>
+<span class="sd">        target: The control target.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="k">if</span> <span class="n">record</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="k">return</span> <span class="n">_SWITCH_OFF</span>
@@ -867,7 +867,7 @@
 
 <span class="sd">    The record outlives the build that wrote it. A switched record on a target</span>
 <span class="sd">    that is not one of *targets*, the targets this deployment configures, names</span>
-<span class="sd">    a machine the deployment was rebuilt without: it moves to *baseline* and</span>
+<span class="sd">    a control target the deployment was rebuilt without: it moves to *baseline* and</span>
 <span class="sd">    mints ``generation + 1``, as any move of a switched record does, so nothing</span>
 <span class="sd">    still bound to the old target reads as arrived. Narrowings, the person&#39;s</span>
 <span class="sd">    switch and the last switch terminus are kept.</span>
@@ -996,7 +996,7 @@
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;One ``switch`` value as ``{target: &quot;asked&quot; | &quot;allowed&quot;}`` (rule 2).</span>
 
 <span class="sd">    Keys are kept whether or not they name a known target, so a turn-off of</span>
-<span class="sd">    every machine can see and clear them; a reader only ever asks about the</span>
+<span class="sd">    every control target can see and clear them; a reader only ever asks about the</span>
 <span class="sd">    target it is writing to. Because every write stores what this returned, a</span>
 <span class="sd">    map spelling ``&quot;on&quot;`` is rewritten in the new words by the next write.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
@@ -1393,10 +1393,10 @@
 
 
 
-<span class="c1">#: The keyword a person&#39;s gesture uses for &quot;every machine&quot;: only ever off.</span>
+<span class="c1">#: The keyword a person&#39;s gesture uses for &quot;every control target&quot;: only ever off.</span>
 <span class="n">_ALL_TARGETS</span> <span class="o">=</span> <span class="s2">&quot;all&quot;</span>
 
-<span class="c1">#: A machine&#39;s three positions, narrowest first: a later one widens an earlier</span>
+<span class="c1">#: A control target&#39;s three positions, narrowest first: a later one widens an earlier</span>
 <span class="c1">#: one. The gesture&#39;s words and every reader&#39;s order. ``&quot;off&quot;`` is not stored</span>
 <span class="c1">#: (rule 2).</span>
 <span class="n">SWITCH_POSITIONS</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;off&quot;</span><span class="p">],</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;asked&quot;</span><span class="p">],</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;allowed&quot;</span><span class="p">]]</span> <span class="o">=</span> <span class="p">(</span>
@@ -1411,7 +1411,7 @@
 <span class="k">class</span><span class="w"> </span><span class="nc">StoppedSince</span><span class="p">(</span><span class="ne">Exception</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;A widening refused because a stop, or a lost record, came after it began.</span>
 
-<span class="sd">    Rule 3: a person widening a machine names the epoch they saw. A record</span>
+<span class="sd">    Rule 3: a person widening a control target names the epoch they saw. A record</span>
 <span class="sd">    whose epoch differs from it — newer or older —, a gesture that names none,</span>
 <span class="sd">    a record that has no epoch, and no record at all each mean that what they</span>
 <span class="sd">    saw is no longer what is on disk, so nothing is armed. The chip retries on</span>
@@ -1442,7 +1442,7 @@
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_gesture_targets</span><span class="p">(</span><span class="n">targets</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;all&quot;</span><span class="p">],</span> <span class="n">state</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;*targets* checked as named machines, or ``None`` for ``&quot;all&quot;``.</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;*targets* checked as named control targets, or ``None`` for ``&quot;all&quot;``.</span>
 
 <span class="sd">    Raises:</span>
 <span class="sd">        ValueError: Anything that is not ``&quot;all&quot;`` or a non-empty sequence of</span>
@@ -1452,7 +1452,9 @@
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="k">if</span> <span class="n">targets</span> <span class="o">==</span> <span class="n">_ALL_TARGETS</span><span class="p">:</span>
         <span class="k">if</span> <span class="n">state</span> <span class="o">!=</span> <span class="n">_SWITCH_OFF</span><span class="p">:</span>
-            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s1">&#39;set_switch(&quot;all&quot;, </span><span class="si">{</span><span class="n">state</span><span class="si">!r}</span><span class="s1">): machines are turned on one at a time&#39;</span><span class="p">)</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s1">&#39;set_switch(&quot;all&quot;, </span><span class="si">{</span><span class="n">state</span><span class="si">!r}</span><span class="s1">): control targets are turned on one at a time&#39;</span>
+            <span class="p">)</span>
         <span class="k">return</span> <span class="kc">None</span>
     <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">targets</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="ow">or</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">targets</span><span class="p">,</span> <span class="n">Sequence</span><span class="p">):</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
@@ -1471,7 +1473,7 @@
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_widens</span><span class="p">(</span><span class="n">state</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">position</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Whether moving a machine at *position* to *state* widens it.&quot;&quot;&quot;</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Whether moving a control target at *position* to *state* widens it.&quot;&quot;&quot;</span>
     <span class="k">return</span> <span class="n">SWITCH_POSITIONS</span><span class="o">.</span><span class="n">index</span><span class="p">(</span><span class="n">state</span><span class="p">)</span> <span class="o">&gt;</span> <span class="n">SWITCH_POSITIONS</span><span class="o">.</span><span class="n">index</span><span class="p">(</span><span class="n">position</span><span class="p">)</span>
 
 
@@ -1512,8 +1514,8 @@
 <span class="sd">    stamps a fresh ``time.time_ns()``. Every other field is kept as on disk.</span>
 
 <span class="sd">    A stop also ends every program authorization (a grant of</span>
-<span class="sd">    :mod:`~osprey_connectors.write_authorization`) on the machines it names,</span>
-<span class="sd">    or on every machine for ``&quot;all&quot;``: inside the same hold of the record lock,</span>
+<span class="sd">    :mod:`~osprey_connectors.write_authorization`) on the control targets it names,</span>
+<span class="sd">    or on every control target for ``&quot;all&quot;``: inside the same hold of the record lock,</span>
 <span class="sd">    after the record is stored, each grant in the ``authorizations`` directory</span>
 <span class="sd">    beside the record is marked revoked, so the holder&#39;s next write refuses.</span>
 <span class="sd">    ``&quot;all&quot;`` also moves the epoch, which ends every grant issued under the</span>
@@ -1522,8 +1524,8 @@
 
 <span class="sd">    A stop fails closed on its marks: when they cannot be written (the grants</span>
 <span class="sd">    directory locked past the wait, a lock or a grant file this process cannot</span>
-<span class="sd">    open), a stop of named machines moves the epoch as well, in the same hold,</span>
-<span class="sd">    so every grant on every machine of this record ends — wider than asked,</span>
+<span class="sd">    open), a stop of named control targets moves the epoch as well, in the same hold,</span>
+<span class="sd">    so every grant on every control target of this record ends — wider than asked,</span>
 <span class="sd">    never narrower — and the stop is taken. Raising instead would report the</span>
 <span class="sd">    stop not taken with the switch already stored and the grant still in</span>
 <span class="sd">    force; revoking before storing would leave the switch on as well. A stop</span>
@@ -1605,7 +1607,7 @@
             <span class="c1"># The marks could not be written, so the stop falls back on the</span>
             <span class="c1"># epoch, which ends every grant issued under the old one on every</span>
             <span class="c1"># machine of this record: wider than asked, never narrower. A stop</span>
-            <span class="c1"># of every machine has moved it already.</span>
+            <span class="c1"># of every control target has moved it already.</span>
             <span class="n">stored</span> <span class="o">=</span> <span class="n">replace</span><span class="p">(</span>
                 <span class="n">stored</span><span class="p">,</span> <span class="n">switch_epoch</span><span class="o">=</span><span class="nb">max</span><span class="p">((</span><span class="n">stored</span><span class="o">.</span><span class="n">switch_epoch</span> <span class="ow">or</span> <span class="mi">0</span><span class="p">)</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="n">time</span><span class="o">.</span><span class="n">time_ns</span><span class="p">())</span>
             <span class="p">)</span>
@@ -1632,7 +1634,7 @@
 <span class="sd">    and writing what it stamps: the block runs inside the lock, and any lock</span>
 <span class="sd">    the block takes comes after this one. A record that is not there is</span>
 <span class="sd">    created on *target* with every switch off and a fresh epoch, and an</span>
-<span class="sd">    epoch-less record is given one, so that a later stop of every machine has</span>
+<span class="sd">    epoch-less record is given one, so that a later stop of every control target has</span>
 <span class="sd">    an epoch to move past.</span>
 
 <span class="sd">    Raises:</span>
@@ -1654,10 +1656,10 @@
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_revoke_on_stop</span><span class="p">(</span><span class="n">record_file</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">names</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">by</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Mark every program authorization on the stopped machines revoked. Rule 3.</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Mark every program authorization on the stopped control targets revoked. Rule 3.</span>
 
 <span class="sd">    The stop&#39;s second half: the grants beside the record, in its</span>
-<span class="sd">    ``authorizations`` directory, on *names* (``None`` is every machine), get</span>
+<span class="sd">    ``authorizations`` directory, on *names* (``None`` is every control target), get</span>
 <span class="sd">    ``revoked: {at_ns, by}``, so the holder&#39;s next write refuses</span>
 <span class="sd">    ``auth_revoked``. The caller holds the record lock; the grants directory&#39;s</span>
 <span class="sd">    own lock is taken inside it — the one lock order every writer of both</span>
@@ -1956,7 +1958,7 @@
 <span class="sd">    happened.</span>
 
 <span class="sd">    The write goes through :func:`write_record`, so it holds the record lock</span>
-<span class="sd">    and keeps the on-disk switch: a terminus never turns a machine on or off.</span>
+<span class="sd">    and keeps the on-disk switch: a terminus never turns a control target on or off.</span>
 
 <span class="sd">    Three things have to hold for the answer to be believed: the record is</span>
 <span class="sd">    still readable, this process still owns it, and the block in it is the one</span>
@@ -2121,7 +2123,7 @@
 <span class="n">_WRITES_STATEMENT_KEYS</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;allowed&quot;</span><span class="p">,</span> <span class="s2">&quot;position&quot;</span><span class="p">,</span> <span class="s2">&quot;reason&quot;</span><span class="p">,</span> <span class="s2">&quot;kind&quot;</span><span class="p">)</span>
 
 <span class="n">_WRITE_POSITIONS</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="s2">&quot;asked&quot;</span><span class="p">,</span> <span class="s2">&quot;allowed&quot;</span><span class="p">)</span>
-<span class="n">_MACHINE_KINDS</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="s2">&quot;real&quot;</span><span class="p">,</span> <span class="s2">&quot;rehearsal&quot;</span><span class="p">,</span> <span class="s2">&quot;simulator&quot;</span><span class="p">)</span>
+<span class="n">_MACHINE_KINDS</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="s2">&quot;real&quot;</span><span class="p">,</span> <span class="s2">&quot;rehearsal&quot;</span><span class="p">,</span> <span class="s2">&quot;virtual&quot;</span><span class="p">)</span>
 
 
 <div class="viewcode-block" id="write_statement">

@@ -609,9 +609,10 @@ target, dialled through its own <code class="docutils literal notranslate"><span
 block. It is not a relabelled <code class="docutils literal notranslate"><span class="pre">live</span></code>: <code class="docutils literal notranslate"><span class="pre">live</span></code> always means the facility’s
 authored <code class="docutils literal notranslate"><span class="pre">epics</span></code> block, and an operator who selects <code class="docutils literal notranslate"><span class="pre">standin</span></code> has already
 said which machine they mean. Nothing about the stand-in pretends to be a
-simulation — the gateways really do dial it, <code class="docutils literal notranslate"><span class="pre">real_machine</span></code> stays true, and
-every warning, approval prompt and write refusal an operator meets is the one
-hardware shows.</p>
+simulation — the gateways really do dial it, and every warning, approval
+prompt and write refusal an operator meets is the one hardware shows. Its
+target kind is <code class="docutils literal notranslate"><span class="pre">rehearsal</span></code>
+(<a class="reference internal" href="building.html#osprey_connectors.types.target_kind" title="osprey_connectors.types.target_kind"><code class="xref py py-func docutils literal notranslate"><span class="pre">osprey_connectors.types.target_kind()</span></code></a>), so <code class="docutils literal notranslate"><span class="pre">real_machine</span></code> is false.</p>
 <p>One predicate lives here. <a class="reference internal" href="#osprey_connectors.standin.live_standin_active" title="osprey_connectors.standin.live_standin_active"><code class="xref py py-func docutils literal notranslate"><span class="pre">live_standin_active()</span></code></a> asks about <strong>an
 endpoint, right now</strong> — is the stand-in container actually up where a
 <code class="docutils literal notranslate"><span class="pre">standin</span></code> session would dial? It may not be re-derived by a caller. <strong>A
@@ -885,7 +886,7 @@ it is naming nothing.</p>
 has a recorder that writes its real history, so a synthesized archive beside
 it is fiction. The simulator served in process has no recorder, so a
 synthesized archive is the only archive it can have, and the chip says
-“Simulator”: that pairing claims nothing it cannot back up and is not refused.
+“Virtual”: that pairing claims nothing it cannot back up and is not refused.
 <a class="reference internal" href="#osprey_connectors.honesty.invents_history" title="osprey_connectors.honesty.invents_history"><code class="xref py py-func docutils literal notranslate"><span class="pre">invents_history()</span></code></a> asks it through
 <a class="reference internal" href="building.html#osprey_connectors.types.talks_to_network" title="osprey_connectors.types.talks_to_network"><code class="xref py py-func docutils literal notranslate"><span class="pre">talks_to_network()</span></code></a>, the same wire fact every
 other check reads, so the type and the <code class="docutils literal notranslate"><span class="pre">serving</span></code> leaf are judged together and

@@ -866,8 +866,8 @@ refused. <a class="reference internal" href="#osprey_connectors.refusals.refusal
 with <em>kind</em>, into the words an operator reads.</p></li>
 <li><p><strong>target</strong> (<em>str</em><em> | </em><em>None</em>) – The control target the caller asked about, verbatim when it was
 a string, else <code class="docutils literal notranslate"><span class="pre">None</span></code>.</p></li>
-<li><p><strong>kind</strong> (<em>Literal</em><em>[</em><em>'real'</em><em>, </em><em>'rehearsal'</em><em>, </em><em>'simulator'</em><em>] </em><em>| </em><em>None</em>) – The kind of machine <em>target</em> names here — <code class="docutils literal notranslate"><span class="pre">real</span></code>, <code class="docutils literal notranslate"><span class="pre">rehearsal</span></code>
-or <code class="docutils literal notranslate"><span class="pre">simulator</span></code> — or <code class="docutils literal notranslate"><span class="pre">None</span></code> when the target does not resolve.</p></li>
+<li><p><strong>kind</strong> (<em>Literal</em><em>[</em><em>'real'</em><em>, </em><em>'rehearsal'</em><em>, </em><em>'virtual'</em><em>] </em><em>| </em><em>None</em>) – The kind of machine <em>target</em> names here — <code class="docutils literal notranslate"><span class="pre">real</span></code>, <code class="docutils literal notranslate"><span class="pre">rehearsal</span></code>
+or <code class="docutils literal notranslate"><span class="pre">virtual</span></code> — or <code class="docutils literal notranslate"><span class="pre">None</span></code> when the target does not resolve.</p></li>
 <li><p><strong>position</strong> (<em>Literal</em><em>[</em><em>'asked'</em><em>, </em><em>'allowed'</em><em>] </em><em>| </em><em>None</em>) – The effective switch position when <em>allowed</em> — <code class="docutils literal notranslate"><span class="pre">asked</span></code> or
 <code class="docutils literal notranslate"><span class="pre">allowed</span></code>, the stored position capped by the environment’s
 ceiling — and <code class="docutils literal notranslate"><span class="pre">None</span></code> on every refusal and from
@@ -898,7 +898,7 @@ write carries no <code class="docutils literal notranslate"><span class="pre">po
 
 <dl class="py attribute">
 <dt class="sig sig-object py" id="osprey_connectors.posture_store.WriteVerdict.kind">
-<span class="sig-name descname"><span class="pre">kind</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Literal</span><span class="p"><span class="pre">[</span></span><span class="s"><span class="pre">'real'</span></span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'rehearsal'</span></span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'simulator'</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><a class="headerlink" href="#osprey_connectors.posture_store.WriteVerdict.kind" title="Link to this definition">#</a></dt>
+<span class="sig-name descname"><span class="pre">kind</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Literal</span><span class="p"><span class="pre">[</span></span><span class="s"><span class="pre">'real'</span></span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'rehearsal'</span></span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'virtual'</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><a class="headerlink" href="#osprey_connectors.posture_store.WriteVerdict.kind" title="Link to this definition">#</a></dt>
 <dd></dd></dl>
 
 <dl class="py attribute">
@@ -2597,7 +2597,7 @@ be scanned for them.</p>
 <p>Reasons are added by the phase that first consumes them; none is speculative.</p>
 <dl class="py data">
 <dt class="sig sig-object py" id="osprey_connectors.refusals.KIND_WORDS">
-<span class="sig-prename descclassname"><span class="pre">osprey_connectors.refusals.</span></span><span class="sig-name descname"><span class="pre">KIND_WORDS</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">{'real':</span> <span class="pre">'the</span> <span class="pre">live</span> <span class="pre">machine',</span> <span class="pre">'rehearsal':</span> <span class="pre">'the</span> <span class="pre">rehearsal</span> <span class="pre">machine',</span> <span class="pre">'simulator':</span> <span class="pre">'the</span> <span class="pre">simulator'}</span></span><a class="headerlink" href="#osprey_connectors.refusals.KIND_WORDS" title="Link to this definition">#</a></dt>
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.refusals.</span></span><span class="sig-name descname"><span class="pre">KIND_WORDS</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">{'real':</span> <span class="pre">'the</span> <span class="pre">live</span> <span class="pre">machine',</span> <span class="pre">'rehearsal':</span> <span class="pre">'the</span> <span class="pre">stand-in',</span> <span class="pre">'virtual':</span> <span class="pre">'the</span> <span class="pre">virtual</span> <span class="pre">accelerator'}</span></span><a class="headerlink" href="#osprey_connectors.refusals.KIND_WORDS" title="Link to this definition">#</a></dt>
 <dd><p>The words a machine kind adds to a phrase.</p>
 </dd></dl>
 
@@ -2906,7 +2906,7 @@ synthetic <a class="reference internal" href="#osprey_connectors.session_hold.UN
 </dd></dl>
 
 <p id="module-osprey_connectors.control_context">The control-context record — one file per identity.</p>
-<p>Which machine a deployment is pointed at, how many times that has moved, and
+<p>Which control target a deployment is pointed at, how many times that has moved, and
 what one operator has narrowed are properties of the deployment as that
 operator holds it, not of any process tree inside it. They live in a single
 JSON file, <a class="reference internal" href="#osprey_connectors.control_context.RECORD_FILENAME" title="osprey_connectors.control_context.RECORD_FILENAME"><code class="xref py py-data docutils literal notranslate"><span class="pre">RECORD_FILENAME</span></code></a> inside the acting identity’s directory
@@ -2944,7 +2944,7 @@ an owner anybody should defer to, so reading it as ownerless is what lets
 the next process take the file over instead of stalling behind a ghost.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">posture</span></code> → <code class="docutils literal notranslate"><span class="pre">{}</span></code>. A mirror of <code class="docutils literal notranslate"><span class="pre">switch</span></code> kept for old readers, never
 an input: <a class="reference internal" href="#osprey_connectors.control_context.ControlContext.to_payload" title="osprey_connectors.control_context.ControlContext.to_payload"><code class="xref py py-meth docutils literal notranslate"><span class="pre">ControlContext.to_payload()</span></code></a> writes <code class="docutils literal notranslate"><span class="pre">sandbox</span></code> for every
-machine in <code class="xref py py-data docutils literal notranslate"><span class="pre">CONTROL_TARGETS</span></code> whose position
+control target in <code class="xref py py-data docutils literal notranslate"><span class="pre">CONTROL_TARGETS</span></code> whose position
 is off (<code class="xref py py-func docutils literal notranslate"><span class="pre">_posture_mirror()</span></code>), whatever the record it was built
 from carried, and no write decision reads it back. A file written before
 the mirror may still hold an old narrowing; it is parsed by the posture
@@ -2957,7 +2957,7 @@ back); the switch machinery owns what one says. <strong>A refusal is a record
 write that moves nothing else</strong>: the same target, the same generation, the
 same posture, a new <code class="docutils literal notranslate"><span class="pre">last_switch</span></code>. That is the whole of how a refusal is
 reported.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">switch</span></code> → <code class="docutils literal notranslate"><span class="pre">{}</span></code>, every machine’s writes off. A per-target map of which
+<li><p><code class="docutils literal notranslate"><span class="pre">switch</span></code> → <code class="docutils literal notranslate"><span class="pre">{}</span></code>, every control target’s writes off. A per-target map of which
 only <code class="docutils literal notranslate"><span class="pre">&quot;asked&quot;</span></code> and <code class="docutils literal notranslate"><span class="pre">&quot;allowed&quot;</span></code> leaves survive, and a target absent from
 it is off. The legacy <code class="docutils literal notranslate"><span class="pre">&quot;on&quot;</span></code> reads as <code class="docutils literal notranslate"><span class="pre">&quot;asked&quot;</span></code>, and any write stores the
 whole map in the new spelling; any other value is dropped on parse, so a
@@ -2983,7 +2983,7 @@ re-reads the file on disk and writes the caller’s record with the on-disk
 <code class="docutils literal notranslate"><span class="pre">switch</span></code> and <code class="docutils literal notranslate"><span class="pre">switch_epoch</span></code> substituted: whatever a caller read earlier,
 no writer but the person’s own switch gesture (<a class="reference internal" href="#osprey_connectors.control_context.set_switch" title="osprey_connectors.control_context.set_switch"><code class="xref py py-func docutils literal notranslate"><span class="pre">set_switch()</span></code></a>,
 which reads, compares and writes in one hold) moves either field, so a
-target switch or a refusal terminus racing a stop cannot turn a machine
+target switch or a refusal terminus racing a stop cannot turn a control target
 back on. A write that finds the record missing or unreadable writes the
 switch empty and stamps a fresh epoch, never 0. What a caller changes in
 the other fields, and whether it is still entitled to, remains the owner’s
@@ -3007,7 +3007,7 @@ files describe a fleet, and one bad file must not blank the others.</p>
 <p><strong>6. Whether anything may act.</strong> The record says where the deployment is
 pointed; the reports say who has got there. <a class="reference internal" href="#osprey_connectors.control_context.converged" title="osprey_connectors.control_context.converged"><code class="xref py py-func docutils literal notranslate"><span class="pre">converged()</span></code></a> is the one place
 those two are compared, and it is what the executor’s stamp, a notebook cell
-and a controls server’s write tools ask before they touch a machine: a swap in
+and a controls server’s write tools ask before they touch a control target: a swap in
 flight stops everyone, a server acquiring its first connector stops only its
 own session, a server that could not follow stops only its own session, and
 nothing else stops anybody.</p>
@@ -3030,7 +3030,7 @@ never a switch. An unswitched record on another target moves to
 <em>baseline</em> and keeps its generation, owner and last switch terminus.</p>
 <p>The record outlives the build that wrote it. A switched record on a target
 that is not one of <em>targets</em>, the targets this deployment configures, names
-a machine the deployment was rebuilt without: it moves to <em>baseline</em> and
+a control target the deployment was rebuilt without: it moves to <em>baseline</em> and
 mints <code class="docutils literal notranslate"><span class="pre">generation</span> <span class="pre">+</span> <span class="pre">1</span></code>, as any move of a switched record does, so nothing
 still bound to the old target reads as arrived. Narrowings, the person’s
 switch and the last switch terminus are kept.</p>
@@ -3103,7 +3103,7 @@ one. The gesture’s words and every reader’s order. <code class="docutils lit
 (rule 2).</p>
 <dl class="field-list simple">
 <dt class="field-odd">Type<span class="colon">:</span></dt>
-<dd class="field-odd"><p>A machine’s three positions, narrowest first</p>
+<dd class="field-odd"><p>A control target’s three positions, narrowest first</p>
 </dd>
 </dl>
 </dd></dl>
@@ -3132,7 +3132,7 @@ and derives the field from <code class="docutils literal notranslate"><span clas
 ever stored, and no write decision reads it.</p></li>
 <li><p><strong>last_switch</strong> (<em>dict</em><em>[</em><em>str</em><em>, </em><em>object</em><em>] </em><em>| </em><em>None</em>) – The terminus of the last switch request, verbatim, or
 <code class="docutils literal notranslate"><span class="pre">None</span></code> when no request has reached one.</p></li>
-<li><p><strong>switch</strong> (<em>collections.abc.Mapping</em><em>[</em><em>str</em><em>, </em><em>str</em><em>]</em>) – The position the person has put each machine at,
+<li><p><strong>switch</strong> (<em>collections.abc.Mapping</em><em>[</em><em>str</em><em>, </em><em>str</em><em>]</em>) – The position the person has put each control target at,
 <code class="docutils literal notranslate"><span class="pre">{target:</span> <span class="pre">&quot;asked&quot;</span> <span class="pre">|</span> <span class="pre">&quot;allowed&quot;}</span></code>; an absent target is off, and
 <a class="reference internal" href="#osprey_connectors.control_context.switch_position" title="osprey_connectors.control_context.switch_position"><code class="xref py py-func docutils literal notranslate"><span class="pre">switch_position()</span></code></a> is how it is read. <a class="reference internal" href="#osprey_connectors.control_context.write_record" title="osprey_connectors.control_context.write_record"><code class="xref py py-func docutils literal notranslate"><span class="pre">write_record()</span></code></a>
 never changes it — it keeps whatever the file on disk says.</p></li>
@@ -3393,7 +3393,7 @@ reads back as display-only.</p>
 <span class="property"><span class="k"><span class="pre">exception</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">osprey_connectors.control_context.</span></span><span class="sig-name descname"><span class="pre">StoppedSince</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">epoch</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">stamped</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/control_context.html#StoppedSince"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.control_context.StoppedSince" title="Link to this definition">#</a></dt>
 <dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">Exception</span></code></p>
 <p>A widening refused because a stop, or a lost record, came after it began.</p>
-<p>Rule 3: a person widening a machine names the epoch they saw. A record
+<p>Rule 3: a person widening a control target names the epoch they saw. A record
 whose epoch differs from it — newer or older —, a gesture that names none,
 a record that has no epoch, and no record at all each mean that what they
 saw is no longer what is on disk, so nothing is armed. The chip retries on
@@ -3796,8 +3796,8 @@ before it stale.</p></li>
 <p>Only a stop moves an existing epoch; a gesture on an epoch-less record
 stamps a fresh <code class="docutils literal notranslate"><span class="pre">time.time_ns()</span></code>. Every other field is kept as on disk.</p>
 <p>A stop also ends every program authorization (a grant of
-<a class="reference internal" href="#module-osprey_connectors.write_authorization" title="osprey_connectors.write_authorization"><code class="xref py py-mod docutils literal notranslate"><span class="pre">write_authorization</span></code></a>) on the machines it names,
-or on every machine for <code class="docutils literal notranslate"><span class="pre">&quot;all&quot;</span></code>: inside the same hold of the record lock,
+<a class="reference internal" href="#module-osprey_connectors.write_authorization" title="osprey_connectors.write_authorization"><code class="xref py py-mod docutils literal notranslate"><span class="pre">write_authorization</span></code></a>) on the control targets it names,
+or on every control target for <code class="docutils literal notranslate"><span class="pre">&quot;all&quot;</span></code>: inside the same hold of the record lock,
 after the record is stored, each grant in the <code class="docutils literal notranslate"><span class="pre">authorizations</span></code> directory
 beside the record is marked revoked, so the holder’s next write refuses.
 <code class="docutils literal notranslate"><span class="pre">&quot;all&quot;</span></code> also moves the epoch, which ends every grant issued under the
@@ -3805,8 +3805,8 @@ old one whatever its file says. The marks are written even when no record
 is there.</p>
 <p>A stop fails closed on its marks: when they cannot be written (the grants
 directory locked past the wait, a lock or a grant file this process cannot
-open), a stop of named machines moves the epoch as well, in the same hold,
-so every grant on every machine of this record ends — wider than asked,
+open), a stop of named control targets moves the epoch as well, in the same hold,
+so every grant on every control target of this record ends — wider than asked,
 never narrower — and the stop is taken. Raising instead would report the
 stop not taken with the switch already stored and the grant still in
 force; revoking before storing would leave the switch on as well. A stop
@@ -3885,7 +3885,7 @@ as a parsed one does.</p>
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>record</strong> (<a class="reference internal" href="#osprey_connectors.control_context.ControlContext" title="osprey_connectors.control_context.ControlContext"><em>ControlContext</em></a><em> | </em><em>None</em>) – The record, or <code class="docutils literal notranslate"><span class="pre">None</span></code> when there is none.</p></li>
-<li><p><strong>target</strong> (<em>str</em>) – The machine.</p></li>
+<li><p><strong>target</strong> (<em>str</em>) – The control target.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Return type<span class="colon">:</span></dt>
@@ -4024,7 +4024,7 @@ outright to a new owner between the write and the read. A lost update has
 to be discovered here rather than reported to an agent as a switch that
 happened.</p>
 <p>The write goes through <a class="reference internal" href="#osprey_connectors.control_context.write_record" title="osprey_connectors.control_context.write_record"><code class="xref py py-func docutils literal notranslate"><span class="pre">write_record()</span></code></a>, so it holds the record lock
-and keeps the on-disk switch: a terminus never turns a machine on or off.</p>
+and keeps the on-disk switch: a terminus never turns a control target on or off.</p>
 <p>Three things have to hold for the answer to be believed: the record is
 still readable, this process still owns it, and the block in it is the one
 just written. The caller decides what a <code class="docutils literal notranslate"><span class="pre">False</span></code> means for it — the owner
@@ -4046,7 +4046,7 @@ program’s authorization — and must not have a stop land between reading it
 and writing what it stamps: the block runs inside the lock, and any lock
 the block takes comes after this one. A record that is not there is
 created on <em>target</em> with every switch off and a fresh epoch, and an
-epoch-less record is given one, so that a later stop of every machine has
+epoch-less record is given one, so that a later stop of every control target has
 an epoch to move past.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Raises<span class="colon">:</span></dt>
@@ -4087,7 +4087,7 @@ switch covers the call.</p>
 <a class="reference internal" href="#osprey_connectors.refusals.KIND_WORDS" title="osprey_connectors.refusals.KIND_WORDS"><code class="xref py py-data docutils literal notranslate"><span class="pre">KIND_WORDS</span></code></a>, which a refusal phrase uses.</p>
 <dl class="py data">
 <dt class="sig sig-object py" id="osprey_connectors.write_target.KIND_BANNERS">
-<span class="sig-prename descclassname"><span class="pre">osprey_connectors.write_target.</span></span><span class="sig-name descname"><span class="pre">KIND_BANNERS</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">{'real':</span> <span class="pre">'Live</span> <span class="pre">—</span> <span class="pre">writes</span> <span class="pre">move</span> <span class="pre">hardware',</span> <span class="pre">'rehearsal':</span> <span class="pre">'Rehearsal</span> <span class="pre">—</span> <span class="pre">nothing</span> <span class="pre">moves',</span> <span class="pre">'simulator':</span> <span class="pre">'Simulator</span> <span class="pre">—</span> <span class="pre">nothing</span> <span class="pre">moves'}</span></span><a class="headerlink" href="#osprey_connectors.write_target.KIND_BANNERS" title="Link to this definition">#</a></dt>
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.write_target.</span></span><span class="sig-name descname"><span class="pre">KIND_BANNERS</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">{'real':</span> <span class="pre">'Live</span> <span class="pre">—</span> <span class="pre">writes</span> <span class="pre">move</span> <span class="pre">hardware',</span> <span class="pre">'rehearsal':</span> <span class="pre">'Rehearsal</span> <span class="pre">—</span> <span class="pre">nothing</span> <span class="pre">moves',</span> <span class="pre">'virtual':</span> <span class="pre">'Virtual</span> <span class="pre">—</span> <span class="pre">nothing</span> <span class="pre">moves'}</span></span><a class="headerlink" href="#osprey_connectors.write_target.KIND_BANNERS" title="Link to this definition">#</a></dt>
 <dd><p>The banner an owner reads beside each kind of machine (C-WORDS).</p>
 </dd></dl>
 
@@ -4112,8 +4112,8 @@ never waved through as a read.</p>
 <span class="sig-prename descclassname"><span class="pre">osprey_connectors.write_target.</span></span><span class="sig-name descname"><span class="pre">frame_target</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">target</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">state_dir</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/write_target.html#frame_target"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.write_target.frame_target" title="Link to this definition">#</a></dt>
 <dd><p>C-FRAME’s <code class="docutils literal notranslate"><span class="pre">target</span></code>: <code class="docutils literal notranslate"><span class="pre">{key,</span> <span class="pre">machine_kind,</span> <span class="pre">kind_words}</span></code>, or <code class="docutils literal notranslate"><span class="pre">None</span></code>.</p>
 <p><code class="docutils literal notranslate"><span class="pre">None</span></code> for a call that writes nothing and for one that cannot be placed.
-The kind is the published one (C-KIND), so a <code class="docutils literal notranslate"><span class="pre">standin</span></code> the controls
-server has not vouched for reads as the real machine.</p>
+The kind is the published one (C-KIND), or the configuration’s where no
+controls server runs.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">

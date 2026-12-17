@@ -1591,7 +1591,7 @@
 <span class="sd">        target: The control target the caller asked about, verbatim when it was</span>
 <span class="sd">            a string, else ``None``.</span>
 <span class="sd">        kind: The kind of machine *target* names here — ``real``, ``rehearsal``</span>
-<span class="sd">            or ``simulator`` — or ``None`` when the target does not resolve.</span>
+<span class="sd">            or ``virtual`` — or ``None`` when the target does not resolve.</span>
 <span class="sd">        position: The effective switch position when *allowed* — ``asked`` or</span>
 <span class="sd">            ``allowed``, the stored position capped by the environment&#39;s</span>
 <span class="sd">            ceiling — and ``None`` on every refusal and from</span>
@@ -1607,7 +1607,7 @@
     <span class="n">allowed</span><span class="p">:</span> <span class="nb">bool</span>
     <span class="n">reason</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span>
     <span class="n">target</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span>
-    <span class="n">kind</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;real&quot;</span><span class="p">,</span> <span class="s2">&quot;rehearsal&quot;</span><span class="p">,</span> <span class="s2">&quot;simulator&quot;</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span>
+    <span class="n">kind</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;real&quot;</span><span class="p">,</span> <span class="s2">&quot;rehearsal&quot;</span><span class="p">,</span> <span class="s2">&quot;virtual&quot;</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span>
     <span class="n">position</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;asked&quot;</span><span class="p">,</span> <span class="s2">&quot;allowed&quot;</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="n">detail</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">compare</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
     <span class="n">authorization</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span></div>
@@ -1729,12 +1729,11 @@
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_verdict_kind</span><span class="p">(</span>
     <span class="n">section</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span> <span class="n">target</span><span class="p">:</span> <span class="nb">object</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;real&quot;</span><span class="p">,</span> <span class="s2">&quot;rehearsal&quot;</span><span class="p">,</span> <span class="s2">&quot;simulator&quot;</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;real&quot;</span><span class="p">,</span> <span class="s2">&quot;rehearsal&quot;</span><span class="p">,</span> <span class="s2">&quot;virtual&quot;</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;The machine kind a verdict on *target* names, or ``None``. Never raises.</span>
 
 <span class="sd">    The name decides whether the target resolves at all; the published report</span>
-<span class="sd">    decides what it is (C-KIND), so a stand-in the controls server has not</span>
-<span class="sd">    vouched for is the real machine in the refusal&#39;s words.</span>
+<span class="sd">    decides what it is (C-KIND), or the configuration where no server runs.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="k">try</span><span class="p">:</span>
         <span class="k">return</span> <span class="kc">None</span> <span class="k">if</span> <span class="n">machine_kind</span><span class="p">(</span><span class="n">section</span><span class="p">,</span> <span class="n">target</span><span class="p">)</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">published_machine_kind</span><span class="p">(</span><span class="n">target</span><span class="p">)</span>

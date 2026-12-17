@@ -200,7 +200,7 @@ a stop command is sent it; one without keeps moving to its target.
       cannot execute plans. You can compose and validate plans, but the queue
       refuses to hold them. The banner names the exact command that serves the
       simulator from its container
-      (``osprey set config.control_system.connector.virtual_accelerator.serving=served``); see
+      (``osprey set config.control_system.connector.virtual_accelerator.serving=container``); see
       :doc:`/how-to/control-systems/use-virtual-accelerator`.
 
    **Run or Start is refused.**

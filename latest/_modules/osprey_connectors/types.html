@@ -489,6 +489,7 @@
 
 <span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span>
     <span class="s2">&quot;CLI_CONTROL_SYSTEM_TYPES&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;CONTAINER&quot;</span><span class="p">,</span>
     <span class="s2">&quot;CONTROL_TARGETS&quot;</span><span class="p">,</span>
     <span class="s2">&quot;ControlTarget&quot;</span><span class="p">,</span>
     <span class="s2">&quot;DEFAULT_VA_PORT&quot;</span><span class="p">,</span>
@@ -510,7 +511,6 @@
     <span class="s2">&quot;MYA_ARCHIVER&quot;</span><span class="p">,</span>
     <span class="s2">&quot;OPCUA&quot;</span><span class="p">,</span>
     <span class="s2">&quot;RETIRED_CONTROL_SYSTEM_TYPES&quot;</span><span class="p">,</span>
-    <span class="s2">&quot;SERVED&quot;</span><span class="p">,</span>
     <span class="s2">&quot;SERVING_KEY&quot;</span><span class="p">,</span>
     <span class="s2">&quot;SERVING_LEAF&quot;</span><span class="p">,</span>
     <span class="s2">&quot;SERVING_MODES&quot;</span><span class="p">,</span>
@@ -530,9 +530,9 @@
     <span class="s2">&quot;WRITES_KEY&quot;</span><span class="p">,</span>
     <span class="s2">&quot;archiver_settings_errors&quot;</span><span class="p">,</span>
     <span class="s2">&quot;archiver_settings_key&quot;</span><span class="p">,</span>
-    <span class="s2">&quot;baseline_target&quot;</span><span class="p">,</span>
     <span class="s2">&quot;configured_targets&quot;</span><span class="p">,</span>
     <span class="s2">&quot;connector_transport&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;default_target&quot;</span><span class="p">,</span>
     <span class="s2">&quot;incomplete_limits_blocks&quot;</span><span class="p">,</span>
     <span class="s2">&quot;is_simulated&quot;</span><span class="p">,</span>
     <span class="s2">&quot;limits_database_required&quot;</span><span class="p">,</span>
@@ -546,8 +546,10 @@
     <span class="s2">&quot;resolve_serving&quot;</span><span class="p">,</span>
     <span class="s2">&quot;resolve_target&quot;</span><span class="p">,</span>
     <span class="s2">&quot;retired_type_message&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;serving_value_error&quot;</span><span class="p">,</span>
     <span class="s2">&quot;speaks_channel_access&quot;</span><span class="p">,</span>
     <span class="s2">&quot;switch_capable&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;target_kind&quot;</span><span class="p">,</span>
     <span class="s2">&quot;talks_to_network&quot;</span><span class="p">,</span>
     <span class="s2">&quot;target_configured&quot;</span><span class="p">,</span>
     <span class="s2">&quot;target_limits_posture&quot;</span><span class="p">,</span>
@@ -601,12 +603,16 @@
 
 <span class="c1"># -- Where the simulator runs --</span>
 <span class="c1">#: The leaf under ``control_system.connector.virtual_accelerator`` that says</span>
-<span class="c1">#: where the simulator runs: ``served`` from its container over Channel Access,</span>
-<span class="c1">#: or ``in_process`` inside the process that asks, with no network at all.</span>
+<span class="c1">#: where the simulator runs, its venue: ``container``, served from its container</span>
+<span class="c1">#: over Channel Access, or ``in_process`` inside the process that asks, with no</span>
+<span class="c1">#: network at all.</span>
 <span class="n">SERVING_LEAF</span> <span class="o">=</span> <span class="s2">&quot;serving&quot;</span>
-<span class="n">SERVED</span> <span class="o">=</span> <span class="s2">&quot;served&quot;</span>
+<span class="n">CONTAINER</span> <span class="o">=</span> <span class="s2">&quot;container&quot;</span>
 <span class="n">IN_PROCESS</span> <span class="o">=</span> <span class="s2">&quot;in_process&quot;</span>
-<span class="n">SERVING_MODES</span> <span class="o">=</span> <span class="p">(</span><span class="n">SERVED</span><span class="p">,</span> <span class="n">IN_PROCESS</span><span class="p">)</span>
+<span class="n">SERVING_MODES</span> <span class="o">=</span> <span class="p">(</span><span class="n">CONTAINER</span><span class="p">,</span> <span class="n">IN_PROCESS</span><span class="p">)</span>
+<span class="c1">#: Venue values no deployment may state any more, each with the value that</span>
+<span class="c1">#: replaces it. Refused, never read as their replacement.</span>
+<span class="n">_RETIRED_SERVING_VALUES</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;served&quot;</span><span class="p">:</span> <span class="n">CONTAINER</span><span class="p">}</span>
 <span class="n">SERVING_KEY</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">&quot;control_system.connector.</span><span class="si">{</span><span class="n">VIRTUAL_ACCELERATOR</span><span class="si">}</span><span class="s2">.</span><span class="si">{</span><span class="n">SERVING_LEAF</span><span class="si">}</span><span class="s2">&quot;</span>
 
 <span class="c1"># -- Transports: the wire a connector speaks --</span>
@@ -755,7 +761,7 @@
 
 <span class="c1">#: The target each self-standing machine&#39;s type is the baseline of. A type</span>
 <span class="c1">#: absent from this table describes the facility&#39;s own machine, hence ``live``.</span>
-<span class="n">_BASELINE_TARGETS</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">ControlTarget</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
+<span class="n">_DEFAULT_TARGETS</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">ControlTarget</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
     <span class="n">VIRTUAL_ACCELERATOR</span><span class="p">:</span> <span class="n">TARGET_VA</span><span class="p">,</span>
     <span class="n">LIVE_STANDIN</span><span class="p">:</span> <span class="n">TARGET_STANDIN</span><span class="p">,</span>
 <span class="p">}</span>
@@ -809,6 +815,24 @@
     <span class="k">return</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">section</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="ow">and</span> <span class="nb">bool</span><span class="p">(</span><span class="n">section</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;type&quot;</span><span class="p">))</span>
 
 
+<div class="viewcode-block" id="serving_value_error">
+<a class="viewcode-back" href="../../reference/connectors-api/building.html#osprey_connectors.types.serving_value_error">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">serving_value_error</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Why *value* is no venue: the refusal text every reader of the leaf gives.</span>
+
+<span class="sd">    A retired value is named with the value that replaces it, so the deployment</span>
+<span class="sd">    is told what to write instead.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">replacement</span> <span class="o">=</span> <span class="n">_RETIRED_SERVING_VALUES</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">value</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span>
+    <span class="k">if</span> <span class="n">replacement</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="p">(</span>
+            <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">SERVING_KEY</span><span class="si">}</span><span class="s2"> is </span><span class="si">{</span><span class="n">value</span><span class="si">!r}</span><span class="s2">, a retired value: write </span><span class="si">{</span><span class="n">replacement</span><span class="si">!r}</span><span class="s2"> instead. &quot;</span>
+            <span class="sa">f</span><span class="s2">&quot;The venue is </span><span class="si">{</span><span class="n">CONTAINER</span><span class="si">!r}</span><span class="s2"> or </span><span class="si">{</span><span class="n">IN_PROCESS</span><span class="si">!r}</span><span class="s2">.&quot;</span>
+        <span class="p">)</span>
+    <span class="k">return</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">SERVING_KEY</span><span class="si">}</span><span class="s2"> is </span><span class="si">{</span><span class="n">value</span><span class="si">!r}</span><span class="s2">; it is </span><span class="si">{</span><span class="n">CONTAINER</span><span class="si">!r}</span><span class="s2"> or </span><span class="si">{</span><span class="n">IN_PROCESS</span><span class="si">!r}</span><span class="s2">.&quot;</span></div>
+
+
+
 <div class="viewcode-block" id="resolve_serving">
 <a class="viewcode-back" href="../../reference/connectors-api/building.html#osprey_connectors.types.resolve_serving">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">resolve_serving</span><span class="p">(</span><span class="n">section</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
@@ -817,23 +841,24 @@
 <span class="sd">    A section that states no type is the fail-safe default, the simulator in</span>
 <span class="sd">    process, and the leaf is not read: a section that names nothing must dial</span>
 <span class="sd">    nothing. A stated ``virtual_accelerator`` answers</span>
-<span class="sd">    :data:`SERVING_KEY`, else :data:`SERVED`. Any other stated type is</span>
-<span class="sd">    :data:`SERVED`: only the simulator has an in-process venue.</span>
+<span class="sd">    :data:`SERVING_KEY`, else :data:`CONTAINER`. Any other stated type is</span>
+<span class="sd">    :data:`CONTAINER`: only the simulator has an in-process venue.</span>
 
 <span class="sd">    Raises:</span>
-<span class="sd">        ValueError: when the leaf holds a value outside :data:`SERVING_MODES`.</span>
+<span class="sd">        ValueError: when the leaf holds a value outside :data:`SERVING_MODES`;</span>
+<span class="sd">            a retired value is named with the value that replaces it.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">_states_type</span><span class="p">(</span><span class="n">section</span><span class="p">):</span>
         <span class="k">return</span> <span class="n">IN_PROCESS</span>
     <span class="k">if</span> <span class="n">resolve_control_system_type</span><span class="p">(</span><span class="n">section</span><span class="p">)</span> <span class="o">!=</span> <span class="n">VIRTUAL_ACCELERATOR</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">SERVED</span>
+        <span class="k">return</span> <span class="n">CONTAINER</span>
     <span class="n">connector</span> <span class="o">=</span> <span class="n">section</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;connector&quot;</span><span class="p">)</span>
     <span class="n">block</span><span class="p">:</span> <span class="nb">object</span> <span class="o">=</span> <span class="n">connector</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">VIRTUAL_ACCELERATOR</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">connector</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span>
     <span class="n">value</span><span class="p">:</span> <span class="nb">object</span> <span class="o">=</span> <span class="n">block</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">SERVING_LEAF</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span>
     <span class="k">if</span> <span class="n">value</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">SERVED</span>
+        <span class="k">return</span> <span class="n">CONTAINER</span>
     <span class="k">if</span> <span class="n">value</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">SERVING_MODES</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">SERVING_KEY</span><span class="si">}</span><span class="s2"> is </span><span class="si">{</span><span class="n">value</span><span class="si">!r}</span><span class="s2">; it is </span><span class="si">{</span><span class="n">SERVED</span><span class="si">!r}</span><span class="s2"> or </span><span class="si">{</span><span class="n">IN_PROCESS</span><span class="si">!r}</span><span class="s2">.&quot;</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="n">serving_value_error</span><span class="p">(</span><span class="n">value</span><span class="p">))</span>
     <span class="k">return</span> <span class="nb">str</span><span class="p">(</span><span class="n">value</span><span class="p">)</span></div>
 
 
@@ -1102,9 +1127,9 @@
 
 
 
-<div class="viewcode-block" id="baseline_target">
-<a class="viewcode-back" href="../../reference/connectors-api/building.html#osprey_connectors.types.baseline_target">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">baseline_target</span><span class="p">(</span><span class="n">section</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ControlTarget</span><span class="p">:</span>
+<div class="viewcode-block" id="default_target">
+<a class="viewcode-back" href="../../reference/connectors-api/building.html#osprey_connectors.types.default_target">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">default_target</span><span class="p">(</span><span class="n">section</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ControlTarget</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;The target a deployment&#39;s own ``control_system:`` section selects.</span>
 
 <span class="sd">    ``va`` for the simulator, in whichever venue its leaf names (a section</span>
@@ -1117,7 +1142,7 @@
 <span class="sd">    the supervisor, the switch predicate below, and every baseline-pinned reader</span>
 <span class="sd">    — and three answers to it is three ways for one deployment to be described.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
-    <span class="k">return</span> <span class="n">_BASELINE_TARGETS</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">resolve_control_system_type</span><span class="p">(</span><span class="n">section</span><span class="p">),</span> <span class="n">TARGET_LIVE</span><span class="p">)</span></div>
+    <span class="k">return</span> <span class="n">_DEFAULT_TARGETS</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">resolve_control_system_type</span><span class="p">(</span><span class="n">section</span><span class="p">),</span> <span class="n">TARGET_LIVE</span><span class="p">)</span></div>
 
 
 
@@ -1214,7 +1239,7 @@
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;The targets a session on this deployment can actually be pointed at.</span>
 
 <span class="sd">    In :data:`CONTROL_TARGETS` order, which is the order every render, roster</span>
-<span class="sd">    and state file reads them in. The deployment&#39;s :func:`baseline_target` is</span>
+<span class="sd">    and state file reads them in. The deployment&#39;s :func:`default_target` is</span>
 <span class="sd">    always one of them — a session sits on it whether or not the config wrote a</span>
 <span class="sd">    block for the connector ``control_system.type`` builds — and each of the</span>
 <span class="sd">    others is here when :func:`target_configured` says so, which is the same</span>
@@ -1246,7 +1271,7 @@
 <span class="sd">        malformed still has a baseline, and that one target is what such a</span>
 <span class="sd">        deployment is on.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
-    <span class="n">baseline</span> <span class="o">=</span> <span class="n">baseline_target</span><span class="p">(</span><span class="n">section</span><span class="p">)</span>
+    <span class="n">baseline</span> <span class="o">=</span> <span class="n">default_target</span><span class="p">(</span><span class="n">section</span><span class="p">)</span>
     <span class="k">return</span> <span class="p">[</span>
         <span class="n">target</span>
         <span class="k">for</span> <span class="n">target</span> <span class="ow">in</span> <span class="n">CONTROL_TARGETS</span>
@@ -1300,10 +1325,10 @@
 <span class="c1">#: tell this deployment&#39;s stand-in container from a ``standin`` target pointed at</span>
 <span class="c1">#: anything else, so only the published report (:func:`published_machine_kind`)</span>
 <span class="c1">#: may call it the rehearsal machine.</span>
-<span class="n">_MACHINE_KINDS</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;real&quot;</span><span class="p">,</span> <span class="s2">&quot;rehearsal&quot;</span><span class="p">,</span> <span class="s2">&quot;simulator&quot;</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{</span>
+<span class="n">_MACHINE_KINDS</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;real&quot;</span><span class="p">,</span> <span class="s2">&quot;rehearsal&quot;</span><span class="p">,</span> <span class="s2">&quot;virtual&quot;</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{</span>
     <span class="n">TARGET_LIVE</span><span class="p">:</span> <span class="s2">&quot;real&quot;</span><span class="p">,</span>
     <span class="n">TARGET_STANDIN</span><span class="p">:</span> <span class="s2">&quot;real&quot;</span><span class="p">,</span>
-    <span class="n">TARGET_VA</span><span class="p">:</span> <span class="s2">&quot;simulator&quot;</span><span class="p">,</span>
+    <span class="n">TARGET_VA</span><span class="p">:</span> <span class="s2">&quot;virtual&quot;</span><span class="p">,</span>
 <span class="p">}</span>
 
 <span class="c1">#: The kind a published report may claim for ``standin``. Anything else it says</span>
@@ -1316,15 +1341,13 @@
 
 <div class="viewcode-block" id="machine_kind">
 <a class="viewcode-back" href="../../reference/connectors-api/building.html#osprey_connectors.types.machine_kind">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">machine_kind</span><span class="p">(</span>
-    <span class="n">section</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span> <span class="n">target</span><span class="p">:</span> <span class="nb">object</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;real&quot;</span><span class="p">,</span> <span class="s2">&quot;rehearsal&quot;</span><span class="p">,</span> <span class="s2">&quot;simulator&quot;</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;The kind of machine *target* names by its name: ``real`` or ``simulator``.</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">machine_kind</span><span class="p">(</span><span class="n">section</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span> <span class="n">target</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;real&quot;</span><span class="p">,</span> <span class="s2">&quot;rehearsal&quot;</span><span class="p">,</span> <span class="s2">&quot;virtual&quot;</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The kind *target* names by its name alone: ``real`` or ``virtual``.</span>
 
-<span class="sd">    ``live`` and ``standin`` are the real machine, ``va`` the simulator. The</span>
-<span class="sd">    name never answers ``rehearsal``: whether a ``standin`` target really is</span>
-<span class="sd">    this deployment&#39;s stand-in is an endpoint fact only the controls server&#39;s</span>
-<span class="sd">    report states, read by :func:`published_machine_kind`. ``None`` when</span>
+<span class="sd">    ``live`` and ``standin`` are ``real``, ``va`` is ``virtual``. The name</span>
+<span class="sd">    never answers ``rehearsal``: whether a ``standin`` target is this</span>
+<span class="sd">    deployment&#39;s own stand-in is read from the whole config by</span>
+<span class="sd">    :func:`target_kind`, which every reader holding the config asks. ``None`` when</span>
 <span class="sd">    :func:`resolve_target` cannot resolve the target in this deployment — an</span>
 <span class="sd">    unknown target, or ``live`` on a deployment that never named its real</span>
 <span class="sd">    machine. Never raises.</span>
@@ -1336,6 +1359,63 @@
     <span class="c1"># A target that resolved is one of the three names, so a string.</span>
     <span class="k">return</span> <span class="n">_MACHINE_KINDS</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">target</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span></div>
 
+
+
+<div class="viewcode-block" id="target_kind">
+<a class="viewcode-back" href="../../reference/connectors-api/building.html#osprey_connectors.types.target_kind">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">target_kind</span><span class="p">(</span><span class="n">config</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span> <span class="n">target</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;real&quot;</span><span class="p">,</span> <span class="s2">&quot;rehearsal&quot;</span><span class="p">,</span> <span class="s2">&quot;virtual&quot;</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The target kind of *target* in this deployment: one answer for every reader.</span>
+
+<span class="sd">    ``live`` is ``real`` and ``va`` is ``virtual``. ``standin`` is ``rehearsal``</span>
+<span class="sd">    when the configuration shows its endpoint to be the deployment&#39;s own</span>
+<span class="sd">    stand-in: every gateway its ``control_system.connector.live_standin`` block</span>
+<span class="sd">    names passes :func:`osprey_connectors.standin.live_standin_active`. It is</span>
+<span class="sd">    ``real`` otherwise, including a block with no gateway or a gateway with no</span>
+<span class="sd">    port written. The controls server publishes this answer for the processes</span>
+<span class="sd">    that hold no config (:func:`published_machine_kind`).</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        config: The full rendered config mapping (``config.yml`` as loaded),</span>
+<span class="sd">            not the ``control_system:`` section: the stand-in&#39;s port is</span>
+<span class="sd">            stated under ``services:``.</span>
+<span class="sd">        target: The control target.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The kind, or ``None`` when :func:`resolve_target` cannot resolve the</span>
+<span class="sd">        target in this deployment. Never raises.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">section</span> <span class="o">=</span> <span class="n">config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;control_system&quot;</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">config</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span>
+    <span class="n">named</span> <span class="o">=</span> <span class="n">machine_kind</span><span class="p">(</span><span class="n">section</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">section</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="k">else</span> <span class="p">{},</span> <span class="n">target</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">named</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">target</span> <span class="o">!=</span> <span class="n">TARGET_STANDIN</span> <span class="ow">or</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">section</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">named</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="c1"># Imported here: standin is a leaf beside this one.</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors._config_read</span><span class="w"> </span><span class="kn">import</span> <span class="n">coerce_port</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.standin</span><span class="w"> </span><span class="kn">import</span> <span class="n">live_standin_active</span>
+
+        <span class="n">block</span> <span class="o">=</span> <span class="n">_mapping_at</span><span class="p">(</span><span class="n">section</span><span class="p">,</span> <span class="s2">&quot;connector&quot;</span><span class="p">,</span> <span class="n">LIVE_STANDIN</span><span class="p">)</span>
+        <span class="n">gateways</span> <span class="o">=</span> <span class="n">_mapping_at</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="s2">&quot;gateways&quot;</span><span class="p">)</span>
+        <span class="n">rows</span> <span class="o">=</span> <span class="p">[</span><span class="n">row</span> <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">gateways</span><span class="o">.</span><span class="n">values</span><span class="p">()</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">row</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="ow">and</span> <span class="n">row</span><span class="p">]</span>
+        <span class="k">if</span> <span class="n">rows</span> <span class="ow">and</span> <span class="nb">all</span><span class="p">(</span>
+            <span class="n">live_standin_active</span><span class="p">(</span>
+                <span class="n">config</span><span class="p">,</span>  <span class="c1"># type: ignore[arg-type]</span>
+                <span class="n">endpoint_host</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">row</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;address&quot;</span><span class="p">,</span> <span class="s2">&quot;&quot;</span><span class="p">)),</span>
+                <span class="n">endpoint_port</span><span class="o">=</span><span class="n">coerce_port</span><span class="p">(</span><span class="n">row</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;port&quot;</span><span class="p">)),</span>
+            <span class="p">)</span>
+            <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">rows</span>
+        <span class="p">):</span>
+            <span class="k">return</span> <span class="n">_REHEARSAL</span>
+    <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>  <span class="c1"># a kind is a word a person reads; it must not raise</span>
+        <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="s2">&quot;Could not read the stand-in&#39;s gateways&quot;</span><span class="p">,</span> <span class="n">exc_info</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">named</span></div>
+
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_mapping_at</span><span class="p">(</span><span class="n">node</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span> <span class="o">*</span><span class="n">keys</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The mapping under *keys* in *node*, or ``{}``.&quot;&quot;&quot;</span>
+    <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">keys</span><span class="p">:</span>
+        <span class="n">node</span> <span class="o">=</span> <span class="n">node</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">key</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">node</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span>
+    <span class="k">return</span> <span class="n">node</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">node</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="k">else</span> <span class="p">{}</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_published_targets</span><span class="p">(</span><span class="n">directory</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]:</span>
@@ -1381,18 +1461,20 @@
 <a class="viewcode-back" href="../../reference/connectors-api/building.html#osprey_connectors.types.published_machine_kind">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">published_machine_kind</span><span class="p">(</span>
     <span class="n">target</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">state_dir</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;real&quot;</span><span class="p">,</span> <span class="s2">&quot;rehearsal&quot;</span><span class="p">,</span> <span class="s2">&quot;simulator&quot;</span><span class="p">]:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;The kind of machine *target* is, as this deployment&#39;s controls server publishes it.</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;real&quot;</span><span class="p">,</span> <span class="s2">&quot;rehearsal&quot;</span><span class="p">,</span> <span class="s2">&quot;virtual&quot;</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The kind of *target*, as this deployment&#39;s controls server publishes it.</span>
 
-<span class="sd">    The one source every surface reads (C-KIND). ``standin`` is ``rehearsal``</span>
-<span class="sd">    only when the first live server&#39;s report — in the hook twin&#39;s order, dead</span>
-<span class="sd">    servers&#39; reports ignored — says so for it; no live report, no key, or any</span>
-<span class="sd">    other value reads ``real``, the cautious words. So a process that sees no</span>
-<span class="sd">    report (an executor sandbox, a bluesky or dispatch container, a deployment</span>
-<span class="sd">    with no server running) names a ``standin`` the real machine. Every other</span>
-<span class="sd">    target answers from the name table: ``va`` is the simulator, ``live`` and</span>
-<span class="sd">    anything unknown the real machine — a report can never make them a</span>
-<span class="sd">    rehearsal.</span>
+<span class="sd">    The controls server publishes :func:`target_kind` (C-KIND). For</span>
+<span class="sd">    ``standin`` the first live server&#39;s report that names it — in the hook</span>
+<span class="sd">    twin&#39;s order, dead servers&#39; reports ignored — answers: ``rehearsal`` when</span>
+<span class="sd">    it says so, ``real`` for a missing key or any other value. A process</span>
+<span class="sd">    that sees no such report (an executor sandbox, a bluesky or dispatch</span>
+<span class="sd">    container, a deployment with no server running) answers</span>
+<span class="sd">    :func:`target_kind` from this process&#39;s configuration, so every reader</span>
+<span class="sd">    names the same kind; with no readable configuration it answers ``real``,</span>
+<span class="sd">    the cautious words. Every other target answers from the name table:</span>
+<span class="sd">    ``va`` is ``virtual``, ``live`` and anything unknown ``real`` — a report</span>
+<span class="sd">    can never make them a rehearsal.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        target: The control target.</span>
@@ -1400,7 +1482,7 @@
 <span class="sd">            :func:`osprey_connectors.posture_store.state_dir`.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">        ``real``, ``rehearsal`` or ``simulator``. Never raises.</span>
+<span class="sd">        ``real``, ``rehearsal`` or ``virtual``. Never raises.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="k">if</span> <span class="n">target</span> <span class="o">!=</span> <span class="n">TARGET_STANDIN</span><span class="p">:</span>
         <span class="k">return</span> <span class="n">_MACHINE_KINDS</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="s2">&quot;real&quot;</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="k">else</span> <span class="s2">&quot;real&quot;</span>
@@ -1410,17 +1492,32 @@
             <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors</span><span class="w"> </span><span class="kn">import</span> <span class="n">posture_store</span>
 
             <span class="n">state_dir</span> <span class="o">=</span> <span class="n">posture_store</span><span class="o">.</span><span class="n">state_dir</span><span class="p">()</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">state_dir</span><span class="p">,</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">):</span>
-            <span class="c1"># Only a path names a report directory; ``None`` names none.</span>
-            <span class="k">return</span> <span class="s2">&quot;real&quot;</span>
-        <span class="n">meta</span> <span class="o">=</span> <span class="n">_published_targets</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">fspath</span><span class="p">(</span><span class="n">state_dir</span><span class="p">))</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">TARGET_STANDIN</span><span class="p">)</span>
+        <span class="n">meta</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="n">_published_targets</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">fspath</span><span class="p">(</span><span class="n">state_dir</span><span class="p">))</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">TARGET_STANDIN</span><span class="p">)</span>
+            <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">state_dir</span><span class="p">,</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">)</span>
+            <span class="k">else</span> <span class="kc">None</span>
+        <span class="p">)</span>
     <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>  <span class="c1"># the kind is a word an operator reads; it must not raise</span>
         <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="s2">&quot;Could not read the published machine kind&quot;</span><span class="p">,</span> <span class="n">exc_info</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="n">meta</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="k">if</span> <span class="n">meta</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>  <span class="c1"># the server states the stand-in: its word, or the cautious one</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">meta</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="ow">and</span> <span class="n">meta</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">_MACHINE_KIND_KEY</span><span class="p">)</span> <span class="o">==</span> <span class="n">_REHEARSAL</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">_REHEARSAL</span>
         <span class="k">return</span> <span class="s2">&quot;real&quot;</span>
-    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">meta</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="ow">and</span> <span class="n">meta</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">_MACHINE_KIND_KEY</span><span class="p">)</span> <span class="o">==</span> <span class="n">_REHEARSAL</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">_REHEARSAL</span>
-    <span class="k">return</span> <span class="s2">&quot;real&quot;</span></div>
+    <span class="k">return</span> <span class="n">_configured_kind</span><span class="p">(</span><span class="n">target</span><span class="p">)</span></div>
 
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_configured_kind</span><span class="p">(</span><span class="n">target</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;real&quot;</span><span class="p">,</span> <span class="s2">&quot;rehearsal&quot;</span><span class="p">,</span> <span class="s2">&quot;virtual&quot;</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;:func:`target_kind` from this process&#39;s configuration; ``real`` without one.&quot;&quot;&quot;</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="c1"># Imported here: config imports this module&#39;s package.</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.config</span><span class="w"> </span><span class="kn">import</span> <span class="n">load_config</span>
+
+        <span class="k">return</span> <span class="n">target_kind</span><span class="p">(</span><span class="n">load_config</span><span class="p">(),</span> <span class="n">target</span><span class="p">)</span> <span class="ow">or</span> <span class="s2">&quot;real&quot;</span>
+    <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>  <span class="c1"># no config in this process: the cautious words</span>
+        <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="s2">&quot;Could not read the configured target kind&quot;</span><span class="p">,</span> <span class="n">exc_info</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="k">return</span> <span class="s2">&quot;real&quot;</span>
 
 
 <span class="c1"># -- Limits posture --</span>

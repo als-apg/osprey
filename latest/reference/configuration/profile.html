@@ -888,8 +888,8 @@ setting.</p>
 <p>That is the shape <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--preset</span> <span class="pre">demo</span></code> writes, with the
 timezone changed and a per-type limits block added. Pointing the same deployment at a real machine
 (<code class="docutils literal notranslate"><span class="pre">control_system.type:</span> <span class="pre">epics</span></code>) is a larger edit than the one line, because
-the <code class="docutils literal notranslate"><span class="pre">va_archiver:</span></code> block the preset ships records a machine the deployment
-would no longer be baselined on. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> refuses it rather than
+the <code class="docutils literal notranslate"><span class="pre">va_archiver:</span></code> block the preset ships records the virtual accelerator,
+which would no longer be the default target. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> refuses it rather than
 rendering it. The tier key needs no change: it is target-blind
 (<a class="reference internal" href="../contracts/connectors.html#write-safety-config"><span class="std std-ref">Who May Write</span></a>). See
 <a class="reference internal" href="../../how-to/control-systems/use-virtual-accelerator.html"><span class="doc">Use the Virtual Accelerator</span></a>.</p>
@@ -1948,13 +1948,16 @@ block (see <a class="reference internal" href="../../how-to/control-systems/use-
 </thead>
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">control_system.connector.virtual_accelerator.serving</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">served</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">served</span></code> reaches the container over Channel Access and PVAccess;
+<td><p><code class="docutils literal notranslate"><span class="pre">container</span></code></p></td>
+<td><p>The venue. <code class="docutils literal notranslate"><span class="pre">container</span></code> reaches the simulator’s container over Channel
+Access and PVAccess;
 <code class="docutils literal notranslate"><span class="pre">in_process</span></code> runs the same simulator inside the process that asks,
 with no network and no container. A <code class="docutils literal notranslate"><span class="pre">control_system</span></code> section that
 states no <code class="docutils literal notranslate"><span class="pre">type</span></code> gets the simulator in process, and this key is not
 read. <code class="docutils literal notranslate"><span class="pre">in_process</span></code> is refused on a deployment whose own type is not
-<code class="docutils literal notranslate"><span class="pre">virtual_accelerator</span></code>.</p></td>
+<code class="docutils literal notranslate"><span class="pre">virtual_accelerator</span></code>. <code class="docutils literal notranslate"><span class="pre">served</span></code>, the old name of <code class="docutils literal notranslate"><span class="pre">container</span></code>, is
+refused. The stand-in always runs in its container, and a <code class="docutils literal notranslate"><span class="pre">serving</span></code>
+key under <code class="docutils literal notranslate"><span class="pre">control_system.connector.live_standin</span></code> is refused.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">control_system.connector.virtual_accelerator.response_delay_ms</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">10</span></code></p></td>
@@ -2027,10 +2030,10 @@ machine’s alone — the stand-in’s equivalent is the <code class="docutils l
 port this profile spends, or with a hand-authored virtual-accelerator gateway
 port — the simulator and its stand-in are two endpoints, never one;</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">control_system.type:</span> <span class="pre">live_standin</span></code> on a profile that sets no
-<code class="docutils literal notranslate"><span class="pre">virtual_accelerator.live_standin</span></code> — a baseline naming a machine the
-deployment does not stand up;</p></li>
-<li><p>a <code class="docutils literal notranslate"><span class="pre">va_archiver</span></code> block beside a stand-in on a baseline that is neither
-simulated nor the stand-in, since the recorder would sample one machine into a
+<code class="docutils literal notranslate"><span class="pre">virtual_accelerator.live_standin</span></code> — a default target the deployment does
+not stand up;</p></li>
+<li><p>a <code class="docutils literal notranslate"><span class="pre">va_archiver</span></code> block beside a stand-in when the default target is
+<code class="docutils literal notranslate"><span class="pre">live</span></code>, since the recorder would sample one machine into a
 store the deployment reads as another’s.</p></li>
 </ul>
 <p>On a laptop the second container is a real cost — a second simulator runs

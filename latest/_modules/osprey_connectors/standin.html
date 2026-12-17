@@ -437,9 +437,10 @@
 <span class="sd">block. It is not a relabelled ``live``: ``live`` always means the facility&#39;s</span>
 <span class="sd">authored ``epics`` block, and an operator who selects ``standin`` has already</span>
 <span class="sd">said which machine they mean. Nothing about the stand-in pretends to be a</span>
-<span class="sd">simulation — the gateways really do dial it, ``real_machine`` stays true, and</span>
-<span class="sd">every warning, approval prompt and write refusal an operator meets is the one</span>
-<span class="sd">hardware shows.</span>
+<span class="sd">simulation — the gateways really do dial it, and every warning, approval</span>
+<span class="sd">prompt and write refusal an operator meets is the one hardware shows. Its</span>
+<span class="sd">target kind is ``rehearsal``</span>
+<span class="sd">(:func:`osprey_connectors.types.target_kind`), so ``real_machine`` is false.</span>
 
 <span class="sd">One predicate lives here. :func:`live_standin_active` asks about **an</span>
 <span class="sd">endpoint, right now** — is the stand-in container actually up where a</span>

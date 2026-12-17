@@ -1058,8 +1058,10 @@ their service is configured, the servers, Alarms and Archive views. See
 <a class="reference internal" href="#the-directory-servers-alarms-and-archive-views">The Directory, Servers, Alarms and Archive Views</a>.</p></li>
 </ul>
 <p>Every answer comes from the machine the control-target chip shows. On
-<em>Simulator</em> the answers are the simulator’s own channels and its replayed
+<em>Virtual</em> the answers are the simulator’s own channels and its replayed
 alarm feed. On <em>Live</em> and <em>Rehearsal</em> they come from the facility’s services.
+The logbook is the one exception: a deployment has one, and every target
+shows it.
 When the current target has no source for an answer, the answer reads
 <code class="docutils literal notranslate"><span class="pre">Not</span> <span class="pre">available</span> <span class="pre">for</span> <span class="pre">this</span> <span class="pre">target</span></code>. <a class="reference internal" href="../reference/connectors-api/services.html"><span class="doc">Directory, alarms and put log</span></a>
 has the table of sources per target.</p>

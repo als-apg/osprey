@@ -449,8 +449,10 @@
 
 <span class="sd">The facility&#39;s services belong to the facility&#39;s machine and the stand-in</span>
 <span class="sd">rehearses that machine, as :mod:`osprey_connectors.archive_targets` has it, so</span>
-<span class="sd">the two share :data:`~osprey_connectors.archive_targets.APPLIANCE_TARGETS` and</span>
-<span class="sd">a ``standin`` spec is marked ``rehearsal``. A simulator spec carries none of the</span>
+<span class="sd">the two share :data:`~osprey_connectors.archive_targets.APPLIANCE_TARGETS`. A</span>
+<span class="sd">``standin`` spec is marked ``rehearsal`` when the target kind says so</span>
+<span class="sd">(:func:`~osprey_connectors.types.target_kind`): the stand-in this deployment</span>
+<span class="sd">runs for itself, and not a ``standin`` block pointed at another endpoint. A simulator spec carries none of the</span>
 <span class="sd">facility&#39;s settings, and a facility spec no ``replay_file``. ``replay_file`` is</span>
 <span class="sd">passed verbatim: only the framework reads its ``demo:`` spelling.</span>
 
@@ -473,7 +475,13 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.archive_targets</span><span class="w"> </span><span class="kn">import</span> <span class="n">APPLIANCE_TARGETS</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.service_answers</span><span class="w"> </span><span class="kn">import</span> <span class="n">BackendSpec</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.simulator</span><span class="w"> </span><span class="kn">import</span> <span class="n">has_simulator</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.types</span><span class="w"> </span><span class="kn">import</span> <span class="n">CONTROL_TARGETS</span><span class="p">,</span> <span class="n">TARGET_STANDIN</span><span class="p">,</span> <span class="n">TARGET_VA</span><span class="p">,</span> <span class="n">ControlTarget</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.types</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">CONTROL_TARGETS</span><span class="p">,</span>
+    <span class="n">TARGET_STANDIN</span><span class="p">,</span>
+    <span class="n">TARGET_VA</span><span class="p">,</span>
+    <span class="n">ControlTarget</span><span class="p">,</span>
+    <span class="n">target_kind</span><span class="p">,</span>
+<span class="p">)</span>
 
 <span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span><span class="s2">&quot;service_targets&quot;</span><span class="p">]</span>
 
@@ -519,11 +527,12 @@
     <span class="n">alarm_state</span> <span class="o">=</span> <span class="n">_mapping</span><span class="p">(</span><span class="n">section</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;alarm_state&quot;</span><span class="p">))</span>
     <span class="n">replay_file</span> <span class="o">=</span> <span class="n">_text</span><span class="p">(</span><span class="n">alarm_state</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;replay_file&quot;</span><span class="p">))</span>
 
+    <span class="n">rehearsal</span> <span class="o">=</span> <span class="n">target_kind</span><span class="p">(</span><span class="n">config</span><span class="p">,</span> <span class="n">TARGET_STANDIN</span><span class="p">)</span> <span class="o">==</span> <span class="s2">&quot;rehearsal&quot;</span>
     <span class="n">table</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">BackendSpec</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{</span>
-        <span class="s2">&quot;directory&quot;</span><span class="p">:</span> <span class="n">_facility_row</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="s2">&quot;directory&quot;</span><span class="p">,</span> <span class="n">section</span><span class="p">,</span> <span class="n">directory_fold</span><span class="p">),</span>
-        <span class="s2">&quot;alarm_log&quot;</span><span class="p">:</span> <span class="n">_facility_row</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="s2">&quot;alarm_log&quot;</span><span class="p">,</span> <span class="n">_mapping</span><span class="p">(</span><span class="n">section</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;alarm_log&quot;</span><span class="p">))),</span>
-        <span class="s2">&quot;alarm_state&quot;</span><span class="p">:</span> <span class="n">_facility_row</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="s2">&quot;alarm_state&quot;</span><span class="p">,</span> <span class="n">alarm_state</span><span class="p">),</span>
-        <span class="s2">&quot;put_log&quot;</span><span class="p">:</span> <span class="n">_facility_row</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="s2">&quot;put_log&quot;</span><span class="p">,</span> <span class="n">_mapping</span><span class="p">(</span><span class="n">section</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;put_log&quot;</span><span class="p">))),</span>
+        <span class="s2">&quot;directory&quot;</span><span class="p">:</span> <span class="n">_facility_row</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="s2">&quot;directory&quot;</span><span class="p">,</span> <span class="n">section</span><span class="p">,</span> <span class="n">rehearsal</span><span class="p">,</span> <span class="n">directory_fold</span><span class="p">),</span>
+        <span class="s2">&quot;alarm_log&quot;</span><span class="p">:</span> <span class="n">_facility_row</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="s2">&quot;alarm_log&quot;</span><span class="p">,</span> <span class="n">_mapping</span><span class="p">(</span><span class="n">section</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;alarm_log&quot;</span><span class="p">)),</span> <span class="n">rehearsal</span><span class="p">),</span>
+        <span class="s2">&quot;alarm_state&quot;</span><span class="p">:</span> <span class="n">_facility_row</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="s2">&quot;alarm_state&quot;</span><span class="p">,</span> <span class="n">alarm_state</span><span class="p">,</span> <span class="n">rehearsal</span><span class="p">),</span>
+        <span class="s2">&quot;put_log&quot;</span><span class="p">:</span> <span class="n">_facility_row</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="s2">&quot;put_log&quot;</span><span class="p">,</span> <span class="n">_mapping</span><span class="p">(</span><span class="n">section</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;put_log&quot;</span><span class="p">)),</span> <span class="n">rehearsal</span><span class="p">),</span>
     <span class="p">}</span>
     <span class="k">if</span> <span class="n">has_simulator</span><span class="p">(</span><span class="n">config</span><span class="p">):</span>
         <span class="n">table</span><span class="p">[</span><span class="s2">&quot;directory&quot;</span><span class="p">][</span><span class="n">TARGET_VA</span><span class="p">]</span> <span class="o">=</span> <span class="n">_spec</span><span class="p">(</span>
@@ -545,13 +554,19 @@
     <span class="n">section</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">kind</span><span class="p">:</span> <span class="n">_Kind</span><span class="p">,</span>
     <span class="n">block</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">],</span>
+    <span class="n">rehearsal</span><span class="p">:</span> <span class="nb">bool</span><span class="p">,</span>
     <span class="n">fold</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">BackendSpec</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;A row with *block*&#39;s ``type`` on the facility&#39;s targets and nothing elsewhere.&quot;&quot;&quot;</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;A row with *block*&#39;s ``type`` on the facility&#39;s targets and nothing elsewhere.</span>
+
+<span class="sd">    *rehearsal* is whether ``standin`` is this deployment&#39;s own stand-in.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
     <span class="n">service</span> <span class="o">=</span> <span class="n">_text</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;type&quot;</span><span class="p">))</span>
     <span class="n">settings</span> <span class="o">=</span> <span class="p">{</span><span class="o">**</span><span class="n">_mapping</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;settings&quot;</span><span class="p">)),</span> <span class="o">**</span><span class="p">(</span><span class="n">_caveats</span><span class="p">(</span><span class="n">block</span><span class="p">)</span> <span class="k">if</span> <span class="n">fold</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">fold</span><span class="p">)}</span>
     <span class="k">return</span> <span class="p">{</span>
-        <span class="n">target</span><span class="p">:</span> <span class="n">_spec</span><span class="p">(</span><span class="n">section</span><span class="p">,</span> <span class="n">kind</span><span class="p">,</span> <span class="n">service</span><span class="p">,</span> <span class="n">target</span><span class="p">,</span> <span class="n">settings</span><span class="p">)</span>
+        <span class="n">target</span><span class="p">:</span> <span class="n">_spec</span><span class="p">(</span>
+            <span class="n">section</span><span class="p">,</span> <span class="n">kind</span><span class="p">,</span> <span class="n">service</span><span class="p">,</span> <span class="n">target</span><span class="p">,</span> <span class="n">settings</span><span class="p">,</span> <span class="n">rehearsal</span> <span class="ow">and</span> <span class="n">target</span> <span class="o">==</span> <span class="n">TARGET_STANDIN</span>
+        <span class="p">)</span>
         <span class="k">if</span> <span class="n">service</span> <span class="ow">and</span> <span class="n">target</span> <span class="ow">in</span> <span class="n">APPLIANCE_TARGETS</span>
         <span class="k">else</span> <span class="kc">None</span>
         <span class="k">for</span> <span class="n">target</span> <span class="ow">in</span> <span class="n">CONTROL_TARGETS</span>
@@ -559,14 +574,19 @@
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_spec</span><span class="p">(</span>
-    <span class="n">section</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">kind</span><span class="p">:</span> <span class="n">_Kind</span><span class="p">,</span> <span class="n">service</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">target</span><span class="p">:</span> <span class="n">ControlTarget</span><span class="p">,</span> <span class="n">settings</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]</span>
+    <span class="n">section</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">kind</span><span class="p">:</span> <span class="n">_Kind</span><span class="p">,</span>
+    <span class="n">service</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">target</span><span class="p">:</span> <span class="n">ControlTarget</span><span class="p">,</span>
+    <span class="n">settings</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">],</span>
+    <span class="n">rehearsal</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">BackendSpec</span><span class="p">:</span>
     <span class="k">return</span> <span class="n">BackendSpec</span><span class="p">(</span>
         <span class="n">kind</span><span class="o">=</span><span class="n">kind</span><span class="p">,</span>
         <span class="nb">type</span><span class="o">=</span><span class="n">service</span><span class="p">,</span>
         <span class="n">target</span><span class="o">=</span><span class="n">target</span><span class="p">,</span>
         <span class="n">settings</span><span class="o">=</span><span class="n">_copied</span><span class="p">(</span><span class="n">settings</span><span class="p">),</span>
-        <span class="n">rehearsal</span><span class="o">=</span><span class="n">target</span> <span class="o">==</span> <span class="n">TARGET_STANDIN</span><span class="p">,</span>
+        <span class="n">rehearsal</span><span class="o">=</span><span class="n">rehearsal</span><span class="p">,</span>
         <span class="n">section</span><span class="o">=</span><span class="n">section</span><span class="p">,</span>
     <span class="p">)</span>
 

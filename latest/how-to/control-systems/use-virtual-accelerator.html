@@ -807,11 +807,11 @@ two venues. Where it runs is a setting under its connector block:</p>
 <span class="w">  </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">virtual_accelerator</span>
 <span class="w">  </span><span class="nt">connector</span><span class="p">:</span>
 <span class="w">    </span><span class="nt">virtual_accelerator</span><span class="p">:</span>
-<span class="w">      </span><span class="nt">serving</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">in_process</span><span class="w">   </span><span class="c1"># or: served (the default)</span>
+<span class="w">      </span><span class="nt">serving</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">in_process</span><span class="w">   </span><span class="c1"># or: container (the default)</span>
 </pre></div>
 </div>
 <ul class="simple">
-<li><p><code class="docutils literal notranslate"><span class="pre">served</span></code> — the simulator’s container, serving the facility’s channels over
+<li><p><code class="docutils literal notranslate"><span class="pre">container</span></code> — the simulator’s container, serving the facility’s channels over
 Channel Access and PVAccess and answering the model RPC. This is the default
 whenever the type is stated, and what the rest of this page describes.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">in_process</span></code> — the same simulator view and composite, run inside the
@@ -821,8 +821,8 @@ Access, and it answers no model RPC. The <code class="docutils literal notransla
 <p>A config whose <code class="docutils literal notranslate"><span class="pre">control_system:</span></code> section states no <code class="docutils literal notranslate"><span class="pre">type</span></code> gets the simulator
 in process, and its <code class="docutils literal notranslate"><span class="pre">serving</span></code> leaf is not read: a section that names nothing
 dials nothing. <code class="docutils literal notranslate"><span class="pre">serving:</span> <span class="pre">in_process</span></code> is refused on a deployment whose own type
-is not <code class="docutils literal notranslate"><span class="pre">virtual_accelerator</span></code>; on such a deployment the <code class="docutils literal notranslate"><span class="pre">va</span></code> target is the
-served container.</p>
+is not <code class="docutils literal notranslate"><span class="pre">virtual_accelerator</span></code>; on such a deployment the <code class="docutils literal notranslate"><span class="pre">va</span></code> target runs in
+its container. <code class="docutils literal notranslate"><span class="pre">served</span></code>, the old name of <code class="docutils literal notranslate"><span class="pre">container</span></code>, is refused.</p>
 <p>An environment with no containers to depend on can run the tutorial on the
 simulator in process:</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>osprey<span class="w"> </span><span class="nb">set</span><span class="w"> </span>config.control_system.connector.virtual_accelerator.serving<span class="o">=</span>in_process
@@ -839,7 +839,7 @@ let one start and fail, the stack refuses earlier:</p>
 draft, but the queue will not hold them.</p></li>
 <li><p>Both the panels and the agent report a browse-only deployment, with the
 exact command that flips it back
-(<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">set</span> <span class="pre">config.control_system.connector.virtual_accelerator.serving=served</span></code>).</p></li>
+(<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">set</span> <span class="pre">config.control_system.connector.virtual_accelerator.serving=container</span></code>).</p></li>
 </ul>
 <p>Everything that is not a plan — channel reads and writes, the archiver, the
 Channel Finder — works as before. The <code class="docutils literal notranslate"><span class="pre">epics</span></code> block keeps its production
@@ -857,7 +857,7 @@ simply stops growing, and it ages out under the retention window as usual.
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">health</span></code> will report the archive as <strong>stale</strong> once the newest sample is
 older than the freshness threshold. Stale is a warning, not an error: it is the
 honest answer to “is this archive still being written”. Flipping back to
-<code class="docutils literal notranslate"><span class="pre">served</span></code> restarts recording within a poll too.</p>
+<code class="docutils literal notranslate"><span class="pre">container</span></code> restarts recording within a poll too.</p>
 <p>A stand-in beside the simulator changes none of this: it is never what the
 recorder samples.</p>
 <p><code class="docutils literal notranslate"><span class="pre">mock</span></code> is no longer a control-system type. A config or profile that states it

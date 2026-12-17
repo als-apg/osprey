@@ -272,9 +272,9 @@ two venues. Where it runs is a setting under its connector block:
      type: virtual_accelerator
      connector:
        virtual_accelerator:
-         serving: in_process   # or: served (the default)
+         serving: in_process   # or: container (the default)
 
-- ``served`` --- the simulator's container, serving the facility's channels over
+- ``container`` --- the simulator's container, serving the facility's channels over
   Channel Access and PVAccess and answering the model RPC. This is the default
   whenever the type is stated, and what the rest of this page describes.
 - ``in_process`` --- the same simulator view and composite, run inside the
@@ -284,8 +284,8 @@ two venues. Where it runs is a setting under its connector block:
 A config whose ``control_system:`` section states no ``type`` gets the simulator
 in process, and its ``serving`` leaf is not read: a section that names nothing
 dials nothing. ``serving: in_process`` is refused on a deployment whose own type
-is not ``virtual_accelerator``; on such a deployment the ``va`` target is the
-served container.
+is not ``virtual_accelerator``; on such a deployment the ``va`` target runs in
+its container. ``served``, the old name of ``container``, is refused.
 
 An environment with no containers to depend on can run the tutorial on the
 simulator in process:
@@ -305,7 +305,7 @@ let one start and fail, the stack refuses earlier:
   draft, but the queue will not hold them.
 - Both the panels and the agent report a browse-only deployment, with the
   exact command that flips it back
-  (``osprey set config.control_system.connector.virtual_accelerator.serving=served``).
+  (``osprey set config.control_system.connector.virtual_accelerator.serving=container``).
 
 Everything that is not a plan --- channel reads and writes, the archiver, the
 Channel Finder --- works as before. The ``epics`` block keeps its production
@@ -324,7 +324,7 @@ simply stops growing, and it ages out under the retention window as usual.
 ``osprey health`` will report the archive as **stale** once the newest sample is
 older than the freshness threshold. Stale is a warning, not an error: it is the
 honest answer to "is this archive still being written". Flipping back to
-``served`` restarts recording within a poll too.
+``container`` restarts recording within a poll too.
 
 A stand-in beside the simulator changes none of this: it is never what the
 recorder samples.

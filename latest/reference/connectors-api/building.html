@@ -1137,8 +1137,9 @@ refusing one says what to write instead.</p>
 <dt class="sig sig-object py" id="osprey_connectors.types.SERVING_LEAF">
 <span class="sig-prename descclassname"><span class="pre">osprey_connectors.types.</span></span><span class="sig-name descname"><span class="pre">SERVING_LEAF</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'serving'</span></span><a class="headerlink" href="#osprey_connectors.types.SERVING_LEAF" title="Link to this definition">#</a></dt>
 <dd><p>The leaf under <code class="docutils literal notranslate"><span class="pre">control_system.connector.virtual_accelerator</span></code> that says
-where the simulator runs: <code class="docutils literal notranslate"><span class="pre">served</span></code> from its container over Channel Access,
-or <code class="docutils literal notranslate"><span class="pre">in_process</span></code> inside the process that asks, with no network at all.</p>
+where the simulator runs, its venue: <code class="docutils literal notranslate"><span class="pre">container</span></code>, served from its container
+over Channel Access, or <code class="docutils literal notranslate"><span class="pre">in_process</span></code> inside the process that asks, with no
+network at all.</p>
 </dd></dl>
 
 <dl class="py data">
@@ -1242,30 +1243,11 @@ the line an operator actually wrote.</p>
 </dd></dl>
 
 <dl class="py function">
-<dt class="sig sig-object py" id="osprey_connectors.types.baseline_target">
-<span class="sig-prename descclassname"><span class="pre">osprey_connectors.types.</span></span><span class="sig-name descname"><span class="pre">baseline_target</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">section</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/types.html#baseline_target"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.types.baseline_target" title="Link to this definition">#</a></dt>
-<dd><p>The target a deployment’s own <code class="docutils literal notranslate"><span class="pre">control_system:</span></code> section selects.</p>
-<p><code class="docutils literal notranslate"><span class="pre">va</span></code> for the simulator, in whichever venue its leaf names (a section
-that states no type is the simulator in process, so it is on <code class="docutils literal notranslate"><span class="pre">va</span></code>),
-<code class="docutils literal notranslate"><span class="pre">standin</span></code> for the live stand-in, and <code class="docutils literal notranslate"><span class="pre">live</span></code> for every real control
-system.</p>
-<p>Beside <a class="reference internal" href="#osprey_connectors.types.resolve_control_system_type" title="osprey_connectors.types.resolve_control_system_type"><code class="xref py py-func docutils literal notranslate"><span class="pre">resolve_control_system_type()</span></code></a> rather than restated by each
-holder, because “which target am I on when nobody has switched” is asked by
-the supervisor, the switch predicate below, and every baseline-pinned reader
-— and three answers to it is three ways for one deployment to be described.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Return type<span class="colon">:</span></dt>
-<dd class="field-odd"><p><em>Literal</em>[‘live’, ‘va’, ‘standin’]</p>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py function">
 <dt class="sig sig-object py" id="osprey_connectors.types.configured_targets">
 <span class="sig-prename descclassname"><span class="pre">osprey_connectors.types.</span></span><span class="sig-name descname"><span class="pre">configured_targets</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">section</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/types.html#configured_targets"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.types.configured_targets" title="Link to this definition">#</a></dt>
 <dd><p>The targets a session on this deployment can actually be pointed at.</p>
 <p>In <code class="xref py py-data docutils literal notranslate"><span class="pre">CONTROL_TARGETS</span></code> order, which is the order every render, roster
-and state file reads them in. The deployment’s <a class="reference internal" href="#osprey_connectors.types.baseline_target" title="osprey_connectors.types.baseline_target"><code class="xref py py-func docutils literal notranslate"><span class="pre">baseline_target()</span></code></a> is
+and state file reads them in. The deployment’s <a class="reference internal" href="#osprey_connectors.types.default_target" title="osprey_connectors.types.default_target"><code class="xref py py-func docutils literal notranslate"><span class="pre">default_target()</span></code></a> is
 always one of them — a session sits on it whether or not the config wrote a
 block for the connector <code class="docutils literal notranslate"><span class="pre">control_system.type</span></code> builds — and each of the
 others is here when <a class="reference internal" href="#osprey_connectors.types.target_configured" title="osprey_connectors.types.target_configured"><code class="xref py py-func docutils literal notranslate"><span class="pre">target_configured()</span></code></a> says so, which is the same
@@ -1321,6 +1303,25 @@ no row (a dotted custom connector).</p>
 </dd>
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>str | None</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="osprey_connectors.types.default_target">
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.types.</span></span><span class="sig-name descname"><span class="pre">default_target</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">section</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/types.html#default_target"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.types.default_target" title="Link to this definition">#</a></dt>
+<dd><p>The target a deployment’s own <code class="docutils literal notranslate"><span class="pre">control_system:</span></code> section selects.</p>
+<p><code class="docutils literal notranslate"><span class="pre">va</span></code> for the simulator, in whichever venue its leaf names (a section
+that states no type is the simulator in process, so it is on <code class="docutils literal notranslate"><span class="pre">va</span></code>),
+<code class="docutils literal notranslate"><span class="pre">standin</span></code> for the live stand-in, and <code class="docutils literal notranslate"><span class="pre">live</span></code> for every real control
+system.</p>
+<p>Beside <a class="reference internal" href="#osprey_connectors.types.resolve_control_system_type" title="osprey_connectors.types.resolve_control_system_type"><code class="xref py py-func docutils literal notranslate"><span class="pre">resolve_control_system_type()</span></code></a> rather than restated by each
+holder, because “which target am I on when nobody has switched” is asked by
+the supervisor, the switch predicate below, and every baseline-pinned reader
+— and three answers to it is three ways for one deployment to be described.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><em>Literal</em>[‘live’, ‘va’, ‘standin’]</p>
 </dd>
 </dl>
 </dd></dl>
@@ -1434,17 +1435,17 @@ render and build time).</p></li>
 <dl class="py function">
 <dt class="sig sig-object py" id="osprey_connectors.types.machine_kind">
 <span class="sig-prename descclassname"><span class="pre">osprey_connectors.types.</span></span><span class="sig-name descname"><span class="pre">machine_kind</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">section</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">target</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/types.html#machine_kind"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.types.machine_kind" title="Link to this definition">#</a></dt>
-<dd><p>The kind of machine <em>target</em> names by its name: <code class="docutils literal notranslate"><span class="pre">real</span></code> or <code class="docutils literal notranslate"><span class="pre">simulator</span></code>.</p>
-<p><code class="docutils literal notranslate"><span class="pre">live</span></code> and <code class="docutils literal notranslate"><span class="pre">standin</span></code> are the real machine, <code class="docutils literal notranslate"><span class="pre">va</span></code> the simulator. The
-name never answers <code class="docutils literal notranslate"><span class="pre">rehearsal</span></code>: whether a <code class="docutils literal notranslate"><span class="pre">standin</span></code> target really is
-this deployment’s stand-in is an endpoint fact only the controls server’s
-report states, read by <a class="reference internal" href="#osprey_connectors.types.published_machine_kind" title="osprey_connectors.types.published_machine_kind"><code class="xref py py-func docutils literal notranslate"><span class="pre">published_machine_kind()</span></code></a>. <code class="docutils literal notranslate"><span class="pre">None</span></code> when
+<dd><p>The kind <em>target</em> names by its name alone: <code class="docutils literal notranslate"><span class="pre">real</span></code> or <code class="docutils literal notranslate"><span class="pre">virtual</span></code>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">live</span></code> and <code class="docutils literal notranslate"><span class="pre">standin</span></code> are <code class="docutils literal notranslate"><span class="pre">real</span></code>, <code class="docutils literal notranslate"><span class="pre">va</span></code> is <code class="docutils literal notranslate"><span class="pre">virtual</span></code>. The name
+never answers <code class="docutils literal notranslate"><span class="pre">rehearsal</span></code>: whether a <code class="docutils literal notranslate"><span class="pre">standin</span></code> target is this
+deployment’s own stand-in is read from the whole config by
+<a class="reference internal" href="#osprey_connectors.types.target_kind" title="osprey_connectors.types.target_kind"><code class="xref py py-func docutils literal notranslate"><span class="pre">target_kind()</span></code></a>, which every reader holding the config asks. <code class="docutils literal notranslate"><span class="pre">None</span></code> when
 <a class="reference internal" href="#osprey_connectors.types.resolve_target" title="osprey_connectors.types.resolve_target"><code class="xref py py-func docutils literal notranslate"><span class="pre">resolve_target()</span></code></a> cannot resolve the target in this deployment — an
 unknown target, or <code class="docutils literal notranslate"><span class="pre">live</span></code> on a deployment that never named its real
 machine. Never raises.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
-<dd class="field-odd"><p><em>Literal</em>[‘real’, ‘rehearsal’, ‘simulator’] | None</p>
+<dd class="field-odd"><p><em>Literal</em>[‘real’, ‘rehearsal’, ‘virtual’] | None</p>
 </dd>
 </dl>
 </dd></dl>
@@ -1516,16 +1517,18 @@ that says nothing still has one target.</p>
 <dl class="py function">
 <dt class="sig sig-object py" id="osprey_connectors.types.published_machine_kind">
 <span class="sig-prename descclassname"><span class="pre">osprey_connectors.types.</span></span><span class="sig-name descname"><span class="pre">published_machine_kind</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">target</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">state_dir</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/types.html#published_machine_kind"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.types.published_machine_kind" title="Link to this definition">#</a></dt>
-<dd><p>The kind of machine <em>target</em> is, as this deployment’s controls server publishes it.</p>
-<p>The one source every surface reads (C-KIND). <code class="docutils literal notranslate"><span class="pre">standin</span></code> is <code class="docutils literal notranslate"><span class="pre">rehearsal</span></code>
-only when the first live server’s report — in the hook twin’s order, dead
-servers’ reports ignored — says so for it; no live report, no key, or any
-other value reads <code class="docutils literal notranslate"><span class="pre">real</span></code>, the cautious words. So a process that sees no
-report (an executor sandbox, a bluesky or dispatch container, a deployment
-with no server running) names a <code class="docutils literal notranslate"><span class="pre">standin</span></code> the real machine. Every other
-target answers from the name table: <code class="docutils literal notranslate"><span class="pre">va</span></code> is the simulator, <code class="docutils literal notranslate"><span class="pre">live</span></code> and
-anything unknown the real machine — a report can never make them a
-rehearsal.</p>
+<dd><p>The kind of <em>target</em>, as this deployment’s controls server publishes it.</p>
+<p>The controls server publishes <a class="reference internal" href="#osprey_connectors.types.target_kind" title="osprey_connectors.types.target_kind"><code class="xref py py-func docutils literal notranslate"><span class="pre">target_kind()</span></code></a> (C-KIND). For
+<code class="docutils literal notranslate"><span class="pre">standin</span></code> the first live server’s report that names it — in the hook
+twin’s order, dead servers’ reports ignored — answers: <code class="docutils literal notranslate"><span class="pre">rehearsal</span></code> when
+it says so, <code class="docutils literal notranslate"><span class="pre">real</span></code> for a missing key or any other value. A process
+that sees no such report (an executor sandbox, a bluesky or dispatch
+container, a deployment with no server running) answers
+<a class="reference internal" href="#osprey_connectors.types.target_kind" title="osprey_connectors.types.target_kind"><code class="xref py py-func docutils literal notranslate"><span class="pre">target_kind()</span></code></a> from this process’s configuration, so every reader
+names the same kind; with no readable configuration it answers <code class="docutils literal notranslate"><span class="pre">real</span></code>,
+the cautious words. Every other target answers from the name table:
+<code class="docutils literal notranslate"><span class="pre">va</span></code> is <code class="docutils literal notranslate"><span class="pre">virtual</span></code>, <code class="docutils literal notranslate"><span class="pre">live</span></code> and anything unknown <code class="docutils literal notranslate"><span class="pre">real</span></code> — a report
+can never make them a rehearsal.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -1535,10 +1538,10 @@ rehearsal.</p>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p><code class="docutils literal notranslate"><span class="pre">real</span></code>, <code class="docutils literal notranslate"><span class="pre">rehearsal</span></code> or <code class="docutils literal notranslate"><span class="pre">simulator</span></code>. Never raises.</p>
+<dd class="field-even"><p><code class="docutils literal notranslate"><span class="pre">real</span></code>, <code class="docutils literal notranslate"><span class="pre">rehearsal</span></code> or <code class="docutils literal notranslate"><span class="pre">virtual</span></code>. Never raises.</p>
 </dd>
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
-<dd class="field-odd"><p><em>Literal</em>[‘real’, ‘rehearsal’, ‘simulator’]</p>
+<dd class="field-odd"><p><em>Literal</em>[‘real’, ‘rehearsal’, ‘virtual’]</p>
 </dd>
 </dl>
 </dd></dl>
@@ -1608,11 +1611,12 @@ connector dials a network.</p>
 <p>A section that states no type is the fail-safe default, the simulator in
 process, and the leaf is not read: a section that names nothing must dial
 nothing. A stated <code class="docutils literal notranslate"><span class="pre">virtual_accelerator</span></code> answers
-<code class="xref py py-data docutils literal notranslate"><span class="pre">SERVING_KEY</span></code>, else <code class="xref py py-data docutils literal notranslate"><span class="pre">SERVED</span></code>. Any other stated type is
-<code class="xref py py-data docutils literal notranslate"><span class="pre">SERVED</span></code>: only the simulator has an in-process venue.</p>
+<code class="xref py py-data docutils literal notranslate"><span class="pre">SERVING_KEY</span></code>, else <code class="xref py py-data docutils literal notranslate"><span class="pre">CONTAINER</span></code>. Any other stated type is
+<code class="xref py py-data docutils literal notranslate"><span class="pre">CONTAINER</span></code>: only the simulator has an in-process venue.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Raises<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>ValueError</strong> – when the leaf holds a value outside <code class="xref py py-data docutils literal notranslate"><span class="pre">SERVING_MODES</span></code>.</p>
+<dd class="field-odd"><p><strong>ValueError</strong> – when the leaf holds a value outside <code class="xref py py-data docutils literal notranslate"><span class="pre">SERVING_MODES</span></code>;
+    a retired value is named with the value that replaces it.</p>
 </dd>
 <dt class="field-even">Return type<span class="colon">:</span></dt>
 <dd class="field-even"><p>str</p>
@@ -1691,6 +1695,19 @@ never read from the environment, and never defaulted.</p></li>
 </dd></dl>
 
 <dl class="py function">
+<dt class="sig sig-object py" id="osprey_connectors.types.serving_value_error">
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.types.</span></span><span class="sig-name descname"><span class="pre">serving_value_error</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">value</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/types.html#serving_value_error"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.types.serving_value_error" title="Link to this definition">#</a></dt>
+<dd><p>Why <em>value</em> is no venue: the refusal text every reader of the leaf gives.</p>
+<p>A retired value is named with the value that replaces it, so the deployment
+is told what to write instead.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>str</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
 <dt class="sig sig-object py" id="osprey_connectors.types.speaks_channel_access">
 <span class="sig-prename descclassname"><span class="pre">osprey_connectors.types.</span></span><span class="sig-name descname"><span class="pre">speaks_channel_access</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">section</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">connector_type</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/types.html#speaks_channel_access"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.types.speaks_channel_access" title="Link to this definition">#</a></dt>
 <dd><p>Whether a connector built from <em>section</em> speaks real Channel Access.</p>
@@ -1746,6 +1763,36 @@ resolve is not capable.</p>
 </dd>
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>bool</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="osprey_connectors.types.target_kind">
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.types.</span></span><span class="sig-name descname"><span class="pre">target_kind</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">target</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/types.html#target_kind"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.types.target_kind" title="Link to this definition">#</a></dt>
+<dd><p>The target kind of <em>target</em> in this deployment: one answer for every reader.</p>
+<p><code class="docutils literal notranslate"><span class="pre">live</span></code> is <code class="docutils literal notranslate"><span class="pre">real</span></code> and <code class="docutils literal notranslate"><span class="pre">va</span></code> is <code class="docutils literal notranslate"><span class="pre">virtual</span></code>. <code class="docutils literal notranslate"><span class="pre">standin</span></code> is <code class="docutils literal notranslate"><span class="pre">rehearsal</span></code>
+when the configuration shows its endpoint to be the deployment’s own
+stand-in: every gateway its <code class="docutils literal notranslate"><span class="pre">control_system.connector.live_standin</span></code> block
+names passes <a class="reference internal" href="deployment.html#osprey_connectors.standin.live_standin_active" title="osprey_connectors.standin.live_standin_active"><code class="xref py py-func docutils literal notranslate"><span class="pre">osprey_connectors.standin.live_standin_active()</span></code></a>. It is
+<code class="docutils literal notranslate"><span class="pre">real</span></code> otherwise, including a block with no gateway or a gateway with no
+port written. The controls server publishes this answer for the processes
+that hold no config (<a class="reference internal" href="#osprey_connectors.types.published_machine_kind" title="osprey_connectors.types.published_machine_kind"><code class="xref py py-func docutils literal notranslate"><span class="pre">published_machine_kind()</span></code></a>).</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>config</strong> (<em>object</em>) – The full rendered config mapping (<code class="docutils literal notranslate"><span class="pre">config.yml</span></code> as loaded),
+not the <code class="docutils literal notranslate"><span class="pre">control_system:</span></code> section: the stand-in’s port is
+stated under <code class="docutils literal notranslate"><span class="pre">services:</span></code>.</p></li>
+<li><p><strong>target</strong> (<em>object</em>) – The control target.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>The kind, or <code class="docutils literal notranslate"><span class="pre">None</span></code> when <a class="reference internal" href="#osprey_connectors.types.resolve_target" title="osprey_connectors.types.resolve_target"><code class="xref py py-func docutils literal notranslate"><span class="pre">resolve_target()</span></code></a> cannot resolve the
+target in this deployment. Never raises.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><em>Literal</em>[‘real’, ‘rehearsal’, ‘virtual’] | None</p>
 </dd>
 </dl>
 </dd></dl>
@@ -2477,9 +2524,9 @@ block are both covered.</p>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.WRITES_KEY"><code class="docutils literal notranslate"><span class="pre">WRITES_KEY</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.archiver_settings_errors"><code class="docutils literal notranslate"><span class="pre">archiver_settings_errors()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.archiver_settings_key"><code class="docutils literal notranslate"><span class="pre">archiver_settings_key()</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.baseline_target"><code class="docutils literal notranslate"><span class="pre">baseline_target()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.configured_targets"><code class="docutils literal notranslate"><span class="pre">configured_targets()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.connector_transport"><code class="docutils literal notranslate"><span class="pre">connector_transport()</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.default_target"><code class="docutils literal notranslate"><span class="pre">default_target()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.incomplete_limits_blocks"><code class="docutils literal notranslate"><span class="pre">incomplete_limits_blocks()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.is_simulated"><code class="docutils literal notranslate"><span class="pre">is_simulated()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.limits_database_required"><code class="docutils literal notranslate"><span class="pre">limits_database_required()</span></code></a></li>
@@ -2493,8 +2540,10 @@ block are both covered.</p>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.resolve_serving"><code class="docutils literal notranslate"><span class="pre">resolve_serving()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.resolve_target"><code class="docutils literal notranslate"><span class="pre">resolve_target()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.retired_type_message"><code class="docutils literal notranslate"><span class="pre">retired_type_message()</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.serving_value_error"><code class="docutils literal notranslate"><span class="pre">serving_value_error()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.speaks_channel_access"><code class="docutils literal notranslate"><span class="pre">speaks_channel_access()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.switch_capable"><code class="docutils literal notranslate"><span class="pre">switch_capable()</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.target_kind"><code class="docutils literal notranslate"><span class="pre">target_kind()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.talks_to_network"><code class="docutils literal notranslate"><span class="pre">talks_to_network()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.target_configured"><code class="docutils literal notranslate"><span class="pre">target_configured()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.target_limits_posture"><code class="docutils literal notranslate"><span class="pre">target_limits_posture()</span></code></a></li>
