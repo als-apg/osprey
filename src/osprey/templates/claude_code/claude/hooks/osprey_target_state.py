@@ -1385,10 +1385,11 @@ def published_machine_kind(target, *, state_dir=None, hook_input=None):
     """The kind of machine *target* is, as the controls server publishes it.
 
     Mirrors ``types.published_machine_kind``: ``standin`` is ``rehearsal`` only
-    when the first live server's report says so for it — no live report, no
-    key, or any other value reads ``real``. Every other target answers from the
-    name table (``va`` the simulator, ``live`` and anything unknown the real
-    machine). *state_dir* names the reports' directory; ``None`` resolves it
+    when the first live server's report says so for it — no key or any other
+    value reads ``real``. Unlike the twin it reads no configuration (a hook is
+    stdlib-only), so with no live report it answers ``real``; with no server
+    running no write reaches the machine either. Every other target answers
+    from the name table (``va`` virtual, ``live`` and anything unknown real). *state_dir* names the reports' directory; ``None`` resolves it
     through :func:`resolve_state_dir` from *hook_input*. Never raises.
     """
     if target != TARGET_STANDIN:

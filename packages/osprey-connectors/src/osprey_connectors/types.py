@@ -966,16 +966,17 @@ def published_machine_kind(
 ) -> Literal["real", "rehearsal", "virtual"]:
     """The kind of *target*, as this deployment's controls server publishes it.
 
-    The controls server publishes :func:`target_kind`, so a process that holds
-    no config reads the same answer (C-KIND). ``standin`` is ``rehearsal``
-    only when the first live server's report — in the hook twin's order, dead
-    servers' reports ignored — says so for it; no live report, no key, or any
-    other value reads ``real``, the cautious words. So a process that sees no
-    report (an executor sandbox, a bluesky or dispatch container, a deployment
-    with no server running) names a ``standin`` the real machine. Every other
-    target answers from the name table: ``va`` is ``virtual``, ``live`` and
-    anything unknown ``real`` — a report can never make them a
-    rehearsal.
+    The controls server publishes :func:`target_kind` (C-KIND). For
+    ``standin`` the first live server's report that names it — in the hook
+    twin's order, dead servers' reports ignored — answers: ``rehearsal`` when
+    it says so, ``real`` for a missing key or any other value. A process
+    that sees no such report (an executor sandbox, a bluesky or dispatch
+    container, a deployment with no server running) answers
+    :func:`target_kind` from this process's configuration, so every reader
+    names the same kind; with no readable configuration it answers ``real``,
+    the cautious words. Every other target answers from the name table:
+    ``va`` is ``virtual``, ``live`` and anything unknown ``real`` — a report
+    can never make them a rehearsal.
 
     Args:
         target: The control target.
@@ -993,16 +994,31 @@ def published_machine_kind(
             from osprey_connectors import posture_store
 
             state_dir = posture_store.state_dir()
-        if not isinstance(state_dir, str | os.PathLike):
-            # Only a path names a report directory; ``None`` names none.
-            return "real"
-        meta = _published_targets(os.fspath(state_dir)).get(TARGET_STANDIN)
+        meta = (
+            _published_targets(os.fspath(state_dir)).get(TARGET_STANDIN)
+            if isinstance(state_dir, str | os.PathLike)
+            else None
+        )
     except Exception:  # the kind is a word an operator reads; it must not raise
         logger.debug("Could not read the published machine kind", exc_info=True)
+        meta = None
+    if meta is not None:  # the server states the stand-in: its word, or the cautious one
+        if isinstance(meta, dict) and meta.get(_MACHINE_KIND_KEY) == _REHEARSAL:
+            return _REHEARSAL
         return "real"
-    if isinstance(meta, dict) and meta.get(_MACHINE_KIND_KEY) == _REHEARSAL:
-        return _REHEARSAL
-    return "real"
+    return _configured_kind(target)
+
+
+def _configured_kind(target: object) -> Literal["real", "rehearsal", "virtual"]:
+    """:func:`target_kind` from this process's configuration; ``real`` without one."""
+    try:
+        # Imported here: config imports this module's package.
+        from osprey_connectors.config import load_config
+
+        return target_kind(load_config(), target) or "real"
+    except Exception:  # no config in this process: the cautious words
+        logger.debug("Could not read the configured target kind", exc_info=True)
+        return "real"
 
 
 # -- Limits posture --

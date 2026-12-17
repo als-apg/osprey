@@ -78,7 +78,7 @@ Three more terms run through this page:
 - **Kind.** What a target is: ``real``, ``rehearsal`` or ``virtual``. ``live``
   is ``real`` and ``va`` is ``virtual``. ``standin`` is ``rehearsal`` when the
   config shows its endpoint to be the stand-in this deployment runs, and
-  ``real`` otherwise.
+  ``real`` otherwise. Every surface shows the same kind.
 - **Stand-in.** *Live stand-in*, *stand-in* and *Rehearsal* all name the
   ``standin`` target. The build-profile key
   ``virtual_accelerator.live_standin: true`` deploys it, and

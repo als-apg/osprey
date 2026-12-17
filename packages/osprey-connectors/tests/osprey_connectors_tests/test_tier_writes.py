@@ -270,9 +270,50 @@ def test_published_kind_of_a_standin_not_vouched_for_is_real(tmp_path: Path, met
     assert published_machine_kind(TARGET_STANDIN, state_dir=tmp_path) == "real"
 
 
+def _anchored_config(tmp_path: Path, *, standin_port: int | None):
+    """Anchor this process's config at one whose stand-in gateway dials loopback:5094."""
+    import yaml
+
+    from osprey_connectors.config import config_anchored_at
+
+    config: dict[str, Any] = {
+        "control_system": {
+            "type": "epics",
+            "connector": {
+                "live_standin": {"gateways": {"read_only": {"address": "localhost", "port": 5094}}},
+            },
+        },
+    }
+    if standin_port is not None:
+        config["services"] = {"live_standin": {"port": standin_port}}
+    path = tmp_path / "config.yml"
+    path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    return config_anchored_at(path)
+
+
 def test_published_kind_with_no_report_is_real(tmp_path: Path) -> None:
-    assert published_machine_kind(TARGET_STANDIN, state_dir=tmp_path) == "real"
-    assert published_machine_kind(TARGET_STANDIN, state_dir=tmp_path / "missing") == "real"
+    """No server report and a config that shows no stand-in of its own: the real machine."""
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    with _anchored_config(tmp_path, standin_port=None):
+        assert published_machine_kind(TARGET_STANDIN, state_dir=reports) == "real"
+        assert published_machine_kind(TARGET_STANDIN, state_dir=tmp_path / "missing") == "real"
+
+
+def test_published_kind_with_no_report_reads_the_configured_kind(tmp_path: Path) -> None:
+    """A process that sees no running server (an executor sandbox, a bluesky container)
+    answers what ``target_kind`` answers from the configuration, so every reader agrees."""
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    with _anchored_config(tmp_path, standin_port=5094):
+        assert published_machine_kind(TARGET_STANDIN, state_dir=reports) == "rehearsal"
+        assert published_machine_kind(TARGET_STANDIN, state_dir=tmp_path / "missing") == "rehearsal"
+
+
+def test_published_kind_prefers_a_live_report_over_the_configuration(tmp_path: Path) -> None:
+    _report(tmp_path, os.getpid(), {"standin": {"machine_kind": "real"}})
+    with _anchored_config(tmp_path, standin_port=5094):
+        assert published_machine_kind(TARGET_STANDIN, state_dir=tmp_path) == "real"
 
 
 def test_published_kind_ignores_a_dead_servers_report(tmp_path: Path) -> None:

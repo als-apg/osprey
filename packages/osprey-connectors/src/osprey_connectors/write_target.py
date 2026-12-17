@@ -328,8 +328,8 @@ def frame_target(
     """C-FRAME's ``target``: ``{key, machine_kind, kind_words}``, or ``None``.
 
     ``None`` for a call that writes nothing and for one that cannot be placed.
-    The kind is the published one (C-KIND), so a ``standin`` the controls
-    server has not vouched for reads as the real machine.
+    The kind is the published one (C-KIND), or the configuration's where no
+    controls server runs.
 
     Args:
         target: An answer of :func:`write_target_for_tool`.

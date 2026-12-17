@@ -1264,8 +1264,7 @@ def _verdict_kind(
     """The machine kind a verdict on *target* names, or ``None``. Never raises.
 
     The name decides whether the target resolves at all; the published report
-    decides what it is (C-KIND), so a stand-in the controls server has not
-    vouched for is the real machine in the refusal's words.
+    decides what it is (C-KIND), or the configuration where no server runs.
     """
     try:
         return None if machine_kind(section, target) is None else published_machine_kind(target)
