@@ -99,7 +99,9 @@ def _render_simulator(
     from osprey.facility import views
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(views, "VIEWS", tuple(view for view in views.VIEWS if view.name == "virtual"))
+        patch.setattr(
+            views, "VIEWS", tuple(view for view in views.VIEWS if view.name == "simulator")
+        )
         return render_facility_outputs(render_dir, facility, config, facility_dir)
 
 
