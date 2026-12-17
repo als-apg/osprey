@@ -347,6 +347,7 @@ _MACOS_RUNS = (
     # Real children signalled, killed or reaped: process groups, signal delivery,
     # fork, ptys and the event loop's child watcher.
     "packages/osprey-connectors/tests/osprey_connectors_tests/process/test_process.py",
+    "packages/osprey-connectors/tests/osprey_connectors_tests/test_run_lock.py",
     "tests/cli/test_agent_record_cmd.py::test_a_clickhouse_project_with_no_stack_is_refused_naming_the_fix",
     "tests/cli/test_agent_record_cmd.py::test_export_on_a_no_stack_project_runs_catch_up_and_leaves_no_process",
     "tests/cli/test_agent_record_cmd.py::test_health_on_a_no_stack_project_answers_from_the_record_and_leaves_no_process",

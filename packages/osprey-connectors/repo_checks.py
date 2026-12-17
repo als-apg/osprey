@@ -103,6 +103,37 @@ EXTENSION_POINTS: Mapping[str, str] = {
     ),
     "osprey_connectors.put_log.PutLog": "an out-of-tree put-log backend subclasses it",
     "osprey_connectors.recovery.Recovery": "a recovery answers what it did in this type",
+    # The run lock: public for every driver of a run; the framework takes these
+    # names once its connectors floor ships the module, and they leave this list.
+    "osprey_connectors.run_lock.ActionContext": "a driver of a run states whose run it holds",
+    "osprey_connectors.run_lock.BLUESKY_PLAN_TOOL": "a Bluesky plan's hold names this tool",
+    "osprey_connectors.run_lock.ENV_CONTROL_IDENTITY": (
+        "a process names the control identity its holder record carries"
+    ),
+    "osprey_connectors.run_lock.GUARDED_RUN_DIR": "a deploy provisions and mounts this directory",
+    "osprey_connectors.run_lock.GUARDED_RUN_DIR_MODE": (
+        "a deploy provisions the lock directory at this mode"
+    ),
+    "osprey_connectors.run_lock.GuardedRunDirError": (
+        "a caller tells an unusable lock directory from a busy target"
+    ),
+    "osprey_connectors.run_lock.LOCK_DIR_ENV_VAR": (
+        "a process outside a deployment repo names its lock directory"
+    ),
+    "osprey_connectors.run_lock.LOCK_FILE_NAME": "a deploy and a status reader name the lock file",
+    "osprey_connectors.run_lock.OspreyRunBusy": "a driver tells a busy target from a refusal",
+    "osprey_connectors.run_lock.OspreyWriteRefused": (
+        "a caller tells a readonly refusal of the lock from the others"
+    ),
+    "osprey_connectors.run_lock.guarded_run_dir": "a caller places or reads a target's lock",
+    "osprey_connectors.run_lock.guarded_run_target": (
+        "a driver resolves the target name its run is keyed by"
+    ),
+    "osprey_connectors.run_lock.held_context": "a write under a run reads the run's context",
+    "osprey_connectors.run_lock.lock": "a driver of a read-write run holds its target's run lock",
+    "osprey_connectors.run_lock.target_limits_off": (
+        "a driver of a run states its context's limits_off from the target's posture"
+    ),
     "osprey_connectors.recovery.Supervised": "a supervisor's target meets this protocol",
     "osprey_connectors.simulation.archive.FingerprintComparison": (
         "a fingerprint comparison answers in this type"
