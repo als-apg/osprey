@@ -10,7 +10,9 @@ tag's tree and from the working tree, without importing it, and fails on:
   does not, or the other way round;
 - a breaking change griffe finds in what both have: an object of another kind,
   a parameter removed, moved, made required or given another default, a return
-  type or a public attribute's value changed, a base class removed.
+  type or a public attribute's value changed, a base class removed. It does not
+  see a value changed inside a ``Literal`` annotation: such a change is recorded
+  by hand in ``ACCEPTED_UNSEEN_CHANGES``.
 
 A public object is one griffe judges public: in ``__all__`` where a module has
 one, otherwise not ``_``-prefixed; names re-exported from private modules count
@@ -30,9 +32,12 @@ stands down and says so.
 from __future__ import annotations
 
 import argparse
+import io
 import logging
 import subprocess
 import sys
+import tarfile
+import tempfile
 from pathlib import Path
 
 import griffe
@@ -112,6 +117,22 @@ ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
     ),
 }
 
+#: Changes accepted into V1 after the tag that the guard does not report: a value
+#: changed inside a ``Literal`` annotation. Recorded here, path -> the change, so
+#: the departure is stated even though no check reads it.
+ACCEPTED_UNSEEN_CHANGES: dict[str, str] = {
+    "osprey_connectors.types.machine_kind": (
+        "answers 'virtual' where the tag answers 'simulator' (the kinds are real, "
+        "rehearsal and virtual)"
+    ),
+    "osprey_connectors.types.published_machine_kind": (
+        "answers 'virtual' where the tag answers 'simulator'"
+    ),
+    "osprey_connectors.posture_store.WriteVerdict.kind": (
+        "is 'virtual' where the tag has 'simulator'"
+    ),
+}
+
 
 def has_tag(repo: Path, tag: str) -> bool:
     """Whether the clone at *repo* has *tag*."""
@@ -160,7 +181,18 @@ def _load(repo: Path, tag: str | None) -> griffe.Object | griffe.Alias:
     options = {"resolve_aliases": True, "resolve_external": False, "allow_inspection": False}
     if tag is None:
         return griffe.load(PACKAGE, search_paths=[repo / SOURCE], **options)
-    return griffe.load_git(PACKAGE, ref=tag, repo=repo, search_paths=[SOURCE], **options)
+    # The tag's source is unpacked into a private directory. griffe.load_git adds a
+    # worktree on a branch named after the tag, and branches are shared by every
+    # worktree of a clone, so two runs at once would refuse each other.
+    with tempfile.TemporaryDirectory(prefix="v1-freeze-") as scratch:
+        archive = subprocess.run(
+            ["git", "-C", str(repo), "archive", "--format=tar", tag, SOURCE],
+            capture_output=True,
+            check=True,
+        )
+        with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tar:
+            tar.extractall(scratch, filter="data")
+        return griffe.load(PACKAGE, search_paths=[Path(scratch) / SOURCE], **options)
 
 
 def departures(repo: Path, tag: str) -> dict[str, list[str]] | None:

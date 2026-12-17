@@ -82,6 +82,21 @@ def test_the_tagged_tree_itself_passes(repo: Path) -> None:
     assert _changed(repo) == []
 
 
+def test_the_tag_is_read_without_a_branch_another_run_could_hold(repo: Path) -> None:
+    """Branches are shared by every worktree of a clone, so two guard runs at once (two
+    test workers, two worktrees) must not each need a branch named after the tag."""
+    _git(repo, "branch", "griffe-" + TAG.replace(".", "-"))
+    _git(repo, "branch", "griffe-" + TAG)
+    assert _changed(repo) == []
+    branches = subprocess.run(
+        ["git", "-C", str(repo), "branch", "--list", "griffe-*"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+    assert sorted(branches) == sorted(["griffe-" + TAG.replace(".", "-"), "griffe-" + TAG])
+
+
 def test_a_private_change_passes(repo: Path) -> None:
     _write(
         repo,
@@ -204,6 +219,20 @@ def test_every_accepted_name_is_public_api_of_the_tree() -> None:
     """An exception that names nothing in the tree is stale and is taken out."""
     tree = guard.public_paths(guard._load(guard.REPO_ROOT, None))
     assert guard.ACCEPTED_NAMES <= tree, sorted(guard.ACCEPTED_NAMES - tree)
+
+
+def test_the_kinds_answer_change_the_guard_cannot_see_is_recorded() -> None:
+    """The guard does not report a value changed inside a ``Literal`` annotation, so the
+    kind answers' ``simulator`` -> ``virtual`` is recorded by hand: each answer is named,
+    and each is public API of the tree."""
+    assert set(guard.ACCEPTED_UNSEEN_CHANGES) == {
+        "osprey_connectors.types.machine_kind",
+        "osprey_connectors.types.published_machine_kind",
+        "osprey_connectors.posture_store.WriteVerdict.kind",
+    }
+    assert all("virtual" in why for why in guard.ACCEPTED_UNSEEN_CHANGES.values())
+    tree = guard.public_paths(guard._load(guard.REPO_ROOT, None))
+    assert set(guard.ACCEPTED_UNSEEN_CHANGES) <= tree
 
 
 def test_an_accepted_removal_passes_and_any_other_removal_fails(repo: Path, monkeypatch) -> None:
