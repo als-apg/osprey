@@ -277,11 +277,11 @@ still settling:
        multi-variable writes, one solve per batch, rollback on a lost closed
        orbit.
    * - ``lume-pva-apg[ca,pva]``
-     - ``0.2.1``
+     - ``0.2.2``
      - The serving stack ``runner.py`` subclasses --- ``pcaspy`` for Channel
        Access, ``p4p`` for PVAccess.
 
-       Releases 0.1.3 to 0.2.1 add the features OSPREY relies on, listed
+       Releases 0.1.3 to 0.2.2 add the features OSPREY relies on, listed
        below the table.
 
 OSPREY relies on these ``lume-pva-apg`` features, by the release that added
@@ -313,6 +313,9 @@ them:
 - **0.2.1** hands an array to Channel Access as one typed buffer in the
   channel's wire type rather than as a list of numbers, so a served image
   costs about its own size in memory, not several times it.
+- **0.2.2** shares one PVAccess type object between all variables of the
+  same structure rather than building one per variable, which saves about
+  9 KB of memory per served channel. Nothing on the wire changes.
 
 ``pcaspy`` publishes wheels for linux-x86_64 only, so the ``lume-pva-apg``
 entry that brings it is marked accordingly, and ``serving/runner.py`` alone is
