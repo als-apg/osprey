@@ -14,7 +14,7 @@
  * what it is for — never by how it is wired. The deployment may override the
  * name per target (`control_system.target_display_names`, published by the
  * route as `display_name`); the defaults live in {@link KIND_WORDS}, keyed on
- * the `machine_kind` GET publishes (`real` | `rehearsal` | `simulator`). The
+ * the `machine_kind` GET publishes (`real` | `rehearsal` | `virtual`). The
  * server's own label stays on tooltips, where the implementation vocabulary
  * belongs.
  *

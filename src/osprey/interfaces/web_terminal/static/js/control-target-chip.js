@@ -86,8 +86,9 @@ import { AGENT_ACTIVITY_FRAME } from './activity-format.js';
  * @property {string} short_label  the chip's word: LIVE / REHEARSAL / VIRTUAL,
  *   derived server-side from `machine_kind`
  * @property {'real'|'rehearsal'|'virtual'} machine_kind  the write verdict's
- *   kind, read from the controls server's published report (C-KIND) — a
- *   stand-in no live server vouched for is `real`
+ *   kind the controls server publishes (C-KIND), or the configuration's
+ *   where no server runs — a stand-in is `rehearsal` only where it is the
+ *   deployment's own
  * @property {string} [display_name]  the deployment's configured name, or `''`
  * @property {string} endpoint
  * @property {boolean} real_machine  true when the kind is `real`, false for
@@ -999,9 +1000,9 @@ function activeRow(state) {
  * published it.
  *
  * The route already made this decision from the controls server's report
- * (C-KIND) — never from the target name or the label's shape — so a `standin`
- * no live server vouched for arrives as `real` and renders as the real
- * machine. A row with no recognised `machine_kind` reads as `real` too: the
+ * (C-KIND), or from the configuration where no server runs — never from the
+ * target name or the label's shape — so a `standin` that is not the
+ * deployment's own arrives as `real` and renders as the real machine. A row with no recognised `machine_kind` reads as `real` too: the
  * loud answer is the direction this stack must fail in.
  *
  * Exported for the popover, which keys each ROW's dot and tints on the same
@@ -1044,8 +1045,8 @@ export function stateWord(row) {
 }
 
 /**
- * The kind of machine the deployment stands on — `real`, `rehearsal` or
- * `simulator` — or `null` while nothing has been read yet.
+ * The kind of control target the deployment stands on — `real`, `rehearsal`
+ * or `virtual` — or `null` while nothing has been read yet.
  *
  * The chip's own two steps, the row it speaks for and that row's kind, handed
  * out as one answer. A consumer that phrases what a read or a write MEANS here

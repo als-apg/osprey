@@ -2799,8 +2799,9 @@ def _target_display(
         if isinstance(row, dict) and row.get("label"):
             # MERGED over the derivation, never substituted for it. A writer
             # from an older build publishes a label and no ``real_machine``,
-            # and losing the derived key would render a stand-in as a muted
-            # simulator on the one surface whose job is write safety.
+            # and losing the derived key would render the real machine as a
+            # muted virtual accelerator on the one surface whose job is write
+            # safety.
             # Published fields still win where they exist.
             meta[str(target)] = {**(meta.get(str(target)) or {}), **row}
     return meta
@@ -3070,9 +3071,8 @@ async def get_terminal_posture(request: Request, session_id: str | None = None):
       (``control_system.target_display_names`` renames it per deployment).
       ``machine_kind`` (``real`` | ``rehearsal`` | ``virtual``) is the write
       verdict's kind, read from the controls server's published report
-      (C-KIND), and ``short_label`` follows it — never the label's shape or
-      the target name, so a stand-in no server vouched for reads as the real
-      machine.
+      (C-KIND) or, where no server runs, from the configuration, and
+      ``short_label`` follows it — never the label's shape or the target name.
     * ``program_hold`` / ``programs`` — whether a program's write
       authorization of this login is in force on the machine, and each one's
       ``{id, holder, label, steps, used, expires_in_s, self_issued}``; ``used``

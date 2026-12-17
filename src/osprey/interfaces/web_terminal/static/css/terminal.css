@@ -1098,7 +1098,7 @@ html[data-sidebar="collapsed"] .sidebar-target :is(
    banner; the state it carries is what makes it worth looking at.
 
    Everything is keyed off four data attributes the chip module sets —
-   `data-target-kind` (real | rehearsal | simulator, GET's `machine_kind`),
+   `data-target-kind` (real | rehearsal | virtual, GET's `machine_kind`),
    `data-state` (off | asked | allowed | locked), `data-enforceable`,
    `data-pending` — so no colour name and no state word lives in the JS.
 
