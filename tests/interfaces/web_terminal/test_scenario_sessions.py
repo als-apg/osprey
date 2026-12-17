@@ -222,7 +222,7 @@ def test_scenario_sessions_interrupted_lay_down_completes_next_run(hub, monkeypa
 
     assert report.laid == ()
     assert set(report.incomplete) == {KEY_1, KEY_3}
-    assert hub.seed.exists()
+    assert _claimed(hub).exists()
     assert (hub.sessions_dir / f"{KEY_1}.jsonl").exists()
     assert _store(hub).list_entries() == []
     assert session_ledger.append_many is real_append
@@ -300,10 +300,10 @@ def test_scenario_sessions_unreadable_seed_file_is_left_with_a_warning(hub, capl
         with caplog.at_level("WARNING"):
             report = scenario_sessions.lay_down_scenario_sessions(hub.app)
         assert report == scenario_sessions.LayDownReport()
-        assert hub.seed.exists()
-        assert str(hub.seed) in caplog.text
+        assert _claimed(hub).exists()
+        assert str(_claimed(hub)) in caplog.text
     finally:
-        hub.seed.chmod(0o600)
+        _claimed(hub).chmod(0o600)
     assert not session_ledger.exists(hub.state_dir)
 
 
@@ -396,6 +396,31 @@ def test_scenario_sessions_a_later_seed_removes_the_sessions_an_earlier_one_laid
     )
 
 
+def test_scenario_sessions_a_replacement_audits_its_deletes_as_the_system(hub):
+    """No person deleted these artifacts: the audit names the system, not a human."""
+    from osprey.stores.artifact_store import (
+        current_artifact_mutation_actor,
+        register_artifact_delete_listener,
+        unregister_artifact_delete_listener,
+    )
+
+    _write_seed(hub.seed)
+    scenario_sessions.lay_down_scenario_sessions(hub.app)
+    actors: list[str] = []
+
+    def _record(_entry):
+        actors.append(current_artifact_mutation_actor())
+
+    register_artifact_delete_listener(_record)
+    try:
+        _write_empty_seed(hub.seed)
+        scenario_sessions.lay_down_scenario_sessions(hub.app)
+    finally:
+        unregister_artifact_delete_listener(_record)
+
+    assert actors and set(actors) == {"system"}
+
+
 def test_scenario_sessions_an_empty_seed_removes_them_and_keeps_the_operators_own(hub):
     _write_seed(hub.seed)
     scenario_sessions.lay_down_scenario_sessions(hub.app)
@@ -422,8 +447,9 @@ def test_scenario_sessions_a_session_the_agent_is_on_is_removed_once_it_is_left(
     _write_empty_seed(hub.seed)
     report = scenario_sessions.lay_down_scenario_sessions(hub.app)
 
-    assert report.incomplete == (KEY_1,)
-    assert not report.seed_removed and hub.seed.exists()
+    assert report.kept == (KEY_1,)
+    assert report.incomplete == ()
+    assert not report.seed_removed and _claimed(hub).exists()
     assert _laid_down(hub, KEY_1)
     assert not (hub.sessions_dir / f"{KEY_3}.jsonl").exists()
 
@@ -433,6 +459,62 @@ def test_scenario_sessions_a_session_the_agent_is_on_is_removed_once_it_is_left(
     assert report.removed == (KEY_1,)
     assert report.seed_removed
     assert not (hub.sessions_dir / f"{KEY_1}.jsonl").exists()
+
+
+def _claimed(h) -> Path:
+    return h.seed.with_name(h.seed.name + ".claimed")
+
+
+def test_scenario_sessions_a_seed_written_during_a_lay_down_is_not_lost(hub, monkeypatch):
+    """A second apply's file, written while a lay-down runs, is read by the next pass."""
+    _write_seed(hub.seed)
+    real = scenario_sessions._lay_down_session
+    calls = []
+
+    def _apply_meanwhile(*args, **kwargs):
+        if not calls:
+            _write_later_seed(hub.seed)
+        calls.append(1)
+        return real(*args, **kwargs)
+
+    with monkeypatch.context() as m:
+        m.setattr(scenario_sessions, "_lay_down_session", _apply_meanwhile)
+        first = scenario_sessions.lay_down_scenario_sessions(hub.app)
+
+    assert first.laid == (KEY_1, KEY_3)
+    assert hub.seed.exists()
+    assert not _claimed(hub).exists()
+
+    second = scenario_sessions.lay_down_scenario_sessions(hub.app)
+
+    assert second.laid == (LATER_IDS[KEY_1], LATER_IDS[KEY_3])
+    assert not hub.seed.exists() and not _claimed(hub).exists()
+
+
+def test_scenario_sessions_a_newer_seed_wins_over_a_claimed_one(hub):
+    """A claim kept for a retry gives way to the seed a later apply wrote."""
+    _write_seed(_claimed(hub))
+    _write_later_seed(hub.seed)
+
+    report = scenario_sessions.lay_down_scenario_sessions(hub.app)
+
+    assert report.laid == (LATER_IDS[KEY_1], LATER_IDS[KEY_3])
+    assert not (hub.sessions_dir / f"{KEY_1}.jsonl").exists()
+    assert not hub.seed.exists() and not _claimed(hub).exists()
+
+
+def test_scenario_sessions_an_incomplete_claim_is_retried(hub, monkeypatch):
+    _write_seed(hub.seed)
+    with monkeypatch.context() as m:
+        m.setattr(session_ledger, "append_many", lambda *_a, **_k: [])
+        scenario_sessions.lay_down_scenario_sessions(hub.app)
+
+    assert not hub.seed.exists() and _claimed(hub).exists()
+
+    report = scenario_sessions.lay_down_scenario_sessions(hub.app)
+
+    assert report.laid == (KEY_1, KEY_3)
+    assert report.seed_removed and not _claimed(hub).exists()
 
 
 def test_scenario_sessions_a_session_the_operator_deleted_is_not_laid_down_again(hub):

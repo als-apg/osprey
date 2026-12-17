@@ -15,18 +15,23 @@ session an earlier scenario laid down (marked by the ``scenario`` field of its
 session meta) that the file does not list is removed first, through the same
 steps as the operator's own delete; a session the operator started carries no
 such mark and is never touched. A session that cannot be removed now, because
-the Agent is on it or it runs, keeps the seed file for a later pass.
+the Agent is on it or it runs, keeps the seed for a later pass.
 
 The lay-down then only fills what is absent, which makes it safe to repeat: a
 key interrupted part-way is completed by the next pass without duplicating a
 row or an artifact, a transcript the operator has since extended is never
 rewritten, and a seeded session the operator deleted is not laid down again.
-The seed file goes once every key in it is complete.
+
+A pass first takes the seed file by renaming it to a claimed name, so a file
+the next apply writes meanwhile is read by the next pass, never deleted unread.
+The claim goes once every key in it is complete; until then it is retried, and
+a newer seed file replaces it.
 """
 
 from __future__ import annotations
 
 import base64
+import contextlib
 import json
 import logging
 import os
@@ -61,20 +66,25 @@ class LayDownReport:
 
     Attributes:
         laid: Keys every store now holds completely.
-        incomplete: Keys a step failed for, and transcripts of an earlier
-            scenario that could not be removed; the seed file stays for them.
-        seed_removed: Whether the seed file was deleted.
+        incomplete: Keys a step failed for; the claim stays for them.
+        seed_removed: Whether the claimed seed was deleted.
         removed: Transcripts of an earlier scenario this pass removed.
+        kept: Transcripts of an earlier scenario that could not be removed
+            yet; the claim stays for them.
     """
 
     laid: tuple[str, ...] = field(default=())
     incomplete: tuple[str, ...] = field(default=())
     seed_removed: bool = False
     removed: tuple[str, ...] = field(default=())
+    kept: tuple[str, ...] = field(default=())
 
 
 #: One lay-down at a time: the startup's and a listing's may meet.
 _LOCK = threading.Lock()
+
+#: Appended to the seed file's name while a lay-down holds it.
+CLAIMED_SUFFIX = ".claimed"
 
 
 def seed_file_path() -> Path | None:
@@ -115,9 +125,18 @@ def lay_down_scenario_sessions(app, store: ArtifactStore | None = None) -> LayDo
         return LayDownReport()
 
 
+def _claim(seed: Path) -> Path | None:
+    """Take the seed for this pass: the newest file, else a claim kept for a retry."""
+    claimed = seed.with_name(seed.name + CLAIMED_SUFFIX)
+    with contextlib.suppress(FileNotFoundError):
+        os.replace(seed, claimed)
+    return claimed if claimed.exists() else None
+
+
 def _lay_down(app, store: ArtifactStore | None) -> LayDownReport:
-    path = seed_file_path()
-    if path is None or not path.exists():
+    seed = seed_file_path()
+    path = None if seed is None else _claim(seed)
+    if path is None:
         return LayDownReport()
     try:
         document = json.loads(path.read_bytes())
@@ -145,9 +164,10 @@ def _lay_down(app, store: ArtifactStore | None) -> LayDownReport:
         for part in raw.get("parts") or []
         if isinstance(part, dict)
     }
-    removed, incomplete = _remove_earlier(app, listed)
+    removed, kept = _remove_earlier(app, listed)
 
     laid: list[str] = []
+    incomplete: list[str] = []
     for index, raw in enumerate(sessions):
         key = raw.get("key") if isinstance(raw, dict) else None
         label = key if isinstance(key, str) and key else f"sessions[{index}]"
@@ -165,7 +185,7 @@ def _lay_down(app, store: ArtifactStore | None) -> LayDownReport:
             laid.append(label)
 
     seed_removed = False
-    if not incomplete:
+    if not incomplete and not kept:
         try:
             path.unlink(missing_ok=True)
             seed_removed = True
@@ -180,6 +200,7 @@ def _lay_down(app, store: ArtifactStore | None) -> LayDownReport:
         incomplete=tuple(incomplete),
         seed_removed=seed_removed,
         removed=tuple(removed),
+        kept=tuple(kept),
     )
 
 
