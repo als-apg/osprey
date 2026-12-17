@@ -195,8 +195,9 @@ class ArchiverSeedResult:
             return f"archive not rewritten: {self.skipped}"
         if self.generated:
             line = (
-                f"{self.generated:,} samples of generated history, "
-                f"+{self.inserted:,} dense across {len(self.channels)} event channel(s)"
+                f"{self.generated:,} samples of generated history; rewrote {self.updated:,} "
+                f"in the event windows of {len(self.channels)} channel(s) "
+                f"(+{self.inserted:,} dense)"
             )
             if self.uncovered:
                 line += f"; left {self.uncovered:,} uncovered instant(s) empty"
