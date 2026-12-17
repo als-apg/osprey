@@ -642,6 +642,12 @@ classes:
         minimum_cardinality: 2
         maximum_cardinality: 2
         description: "[low, high]; either side may be null."
+      alarm_limits:
+        range: AlarmLimits
+        inlined: true
+        description: >-
+          The limits a float channel's reading is held against: each read
+          carries the alarm severity that follows from its value.
       linear:
         range: LinearTerm
         multivalued: true
@@ -685,6 +691,28 @@ classes:
         description: >-
           On a command: after each write the simulated channel reads the
           written value for `for_s` seconds, then its `nominal`.
+
+  AlarmLimits:
+    description: >-
+      The warning and alarm limits of a channel. A reading at or beyond a
+      `warning` side is in MINOR alarm (LOW or HIGH), one at or beyond an
+      `alarm` side in MAJOR alarm (LOLO or HIHI); any other reading is in no
+      alarm. A seed states at least one of the two.
+    attributes:
+      warning:
+        range: Any
+        multivalued: true
+        list_elements_ordered: true
+        minimum_cardinality: 2
+        maximum_cardinality: 2
+        description: "[low, high] in the channel's unit; either side may be null."
+      alarm:
+        range: Any
+        multivalued: true
+        list_elements_ordered: true
+        minimum_cardinality: 2
+        maximum_cardinality: 2
+        description: "[low, high] in the channel's unit, at or outside `warning`; either side may be null."
 
   Topoff:
     description: >-

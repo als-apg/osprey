@@ -2326,15 +2326,15 @@ class _Records:
         value_type = self._type(address)
         role = channel.get("role")
         if value_type != "float":
-            carried = [key for key in (*_MOTION, "clamp", "linear") if key in seed]
+            carried = [key for key in (*_MOTION, "clamp", "linear", "alarm_limits") if key in seed]
             if carried:
                 yield self._error(
                     "value-invalid",
                     "channel",
                     address,
                     files,
-                    f"a {value_type} channel carries {quoted_slots(carried)}; motion, `clamp` and "
-                    "`linear` apply to float channels only",
+                    f"a {value_type} channel carries {quoted_slots(carried)}; motion, `clamp`, "
+                    "`linear` and `alarm_limits` apply to float channels only",
                     f"remove {quoted_slots(carried)}",
                 )
         else:
@@ -2358,6 +2358,18 @@ class _Records:
                         files,
                         problem,
                         "write `clamp` as [low, high] with low <= high; either side may be null",
+                    )
+            if "alarm_limits" in seed:
+                problem = _alarm_limits_problem(seed["alarm_limits"])
+                if problem is not None:
+                    yield self._error(
+                        "value-invalid",
+                        "channel",
+                        address,
+                        files,
+                        problem,
+                        "write `alarm_limits` as `warning` and `alarm`, each [low, high] with "
+                        "low < high and `alarm` at or outside `warning`; either side may be null",
                     )
             if "linear" in seed:
                 yield from self._linear(address, seed, files)
@@ -4262,6 +4274,37 @@ def _clamp_problem(clamp: Any) -> str | None:
     low, high = clamp
     if low is not None and high is not None and low > high:
         return f"`clamp` low {low} is above high {high}"
+    return None
+
+
+#: The bands of a seed's ``alarm_limits``, the inner one first.
+_ALARM_BANDS = ("warning", "alarm")
+
+
+def _alarm_limits_problem(limits: Any) -> str | None:
+    if not isinstance(limits, dict) or not limits:
+        return f"`alarm_limits` {limits} states neither `warning` nor `alarm`"
+    unknown = sorted(set(limits) - set(_ALARM_BANDS))
+    if unknown:
+        return f"`alarm_limits` states {quoted_slots(unknown)}, neither `warning` nor `alarm`"
+    for name, band in limits.items():
+        slot = f"`alarm_limits.{name}`"
+        if not isinstance(band, list) or len(band) != 2:
+            return f"{slot} {band} is not [low, high]"
+        for side in band:
+            if side is not None and not _finite(side):
+                return f"{slot} side {side} is not a finite number or null"
+        low, high = band
+        if low is None and high is None:
+            return f"{slot} states neither side"
+        if low is not None and high is not None and low >= high:
+            return f"{slot} low {low} is not below high {high}"
+    if len(limits) == 2:
+        (warning_low, warning_high), (alarm_low, alarm_high) = limits["warning"], limits["alarm"]
+        if alarm_low is not None and warning_low is not None and alarm_low > warning_low:
+            return f"`alarm_limits.alarm` low {alarm_low} is above `warning` low {warning_low}"
+        if alarm_high is not None and warning_high is not None and alarm_high < warning_high:
+            return f"`alarm_limits.alarm` high {alarm_high} is below `warning` high {warning_high}"
     return None
 
 

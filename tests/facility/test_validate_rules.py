@@ -944,6 +944,65 @@ class TestValueRules:
         )
         assert "`clamp`" in _rule(tmp_path, files, "value-invalid").detail
 
+    @pytest.mark.parametrize(
+        "limits",
+        [
+            {"warning": [None, 1.0]},
+            {"alarm": [-2.0, None]},
+            {"warning": [-1.0, 1.0], "alarm": [-2.0, 2.0]},
+            {"warning": [None, 1.0], "alarm": [None, 1.0]},
+            {"warning": [0, 1]},
+        ],
+        ids=["warning-high", "alarm-low", "both", "equal-sides", "ints"],
+    )
+    def test_alarm_limits_build(self, tmp_path: Path, limits: dict[str, Any]) -> None:
+        files = _tree(**{"simulation/seeds.yaml": {"Q1:RB": {"alarm_limits": limits}}})
+        assert _run(tmp_path, files).ok
+
+    @pytest.mark.parametrize(
+        "limits",
+        [
+            {},
+            {"warning": [None, None]},
+            {"warning": [2.0, 1.0]},
+            {"warning": [1.0, 1.0]},
+            {"warning": [1.0]},
+            {"alarm": [None, float("inf")]},
+            {"alarm": ["low", 1.0]},
+            {"warning": [None, 2.0], "alarm": [None, 1.0]},
+            {"warning": [-2.0, None], "alarm": [-1.0, None]},
+            {"minor": [None, 1.0]},
+            [None, 1.0],
+        ],
+        ids=[
+            "empty",
+            "no-side",
+            "low-above-high",
+            "low-equals-high",
+            "one-side",
+            "infinite",
+            "string",
+            "alarm-high-inside-warning",
+            "alarm-low-inside-warning",
+            "unknown-band",
+            "bare-list",
+        ],
+    )
+    def test_alarm_limits_shape(self, tmp_path: Path, limits: Any) -> None:
+        files = _tree(**{"simulation/seeds.yaml": {"Q1:RB": {"alarm_limits": limits}}})
+        result = _run(tmp_path, files)
+        assert result.failed in ("schema", "records"), _lines(result)
+        if result.failed == "records":
+            assert [e.kind for e in result.errors] == ["value-invalid"]
+            assert "`alarm_limits" in result.errors[0].detail
+
+    def test_alarm_limits_on_a_non_float(self, tmp_path: Path) -> None:
+        files = _with_channels(
+            {"id": "T", "value_type": "int"},
+            **{"simulation/seeds.yaml": {"T": {"alarm_limits": {"warning": [0, 1]}}}},
+        )
+        assert "`alarm_limits`" in _rule(tmp_path, files, "value-invalid").detail
+
     def test_linear_with_nominal(self, tmp_path: Path) -> None:
         seeds = {"T": {"linear": {"BPM1:X": 1.0}, "nominal": 2.0}}
         files = _with_channels({"id": "T"}, **{"simulation/seeds.yaml": seeds})
