@@ -754,6 +754,7 @@ def _scratch_root(
     facility_retired: list[str] | None = None,
     connectors: list[str] | None = None,
     connectors_extra: str = "",
+    facility_extra: str = "",
     tags: tuple[str, ...] | list[str] = (),
 ) -> Path:
     """A repository holding the root and both packages' pyprojects, tagged ``tags``."""
@@ -763,7 +764,7 @@ def _scratch_root(
         f'[project]\nname = "scratch"\ndependencies = {_toml_list(dependencies)}\n'
     )
     for dist, listed, retired, extra in (
-        ("osprey-facility", facility or [], facility_retired or [], ""),
+        ("osprey-facility", facility or [], facility_retired or [], facility_extra),
         ("osprey-connectors", connectors or [], [], connectors_extra),
     ):
         package = root / "packages" / dist
@@ -870,33 +871,71 @@ def test_a_facility_release_after_the_cutoff_must_be_listed_or_retired(
     assert compat.main(["--package", "facility", "--root", str(retired), "check"]) == 0
 
 
-# -- a connectors floor the framework at HEAD has outgrown ------------------------
+# -- a package floor the framework at HEAD has outgrown ----------------------------
 
 _PENDING = "the framework at HEAD imports default_target, which no release carries yet"
+_FACILITY_PENDING = "the framework at HEAD imports osprey_facility.scenario_errors"
+#: The release past each case's ``first`` floor that ends a pending wait.
+_NEXT = {"connectors": "2026.10.1", "facility": "2026.12.1"}
 
 
-def test_a_pending_floor_is_read_from_the_connectors_table() -> None:
-    assert compat.floor_pending(_table(CONNECTORS, [])) is None
-    assert compat.floor_pending(_table(CONNECTORS, [], **{"floor-pending": _PENDING})) == _PENDING
+@pytest.mark.parametrize("case", CASES)
+def test_a_pending_floor_is_read_from_its_own_package_table(case: Case) -> None:
+    assert compat.floor_pending(case.package, _table(case, [])) is None
+    declared = _table(case, [], **{"floor-pending": _PENDING})
+    assert compat.floor_pending(case.package, declared) == _PENDING
 
 
+@pytest.mark.parametrize("case", CASES)
 @pytest.mark.parametrize("value", ["", "   ", 3, ["a reason"], {"why": "x"}])
-def test_a_pending_floor_without_a_reason_is_refused(value: Any) -> None:
+def test_a_pending_floor_without_a_reason_is_refused(case: Case, value: Any) -> None:
     with pytest.raises(ValueError, match="floor-pending must state why"):
-        compat.floor_pending(_table(CONNECTORS, [], **{"floor-pending": value}))
+        compat.floor_pending(case.package, _table(case, [], **{"floor-pending": value}))
 
 
-def test_a_pending_floor_is_refused_once_a_newer_connectors_release_is_tagged() -> None:
-    floor = CONNECTORS.first
-    tags = [*CONNECTORS.today, _tag(CONNECTORS, floor)]
-    assert _problems(CONNECTORS, floor=floor, tags=tags, pending=_PENDING) == []
+def test_a_floor_lane_waits_on_every_floor_it_installs() -> None:
+    """The connectors lane installs HEAD's facility; the facility lane installs both floors."""
+    assert compat.CONNECTORS.floor_lane_installs == ("connectors",)
+    assert compat.FACILITY.floor_lane_installs == ("connectors", "facility")
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_a_pending_floor_is_refused_once_a_newer_release_is_tagged(case: Case) -> None:
+    floor, pending = case.first, {case.package.key: _PENDING}
+    following = _NEXT[case.package.key]
+    tags = [*case.today, _tag(case, floor)]
+    assert _problems(case, floor=floor, tags=tags, pending=pending) == []
     # A pre-release past the floor is not the release that ends the wait.
-    pre = [*tags, _tag(CONNECTORS, "2026.10.1rc1")]
-    assert _problems(CONNECTORS, floor=floor, tags=pre, pending=_PENDING) == []
-    newer = [*tags, _tag(CONNECTORS, "2026.10.1")]
-    found = _problems(CONNECTORS, floor=floor, tags=newer, pending=_PENDING)
-    assert any("raise the floor to it and remove floor-pending" in p for p in found), found
-    assert _problems(CONNECTORS, floor=floor, tags=newer) == []
+    pre = [*tags, _tag(case, f"{following}rc1")]
+    assert _problems(case, floor=floor, tags=pre, pending=pending) == []
+    newer = [*tags, _tag(case, following)]
+    found = _problems(case, floor=floor, tags=newer, pending=pending)
+    expected = (
+        f"{case.dist} {following} is tagged past the floor {floor}: "
+        "raise the floor to it and remove floor-pending"
+    )
+    assert any(expected in p for p in found), found
+    assert _problems(case, floor=floor, tags=newer) == []
+
+
+def test_a_newer_release_of_another_package_does_not_end_the_wait() -> None:
+    floor = FACILITY.first
+    tags = [*FACILITY.today, _tag(FACILITY, floor), "osprey-connectors-v2026.11.16"]
+    pending = {"connectors": _PENDING, "facility": _FACILITY_PENDING}
+    assert _problems(FACILITY, floor=floor, tags=tags, pending=pending) == []
+
+
+_DEPENDENCIES = ["osprey-connectors>=2026.11.15", "osprey-facility>=2026.12.0"]
+_FLOOR_TAGS = [*_HEAD_TAGS, "osprey-facility-v2026.12.0"]
+
+
+def _github_output(root: Path, key: str, capsys: pytest.CaptureFixture[str]) -> dict[str, str]:
+    assert compat.main(["--package", key, "--root", str(root), "github-output"]) == 0
+    captured = capsys.readouterr()
+    pairs = dict(line.split("=", 1) for line in captured.out.splitlines())
+    if pairs["floor-reason"]:
+        assert pairs["floor-reason"] in captured.err
+    return pairs
 
 
 @pytest.mark.parametrize("key", ["connectors", "facility"])
@@ -905,34 +944,82 @@ def test_a_pending_connectors_floor_stands_both_floor_lanes_down(
 ) -> None:
     """The facility lane installs the connectors floor too, so it waits on the same release."""
     monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
-    dependencies = ["osprey-connectors>=2026.11.15", "osprey-facility>=2026.12.0"]
-    tags = [*_HEAD_TAGS, "osprey-facility-v2026.12.0"]
     extra = f"floor-pending = {json.dumps(_PENDING)}\n"
     root = _scratch_root(
-        tmp_path, dependencies, connectors=["2026.11.0"], connectors_extra=extra, tags=tags
+        tmp_path, _DEPENDENCIES, connectors=["2026.11.0"], connectors_extra=extra, tags=_FLOOR_TAGS
     )
-    assert compat.main(["--package", key, "--root", str(root), "github-output"]) == 0
-    captured = capsys.readouterr()
-    pairs = dict(line.split("=", 1) for line in captured.out.splitlines())
+    pairs = _github_output(root, key, capsys)
     assert pairs["floor-applicable"] == "false"
     assert _PENDING in pairs["floor-reason"]
-    assert "2026.11.15" in pairs["floor-reason"]
-    assert pairs["floor-reason"] in captured.err
+    assert "osprey-connectors newer than its floor 2026.11.15" in pairs["floor-reason"]
 
-    plain = _scratch_root(tmp_path / "plain", dependencies, connectors=["2026.11.0"], tags=tags)
-    assert compat.main(["--package", key, "--root", str(plain), "github-output"]) == 0
-    pairs = dict(line.split("=", 1) for line in capsys.readouterr().out.splitlines())
+    plain = _scratch_root(
+        tmp_path / "plain", _DEPENDENCIES, connectors=["2026.11.0"], tags=_FLOOR_TAGS
+    )
+    pairs = _github_output(plain, key, capsys)
     assert pairs["floor-applicable"] == "true"
     assert pairs["floor-reason"] == ""
 
 
+def test_a_pending_facility_floor_stands_only_the_facility_lane_down(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The connectors lane installs HEAD's facility, so a facility release is no wait of its."""
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    extra = f"floor-pending = {json.dumps(_FACILITY_PENDING)}\n"
+    root = _scratch_root(
+        tmp_path, _DEPENDENCIES, connectors=["2026.11.0"], facility_extra=extra, tags=_FLOOR_TAGS
+    )
+    pairs = _github_output(root, "facility", capsys)
+    assert pairs["floor-applicable"] == "false"
+    assert _FACILITY_PENDING in pairs["floor-reason"]
+    assert "osprey-facility newer than its floor 2026.12.0" in pairs["floor-reason"]
+    assert _github_output(root, "connectors", capsys)["floor-applicable"] == "true"
+
+
+def test_both_pending_floors_are_named_in_the_facility_stand_down(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    root = _scratch_root(
+        tmp_path,
+        _DEPENDENCIES,
+        connectors=["2026.11.0"],
+        connectors_extra=f"floor-pending = {json.dumps(_PENDING)}\n",
+        facility_extra=f"floor-pending = {json.dumps(_FACILITY_PENDING)}\n",
+        tags=_FLOOR_TAGS,
+    )
+    reason = _github_output(root, "facility", capsys)["floor-reason"]
+    assert _PENDING in reason
+    assert _FACILITY_PENDING in reason
+
+
 @pytest.mark.parametrize("case", CASES)
 def test_a_framework_tag_is_refused_while_the_floor_is_pending(case: Case) -> None:
-    """The framework at HEAD needs a connectors release first: tagging it alone ships an
+    """The framework at HEAD needs a package release first: tagging it alone ships an
     osprey-framework whose floor cannot import it."""
     tag = f"v{case.untagged}"
-    found = _problems(case, before_tagging=tag, pending=_PENDING)
+    pending = {"connectors": _PENDING}
+    found = _problems(case, before_tagging=tag, pending=pending)
     assert any("release osprey-connectors and raise the floor first" in p for p in found), found
     assert not any("raise the floor first" in p for p in _problems(case, before_tagging=tag))
     # Without a tag about to be cut, the pending floor is not a problem by itself.
-    assert not any("raise the floor first" in p for p in _problems(case, pending=_PENDING))
+    assert not any("raise the floor first" in p for p in _problems(case, pending=pending))
+
+
+def test_a_framework_tag_is_refused_while_the_facility_floor_is_pending(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The facility check, which the release runs before every framework tag, refuses it."""
+    extra = f"floor-pending = {json.dumps(_FACILITY_PENDING)}\n"
+    root = _scratch_root(
+        tmp_path, _DEPENDENCIES, connectors=["2026.11.0"], facility_extra=extra, tags=_FLOOR_TAGS
+    )
+    argv = ["--root", str(root), "check", "--before-tagging", "v2026.12.5"]
+    assert compat.main(["--package", "facility", *argv]) == 1
+    err = capsys.readouterr().err
+    assert _FACILITY_PENDING in err
+    assert "release osprey-facility and raise the floor first" in err
+    # The connectors lane does not install the facility floor, so its check has no wait.
+    compat.main(["--package", "connectors", *argv])
+    assert "raise the floor first" not in capsys.readouterr().err

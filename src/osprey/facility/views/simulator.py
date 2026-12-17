@@ -12,7 +12,7 @@ Written into ``<render>/data/simulator/``::
                          schema osprey.facility.seeds/3 when a seed names an array
     arrays/<checksum>.npy  a byte copy of each NumPy array file a seed names
     follows.json         {schema: osprey.facility.follows/1, totals: {...}, pairs: [...]}
-    scenarios.json       {schema: osprey.facility.scenarios/3, scenarios: [...]}
+    scenarios.json       {schema: osprey.facility.scenarios/4, scenarios: [...]}
     scenarios/<name>/    a byte copy of each file a scenario's logbook entries attach
 
 ``models`` lists the served physics models sorted by name, then ``texture``;
@@ -70,10 +70,12 @@ setpoint's ``pair`` in ``variables.json`` is the readback it follows, so the two
 agree.
 ``scenarios.json`` lists every scenario, sorted by name, with each block it
 states carried verbatim, but that a key of ``overrides``, ``couple``, ``noise``,
-``channel_faults`` or a model's fault writes, and an entry of ``still``, that
+``channel_faults``, and an entry of ``still``, that
 names a served model's wiring record under ``also`` is written as the record's ``address``;
-``faults`` maps each faulted model to ``{writes}``,
-plus ``inactive: model not served`` when the render does not serve it;
+``errors`` maps each model a scenario's errors resolve to
+(:func:`osprey_facility.scenario_errors.scenario_errors`) to ``{targets, stated}``,
+each target a record address, an element name or ``lattice``, plus
+``inactive: model not simulated`` when the render does not serve the model;
 ``stopped_servers`` keeps only the IOCs this render serves, and each named IOC of
 a model the render does not serve moves to ``inactive_servers``, mapped to
 ``model not served``, and stops nothing; such a name is refused only when its
@@ -133,6 +135,7 @@ except ImportError:
     ARRAYS_DIR = None  # type: ignore[assignment]
 from osprey_facility import DEFAULT_ROLE, STILL_ALL, TEXTURE, source_tree, wiring_addresses
 from osprey_facility.records import FacilityRecords
+from osprey_facility.scenario_errors import scenario_errors
 from osprey_facility.scenarios import scenario_logbook
 from osprey_facility.simulated import resolved_still, server_health_addresses, status_address
 from osprey_facility.validate import (
@@ -148,6 +151,7 @@ __all__ = [
     "FOLLOWS_SCHEMA",
     "ADDRESSES_SCHEMA",
     "DECKS_DIR",
+    "INACTIVE_NOT_SIMULATED",
     "INACTIVE_UNSERVED",
     "SCENARIOS_DIR",
     "SCENARIOS_FILE",
@@ -171,8 +175,11 @@ __all__ = [
 FOLLOWS_FILE = "follows.json"
 FOLLOWS_SCHEMA = "osprey.facility.follows/1"
 
-#: The mark a scenario's faults carry for a model the render does not serve.
+#: The mark a scenario's stopped servers carry for a model the render does not serve.
 INACTIVE_UNSERVED = "model not served"
+
+#: The mark a scenario's errors carry for a model the render does not serve.
+INACTIVE_NOT_SIMULATED = "model not simulated"
 
 #: The channel keys ``variables.json`` carries only when the record states them.
 _CHANNEL_OPTIONAL_KEYS = ("options", "shape", "precision", "started_by")
@@ -595,7 +602,7 @@ def _split_stopped_servers(
 
     The validator refuses a name that is no simulated IOC of the facility;
     only the render knows which models it serves. A name of an unserved model
-    stops nothing, so it follows the rule for a fault on an unserved model: it
+    stops nothing, so it follows the rule for an error on an unserved model: it
     is marked ``model not served`` and left out of the stop. It is refused only
     when the scenario is one of the render's default scenarios, which would
     otherwise come up stopping nothing.
@@ -682,14 +689,11 @@ def _scenarios_document(inputs: ViewInputs) -> dict[str, Any]:
         if scenario.get("still") is not None:
             still = resolved_still(inputs.records, scenario)
             entry["still"] = sorted({record_of.get(address, address) for address in still})
-        faults = scenario.get("faults")
-        if faults is not None:
-            entry["faults"] = {}
-            for model, writes in faults.items():
-                fault: dict[str, Any] = {"writes": _by_record_address(writes, record_of)}
+        if scenario.get("errors") is not None:
+            entry["errors"] = scenario_errors(inputs.records.document, scenario)
+            for model, errors in entry["errors"].items():
                 if model not in inputs.served:
-                    fault["inactive"] = INACTIVE_UNSERVED
-                entry["faults"][model] = fault
+                    errors["inactive"] = INACTIVE_NOT_SIMULATED
         scenarios.append(entry)
     if all(str(entry["name"]) != STILL_SCENARIO for entry in scenarios):
         scenarios.append(

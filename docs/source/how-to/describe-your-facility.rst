@@ -1075,9 +1075,9 @@ with the same calibration, motion and readout noise, a write to it is a write
 to ``address``, it reads back the ``pair`` of ``address`` and settles within
 its ``tolerance``, and on a command it has the time bound and the status of
 ``address``; a limit is still stated per address, and the build stops when a
-setpoint's ``pair`` names an address under ``also``. A fault variable is named by ``address``
-only (``BTS:DIAG:BPM:01:POSITION:X/offset``); a scenario block keyed by channel address
-(``overrides``, ``noise``, ``couple``, ``channel_faults``, ``still``) may name
+setpoint's ``pair`` names an address under ``also``. An error target is named by ``address``
+only; a scenario block keyed by channel address (``overrides``, ``noise``,
+``couple``, ``channel_faults``, ``still``, ``errors.channels``) may name
 either. An address belongs to one wiring record: the build stops when two
 records name it, and when two records read the same axis of one monitor.
 
@@ -1142,7 +1142,7 @@ Scenarios
 =========
 
 Each file under ``simulation/scenarios/`` is one way the simulated machine departs from
-its baseline: value overrides, model and channel faults, its own motion
+its baseline: value overrides, errors, channel faults, its own motion
 (drivers, couplings, noise), archive history and logbook entries. The
 simulator activates the scenarios marked ``start: true`` when it first comes
 up; with such marks the profile states no ``simulation.default_scenarios``.

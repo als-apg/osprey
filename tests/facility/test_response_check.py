@@ -915,38 +915,37 @@ def _scenario_document(engine: str) -> dict[str, Any]:
             }
         ],
         "scenarios": [
-            {"name": "drift", "faults": {"M": {"M:CMD": {"offset": 1.0}}}},
-            {"name": "creep", "faults": {"M": {"M:RB": {"offset": 2.0}}}},
+            {"name": "drift", "errors": {"channels": {"M:CMD": {"offset": 1.0}}}},
+            {"name": "creep", "errors": {"channels": {"M:RB": {"offset": 2.0}}}},
         ],
     }
 
 
 def _kinds(document: dict[str, Any]) -> list[tuple[str, str]]:
-    from osprey_facility.validate import check_records
+    from osprey_facility.scenario_errors import check_scenario_errors
 
-    return [(stop.kind, stop.record_id) for stop in check_records(document)]
+    return [(stop.kind, stop.record_id) for stop in check_scenario_errors(document)]
 
 
-def test_with_nothing_declared_a_scenario_fault_on_an_absent_engine_stops_as_today() -> None:
+def test_with_nothing_declared_a_scenario_error_on_an_absent_engine_stops_as_today() -> None:
     """No route bound: the scenario check's stop list is exactly today's, no engine-missing."""
     today = _kinds(_scenario_document("no-such-engine"))
 
     assert ("engine-missing", "M") not in today
 
 
-def test_while_a_route_is_bound_a_scenario_fault_on_an_absent_engine_is_engine_missing() -> None:
-    """The silent skip becomes one named stop on the model, however many faults name it."""
+def test_while_a_route_is_bound_a_scenario_error_on_an_absent_engine_is_engine_missing() -> None:
+    """The silent skip becomes one named stop on the model, however many errors name it."""
     from osprey_connectors.simulation.engine_runtime import engine_route
 
     document = _scenario_document("no-such-engine")
-    today = _kinds(document)
     with engine_route(_bound_route()):
         routed = _kinds(document)
 
-    assert sorted(routed) == sorted([*today, ("engine-missing", "M")])
+    assert routed == [("engine-missing", "M")]
 
 
-def test_a_texture_models_scenario_fault_is_unchanged_by_a_bound_route() -> None:
+def test_a_texture_models_scenario_error_is_unchanged_by_a_bound_route() -> None:
     from osprey_connectors.simulation.engine_runtime import engine_route
     from osprey_facility import TEXTURE
 

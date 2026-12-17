@@ -40,7 +40,10 @@ tags.
   reachable from HEAD.
 - **Floor, never pin.** A framework release requires `osprey-facility` with a
   floor and no ceiling; the `framework-at-facility-floor` lane installs that
-  published floor under HEAD's framework.
+  published floor under HEAD's framework. When the framework needs a name that
+  no release of this package carries yet, the two are released together, and
+  until then `floor-pending` in `[tool.osprey-facility.compat]` stands that
+  lane down with its reason.
 - **Schema `$id`.** The `$id` of the schema for format version N names the
   newest additive form of N; a change that is not additive bumps N.
 
@@ -95,6 +98,7 @@ retired paths, and its move machinery assumes nothing about the facility tree:
 | `osprey_facility.retired` | framework job: `osprey.cli`, `osprey.repo_retired` |
 | `osprey_facility.render` | framework job: `osprey.apps.sdk`, `osprey.cli.build_cmd`, `osprey.cli.facility_cmd`, `osprey.facility.views` |
 | `osprey_facility.roots` | framework job: `osprey.cli`, `osprey.facility.bundled` |
+| `osprey_facility.scenario_errors` | framework job: `osprey.facility.views` |
 | `osprey_facility.scenarios` | framework job: `osprey.facility.views`, `osprey.simulation.apply` |
 | `osprey_facility.schema` | fork/tool |
 | `osprey_facility.seed_files` | framework job: `osprey.facility.views` |

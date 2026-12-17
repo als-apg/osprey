@@ -100,7 +100,7 @@ OPTIONAL_NAMES = (
     "describe_input",
     "element_index",
     "error_text",
-    "fault_variables",
+    "error_variables",
     "polynomial_kicks",
     "readout",
     "response_matrix",
@@ -157,7 +157,7 @@ class EnginePlugin(Protocol):
     ``emitted(model)``                      the addresses of ``event`` channels fired     the model emits nothing
                                             since the last call, cleared as returned
     ``error_text(exc)``                     the one line a failed build reports           the exception's own text
-    ``fault_variables(wiring, settings)``   every fault a model built from the wiring     the model declares no faults
+    ``error_variables(wiring, settings)``   every error a model built from the wiring     the model declares no errors
                                             and its settings declares, by address or by
                                             element, without a deck load. Raising
                                             ``ValueError`` refuses the model: the build
@@ -190,9 +190,9 @@ class EnginePlugin(Protocol):
                                             refuses it as a facility-file defect; a
                                             return with no column is refused with the
                                             ``unsolved`` map
-    ``scenario_stops(wiring, faults)``      ``(fault, detail, remedy)`` per refusal of a  no scenario stops
-                                            scenario's faults on the model, channel-
-                                            keyed ones included, without a deck load;
+    ``scenario_stops(wiring, errors)``      ``(target, detail, remedy)`` per refusal      no scenario stops
+                                            of a scenario's errors on the model, by
+                                            error target, without a deck load;
                                             each stops the build ``engine-invalid``
                                             with the plug-in's remedy
     ``served_settings(settings, carry)``    the settings a served view holds: for each    the view holds the settings as authored

@@ -258,8 +258,8 @@ def test_a_value_the_boundary_cannot_carry_is_refused_naming_its_type(
 
 
 def test_the_refusal_names_the_engine_function_when_given() -> None:
-    with pytest.raises(EngineWireError, match=r"fault_variables.*_Opaque"):
-        encode([_Opaque()], fn="fault_variables")
+    with pytest.raises(EngineWireError, match=r"error_variables.*_Opaque"):
+        encode([_Opaque()], fn="error_variables")
 
 
 def test_a_tuple_subclass_is_refused_rather_than_stripped_of_its_names() -> None:

@@ -101,8 +101,8 @@ from osprey.simulation.engines.pyat_faults import (
     BUTTON_GAIN_BOUNDS,
     BUTTON_GAIN_IDENTITY,
     BUTTON_GAIN_PREFIX,
-    FAULT_BOUNDS,
-    FAULT_SEPARATOR,
+    ERROR_BOUNDS,
+    ERROR_SEPARATOR,
     POLARITY_OPTIONS,
     READOUT_IDENTITY,
     ROLL,
@@ -137,7 +137,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 __all__ = [
     "BETA_AT_MONITORS",
     "CHROMATICITY",
-    "FAULT_SEPARATOR",
+    "ERROR_SEPARATOR",
     "OPTICS_NAMES",
     "ORBIT_AT_MONITORS",
     "TUNES",
@@ -194,7 +194,7 @@ def tune_planes(lattice: at.Lattice) -> int:
 
 
 def _fault_name(address: str, field: str) -> str:
-    return f"{address}{FAULT_SEPARATOR}{field}"
+    return f"{address}{ERROR_SEPARATOR}{field}"
 
 
 def _monitor_faults(
@@ -203,7 +203,7 @@ def _monitor_faults(
     """Declare every monitor readback's readout faults, and list the monitors.
 
     The first readback on an element's axis carries that axis's fields; the
-    roll sits on the element's x-axis readback, else on its only one.
+    roll is keyed by the monitor element itself, ``<element>/roll``.
 
     Returns:
         ``(faults, monitors)``: the fault variables, and every monitor element
@@ -235,17 +235,16 @@ def _monitor_faults(
                 unit = reading.unit if field in _FIELDS_IN_READING_UNIT else None
                 faults.append(
                     PyATWritableScalarVariable(
-                        **binding, value_range=FAULT_BOUNDS.get(field), unit=unit
+                        **binding, value_range=ERROR_BOUNDS.get(field), unit=unit
                     )
                 )
-        rolled = axes.get("x") or next(iter(axes.values()))
-        name = _fault_name(rolled.name, ROLL)
+        name = _fault_name(element, ROLL)
         faults.append(
             PyATWritableScalarVariable(
                 name=name,
                 bindings=[ElementBinding(element_name=element, attribute=_READOUT_PREFIX + ROLL)],
                 default_value=seeds.get(name, ROLL_IDENTITY),
-                value_range=FAULT_BOUNDS[ROLL],
+                value_range=ERROR_BOUNDS[ROLL],
                 unit=_ROLL_UNIT,
                 default_validation_config=ConfigEnum.ERROR,
             )
@@ -275,7 +274,7 @@ def _sum_faults(
                     ElementBinding(element_name=variable.monitor, attribute=SUM_GAIN_ATTRIBUTE)
                 ],
                 default_value=seeds.get(name, SUM_GAIN_IDENTITY),
-                value_range=FAULT_BOUNDS.get(SUM_GAIN),
+                value_range=ERROR_BOUNDS.get(SUM_GAIN),
                 default_validation_config=ConfigEnum.ERROR,
             )
         ]
@@ -331,7 +330,7 @@ def _calibration_faults(
                     name=name,
                     bindings=bindings,
                     default_value=seeds.get(name, identity),
-                    value_range=FAULT_BOUNDS.get(field),
+                    value_range=ERROR_BOUNDS.get(field),
                     unit=variable.unit if field == "cal_offset" else None,
                     default_validation_config=ConfigEnum.ERROR,
                 )
@@ -555,7 +554,7 @@ def _seed_fault_attributes(lattice: at.Lattice, faults: Iterable[FaultVariable])
         for binding in fault.bindings
     ]
     if missing := sorted({binding.element_name for binding, _ in bound} - set(elements)):
-        raise UnknownElementError(f"the lattice has no element for faults on {missing}")
+        raise UnknownElementError(f"the lattice has no element for errors on {missing}")
     for binding, default in bound:
         setattr(elements[binding.element_name], binding.attribute, default)
 
@@ -643,9 +642,9 @@ class PyATLatticeModel(LUMEPyATModel):
         ]
         if unknown := sorted(set(seeds) - {fault.name for fault in declared}):
             raise ValueError(
-                f"fault seeds name {unknown}, which the model does not declare; a monitor "
-                f"readback takes {sorted(READOUT_IDENTITY)} (and {ROLL!r} on its x-axis or "
-                f"only readback), a turn-by-turn monitor's sum record {SUM_GAIN!r} "
+                f"error seeds name {unknown}, which the model does not declare; a monitor "
+                f"readback takes {sorted(READOUT_IDENTITY)}, a monitor element {ROLL!r}, "
+                f"a turn-by-turn monitor's sum record {SUM_GAIN!r} "
                 f"(and {BUTTON_GAIN_PREFIX}<n> for each button of a stated pickup), "
                 f"a PolynomB or KickAngle setpoint takes "
                 f"{sorted(SUPPLY_IDENTITY)}, a Frequency or TimeLag setpoint 'cal_offset' "

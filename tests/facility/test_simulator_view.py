@@ -757,8 +757,9 @@ def test_scenarios_carry_every_scenario_and_its_blocks(
             "channel_faults",
         ):
             assert entry.get(block) == authored.get(block), (entry["name"], block)
-        faults = {model: fault["writes"] for model, fault in entry.get("faults", {}).items()}
-        assert faults == authored.get("faults", {}), entry["name"]
+        assert "faults" not in entry, entry["name"]
+        for error in entry.get("errors", {}).values():
+            assert set(error) <= {"targets", "stated", "inactive"}, entry["name"]
     (live,) = [entry for entry in scenarios["scenarios"] if entry["name"] == "rf-thermal-live"]
     authored = yaml.safe_load((source / "rf-thermal-live.yaml").read_text())
     for block in ("drivers", "couple", "noise"):
@@ -951,16 +952,37 @@ def test_an_attachment_naming_a_missing_file_is_refused(
         _render_simulator(render_dir, facility, {}, built_demo.facility_dir)
 
 
-def test_a_fault_on_an_unserved_model_is_inactive(tmp_path: Path, built_demo: BuiltProject) -> None:
+def test_the_example_errors_resolve_to_their_targets(built_demo: BuiltProject) -> None:
+    scenarios = {e["name"]: e for e in _view(built_demo.build_dir, SCENARIOS)["scenarios"]}
+
+    assert scenarios["orm-dual-error"]["errors"] == {
+        "SR": {
+            "targets": {
+                "SR:DIAG:BPM:17:POSITION:X": {"polarity": -1},
+                "SR:DIAG:BPM:17:POSITION:Y": {"polarity": -1},
+                "SR:MAG:HCM:01:CURRENT:SP": {"cal_factor": 0.5},
+            },
+            "stated": [
+                "channels.SR:DIAG:BPM:17:POSITION:X",
+                "channels.SR:DIAG:BPM:17:POSITION:Y",
+                "channels.SR:MAG:HCM:01:CURRENT:SP",
+            ],
+        }
+    }
+
+
+def test_an_error_on_an_unserved_model_is_inactive(
+    tmp_path: Path, built_demo: BuiltProject
+) -> None:
     served = {entry["name"]: entry for entry in _view(built_demo.build_dir, SCENARIOS)["scenarios"]}
     render_dir = _render(tmp_path, built_demo, {"simulation": {"models": [TEXTURE]}})
     unserved = {entry["name"]: entry for entry in _view(render_dir, SCENARIOS)["scenarios"]}
 
-    assert "inactive" not in served["orm-dual-fault"]["faults"]["SR"]
-    assert unserved["orm-dual-fault"]["faults"]["SR"]["inactive"] == "model not served"
+    assert "inactive" not in served["orm-dual-error"]["errors"]["SR"]
+    assert unserved["orm-dual-error"]["errors"]["SR"]["inactive"] == "model not simulated"
     assert (
-        unserved["orm-dual-fault"]["faults"]["SR"]["writes"]
-        == served["orm-dual-fault"]["faults"]["SR"]["writes"]
+        unserved["orm-dual-error"]["errors"]["SR"]["targets"]
+        == served["orm-dual-error"]["errors"]["SR"]["targets"]
     )
     assert "inactive" not in str(unserved["rf-thermal-live"])
 
