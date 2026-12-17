@@ -35,8 +35,6 @@ from __future__ import annotations
 
 import pytest
 
-from osprey.facility.views.channel_finder import HIERARCHICAL_FILE
-from osprey.services.channel_finder.databases.hierarchical import HierarchicalChannelDatabase
 from osprey_facility import FACILITY_FILE
 from osprey_facility.records import FacilityRecords
 from tests.e2e.ariel_picture import absent_qmd_sidecar
@@ -240,11 +238,9 @@ class TestAgentDelegation:
         the deployment — so this is an unconditional always-run test.
 
         The run is then judged by :func:`judge_channel_finder_run` against the
-        render's own facility file and index: the final answer names every
-        storage-ring horizontal BPM address and no other facility address, and
-        no tool erred save the hierarchical finder's level-order refusal, which
-        passes only when the repaired options request and a successful
-        ``build_channels`` follow it.
+        render's own facility file: the final answer names every storage-ring
+        horizontal BPM address and no other facility address, and no tool erred
+        save a refusal of the subagent's input that the subagent corrected.
         """
         prompt = (
             "What's the PV address for the horizontal beam position monitors "
@@ -290,14 +286,9 @@ class TestAgentDelegation:
         )
 
         build = render_dir(delegation_project)
-        database = HierarchicalChannelDatabase(
-            str(build / "data" / "channel_finder" / HIERARCHICAL_FILE)
-        )
         records = FacilityRecords.from_file(build / FACILITY_FILE)
         assert records is not None, f"the render holds no {FACILITY_FILE}"
-        failures = judge_channel_finder_run(
-            result, database, records, expected_horizontal_bpms(records)
-        )
+        failures = judge_channel_finder_run(result, records, expected_horizontal_bpms(records))
         assert not failures, "\n".join(failures)
 
         # Cost under budget.

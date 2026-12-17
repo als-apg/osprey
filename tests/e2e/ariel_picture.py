@@ -56,6 +56,7 @@ import yaml
 from tests._container_support import is_docker_available, start_or_fail, stop_quietly
 from tests.e2e.provider import e2e_provider
 from tests.e2e.sdk_helpers import init_project, render_dir, run_sdk_query
+from tests.e2e.tool_errors import corrected_refusals
 
 #: The plot fixtures' directory.
 FIXTURES = Path(__file__).parent / "fixtures" / "ariel_picture"
@@ -315,13 +316,19 @@ def assert_viewed_in_logbook_turn(
 
 
 def assert_no_ariel_errors(traces: list[Any]) -> None:
-    """Assert no ARIEL tool result carried an error envelope (an absent qmd sidecar excepted)."""
+    """Assert no ARIEL tool result carried an error envelope.
+
+    Two are excepted: an absent qmd sidecar, and a refusal of the agent's input
+    that the agent corrected (:func:`tests.e2e.tool_errors.corrected_refusals`).
+    """
+    corrected = {id(t) for t in corrected_refusals(traces)}
     ariel_errors = [
         t
         for t in traces
         if t.name.startswith("mcp__ariel__")
         and (t.is_error or error_envelope(t.result))
         and not absent_qmd_sidecar(t)
+        and id(t) not in corrected
     ]
     assert not ariel_errors, "ARIEL tool results carried errors: " + "; ".join(
         f"{t.name}: {(t.result or '')[:300]}" for t in ariel_errors
