@@ -74,6 +74,12 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         "osprey_connectors.simulation.records.AlarmLimitsRecord.warning",
         "osprey_connectors.simulation.records.SeedRecord.alarm_limits",
         "osprey_connectors.simulation.texture.TextureModel.alarm_limits",
+        # A waveform posted at a rate: what its seed states, the seed of the
+        # channel that counts its posts, and the count the composite answers.
+        "osprey_connectors.simulation.composite.Composite.stream_posts",
+        "osprey_connectors.simulation.records.SeedRecord.counts",
+        "osprey_connectors.simulation.records.SeedRecord.stream",
+        "osprey_connectors.simulation.records.StreamRecord",
         # The element type of a waveform channel, as the view states it.
         "osprey_connectors.simulation.records.ChannelRecord.element_type",
         "osprey_connectors.simulation.view.Channel.element_type",
