@@ -69,7 +69,8 @@ providers:
     api_key: ${AMSC_MAG_API_KEY}
     # American Science Cloud Model Access Gateway. A bare id leaves the
     # upstream cloud to MAG; append @amazon, @google, @microsoft or @openai
-    # (e.g. claude-sonnet-5-5@google) to pin one.
+    # (e.g. claude-sonnet-5-5@google) to pin one. Models hosted at LBL use
+    # @cborg (e.g. gpt-oss-20b@cborg).
     base_url: https://mag.genesis.americansciencecloud.org/v1
     default_model: claude-sonnet-5-5
     health_model: claude-haiku-5-5
