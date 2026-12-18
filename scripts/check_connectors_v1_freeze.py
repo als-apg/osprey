@@ -105,11 +105,19 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         "osprey_connectors.simulation.archive.StoredWaveform.reduced",
         "osprey_connectors.simulation.archive.StoredWaveform.shape",
         "osprey_connectors.simulation.archive.StoredWaveform.stored_shape",
-        # The cadence of archived waveforms: the knob, the cadence in force
-        # and what the archive of a set of waveforms costs at it.
-        "osprey_connectors.simulation.archive.SeedKnobs.waveform_cadence_sec",
+        # The cadence of archived waveforms: the cadence in force and what
+        # the archive of a set of waveforms costs at it.
         "osprey_connectors.simulation.archive.SeedKnobs.waveform_cost_notes",
         "osprey_connectors.simulation.archive.SeedKnobs.waveform_grid_s",
+        # The reduced waveforms: the most elements one is stored with and its
+        # cadence (the knob that took the place of ``waveform_cadence_sec``,
+        # which slowed every waveform and was never in a release), the knob
+        # that stores an image by its dimensions, and which stored waveform
+        # is on the reduced grid, asked by the seed and the recorder alike.
+        "osprey_connectors.simulation.archive.SeedKnobs.waveform_reduced_elements",
+        "osprey_connectors.simulation.archive.SeedKnobs.waveform_reduced_cadence_sec",
+        "osprey_connectors.simulation.archive.SeedKnobs.waveform_reduce_images",
+        "osprey_connectors.simulation.archive.SeedKnobs.waveform_on_reduced_grid",
         # The run lock, one read-write run per control target, moved from the
         # framework so every driver of a run can take it; its holder record is
         # a stored format every release reads.
