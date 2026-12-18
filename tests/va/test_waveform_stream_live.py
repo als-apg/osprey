@@ -101,6 +101,12 @@ FAST_S = 0.1
 FRAME = "ZZCAM:image1:ArrayData"
 COUNTER = "ZZCAM:image1:ArrayCounter_RBV"
 ACQUIRE = "ZZCAM:cam1:Acquire"
+#: The same three channels of the view that states no stream. They are other
+#: names: one Channel Access client searches both servers.
+STILL_FRAME = "ZZSTL:image1:ArrayData"
+STILL_COUNTER = "ZZSTL:image1:ArrayCounter_RBV"
+STILL_ACQUIRE = "ZZSTL:cam1:Acquire"
+FRAMES = (FRAME, STILL_FRAME)
 FRAME_FILE = "arrays/00000000000000c1.npy"
 ROWS, COLUMNS = 24, 32
 #: The posts per second the frame's seed states.
@@ -136,20 +142,23 @@ def _camera_view(root: Path, *, stream: bool) -> Path:
     """A texture-only view of one camera; with ``stream`` its frame is posted at a rate."""
     from osprey_connectors.simulation.view import SCHEMAS, SEEDS_ARRAYS_SCHEMA, SEEDS_FILE
 
+    frame, counter, acquire = (
+        (FRAME, COUNTER, ACQUIRE) if stream else (STILL_FRAME, STILL_COUNTER, STILL_ACQUIRE)
+    )
     channels = [
-        view_channel(FRAME, value_type="waveform", shape=[ROWS, COLUMNS], element_type="uint16"),
-        view_channel(COUNTER, value_type="int"),
+        view_channel(frame, value_type="waveform", shape=[ROWS, COLUMNS], element_type="uint16"),
+        view_channel(counter, value_type="int"),
         view_channel(
-            ACQUIRE, role="setpoint", value_type="bool", options=["Done", "Acquire"], writable=True
+            acquire, role="setpoint", value_type="bool", options=["Done", "Acquire"], writable=True
         ),
     ]
     seeds: dict[str, dict[str, Any]] = {
-        FRAME: {"nominal_array": FRAME_FILE},
-        ACQUIRE: {"nominal": "Acquire"},
+        frame: {"nominal_array": FRAME_FILE},
+        acquire: {"nominal": "Acquire"},
     }
     if stream:
-        seeds[FRAME]["stream"] = {"rate_hz": RATE_HZ, "enable": ACQUIRE}
-        seeds[COUNTER] = {"counts": FRAME}
+        seeds[frame]["stream"] = {"rate_hz": RATE_HZ, "enable": acquire}
+        seeds[counter] = {"counts": frame}
     documents = {
         "served_models.json": {"models": ["texture"]},
         "addresses.json": {
@@ -301,13 +310,13 @@ class _Server:
             raise AssertionError(f"the server process failed {name!r}: {payload}")
         return payload
 
-    def counter(self) -> int:
+    def counter(self, address: str = COUNTER) -> int:
         """The counter channel, read over PVAccess."""
-        return int(self.pva.get(COUNTER, timeout=CA_TIMEOUT_S)["value"])
+        return int(self.pva.get(address, timeout=CA_TIMEOUT_S)["value"])
 
-    def frame(self) -> Any:
+    def frame(self, address: str = FRAME) -> Any:
         """The frame's array as PVAccess serves it now, raw."""
-        return self.pva.get(FRAME, timeout=CA_TIMEOUT_S)
+        return self.pva.get(address, timeout=CA_TIMEOUT_S)
 
     def stop(self) -> None:
         self.pva.close()
@@ -413,10 +422,10 @@ def _monitored(server: _Server, address: str) -> Iterator[_Events]:
     def on_pva(value: Any) -> None:
         if isinstance(value, Exception):
             return
-        events.arrived("pva", int(value["uniqueId"]) if address == FRAME else value["value"])
+        events.arrived("pva", int(value["uniqueId"]) if address in FRAMES else value["value"])
 
     def on_ca(value: Any) -> None:
-        events.arrived("ca", None if address == FRAME else int(value))
+        events.arrived("ca", None if address in FRAMES else int(value))
 
     async def subscribe() -> Any:
         return aioca.camonitor(address, on_ca, format=aioca.FORMAT_TIME)
@@ -562,12 +571,12 @@ def test_a_view_without_a_stream_starts_no_scheduler_and_posts_its_frame_once(
     with _served(view_dir, "still", state_dir) as server:
         threads = server.ask("threads")
         before = server.ask("cycles")
-        with _monitored(server, FRAME) as events:
+        with _monitored(server, STILL_FRAME) as events:
             time.sleep(3 * TICK_S + 0.5)
             received = {wire: len(events.arrivals(wire)) for wire in ("ca", "pva")}
-            unique_id = int(server.frame()["uniqueId"])
+            unique_id = int(server.frame(STILL_FRAME)["uniqueId"])
         after = server.ask("cycles")
-        counted = server.counter()
+        counted = server.counter(STILL_COUNTER)
 
     assert SCHEDULER_THREAD not in threads
     assert after["jobs"] == before["jobs"] == 0
