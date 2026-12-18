@@ -899,7 +899,10 @@ class ConfigKeyGuard:
                     app_manifests=applications.manifests,
                 )
                 panels, servers = project_app_login(
-                    project, applications.manifests, read(config), applications.logins[ROOT_LOGIN]
+                    project,
+                    applications.manifests,
+                    read(config),
+                    applications.selections[ROOT_LOGIN],
                 )
                 _persist_mcp_servers(project, servers)
                 apply_panel_selection(

@@ -1381,7 +1381,14 @@ def render_web_terminals(
                 # would hand a `domain:` card to the whole roster. Empty for an
                 # owner-only entry, and the template then emits no line at all.
                 "access_value": access_wire_value(
-                    expand_tier_principals(resolve_access_principals(entry), resolved_users)
+                    expand_tier_principals(
+                        resolve_access_principals(entry),
+                        resolved_users,
+                        # Bare card names are spelled as the identity
+                        # the sidecar forwards, which the method decides.
+                        method=(access_auth := _auth_tls_context(web_terminals))["auth_method"],
+                        claim=access_auth["auth_oidc_claim"],
+                    )
                 ),
                 # The env-var name that subject is emitted under, resolved HERE
                 # through env_var_suffix() — the single definition of the
@@ -2683,14 +2690,14 @@ def _user_card(resolved_user: dict[str, Any], token_login_names: frozenset[str])
 
     Args:
         resolved_user: One :func:`osprey.deployment.web_terminals.roster.resolve_cards`
-            entry (``name`` and ``render`` are read).
+            entry (``name``, ``tier`` and ``render`` are read).
         token_login_names: The roster names
             :func:`osprey.deployment.deploy_summary.token_login_users` returned for
             this deployment, membership in which is this card's ``token_login``.
 
     Returns:
         ``{"label", "login_name", "url", "token_login"}``, plus ``"sublabel"``
-        (the tier name) when ``render`` is a non-empty string that differs from
+        (the tier name) when ``tier`` is a non-empty string that differs from
         the user's own name. ``login_name`` is the roster name the landing
         page's ``osprey users login-url`` hint names.
     """
@@ -2703,9 +2710,12 @@ def _user_card(resolved_user: dict[str, Any], token_login_names: frozenset[str])
         "url": f"{url_mount_prefix(name)}/",
         "token_login": name in token_login_names,
     }
-    render = resolved_user.get("render")
-    if isinstance(render, str) and render and render.casefold() != name.casefold():
-        card["sublabel"] = render
+    # The badge names the card's tier, never its render: a card on a derived
+    # group runs a render named by its applications, which no operator reads
+    # as a tier. A hand-built entry without a tier falls back to its render.
+    tier = resolved_user.get("tier") or resolved_user.get("render")
+    if isinstance(tier, str) and tier and tier.casefold() != name.casefold():
+        card["sublabel"] = tier
     return card
 
 
