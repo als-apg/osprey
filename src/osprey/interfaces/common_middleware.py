@@ -861,7 +861,7 @@ def _explicit_url_prefix(value: str) -> str:
         raise ValueError(
             f"{URL_PREFIX_ENV}={value!r} must start with '/': it is the path this "
             "app is served under, as the browser sees it, e.g. "
-            "'/jupyter/user/alice/proxy/8087'."
+            "'/jupyter/user/alice/proxy/<port>'."
         )
     trimmed = value.rstrip("/")
     if not trimmed:
