@@ -333,7 +333,9 @@ def _referenced_renders(
         render.
     :return: One ``{"render", "project", "project_path", "build_profile",
         "image"}`` dict per served render, in served order (``build_profile``
-        is the file the render is built from, ``tiers/<name>.yml``).
+        is the file the render is built from, ``tiers/<tier>.yml`` for the
+        tier the catalog entry names, so a derived group points at its
+        tier's file; ``tier`` is that tier).
     :raises ValueError: A roster or dispatch tier that does not resolve.
     """
     by_render: dict[str, dict] = {}
@@ -377,13 +379,16 @@ def _referenced_renders(
         image = cast(str, entry.get("image"))
         # The file this render is built from; carried here so
         # verify_renders need not re-walk the projection to explain an
-        # absent render.
+        # absent render. A derived group renders from its tier's file, so the
+        # reference keys on the entry's tier, never on the render name.
+        tier = _render_tier(served.entry, render_name)
         referenced.append(
             {
                 "render": render_name,
+                "tier": tier,
                 "project": project,
                 "project_path": served.project_path,
-                "build_profile": _canonical_delta_reference(render_name),
+                "build_profile": _canonical_delta_reference(tier),
                 "image": image,
             }
         )
@@ -463,14 +468,25 @@ def render_build_profile_shape_problem(build_profile: str) -> str | None:
     return None
 
 
-def _canonical_delta_reference(render_name: str) -> str:
-    """The one ``build_profile`` value a render is supposed to carry.
+def _render_tier(entry: Mapping[str, Any], render_name: str) -> str:
+    """The tier a catalog entry renders from: its ``tier``, else its name.
 
-    ``tiers/<name>.yml``, the login file it is rendered from. One spelling, shared by the remedy that recommends it and the check that asks
+    A base group is named after its tier; a derived group names its tier in
+    ``tier``. An entry without one is a tier written before groups existed.
+    """
+    tier = entry.get("tier")
+    return tier if isinstance(tier, str) and tier else render_name
+
+
+def _canonical_delta_reference(tier: str) -> str:
+    """The one ``build_profile`` value a render of *tier* is supposed to carry.
+
+    ``tiers/<tier>.yml``, the login file it is rendered from; a derived group
+    carries its tier's file. One spelling, shared by the remedy that recommends it and the check that asks
     whether recommending it would be circular — a catalog already holding this
     value needs to hear about a missing FILE, not about the value.
     """
-    return f"{TIERS_DIRNAME}/{render_name}.yml"
+    return f"{TIERS_DIRNAME}/{tier}.yml"
 
 
 #: What an operator whose variant build predates the layer layout does
@@ -485,7 +501,7 @@ PREDATES_DELTA_REMEDY = (
 )
 
 
-def _layer_delta_remedy(render_name: str, profile_root: Path) -> str:
+def _layer_delta_remedy(render_name: str, profile_root: Path, *, tier: str | None = None) -> str:
     """The one sentence every unusable-``build_profile`` error ends with.
 
     Names both spellings the operator needs — the catalog value to write and the
@@ -496,7 +512,7 @@ def _layer_delta_remedy(render_name: str, profile_root: Path) -> str:
     layer layout: they have a variant build in some older shape and
     need it converted, which is a bigger job than editing one catalog value.
     """
-    reference = _canonical_delta_reference(render_name)
+    reference = _canonical_delta_reference(tier or render_name)
     delta = profile_root / reference
     return (
         f"Set modules.web_terminals.renders.{render_name}.build_profile to "
@@ -505,7 +521,9 @@ def _layer_delta_remedy(render_name: str, profile_root: Path) -> str:
     )
 
 
-def _resolve_render_profile(build_profile: str, render_name: str, profile_root: Path) -> Path:
+def _resolve_render_profile(
+    build_profile: str, render_name: str, profile_root: Path, *, tier: str | None = None
+) -> Path:
     """Resolve a catalog ``build_profile`` to the layer it must name.
 
     A render project is rendered from a delta over the very profile this
@@ -531,12 +549,14 @@ def _resolve_render_profile(build_profile: str, render_name: str, profile_root: 
     :param render_name: Catalog key, named in every error.
     :param profile_root: This deployment's profile root — under the four-zone
         layout, the deployment repo itself.
+    :param tier: The tier the entry renders from (a derived group's ``tier``);
+        ``None`` reads the render name as the tier.
     :return: The absolute path to the layer.
     :raises ValueError: For any value that is not an existing delta inside
         ``<profile root>/tiers/``, naming both the value and the file the
         operator has to point at instead.
     """
-    remedy = _layer_delta_remedy(render_name, profile_root)
+    remedy = _layer_delta_remedy(render_name, profile_root, tier=tier)
 
     problem = render_build_profile_shape_problem(build_profile)
     if problem is not None:
@@ -557,7 +577,7 @@ def _resolve_render_profile(build_profile: str, render_name: str, profile_root: 
         # the canonical delta, that advice is circular — "set this value to the
         # value it already holds" — and the real fact is that the source zone
         # lost a file the catalog still references.
-        if build_profile == _canonical_delta_reference(render_name):
+        if build_profile == _canonical_delta_reference(tier or render_name):
             raise ValueError(
                 f"Render {render_name!r} names the build_profile {build_profile!r}, which "
                 f"is the right spelling, but no file exists at {candidate}. The catalog "
@@ -754,7 +774,7 @@ def verify_renders(
             raise ValueError(
                 f"Render {render_name!r} has no rendered project at {project_path}, and "
                 "its catalog entry has no build_profile naming the delta a build would "
-                "render it from. " + _layer_delta_remedy(render_name, repo_root)
+                "render it from. " + _layer_delta_remedy(render_name, repo_root, tier=unit["tier"])
             )
 
         layer = (repo_root / build_profile).resolve()
@@ -773,8 +793,10 @@ def verify_renders(
         # not anchor back at this repo's profile. Checked before the remedy below
         # so the operator is not sent through a build that cannot change the
         # outcome.
-        source = _resolve_render_profile(build_profile, render_name, repo_root)
-        _, rendered_relpath = render_project(resolve_project_name(config), source.stem)
+        _resolve_render_profile(build_profile, render_name, repo_root, tier=unit["tier"])
+        # The render's own project: a derived group renders its tier's file
+        # into a directory named after the group, not after the file.
+        _, rendered_relpath = render_project(resolve_project_name(config), render_name)
         rendered_at = repo_root / rendered_relpath
 
         raise ValueError(
