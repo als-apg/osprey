@@ -8,41 +8,32 @@ An engine package is a simulation engine that lives outside the ``osprey``
 distribution. A machine declares it, and the virtual accelerator serves the
 machine's models on it. The OSPREY repository carries two: a PyORBIT engine
 for a linac tracked once along its path, and a dt4acc engine for a storage
-ring.
+ring already modelled in the dt4acc digital-twin framework. A ring with no
+such model needs neither: the shipped ``pyat`` engine serves it with no
+package to declare (:doc:`use-virtual-accelerator`).
 
 .. dropdown:: What You'll Learn
    :color: primary
    :icon: book
 
-   - What an engine package is, and where it runs
-   - The two rules the image build applies to what a declaration installs
-   - The PyORBIT engine: what it models and how a machine declares it
-   - The dt4acc engine: what it models, how a machine declares it, what can
-     be wired, and what it does not support
-   - The licence of the dt4acc engine's library
+   - What the image build accepts from a declaration
+   - How a machine declares the PyORBIT engine and names it in a model
+   - How a machine declares the dt4acc engine, what it can wire, and what its
+     library's licence means for the image
 
    **Prerequisites:** a machine with a facility tree, and the virtual
    accelerator serving it (see :doc:`use-virtual-accelerator`).
 
-What an engine package is
-=========================
-
-An engine package is a Python package that registers an engine plug-in under
-the ``osprey_connectors.simulation.engines`` entry-point group. A model record
-names the engine by its registered name. The contract a plug-in implements is
-:ref:`extending-lume-model`.
+Where an engine package runs
+============================
 
 A machine declares the package in ``simulation/engines.yaml``, under its
-machine root: a source directory in the tree (``path:``), a wheel in the tree
-(``wheel:``) or one exact pin from the package index (``requirement:``).
-``osprey build`` installs the declared packages into the virtual accelerator
-image and runs every engine call there, both when it checks the facility tree
-and while the container serves. The Python ``osprey`` itself runs in does not
-receive them. The declaration's forms and what the build refuses are in
+machine root, and a model names the engine the package registers.
+``osprey build`` installs the package into the virtual accelerator image and
+runs every engine call there; the Python ``osprey`` runs in does not receive
+it, and a model on a declared engine cannot be served in process. The
+declaration's forms and what the build refuses are in
 :ref:`machine-repository-engine-packages`.
-
-A model on a declared engine is served by the container. ``osprey build``
-refuses ``serving: in_process`` for it.
 
 Neither engine package is published on PyPI. A machine declares each one as a
 wheel built in an OSPREY checkout, as each section below shows.
@@ -50,25 +41,19 @@ wheel built in an OSPREY checkout, as each section below shows.
 What the image build installs
 =============================
 
-The image build installs the declared packages into an image that already
-carries the virtual accelerator's own distributions. Two rules hold for what a
-declaration installs:
+The image build installs a declaration into an image that already carries the
+virtual accelerator's own distributions, under two rules:
 
-**Nothing uploaded in the seven days before the declaration was committed.**
-Every distribution the declaration newly pulls in is resolved against an
-upload-time cutoff: the commit time of ``simulation/engines.yaml`` minus seven
-days. For a declaration that is not committed, or changed since its last
-commit, the cutoff is the time the host first staged it minus seven days. A
-release uploaded after the cutoff is not resolved. When a declared pin
-or one of its dependencies has no release before the cutoff, the image build
-fails and names it. Commit the declaration once the release is seven days
-old, or pin an older release.
-
-**No distribution the image carries changes version.** A declaration may add
-distributions. It may not upgrade or downgrade one the image already carries,
-such as pyAT or NumPy. The image build installs with the carried versions as
-constraints, and fails naming the distribution that would move. A package that needs another version of a
-carried distribution cannot be declared as it is.
+- **Nothing uploaded in the seven days before the declaration was committed.**
+  Every distribution the declaration newly pulls in is resolved against the
+  commit time of ``simulation/engines.yaml`` minus seven days; for a
+  declaration not yet committed, or changed since, against the time the host
+  first staged it minus seven days. When a pin or one of its dependencies has
+  no release before that cutoff, the build fails and names it: commit once the
+  release is seven days old, or pin an older one.
+- **No distribution the image carries changes version.** A declaration may add
+  distributions, but not upgrade or downgrade one the image carries, such as
+  pyAT or NumPy. The build fails naming the distribution that would move.
 
 The PyORBIT engine
 ==================
@@ -117,39 +102,36 @@ A model names the engine and its deck in ``simulation/models.yaml``:
 The settings, the wiring vocabulary and the engine's accuracy against Open XAL
 are in the package's ``README.md``.
 
-Not supported:
-
-- A ring. The engine tracks once along a path (``solve: single_pass``).
-- Faults. The engine declares none, so a scenario cannot fault one of its
-  models.
-- A response matrix other than the orbit's.
-
 A write that leaves no beam (every particle lost, or the energy collapsed) is
 refused, and the previous readings stay.
+
+Not supported: a ring (the engine tracks once along a path); faults, so a
+scenario cannot fault one of its models; a response matrix other than the
+orbit's.
 
 The dt4acc engine
 =================
 
 The ``dt4acc`` engine solves a storage ring with `dt4acc-lib
 <https://pypi.org/project/dt4acc-lib/>`_, the simulation library of the dt4acc
-digital-twin framework, on a pyAT lattice. Its readings are the closed orbit,
-optics and tunes of the ring as set. The package is ``packages/osprey-dt4acc`` in
-the OSPREY repository.
+digital-twin framework, on a pyAT lattice. Its channels are wired in dt4acc's
+own terms, an element id and a property, and its readings are the closed
+orbit, optics and tunes of the ring as set. The package is
+``packages/osprey-dt4acc`` in the OSPREY repository.
 
 Licence
 -------
 
 The engine package is BSD-3-Clause. It imports dt4acc-lib, which is GPL-3.0,
 at run time; it carries none of the library's code. A facility build installs
-the library only into the virtual accelerator image. An image that carries the library
-carries GPL-licensed code.
+the library only into the virtual accelerator image, so that image carries
+GPL-licensed code.
 
 Declare the engine
 ------------------
 
-dt4acc-lib is not a dependency of the engine package, and the package has no
-extra that pulls it in. The machine declares the engine and the library side
-by side: the engine as a ``wheel:`` built with
+dt4acc-lib is not a dependency of the engine package. The machine declares the
+engine and the library side by side: the engine as a ``wheel:`` built with
 ``uv build --package osprey-dt4acc`` in an OSPREY checkout, and the library as
 one exact pin:
 
@@ -164,23 +146,12 @@ one exact pin:
 with. The engine refuses any other installed version, and the facility build
 stops naming both. The library solves on the pyAT the image already carries.
 
-To run the engine's tests in an OSPREY checkout, the package's ``lib``
-dependency group carries the same pin:
-
-.. code-block:: bash
-
-   uv sync --package osprey-dt4acc --group lib
-
-This syncs the environment to the package, its test dependencies and the
-library, removing what the package does not need. A plain ``uv sync`` restores the full
-environment.
-
 Name the engine in the model
 ----------------------------
 
 A model names the engine and a pyAT deck in ``simulation/models.yaml``. The
 deck is a lattice file ``at.load_lattice`` reads, and it states the beam
-energy. The engine takes no settings: the model states none.
+energy. The engine takes no settings.
 
 .. code-block:: yaml
    :caption: facility/simulation/models.yaml
@@ -210,8 +181,11 @@ energy. The engine takes no settings: the model states none.
        - address: RING:TUNE:X
          engine: {result: tune, axis: x}
 
-Each setpoint channel in ``records/channels.yaml`` states its role and its
-readback:
+A record's ``element`` is the element's ``UUID`` attribute when the deck
+carries one, else its ``FamName``, and it must match exactly one element.
+Whether a property record is a setpoint or a readback comes from its channel
+in ``records/channels.yaml``: one with ``role: setpoint`` is a setpoint, any
+other a readback of the value the element holds.
 
 .. code-block:: yaml
    :caption: facility/records/channels.yaml
@@ -219,17 +193,11 @@ readback:
    - {id: RING:HCM01:KICK:SP, role: setpoint, pair: RING:HCM01:KICK:RB}
    - {id: RING:HCM01:KICK:RB}
 
-A record's ``element`` is the element's ``UUID`` attribute when the deck
-carries one, else its ``FamName``. An id that matches no element, or more than
-one, stops the build.
-
 What can be wired
 -----------------
 
 A record's ``engine`` block names either a ``property`` of its element or a
-``result`` of the solve. A property record whose channel has
-``role: setpoint`` is a setpoint; any other is a readback of the value the
-element holds.
+``result`` of the solve.
 
 .. list-table::
    :header-rows: 1
@@ -269,10 +237,9 @@ element holds.
      - the ring's fractional tune
 
 The units are the ones a channel serves when its record states no
-calibration. A record's calibration maps them to hardware units.
+calibration; a record's calibration maps them to hardware units.
 ``energy_scaling: brho`` is accepted and scales by 1: the model stays at the
-deck's energy. Any ``energy_scaling`` other than ``brho`` or ``none`` stops the
-build.
+deck's energy.
 
 Faults
 ------
@@ -299,35 +266,27 @@ is served undefined, and the model's ``<code>:SIM:<model>:STATUS`` channel
 names the cause. The next write that gives the ring a closed orbit again
 brings the readings back, with no restart.
 
-A deck with no closed orbit as written stops the facility build.
-
 What stops the build
 --------------------
 
 ``osprey build`` stops, naming the model or the wiring record, on:
 
 - an element id that matches no element of the deck, or more than one;
-- a deck that states no beam energy, or that pyAT cannot load;
-- a deck with no closed orbit as written;
+- a deck that states no beam energy, that pyAT cannot load, or that has no
+  closed orbit as written;
 - a model that states settings;
-- a ``property`` or ``result`` outside the table above;
-- a record that states ``sum``;
+- an ``engine`` block outside the table above, or a record that states ``sum``;
 - a ``result`` record on a setpoint channel;
 - a ``tune`` record that names an element, or an ``orbit`` or ``twiss`` record
   that names none;
-- an ``energy_scaling`` other than ``brho`` or ``none``;
-- a calibration with no way back to hardware units: a table curve, or a
-  linear curve of gain 0, that states no ``inverse``;
 - a property on an element type that does not take it, such as
   ``main_strength`` on a dipole;
 - an RF ``frequency`` or ``voltage`` setpoint on a ring not solved in 6D (an
   active cavity, radiation on), where it would move nothing;
-- dt4acc-lib missing from the image, or a version other than ``2.0.0a1``.
+- an ``energy_scaling`` other than ``brho`` or ``none``;
+- a calibration with no way back to hardware units: a table curve, or a
+  linear curve of gain 0, that states no ``inverse``.
 
-Not supported
--------------
-
-- Rolled elements: the faults are horizontal and vertical displacement only.
-- Turn-by-turn readings and injection.
-- ``main_strength`` on a dipole.
-- A response matrix other than the orbit's.
+Not supported: rolled elements (the faults are horizontal and vertical
+displacement only), turn-by-turn readings and injection, and a response
+matrix other than the orbit's.
