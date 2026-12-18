@@ -11,6 +11,7 @@ from osprey.registry.mcp import (
     FRAMEWORK_SERVERS,
     HOOK_PRESETS,
     MIXED_READ_WRITE_TEMPLATES,
+    facility_write_tools,
     framework_mixed_read_write_tools,
     framework_server_prefixes,
     governed_write_tools,
@@ -450,42 +451,18 @@ class TestResolveServers:
         assert any("osprey_limits.py" in c for c in commands)
 
     @pytest.mark.parametrize(
-        ("tool", "reserved"),
-        [
-            ("execute", "built-in tool"),
-            ("execute_file", "built-in tool"),
-            ("pyaml_measure", "built-in tool"),
-            ("channel_write", "built-in tool"),
-            ("queue_add", "queue_*"),
-            ("queue_start", "queue_*"),
-            ("queue_flush", "queue_*"),
-        ],
+        "tool",
+        ["execute", "execute_file", "pyaml_measure", "channel_write", "queue_add", "queue_start"],
     )
-    def test_a_write_tool_with_a_reserved_name_is_refused(self, tool, reserved):
-        """The write hooks recognise the framework's tools on the bare name, so a
-        facility write tool spelled the same is refused instead of gated as one."""
+    def test_a_write_tool_named_like_a_framework_tool_is_gated_as_the_servers_own(self, tool):
+        """The hooks know a framework tool by its full name, so a facility write
+        tool spelled the same is gated like any other of its server's writes."""
         cfg = {"servers": {"magnets": {"command": "x", "writes": ["set_current", tool]}}}
-        with pytest.raises(ValueError) as excinfo:
-            resolve_servers(cfg, _base_ctx())
-        message = str(excinfo.value)
-        assert "'magnets' writes entry" in message
-        assert repr(tool) in message
-        assert reserved in message
-
-    def test_a_reserved_name_in_the_write_window_is_refused(self):
-        """An undeclared ``permissions.ask`` tool is gated as a write, so the same
-        name rule holds for it."""
-        cfg = {
-            "servers": {
-                "magnets": {
-                    "command": "x",
-                    "writes": ["set_current"],
-                    "permissions": {"ask": ["mcp__magnets__execute"]},
-                }
-            }
-        }
-        with pytest.raises(ValueError, match="'magnets' permissions entry 'execute'"):
-            resolve_servers(cfg, _base_ctx())
+        servers = resolve_servers(cfg, _base_ctx())
+        magnets = next(s for s in servers if s["name"] == "magnets")
+        assert f"mcp__magnets__{tool}" in [r["matcher"] for r in magnets["hooks_pre"]]
+        assert f"mcp__magnets__{tool}" in facility_write_tools(servers)
+        assert "mcp__magnets__" not in framework_server_prefixes(servers)
 
     def test_a_write_tool_with_a_free_name_is_gated(self):
         cfg = {
