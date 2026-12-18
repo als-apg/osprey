@@ -1193,6 +1193,13 @@
         <span class="s2">&quot;MYA archiver connector, read over the myquery HTTP service &quot;</span>
         <span class="s2">&quot;(requires jlab-archiver-client)&quot;</span><span class="p">,</span>
     <span class="p">),</span>
+    <span class="n">BuiltinConnector</span><span class="p">(</span>
+        <span class="n">types</span><span class="o">.</span><span class="n">NO_ARCHIVER</span><span class="p">,</span>
+        <span class="s2">&quot;archiver&quot;</span><span class="p">,</span>
+        <span class="s2">&quot;osprey_connectors.archiver._no_archiver_connector&quot;</span><span class="p">,</span>
+        <span class="s2">&quot;NoArchiverConnector&quot;</span><span class="p">,</span>
+        <span class="s2">&quot;The archiver of a deployment that keeps no history: every read is empty&quot;</span><span class="p">,</span>
+    <span class="p">),</span>
 <span class="p">)</span>
 
 <span class="n">_BUILTIN_CONTROL_SYSTEMS</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">BUILTIN_CONNECTORS</span> <span class="k">if</span> <span class="n">c</span><span class="o">.</span><span class="n">kind</span> <span class="o">==</span> <span class="s2">&quot;control_system&quot;</span><span class="p">)</span>

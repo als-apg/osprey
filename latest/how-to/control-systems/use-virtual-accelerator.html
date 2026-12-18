@@ -2733,7 +2733,8 @@ by disagreeing with the machine it claims to describe.</p>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code></p></td>
 <td><p>The build refuses the profile, and names the profile keys to change: add
 a <code class="docutils literal notranslate"><span class="pre">va_archiver:</span></code> block (which is what makes the store exist) and set
-<code class="docutils literal notranslate"><span class="pre">config:</span> <span class="pre">{archiver.type:</span> <span class="pre">mongodb_archiver}</span></code>.</p></td>
+<code class="docutils literal notranslate"><span class="pre">config:</span> <span class="pre">{archiver.type:</span> <span class="pre">mongodb_archiver}</span></code>, or, for a deployment that
+is meant to keep no history, set <code class="docutils literal notranslate"><span class="pre">config:</span> <span class="pre">{archiver.type:</span> <span class="pre">no_archiver}</span></code>.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> / <code class="docutils literal notranslate"><span class="pre">restart</span></code></p></td>
 <td><p>The deploy aborts before starting anything, and names the <code class="docutils literal notranslate"><span class="pre">config.yml</span></code>
@@ -2762,6 +2763,57 @@ can have, and nothing is claimed to be real.</p></li>
 <li><p><strong>EPICS + mock archiver</strong> is a real machine that simply has no archive
 attached yet.</p></li>
 </ul>
+<section id="a-served-simulator-with-no-archive">
+<h3>A served simulator with no archive<a class="headerlink" href="#a-served-simulator-with-no-archive" title="Link to this heading">#</a></h3>
+<p>A deployment may also decide to keep no history at all, for example one whose
+facility serves so many channels that recording them all is not worth the
+store. It says so in its profile, and drops the <code class="docutils literal notranslate"><span class="pre">va_archiver:</span></code> block:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">config</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">archiver.type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">no_archiver</span>
+</pre></div>
+</div>
+<p>Nothing is invented and nothing is stored, so the build accepts the type beside
+a served simulator and beside a live stand-in. The build renders no archive
+store, no recorder and no seed job. What reads the archive answers that there
+is none:</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<colgroup>
+<col style="width: 34.0%" />
+<col style="width: 66.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Reader</p></th>
+<th class="head"><p>What it does</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">archiver_read</span></code></p></td>
+<td><p>Answers <code class="docutils literal notranslate"><span class="pre">no_archive</span></code> on every target, saying that the deployment
+keeps no history. No connector is opened.</p></td>
+</tr>
+<tr class="row-odd"><td><p>The optimizer’s knob history</p></td>
+<td><p>Reports the history as not available; the panel draws without it.</p></td>
+</tr>
+<tr class="row-even"><td><p>Trends on the screens</p></td>
+<td><p>No trend reader is configured, for any target.</p></td>
+</tr>
+<tr class="row-odd"><td><p>The channel directory</p></td>
+<td><p>Lists no archive among its services, and reports each target as having
+no archive.</p></td>
+</tr>
+<tr class="row-even"><td><p>The <code class="docutils literal notranslate"><span class="pre">archiver_freshness</span></code> health probe</p></td>
+<td><p>Skips: a store that is not meant to exist is not a failure.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The type has to be stated. A profile with no <code class="docutils literal notranslate"><span class="pre">archiver.type</span></code> still resolves
+to the mock archiver, and is still refused beside a served simulator. The build
+also refuses <code class="docutils literal notranslate"><span class="pre">no_archiver</span></code> together with a <code class="docutils literal notranslate"><span class="pre">va_archiver:</span></code> block, which
+would deploy a store that nothing reads.</p>
+<p>A <code class="docutils literal notranslate"><span class="pre">mongodb</span></code> service the profile declares for another database
+(<code class="docutils literal notranslate"><span class="pre">services:</span> <span class="pre">{mongodb:</span> <span class="pre">{template:</span> <span class="pre">osprey.mongodb}}</span></code>) is kept: it starts with
+the stack, and the deploy neither seeds it nor renders an archive job for it.</p>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
 <p><code class="docutils literal notranslate"><span class="pre">config.yml</span></code> is read as <strong>nested sections</strong>. A top-level dotted line like
@@ -2770,6 +2822,7 @@ nothing at all — the archiver is whatever the <code class="docutils literal no
 The refusal messages call this out when they find such a line, rather than
 reporting the key as merely unset.</p>
 </div>
+</section>
 </section>
 </section>
 
@@ -2861,7 +2914,10 @@ reporting the key as merely unset.</p>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#what-the-archive-will-not-claim">What the archive will not claim</a></li>
 </ul>
 </li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-honesty-rule">The honesty rule</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-honesty-rule">The honesty rule</a><ul class="visible nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#a-served-simulator-with-no-archive">A served simulator with no archive</a></li>
+</ul>
+</li>
 </ul>
   </nav></div>
 

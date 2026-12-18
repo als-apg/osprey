@@ -745,6 +745,8 @@ EPICS archiver appliance, MYA, DOOCS, or a type this table does not know)
 and serves <code class="docutils literal notranslate"><span class="pre">live</span></code> and <code class="docutils literal notranslate"><span class="pre">standin</span></code> when its block names an address, nothing
 when it does not.</p></li>
 <li><p>The mock, or no block at all, serves nothing.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">no_archiver</span></code> is the deployment stating that it keeps no history. It serves
+nothing, whatever else its block holds, and every target is told so.</p></li>
 </ul>
 <p><strong>The facility’s archive belongs to the facility’s machine, and the stand-in
 rehearses that machine.</strong> It is not something a deployment stands up for its
@@ -817,7 +819,8 @@ default to fall back on.</p>
 <p>The agent’s reader of the one <code class="docutils literal notranslate"><span class="pre">archiver:</span></code> block asks this before it
 opens the connector, and the answer is the table’s: an attributed block
 whose targets do not include <em>target</em> is another machine’s past, and is
-withheld. The mock is not withheld here; whether it is an honest pairing is
+withheld. A deployment that states it keeps no history (<code class="docutils literal notranslate"><span class="pre">no_archiver</span></code>)
+serves no target, so every session is told so. The mock is not withheld here; whether it is an honest pairing is
 the archiver pairing’s question, asked at build and at the target switch.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>

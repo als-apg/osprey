@@ -449,6 +449,8 @@
 <span class="sd">  and serves ``live`` and ``standin`` when its block names an address, nothing</span>
 <span class="sd">  when it does not.</span>
 <span class="sd">* The mock, or no block at all, serves nothing.</span>
+<span class="sd">* ``no_archiver`` is the deployment stating that it keeps no history. It serves</span>
+<span class="sd">  nothing, whatever else its block holds, and every target is told so.</span>
 
 <span class="sd">**The facility&#39;s archive belongs to the facility&#39;s machine, and the stand-in</span>
 <span class="sd">rehearses that machine.** It is not something a deployment stands up for its</span>
@@ -495,6 +497,7 @@
     <span class="n">MOCK_ARCHIVER</span><span class="p">,</span>
     <span class="n">MONGODB_ARCHIVER</span><span class="p">,</span>
     <span class="n">MYA_ARCHIVER</span><span class="p">,</span>
+    <span class="n">NO_ARCHIVER</span><span class="p">,</span>
     <span class="n">TARGET_LIVE</span><span class="p">,</span>
     <span class="n">TARGET_STANDIN</span><span class="p">,</span>
     <span class="n">TARGET_VA</span><span class="p">,</span>
@@ -561,7 +564,7 @@
         <span class="k">return</span> <span class="n">_NO_TARGETS</span>
     <span class="n">section</span> <span class="o">=</span> <span class="n">config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">_ARCHIVER_SECTION_KEY</span><span class="p">)</span>
     <span class="n">archiver_type</span> <span class="o">=</span> <span class="n">resolve_archiver_type</span><span class="p">(</span><span class="n">section</span><span class="p">)</span>
-    <span class="k">if</span> <span class="n">archiver_type</span> <span class="o">==</span> <span class="n">MOCK_ARCHIVER</span><span class="p">:</span>
+    <span class="k">if</span> <span class="n">archiver_type</span> <span class="ow">in</span> <span class="p">(</span><span class="n">MOCK_ARCHIVER</span><span class="p">,</span> <span class="n">NO_ARCHIVER</span><span class="p">):</span>
         <span class="k">return</span> <span class="n">_NO_TARGETS</span>
 
     <span class="k">try</span><span class="p">:</span>
@@ -585,7 +588,8 @@
 <span class="sd">    The agent&#39;s reader of the one ``archiver:`` block asks this before it</span>
 <span class="sd">    opens the connector, and the answer is the table&#39;s: an attributed block</span>
 <span class="sd">    whose targets do not include *target* is another machine&#39;s past, and is</span>
-<span class="sd">    withheld. The mock is not withheld here; whether it is an honest pairing is</span>
+<span class="sd">    withheld. A deployment that states it keeps no history (``no_archiver``)</span>
+<span class="sd">    serves no target, so every session is told so. The mock is not withheld here; whether it is an honest pairing is</span>
 <span class="sd">    the archiver pairing&#39;s question, asked at build and at the target switch.</span>
 
 <span class="sd">    Args:</span>
