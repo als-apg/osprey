@@ -146,11 +146,11 @@ PROMPT = (
 CHANNEL_FINDER_PREFIX = "mcp__channel-finder__"
 ARCHIVER_TOOL = "mcp__controls__archiver_read"
 
-#: The archive holds the planted depth exactly, under sample noise of about
-#: 0.05 mA (one sigma): plateau means give the depth itself, and max minus min
-#: over the samples overshoots it by a few tenths at most. So the archive value
-#: gets an absolute allowance for that noise and nothing for reading.
-RECENT_TOLERANCE_MA = 0.5
+#: The archive holds the planted depth under the DCCT's top-off sawtooth and its
+#: sample noise: plateau means give the depth itself, and max minus min over the
+#: samples overshoots it by up to one tooth plus the noise at both extremes. The
+#: fixture derives that allowance from the seed; nothing is added for reading.
+RECENT_TOLERANCE_MA = fixture.RECENT_ALLOWANCE_MA
 
 #: The plot-read value is a 24-pixel feature on a 350-pixel axis, so a quarter
 #: either way separates a reading from a guess.
