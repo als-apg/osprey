@@ -154,6 +154,8 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         "osprey_connectors.run_lock.held_context",
         "osprey_connectors.run_lock.lock",
         "osprey_connectors.run_lock.target_limits_off",
+        # The archiver type of a deployment that keeps no history.
+        "osprey_connectors.types.NO_ARCHIVER",
     }
 )
 
@@ -199,6 +201,74 @@ ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
         "'Rehearsal — nothing moves', 'simulator': 'Simulator — nothing moves'} -> {'real': "
         "'Live — writes move hardware', 'rehearsal': 'Rehearsal — nothing moves', "
         "'virtual': 'Virtual — nothing moves'}",
+    ),
+    # The built-in table gains the archiver of a deployment that keeps no history.
+    "osprey_connectors.factory.BUILTIN_CONNECTORS": (
+        "Attribute value was changed: (BuiltinConnector(types.EPICS, 'control_system', "
+        "'osprey_connectors.control_system._epics_connector', 'EPICSConnector', 'EPICS "
+        "Channel Access control system connector'), "
+        "BuiltinConnector(types.VIRTUAL_ACCELERATOR, 'control_system', "
+        "'osprey_connectors.control_system._va_connector', 'VirtualAcceleratorConnector', "
+        "'Virtual Accelerator connector for PyAT-backed soft-IOC simulations'), "
+        "BuiltinConnector(types.DOOCS, 'control_system', "
+        "'osprey_connectors.control_system._doocs_connector', 'DOOCSConnector', 'DOOCS "
+        "control system connector (requires doocs4py)'), BuiltinConnector(types.TANGO, "
+        "'control_system', 'osprey_connectors.control_system._tango_connector', "
+        "'TangoConnector', 'TANGO Controls control system connector (requires PyTango)'), "
+        "BuiltinConnector(types.OPCUA, 'control_system', "
+        "'osprey_connectors.control_system._opcua_connector', 'OPCUAConnector', 'OPC UA "
+        "control system connector (requires asyncua)'), BuiltinConnector(types.LIVE_STANDIN, "
+        "'control_system', 'osprey_connectors.control_system._epics_connector', "
+        "'EPICSConnector', 'Live stand-in connector: the facility-shaped soft IOC a "
+        "deployment runs for itself, served over Channel Access'), "
+        "BuiltinConnector(types.MOCK_ARCHIVER, 'archiver', "
+        "'osprey_connectors.archiver._mock_archiver_connector', 'MockArchiverConnector', "
+        "'Mock archiver connector for development and testing'), "
+        "BuiltinConnector(types.EPICS_ARCHIVER, 'archiver', "
+        "'osprey_connectors.archiver._epics_archiver_connector', 'EPICSArchiverConnector', "
+        "'EPICS Archiver Appliance connector'), BuiltinConnector(types.MONGODB_ARCHIVER, "
+        "'archiver', 'osprey_connectors.archiver._mongodb_archiver_connector', "
+        "'MongoDBArchiverConnector', 'MongoDB archiver connector for time-series PV data'), "
+        "BuiltinConnector(types.DOOCS_ARCHIVER, 'archiver', "
+        "'osprey_connectors.archiver._doocs_archiver_connector', 'DOOCSArchiverConnector', "
+        "'DOOCS local history connector (requires doocs4py)'), "
+        "BuiltinConnector(types.MYA_ARCHIVER, 'archiver', "
+        "'osprey_connectors.archiver._mya_archiver_connector', 'MYAArchiverConnector', 'MYA "
+        "archiver connector, read over the myquery HTTP service (requires "
+        "jlab-archiver-client)')) -> (BuiltinConnector(types.EPICS, 'control_system', "
+        "'osprey_connectors.control_system._epics_connector', 'EPICSConnector', 'EPICS "
+        "Channel Access control system connector'), "
+        "BuiltinConnector(types.VIRTUAL_ACCELERATOR, 'control_system', "
+        "'osprey_connectors.control_system._va_connector', 'VirtualAcceleratorConnector', "
+        "'Virtual Accelerator connector for PyAT-backed soft-IOC simulations'), "
+        "BuiltinConnector(types.DOOCS, 'control_system', "
+        "'osprey_connectors.control_system._doocs_connector', 'DOOCSConnector', 'DOOCS "
+        "control system connector (requires doocs4py)'), BuiltinConnector(types.TANGO, "
+        "'control_system', 'osprey_connectors.control_system._tango_connector', "
+        "'TangoConnector', 'TANGO Controls control system connector (requires PyTango)'), "
+        "BuiltinConnector(types.OPCUA, 'control_system', "
+        "'osprey_connectors.control_system._opcua_connector', 'OPCUAConnector', 'OPC UA "
+        "control system connector (requires asyncua)'), BuiltinConnector(types.LIVE_STANDIN, "
+        "'control_system', 'osprey_connectors.control_system._epics_connector', "
+        "'EPICSConnector', 'Live stand-in connector: the facility-shaped soft IOC a "
+        "deployment runs for itself, served over Channel Access'), "
+        "BuiltinConnector(types.MOCK_ARCHIVER, 'archiver', "
+        "'osprey_connectors.archiver._mock_archiver_connector', 'MockArchiverConnector', "
+        "'Mock archiver connector for development and testing'), "
+        "BuiltinConnector(types.EPICS_ARCHIVER, 'archiver', "
+        "'osprey_connectors.archiver._epics_archiver_connector', 'EPICSArchiverConnector', "
+        "'EPICS Archiver Appliance connector'), BuiltinConnector(types.MONGODB_ARCHIVER, "
+        "'archiver', 'osprey_connectors.archiver._mongodb_archiver_connector', "
+        "'MongoDBArchiverConnector', 'MongoDB archiver connector for time-series PV data'), "
+        "BuiltinConnector(types.DOOCS_ARCHIVER, 'archiver', "
+        "'osprey_connectors.archiver._doocs_archiver_connector', 'DOOCSArchiverConnector', "
+        "'DOOCS local history connector (requires doocs4py)'), "
+        "BuiltinConnector(types.MYA_ARCHIVER, 'archiver', "
+        "'osprey_connectors.archiver._mya_archiver_connector', 'MYAArchiverConnector', 'MYA "
+        "archiver connector, read over the myquery HTTP service (requires "
+        "jlab-archiver-client)'), BuiltinConnector(types.NO_ARCHIVER, 'archiver', "
+        "'osprey_connectors.archiver._no_archiver_connector', 'NoArchiverConnector', 'The "
+        "archiver of a deployment that keeps no history: every read is empty'))",
     ),
 }
 
