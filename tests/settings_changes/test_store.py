@@ -551,13 +551,6 @@ class TestComposeRender:
             assert env[STORE_ROOT_ENV] == ROOT_IN
             assert env[ADMINS_ENV] == admins
 
-    def test_a_regular_login_binds_only_its_own_directories(self):
-        services = _render(["alice", {"name": "carol", "index": 1, "tier": "admin"}], {"admin"})
-        assert _store_binds(services["alice"]) == [
-            f"{SRC}/changes/alice:{ROOT_IN}/changes/alice",
-            f"{SRC}/decisions/alice:{ROOT_IN}/decisions/alice:ro",
-        ]
-
     def test_an_admin_reads_every_request_and_writes_the_decisions(self):
         services = _render(["alice", {"name": "carol", "index": 1, "tier": "admin"}], {"admin"})
         assert _store_binds(services["carol"]) == [

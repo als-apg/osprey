@@ -484,34 +484,6 @@ def _assert_worker_reads_no_chain_file(env_file: list[str]) -> None:
     assert not names & set(ENV_CHAIN_FILENAMES), env_file
 
 
-def test_worker_template_declares_env_file_when_present() -> None:
-    """A repo with a ``.env`` still hands the worker only its generated file.
-
-    The chain holds every secret of the deployment; the worker gets the
-    allowlisted ``.env.dispatch-worker`` derived from it, plus its login.
-    """
-    rendered = _render_worker_template(env_present=True)
-    env_file = _worker_service(rendered)["env_file"]
-    assert env_file == [_WORKER_ENV_FILE, _RECORD_LOGIN]
-    _assert_worker_reads_no_chain_file(env_file)
-    assert _ENV_FILE_LINE not in rendered
-    assert f"/app/{_WORKER_PROJECT_NAME}/.env" not in rendered, (
-        "no env file may be bind-mounted into the container — the non-root "
-        "worker can't open a 0600 file owned by a different uid"
-    )
-
-
-def test_worker_template_omits_env_file_when_absent() -> None:
-    """A repo with no ``.env`` renders the same two entries.
-
-    ``osprey build`` writes both files before the compose file is used, so the
-    list does not depend on which chain members exist.
-    """
-    rendered = _render_worker_template(env_present=False)
-    assert _ENV_FILE_LINE not in rendered
-    assert _worker_service(rendered)["env_file"] == [_WORKER_ENV_FILE, _RECORD_LOGIN]
-
-
 def test_inject_project_metadata_flags_env_presence(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1715,6 +1687,10 @@ def test_worker_env_file_is_the_same_whatever_chain_the_repo_carries(
     env_file = _worker_service(rendered)["env_file"]
     assert env_file == [_WORKER_ENV_FILE, _RECORD_LOGIN]
     _assert_worker_reads_no_chain_file(env_file)
+    assert _ENV_FILE_LINE not in rendered
+    # No env file is bind-mounted: the non-root worker cannot open a 0600 file
+    # owned by a different uid.
+    assert f"/app/{_WORKER_PROJECT_NAME}/.env" not in rendered
 
 
 def test_dev_wheel_build_uses_sys_executable(monkeypatch: pytest.MonkeyPatch) -> None:

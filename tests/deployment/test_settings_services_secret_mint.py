@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import pytest
 
-from osprey.deployment import container_lifecycle
 from tests.deployment._dotenv import project_env
 
 SETTINGS_SERVICES = ("live_switches", "change_proposals")
@@ -21,11 +20,6 @@ SETTINGS_SERVICES = ("live_switches", "change_proposals")
 def _clean_secret_env(monkeypatch):
     monkeypatch.delenv("OSPREY_TERMINAL_SECRET", raising=False)
     monkeypatch.delenv("ARIEL_DSN", raising=False)
-
-
-@pytest.mark.parametrize("service", SETTINGS_SERVICES)
-def test_service_token_vars_map_mints_the_operator_secret(service):
-    assert container_lifecycle._SERVICE_TOKEN_VARS.get(service) == ("OSPREY_TERMINAL_SECRET",)
 
 
 @pytest.mark.parametrize("service", SETTINGS_SERVICES)

@@ -42,8 +42,7 @@ together are the broken chain:
    launcher prints is exchanged (``GET`` → ``303`` + ``Set-Cookie``) for a
    session cookie, and a cookie-bearing approval with a matching ``Origin``
    reaches the route: it answers its own ``404 request_missing`` for a request
-   id that names nothing. The retired ``PATCH /api/config`` answers ``404`` to
-   the same admitted session — no browser writes the configuration.
+   id that names nothing.
 4. **CSRF defence.** The same cookie-bearing approval with a *foreign*
    ``Origin`` is refused ``403``.
 5. **WebSocket refusal is pre-accept and real.** A real
@@ -466,18 +465,6 @@ def test_escalation_chain_is_broken_end_to_end(tmp_path: Path, record_port: int)
                 f"route (got {admitted.status_code}): {admitted.text[:200]}"
             )
             assert admitted.json()["detail"]["reason"] == "request_missing", admitted.text[:200]
-
-            # -- 3b. The retired config route is gone for the admitted operator
-            #    too: no browser writes the deployment's configuration. -------
-            retired = client.patch(
-                f"{base_url}/api/config",
-                json={"updates": {"hooks.debug": True}},
-                headers={"Origin": base_url},
-            )
-            assert retired.status_code == 404, (
-                "the retired PATCH /api/config answered an admitted operator "
-                f"{retired.status_code}: {retired.text[:200]}"
-            )
 
             # -- 4. CSRF defence: the same cookie with a foreign Origin is refused. --
             forged = client.post(

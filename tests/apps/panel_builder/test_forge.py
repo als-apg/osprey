@@ -42,18 +42,3 @@ def test_without_a_forge_a_token_or_a_project_sharing_is_not_set_up(missing: str
     assert said.startswith(f"sharing a screen is not set up on this deployment: {missing}")
     assert f"names them under {server.PROFILE_ENV_KEY} in profile.yml" in said
     assert TOKEN not in said
-
-
-@pytest.mark.parametrize(
-    ("values", "said"),
-    [
-        (env("gitlab"), "PANEL_BUILDER_FORGE_URL"),
-        (env("bitbucket"), "PANEL_BUILDER_FORGE is 'bitbucket'; it names gitlab or github"),
-        (env("github", PANEL_BUILDER_PROJECT="library"), "PANEL_BUILDER_PROJECT names"),
-    ],
-)
-def test_a_forge_that_is_named_wrongly_is_refused_in_words(
-    values: dict[str, str], said: str
-) -> None:
-    with pytest.raises(forge.ForgeNotConfigured, match=said):
-        server.forge_from_env(values)

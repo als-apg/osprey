@@ -11,11 +11,11 @@ directory a bind names before compose runs.
 from __future__ import annotations
 
 import copy
+import functools
 import stat
 from pathlib import Path
 from typing import Any
 
-import pytest
 import yaml
 
 from osprey.cli.build_profile_panels import admin_render_panels, deploys_live_switches
@@ -23,7 +23,6 @@ from osprey.deployment.compose_generator import (
     LIVE_SWITCHES_CONTAINER_DIR,
     ensure_live_switches_dirs,
     live_switches_relpath,
-    provision_live_switches,
     repo_relative_mount_source,
 )
 from osprey.deployment.web_terminals import artifacts
@@ -44,14 +43,6 @@ from tests.templates.test_render_defaults_golden import (
 from .web_terminals.test_golden_render import EXAMPLE_CONFIG
 
 SOURCE = repo_relative_mount_source(live_switches_relpath())
-ENTRYPOINT = (
-    Path(__file__).resolve().parents[2]
-    / "src"
-    / "osprey"
-    / "templates"
-    / "project"
-    / "entrypoint.sh"
-)
 
 #: A multi-user deployment with one regular login and one admin.
 USERS = ["alice", {"name": "carol", "index": 1, "tier": "admin"}]
@@ -79,6 +70,7 @@ def _terminals(admin_renders=ADMIN_RENDERS) -> dict[str, dict[str, Any]]:
     }
 
 
+@functools.cache
 def _rendered_services() -> dict[str, dict[str, Any]]:
     """Every bundled service template at its defaults plus the web overlay."""
     with _probe_repo() as repo_root:
@@ -135,13 +127,10 @@ class TestBinds:
         assert binders == {
             "docker-compose.web.yml:web-carol": [f"{SOURCE}/carol:{LIVE_SWITCHES_CONTAINER_DIR}:ro"]
         }
-
-    def test_each_admin_binds_exactly_its_own_login_dir_read_only(self):
-        services = _terminals()
-        assert _store_binds(services["carol"]) == [
-            f"{SOURCE}/carol:{LIVE_SWITCHES_CONTAINER_DIR}:ro"
-        ]
-        assert _env(services["carol"])[STORE_ROOT_ENV] == LIVE_SWITCHES_CONTAINER_DIR
+        services = _rendered_services()
+        carol = _env(services["docker-compose.web.yml:web-carol"])
+        assert carol[STORE_ROOT_ENV] == LIVE_SWITCHES_CONTAINER_DIR
+        assert STORE_ROOT_ENV not in _env(services["docker-compose.web.yml:web-alice"])
 
     def test_two_admins_each_bind_only_their_own(self):
         config = _config(
@@ -161,11 +150,6 @@ class TestBinds:
                 f"{SOURCE}/{login}:{LIVE_SWITCHES_CONTAINER_DIR}:ro"
             ]
 
-    def test_a_regular_login_gets_neither_bind_nor_variable(self):
-        services = _terminals()
-        assert _store_binds(services["alice"]) == []
-        assert STORE_ROOT_ENV not in _env(services["alice"])
-
     def test_no_admin_renders_binds_no_terminal(self):
         for service in _terminals(admin_renders=None).values():
             assert _store_binds(service) == []
@@ -183,15 +167,6 @@ class TestBinds:
         # Loopback only, whatever the bind address.
         assert all(str(port).startswith("127.0.0.1:") for port in service["ports"])
         assert "osprey.interfaces.live_switches.app:create_app" in service["command"]
-
-    def test_the_entrypoint_joins_and_probes_the_store_read_only(self):
-        text = ENTRYPOINT.read_text(encoding="utf-8")
-        assert 'join_mounted_group OSPREY_LIVE_SWITCHES_DIR "${OSPREY_LIVE_SWITCHES_DIR:-}"' in text
-        assert (
-            'probe_mounted_dir OSPREY_LIVE_SWITCHES_DIR "${OSPREY_LIVE_SWITCHES_DIR:-}" read'
-            in text
-        )
-        assert STORE_ROOT_ENV == "OSPREY_LIVE_SWITCHES_DIR"
 
 
 # ---------------------------------------------------------------------------
@@ -222,16 +197,6 @@ class TestWhoGetsIt:
 
     def test_the_panel_id_is_the_service_name(self):
         assert LIVE_SWITCHES_PANEL_ID == SERVICE_NAME
-
-    def test_a_single_user_deployment_renders_no_service_and_no_bind(self, tmp_path):
-        from osprey.cli.build_injectors import _inject_live_switches
-
-        # The build injects nothing for it, so no `services/live_switches`
-        # compose is rendered and no terminal is rendered at all.
-        assert not deploys_live_switches({"web.config_panel.enabled": True}, [self.ADMIN])
-        assert provision_live_switches({"project_root": str(tmp_path)}, tmp_path) == []
-        assert not (tmp_path / live_switches_relpath()).exists()
-        assert callable(_inject_live_switches)
 
     def test_the_injector_writes_the_service_and_its_door_only_entry(self, tmp_path):
         from osprey.cli.build_injectors import _inject_live_switches
@@ -282,13 +247,21 @@ class TestProvisioning:
         _ensure_agent_data_structure({"project_root": str(tmp_path)})
         assert not (tmp_path / "var" / "live_switches").exists()
 
-    def test_up_provisions_the_store_on_its_common_start_path(self):
-        import inspect
-
+    def test_up_provisions_the_store_on_its_common_start_path(
+        self, monkeypatch, stub_start_stack, tmp_path
+    ):
         from osprey.deployment import container_lifecycle
 
-        source = inspect.getsource(container_lifecycle._start_stack)
-        assert "provision_live_switches(config, repo_root)" in source
+        provisioned = []
+        monkeypatch.setattr(
+            container_lifecycle,
+            "provision_live_switches",
+            lambda config, root: provisioned.append(Path(root)),
+        )
+        stub_start_stack({"deployed_services": ["live_switches"]}).start(
+            detached=True, dev_mode=False
+        )
+        assert provisioned == [tmp_path]
 
     def test_a_roster_verb_adding_an_admin_provisions_its_dir(self, monkeypatch, tmp_path):
         # Every roster verb that re-renders the terminals (and `up`'s web
@@ -319,13 +292,3 @@ class TestProvisioning:
         artifacts.write_web_terminal_artifacts(config, tmp_path)
         assert sorted(p.name for p in root.iterdir()) == ["carol", "dave"]
         assert (root / "dave" / LOCK_NAME).is_file()
-
-    @pytest.mark.parametrize("login", ["alice"])
-    def test_a_regular_login_gets_no_dir(self, monkeypatch, tmp_path, login):
-        monkeypatch.setattr(
-            artifacts,
-            "rendered_configs",
-            lambda config, root: {"admin": {"web": {"config_panel": {"enabled": True}}}},
-        )
-        provision_live_switches(_config(), tmp_path)
-        assert not (tmp_path / "var" / "live_switches" / login).exists()

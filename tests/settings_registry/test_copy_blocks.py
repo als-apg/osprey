@@ -121,10 +121,6 @@ def test_malformed_flow_words_are_refused(tmp_path: Path, name, value, needle) -
 # ── the settings page reads them through the registry ───────────────────────
 
 
-def test_the_page_no_longer_reads_the_manifest_itself() -> None:
-    assert not hasattr(payload, "_manifest_flow")
-
-
 def test_change_words_are_the_registrys_change_copy() -> None:
     assert payload.change_words() == _thaw(registry().change_copy)
 

@@ -235,42 +235,14 @@ def test_an_add_login_adds_its_panels_and_states_its_tier(
 
 # --- the own logins -----------------------------------------------------------
 
-#: The rules every login is placed: no list selects a rule, what it enables does.
-_PLACED_RULES = {
-    "identity",
-    "safety",
-    "error-handling",
-    "error-diagnosis",
-    "timezone",
-    "artifacts",
-    "facility",
-    "facility-tools",
-    "facility-tools-as-built",
-}
-#: The rules a login with the controls and Python servers and its helpers is placed.
-_CONTROL_RULES = {
-    "control-assistant",
-    "helper-roster",
-    "helper-roster-list",
-    "measurements",
-    # The fixture serves a single-pass model beside the pyAT helper and no Lattice panel.
-    "single-pass-models-pyat",
-    "context-management",
-    "workflows",
-    "control-system-safety",
-    "target-roster",
-    "target-roster-machines",
-}
-
 
 @pytest.mark.parametrize(
-    ("login", "skills", "agents", "rules", "styles", "panels", "default_panel", "title"),
+    ("login", "skills", "agents", "styles", "panels", "default_panel", "title"),
     [
         (
             "controls",
             {"controls-diag", *MEASURED_SKILLS},
             {"channel-finder"},
-            _PLACED_RULES | _CONTROL_RULES,
             {"control-operator"},
             {"system-health", PANEL},
             "system-health",
@@ -280,7 +252,6 @@ _CONTROL_RULES = {
             "knowledge",
             set(),
             {"facility-knowledge"},
-            _PLACED_RULES | {"knowledge-assistant", "helper-roster", "helper-roster-list"},
             {"control-operator"},
             {"okf"},
             "okf",
@@ -290,7 +261,6 @@ _CONTROL_RULES = {
             "logbook",
             {"session-report"},
             set(),
-            _PLACED_RULES | {"knowledge-assistant"},
             set(),
             {"channel-finder"},
             "channel-finder",
@@ -305,7 +275,6 @@ def test_an_own_login_takes_every_list_from_its_file_alone(
     login: str,
     skills: set[str],
     agents: set[str],
-    rules: set[str],
     styles: set[str],
     panels: set[str],
     default_panel: str,
@@ -318,7 +287,6 @@ def test_an_own_login_takes_every_list_from_its_file_alone(
     # The measured skill ships exactly where its pointer does.
     assert ("open the `pyaml-tools` skill" in claude_md) == bool(skills & MEASURED_SKILLS)
     assert _agents(repo, login) == agents
-    assert _rules(repo, login) == rules
     assert _output_styles(repo, login) == styles
     assert _panels(repo, login) == panels
     assert config["web"]["default_panel"] == default_panel

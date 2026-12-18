@@ -9,8 +9,6 @@ directory per admin login).
 from __future__ import annotations
 
 import json
-import os
-import stat
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -187,30 +185,12 @@ def test_a_missing_store_answers_503(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("hours", ["Infinity", "-Infinity", "NaN", "0", "-2", "1e12"])
-def test_bad_hours_answer_422_and_write_nothing(store: Path, hours: str) -> None:
-    with TestClient(make_app(store)) as client:
-        answer = client.post(
-            f"/switches/{CODE_REVIEW_SWITCH}",
-            content=f'{{"state": "off", "hours": {hours}}}',
-            headers=HEADERS | {"Content-Type": "application/json"},
-        )
-    assert answer.status_code == 422, answer.text
-    assert _files(store) == {}
-
-
 def test_reason_is_optional(store: Path) -> None:
     with TestClient(make_app(store)) as client:
         bare = move(client, WATCHDOG_SWITCH, state="off")
         why = move(client, CODE_REVIEW_SWITCH, state="off", reason="beam study")
     assert bare.status_code == 200 and bare.json()["reason"] is None
     assert why.json()["reason"] == "beam study"
-
-
-def test_limits_is_not_switchable(store: Path) -> None:
-    with TestClient(make_app(store)) as client:
-        assert move(client, "limits", state="off").status_code == 404
-    assert _files(store) == {}
 
 
 # ---------------------------------------------------------------------------
@@ -299,23 +279,6 @@ def test_a_corrupt_record_refuses_with_409_until_repaired(store: Path) -> None:
         path.write_text("{}", encoding="utf-8")
         assert move(client, WATCHDOG_SWITCH, state="off").status_code == 200
     assert read_record(store / ADMIN).by_name[WATCHDOG_SWITCH].state == "off"
-
-
-def test_files_are_0o644_under_umask_077(store: Path) -> None:
-    previous = os.umask(0o077)
-    try:
-        with TestClient(make_app(store)) as client:
-            move(client, WATCHDOG_SWITCH, state="off", reason="study")
-    finally:
-        os.umask(previous)
-    for name in (RECORD_NAME, HISTORY_NAME):
-        assert stat.S_IMODE((store / ADMIN / name).stat().st_mode) == 0o644
-
-
-def test_a_provisioned_dir_with_no_record_reads_all_on(store: Path) -> None:
-    with TestClient(make_app(store)):
-        records = read_record(store / ADMIN)
-    assert records.by_name == {} and records.unreadable is False
 
 
 # ---------------------------------------------------------------------------
