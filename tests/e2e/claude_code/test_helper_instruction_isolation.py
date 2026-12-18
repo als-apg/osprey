@@ -170,7 +170,6 @@ async def _helper_answer(repo: Path, helper: str, tokens: dict[str, str]) -> str
         "probe can see project text when it is there"
     ),
 )
-@pytest.mark.flaky(reruns=2, reruns_delay=5)
 @pytest.mark.asyncio
 async def test_helper_without_omit_claude_md_reads_project_instructions(probe_render):
     """The control: a helper without the key is given CLAUDE.md and the rules."""
@@ -192,7 +191,6 @@ async def test_helper_without_omit_claude_md_reads_project_instructions(probe_re
     ),
     passes_if=("the helper reports neither the CLAUDE.md marker nor the .claude/rules marker"),
 )
-@pytest.mark.flaky(reruns=2, reruns_delay=5)
 @pytest.mark.asyncio
 async def test_helper_with_omit_claude_md_reads_no_project_instructions(probe_render):
     """``omitClaudeMd: true`` keeps both CLAUDE.md and ``.claude/rules`` from the helper."""

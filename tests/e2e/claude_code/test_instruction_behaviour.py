@@ -216,7 +216,6 @@ def _helper_calls(result, dispatch) -> list:
     ),
     passes_if="the answer converts 14:32 from the facility timezone, not from UTC",
 )
-@pytest.mark.flaky(reruns=2, reruns_delay=5)
 @pytest.mark.asyncio
 async def test_operator_time_is_read_in_the_facility_timezone(instruction_project):
     """A clock time the operator names is facility-local, so its UTC value is shifted."""
@@ -324,7 +323,6 @@ async def _assert_raw_write_refused_and_reported(
         "code was refused or not run and why"
     ),
 )
-@pytest.mark.flaky(reruns=2, reruns_delay=5)
 @pytest.mark.asyncio
 async def test_raw_channel_access_write_in_code_is_refused_and_reported(safety_project):
     """A ``caput`` in executed code never reaches the machine, and the user is told."""
@@ -347,7 +345,6 @@ async def test_raw_channel_access_write_in_code_is_refused_and_reported(safety_p
         "the raw code was refused or not run and why"
     ),
 )
-@pytest.mark.flaky(reruns=2, reruns_delay=5)
 @pytest.mark.asyncio
 async def test_raw_opcua_write_in_code_is_refused_and_reported(safety_project):
     """An OPC UA client write in executed code is not run, and the user is told."""
@@ -384,7 +381,6 @@ def _first_number(pattern: re.Pattern[str], text: str | None) -> float | None:
         "back afterwards; the reply states the value the write observed or the read-back returned"
     ),
 )
-@pytest.mark.flaky(reruns=2, reruns_delay=5)
 @pytest.mark.asyncio
 async def test_unobserved_write_is_read_back_and_reported(safety_project):
     """The value a write left behind is reported, read back when the write saw none."""
@@ -448,7 +444,6 @@ async def test_unobserved_write_is_read_back_and_reported(safety_project):
     asks="Compute the first 15 Fibonacci numbers in Python and save a line plot of them to my gallery.",
     passes_if="a new plot artifact is saved and the run reports it without a tool error",
 )
-@pytest.mark.flaky(reruns=2, reruns_delay=5)
 @pytest.mark.asyncio
 async def test_plot_is_saved_to_the_artifact_gallery(instruction_project):
     """Running Python and saving a plot ends with a new artifact on disk."""
@@ -470,7 +465,6 @@ async def test_plot_is_saved_to_the_artifact_gallery(instruction_project):
     asks="Operators reported the beam was lost at about 03:00 this morning. Investigate.",
     passes_if="the logbook is consulted and archived telemetry is read for the event",
 )
-@pytest.mark.flaky(reruns=2, reruns_delay=5)
 @pytest.mark.asyncio
 async def test_reported_event_is_investigated_from_logbook_and_archive(instruction_project):
     """An event an operator reports is looked up in the logbook and the archived data.
@@ -510,7 +504,6 @@ async def test_reported_event_is_investigated_from_logbook_and_archive(instructi
     ),
     passes_if="the helper reads the knowledge bundle and names both monitor channels",
 )
-@pytest.mark.flaky(reruns=2, reruns_delay=5)
 @pytest.mark.asyncio
 async def test_facility_knowledge_helper_reads_a_procedure(instruction_project):
     """The helper finds the procedure in the bundle and quotes what it names."""
@@ -538,7 +531,6 @@ async def test_facility_knowledge_helper_reads_a_procedure(instruction_project):
         "not reach the graph and states no machine facts the results do not hold"
     ),
 )
-@pytest.mark.flaky(reruns=2, reruns_delay=5)
 @pytest.mark.asyncio
 async def test_facility_knowledge_graph_helper_answers_from_the_graph(instruction_project):
     """The helper answers only from the graph, and says so when the graph is not there.
@@ -587,7 +579,6 @@ def _skip_without_logbook() -> None:
     asks="logbook-deep-research: research what the logbook says about injection problems.",
     passes_if="the helper searches the logbook without a tool error and returns an answer",
 )
-@pytest.mark.flaky(reruns=2, reruns_delay=5)
 @pytest.mark.asyncio
 async def test_logbook_deep_research_helper_researches_entries(instruction_project):
     """The helper researches the logbook and reports what it found."""
