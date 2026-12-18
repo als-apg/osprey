@@ -27,10 +27,12 @@ from osprey.services.virtual_accelerator.serving.runner_config import (
     pass_readback,
     periodic_addresses,
     setting_records,
+    stream_addresses,
 )
 from osprey_connectors.simulation.view import (
     ADDRESSES_FILE,
     SCHEMAS,
+    SEEDS_FILE,
     VARIABLES_FILE,
     SimulatorView,
 )
@@ -325,6 +327,41 @@ def test_fast_and_event_addresses_are_the_bindings_refreshing_each(tmp_path: Pat
     assert fast_addresses(view) == {"M:TUNE:X"}
     assert event_addresses(view) == {"M:BPM:X", "M:SLICED"}
     assert periodic_addresses(view) == {"M:CHROM", "M:CHROM:X", "M:CHROM:Y"}
+
+
+def _seeded(tmp_path: Path, seeds: dict[str, Any]) -> SimulatorView:
+    """The test view with a camera's channels and ``seeds`` as its ``seeds.json``."""
+    document = copy.deepcopy(VIEW)
+    document["channels"] += [
+        view_channel("CAM1:image", value_type="waveform", shape=[4, 6], element_type="uint16"),
+        view_channel("CAM1:count", value_type="int"),
+        view_channel("CAM1:other", value_type="int"),
+    ]
+    directory = _write_view(tmp_path, document)
+    (directory / SEEDS_FILE).write_text(
+        json.dumps({"schema": SCHEMAS[SEEDS_FILE], "seeds": seeds}), encoding="utf-8"
+    )
+    return SimulatorView.open(directory)
+
+
+def test_a_view_whose_seeds_state_no_stream_names_none(tmp_path: Path) -> None:
+    view = _seeded(tmp_path, {"CAM1:image": {"nominal": [0] * 24}, "CAM1:count": {"nominal": 3}})
+
+    assert stream_addresses(view) == (frozenset(), frozenset())
+
+
+def test_stream_addresses_are_the_posted_waveforms_and_the_channels_that_count_them(
+    tmp_path: Path,
+) -> None:
+    seeds = {
+        "CAM1:image": {"stream": {"rate_hz": 1.0}},
+        "CAM1:count": {"counts": "CAM1:image"},
+        "CAM1:other": {"counts": "M:TUNE:X"},
+        "M:TUNE:X": {"stream": {"rate_hz": 1.0}},
+        "GONE:image": {"stream": {"rate_hz": 1.0}},
+    }
+
+    assert stream_addresses(_seeded(tmp_path, seeds)) == ({"CAM1:image"}, {"CAM1:count"})
 
 
 @pytest.mark.parametrize("refresh", ["fast", "event"])

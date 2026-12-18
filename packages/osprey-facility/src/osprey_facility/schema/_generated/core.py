@@ -1909,6 +1909,8 @@ class Seed(ConfiguredBaseModel):
     alarm_limits: Optional[AlarmLimits] = Field(default=None, description="""The limits a float channel's reading is held against: each read carries the alarm severity that follows from its value.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
     linear: Optional[dict[str, Union[float, LinearTerm]]] = Field(default=None, description="""The value as a weighted sum of other channels, `{<address>: <coefficient>}`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed', 'Curve'], 'list_elements_ordered': True} })
     pulse: Optional[Pulse] = Field(default=None, description="""The trace of a waveform channel, shaped in code and scaled by a driving channel.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
+    stream: Optional[Stream] = Field(default=None, description="""On a waveform channel: the simulated channel is posted again at `rate_hz` at an unchanged value, as a detector posts each frame it acquires.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
+    counts: Optional[str] = Field(default=None, description="""On an int channel: the address of the waveform channel whose `stream` posts this channel counts. It starts at 0, so it carries no `nominal`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
     gate: Optional[Gate] = Field(default=None, description="""What the channel does while any of `inputs` reads its blocking label, beside `nominal`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
     topoff: Optional[Topoff] = Field(default=None, description="""A stored current refilled every `period_s` and decaying between refills with lifetime `lifetime_h`; it holds the level the decay averages to, so it carries no `nominal`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
     topoff_lifetime: Optional[TopoffLifetime] = Field(default=None, description="""The lifetime of a `topoff` channel, read as a constant.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
@@ -1954,7 +1956,17 @@ class Pulse(ConfiguredBaseModel):
     linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'https://narad.example.org/schema/osprey.facility.core'})
 
     driver: str = Field(default=..., description="""The address whose reading scales the trace.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Pulse']} })
-    enable: str = Field(default=..., description="""The address of the bool channel that switches the trace on; off gives a flat zero trace.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Pulse']} })
+    enable: str = Field(default=..., description="""The address of the bool channel that switches the trace on; off gives a flat zero trace.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Pulse', 'Stream']} })
+
+
+class Stream(ConfiguredBaseModel):
+    """
+    The posts of a waveform channel that is posted at a rate. Each post is a monitor event of the channel at its held value, and a channel whose seed states `counts` counts them.
+    """
+    linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'https://narad.example.org/schema/osprey.facility.core'})
+
+    rate_hz: float = Field(default=..., description="""The posts per second; above 0, and at most 2 on a waveform of more than 100000 elements.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Stream']} })
+    enable: Optional[str] = Field(default=None, description="""The address of the bool channel that switches the posts on; while it is off nothing is posted and the count holds. Absent, the channel is always posted.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Pulse', 'Stream']} })
 
 
 class Gate(ConfiguredBaseModel):
@@ -2498,6 +2510,7 @@ AlarmLimits.model_rebuild()
 Topoff.model_rebuild()
 TopoffLifetime.model_rebuild()
 Pulse.model_rebuild()
+Stream.model_rebuild()
 Gate.model_rebuild()
 Responds.model_rebuild()
 Momentary.model_rebuild()
