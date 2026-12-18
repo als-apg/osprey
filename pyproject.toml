@@ -494,14 +494,14 @@ all = [
     "osprey-framework[docs,dev,ariel,screen-capture-linux,gchat,teams]"
 ]
 
-# The checkout's own environment, never the framework's metadata: osprey-panels
-# and osprey-pyorbit are standalone packages the framework does not depend on,
+# The checkout's own environment, never the framework's metadata: osprey-panels,
+# osprey-pyorbit and osprey-dt4acc are standalone packages the framework does not depend on,
 # so they are named in no [project] dependency or extra (a release must not
 # resolve them from PyPI). uv syncs this default group, so every
 # `uv sync --extra dev` lane has them for the root tests that exercise them;
 # `uv export --no-dev` leaves them out.
 [dependency-groups]
-dev = ["osprey-panels", "osprey-pyorbit"]
+dev = ["osprey-panels", "osprey-pyorbit", "osprey-dt4acc"]
 
 [tool.uv.workspace]
 members = [
@@ -514,10 +514,12 @@ members = [
     # are workspace members the framework does not depend on (NOT_SHIPPED).
     "packages/osprey-panels",
     "packages/osprey-pyorbit",
+    "packages/osprey-dt4acc",
 ]
 
 [tool.uv.sources]
 osprey-connectors = { workspace = true }
+osprey-dt4acc = { workspace = true }
 osprey-facility = { workspace = true }
 osprey-optimizer = { workspace = true }
 osprey-panels = { workspace = true }
@@ -663,7 +665,7 @@ src/osprey/templates/claude_code/claude/hooks:\
 src/osprey/templates/services/teams_bridge/relay:\
 src/osprey/profiles/presets/apps/lattice:\
 src/osprey/profiles/presets/apps/panel-builder:\
-src:packages/osprey-connectors/src:packages/osprey-facility/src:packages/osprey-optimizer/src:packages/osprey-panels/src:packages/osprey-pyorbit/src:packages/pyaml-cs-osprey/src"""
+src:packages/osprey-connectors/src:packages/osprey-facility/src:packages/osprey-optimizer/src:packages/osprey-panels/src:packages/osprey-pyorbit/src:packages/osprey-dt4acc/src:packages/pyaml-cs-osprey/src"""
 explicit_package_bases = true
 files = [
     "src",
@@ -672,6 +674,7 @@ files = [
     "packages/osprey-optimizer/src",
     "packages/osprey-panels/src",
     "packages/osprey-pyorbit/src",
+    "packages/osprey-dt4acc/src",
     "packages/pyaml-cs-osprey/src",
     # Static type contracts: files that prove a typing property only the type
     # check can see. They are not test modules, so pytest does not collect them.
@@ -807,6 +810,13 @@ ignore_missing_imports = true
 module = ["orbit.*"]
 ignore_missing_imports = true
 
+# dt4acc-lib (packages/osprey-dt4acc): GPL-3.0, so only the package's `lib`
+# dependency group installs it, never the dev extra the type check runs on. The engine
+# imports it inside the functions that solve; its values stay `Any`.
+[[tool.mypy.overrides]]
+module = ["dt4acc_lib.*"]
+ignore_missing_imports = true
+
 # scipy ships no types, and its stub distribution (`scipy-stubs`) is written in
 # Python 3.12 syntax that a check targeting the `python_version` above cannot
 # parse. Until that version is raised, scipy's values stay `Any`.
@@ -867,6 +877,7 @@ testpaths = [
     "packages/osprey-facility/tests",
     "packages/osprey-panels/tests",
     "packages/osprey-pyorbit/tests",
+    "packages/osprey-dt4acc/tests",
     "src/applications/*/tests"
 ]
 # The connectors suite's helpers (osprey_connectors_tests) are imported by the
@@ -880,6 +891,7 @@ pythonpath = [
     "packages/osprey-facility/tests",
     "packages/osprey-panels/tests",
     "packages/osprey-pyorbit/tests",
+    "packages/osprey-dt4acc/tests",
 ]
 python_files = [
     "test_*.py",
@@ -950,6 +962,7 @@ root_packages = [
     "osprey_facility",
     "osprey_panels",
     "osprey_pyorbit",
+    "osprey_dt4acc",
 ]
 
 [[tool.importlinter.contracts]]
@@ -1352,6 +1365,16 @@ source_modules = ["osprey_pyorbit"]
 forbidden_modules = ["osprey"]
 
 [[tool.importlinter.contracts]]
+id = "dt4acc-standalone"
+name = "osprey_dt4acc never imports osprey"
+# The engine package installs where the framework is absent, as osprey_pyorbit
+# does: it carries the engine contract (`osprey_connectors`) and the facility
+# package, never the framework. Forbidden whole, following import chains.
+type = "forbidden"
+source_modules = ["osprey_dt4acc"]
+forbidden_modules = ["osprey"]
+
+[[tool.importlinter.contracts]]
 id = "framework-without-panels"
 name = "The framework never imports osprey_panels"
 # S5, ruling 5: osprey-panels ships its own command and the framework's
@@ -1469,6 +1492,8 @@ src = [
     "packages/osprey-panels/tests",
     "packages/osprey-pyorbit/src",
     "packages/osprey-pyorbit/tests",
+    "packages/osprey-dt4acc/src",
+    "packages/osprey-dt4acc/tests",
     "packages/pyaml-cs-osprey/src",
 ]
 # Executable Python scripts without a .py suffix. Ruff selects files by suffix and
@@ -1483,6 +1508,7 @@ extend-exclude = [
     "*/src/osprey_optimizer/_version.py",
     "*/src/osprey_panels/_version.py",
     "*/src/osprey_pyorbit/_version.py",
+    "*/src/osprey_dt4acc/_version.py",
     "*/src/pyaml_cs_osprey/_version.py",
     # Generated from the facility schema by gen-pydantic; compared byte for byte
     # with a regeneration, so it is never reformatted.
@@ -1592,6 +1618,7 @@ source = [
     "packages/osprey-optimizer/src",
     "packages/osprey-panels/src",
     "packages/osprey-pyorbit/src",
+    "packages/osprey-dt4acc/src",
     "packages/pyaml-cs-osprey/src",
 ]
 # Hooks ship as standalone scripts and are exercised by spawning them, so most of
@@ -1615,6 +1642,7 @@ omit = [
     "*/src/osprey_optimizer/_version.py",
     "*/src/osprey_panels/_version.py",
     "*/src/osprey_pyorbit/_version.py",
+    "*/src/osprey_dt4acc/_version.py",
 ]
 
 [tool.coverage.report]
