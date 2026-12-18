@@ -5,8 +5,8 @@ A model id with a vendor suffix (``<model>@<vendor>``) sends that vendor in
 These tests check that mapping, that every call path (LiteLLM completion,
 health check, translation proxy) sends the header, that the retired
 ``amsc-i2`` name is refused with a pointer to ``amsc-mag`` (chat, health check,
-embedding modules, agent launch), and that a suffixed Claude id still displays
-as its model. Nothing here touches the network.
+embedding modules, agent launch), and that a suffixed Claude id displays as
+its model and the cloud it is pinned to. Nothing here touches the network.
 """
 
 from __future__ import annotations
@@ -286,10 +286,11 @@ class TestTheRetiredName:
 
 
 class TestDisplayAndAliases:
-    def test_a_pinned_claude_id_reads_as_its_model(self):
+    def test_a_pinned_claude_id_reads_as_its_model_and_cloud(self):
         from osprey.models.display import display_model_name
 
-        assert display_model_name("claude-sonnet-5-5@google") == "Sonnet 5.5"
+        assert display_model_name("claude-sonnet-5-5@google") == "Sonnet 5.5 (google)"
+        assert display_model_name("claude-sonnet-5-5@amazon") == "Sonnet 5.5 (amazon)"
         assert display_model_name("claude-sonnet-5-5") == "Sonnet 5.5"
 
     def test_the_packaged_catalog_fills_every_claude_code_alias(self):
