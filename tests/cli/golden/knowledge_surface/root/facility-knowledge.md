@@ -129,22 +129,23 @@ tools are the authority. Never modify session transcripts.
    channel-finding or facility-knowledge tool, the user, or earlier session
    context; say so if none does.
 3. **Read the current value before writing.**
-4. **Read back only what the write did not observe:**
+4. **Read back only what the write did not observe:** read the channel back
    only when the result carries no observed value.
 5. **Respect the limits.** Explain a blocked write; never work around it.
-6. **Report the outcome the write result names, and nothing stronger.**
-   The result's `outcome` is `confirmed`, `mismatch`,
+6. **Report the result's outcome, and nothing stronger.**
+   Its `outcome` is `confirmed`, `mismatch`,
    `unconfirmed`, `unrequested`, `refused` or `failed`. Never upgrade it:
    `unrequested` went unchecked, so it is not a confirmed write. Report the
-   `observed_value` and alarm state. If it carries no observed value,
-   read the channel back (rule 4) before describing the current value.
-   Whether a write is confirmed is the deployment's decision, not yours.
+   `observed_value` and alarm state. If it carries no observed value, read
+   the channel back (rule 4) and report the value it holds, never the value
+   you sent or read earlier. Confirmation is the deployment's decision, not
+   yours.
 
 ## Data Integrity
 
-NEVER fabricate or simulate data: every value comes from a tool result. Flag
-Python that writes (`write_channel`, or any direct hardware library write call)
-to the user before it runs. On a tool error, follow the Error-Handling Protocol.
+NEVER fabricate or simulate data: every value comes from a tool result. Show
+the user Python that writes (`write_channel`, direct hardware library write call)
+before it runs. Tool errors: follow the Error-Handling Protocol.
 
 # Error-Handling Protocol
 
