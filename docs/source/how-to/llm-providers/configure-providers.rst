@@ -55,12 +55,12 @@ Available Providers
      - OpenAI (proxied)
      - No
      - No
-   * - ``amsc-i2``
-     - American Science Cloud proxy
+   * - ``amsc-mag``
+     - American Science Cloud Model Access Gateway
      - Cloud
-     - ``AMSC_I2_API_KEY``
+     - ``AMSC_MAG_API_KEY``
      - OpenAI (proxied)
-     - No
+     - Yes
      - No
    * - ``argo``
      - ANL Argo proxy
@@ -153,6 +153,18 @@ thinking. A site whose model sees images turns them on for a provider marked
 Setting Up API Keys
 -------------------
 
+.. note::
+
+   ``amsc-mag`` serves most models from more than one cloud. The packaged
+   catalog lists bare ids (``claude-sonnet-5-5``), which leave the choice to
+   the gateway. To pin one, list the id with a vendor suffix in your
+   ``providers.yml``: ``claude-sonnet-5-5@google``, ``claude-sonnet-5-5@amazon``,
+   ``gpt-6-luna@openai`` or ``gpt-6-luna@microsoft``. Models hosted at LBL
+   use ``@cborg`` (for example ``gpt-oss-20b@cborg``). Osprey sends the matching
+   ``X-AmSC-MAG-Provider`` header with every request for a pinned id. Access
+   and API keys are described in the `AmSC Model Access Gateway documentation
+   <https://docs.amsc.energy.gov/model-access-gateway>`_.
+
 Set the API key as an environment variable before running Osprey:
 
 .. code-block:: bash
@@ -165,7 +177,7 @@ Set the API key as an environment variable before running Osprey:
 
    # Institutional proxies
    export CBORG_API_KEY="..."
-   export AMSC_I2_API_KEY="..."
+   export AMSC_MAG_API_KEY="..."
    export ALS_APG_API_KEY="..."
    export ARGO_API_KEY="..."
    export STANFORD_API_KEY="..."
@@ -314,7 +326,7 @@ detection to match.
 
 ``base_url`` is the endpoint the agent itself talks to. Every entry the shipped
 catalog carries names one, and a value here replaces it: the institutional
-gateways (``cborg``, ``amsc-i2``, ``stanford``, ``als-apg``) and the vendors'
+gateways (``cborg``, ``amsc-mag``, ``stanford``, ``als-apg``) and the vendors'
 own APIs are spelled out, while ``ollama`` and ``argo`` are spelled as a
 variable with the well-known host as its default. For ``als-apg``,
 ``ALS_APG_BASE_URL`` overrides the entry in turn, as above. A gateway a

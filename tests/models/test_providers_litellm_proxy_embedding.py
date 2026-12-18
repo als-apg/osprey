@@ -1,4 +1,4 @@
-"""Tests for the text-embedding endpoint of the CBorg and AmSC i2 proxy adapters.
+"""Tests for the text-embedding endpoint of the CBorg and AmSC MAG proxy adapters.
 
 Both adapters front an OpenAI-compatible LiteLLM proxy, so an embedding call is
 one LiteLLM ``embedding`` call routed ``openai/<model>`` against the proxy's
@@ -15,13 +15,13 @@ from unittest.mock import patch
 import litellm
 import pytest
 
-from osprey.models.providers.amsc_i2 import AMSCI2ProviderAdapter
+from osprey.models.providers.amsc_mag import AMSCMAGProviderAdapter
 from osprey.models.providers.cborg import CBorgProviderAdapter
 from osprey.models.providers.health import HealthResult
 
 _EMBEDDING = "litellm.embedding"
 _CBORG_URL = "https://gateway.example.org/v1"
-_AMSC_URL = "https://api.i2-core.example/v1"
+_AMSC_URL = "https://mag.example/v1"
 
 
 def _response(*vectors: list[float]) -> SimpleNamespace:
@@ -35,17 +35,17 @@ def cborg() -> CBorgProviderAdapter:
 
 
 @pytest.fixture
-def amsc() -> AMSCI2ProviderAdapter:
-    return AMSCI2ProviderAdapter()
+def amsc() -> AMSCMAGProviderAdapter:
+    return AMSCMAGProviderAdapter()
 
 
 class TestDeclarations:
-    @pytest.mark.parametrize("cls", [CBorgProviderAdapter, AMSCI2ProviderAdapter])
+    @pytest.mark.parametrize("cls", [CBorgProviderAdapter, AMSCMAGProviderAdapter])
     def test_proxy_adapters_serve_text_embeddings_alongside_chat(self, cls):
         assert cls.supports_embeddings() is True
         assert cls.supports_chat() is True
 
-    @pytest.mark.parametrize("cls", [CBorgProviderAdapter, AMSCI2ProviderAdapter])
+    @pytest.mark.parametrize("cls", [CBorgProviderAdapter, AMSCMAGProviderAdapter])
     def test_proxy_adapters_serve_no_image_embeddings(self, cls):
         assert cls.supports_image_embeddings() is False
         assert cls.truncates_to_dimensions is False
@@ -64,9 +64,9 @@ class TestDeclarations:
         assert CBorgProviderAdapter.default_embedding_model_id == "lbl/nomic-embed-text"
         assert CBorgProviderAdapter.health_check_embedding_model_id == "lbl/nomic-embed-text"
 
-    def test_amsc_i2_declares_no_embedding_defaults(self):
-        assert AMSCI2ProviderAdapter.default_embedding_model_id is None
-        assert AMSCI2ProviderAdapter.health_check_embedding_model_id is None
+    def test_amsc_mag_declares_no_embedding_defaults(self):
+        assert AMSCMAGProviderAdapter.default_embedding_model_id is None
+        assert AMSCMAGProviderAdapter.health_check_embedding_model_id is None
 
 
 class TestExecuteEmbedding:
@@ -99,8 +99,10 @@ class TestExecuteEmbedding:
             cborg.execute_embedding(["a"], model_id=None, api_key="k", base_url=_CBORG_URL)
         assert embed.call_args.kwargs["model"] == "openai/lbl/nomic-embed-text"
 
-    def test_amsc_i2_routes_openai_compatible_without_attribution(self, amsc):
-        """AmSC i2 declares no LiteLLM gateway, so no identity is attached."""
+    def test_amsc_mag_routes_openai_compatible_with_attribution(self, amsc, monkeypatch):
+        """AmSC MAG is a LiteLLM gateway, so the call carries the acting user.
+        A bare model id (no ``@vendor`` suffix) adds no MAG routing header."""
+        monkeypatch.setenv("OSPREY_TERMINAL_USER", "alice")
         with patch(_EMBEDDING, return_value=_response([1.0], [2.0])) as embed:
             vectors = amsc.execute_embedding(
                 ["a", "b"], model_id="nomic-embed", api_key="k", base_url=_AMSC_URL
@@ -112,9 +114,23 @@ class TestExecuteEmbedding:
             "timeout": 600.0,
             "api_key": "k",
             "api_base": _AMSC_URL,
+            "user": "alice",
+            "extra_headers": {"x-litellm-tags": "osprey,surface:terminal"},
         }
 
-    def test_amsc_i2_without_a_model_is_refused_before_any_call(self, amsc):
+    def test_amsc_mag_names_the_vendor_a_pinned_model_names(self, amsc, monkeypatch):
+        """A model id with an ``@vendor`` suffix sends X-AmSC-MAG-Provider."""
+        monkeypatch.setenv("OSPREY_TERMINAL_USER", "alice")
+        with patch(_EMBEDDING, return_value=_response([1.0])) as embed:
+            amsc.execute_embedding(
+                ["a"], model_id="text-embedding-3-small@openai", api_key="k", base_url=_AMSC_URL
+            )
+        assert embed.call_args.kwargs["extra_headers"] == {
+            "x-litellm-tags": "osprey,surface:terminal",
+            "X-AmSC-MAG-Provider": "openai",
+        }
+
+    def test_amsc_mag_without_a_model_is_refused_before_any_call(self, amsc):
         with patch(_EMBEDDING) as embed:
             with pytest.raises(ValueError, match="model"):
                 amsc.execute_embedding(["a"], model_id=None, api_key="k", base_url=_AMSC_URL)
@@ -167,7 +183,7 @@ class TestCheckEmbeddingHealth:
         embed.assert_not_called()
         assert (result.reachable, result.reason) == (False, "config")
 
-    def test_amsc_i2_without_a_model_is_a_config_verdict_without_a_call(self, amsc):
+    def test_amsc_mag_without_a_model_is_a_config_verdict_without_a_call(self, amsc):
         with patch(_EMBEDDING) as embed:
             result = amsc.check_embedding_health("sk-test", _AMSC_URL)
         embed.assert_not_called()

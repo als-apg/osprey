@@ -65,14 +65,24 @@ providers:
       - claude-haiku-4-5
     # The free tier allows 20 requests a minute per key; raise or delete on a paid tier.
     requests_per_minute: 18
-  amsc-i2:
-    api_key: ${AMSC_I2_API_KEY}
-    base_url: https://api.i2-core.american-science-cloud.org/v1
-    default_model: claude-sonnet
+  amsc-mag:
+    api_key: ${AMSC_MAG_API_KEY}
+    # American Science Cloud Model Access Gateway. A bare id leaves the
+    # upstream cloud to MAG; append @amazon, @google, @microsoft or @openai
+    # (e.g. claude-sonnet-5-5@google) to pin one. Models hosted at LBL use
+    # @cborg (e.g. gpt-oss-20b@cborg).
+    base_url: https://mag.genesis.americansciencecloud.org/v1
+    default_model: claude-sonnet-5-5
+    health_model: claude-haiku-5-5
     models:
-      - claude-haiku
-      - claude-sonnet
-      - claude-opus
+      - claude-fable-5-2
+      - claude-opus-5-5
+      - claude-sonnet-5-5
+      - claude-haiku-5-5
+      - gpt-6-sol
+      - gpt-6-luna
+      - gpt-6-astra
+      - gemini-3.8-flash
   stanford:
     api_key: ${STANFORD_API_KEY}
     base_url: https://aiapi-prod.stanford.edu/v1

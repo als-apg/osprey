@@ -237,6 +237,7 @@ class TestStartStop:
             accepts_temperature=None,
             forward_headers=frozenset(),
             supports_images=False,
+            request_headers=None,
             usage_per_chunk=False,
         )
 
@@ -263,6 +264,7 @@ class TestStartStop:
             accepts_temperature=OpenAIProviderAdapter.accepts_temperature,
             forward_headers=frozenset(),
             supports_images=True,
+            request_headers=OpenAIProviderAdapter.request_headers,
             usage_per_chunk=False,
         )
 
@@ -286,6 +288,7 @@ class TestStartStop:
             accepts_temperature=None,
             forward_headers=frozenset(),
             supports_images=False,
+            request_headers=None,
             usage_per_chunk=False,
         )
 

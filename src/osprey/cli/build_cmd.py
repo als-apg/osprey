@@ -4548,12 +4548,20 @@ def _build_repo(
         )
         # Only a chat provider can drive the agent; an embeddings-only one is
         # named by an embedding module instead, so it is left out of the list.
+        # A retired name is left out too: the repo's providers.yml may still
+        # list it, but the check below refuses it.
         from osprey.agent_runner.provider_env import non_chat_provider_refusal
-        from osprey.models.provider_registry import get_provider_registry
+        from osprey.models.provider_registry import (
+            RETIRED_PROVIDERS,
+            get_provider_registry,
+            retired_provider_notice,
+        )
 
         registry = get_provider_registry()
         catalog_names = ", ".join(
-            name for name in sorted(catalog.entries) if registry.is_chat(name)
+            name
+            for name in sorted(catalog.entries)
+            if registry.is_chat(name) and name not in RETIRED_PROVIDERS
         )
         if not build_profile.provider:
             raise click.UsageError(
@@ -4561,6 +4569,14 @@ def _build_repo(
                 f"one of {catalog_names}, or run `osprey set provider=<name>`. Those "
                 f"are the entries of {catalog_named}; add your own there for a gateway "
                 "it does not list."
+            )
+        # Check retired names first: the repo's providers.yml may still list the
+        # old entry, so the catalog check below could pass. The fix is to switch
+        # provider, not to edit the catalog.
+        retired_notice = retired_provider_notice(build_profile.provider)
+        if retired_notice:
+            raise click.UsageError(
+                f"{PROFILE_FILENAME} names provider `{build_profile.provider}`. {retired_notice}"
             )
         if build_profile.provider not in catalog.entries:
             raise click.UsageError(

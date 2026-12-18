@@ -99,3 +99,18 @@ def test_the_packaged_names_leave_llama_cpp_out(tmp_path: Path) -> None:
     flat = _flat(result)
     assert "anthropic" in flat
     assert "llama-cpp" not in flat
+
+
+@pytest.mark.parametrize("provider", ["nope", None], ids=["unknown-name", "no-provider"])
+def test_the_refusal_leaves_a_retired_catalog_entry_out(
+    tmp_path: Path, provider: str | None
+) -> None:
+    """A leftover ``amsc-i2`` entry is not offered: the build would refuse it."""
+    catalog = _catalog()
+    catalog["providers"]["amsc-i2"] = dict(catalog["providers"]["house"])
+    result = invoke_build(_repo(tmp_path, provider, catalog))
+
+    assert result.exit_code != 0
+    flat = _flat(result)
+    assert "one of house" in flat
+    assert "amsc-i2" not in flat
