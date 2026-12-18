@@ -507,7 +507,7 @@ def _writes_check(staged: Staged) -> Any:
 
     _reset_hook_config_memo(staged, hook._stage_two)
     _place(staged, hook)
-    answer = hook._stage_two({"tool_input": {}}, "mcp__controls__channel_write", "channel_write")
+    answer = hook._stage_two({"tool_input": {}}, "mcp__controls__channel_write")
     return (answer[0], answer[1]), _expected(case)
 
 
@@ -524,7 +524,6 @@ def _approval_defer(staged: Staged) -> Any:
     answer = hook._call_write_posture(
         {"control_system": case.section},
         "mcp__controls__channel_write",
-        "channel_write",
         {},
         {"tool_input": {}},
     )
@@ -646,7 +645,6 @@ def _approval_position(staged: Staged) -> Any:
     answer = hook._governed_position(
         {"control_system": case.section},
         "mcp__controls__channel_write",
-        "channel_write",
         {},
         {"tool_input": {}},
     )

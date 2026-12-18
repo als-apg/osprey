@@ -21,6 +21,7 @@ from osprey_connectors_tests._harness import (
     isolate_verdict_environment,
     write_control_context,
 )
+from tests.hooks.conftest import FRAMEWORK_HOOK_CONFIG
 
 #: A section whose login tier allows writes, on the real machine.
 ALLOWED = {"type": "epics", "writes": "allowed"}
@@ -217,6 +218,7 @@ def test_python_readonly_passes_with_the_switch_off(tmp_path, hook_runner, make_
         {"code": "print(42)", "execution_mode": "readonly"},
         config_path=config,
         cwd=tmp_path,
+        hook_config=FRAMEWORK_HOOK_CONFIG,
     )
 
     assert result is None
@@ -232,6 +234,7 @@ def test_python_without_an_execution_mode_is_readonly(tmp_path, hook_runner, mak
         {"code": "print(42)"},
         config_path=config,
         cwd=tmp_path,
+        hook_config=FRAMEWORK_HOOK_CONFIG,
     )
 
     assert result is None
@@ -376,6 +379,7 @@ def test_a_readonly_run_still_allows_python_readonly(
         {"code": "print(42)", "execution_mode": "readonly"},
         config_path=config,
         cwd=tmp_path,
+        hook_config=FRAMEWORK_HOOK_CONFIG,
     )
 
     assert result is None
@@ -501,7 +505,7 @@ def test_a_render_without_the_twin_refuses(tmp_path, hook_module, monkeypatch):
     monkeypatch.setenv("OSPREY_CONFIG", str(config))
     monkeypatch.setattr(hook, "_target_state", None)
 
-    answer = hook._stage_two({}, "mcp__controls__channel_write", "channel_write")
+    answer = hook._stage_two({}, "mcp__controls__channel_write")
 
     assert answer == (False, "record_unavailable", None, None)
     assert hook._text("record_unavailable") == _TWIN.refusal_text("record_unavailable")

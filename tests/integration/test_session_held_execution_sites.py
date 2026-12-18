@@ -614,7 +614,7 @@ def test_the_writes_check_hook_refuses_before_a_prompt(monkeypatch):
     loader = hook._stage_two.__globals__["load_osprey_config"]
     monkeypatch.setitem(loader.__globals__, "_osprey_config_cache", None)
     _flag()
-    answer = hook._stage_two({"tool_input": {}}, "mcp__controls__channel_write", "channel_write")
+    answer = hook._stage_two({"tool_input": {}}, "mcp__controls__channel_write")
     assert answer[:2] == (False, "session_held")
 
 
@@ -628,10 +628,12 @@ def _run_hook(monkeypatch, capsys, tool: str) -> dict | None:
     monkeypatch.setattr(hook, "get_hook_input", lambda: {"tool_name": tool, "tool_input": {}})
     monkeypatch.setattr(hook, "write_tools", lambda: [tool])
     rendered = {
-        "server_prefixes": ["bluesky"],
+        "server_prefixes": ["mcp__bluesky__"],
+        "framework_prefixes": ["mcp__bluesky__"],
         hook._LANE_ADDRESSED_KEY: ["queue_add", "queue_start"],
     }
     monkeypatch.setattr(hook, "load_hook_config", lambda: rendered)
+    monkeypatch.setitem(hook.builtin_tool_name.__globals__, "load_hook_config", lambda: rendered)
     capsys.readouterr()
     with pytest.raises(SystemExit) as stopped:
         hook.main()
