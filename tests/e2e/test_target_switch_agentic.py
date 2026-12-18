@@ -70,7 +70,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import time
 import uuid
 from collections.abc import Callable, Iterator
@@ -110,6 +109,7 @@ from tests.e2e import refusals
 from tests.e2e._facility_select import repo_view
 from tests.e2e.judge import LLMJudge
 from tests.e2e.profile_edits import set_pairs
+from tests.e2e.project_build import init_and_build
 from tests.e2e.provider import build_model, build_provider
 from tests.e2e.sdk_helpers import (
     HAS_SDK,
@@ -543,28 +543,6 @@ def _profile_edits(*, bench_port: int, va_port: int) -> dict[str, Any]:
     }
 
 
-def _run_osprey(verb: str, args: list[str], *, timeout: int) -> None:
-    """Run one ``osprey`` verb, failing loudly with both streams on a non-zero exit.
-
-    Through ``subprocess`` rather than Click's ``CliRunner`` for the reason
-    :func:`tests.e2e.sdk_helpers.init_project` gives: the CLI builds a
-    terminal-aware ``rich.Console`` that closes the wrapper ``CliRunner``
-    substitutes for stdout. An e2e fixture should also exercise the entry point
-    real users invoke.
-    """
-    result = subprocess.run(
-        [sys.executable, "-m", "osprey.cli.main", verb, *args],
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-    )
-    assert result.returncode == 0, (
-        f"osprey {verb} failed (exit {result.returncode}):\n"
-        f"--- stdout ---\n{result.stdout}\n"
-        f"--- stderr ---\n{result.stderr}"
-    )
-
-
 def _init_and_build(workspace: Path, *, bench_port: int, va_port: int) -> Path:
     """Render one switch-capable deployment repo, and return its ROOT.
 
@@ -585,8 +563,8 @@ def _init_and_build(workspace: Path, *, bench_port: int, va_port: int) -> Path:
     """
     repo = workspace / "target_switch_agentic"
 
-    _run_osprey(
-        "init",
+    init_and_build(
+        repo,
         [
             str(repo),
             "--preset",
@@ -598,12 +576,8 @@ def _init_and_build(workspace: Path, *, bench_port: int, va_port: int) -> Path:
             f"model={build_model('claude-haiku-5-5')}",
             *set_pairs(_profile_edits(bench_port=bench_port, va_port=va_port)),
         ],
-        timeout=INIT_TIMEOUT_S,
-    )
-    _run_osprey(
-        "build",
-        ["--repo", str(repo), "--skip-deps", "--skip-lifecycle"],
-        timeout=BUILD_TIMEOUT_S,
+        init_timeout=INIT_TIMEOUT_S,
+        build_timeout=BUILD_TIMEOUT_S,
     )
 
     render = render_dir(repo)
