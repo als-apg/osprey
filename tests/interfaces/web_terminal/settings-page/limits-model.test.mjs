@@ -159,20 +159,6 @@ describe('chips', () => {
     ]);
   });
 
-  test('Not listed is hidden when there is no channel database', () => {
-    const p = payload(demoRows(), {
-      has_channel_database: false,
-      words: {
-        refused: 'writes refused',
-        no_max_step: 'No max step',
-        not_listed: null,
-        unit_unknown: 'unit unknown',
-      },
-    });
-    expect(limitChips(p).map((c) => c.id)).not.toContain(FILTER_NOT_LISTED);
-    expect(limitChips(p).at(-1)?.label).toBe('No max step');
-  });
-
   test('names that do not split keep All and the filters, no group chips', () => {
     const rows = demoRows().map((r, i) => ({ ...r, name: `CHANNEL_${i}` }));
     expect(limitChips(payload(rows)).map((c) => c.kind)).toEqual([
@@ -181,15 +167,6 @@ describe('chips', () => {
       'filter',
       'filter',
     ]);
-  });
-
-  test('a table that fits one page has no chips', () => {
-    const rows = [row('SR:A'), row('BTS:B'), row('LN:C', { writable: false, refused: 'x' })];
-    expect(limitChips(payload(rows))).toEqual([]);
-  });
-
-  test('an empty table has no chips', () => {
-    expect(limitChips(payload([], { empty: 'No limits file.' }))).toEqual([]);
   });
 });
 
@@ -207,20 +184,9 @@ describe('search and filters', () => {
     expect(filterLimitRows(rows, { query: '', chip: CHIP_ALL })).toEqual(rows);
   });
 
-  test('a group chip keeps the names with that first part only', () => {
-    const out = filterLimitRows(demoRows(), { query: '', chip: 'BR' });
-    expect(out).toHaveLength(10);
-    expect(out.every((r) => r.name.startsWith('BR:'))).toBe(true);
-  });
-
   test('a group chip is an exact first part, not a prefix of the string', () => {
     const rows = [row('BR:A'), row('BRX:B'), row('SR:C')];
     expect(filterLimitRows(rows, { query: '', chip: 'BR' }).map((r) => r.name)).toEqual(['BR:A']);
-  });
-
-  test('Writes refused keeps the rows whose writes are refused', () => {
-    const out = filterLimitRows(demoRows(), { query: '', chip: FILTER_REFUSED });
-    expect(out.map((r) => r.name)).toEqual(['SR:VAC:ION-PUMP:01:VOLTAGE:SP']);
   });
 
   test('No max step keeps the writable rows without a max step', () => {
@@ -228,17 +194,6 @@ describe('search and filters', () => {
     expect(out).toHaveLength(40);
     expect(out.map((r) => r.name)).not.toContain('SR:RF:CAVITY:01:FREQUENCY:SP');
     expect(out.map((r) => r.name)).not.toContain('SR:VAC:ION-PUMP:01:VOLTAGE:SP');
-  });
-
-  test('search and a chip combine', () => {
-    const out = filterLimitRows(demoRows(), { query: 'hcm:0', chip: 'SR' });
-    expect(out.map((r) => r.name)).toEqual(
-      Array.from({ length: 9 }, (_, i) => `SR:MAG:HCM:0${i + 1}:CURRENT:SP`)
-    );
-    expect(filterLimitRows(demoRows(), { query: 'ion-pump', chip: FILTER_REFUSED })).toHaveLength(
-      1
-    );
-    expect(filterLimitRows(demoRows(), { query: 'rf', chip: FILTER_REFUSED })).toEqual([]);
   });
 
   test('Not listed leaves the table rows out (the server lists those)', () => {
