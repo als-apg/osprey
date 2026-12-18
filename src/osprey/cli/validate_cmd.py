@@ -23,8 +23,9 @@ wordings of the same refusal.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import click
 
@@ -33,6 +34,9 @@ from osprey_connectors.errors import BuildProfileError
 from .output import note, report, section
 from .repo_resolver import PROFILE_FILENAME, find_repo_root, repo_option
 from .styles import Styles
+
+if TYPE_CHECKING:
+    from osprey.deployment.web_terminals.render_groups import RenderGroup
 
 
 def profile_file_at(target: Path) -> Path:
@@ -97,12 +101,15 @@ def _reject_unknown_layer_keys(profile_file: Path) -> None:
         reject_unknown_kind_keys(raw, kind, layer_file_label(profile_file))
 
 
-def _inner_call_key_warnings(build_profile: Any, repo_root: Path) -> list[str]:
+def _inner_call_key_warnings(
+    build_profile: Any, repo_root: Path, *, groups: Iterable[RenderGroup]
+) -> list[str]:
     """One sentence per enabled feature whose own model call has no API key.
 
     Read from :mod:`osprey.models.inner_calls`, over the keys a build of this
-    profile would render and the ``.env`` the deployment keeps its secrets in.
-    Advisory: a missing key never fails the check.
+    profile would render (its render *groups* included) and the ``.env`` the
+    deployment keeps its secrets in. Advisory: a missing key never fails the
+    check.
     """
     from osprey.models.inner_calls import missing_key_warnings
     from osprey_connectors.workspace import BUILD_DIR_NAME
@@ -111,7 +118,7 @@ def _inner_call_key_warnings(build_profile: Any, repo_root: Path) -> list[str]:
     from .build_environment import credential_environ
 
     return missing_key_warnings(
-        profile_model_call_view(build_profile, repo_root),
+        profile_model_call_view(build_profile, repo_root, groups=groups),
         environ=credential_environ(repo_root / BUILD_DIR_NAME, profile_dir=repo_root),
     )
 
@@ -176,6 +183,7 @@ def check_profile_file(profile_file: Path) -> None:
     from .build_profile_deploy import (
         deploy_aware_config_errors,
         deploy_aware_config_warnings,
+        deployment_render_groups,
         limits_block_errors,
         profile_dispatch_tier,
     )
@@ -255,9 +263,23 @@ def check_profile_file(profile_file: Path) -> None:
     # valid.
     profile_root = profile_file.parent
     dispatch_tier = profile_dispatch_tier(build_profile)
+    # The renders a build of this deployment makes, grouped as the build groups
+    # them — this host's variant included — so the lint and the model-call view
+    # judge the catalog the build writes. Only the deployment's own profile.yml
+    # projects renders: a login file named directly is judged on its own, its
+    # directory holding no tier files of its own.
+    try:
+        render_groups = (
+            deployment_render_groups(root_dir)
+            if deployment and profile_file.name == PROFILE_FILENAME and profile_root == root_dir
+            else ()
+        )
+    except BuildProfileError as e:
+        raise click.UsageError(str(e)) from e
     web_errors = deploy_aware_config_errors(
         build_profile.deploy,
         build_profile.config,
+        groups=render_groups,
         profile_root=profile_root,
         project_name=build_profile.project_name,
         dispatch_tier=dispatch_tier,
@@ -303,6 +325,7 @@ def check_profile_file(profile_file: Path) -> None:
         *deploy_aware_config_warnings(
             build_profile.deploy,
             build_profile.config,
+            groups=render_groups,
             profile_root=profile_root,
             project_name=build_profile.project_name,
             dispatch_tier=dispatch_tier,
@@ -314,7 +337,7 @@ def check_profile_file(profile_file: Path) -> None:
         *screen_set_warnings,
         # The features that call a model themselves and have no API key: the
         # same sentences `osprey build` and `osprey web` print.
-        *_inner_call_key_warnings(build_profile, root_dir),
+        *_inner_call_key_warnings(build_profile, root_dir, groups=render_groups),
     ):
         note(f"⚠ {warning}")
 

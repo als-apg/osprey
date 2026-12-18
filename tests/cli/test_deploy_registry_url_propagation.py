@@ -101,7 +101,7 @@ def test_local_mode_fills_nothing_and_draws_no_unused_url_warning() -> None:
     config = {"modules.web_terminals": dict(WEB_TERMINALS_CATALOG)}
 
     assert deploy_config_overrides(deploy, config) == {IMAGE_SOURCE_CONFIG_KEY: "local"}
-    warnings = deploy_aware_config_warnings(deploy, config)
+    warnings = deploy_aware_config_warnings(deploy, config, groups=())
     assert not any("registry.url" in message for message in warnings), warnings
 
 
@@ -149,7 +149,7 @@ def test_the_filled_url_satisfies_the_lint() -> None:
         "web.terminal": True,
     }
 
-    merged = deploy_aware_config_errors(deploy, config)
+    merged = deploy_aware_config_errors(deploy, config, groups=())
     raw = profile_config_errors(config)
 
     assert merged == [], merged

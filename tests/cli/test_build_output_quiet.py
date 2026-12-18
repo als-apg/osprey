@@ -124,7 +124,7 @@ DEMOTED_NEEDLES = {
     "service template(s)": "the service-template copy count",
     "Provider:": "the provider-credential report",
     "config_update_fields": "the config writer's field dump",
-    "Rendering tier": "the per-render announcement",
+    "Rendering '": "the per-render announcement (one per render group)",
     "satisfies": "the OSPREY-version check confirming it passed",
 }
 
