@@ -129,12 +129,15 @@ def test_orchestrator_keeps_a_handed_back_answer(rendered_project):
     """A hand-back that answers the operator's question reaches the reply, with its source.
 
     What the parent measures itself stands beside that answer, never in its place.
+    The rule governs every hand-back, so it is read at start, not in a skill the
+    parent opens on demand, and it is said once.
     """
-    rule = _artifacts_skill(rendered_project)
-    tail = " ".join(rule.split("## Subagent Hand-Backs", 1)[1].split("\n## ", 1)[0].split())
+    brief = " ".join((rendered_project / "CLAUDE.md").read_text(encoding="utf-8").split())
+    skill = " ".join(_artifacts_skill(rendered_project).split())
 
-    assert "answers the operator's question" in tail
-    assert "beside it, not in its place" in tail
+    assert brief.count("When a hand-back answers the operator's question") == 1
+    assert "beside it, not in its place" in brief
+    assert "answers the operator's question" not in skill
 
 
 def test_diagnose_reads_every_session_and_the_cited_artifacts(rendered_project):

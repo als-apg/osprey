@@ -325,14 +325,23 @@ def test_the_error_protocol_is_short_and_everyones():
         assert detail not in body, detail
 
 
-# The artifacts pointer also carries the relay-in-full rule: a hand-back's
-# identifiers are relayed one per line, never as a range. That rule is read on
-# every turn, so it stays beside the pointer instead of inside the skill.
+# The artifacts pointer also carries the two rules that govern every hand-back:
+# its identifiers are relayed one per line, never as a range, and an answer it
+# carries reaches the reply beside anything the main session measures itself.
+# Both are read on every turn, so they stay beside the pointer instead of inside
+# the skill.
 @pytest.mark.parametrize(
     ("pointer", "skill", "always_on_rules"),
     [
         ("error-diagnosis", "diagnose", ()),
-        ("artifacts", "artifacts", ("write every identifier it lists out in full, one per line",)),
+        (
+            "artifacts",
+            "artifacts",
+            (
+                "write every identifier it lists out in full, one per line",
+                "When a hand-back answers the operator's question, your reply gives that answer",
+            ),
+        ),
     ],
 )
 def test_each_skill_pointer_is_one_main_line_that_ships_its_skill(pointer, skill, always_on_rules):
