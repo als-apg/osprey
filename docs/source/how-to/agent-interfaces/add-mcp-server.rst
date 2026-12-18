@@ -94,10 +94,10 @@ own to edit:
    ``hooks: {pre_tool_use: [<preset>, ...]}`` attaches a hook preset (such as
    ``approval``) to every tool of the server. ``writes:`` lists the server's
    write tools by bare name; the build gates each one with the writes-check and
-   approval hooks, and a read-only run blocks them. A tool may take any name,
-   a framework tool's included: the hooks know a framework tool by its full
-   name (``mcp__python__execute``), so a server's ``execute`` is gated as that
-   server's write tool. A key the entry does not define is refused.
+   approval hooks, and a read-only run blocks them. Tool names are free, even
+   one a framework server uses: the hooks tell framework tools by full name
+   (``mcp__python__execute``), so an ``execute`` listed under ``writes:`` is
+   gated as this server's write tool. A key the entry does not define is refused.
 
    One preset is narrower than attaching it to a whole server suggests:
    ``limits`` validates only ``channel_write``-shaped input — a call carrying a

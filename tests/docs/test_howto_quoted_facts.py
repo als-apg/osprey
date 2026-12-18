@@ -223,7 +223,7 @@ def test_a_read_only_run_blocks_the_tools_a_server_lists_under_writes(tmp_path: 
 def test_a_server_tool_named_like_a_framework_tool_is_gated_as_the_servers_own():
     """add-mcp-server.rst: a server's ``execute`` is gated as that server's write tool."""
     page = " ".join(ADD_SERVER_PAGE.read_text().split())
-    assert "the hooks know a framework tool by its full name (``mcp__python__execute``)" in page
+    assert "the hooks tell framework tools by full name (``mcp__python__execute``)" in page
     servers = resolve_servers(
         {"servers": {"my-server": {"command": "my-server", "writes": ["execute"]}}}, {}
     )
