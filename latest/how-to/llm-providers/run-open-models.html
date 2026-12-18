@@ -778,6 +778,9 @@ names a <code class="docutils literal notranslate"><span class="pre">provider</s
 derives the route (proxy for OpenAI-protocol models, direct for Anthropic),
 wires the judge, and runs one isolated worker per (model, seed) cell. Adding a
 model — or a self-hosted <code class="docutils literal notranslate"><span class="pre">vllm</span></code> server — is a config edit, not a script edit.
+A provider entry or a model row can state the served <code class="docutils literal notranslate"><span class="pre">context_window</span></code> and
+<code class="docutils literal notranslate"><span class="pre">supports_images</span></code>; every project the cell builds carries them in its
+<code class="docutils literal notranslate"><span class="pre">providers.yml</span></code>.
 An LLM judge, <code class="docutils literal notranslate"><span class="pre">claude-haiku-5-5</span></code> on the <code class="docutils literal notranslate"><span class="pre">als-apg</span></code> provider, grades the answers.
 Each test’s <code class="docutils literal notranslate"><span class="pre">agentic</span></code> marker gives its tier and a plain-words description; the
 dashboard scores each test on its first attempt, without reruns:</p>
