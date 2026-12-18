@@ -108,6 +108,7 @@ __all__ = [
     "TOKEN_EXCHANGE_PATHS",
     "UNSAFE_FORWARDED_VALUE",
     "URL_MOUNT_ROOT",
+    "URL_PREFIX_ENV",
     "WEBSOCKET_REFUSAL_CODE",
     "WEB_AUTH_POSTURE",
     "WEB_AUTH_SURFACE",
@@ -253,6 +254,17 @@ EXTERNAL_ORIGIN_ENV = "OSPREY_TERMINAL_EXTERNAL_ORIGIN"
 #: credential, and every layer that builds a browser-facing URL must derive the
 #: same prefix from it.
 TERMINAL_USER_ENV = "OSPREY_TERMINAL_USER"
+
+#: The browser-facing URL prefix this app is served under, stated in full, for
+#: a front door that is not the multi-user nginx one — JupyterHub's
+#: ``jupyter-server-proxy``, which serves a port at
+#: ``<JUPYTERHUB_SERVICE_PREFIX>proxy/<port>/`` (or a named entry at
+#: ``<JUPYTERHUB_SERVICE_PREFIX><name>/``) and strips that prefix before it
+#: proxies, exactly as nginx strips ``/u/<user>``. Wins over the prefix
+#: :data:`TERMINAL_USER_ENV` derives when both are set. Read, never popped, for
+#: the reason that one is: it is not a credential, and every layer that builds a
+#: browser-facing URL must derive the same prefix. See :func:`compute_url_prefix`.
+URL_PREFIX_ENV = "OSPREY_TERMINAL_URL_PREFIX"
 
 #: The names a mount segment may be spelled with.
 #:
@@ -732,17 +744,31 @@ def compute_url_prefix() -> str:
     misconfigured name is cheapest to read: the alternative is a deployment that
     boots, serves its own pages, and answers 500 for every panel.
 
+    A front door of another shape states the whole prefix instead, in
+    :data:`URL_PREFIX_ENV` — JupyterHub's ``jupyter-server-proxy`` mounts this
+    app at ``<JUPYTERHUB_SERVICE_PREFIX>proxy/<port>`` and strips it the same
+    way. That variable wins when both are set; see :func:`_explicit_url_prefix`
+    for what it may hold. It is not derived from ``JUPYTERHUB_SERVICE_PREFIX``
+    here: that variable is set in every process a Jupyter server starts,
+    including a terminal whose operator reaches this app over a tunnel at the
+    root, and the rest of the mount (``proxy/<port>`` or a named entry) is the
+    proxy's configuration, not anything this process can see.
+
     Returns:
-        :func:`url_mount_prefix` of the user when :data:`TERMINAL_USER_ENV` is
-        set and non-empty; otherwise ``""``, which makes every application of
-        it a no-op and preserves single-origin/dev behaviour exactly.
+        The :data:`URL_PREFIX_ENV` prefix, normalised, when that is set and
+        non-empty; else :func:`url_mount_prefix` of the user when
+        :data:`TERMINAL_USER_ENV` is set and non-empty; otherwise ``""``, which
+        makes every application of it a no-op and preserves single-origin/dev
+        behaviour exactly.
 
     Raises:
-        ValueError: If the variable holds a name outside
-            :data:`MOUNT_SEGMENT_RE`. The message names the variable, the value
-            and the class, because the operator who set it is the only one who
-            can change it.
+        ValueError: If either variable holds what a prefix cannot spell. The
+            message names the variable, the value and the rule, because the
+            operator who set it is the only one who can change it.
     """
+    explicit = os.environ.get(URL_PREFIX_ENV, "").strip()
+    if explicit:
+        return _explicit_url_prefix(explicit)
     user = os.environ.get(TERMINAL_USER_ENV, "").strip()
     if not user:
         return ""
@@ -756,6 +782,46 @@ def compute_url_prefix() -> str:
             "at the root."
         )
     return url_mount_prefix(user)
+
+
+def _explicit_url_prefix(value: str) -> str:
+    """Normalise and check a :data:`URL_PREFIX_ENV` value.
+
+    The value must be root-absolute. Trailing slashes are dropped, because
+    every caller appends a root-absolute path to the prefix — so
+    ``JUPYTERHUB_SERVICE_PREFIX``'s own trailing ``/`` may be pasted in as it
+    is — and a value that is nothing but slashes is the root, ``""``.
+
+    Every segment between the slashes must clear :data:`MOUNT_SEGMENT_RE`, for
+    the reasons that class gives a user name: the prefix is spliced unescaped
+    into URL paths and into header values (``x-forwarded-prefix``, the token
+    exchange's ``Location``), and a segment that starts with an alphanumeric
+    cannot be ``.`` or ``..``. Requiring every segment to be non-empty also
+    refuses ``//`` anywhere, so the prefix can never read as protocol-relative.
+
+    Raises:
+        ValueError: On a value that is not root-absolute or holds a segment
+            outside the class.
+    """
+    if not value.startswith("/"):
+        raise ValueError(
+            f"{URL_PREFIX_ENV}={value!r} must start with '/': it is the path this "
+            "app is served under, as the browser sees it, e.g. "
+            "'/jupyter/user/alice/proxy/8087'."
+        )
+    trimmed = value.rstrip("/")
+    if not trimmed:
+        return ""
+    segments = trimmed[1:].split("/")
+    if not all(MOUNT_SEGMENT_RE.fullmatch(segment) for segment in segments):
+        raise ValueError(
+            f"{URL_PREFIX_ENV}={value!r}: every segment between the slashes must "
+            f"match {MOUNT_SEGMENT_RE.pattern!r}. The prefix is spliced unescaped "
+            "into URL paths and into the forwarded-prefix header of every proxied "
+            "panel request, so an empty, dot or percent-encoded segment, or a "
+            "character outside that class, cannot be carried."
+        )
+    return trimmed
 
 
 def apply_url_prefix(prefix: str, path: str) -> str:

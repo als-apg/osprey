@@ -41,6 +41,7 @@ from starlette.testclient import TestClient
 from osprey.interfaces.common_middleware import (
     EXTERNAL_ORIGIN_ENV,
     TERMINAL_USER_ENV,
+    URL_PREFIX_ENV,
     WebAuthMiddleware,
     _exchange_query_token,
     session_cookie_name,
@@ -295,6 +296,28 @@ def test_exchange_redirect_carries_the_multi_user_url_prefix(monkeypatch):
 
     assert response.status_code == 303
     assert response.headers["location"] == "/u/alice/"
+
+
+def test_exchange_redirect_carries_an_explicit_url_prefix(monkeypatch):
+    """A JupyterHub ``jupyter-server-proxy`` mount is put back the same way.
+
+    The proxy serves the app at ``<JUPYTERHUB_SERVICE_PREFIX>proxy/<port>/``
+    and strips it, so the exchange's ``Location`` must name the whole mount.
+    """
+    monkeypatch.setenv("OSPREY_WEB_PORT", WEB_PORT)
+    monkeypatch.delenv(TERMINAL_USER_ENV, raising=False)
+    monkeypatch.setenv(URL_PREFIX_ENV, "/jupyter/user/alice/proxy/8899/")
+    application = create_app(shell_command="echo")
+    application.state.web_credentials = WebCredentials(
+        operator_secret=OPERATOR_SECRET, panel_token=PANEL_TOKEN
+    )
+
+    response = _client(application).get(
+        f"/?token={OPERATOR_SECRET}&theme=dark", follow_redirects=False
+    )
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/jupyter/user/alice/proxy/8899/?theme=dark"
 
 
 def test_session_html_exchanges_a_valid_token(app):
