@@ -6663,7 +6663,7 @@ page_sections:
           single-pass-models-pyat: Served single-pass models, with the accelerator model helper
           single-pass-models-lattice-pyat: Served single-pass models, with the lattice screen and the accelerator model helper
           error-diagnosis: When a tool fails
-          artifacts: Before saving or plotting
+          artifacts: Before saving or plotting, and relaying a hand-back
           facility-tools-structure: Questions about the machine's structure
           facility-tools-as-built: Facility knowledge on demand
           target-roster: Write tier and machines
