@@ -40,7 +40,7 @@ class TestVendorMapping:
             ("gpt-6-luna@openai", "openai"),
             ("gpt-6-luna@microsoft", "microsoft"),
             ("claude-sonnet-5-5@google", "google"),
-            ("claude-sonnet-5-5@Amazon", "amazon"),
+            ("claude-sonnet-5-5@amazon", "amazon"),
             ("nomic-embed-text@cborg", "cborg"),
         ],
     )
@@ -52,6 +52,25 @@ class TestVendorMapping:
     )
     def test_a_bare_or_unknown_pin_sends_no_header(self, model_id):
         assert AMSCMAGProviderAdapter.request_headers(model_id) == {}
+
+    @pytest.mark.parametrize(
+        ("model_id", "fixed"),
+        [
+            ("claude-sonnet-5-5@Google", "claude-sonnet-5-5@google"),
+            ("gpt-6-luna@openai ", "gpt-6-luna@openai"),
+        ],
+    )
+    def test_a_miswritten_suffix_sends_no_header_and_warns_once(self, model_id, fixed, caplog):
+        import osprey.models.providers.amsc_mag as amsc_mag
+
+        amsc_mag._warned_suffixes.discard(model_id)
+        with caplog.at_level("WARNING", logger=amsc_mag.__name__):
+            assert AMSCMAGProviderAdapter.request_headers(model_id) == {}
+            assert AMSCMAGProviderAdapter.request_headers(model_id) == {}
+
+        warnings = [r for r in caplog.records if r.name == amsc_mag.__name__]
+        assert len(warnings) == 1
+        assert repr(fixed) in warnings[0].getMessage()
 
     def test_a_provider_that_declares_nothing_sends_no_header(self):
         assert BaseProvider.request_headers("gpt-6-luna") == {}

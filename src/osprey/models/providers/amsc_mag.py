@@ -9,8 +9,12 @@ Most models are available from more than one cloud. A bare model id
 (``claude-sonnet-5-5``) lets MAG choose the cloud; a vendor suffix
 (``claude-sonnet-5-5@google``) picks one. For a suffixed id OSPREY also sends
 the vendor in MAG's ``X-AmSC-MAG-Provider`` header, so the id and the header
-always agree (see :meth:`AMSCMAGProviderAdapter.request_headers`).
+always agree (see :meth:`AMSCMAGProviderAdapter.request_headers`). The suffix
+must be written exactly as MAG lists it, in lowercase: the id goes upstream
+unchanged, so a suffix such as ``@Google`` gets no header and a logged warning.
 """
+
+import logging
 
 from .litellm_adapter import (
     check_litellm_embedding_health,
@@ -35,6 +39,12 @@ MAG_PROVIDER_HEADER = "X-AmSC-MAG-Provider"
 
 #: The vendors MAG accepts as a model id suffix (``<model>@<vendor>``).
 MAG_VENDORS: frozenset[str] = frozenset({"amazon", "cborg", "google", "microsoft", "openai"})
+
+logger = logging.getLogger(__name__)
+
+# Model ids already warned about for a miswritten suffix, so a misconfigured id
+# is reported once per process, not on every request.
+_warned_suffixes: set[str] = set()
 
 
 class AMSCMAGProviderAdapter(LiteLLMEmbeddingDelegatingProvider):
@@ -84,15 +94,36 @@ class AMSCMAGProviderAdapter(LiteLLMEmbeddingDelegatingProvider):
         Args:
             model_id: A MAG model id, with or without a suffix.
 
+        The suffix must match a vendor exactly. The model id is sent upstream
+        as written, so normalising the suffix here would put a header beside an
+        id that names something else. A suffix that matches only after
+        lowercasing or trimming (``@Google``, ``@google ``) gets ``None`` and a
+        warning, logged once per id.
+
+        Args:
+            model_id: A MAG model id, with or without a suffix.
+
         Returns:
-            The lowercased suffix if it is in :data:`MAG_VENDORS`, else ``None``
-            (no suffix, or one MAG does not know).
+            The suffix if it is in :data:`MAG_VENDORS`, else ``None`` (no
+            suffix, or one MAG does not know).
         """
         _, sep, vendor = model_id.rpartition("@")
         if not sep:
             return None
-        vendor = vendor.strip().lower()
-        return vendor if vendor in MAG_VENDORS else None
+        if vendor in MAG_VENDORS:
+            return vendor
+        normalised = vendor.strip().lower()
+        if normalised in MAG_VENDORS and model_id not in _warned_suffixes:
+            _warned_suffixes.add(model_id)
+            fixed = f"{model_id.rpartition('@')[0]}@{normalised}"
+            logger.warning(
+                "amsc-mag model id %r has a miswritten vendor suffix; MAG ids are "
+                "lowercase, so it is sent as written with no %s header. Use %r.",
+                model_id,
+                MAG_PROVIDER_HEADER,
+                fixed,
+            )
+        return None
 
     @classmethod
     def request_headers(cls, model_id: str) -> dict[str, str]:
