@@ -64,6 +64,7 @@ from tests.e2e._deploy_support import (
 from tests.e2e._volumes import remove_project_volumes
 from tests.e2e.judge import LLMJudge
 from tests.e2e.profile_edits import e2e_scenario_pin, set_pairs
+from tests.e2e.project_build import init_and_build
 from tests.e2e.provider import build_model, e2e_provider
 from tests.e2e.sdk_helpers import (
     HAS_SDK,
@@ -209,23 +210,15 @@ def _init_args(repo: Path) -> list[str]:
 
 def _build_project(output_dir: Path) -> Path:
     """``osprey init`` + ``osprey build`` out of process."""
-    osprey_bin = _orm_stack.find_osprey_console_script()
     repo = output_dir / PROJECT_NAME
-    result = run_command(
-        [str(osprey_bin), "init", *_init_args(repo)], output_dir, BUILD_TIMEOUT_SEC
+    init_and_build(
+        repo,
+        _init_args(repo),
+        build_args=["--skip-deps", "--skip-lifecycle", "--dev"],
+        init_timeout=BUILD_TIMEOUT_SEC,
+        build_timeout=BUILD_TIMEOUT_SEC,
+        cwd=output_dir,
     )
-    assert result.returncode == 0, f"osprey init failed:\n{result.stdout}\n{result.stderr}"
-    build = [
-        str(osprey_bin),
-        "build",
-        "--repo",
-        str(repo),
-        "--skip-deps",
-        "--skip-lifecycle",
-        "--dev",
-    ]
-    result = run_command(build, output_dir, BUILD_TIMEOUT_SEC)
-    assert result.returncode == 0, f"osprey build failed:\n{result.stdout}\n{result.stderr}"
 
     _orm_stack.assert_off_default_block(repo, PROJECT_NAME)
     # An extra service lands on a host port a developer box may already hold,

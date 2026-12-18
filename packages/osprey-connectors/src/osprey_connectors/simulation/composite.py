@@ -440,6 +440,10 @@ class Composite(LUMEModel):
             :func:`log_dir` when ``model_log`` is set.
         evolve: Drive the children's time contract with ``clock``; ``False``
             never calls it, so every channel holds its start state until written.
+        streams: Post each waveform whose seed states ``stream`` at its rate,
+            as part of the time contract: such a post is a deadline, is
+            emitted, and is counted. It takes ``evolve``; ``False`` posts none,
+            and the channels that count a stream stay at zero.
         read_clock: Returns the instant the keyed motion of a read (drift,
             couplings, noise, the tooth of a top-off and a pulse's trace) is
             taken at, in epoch seconds; ``None`` takes it at ``clock``'s.
@@ -463,6 +467,7 @@ class Composite(LUMEModel):
         log_dir: Path | str | None = None,
         evolve: bool = False,
         read_clock: Callable[[], float] | None = None,
+        streams: bool = False,
     ) -> None:
         if instance not in _INSTANCES:
             raise ValueError(f"instance is {instance!r}; use one of {list(_INSTANCES)}")
@@ -473,6 +478,7 @@ class Composite(LUMEModel):
         self._read_clock = read_clock
         self._started_s = float(clock())
         self._evolve = evolve
+        self._streams = bool(evolve and streams)
         self._state_path = (
             None if state_dir is None else Path(state_dir) / ACTIVE_SCENARIOS_FILENAME
         )
@@ -804,6 +810,8 @@ class Composite(LUMEModel):
     def _advance(self, t_s: float) -> None:
         for child in self._children.values():
             self._advance_child(child, t_s)
+        if self._streams:
+            self._texture._advance_streams(t_s)
 
     def now(self) -> float:
         """The clock's reading, in epoch seconds: the instant deadlines are measured from."""
@@ -818,10 +826,16 @@ class Composite(LUMEModel):
         """The earliest epoch second a time-driven child has a step due, else ``None``.
 
         ``None`` too when the composite does not evolve; a child whose engine
-        raises is failed and has no deadline.
+        raises is failed and has no deadline. A composite that posts streams
+        counts each stream's next post, of every stream that is switched on.
         """
         self._refresh()
         deadlines: list[float] = []
+        if self._streams:
+            self._texture._advance_streams(float(self._clock()), post=False)
+            stream_due = self._texture._stream_deadline()
+            if stream_due is not None:
+                deadlines.append(stream_due)
         for child in self._children.values():
             deadline = self._call_time(child, "next_deadline")
             if deadline is not None:
@@ -832,10 +846,11 @@ class Composite(LUMEModel):
         """The addresses the time-driven children emitted since the last call, drained.
 
         Empty when the composite does not evolve; a child whose engine raises
-        is failed and emits nothing.
+        is failed and emits nothing. A composite that posts streams emits each
+        stream posted since the last call and the channels that count it.
         """
         self._refresh()
-        fired: set[str] = set()
+        fired: set[str] = self._texture._drain_streams() if self._streams else set()
         for child in self._children.values():
             emitted = self._time_function(child, "emitted")
             if emitted is None:
@@ -848,6 +863,22 @@ class Composite(LUMEModel):
             except Exception as exc:
                 self._fail(child, exc)
         return self._with_further(fired)
+
+    def stream_posts(self, names: Sequence[str]) -> dict[str, int]:
+        """The posts since the last reset of each waveform of ``names`` posted at a rate.
+
+        The number is the one a channel that counts the waveform reads.
+
+        Args:
+            names: Addresses; one that is no waveform whose seed states
+                ``stream`` is left out.
+
+        Returns:
+            The posts by address; all zero for a composite that posts no stream.
+        """
+        own = {name: self._record_of.get(name, name) for name in names}
+        posts = self._texture._stream_posts(list(own.values()))
+        return {name: posts[record] for name, record in own.items() if record in posts}
 
     def _own(self, names: Sequence[str]) -> list[str]:
         """The addresses ``names`` are served as, each once, in first-named order."""

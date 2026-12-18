@@ -43,6 +43,7 @@ SWITCHED_ON = {"live": "on", "va": "on", "standin": "on"}
 #: The hook config: the executor's tools are write tools and asked about.
 HOOK_CONFIG = {
     "server_prefixes": ["mcp__controls__", "mcp__python__"],
+    "framework_prefixes": ["mcp__controls__", "mcp__python__"],
     "approval_prefixes": ["mcp__controls__", "mcp__python__"],
     "write_tools": ["mcp__controls__channel_write", "mcp__python__execute"],
 }

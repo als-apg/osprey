@@ -74,6 +74,14 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         "osprey_connectors.simulation.records.AlarmLimitsRecord.warning",
         "osprey_connectors.simulation.records.SeedRecord.alarm_limits",
         "osprey_connectors.simulation.texture.TextureModel.alarm_limits",
+        # A waveform posted at a rate: what its seed states, the seed of the
+        # channel that counts its posts, and the count the composite answers.
+        "osprey_connectors.simulation.composite.Composite.stream_posts",
+        "osprey_connectors.simulation.records.SeedRecord.counts",
+        "osprey_connectors.simulation.records.SeedRecord.stream",
+        "osprey_connectors.simulation.records.StreamRecord",
+        "osprey_connectors.simulation.records.StreamRecord.enable",
+        "osprey_connectors.simulation.records.StreamRecord.rate_hz",
         # The element type of a waveform channel, as the view states it.
         "osprey_connectors.simulation.records.ChannelRecord.element_type",
         "osprey_connectors.simulation.view.Channel.element_type",
@@ -97,11 +105,19 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         "osprey_connectors.simulation.archive.StoredWaveform.reduced",
         "osprey_connectors.simulation.archive.StoredWaveform.shape",
         "osprey_connectors.simulation.archive.StoredWaveform.stored_shape",
-        # The cadence of archived waveforms: the knob, the cadence in force
-        # and what the archive of a set of waveforms costs at it.
-        "osprey_connectors.simulation.archive.SeedKnobs.waveform_cadence_sec",
+        # The cadence of archived waveforms: the cadence in force and what
+        # the archive of a set of waveforms costs at it.
         "osprey_connectors.simulation.archive.SeedKnobs.waveform_cost_notes",
         "osprey_connectors.simulation.archive.SeedKnobs.waveform_grid_s",
+        # The reduced waveforms: the most elements one is stored with and its
+        # cadence (the knob that took the place of ``waveform_cadence_sec``,
+        # which slowed every waveform and was never in a release), the knob
+        # that stores an image by its dimensions, and which stored waveform
+        # is on the reduced grid, asked by the seed and the recorder alike.
+        "osprey_connectors.simulation.archive.SeedKnobs.waveform_reduced_elements",
+        "osprey_connectors.simulation.archive.SeedKnobs.waveform_reduced_cadence_sec",
+        "osprey_connectors.simulation.archive.SeedKnobs.waveform_reduce_images",
+        "osprey_connectors.simulation.archive.SeedKnobs.waveform_on_reduced_grid",
         # The run lock, one read-write run per control target, moved from the
         # framework so every driver of a run can take it; its holder record is
         # a stored format every release reads.
@@ -183,6 +199,11 @@ ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
         "'Rehearsal — nothing moves', 'simulator': 'Simulator — nothing moves'} -> {'real': "
         "'Live — writes move hardware', 'rehearsal': 'Rehearsal — nothing moves', "
         "'virtual': 'Virtual — nothing moves'}",
+    ),
+    # A framework tool is known by its full name against the render's
+    # framework_prefixes, so a short name handed in can no longer decide it.
+    "osprey_connectors.write_target.write_target_for_tool": (
+        "Parameter was removed: [keyword-only] short_name: str | None = None -> None",
     ),
 }
 

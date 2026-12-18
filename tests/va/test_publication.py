@@ -77,6 +77,32 @@ def test_a_trace_differing_in_one_sample_is_not_the_same_value() -> None:
     assert same_value(trace, moved) is False
 
 
+def test_two_views_of_one_frame_are_the_same_value_without_a_comparison(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    frame = np.arange(24, dtype=np.uint16)
+    frame.flags.writeable = False
+
+    def compared(*_args: Any, **_kwargs: Any) -> bool:
+        raise AssertionError("the elements were compared")
+
+    monkeypatch.setattr(publication.np, "array_equal", compared)
+
+    assert same_value(frame, frame) is True
+    assert same_value(frame.reshape(4, 6), frame.reshape(4, 6)) is True
+    assert same_value(frame[:], frame.view()) is True
+
+
+def test_views_of_one_frame_that_read_other_elements_are_compared() -> None:
+    frame = np.arange(24, dtype=np.uint16)
+
+    assert same_value(frame[:12], frame[12:]) is False
+    assert same_value(frame[0:12:2], frame[0:6]) is False
+    assert same_value(frame[::2], frame[1::2]) is False
+    assert same_value(frame.reshape(4, 6), frame.reshape(4, 6).T.reshape(4, 6)) is False
+    assert same_value(np.zeros(6)[::2], np.zeros(3)) is True
+
+
 # -- changed_outputs -----------------------------------------------------------
 
 
