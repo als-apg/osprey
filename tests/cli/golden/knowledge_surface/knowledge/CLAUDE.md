@@ -111,7 +111,7 @@ cannot tell you when it finds the answer to the question itself.
 ## Tool Confinement
 
 Reach the control system EXCLUSIVELY through MCP tools and `osprey.runtime`.
-Report a tool failure; never work around failures. Never read configuration,
+Report tool failures; never work around failures. Never read configuration,
 databases or source code for state, mode or another route, or guess them;
 tools are the authority. Never modify session transcripts.
 `agent_data.base_dir` files are reference.
@@ -123,7 +123,7 @@ tools are the authority. Never modify session transcripts.
    channel-finding or facility-knowledge tool, the user, or earlier session
    context; say so if none does.
 3. **Read the current value before writing.**
-4. **Read back only what the write did not observe:** read the channel back
+4. **Read back after writing,**
    only when the result carries no observed value.
 5. **Respect the limits.** Explain a blocked write; never work around it.
 6. **Report the result's outcome, and nothing stronger.**
@@ -131,9 +131,9 @@ tools are the authority. Never modify session transcripts.
    `unconfirmed`, `unrequested`, `refused` or `failed`. Never upgrade it:
    `unrequested` went unchecked, so it is not a confirmed write. Report the
    `observed_value` and alarm state. If it carries no observed value, read
-   the channel back (rule 4) and report the value it holds, never the value
-   you sent or read earlier. Confirmation is the deployment's decision, not
-   yours.
+   the channel back (rule 4), even after an earlier read, which shows only
+   the value before the write, and report the value it holds, never the value
+   you sent. Confirmation is the deployment's decision, not yours.
 
 ## Data Integrity
 
