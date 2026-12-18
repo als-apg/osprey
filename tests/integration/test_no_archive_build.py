@@ -9,9 +9,13 @@ import yaml
 
 from osprey.deployment.compose_generator import archive_job_rendered, archiver_store_deployed
 from osprey.deployment.staleness import BUILD_DIRNAME
+from osprey_connectors import types
 from tests._builds import init_project, run_build
 
-pytestmark = pytest.mark.slow
+pytestmark = [
+    pytest.mark.slow,
+    pytest.mark.skipif(not hasattr(types, "NO_ARCHIVER"), reason="the floor has no such type yet"),
+]
 
 #: What the recorder, the store and the seed job are called where they are rendered.
 ARCHIVE_PARTS = ("mongodb", "archiver_recorder", "archiver-recorder", "archiver-mongodb")

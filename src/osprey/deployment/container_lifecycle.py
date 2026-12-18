@@ -4808,7 +4808,7 @@ def _archiver_store_deployed(config: dict) -> bool:
     no_archiver``) has no archiver store: a ``mongodb`` service it deploys is
     there for another database, and is started with the stack and never seeded.
     """
-    return archiver_store_deployed(config)
+    return bool(archiver_store_deployed(config))
 
 
 def _preflight_archiver_pymongo(config: dict) -> None:
