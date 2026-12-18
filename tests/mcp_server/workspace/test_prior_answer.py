@@ -201,3 +201,26 @@ def test_the_tool_needs_no_prompt():
     from osprey.registry.mcp import FRAMEWORK_SERVERS
 
     assert "prior_answer_read" in FRAMEWORK_SERVERS["osprey_workspace"].permissions_allow
+
+
+class _Server:
+    """A stand-in server that records the tools registered on it."""
+
+    def __init__(self) -> None:
+        self.names: list[str] = []
+
+    def tool(self, fn, name=None):
+        self.names.append(name or fn.__name__)
+
+
+@pytest.mark.parametrize(
+    ("raw", "registered"),
+    [(_RUN, True), (f"{_RUN},{_OTHER}", True), ("", False), (None, False), ("not-a-run", False)],
+    ids=["one-run", "two-runs", "empty", "unset", "malformed"],
+)
+def test_the_tool_is_served_only_where_a_run_is_readable(raw, registered):
+    from osprey.mcp_server.workspace.server import register_optional_tools
+
+    server = _Server()
+    register_optional_tools(server, {} if raw is None else {_ENV: raw})
+    assert server.names == (["prior_answer_read"] if registered else [])
