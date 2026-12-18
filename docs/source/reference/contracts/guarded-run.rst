@@ -38,8 +38,8 @@ One run per target
      - ``live``, ``va``, ``standin``: one lock per target
    * - Directory mode
      - ``0o2775`` for each guarded-run directory a run creates: setgid and
-       group-writable. ``var/`` gets the process's default mode, and an
-       existing directory keeps the mode it has.
+       group-writable. A created ``var/`` or named lock directory gets the
+       process's default mode, and an existing directory keeps the mode it has.
    * - File mode
      - ``0o664`` for a created lock file
    * - Directory contents
@@ -228,8 +228,10 @@ the operator's words: a script (``execute``, ``execute_file``), a pyAML measurem
 pyAML correction, a Bluesky plan, or another guarded run when the record names no tool.
 
 ``run.lock`` is a regular file with one name, opened inside the target's
-directory without following a link at ``guarded_run``, at the target's
-directory or at the file. A link, a hard link, a FIFO or anything else that is
+directory without following a link at the target's directory or at the file,
+nor at ``guarded_run`` when the lock directory is the repo default. A named
+lock directory is opened as named: whoever names it places it, and in a
+container it is the bind mount of the host's ``var/guarded_run``. A link, a hard link, a FIFO or anything else that is
 not such a file is refused with its path named: the run does not start, and
 nothing is read or written through it.
 
@@ -272,7 +274,7 @@ itself (an ``OSError`` the lock file's open raises) is passed on as it is.
      - ``<path> has <count> hard links; the guarded-run directory holds files only``
    * - FIFO or other non-regular file at the lock file
      - ``<path> is not a regular file; the guarded-run directory holds files only``
-   * - Link at ``guarded_run`` or the target's directory
+   * - Link at the target's directory, or at ``guarded_run`` in the repo default
      - ``<path> is a link; a guarded-run directory is never a link``
    * - Something other than a directory at ``guarded_run`` or the target's directory
      - ``<path> is not a directory``

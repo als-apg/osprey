@@ -323,13 +323,13 @@ TRIGGERS: list[tuple[str, str, Trigger, Callable[[], list[str | None]]]] = [
         lambda: [_lock_file(), "2"],
     ),
     (
-        "Link at ``guarded_run`` or the target's directory",
+        "Link at the target's directory, or at ``guarded_run`` in the repo default",
         "linked-target-directory",
         _linked(0),
         lambda: [_target_dir()],
     ),
     (
-        "Link at ``guarded_run`` or the target's directory",
+        "Link at the target's directory, or at ``guarded_run`` in the repo default",
         "linked-guarded-run",
         _linked(1),
         lambda: [str(lock_path("live").parents[1])],
