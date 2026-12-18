@@ -99,10 +99,12 @@ class Recorder:
             self._addresses = list(addresses.scalars)
             self._waveforms = list(addresses.waveforms)
             self._stored = dict(addresses.stored)
+            self._slowed = frozenset(addresses.on_reduced_grid)
         else:
             self._addresses = list(addresses)
             self._waveforms = []
             self._stored = {}
+            self._slowed = frozenset()
         self._writer = writer
         self._config_path = Path(config_path)
         self._reader = reader if reader is not None else channel_access_reader(settings)
@@ -147,17 +149,16 @@ class Recorder:
         should_record = facts.virtual_accelerator
         if should_record != self._recording or not self._announced:
             if should_record:
-                reduced = [a for a in self._waveforms if self._is_reduced(a)]
                 logger.info(
                     "Recording %d channels every %ds, %d waveforms every %ds and %d reduced "
-                    "waveforms every %ds into %s.%s: "
+                    "waveforms or images every %ds into %s.%s: "
                     "the `%s` target is this deployment's own virtual accelerator "
                     "(control_system.type=%s).",
                     len(self._addresses),
                     self._settings.cadence_sec,
-                    len(self._waveforms) - len(reduced),
+                    len(self._waveforms) - len(self._slowed),
                     self._settings.tail_cadence_sec,
-                    len(reduced),
+                    len(self._slowed),
                     self._settings.waveform_grid_s,
                     self._settings.database,
                     self._settings.collection,
@@ -254,7 +255,7 @@ class Recorder:
         due = [
             address
             for address in self._waveforms
-            if slot % self._settings.trace_grid_s(self._stored.get(address)) == 0
+            if slot % self._settings.trace_grid_s(address in self._slowed) == 0
         ]
         if not due:
             return False
@@ -325,11 +326,6 @@ class Recorder:
                         value,
                     )
         return values
-
-    def _is_reduced(self, address: str) -> bool:
-        """Whether the size rule stores this waveform as block means."""
-        stored = self._stored.get(address)
-        return stored is not None and bool(stored.reduced)
 
     async def _read_waveforms(self, addresses: Sequence[str]) -> dict[str, npt.NDArray[Any]]:
         """The traces of ``addresses`` that answered, each flat and in the type it was read in.

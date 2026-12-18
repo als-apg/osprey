@@ -1556,10 +1556,10 @@ presence is the decision, not its contents.
        reduction (see :ref:`va-archive-waveform-size`).
    * - ``waveform_reduced_elements``
      - ``waveform_max_elements``
-     - The most elements the block means of a waveform above
+     - The most elements the block means of a waveform larger than
        ``waveform_max_elements`` may have, at most that limit. The limit says
-       which waveform is reduced, this key to what: a waveform at the limit or
-       below is archived whole (see :ref:`va-archive-waveform-size`).
+       which waveform is reduced, this key to what: a waveform no larger than
+       the limit is archived whole (see :ref:`va-archive-waveform-size`).
    * - ``waveform_reduced_cadence_sec``
      - ``tail_cadence_sec``
      - Seconds between the archived traces of a waveform stored as block means.
@@ -1568,6 +1568,15 @@ presence is the decision, not its contents.
        follow it, every trace is kept for ``retention_days``, and the build
        states what the archived waveforms cost (see
        :ref:`va-archive-waveform-cadence`).
+   * - ``waveform_reduce_images``
+     - ``false``
+     - Whether an image, a waveform whose ``shape`` has two or more axes longer
+       than one, is archived by its dimensions and not by its size: as block
+       means of at most ``waveform_reduced_elements`` elements (whole where it
+       has no more), every ``waveform_reduced_cadence_sec``, whatever
+       ``waveform_max_elements`` and ``waveform_oversize`` say. It needs
+       ``waveform_reduced_elements``. A waveform of one axis keeps the rule of
+       its size (see :ref:`va-archive-waveform-images`).
    * - ``freshness_channel``
      - derived
      - Canary channel for a derived ``archiver_freshness`` health check. The

@@ -326,6 +326,7 @@ VIEWS: tuple[View, ...] = (
             "va_archiver.waveform_oversize",
             "va_archiver.waveform_reduced_elements",
             "va_archiver.waveform_reduced_cadence_sec",
+            "va_archiver.waveform_reduce_images",
             "va_archiver.retention_days",
             "va_archiver.hot_span_hours",
             "va_archiver.hot_cadence_sec",

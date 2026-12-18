@@ -210,6 +210,16 @@ class VAArchiverConfig:
     Stated lower, an image is archived as a thumbnail while every waveform at
     the limit or below is still archived whole."""
 
+    waveform_reduce_images: bool = False
+    """Whether an image, a waveform of two or more axes longer than one, is
+    archived by its dimensions and not by its size: as block means of at most
+    :attr:`waveform_reduced_elements` elements, each axis cut by the same
+    factor (whole where it has no more elements than that), at
+    :attr:`waveform_reduced_cadence_sec`, whatever
+    :attr:`waveform_max_elements` and :attr:`waveform_oversize` say. It needs
+    :attr:`waveform_reduced_elements`. A waveform of one axis keeps the rule
+    of its size."""
+
     waveform_reduced_cadence_sec: int | None = None
     """Seconds between the archived traces of a waveform stored as block
     means. A whole multiple of :attr:`tail_cadence_sec`; unstated, it is the
@@ -379,6 +389,14 @@ def parse_va_archiver_block(
     for key in _OPTIONAL_INT_KEYS:
         if block.get(key) is not None:
             values[key] = _parse_int(block[key], key, problems)
+    if "waveform_reduce_images" in block:
+        if isinstance(block["waveform_reduce_images"], bool):
+            values["waveform_reduce_images"] = block["waveform_reduce_images"]
+        else:
+            problems.append(
+                f"'waveform_reduce_images' must be true or false "
+                f"(got {block['waveform_reduce_images']!r})"
+            )
     if "memory" in block:
         values["memory"] = _parse_memory_value(block["memory"], problems)
     for optional in ("host", "freshness_channel"):
@@ -487,6 +505,12 @@ def va_archiver_errors(
                 f"waveform_max_elements ({cfg.waveform_max_elements}): a waveform is "
                 f"reduced only above that limit, and never to more elements than it"
             )
+
+    if cfg.waveform_reduce_images and reduced is None:
+        errors.append(
+            "va_archiver.waveform_reduce_images needs waveform_reduced_elements: the most "
+            "elements an image is archived with"
+        )
 
     # A trace sits on an instant of the tail grid, beside a snapshot of the
     # scalars, and lives as long as that snapshot does.
@@ -710,6 +734,8 @@ def va_archiver_config_overrides(va_archiver: VAArchiverConfig | None) -> dict[s
     for knob in _OPTIONAL_INT_KEYS:
         if getattr(cfg, knob) is not None:
             overrides[f"{KNOBS_CONFIG_PREFIX}.{knob}"] = getattr(cfg, knob)
+    if cfg.waveform_reduce_images:
+        overrides[f"{KNOBS_CONFIG_PREFIX}.waveform_reduce_images"] = True
     return overrides
 
 

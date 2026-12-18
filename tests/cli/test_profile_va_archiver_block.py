@@ -1110,6 +1110,36 @@ def test_a_reduced_size_above_the_limit_or_below_one_is_refused() -> None:
     assert "waveform_reduced_elements" in _parse_refusal({"waveform_reduced_elements": "small"})
 
 
+def test_images_are_stored_by_their_size_unless_the_block_says_otherwise() -> None:
+    default = parse_va_archiver_block({"name": "Facility", "va_archiver": {}})
+    asked = parse_va_archiver_block(
+        {
+            "name": "Facility",
+            "va_archiver": {"waveform_reduce_images": True, "waveform_reduced_elements": 16_000},
+        }
+    )
+
+    assert default is not None and asked is not None
+    assert default.waveform_reduce_images is False
+    assert asked.waveform_reduce_images is True
+    assert _errors(waveform_reduce_images=True, waveform_reduced_elements=16_000) == []
+    # Rendered only where it is on, so a profile without it renders as before.
+    key = f"{KNOBS_CONFIG_PREFIX}.waveform_reduce_images"
+    assert key not in va_archiver_config_overrides(VAArchiverConfig())
+    assert va_archiver_config_overrides(asked)[key] is True
+
+
+def test_the_image_rule_needs_the_reduced_size_and_a_true_or_false() -> None:
+    assert _errors(waveform_reduce_images=True) == [
+        "va_archiver.waveform_reduce_images needs waveform_reduced_elements: the most "
+        "elements an image is archived with"
+    ]
+    for value in ("yes", 1, None):
+        assert "'waveform_reduce_images' must be true or false" in _parse_refusal(
+            {"waveform_reduce_images": value}
+        )
+
+
 def test_the_block_and_the_seed_refuse_the_same_reduced_sizes() -> None:
     from osprey_connectors.simulation.archive import SeedKnobs
 

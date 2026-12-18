@@ -353,6 +353,12 @@ class SeedKnobs:
     #: a whole multiple of ``tail_cadence_sec``. ``None`` is the tail cadence
     #: itself, at which a waveform stored whole is always archived.
     waveform_reduced_cadence_sec: int | None = None
+    #: Whether an image, a waveform of two or more axes longer than one, is
+    #: stored by its dimensions and not by its size: as block means of at most
+    #: ``waveform_reduced_elements`` elements (whole where it has no more), at
+    #: the cadence of the reduced waveforms, whatever ``waveform_max_elements``
+    #: and ``waveform_oversize`` say.
+    waveform_reduce_images: bool = False
 
     @classmethod
     def from_config(cls, config: Mapping[str, object]) -> SeedKnobs:
@@ -386,6 +392,11 @@ class SeedKnobs:
                 values[name] = raw
 
         shipped = cls()
+        reduce_images = block.get("waveform_reduce_images", shipped.waveform_reduce_images)
+        if not isinstance(reduce_images, bool):
+            raise ValueError(
+                f"va_archiver.waveform_reduce_images must be true or false (got {reduce_images!r})"
+            )
 
         def knob(name: str) -> int:
             default: int = getattr(shipped, name)
@@ -400,6 +411,7 @@ class SeedKnobs:
             waveform_oversize=str(block.get("waveform_oversize", shipped.waveform_oversize)),
             waveform_reduced_elements=values.get("waveform_reduced_elements"),
             waveform_reduced_cadence_sec=values.get("waveform_reduced_cadence_sec"),
+            waveform_reduce_images=reduce_images,
         )
         knobs.validate()
         return knobs
@@ -446,6 +458,11 @@ class SeedKnobs:
                 f"va_archiver.waveform_reduced_elements ({self.waveform_reduced_elements}) "
                 f"must be between 1 and waveform_max_elements ({self.waveform_max_elements})"
             )
+        if self.waveform_reduce_images and self.waveform_reduced_elements is None:
+            raise ValueError(
+                "va_archiver.waveform_reduce_images needs va_archiver.waveform_reduced_elements: "
+                "the most elements an image is stored with"
+            )
         cadence = self.waveform_reduced_cadence_sec
         if cadence is not None and (cadence < 1 or cadence % self.tail_cadence_sec):
             raise ValueError(
@@ -462,6 +479,12 @@ class SeedKnobs:
         that brings it to ``waveform_reduced_elements`` or below (to
         ``waveform_max_elements`` where that is not stated).
 
+        Under ``waveform_reduce_images`` an image is stored by its dimensions
+        instead: as block means of at most ``waveform_reduced_elements``
+        elements, each axis cut by the same factor, or whole where it has no
+        more elements than that. It is never left out. A waveform with one
+        axis longer than one is no image and keeps the rule above.
+
         Args:
             channel: The channel's address, for the error.
             shape: The channel's shape.
@@ -475,9 +498,11 @@ class SeedKnobs:
         if not lengths or any(type(n) is not int or n < 1 for n in lengths):
             raise ValueError(f"waveform {channel} states the shape {list(shape)!r}")
         elements = math.prod(lengths)
-        if elements <= self.waveform_max_elements:
+        by_dimension = self._reduced_by_dimension(lengths)
+        whole_up_to = self._reduced_limit if by_dimension else self.waveform_max_elements
+        if elements <= whole_up_to:
             stored = StoredWaveform(lengths, (1,) * len(lengths))
-        elif self.waveform_oversize == "omit":
+        elif self.waveform_oversize == "omit" and not by_dimension:
             return None
         else:
             factor = _reduction_factor(lengths, self._reduced_limit)
@@ -490,6 +515,21 @@ class SeedKnobs:
                 "va_archiver.waveform_max_elements"
             )
         return stored
+
+    def waveform_on_reduced_grid(self, stored: StoredWaveform) -> bool:
+        """Whether a waveform stored as ``stored`` has the cadence of the reduced waveforms.
+
+        One stored as block means has, and so has every image under
+        ``waveform_reduce_images``, one small enough to be stored whole
+        included: the images of an archive are then on one grid. Its traces
+        are :attr:`waveform_grid_s` apart, those of any other waveform
+        ``tail_cadence_sec``. The seed and the recorder both ask here.
+        """
+        return stored.reduced or self._reduced_by_dimension(stored.shape)
+
+    def _reduced_by_dimension(self, shape: Sequence[int]) -> bool:
+        """Whether ``shape`` is an image that ``waveform_reduce_images`` stores by its dimensions."""
+        return self.waveform_reduce_images and sum(length > 1 for length in shape) >= 2
 
     @property
     def _reduced_limit(self) -> int:
@@ -527,11 +567,16 @@ class SeedKnobs:
             if self.waveform_reduced_elements is None
             else f", va_archiver.waveform_reduced_elements: {self.waveform_reduced_elements:,}"
         )
+        if self._reduced_by_dimension(stored.shape):
+            why = "is an image"
+            rule = "va_archiver.waveform_reduce_images: true"
+        else:
+            why = f"is above {limit}"
+            rule = "va_archiver.waveform_oversize: downsample"
         return (
-            f"waveform {channel} ({size}) is above {limit} and is archived as block means: "
+            f"waveform {channel} ({size}) {why} and is archived as block means: "
             f"factors {list(stored.factors)}, stored shape {list(stored.stored_shape)}, "
-            f"{math.prod(stored.stored_shape):,} elements "
-            f"(va_archiver.waveform_oversize: downsample{target})"
+            f"{math.prod(stored.stored_shape):,} elements ({rule}{target})"
         )
 
     @property
@@ -539,8 +584,10 @@ class SeedKnobs:
         """Seconds between the stored traces of a waveform stored as block means.
 
         ``waveform_reduced_cadence_sec``, or the tail cadence where it is not
-        stated. A waveform stored whole is archived at the tail cadence
-        whatever this says. Either way a whole multiple of the tail cadence: a
+        stated. It is also the cadence of every image under
+        ``waveform_reduce_images``, one small enough to be stored whole
+        included. Any other waveform stored whole is archived at the tail
+        cadence whatever this says. Either way a whole multiple of the tail cadence: a
         stored trace sits on an instant that also holds a snapshot of the
         scalars, and it lives out the retention span as that snapshot does.
         The dense tier holds no traces.
@@ -552,15 +599,17 @@ class SeedKnobs:
     def waveform_cost_notes(self, shapes: Mapping[str, Sequence[int]]) -> list[str]:
         """What the archive of these waveform channels costs, as lines for a person.
 
-        The first line states the cadence in force and the documents it makes
-        of one channel over the retention span. One line follows per channel
-        stored as block means, with its documents and their size, and one for
-        all archived waveforms together. Where the reduced waveforms have a
-        cadence of their own, the first line is theirs, and a line after
-        theirs states the tail cadence, the documents and the size of the
-        waveforms stored whole. Sizes are of the documents as the store
-        receives them, before it compresses them. The last line is a warning
-        when the total is above 100 GB.
+        Where every archived waveform is on the tail grid and none is stored
+        by its dimensions, the first line states that cadence and the
+        documents it makes of one channel over the retention span. Otherwise
+        the first line counts the waveforms on the grid of the reduced ones,
+        how many of them are there as images and how many for being above the
+        limit, with their cadence, documents and size, and a later line does
+        the same for the waveforms on the tail grid. One line per channel
+        stored as block means states its documents and their size, and one
+        line all archived waveforms together. Sizes are of the documents as
+        the store receives them, before it compresses them. The last line is
+        a warning when the total is above 100 GB.
 
         Args:
             shapes: The shape of each waveform channel of the archive.
@@ -572,52 +621,70 @@ class SeedKnobs:
             ValueError: As :meth:`stored_waveform`.
         """
         self.validate()
-        tail_instants = self.retention_s // self.tail_cadence_sec
-        whole = 0
-        whole_size = 0
-        reduced_size = 0
+        sizes = {True: 0, False: 0}  # on the grid of the reduced waveforms, or not
+        images = 0
+        above = 0
+        others = 0
         reduced: list[str] = []
         for channel in sorted(shapes):
             stored = self.stored_waveform(channel, shapes[channel])
             if stored is None:
                 continue
+            slowed = self.waveform_on_reduced_grid(stored)
             instants = self.retention_s // _trace_grid_s(self, stored)
             size = instants * _trace_bytes(math.prod(stored.stored_shape))
+            sizes[slowed] += size
+            if self._reduced_by_dimension(stored.shape):
+                images += 1
+            elif slowed:
+                above += 1
+            else:
+                others += 1
             if stored.reduced:
-                reduced_size += size
                 reduced.append(
                     f"waveform {channel}: {instants:,} documents of "
                     f"{list(stored.stored_shape)} block means, about {_readable_bytes(size)}"
                 )
-            else:
-                whole += 1
-                whole_size += size
-        archived = whole + len(reduced)
+        archived = images + above + others
         if not archived:
             return []
         span = f"over {self.retention_days} days"
         tail = f"every {self.tail_cadence_sec:,} s (va_archiver.tail_cadence_sec)"
-        if reduced and self.waveform_grid_s != self.tail_cadence_sec:
+        tail_instants = self.retention_s // self.tail_cadence_sec
+        slowed_count = images + above
+        if slowed_count and (images or self.waveform_grid_s != self.tail_cadence_sec):
+            every = (
+                tail
+                if self.waveform_reduced_cadence_sec is None
+                else f"every {self.waveform_grid_s:,} s (va_archiver.waveform_reduced_cadence_sec)"
+            )
+            why = " and ".join(
+                part
+                for part, count in (
+                    (f"{images} as image{_s(images)} (va_archiver.waveform_reduce_images)", images),
+                    (f"{above} above va_archiver.waveform_max_elements", above),
+                )
+                if count
+            )
             lines = [
-                f"a waveform stored as block means is archived every {self.waveform_grid_s:,} s "
-                f"(va_archiver.waveform_reduced_cadence_sec) {span}: "
-                f"{self.retention_s // self.waveform_grid_s:,} documents a channel",
+                f"{slowed_count} waveform{_s(slowed_count)} {_are(slowed_count)} archived {every} "
+                f"{span}, {why}: {self.retention_s // self.waveform_grid_s:,} documents a "
+                f"channel, about {_readable_bytes(sizes[True])}",
                 *reduced,
             ]
-            if whole:
+            if others:
                 lines.append(
-                    f"{whole} waveform{'s' if whole != 1 else ''} stored whole "
-                    f"{'are' if whole != 1 else 'is'} archived {tail}: "
-                    f"{tail_instants:,} documents a channel, about {_readable_bytes(whole_size)}"
+                    f"{others} other waveform{_s(others)} {_are(others)} archived whole {tail}: "
+                    f"{tail_instants:,} documents a channel, about {_readable_bytes(sizes[False])}"
                 )
         else:
             lines = [
                 f"a waveform is archived {tail} {span}: {tail_instants:,} documents a channel",
                 *reduced,
             ]
-        total = whole_size + reduced_size
+        total = sizes[True] + sizes[False]
         lines.append(
-            f"{archived} archived waveform{'s' if archived != 1 else ''}: about "
+            f"{archived} archived waveform{_s(archived)}: about "
             f"{_readable_bytes(total)} before the store compresses it"
         )
         if total > _WAVEFORM_WARN_BYTES:
@@ -625,8 +692,9 @@ class SeedKnobs:
                 f"warning: the waveform archive is above {_readable_bytes(_WAVEFORM_WARN_BYTES)}"
                 "; raise va_archiver.waveform_reduced_cadence_sec or lower "
                 "va_archiver.waveform_reduced_elements for the waveforms stored as block "
-                "means, lower va_archiver.waveform_max_elements so that more are, or "
-                "shorten va_archiver.retention_days"
+                "means, set va_archiver.waveform_reduce_images or lower "
+                "va_archiver.waveform_max_elements so that more are, or shorten "
+                "va_archiver.retention_days"
             )
         return lines
 
@@ -644,10 +712,21 @@ class SeedKnobs:
 def _trace_grid_s(knobs: SeedKnobs, stored: StoredWaveform) -> int:
     """Seconds between the stored traces of a waveform stored as ``stored``.
 
-    The tail cadence for a waveform stored whole;
-    :attr:`SeedKnobs.waveform_grid_s` for one stored as block means.
+    :attr:`SeedKnobs.waveform_grid_s` for one on the grid of the reduced
+    waveforms (:meth:`SeedKnobs.waveform_on_reduced_grid`), the tail cadence
+    for any other.
     """
-    return knobs.waveform_grid_s if stored.reduced else knobs.tail_cadence_sec
+    if knobs.waveform_on_reduced_grid(stored):
+        return knobs.waveform_grid_s
+    return knobs.tail_cadence_sec
+
+
+def _s(count: int) -> str:
+    return "" if count == 1 else "s"
+
+
+def _are(count: int) -> str:
+    return "is" if count == 1 else "are"
 
 
 def _trace_bytes(elements: int) -> int:
@@ -1299,7 +1378,8 @@ def seed_fingerprint(
     on every deploy and would make the comparison a coin flip.
 
     The waveform knobs are ``None`` at their defaults (the reduced size while
-    it is the limit, the reduced cadence while it is the tail cadence), which
+    it is the limit, the reduced cadence while it is the tail cadence, the
+    image rule while it is off), which
     is also what a manifest written before they existed answers for them: a
     store seeded without them still matches until a profile moves one of them.
 
@@ -1328,6 +1408,7 @@ def seed_fingerprint(
         "waveform_reduced_cadence_sec": (
             None if knobs.waveform_grid_s == knobs.tail_cadence_sec else knobs.waveform_grid_s
         ),
+        "waveform_reduce_images": _unless_default(knobs, "waveform_reduce_images"),
         "compression": compression,
         "shape_version": pulse.SHAPE_VERSION,
         "topoff_shape_version": topoff.SHAPE_VERSION,
@@ -1551,9 +1632,10 @@ def seed_base(
     same chunk loop and so also before the manifest. Each is stored as
     :meth:`SeedKnobs.stored_waveform` says: a channel above
     ``waveform_max_elements`` is left out or stored as block means, and the
-    log names it. A waveform stored whole has a trace at every instant of the
-    tail cadence, one stored as block means at every instant of
-    :attr:`SeedKnobs.waveform_grid_s`. A waveform without a ``pulse`` seed holds one trace over the
+    log names it. A waveform stored as block means, and any image under
+    ``waveform_reduce_images``, has a trace at every instant of
+    :attr:`SeedKnobs.waveform_grid_s`; any other at every instant of the tail
+    cadence. A waveform without a ``pulse`` seed holds one trace over the
     whole window, so its stored trace is computed and encoded once, and each
     of its documents is that encoding between a date and an expiry.
 

@@ -92,6 +92,7 @@ def test_the_view_is_handed_the_rule_and_the_grid_and_nothing_else_of_the_block(
         "va_archiver.tail_cadence_sec",
         "va_archiver.waveform_max_elements",
         "va_archiver.waveform_oversize",
+        "va_archiver.waveform_reduce_images",
         "va_archiver.waveform_reduced_cadence_sec",
         "va_archiver.waveform_reduced_elements",
     ]
@@ -113,17 +114,52 @@ def test_the_build_states_what_a_reduced_waveform_costs_at_the_cadence_in_force(
     printed = " ".join(capsys.readouterr().err.split())
 
     assert (
-        "a waveform stored as block means is archived every 3,600 s "
-        "(va_archiver.waveform_reduced_cadence_sec) over 2 days: 48 documents a channel"
+        "1 waveform is archived every 3,600 s (va_archiver.waveform_reduced_cadence_sec) "
+        "over 2 days, 1 above va_archiver.waveform_max_elements: 48 documents a channel, "
+        "about 8.0 kB"
     ) in printed
     assert f"waveform {IMAGE}: 48 documents of [2, 3] block means, about 8.0 kB" in printed
     # The line of four is at the limit or below: whole, at the tail cadence.
     assert (
-        "1 waveform stored whole is archived every 60 s (va_archiver.tail_cadence_sec): "
+        "1 other waveform is archived whole every 60 s (va_archiver.tail_cadence_sec): "
         "2,880 documents a channel, about 414.7 kB"
     ) in printed
     assert "2 archived waveforms: about 422.7 kB before the store compresses it" in printed
     assert "warning" not in printed
+
+
+def test_the_build_counts_the_images_stored_by_their_dimensions(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The image is below the limit and no mode asks for block means: the
+    key alone reduces it and puts it on the reduced grid."""
+    _render(
+        tmp_path,
+        {
+            "retention_days": 2,
+            "waveform_reduce_images": True,
+            "waveform_reduced_elements": 6,
+            "waveform_reduced_cadence_sec": 3600,
+        },
+    )
+
+    printed = " ".join(capsys.readouterr().err.split())
+
+    assert (
+        f"waveform {IMAGE} (24 elements, shape [4, 6]) is an image and is archived as block "
+        "means: factors [2, 2], stored shape [2, 3], 6 elements "
+        "(va_archiver.waveform_reduce_images: true, va_archiver.waveform_reduced_elements: 6)"
+    ) in printed
+    assert (
+        "1 waveform is archived every 3,600 s (va_archiver.waveform_reduced_cadence_sec) "
+        "over 2 days, 1 as image (va_archiver.waveform_reduce_images): 48 documents a "
+        "channel, about 8.0 kB"
+    ) in printed
+    assert (
+        "1 other waveform is archived whole every 60 s (va_archiver.tail_cadence_sec): "
+        "2,880 documents a channel, about 414.7 kB"
+    ) in printed
+    assert "2 archived waveforms: about 422.7 kB before the store compresses it" in printed
 
 
 def test_the_build_states_the_reduced_size_the_block_asks_for(

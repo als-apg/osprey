@@ -2005,18 +2005,18 @@ The seed and the recorder follow the key alike. Every trace is kept for
 ``retention_days``; the hot span holds no denser traces, as before. Changing
 the key changes what the archive holds, so the next ``osprey up`` reseeds it.
 
-Where a waveform is stored as block means, ``osprey build`` states the cadence
-in force, the documents it makes of one channel over the retention window and
+Where a waveform is stored as block means, ``osprey build`` states what the
+archived waveforms cost: the documents of each over the retention window and
 their size as the store receives them, before it compresses them. Where the
-reduced waveforms have a cadence of their own, one more line states the
-cadence, the documents and the size of the waveforms archived whole; here, an
-image and a trace of 1,024 elements:
+reduced waveforms have a cadence of their own, the first line counts them,
+with that cadence and their size together, and a later line does the same for
+the waveforms archived whole; here, an image and a trace of 1,024 elements:
 
 .. code-block:: text
 
-   a waveform stored as block means is archived every 3,600 s (va_archiver.waveform_reduced_cadence_sec) over 30 days: 720 documents a channel
+   1 waveform is archived every 3,600 s (va_archiver.waveform_reduced_cadence_sec) over 30 days, 1 above va_archiver.waveform_max_elements: 720 documents a channel, about 148.2 MB
    waveform CAM:image: 720 documents of [104, 139] block means, about 148.2 MB
-   1 waveform stored whole is archived every 60 s (va_archiver.tail_cadence_sec): 43,200 documents a channel, about 575.7 MB
+   1 other waveform is archived whole every 60 s (va_archiver.tail_cadence_sec): 43,200 documents a channel, about 575.7 MB
    2 archived waveforms: about 723.9 MB before the store compresses it
 
 The build warns, and goes on, where the archived waveforms together are above
@@ -2039,6 +2039,59 @@ volume should be given on purpose. The seed job logs the same lines.
    store receives it, 86 GB over the same 30 days. The build's last line counts
    those too. Lower ``waveform_max_elements`` below such a trace to have it
    reduced and slowed with the images.
+
+.. _va-archive-waveform-images:
+
+Images as thumbnails, whatever their size
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The size of a waveform does not say whether it is an image: a camera frame of
+300 x 300 pixels has fewer elements than a trace of 131,072 samples, so no
+``waveform_max_elements`` reduces the one and keeps the other whole. One more
+key tells them apart by their dimensions:
+
+.. code-block:: yaml
+
+   va_archiver:
+     waveform_reduce_images: true
+     waveform_reduced_elements: 16000       # an image: at most this many block means
+     waveform_reduced_cadence_sec: 3600     # and one trace of it an hour
+
+``waveform_reduce_images`` is ``false`` unless the block states it, and a
+block without it archives every waveform as the sections above say. Set to
+``true``, it changes what happens to an **image**, a waveform whose ``shape``
+has two or more axes longer than one:
+
+- an image of more than ``waveform_reduced_elements`` elements is archived as
+  block means of at most that many, whatever ``waveform_max_elements`` and
+  ``waveform_oversize`` say. It is never left out. Each axis is cut by the
+  same factor, as for any reduced waveform, so the stored trace is an image of
+  the same number of axes and nearly the same aspect ratio;
+- an image of no more elements than that is archived whole;
+- either way it is archived every ``waveform_reduced_cadence_sec``
+  (``tail_cadence_sec`` where that is left out), so all the images of an
+  archive are on one grid.
+
+A waveform with one axis longer than one (``[131072]``, and ``[1, 131072]``
+too) is no image, and the key changes nothing of it: whole at
+``tail_cadence_sec`` up to ``waveform_max_elements``, and above it what
+``waveform_oversize`` says. The key needs ``waveform_reduced_elements``; the
+build refuses a block that states the one without the other.
+
+The build names each reduced image and counts, in its first line, how many
+waveforms are on the reduced grid as images and how many for being above the
+limit; here, two cameras and a trace of 1,024 elements:
+
+.. code-block:: text
+
+   2 waveforms are archived every 3,600 s (va_archiver.waveform_reduced_cadence_sec) over 30 days, 2 as images (va_archiver.waveform_reduce_images): 720 documents a channel, about 248.3 MB
+   waveform CAM:image: 720 documents of [104, 139] block means, about 148.2 MB
+   waveform CAM:spot: 720 documents of [100, 100] block means, about 100.1 MB
+   1 other waveform is archived whole every 60 s (va_archiver.tail_cadence_sec): 43,200 documents a channel, about 575.7 MB
+   3 archived waveforms: about 824.0 MB before the store compresses it
+
+The seed and the recorder follow the key alike, and changing it reseeds the
+archive on the next ``osprey up``.
 
 What the archive will not claim
 -------------------------------

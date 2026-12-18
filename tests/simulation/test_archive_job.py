@@ -725,6 +725,7 @@ def test_a_knob_the_image_s_seed_lacks_is_dropped_at_its_default_and_refused_whe
         "waveform_oversize": "omit",
         "waveform_reduced_elements": None,
         "waveform_reduced_cadence_sec": None,
+        "waveform_reduce_images": False,
     }
 
     assert _knobs_this_seed_takes(stated, Older) == {"retention_days": 7}
@@ -737,3 +738,5 @@ def test_a_knob_the_image_s_seed_lacks_is_dropped_at_its_default_and_refused_whe
         _knobs_this_seed_takes({**stated, "waveform_reduced_cadence_sec": 3600}, Older)
     with pytest.raises(ValueError, match=r"va_archiver\.waveform_reduced_elements.*osprey build"):
         _knobs_this_seed_takes({**stated, "waveform_reduced_elements": 16_000}, Older)
+    with pytest.raises(ValueError, match=r"va_archiver\.waveform_reduce_images.*osprey build"):
+        _knobs_this_seed_takes({**stated, "waveform_reduce_images": True}, Older)

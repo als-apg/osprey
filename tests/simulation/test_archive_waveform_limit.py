@@ -824,6 +824,147 @@ def test_a_store_seeded_while_the_cadence_slowed_every_waveform_is_seeded_again(
 
 
 # ---------------------------------------------------------------------------
+# Images stored by their dimensions
+# ---------------------------------------------------------------------------
+
+
+def _images(**rule: Any) -> SeedKnobs:
+    return _knobs(waveform_reduce_images=True, **rule)
+
+
+def test_an_image_is_stored_by_its_size_unless_the_block_says_otherwise():
+    from osprey.cli.build_profile_archiver import VAArchiverConfig
+
+    assert VAArchiverConfig().waveform_reduce_images is False
+    assert SeedKnobs().waveform_reduce_images is False
+    # Both other keys stated, the image below the limit: whole, at the tail cadence.
+    knobs = _hourly(waveform_reduced_elements=2)
+    stored = knobs.stored_waveform(IMAGE, [3, 5])
+    assert not stored.reduced
+    assert not knobs.waveform_on_reduced_grid(stored)
+
+
+@pytest.mark.parametrize(
+    ("shape", "stored_shape"),
+    [
+        # An image, whatever the limit and the mode say: at most 16,000 elements.
+        ([1038, 1390], (104, 139)),
+        ([1036, 1391], (104, 140)),
+        ([1250, 1880], (97, 145)),
+        ([342, 1300], (57, 217)),
+        ([300, 300], (100, 100)),
+        ([3, 300, 300], (1, 100, 100)),
+        # An image of no more elements than that: whole.
+        ([100, 160], (100, 160)),
+        ([3, 5], (3, 5)),
+        # One axis longer than one is no image: the rule of its size.
+        ([131_072], (131_072,)),
+        ([1, 131_072], (1, 131_072)),
+        ([26_240, 1], (26_240, 1)),
+        ([500_000], (500_000,)),
+    ],
+)
+def test_an_image_is_reduced_whatever_its_size_and_a_trace_is_not(shape, stored_shape):
+    knobs = SeedKnobs(waveform_reduce_images=True, waveform_reduced_elements=16_000)
+
+    stored = knobs.stored_waveform(IMAGE, shape)
+
+    assert stored.stored_shape == stored_shape
+    assert len(stored.stored_shape) == len(shape)
+    image = sum(n > 1 for n in shape) >= 2
+    assert not image or np.prod(stored.stored_shape) <= 16_000
+    assert stored.reduced == (image and np.prod(shape) > 16_000)
+    assert knobs.waveform_on_reduced_grid(stored) == image
+
+
+def test_a_trace_above_the_limit_keeps_the_mode_and_an_image_is_never_left_out():
+    omit = SeedKnobs(waveform_reduce_images=True, waveform_reduced_elements=16_000)
+    downsample = SeedKnobs(
+        waveform_reduce_images=True,
+        waveform_reduced_elements=16_000,
+        waveform_oversize="downsample",
+    )
+
+    assert omit.stored_waveform(LINE, [1_000_000]) is None
+    assert downsample.stored_waveform(LINE, [1_000_000]).stored_shape == (15_874,)
+    assert omit.stored_waveform(IMAGE, [1250, 1880]) == downsample.stored_waveform(
+        IMAGE, [1250, 1880]
+    )
+    assert downsample.waveform_on_reduced_grid(downsample.stored_waveform(LINE, [1_000_000]))
+
+
+def test_the_image_rule_is_read_from_a_rendered_config_and_needs_the_reduced_size():
+    block = {**SMALL, "waveform_reduced_elements": 2, "waveform_reduce_images": True}
+
+    assert SeedKnobs.from_config({"va_archiver": block}) == _images(waveform_reduced_elements=2)
+    assert SeedKnobs.from_config({"va_archiver": {**SMALL, "waveform_reduce_images": False}}) == (
+        _knobs()
+    )
+    with pytest.raises(ValueError, match=r"waveform_reduce_images needs va_archiver.waveform_r"):
+        SeedKnobs.from_config({"va_archiver": {**SMALL, "waveform_reduce_images": True}})
+    with pytest.raises(ValueError, match=r"waveform_reduce_images must be true or false"):
+        SeedKnobs.from_config({"va_archiver": {**block, "waveform_reduce_images": "yes"}})
+
+
+def test_the_note_says_an_image_is_reduced_for_being_one():
+    note = SeedKnobs(waveform_reduce_images=True, waveform_reduced_elements=16_000).waveform_note(
+        IMAGE, [300, 300]
+    )
+
+    assert note == (
+        f"waveform {IMAGE} (90,000 elements, shape [300, 300]) is an image and is archived "
+        "as block means: factors [3, 3], stored shape [100, 100], 10,000 elements "
+        "(va_archiver.waveform_reduce_images: true, va_archiver.waveform_reduced_elements: 16,000)"
+    )
+
+
+def test_the_seed_reduces_and_slows_the_image_below_the_limit_and_no_trace(small_archive):
+    """Nothing is above the default limit. The image is block means of at most
+    two elements on the hour, each axis cut; the line is whole at the tail
+    cadence, as without the key."""
+    knobs = _images(waveform_reduced_elements=2, waveform_reduced_cadence_sec=3600)
+
+    _, _, waveforms = _seed(small_archive, knobs)
+    _, _, default = _seed(small_archive, _knobs())
+
+    images = [doc for doc in waveforms.documents if field_name(IMAGE) in doc]
+    lines = [doc for doc in waveforms.documents if field_name(LINE) in doc]
+    assert len(images) == 24
+    assert all(doc[DATE_FIELD].replace(tzinfo=UTC).timestamp() % 3600 == 0 for doc in images)
+    assert images[0][REDUCTION_FIELD]["stored_shape"] == [1, 2]
+    assert images[0][field_name(IMAGE)] == [6.0, 8.5]
+    assert [doc.raw for doc in lines] == [
+        doc.raw for doc in default.documents if field_name(LINE) in doc
+    ]
+
+
+def test_an_image_small_enough_to_be_whole_is_still_on_the_grid_of_the_images(small_archive):
+    knobs = _images(waveform_reduced_elements=15, waveform_reduced_cadence_sec=3600)
+
+    _, _, waveforms = _seed(small_archive, knobs)
+
+    images = [doc for doc in waveforms.documents if field_name(IMAGE) in doc]
+    assert len(images) == 24
+    assert REDUCTION_FIELD not in images[0]
+    assert images[0][field_name(IMAGE)] == [float(n) for n in range(15)]
+    assert len(waveforms.documents) == 24 + INSTANTS
+
+
+def test_the_fingerprint_counts_the_image_rule_only_where_it_is_on():
+    off = seed_fingerprint(_knobs(waveform_reduced_elements=2), [IMAGE], compression="zstd")
+    on = seed_fingerprint(_images(waveform_reduced_elements=2), [IMAGE], compression="zstd")
+
+    assert off["waveform_reduce_images"] is None
+    assert on["waveform_reduce_images"] is True
+
+    collection = StubCollection()
+    older = {key: value for key, value in off.items() if key != "waveform_reduce_images"}
+    _write_manifest(collection, older, seeded_at=T0)
+    assert compare_fingerprint(collection, off).state is SeedState.MATCH
+    assert compare_fingerprint(collection, on).state is SeedState.MISMATCH
+
+
+# ---------------------------------------------------------------------------
 # What the archived waveforms cost
 # ---------------------------------------------------------------------------
 
@@ -838,13 +979,56 @@ def test_the_cost_note_states_each_cadence_the_documents_and_the_size():
     lines = knobs.waveform_cost_notes({IMAGE: FRAME_SHAPE, LINE: [1024], "dev/trace": [131_072]})
 
     assert lines == [
-        "a waveform stored as block means is archived every 3,600 s "
-        "(va_archiver.waveform_reduced_cadence_sec) over 30 days: 720 documents a channel",
+        "1 waveform is archived every 3,600 s (va_archiver.waveform_reduced_cadence_sec) "
+        "over 30 days, 1 above va_archiver.waveform_max_elements: 720 documents a channel, "
+        "about 148.2 MB",
         f"waveform {IMAGE}: 720 documents of [104, 139] block means, about 148.2 MB",
-        "2 waveforms stored whole are archived every 60 s (va_archiver.tail_cadence_sec): "
+        "2 other waveforms are archived whole every 60 s (va_archiver.tail_cadence_sec): "
         "43,200 documents a channel, about 86.4 GB",
         "3 archived waveforms: about 86.5 GB before the store compresses it",
     ]
+
+
+def test_the_cost_note_counts_the_images_and_the_waveforms_above_the_limit():
+    knobs = SeedKnobs(
+        waveform_oversize="downsample",
+        waveform_reduce_images=True,
+        waveform_reduced_elements=16_000,
+        waveform_reduced_cadence_sec=3600,
+    )
+    shapes = {
+        IMAGE: FRAME_SHAPE,
+        "CAM:small": [300, 300],
+        "CAM:thumb": [100, 100],
+        "dev/long": [1_000_000],
+        LINE: [1024],
+    }
+
+    lines = knobs.waveform_cost_notes(shapes)
+
+    assert lines == [
+        "4 waveforms are archived every 3,600 s (va_archiver.waveform_reduced_cadence_sec) "
+        "over 30 days, 3 as images (va_archiver.waveform_reduce_images) and 1 above "
+        "va_archiver.waveform_max_elements: 720 documents a channel, about 511.9 MB",
+        f"waveform {IMAGE}: 720 documents of [104, 139] block means, about 148.2 MB",
+        "waveform CAM:small: 720 documents of [100, 100] block means, about 100.1 MB",
+        "waveform dev/long: 720 documents of [15874] block means, about 163.5 MB",
+        "1 other waveform is archived whole every 60 s (va_archiver.tail_cadence_sec): "
+        "43,200 documents a channel, about 575.7 MB",
+        "5 archived waveforms: about 1.1 GB before the store compresses it",
+    ]
+
+
+def test_the_cost_note_of_images_at_the_tail_cadence_still_counts_them():
+    knobs = SeedKnobs(waveform_reduce_images=True, waveform_reduced_elements=16_000)
+
+    lines = knobs.waveform_cost_notes({IMAGE: [300, 300]})
+
+    assert lines[0] == (
+        "1 waveform is archived every 60 s (va_archiver.tail_cadence_sec) over 30 days, "
+        "1 as image (va_archiver.waveform_reduce_images): 43,200 documents a channel, "
+        "about 6.0 GB"
+    )
 
 
 def test_the_cost_note_of_one_cadence_is_one_line_for_every_waveform():

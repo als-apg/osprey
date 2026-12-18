@@ -1881,9 +1881,68 @@ async def test_only_a_reduced_waveform_is_recorded_at_the_reduced_cadence(tmp_pa
 
     # The grid of each channel is the one the seed stores its traces on.
     knobs = SeedKnobs.from_config(yaml.safe_load(config.read_text(encoding="utf-8")))
-    assert settings.trace_grid_s(channels.stored[IMAGE]) == knobs.waveform_grid_s == 3600
-    assert settings.trace_grid_s(channels.stored["dev/screen/profile"]) == 60
+    assert channels.on_reduced_grid == (IMAGE,)
+    assert knobs.waveform_on_reduced_grid(channels.stored[IMAGE])
+    assert not knobs.waveform_on_reduced_grid(channels.stored["dev/screen/profile"])
+    assert settings.trace_grid_s(True) == knobs.waveform_grid_s == 3600
     assert settings.trace_grid_s() == knobs.tail_cadence_sec == 60
+
+
+@pytest.mark.parametrize(("target", "stored_shape"), [(6, (2, 3)), (24, (4, 6))])
+async def test_an_image_is_recorded_by_its_dimensions_where_the_block_says_so(
+    tmp_path: Path, target: int, stored_shape: tuple[int, int]
+) -> None:
+    """The image is far below the limit. Reduced, or small enough to be
+    stored whole, it is read and stored on the hour; the line at every
+    instant of the tail cadence, as the seed stores them."""
+    _image_view(tmp_path)
+    config = _rule_config(
+        tmp_path / "config.yml",
+        waveform_reduce_images=True,
+        waveform_reduced_elements=target,
+        waveform_reduced_cadence_sec=3600,
+    )
+    channels = resolve_channel_addresses(tmp_path, config_path=config)
+    asked: list[list[str]] = []
+
+    async def read(addresses):
+        waveforms = [a for a in addresses if a != "T:RB"]
+        if waveforms:
+            asked.append(waveforms)
+        values = {"T:RB": 1.0, IMAGE: np.zeros(24), "dev/screen/profile": np.ones(4)}
+        return {a: values[a] for a in addresses}
+
+    recorder = Recorder(
+        settings=load_settings(config),
+        addresses=channels,
+        writer=_RuleWriter(),
+        config_path=config,
+        reader=read,
+    )
+
+    hour = datetime(2026, 8, 10, 12, 0, 0, tzinfo=UTC)
+    for offset in (0, 60, 1800, 3600):
+        await recorder.tick(hour + timedelta(seconds=offset))
+
+    line = ["dev/screen/profile"]
+    assert asked == [[IMAGE, *line], line, line, [IMAGE, *line]]
+    assert channels.stored[IMAGE].stored_shape == stored_shape
+    assert channels.on_reduced_grid == (IMAGE,)
+
+
+def test_a_channel_set_without_the_grid_slows_the_waveforms_it_reduces() -> None:
+    """As a rule from before images were stored by their dimensions answers."""
+    from osprey_connectors.simulation.archive import StoredWaveform
+
+    stored = {
+        IMAGE: StoredWaveform((4, 6), (2, 2)),
+        "dev/screen/profile": StoredWaveform((4,), (1,)),
+    }
+    channels = ChannelSet(
+        ["T:RB", IMAGE, "dev/screen/profile"], [IMAGE, "dev/screen/profile"], stored=stored
+    )
+
+    assert channels.on_reduced_grid == (IMAGE,)
 
 
 async def test_no_read_is_made_at_an_instant_no_waveform_is_due(tmp_path: Path) -> None:

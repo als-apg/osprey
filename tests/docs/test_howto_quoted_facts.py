@@ -169,6 +169,15 @@ def test_the_large_waveform_example_is_the_rule_s_own_words_and_numbers():
     ]
     assert "about 85.8 GB" in whole
 
+    by_dimension = SeedKnobs(
+        **yaml.safe_load(_code_block(VA_PAGE, "yaml", "apart by their dimensions"))["va_archiver"]
+    )
+    counted = _code_block(VA_PAGE, "text", "two cameras and a trace of 1,024 elements:")
+    assert counted.splitlines() == by_dimension.waveform_cost_notes(
+        {"CAM:image": frame, "CAM:spot": [300, 300], "SCOPE:trace": [1024]}
+    )
+    assert not by_dimension.stored_waveform("SCOPE:trace", [1, 131_072]).reduced
+
     smaller = yaml.safe_load(_code_block(VA_PAGE, "yaml", "The third key states it"))
     assert (
         SeedKnobs(**smaller["va_archiver"])
