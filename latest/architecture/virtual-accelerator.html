@@ -66,7 +66,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 17, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 18, 2026"/>
   </head>
   
   
@@ -776,10 +776,10 @@ multi-variable writes, one solve per batch, rollback on a lost closed
 orbit.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">lume-pva-apg[ca,pva]</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">0.2.1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">0.2.2</span></code></p></td>
 <td><p>The serving stack <code class="docutils literal notranslate"><span class="pre">runner.py</span></code> subclasses — <code class="docutils literal notranslate"><span class="pre">pcaspy</span></code> for Channel
 Access, <code class="docutils literal notranslate"><span class="pre">p4p</span></code> for PVAccess.</p>
-<p>Releases 0.1.3 to 0.2.1 add the features OSPREY relies on, listed
+<p>Releases 0.1.3 to 0.2.2 add the features OSPREY relies on, listed
 below the table.</p>
 </td>
 </tr>
@@ -815,6 +815,9 @@ order, so a client reads an array of rows and columns back in that shape.</p></l
 <li><p><strong>0.2.1</strong> hands an array to Channel Access as one typed buffer in the
 channel’s wire type rather than as a list of numbers, so a served image
 costs about its own size in memory, not several times it.</p></li>
+<li><p><strong>0.2.2</strong> shares one PVAccess type object between all variables of the
+same structure rather than building one per variable, which saves about
+9 KB of memory per served channel. Nothing on the wire changes.</p></li>
 </ul>
 <p><code class="docutils literal notranslate"><span class="pre">pcaspy</span></code> publishes wheels for linux-x86_64 only, so the <code class="docutils literal notranslate"><span class="pre">lume-pva-apg</span></code>
 entry that brings it is marked accordingly, and <code class="docutils literal notranslate"><span class="pre">serving/runner.py</span></code> alone is
