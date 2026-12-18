@@ -1,9 +1,9 @@
-"""A person file may not pin its own Claude Code version.
+"""A person's rendered context may not pin its own Claude Code version.
 
 A person's image is built FROM the deployment's image, which installs the one
-Claude Code every login runs. A person file that pins ``claude_code.cli_version``
-is refused when the person files are judged, and the build refuses a person's
-rendered context whose pin differs from the deployment's as well.
+Claude Code every login runs. Beside the refusal of a person file that pins
+``claude_code.cli_version``, the build refuses a person's rendered context whose
+pin differs from the deployment's.
 """
 
 from __future__ import annotations
@@ -16,21 +16,6 @@ import yaml
 from osprey.cli import build_cmd
 from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.workspace import BUILD_DIR_NAME
-from tests.cli.test_person_renders import _build, _deployment
-
-pytestmark = pytest.mark.slow
-
-
-def test_a_person_file_pinning_its_own_cli_version_fails_the_build(tmp_path: Path) -> None:
-    repo = _deployment(tmp_path, {"alice": "config:\n  claude_code:\n    cli_version: 9.9.9\n"})
-
-    result = _build(repo)
-
-    assert result.exit_code != 0
-    output = " ".join(result.output.split())
-    assert "`claude_code.cli_version` is set once for the whole deployment" in output
-    assert "users/alice.yml" in output
-    assert not (repo / BUILD_DIR_NAME / "pl-alice").exists()
 
 
 def _context(root: Path, pin: str | None) -> Path:

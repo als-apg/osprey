@@ -201,6 +201,10 @@ _ATTRIBUTE_KINDS: dict[str, str] = {
     "TimeLag": "rf",
 }
 
+#: The kind :func:`describe` gives a sum's input: a written record naming no
+#: element, no engine attribute and no signal.
+INPUT_KIND = "input"
+
 Deck = str | os.PathLike[str]
 
 _NOTHING_ACTIVE: Mapping[str, Any] = MappingProxyType({})
@@ -895,8 +899,9 @@ def start_values(
     the simulation does not follow the pair) takes it through the setpoint's
     (a readback of a deck property takes that setpoint's start value itself).
     A waveform readback wired to a whole optics output starts as one zero per
-    plane. Any other record that names no element has no start value in the
-    deck and is left out.
+    plane. A sum's input (a record some record's ``sum`` names, naming no
+    element, no engine attribute and no signal) starts at 0. Any other record
+    that names no element has no start value in the deck and is left out.
 
     Args:
         deck: The lattice file.
@@ -969,6 +974,7 @@ def start_values(
             whole_outputs.add(address)
     values: dict[str, float | list[float]] = {}
     pending: list[str] = []
+    summed = _summed(records)
     setpoints: dict[tuple[Any, ...], list[Any]] = {}
     for record in records:
         if field(record, "address") not in readbacks:
@@ -1000,6 +1006,9 @@ def start_values(
             ):
                 raise _stop(deck, record_id, "wiring", f"{address} {scaled}", _SCALED_REMEDY)
             through[address] = (record, driver, _SERVE_READING)
+            continue
+        if address in summed and _is_input(record):
+            values[address] = 0.0
             continue
         physics = _read_element(loaded, deck, record, record_id)
         if physics is None:
@@ -1205,6 +1214,10 @@ def describe(wiring_record: Any) -> Mapping[str, Any]:
     ``shot_status``) are outputs refreshing ``event``; none has a plane, and
     the kind is the signal.
 
+    A setpoint naming no element, no engine attribute and no signal is the
+    input of a sum: its kind is ``input`` and it has no plane. A record's
+    ``sum`` is no part of its description.
+
     A setpoint or readback has a plane only when it steers one: ``KickAngle``
     index 0 is ``x`` and index 1 is ``y``. A chromaticity output refreshes
     ``periodic``, published by the periodic solve alone; every other record
@@ -1235,6 +1248,8 @@ def describe(wiring_record: Any) -> Mapping[str, Any]:
     block = field(wiring_record, "engine")
     attribute = field(block, "attribute")
     if field(wiring_record, "direction") == "write":
+        if _is_input(wiring_record):
+            return _description("setpoint", None, INPUT_KIND)
         return _description("setpoint", _steered_plane(block), _setting_kind(wiring_record))
     if _names_element(wiring_record):
         if _is_monitor_reading(wiring_record):
@@ -1526,6 +1541,37 @@ def _names_element(record: Mapping[str, Any]) -> bool:
     return field(record, "element") is not None or bool(field(record, "slices"))
 
 
+def _sums_on_its_elements(record: Any) -> bool:
+    """Whether a record may sum: a setpoint on an element or slices, of no deck property."""
+    return (
+        field(record, "direction") == "write"
+        and _names_element(record)
+        and turn_settings.signal_of(record) is None
+        and field(field(record, "engine"), "attribute") not in DECK_PROPERTIES
+        and field(field(record, "engine"), "axis") is None
+    )
+
+
+def _summed(records: Iterable[Any]) -> frozenset[str]:
+    """Every address a record's ``sum`` names, as an input or as an address weight."""
+    named: set[str] = set()
+    for record in records:
+        for entry in field(record, "sum") or ():
+            for value in (field(entry, "address"), field(entry, "weight")):
+                if isinstance(value, str):
+                    named.add(value)
+    return frozenset(named)
+
+
+def _is_input(record: Any) -> bool:
+    """Whether a record is a sum's input: naming no element, no engine attribute and no signal."""
+    return (
+        not _names_element(record)
+        and field(field(record, "engine"), "attribute") is None
+        and turn_settings.signal_of(record) is None
+    )
+
+
 def _is_waveform(record: Mapping[str, Any]) -> bool:
     return bool(field(record, "value_type") == "waveform")
 
@@ -1620,6 +1666,12 @@ def build(
       unless its attribute is a deck property such as ``energy``; a
       ``value_type: waveform`` record names neither and reads the whole
       output, read-only, its ``shape`` the deck's number of planes;
+    * a setpoint stating ``sum`` is a sum input: its elements take its own
+      value plus each term's input times its weight, and the readback paired
+      with it reads that sum; a written record a ``sum`` names that names no
+      element, no engine attribute and no signal is a held input
+      (:class:`~osprey.simulation.engines.pyat_variables.InputVariable`),
+      starting at its ``default``;
     * the ring's RF switch (``signal: rf_switch``, a setpoint on a
       turn-by-turn ring only) zeroes every cavity's voltage when written
       zero and restores the deck's otherwise
@@ -1713,6 +1765,7 @@ def build(
     from osprey.simulation.engines.pyat_variables import (
         EV_PER_GEV,
         RF_SWITCH_SIGNAL,
+        InputVariable,
         ReadbackCalibration,
         RFSwitchVariable,
         turn_variable_from_wiring,
@@ -1733,9 +1786,18 @@ def build(
         if entry.get("direction") == "write":
             setpoints.setdefault(_target(entry), []).append(entry)
 
+    summed = _summed(entries)
     channels: list[Any] = []
     for entry in entries:
         address = str(entry["address"])
+        if entry.get("sum") and not _sums_on_its_elements(entry):
+            raise ValueError(
+                f"model {model}: {address} states a sum; only a setpoint on an element or "
+                "slices sums inputs"
+            )
+        if address in summed and address in writes and _is_input(entry):
+            channels.append(InputVariable.from_wiring(entry, **_setting_overrides(entry, active)))
+            continue
         if turn_settings.signal_of(entry) == RF_SWITCH_SIGNAL:
             if prepared.turn_by_turn is None:
                 raise ValueError(

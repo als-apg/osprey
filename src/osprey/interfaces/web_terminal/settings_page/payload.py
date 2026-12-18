@@ -46,7 +46,9 @@ from importlib import resources
 from types import MappingProxyType
 from typing import Any
 
+from osprey.agent_runner.build_artifacts.catalog import PIECE_PLACEHOLDERS
 from osprey.deployment.web_terminals.roster import CHANGE_PROPOSALS_PANEL_ID
+from osprey.interfaces.live_switches import CODE_REVIEW_SWITCH, WATCHDOG_SWITCH
 from osprey.interfaces.web_terminal.claude_memory_service import ASSISTANT_WRITER
 from osprey.interfaces.web_terminal.safety_switches import SafetySwitches
 from osprey.interfaces.web_terminal.settings_page.render_reader import (
@@ -57,6 +59,7 @@ from osprey.interfaces.web_terminal.settings_page.render_reader import (
     change_facts,
     lookup,
 )
+from osprey.services.watchdog.config import INSTRUCTIONS_FILENAME
 from osprey.settings_changes.handles import (
     LIMITS,
     PERSON_SKILL,
@@ -78,6 +81,7 @@ from osprey.settings_changes.judge import (
     person_choice_render_fault,
     row_refusal,
 )
+from osprey.settings_changes.line_words import opening_heading
 from osprey.settings_changes.marks import handle_fields
 from osprey.settings_changes.model import (
     ChangeModelError,
@@ -120,13 +124,22 @@ __all__ = [
     "permissions",
     "refuse_secret",
     "search_index",
+    "unlisted_channel",
 ]
 
 #: Channels per page of the not-listed answers, and per page of the table.
 NOT_LISTED_PAGE = 25
 
-#: The approval policy that runs an action without asking; every other policy asks.
+#: Characters that make a channel name several channels: a limits edit that
+#: names them is a bulk edit, which the change judge refuses.
+_BULK_NAME_CHARACTERS = frozenset("*?[],") | frozenset(" \t\n")
+
+#: The approval policy that runs an action without asking.
 _SKIP = "skip"
+
+#: The approval policy under which an action never runs; every policy other
+#: than this one and :data:`_SKIP` asks.
+_REFUSE = "refuse"
 
 #: The approval hook's own default when ``approval.default_policy`` is unset.
 _DEFAULT_POLICY = "always"
@@ -157,6 +170,9 @@ _FIRST_SCREEN = "first-screen"
 
 #: The copy entry holding a section's first-screen row words.
 _ROW_WORDS = "first_screen"
+
+#: The first screen's copy entry holding the panel's own words.
+_FRAME_WORDS = "frame"
 
 #: The first-screen rows of the settings-changes flow: a login's own requests,
 #: and the requests waiting for the admin.
@@ -549,6 +565,19 @@ def _fixed_served(facts: RenderFacts) -> list[str]:
     return found
 
 
+def _policy_word(copy: Mapping[str, Any], policy: Any) -> str:
+    """How approval ``policy`` reads: never runs, runs without asking, or asks."""
+    if policy == _REFUSE:
+        return str(copy["never"])
+    return str(copy["runs"] if policy == _SKIP else copy["asks"])
+
+
+def _policy_words(reg: SettingsRegistry, copy: Mapping[str, Any]) -> dict[str, str]:
+    """Each approval policy a row's dropdown can offer, with how it reads."""
+    values = (reg.keys["approval.tools"].item or {})["values"]
+    return {str(value): _policy_word(copy, value) for value in values}
+
+
 def _permission_rows(
     facts: RenderFacts, reg: SettingsRegistry, viewer: _Viewer | None = None
 ) -> list[dict[str, Any]]:
@@ -564,18 +593,18 @@ def _permission_rows(
         row = reg.keys.get(dotted)
         label = row.label if row is not None else None
         group = row.group if row is not None and label is not None else None
-        asks = approval_on and _policy(facts, reg, short) != _SKIP
+        policy = _policy(facts, reg, short)
         scope = reg.scope_of_path(("approval", "tools", short))
         found = {
             "label": label or humanize(tool),
             "group": group or copy["other_group"],
-            "value": copy["asks"] if asks else copy["runs"],
-            "asks": asks,
+            "value": _policy_word(copy, policy) if approval_on else copy["runs"],
+            "asks": approval_on and policy not in (_SKIP, _REFUSE),
             "scope": None if scope is None else scope.value,
             "login_only": copy["login_only"] if _login_only(facts, dotted) else None,
         }
         if viewer is not None:
-            found["change"] = _key_change(viewer, dotted, _policy(facts, reg, short))
+            found["change"] = _key_change(viewer, dotted, policy)
         rows.append(found)
     return rows
 
@@ -603,7 +632,8 @@ def permissions(
         follow the write switch, and the sentence end ``follows``); ``groups``
         (each ``name``, its ``help`` sentence, and its ``rows``: ``label``,
         ``value``, ``asks``, ``scope``, the ``login_only`` mark or ``None``,
-        and ``change``); ``fixed`` (its ``label``, ``help`` and the sentences
+        and ``change``); ``policy_words`` (how each approval policy reads in a
+        row's dropdown); ``fixed`` (its ``label``, ``help`` and the sentences
         of the fixed actions the render serves).
     """
     reg = reg or registry()
@@ -633,6 +663,7 @@ def _permissions(
         "groups": [
             {"name": name, "help": helps.get(name), "rows": groups[name]} for name in ordered
         ],
+        "policy_words": _policy_words(reg, copy),
         "fixed": {
             "label": copy["fixed_group"],
             "help": helps.get(copy["fixed_group"]),
@@ -658,6 +689,11 @@ def _units(facts: RenderFacts) -> dict[str, Any]:
     return {channel.address: channel for channel in facts.channels.channels}
 
 
+def _entry_value(entry: LimitEntry) -> dict[str, Any]:
+    """A limits entry's value, as its change object's ``current`` carries it."""
+    return {name: getattr(entry, name) for name in _LIMIT_FIELDS}
+
+
 def _limit_row(
     entry: LimitEntry,
     known: Mapping[str, Any],
@@ -669,11 +705,7 @@ def _limit_row(
     change = (
         {}
         if viewer is None
-        else {
-            "change": _limits_change(
-                viewer, entry.address, {name: getattr(entry, name) for name in _LIMIT_FIELDS}
-            )
-        }
+        else {"change": _limits_change(viewer, entry.address, _entry_value(entry))}
     )
     return change | {
         "name": entry.address,
@@ -705,7 +737,8 @@ def channel_limits(
         limits are checked at all) and ``off`` (the sentence when they are
         not); ``empty`` (the mode's empty state when the table has no row, else
         ``None``); ``has_channel_database`` (``False`` hides the Not listed
-        filter and answers); ``words`` (the filter and cell words); ``count``;
+        filter and answers); ``words`` (the filter and cell words, the Add a
+        channel action and the unknown-channel flag); ``count``;
         ``page_size``; ``rows`` (``name``, ``min``, ``max``, ``max_step``,
         ``writable``, ``refused``, ``unit`` or ``unit_unknown``, ``description``,
         ``change``).
@@ -736,6 +769,8 @@ def _channel_limits(
             "no_max_step": copy["no_max_step"],
             "not_listed": copy["not_listed"] if facts.channels.listable else None,
             "unit_unknown": copy["unit_unknown"],
+            "add_channel": copy["add_channel"],
+            "unknown_channel": copy["unknown_channel"],
         },
         "count": len(rows),
         "page_size": NOT_LISTED_PAGE,
@@ -764,17 +799,29 @@ def not_listed(
 
     Returns:
         ``available`` (``False`` when the render has no channel database, and
-        then nothing else is listed); ``total`` matches; ``offset``;
-        ``next_offset`` or ``None``; ``rows`` (``name``, ``unit`` or
-        ``unit_unknown``, ``description``, and ``change``: adding the
-        channel's limits entry), at most :data:`NOT_LISTED_PAGE`.
+        then no database channel is listed); ``total`` matches; ``offset``;
+        ``next_offset`` or ``None``; ``rows`` (as :func:`unlisted_channel`
+        serves them), at most :data:`NOT_LISTED_PAGE`; and ``unknown``: the
+        query itself as a channel neither the table nor the database has, as
+        :func:`unlisted_channel` serves it, served with or without a channel
+        database, else ``None``.
     """
     reg = reg or registry()
     copy = _section(reg, "channel-limits").copy
+    viewer = _viewer(facts, reg, login, environ)
+    name = query.strip()
+    unknown = _unknown_channel(facts, name, copy, viewer)
     if not facts.channels.listable:
-        return {"available": False, "total": 0, "offset": 0, "next_offset": None, "rows": []}
+        return {
+            "available": False,
+            "total": 0,
+            "offset": 0,
+            "next_offset": None,
+            "rows": [],
+            "unknown": unknown,
+        }
     listed = {entry.address for entry in facts.limits.entries}
-    needle = query.strip().lower()
+    needle = name.lower()
     matches = [
         channel
         for channel in facts.channels.channels
@@ -783,23 +830,86 @@ def not_listed(
     start = max(offset, 0)
     page = matches[start : start + NOT_LISTED_PAGE]
     end = start + len(page)
-    viewer = _viewer(facts, reg, login, environ)
     return {
         "available": True,
         "total": len(matches),
         "offset": start,
         "next_offset": end if end < len(matches) else None,
-        "rows": [
-            {
-                "name": channel.address,
-                "unit": channel.unit or None,
-                "unit_unknown": None if channel.unit else copy["unit_unknown"],
-                "description": channel.description,
-            }
-            | ({} if viewer is None else {"change": _limits_change(viewer, channel.address, None)})
-            for channel in page
-        ],
+        "rows": [_unlisted_row(channel, copy, viewer) for channel in page],
+        "unknown": unknown,
     }
+
+
+def unlisted_channel(
+    facts: RenderFacts,
+    name: str,
+    reg: SettingsRegistry | None = None,
+    *,
+    login: str = "",
+    environ: Mapping[str, str] | None = None,
+) -> dict[str, Any] | None:
+    """The row of channel ``name``, matched exactly, when the limits table does not list it.
+
+    A channel of the database is served as the not-listed answers serve it;
+    a name the database does not have (any name, without a database) is
+    served flagged unknown. ``None`` for a channel the table lists, and for a
+    name that is not one channel: empty, padded, or holding a character that
+    makes it several.
+
+    Returns:
+        ``name``; ``unit`` or ``unit_unknown``; ``description``; ``unknown``
+        (the flag word, ``None`` for a database channel); and, for a login,
+        ``change``: adding the channel's limits entry.
+    """
+    reg = reg or registry()
+    copy = _section(reg, "channel-limits").copy
+    if any(entry.address == name for entry in facts.limits.entries):
+        return None
+    viewer = _viewer(facts, reg, login, environ)
+    if facts.channels.listable:
+        for channel in facts.channels.channels:
+            if channel.address == name:
+                return _unlisted_row(channel, copy, viewer)
+    return _unknown_channel(facts, name, copy, viewer)
+
+
+def _one_channel(name: str) -> bool:
+    """Whether ``name`` names one channel: not empty, unpadded, no bulk character."""
+    return bool(name) and name == name.strip() and not set(name) & _BULK_NAME_CHARACTERS
+
+
+def _unlisted_row(channel: Any, copy: Mapping[str, Any], viewer: _Viewer | None) -> dict[str, Any]:
+    """A database channel the table does not list, with its add change for a login."""
+    return {
+        "name": channel.address,
+        "unit": channel.unit or None,
+        "unit_unknown": None if channel.unit else copy["unit_unknown"],
+        "description": channel.description,
+        "unknown": None,
+    } | ({} if viewer is None else {"change": _limits_change(viewer, channel.address, None)})
+
+
+def _unknown_channel(
+    facts: RenderFacts, name: str, copy: Mapping[str, Any], viewer: _Viewer | None
+) -> dict[str, Any] | None:
+    """``name`` as a channel neither the table nor the database has; ``None`` otherwise.
+
+    Without a channel database no name is known to it, so every single name the
+    table does not list is served.
+    """
+    if not _one_channel(name):
+        return None
+    if any(entry.address == name for entry in facts.limits.entries):
+        return None
+    if facts.channels.listable and any(c.address == name for c in facts.channels.channels):
+        return None
+    return {
+        "name": name,
+        "unit": None,
+        "unit_unknown": copy["unit_unknown"],
+        "description": None,
+        "unknown": copy["unknown_channel"],
+    } | ({} if viewer is None else {"change": _limits_change(viewer, name, None)})
 
 
 # ── checks ──────────────────────────────────────────────────────────────────
@@ -845,47 +955,60 @@ def _code_review(
     return found
 
 
-def _watchdog_on(facts: RenderFacts, reg: SettingsRegistry) -> bool:
-    watchdogs = _value(facts, reg, ("watchdogs",))
-    if not isinstance(watchdogs, Mapping):
-        return False
-    return any(
-        isinstance(entry, Mapping) and entry.get("enabled") is True for entry in watchdogs.values()
-    )
-
-
 #: The package directory holding each shipped watchdog preset's ``instructions.md``.
 _WATCHDOG_PRESETS = ("osprey.profiles.presets.agent", "watchdogs")
 
 
+def _plain_name(name: str) -> bool:
+    """Whether ``name`` names one directory, never a path out of its parent."""
+    return bool(name) and "/" not in name and "\\" not in name and name not in (".", "..")
+
+
 @functools.cache
-def _watchdog_label(name: str) -> str:
+def _preset_text(name: str) -> str:
+    """A shipped watchdog preset's ``instructions.md``, or ``""`` when none ships."""
+    if not _plain_name(name):
+        return ""
+    package, folder = _WATCHDOG_PRESETS
+    try:
+        return (resources.files(package) / folder / name / INSTRUCTIONS_FILENAME).read_text(
+            encoding="utf-8"
+        )
+    except (ModuleNotFoundError, OSError):
+        return ""
+
+
+def _watchdog_text(facts: RenderFacts, name: str, on: bool) -> str:
+    """A watchdog's own text: the render's copy of a running one, else its shipped preset.
+
+    The build copies only the enabled watchdogs into ``<render>/watchdogs/``, so
+    a watchdog shipped switched off reads the package preset it would run.
+    """
+    if on and _plain_name(name):
+        try:
+            return (facts.render_dir / "watchdogs" / name / INSTRUCTIONS_FILENAME).read_text(
+                encoding="utf-8"
+            )
+        except OSError:
+            pass
+    return _preset_text(name)
+
+
+def _watchdog_label(name: str, text: str | None = None) -> str:
     """The plain name of a watchdog, never its id.
 
-    A shipped preset reads the first ``# `` heading of its ``instructions.md``;
-    any other watchdog (or a preset without a heading) is humanized from its name.
+    The first ``# `` heading of its text (by default its shipped preset's)
+    names it; any other watchdog, or a text without a heading, is humanized
+    from its name.
     """
-    package, folder = _WATCHDOG_PRESETS
-    text = ""
-    if name and "/" not in name and "\\" not in name and name not in (".", ".."):
-        try:
-            preset = resources.files(package) / folder / name / "instructions.md"
-            text = preset.read_text(encoding="utf-8")
-        except (ModuleNotFoundError, OSError):
-            text = ""
-    for line in text.splitlines():
+    for line in (_preset_text(name) if text is None else text).splitlines():
         if line.startswith("# ") and line[2:].strip():
             return line[2:].strip()
     return humanize(name)
 
 
-def _watchdog_rows(facts: RenderFacts, reg: SettingsRegistry, viewer: _Viewer) -> list[dict]:
-    """One row per watchdog: the running ones, then the ones shipped switched off.
-
-    Each row's ``label`` is :func:`_watchdog_label`; ``name`` is the id, kept for
-    the row's identity only. A running watchdog's ``change`` turns it off; a
-    switched-off one's turns it on.
-    """
+def _watchdog_names(facts: RenderFacts, reg: SettingsRegistry) -> list[tuple[str, bool]]:
+    """Each watchdog with whether it runs: the running ones, then the ones shipped off."""
     watchdogs = _value(facts, reg, ("watchdogs",))
     running = [
         str(name)
@@ -893,16 +1016,78 @@ def _watchdog_rows(facts: RenderFacts, reg: SettingsRegistry, viewer: _Viewer) -
         if isinstance(entry, Mapping) and entry.get("enabled") is True
     ]
     off = [name for name in facts.watchdogs_off if name not in running]
-    return [
-        {
-            "name": name,
-            "label": _watchdog_label(name),
-            "on": on,
-            "change": _switch_change(viewer, WATCHDOG.target(name), on),
-        }
-        for names, on in ((running, True), (off, False))
-        for name in names
-    ]
+    return [(name, True) for name in running] + [(name, False) for name in off]
+
+
+def _watchdog_row(
+    facts: RenderFacts,
+    name: str,
+    on: bool,
+    copy: Mapping[str, Any],
+    path: list[str],
+    viewer: _Viewer | None,
+) -> dict[str, Any]:
+    """One watchdog: its name, its served sentence, its switch and its own text.
+
+    ``text`` is the whole text as the text reader draws it, one part long, with
+    ``body`` its words; it carries no change, so it reads only.
+    """
+    body = _watchdog_text(facts, name, on)
+    label = _watchdog_label(name, body or None)
+    does = copy["does"].get(name) or copy["does_other"]
+    words = len(body.split())
+    row: dict[str, Any] = {
+        "name": name,
+        "label": label,
+        "on": on,
+        "does": does,
+        "text": {
+            "kind": "watchdog",
+            "name": label,
+            "title": label,
+            "kind_word": copy["kind"],
+            "path": path,
+            "header": {
+                "does": does,
+                "who": copy["who"]["on" if on else "off"].replace("{words}", _about(words)),
+            },
+            "words": words,
+            "parts": [{"name": name, "shown": _TEXT, "outline": _outline(body)}],
+            "body": body,
+        },
+    }
+    if viewer is not None:
+        row["change"] = _switch_change(viewer, WATCHDOG.target(name), on)
+    return row
+
+
+def _state(
+    runs: bool, switch: Mapping[str, Any] | None, words: Mapping[str, Any]
+) -> dict[str, Any]:
+    """A check's one state: ``on``, ``build`` (off in this build) or ``login``.
+
+    ``login`` is a check this terminal's live switch holds off: its words,
+    ``set_by`` with ``by`` and ``at`` (an epoch), ``until_word`` with
+    ``until`` only when the switch-off has an end time, and ``reason`` only
+    when one was given. A check off in the build reads so whatever its switch.
+    """
+    if not runs:
+        return {"kind": "build", "value": words["build"]}
+    if switch is None or switch["on"]:
+        return {"kind": "on", "value": words["on"]}
+    state: dict[str, Any] = {
+        "kind": "login",
+        "value": words["login"],
+        "set_by": words["set_by"],
+        "by": switch["off_by"],
+        "at": switch["off_at"],
+    }
+    if switch["until"] is not None:
+        state |= {"until_word": words["until"], "until": switch["until"]}
+    reason = switch["reason"]
+    if isinstance(reason, str) and reason.strip():
+        state["reason"] = reason.strip()
+    return state
 
 
 def checks(
@@ -911,10 +1096,12 @@ def checks(
     *,
     login: str = "",
     environ: Mapping[str, str] | None = None,
+    switches: SafetySwitches | None = None,
 ) -> dict[str, Any]:
-    """The Checks detail: limits, code review and watchdog, on or off.
+    """The Checks detail: limits, code review and the watchdogs.
 
-    ``login`` and ``environ`` are as for :func:`permissions`.
+    ``login`` and ``environ`` are as for :func:`permissions`; ``switches`` are
+    this terminal process's live switches, which hold a check off for its login.
 
     Returns:
         ``label``; ``intro`` sentences; ``limits`` (``label``, ``on``,
@@ -922,20 +1109,34 @@ def checks(
         (``label``, ``on``, ``readable``, ``value`` when off, ``change``,
         ``level`` and ``time_limit`` each with its ``label``, ``value`` and
         ``change``, and ``rules`` with its ``label`` and ``body``);
-        ``watchdog`` (``label``, ``on``, ``value``, ``meaning``, and ``rows``:
-        each watchdog's ``name``, ``label``, ``on`` and ``change``, the running ones
-        first, then the ones the deployment ships switched off).
+        ``watchdog``, the Watchdogs group: its ``label`` and ``count`` and no
+        value, and ``rows``, the running ones first, then the ones the
+        deployment ships switched off, each with its ``name`` (the id, kept for
+        the row's identity only), ``label``, ``on``, ``does`` (its one
+        sentence), ``text`` (its own text, read-only) and, for a login, its
+        switch's ``change``. Code review and each watchdog carry ``state``,
+        their one state as :func:`_state` serves it.
     """
     reg = reg or registry()
-    return _checks(facts, reg, _viewer(facts, reg, login, environ))
+    return _checks(facts, reg, _viewer(facts, reg, login, environ), switches)
 
 
-def _checks(facts: RenderFacts, reg: SettingsRegistry, viewer: _Viewer | None) -> dict[str, Any]:
+def _checks(
+    facts: RenderFacts,
+    reg: SettingsRegistry,
+    viewer: _Viewer | None,
+    switches: SafetySwitches | None = None,
+) -> dict[str, Any]:
     section = _section(reg, "checks")
     copy = section.copy
     mode = _mode(facts, reg)
     limits_on = _limits_on(facts, reg)
-    watchdog_on = _watchdog_on(facts, reg)
+    group = copy["watchdogs"]
+    path = [section.label, group["label"]]
+    rows = [
+        _watchdog_row(facts, name, on, group, path, viewer)
+        for name, on in _watchdog_names(facts, reg)
+    ]
     found: dict[str, Any] = {
         "label": section.label,
         "intro": list(copy["intro"]),
@@ -946,16 +1147,16 @@ def _checks(facts: RenderFacts, reg: SettingsRegistry, viewer: _Viewer | None) -
             "value": copy["limits"][mode] if limits_on else copy["limits_off"],
         },
         "code_review": _code_review(facts, reg, viewer),
-        "watchdog": {
-            "label": _label(reg, "watchdogs"),
-            "on": watchdog_on,
-            "value": None if watchdog_on else copy["watchdog_off"],
-            "meaning": copy["watchdog"],
-        },
+        "watchdog": {"label": group["label"], "count": len(rows), "rows": rows},
     }
+    live = {row["name"]: row for row in switches.snapshot()} if switches is not None else {}
+    words = copy["state"]
+    review = found["code_review"]
+    review["state"] = _state(review["on"], live.get(CODE_REVIEW_SWITCH), words)
+    for row in rows:
+        row["state"] = _state(row["on"], live.get(WATCHDOG_SWITCH), words)
     if viewer is not None:
         found["limits"]["change"] = _key_change(viewer, LIMITS_MODE, mode)
-        found["watchdog"]["rows"] = _watchdog_rows(facts, reg, viewer)
     return found
 
 
@@ -1116,18 +1317,19 @@ def _outline(body: str) -> list[dict[str, Any]]:
     return [{"level": level - top + 1, "heading": words} for level, words in found]
 
 
+def _change_flag(piece: InstructionFact, viewer: _Viewer | None) -> str | None:
+    """A part's change, whatever its mark: ``waiting`` in the tray, ``changed`` here, or ``None``."""
+    if viewer is not None and piece.kind == "authored" and _text_target(piece) in viewer.waiting:
+        return "waiting"
+    return "changed" if piece.changed else None
+
+
 def _mark(piece: InstructionFact, copy: Mapping[str, Any], viewer: _Viewer | None):
     """A part's one mark: safety, else a change waiting, else changed here; or ``None``."""
-    marks = copy["marks"]
-    if piece.safety:
-        kind = "safety"
-    elif viewer is not None and piece.kind == "authored" and _text_target(piece) in viewer.waiting:
-        kind = "waiting"
-    elif piece.changed:
-        kind = "changed"
-    else:
+    kind = "safety" if piece.safety else _change_flag(piece, viewer)
+    if kind is None:
         return None
-    return {"kind": kind, "word": marks[kind]}
+    return {"kind": kind, "word": copy["marks"][kind]}
 
 
 def _reader_of(reader: Any, copy: Mapping[str, Any]) -> dict[str, Any]:
@@ -1139,6 +1341,21 @@ def _reader_of(reader: Any, copy: Mapping[str, Any]) -> dict[str, Any]:
         "audience": None if named else copy["audience"].get(reader.reader.partition(":")[0]),
         "read": copy["read"].get(reader.read),
     }
+
+
+#: A named fill-in of an authored text, ``{name}``, as the catalog fills it:
+#: only the names in :data:`PIECE_PLACEHOLDERS` are ever filled.
+_FILL_IN = re.compile(r"\{([a-z_]+)\}")
+
+
+def _fills(piece: InstructionFact, words: Mapping[str, str]) -> list[str]:
+    """The settings a part's filled-in values come from, in plain words, each once."""
+    found: list[str] = []
+    for name in _FILL_IN.findall(piece.source or ""):
+        setting = PIECE_PLACEHOLDERS.get(name)
+        if setting is not None and words[setting] not in found:
+            found.append(words[setting])
+    return found
 
 
 def _part(
@@ -1158,10 +1375,140 @@ def _part(
             "only_with": piece.only_with,
             "absent": piece.absent if piece.shown == _ABSENT else None,
             "settings": list(piece.settings_words) if piece.shown == _MADE else [],
+            "fills": _fills(piece, copy["settings"]),
             "also_read_by": others,
         },
         "mark": _mark(piece, copy, viewer),
+        "change": _change_flag(piece, viewer),
         "outline": _outline(piece.body),
+    }
+
+
+#: The ``shown`` kind of a run of parts not here for the viewing login.
+_GAP = "gap"
+
+
+def _own_label(piece: InstructionFact) -> str:
+    """A part's own name on a greyed row: its plain title, else its opening heading."""
+    return piece.title or opening_heading(piece.source) or piece.description
+
+
+def _gap(members: Sequence[InstructionFact], held: set[str], copy: Mapping[str, Any]):
+    """The greyed row standing for *members*, a run of parts not here for the login.
+
+    *held* holds the conditions some part of the render is placed under for
+    the login. A member is missing for a family's reason when its condition,
+    or the wider condition it implies, is not held.
+    """
+    words = copy["gaps"]
+    families = []
+    for piece in members:
+        family = None
+        for name, entry in words["families"].items():
+            wider = entry["conditions"].get(piece.condition)
+            if wider is not None and wider not in held:
+                family = (name, wider)
+        families.append(family)
+    first = members[0]
+    head = families[0]
+    if len(members) == 1:
+        label, count = _own_label(first), 1
+    elif head is not None and all(f and f[0] == head[0] for f in families):
+        label = words["families"][head[0]]["label"]
+        count = len({f[1] for f in families if f is not None})
+    else:
+        label, count = words["and_others"].replace("{first}", _own_label(first)), len(members)
+    reasons = _dedupe(piece.absent or _condition_words(piece, copy)["absent"] for piece in members)
+    line = words["line_one" if len(members) == 1 else "line"]
+    return {
+        "name": first.name,
+        "shown": _GAP,
+        "outline": [],
+        "mark": None,
+        "change": None,
+        "gap": {
+            "label": label,
+            "count": count,
+            "reasons": reasons,
+            "line": line.replace("{label}", label).replace("{count}", str(count)),
+        },
+    }
+
+
+def _condition_words(piece: InstructionFact, copy: Mapping[str, Any]) -> Mapping[str, str]:
+    """The plain lines of a part's condition, humanized when the copy has none."""
+    fallback = humanize(piece.condition or "")
+    return copy["conditions"].get(piece.condition) or {"only_with": fallback, "absent": fallback}
+
+
+def _parts(
+    pieces: Iterable[InstructionFact],
+    homes: Callable[[Any], bool],
+    copy: Mapping[str, Any],
+    viewer: _Viewer | None,
+    held: set[str],
+    group_of: Callable[[InstructionFact], str] | None = None,
+) -> list[dict[str, Any]]:
+    """A text's parts in reading order, each run of absent parts as one greyed row.
+
+    With *group_of*, the Instructions: each part carries its ``group`` and a
+    run is consecutive within its group, its row standing where it starts.
+    """
+    found: list[dict[str, Any]] = []
+    runs: dict[str | None, list[InstructionFact]] = {}
+    rows: list[tuple[int, list[InstructionFact], str | None]] = []
+    for piece in pieces:
+        group = group_of(piece) if group_of else None
+        if piece.present:
+            runs.pop(group, None)
+            found.append(_part(piece, homes, copy, viewer))
+        elif group in runs:
+            runs[group].append(piece)
+            continue
+        else:
+            runs[group] = [piece]
+            rows.append((len(found), runs[group], group))
+            found.append({})
+        if group_of:
+            found[-1]["group"] = group
+    for at, members, group in rows:
+        found[at] = _gap(members, held, copy) | ({"group": group} if group_of else {})
+    return found
+
+
+def _about(words: int) -> str:
+    """A word count as a header says it: rounded to tens, with thousands set off."""
+    return f"{round(words, -1) if words >= 10 else words:,}"
+
+
+def _header(
+    kind: str, name: str, words: int, readers: Sequence[Any], copy: Mapping[str, Any]
+) -> dict[str, str]:
+    """A whole text's two header lines: what it does, then who reads it, when and its length.
+
+    The first is the copy's sentence for this helper or skill by name, else
+    its kind's. A part shared with other texts is read here as this text's
+    reader reads it, never as its first reader does.
+    """
+    does = copy["does"]
+    when = readers[0].read if readers else ("on-demand" if kind == "skill" else "always")
+    own = does.get(f"{kind}s", {}).get(name) if kind != _INSTRUCTIONS else None
+    who = (
+        copy["header"][kind]
+        .replace("{name}", name)
+        .replace("{read}", copy["read"][when])
+        .replace("{words}", _about(words))
+    )
+    return {"does": own or does[kind], "who": who}
+
+
+def _title_row(kind: str, name: str, copy: Mapping[str, Any], section: str) -> dict[str, Any]:
+    """A whole text's title row: its title, the kind beside it, and its path's steps."""
+    steps = [section] if kind == _INSTRUCTIONS else [section, copy["tabs"][f"{kind}s"]["label"]]
+    return {
+        "title": copy["title"][kind].replace("{name}", name),
+        "kind_word": copy["kind"][kind],
+        "path": steps,
     }
 
 
@@ -1174,20 +1521,29 @@ def _texts(
     ``words`` counts the words its readers are given; parts and headings carry
     no count.
     """
-    copy = _section(reg, "assistant").copy
+    section = _section(reg, "assistant")
+    copy = section.copy
     by_name = {piece.name: piece for piece in facts.instructions}
+    held = {piece.condition for piece in facts.instructions if piece.present and piece.condition}
 
-    def whole(kind: str, name: str, pieces: Iterable[InstructionFact], homes) -> dict[str, Any]:
+    def whole(kind, name, pieces, homes, group_of=None) -> dict[str, Any]:
         parts = list(pieces)
+        readers = [reader for piece in parts for reader in piece.readers if homes(reader)]
+        words = sum(len(piece.body.split()) for piece in parts)
         return {
             "kind": kind,
             "name": name,
-            "words": sum(len(piece.body.split()) for piece in parts),
-            "parts": [_part(piece, homes, copy, viewer) for piece in parts],
+            **_title_row(kind, name, copy, section.label),
+            "header": _header(kind, name, words, readers, copy),
+            "words": words,
+            "parts": _parts(parts, homes, copy, viewer, held, group_of),
         }
 
     def every_session(reader) -> bool:
-        return reader.reader in _EVERY_SESSION
+        return reader.reader in _EVERY_SESSION and reader.read == "always"
+
+    def group_of(piece: InstructionFact) -> str:
+        return next(r.reader for r in piece.readers if every_session(r))
 
     found = [
         whole(
@@ -1195,6 +1551,7 @@ def _texts(
             copy["tabs"]["instructions"]["label"],
             (p for p in facts.instructions if any(every_session(r) for r in p.readers)),
             every_session,
+            group_of,
         )
     ]
     for kind, items in (("helper", facts.helpers), ("skill", facts.skills)):
@@ -1209,6 +1566,35 @@ def _texts(
                 )
             )
     return found
+
+
+def _skills_left_out(facts: RenderFacts, copy: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The skills the record names that this login's build does not include, each a greyed row.
+
+    A skill is left out when a piece's reader names it as not installed and
+    the render carries no skill of that name. Its row is shaped as a text's
+    greyed run of one, with no text and so no word count.
+    """
+    carried = {skill.name for skill in facts.skills}
+    names: dict[str, None] = {}
+    for piece in facts.instructions:
+        for reader in piece.readers:
+            name = reader.home.removeprefix("skill:")
+            if reader.installed is False and name != reader.home and name not in carried:
+                names[name] = None
+    words = copy["gaps"]
+    return [
+        {
+            "name": name,
+            "gap": {
+                "label": name,
+                "count": 1,
+                "reasons": [copy["left_out"]],
+                "line": words["line_one"].replace("{label}", name),
+            },
+        }
+        for name in names
+    ]
 
 
 def _library_skills() -> list[str]:
@@ -1286,16 +1672,40 @@ def assistant(
         ``write_switch``, ``follows_write_switch``, ``no_machine_writes``);
         ``skills`` (``name``, ``description``, the ``login_only`` mark or
         ``None``, ``instructions`` as for a helper, and the ``change`` turning
-        it off); ``skill_candidates`` (the installed library skills the render
+        it off); ``skills_left_out`` (the skills the record names that this
+        login's build does not include, in record order, each with its
+        ``name`` and a ``gap`` shaped as a text's greyed run of one: its
+        ``label``, ``count`` 1, its served ``reasons`` and ``line``; no text,
+        so no word count); ``skill_candidates`` (the installed library skills the render
         does not carry: ``name`` and the ``change`` turning it on for this
-        login); and ``texts``, every whole text in order (the Instructions,
-        each helper, each skill), each with its ``kind``, ``name``, ``words``
-        (its word count) and ``parts`` in reading order, each part with its
-        ``name``, ``title`` and ``shown`` kind from the pieces record, its
-        ``caption`` (``origin``, ``only_with``, ``absent``, ``settings`` and
-        ``also_read_by``, the part's other readers with when they read it),
-        its one ``mark`` (``kind`` and ``word``) or ``None``, and its heading
-        ``outline`` (``level`` from 1 within the part, ``heading``).
+        login); ``captions``, the words said before a part's other readers
+        (``also_read_by``), before why it is not here (``not_here``) and
+        before the settings its filled-in values come from (``fills``); and
+        ``texts``, every whole text in order (the Instructions, each helper,
+        each skill), each with its ``kind``, ``name``, ``header`` (what it
+        ``does``, its helper's or skill's description or the Instructions'
+        help sentence; who reads the whole text, ``audience``; and when,
+        ``read``, as this text's own reader reads it, never a shared part's
+        first reader), ``words`` (its word count) and ``parts`` in reading
+        order. Each part has its ``name``, ``title`` and ``shown`` kind from
+        the pieces record; in the Instructions, the ``group`` it sits in (a
+        key of ``instructions.groups``); its ``caption`` (``origin``,
+        ``only_with``, ``absent``, ``settings``; ``fills``, the settings its
+        filled-in values come from in plain words, each once, in order of
+        first appearance; and ``also_read_by``, the part's other readers with
+        when they read it); its one ``mark`` (``kind`` and ``word``: safety,
+        else a change waiting, else changed here) or ``None``; its ``change``,
+        ``waiting``, ``changed`` or ``None`` whatever its mark; and its heading
+        ``outline`` (``level`` from 1 within the part, ``heading``). Each run
+        of consecutive parts not here for the login (within one group, in the
+        Instructions) is one part-shaped entry in their place: the first
+        member's ``name``, ``shown`` ``gap``, an empty ``outline``, no
+        ``mark`` and no ``change``, and ``gap``: its ``label`` (one part's own
+        title or opening heading; a run missing for one family of reasons, the
+        family's words, such as other login roles; else the first part's
+        name and others), its ``count`` (the roles or kinds a family run
+        stands for, else its parts) and its ``reasons``, the members' distinct
+        reasons in order.
     """
     reg = reg or registry()
     return _assistant(facts, reg, _viewer(facts, reg, login, environ))
@@ -1340,6 +1750,8 @@ def _assistant(facts: RenderFacts, reg: SettingsRegistry, viewer: _Viewer | None
         ],
     }
     found["texts"] = _texts(facts, reg, viewer)
+    found["skills_left_out"] = _skills_left_out(facts, copy)
+    found["captions"] = {key: copy[key] for key in ("also_read_by", "not_here", "fills")}
     if viewer is not None:
         found["skill_candidates"] = _skill_candidates(facts, viewer)
     return found
@@ -1509,9 +1921,6 @@ def _request_rows(
 
 # ── live switches ───────────────────────────────────────────────────────────
 
-#: The first-screen row of the admin's own live switches; not a page section.
-_LIVE_SWITCHES = "live-switches"
-
 
 def live_switch_words(reg: SettingsRegistry | None = None) -> Mapping[str, Any]:
     """The manifest's live-switch words (the ``checks`` section's ``live_switches``)."""
@@ -1519,9 +1928,26 @@ def live_switch_words(reg: SettingsRegistry | None = None) -> Mapping[str, Any]:
     return words
 
 
+def watchdog_switch_label(
+    running: Sequence[tuple[str, str | None]], reg: SettingsRegistry | None = None
+) -> str:
+    """The name the watchdog switch goes by: the check's own name.
+
+    ``running`` holds each running watchdog's name and its text. One switch
+    holds every running watchdog, so with one running it is that watchdog's
+    own name, and with several it is the Watchdogs group's.
+    """
+    if len(running) == 1:
+        name, text = running[0]
+        return _watchdog_label(name, text or None)
+    label: str = _section(reg or registry(), "checks").copy["watchdogs"]["label"]
+    return label
+
+
 def _live_rows(switches: SafetySwitches, words: Mapping[str, Any]) -> list[dict[str, Any]]:
     """One row per registered switch, in registration order, marked live.
 
+    A switch goes by the name it was registered under, its check's own name.
     State comes from the registry's rows, so an end time that has passed and an
     unreadable store already read on with no ``off_*``, ``reason`` or ``until``.
     A live row never carries a ``change``: a switch acts at once and is never a
@@ -1530,7 +1956,7 @@ def _live_rows(switches: SafetySwitches, words: Mapping[str, Any]) -> list[dict[
     return [
         {
             "name": row["name"],
-            "label": words["switches"].get(row["name"]) or humanize(row["name"]),
+            "label": row["label"] or humanize(row["name"]),
             "meanwhile": words["meanwhile"].get(row["name"]),
             "live": words["live"],
             "takes_effect": TakesEffect.LIVE.value,
@@ -1588,18 +2014,10 @@ def _banner(
 def _live_switches(
     switches: SafetySwitches, reg: SettingsRegistry
 ) -> tuple[dict[str, Any], dict[str, Any] | None]:
-    """The Live switches row and the banner, for the admin's own process."""
+    """The admin's own switches with their words, and the banner."""
     words = live_switch_words(reg)
     rows = _live_rows(switches, words)
-    row = {
-        "id": _LIVE_SWITCHES,
-        "label": words["label"],
-        "takes_effect": TakesEffect.LIVE.value,
-        "switches": rows,
-        "copy": _plain(words),
-        "help": words["help"],
-    }
-    return row, _banner(switches, rows, words)
+    return {"switches": rows, "copy": _plain(words)}, _banner(switches, rows, words)
 
 
 def overview(
@@ -1643,13 +2061,16 @@ def overview(
     Returns:
         ``rows``, in page order, each with ``id``, ``label``, ``copy`` and
         ``help`` (the one sentence the detail's "?" shows). For the admin
-        with live switches registered, a ``live-switches`` row follows
-        ``checks`` (its ``switches`` each with ``name``, ``label``,
-        ``meanwhile``, ``live``, ``takes_effect`` ``live``, ``on``, ``off_by``,
-        ``off_at``, ``reason``, ``until`` and ``unreadable``; never a
-        ``change``), and ``banner`` holds the own-login banner's parts, or
-        ``None`` when nothing is off and the store was read. History is not
-        served here; ``GET /api/live-switches/history`` serves it.
+        with live switches registered, ``live`` holds the switches (each with
+        ``name``, ``label``, ``meanwhile``, ``live``, ``takes_effect``
+        ``live``, ``on``, ``off_by``, ``off_at``, ``reason``, ``until`` and
+        ``unreadable``; never a ``change``) and their words, which the banner
+        and the switch under each check on the Checks screen draw from; it is
+        never a row. ``banner`` holds the own-login banner's parts, or
+        ``None`` when nothing is off and the store was read. ``frame`` holds
+        the panel's own words (its header and path line, the tree, a text's
+        view switch, the in-place editor and its unsaved-change question),
+        the same for every login.
     """
     reg = reg or registry()
     limits = channel_limits(facts, reg)
@@ -1663,7 +2084,6 @@ def overview(
         "checks": {
             "limits": checked["limits"]["on"],
             "code_review": checked["code_review"]["on"],
-            "watchdog": checked["watchdog"]["on"],
         },
         "notes": _notes_value(notes_count, reg),
         "assistant": {
@@ -1685,44 +2105,61 @@ def overview(
         for section in reg.sections
         if section.id in values
     ]
-    found: dict[str, Any] = {"rows": rows}
+    frame = _plain(_section(reg, _FIRST_SCREEN).copy[_FRAME_WORDS])
+    found: dict[str, Any] = {"rows": rows, "frame": frame}
     if admin and switches is not None and switches.snapshot():
-        live_row, found["banner"] = _live_switches(switches, reg)
-        after = next(i for i, row in enumerate(rows) if row["id"] == "checks") + 1
-        rows.insert(after, live_row)
+        found["live"], found["banner"] = _live_switches(switches, reg)
     return found
 
 
-def search_index(facts: RenderFacts, reg: SettingsRegistry | None = None) -> dict[str, Any]:
+def search_index(
+    facts: RenderFacts,
+    reg: SettingsRegistry | None = None,
+    *,
+    login: str = "",
+    environ: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
     """The search answers, grouped under Channels, Permissions, Helpers, Skills and Headings.
 
     The index carries channel names, action labels with their value words, and
     helper and skill names with their one-line descriptions; never a raw config
     value. Channels the limits table does not list are answered by
     :func:`not_listed`. It carries the first screen's own words too, which the
-    search box and the answers print.
+    search box and the answers print. ``login`` and ``environ`` are as for
+    :func:`permissions`.
 
     Returns:
-        ``channels`` (``name``, ``refused``), ``permissions`` (``label``,
+        ``channels`` (``name``, ``refused``, and for a login ``change``: the
+        channel's limits entry, as the Channel limits row carries it),
+        ``permissions`` (``label``,
         ``value``, ``group``), ``helpers`` and ``skills`` (``name``,
         ``description``), ``headings`` (each heading in the texts as its
-        ``name`` and the ``text`` it is first in), each entry naming the
-        ``section`` it opens; and
+        ``name``, the ``text`` it is first in and that text's ``kind``, and
+        the ``part`` it stands in), each entry naming the ``section`` it
+        opens; and
         ``copy``: the first screen's ``label`` (the page's name, which every
-        detail's back button reads) and its words.
+        detail's back button reads) and its words, but for the panel's own
+        words, which :func:`overview` serves.
     """
     reg = reg or registry()
     copy = _section(reg, "channel-limits").copy
     first = _section(reg, _FIRST_SCREEN)
     perms = permissions(facts, reg)
+    words = {key: value for key, value in first.copy.items() if key != _FRAME_WORDS}
+    viewer = _viewer(facts, reg, login, environ)
     return {
-        "copy": {"label": first.label} | _plain(first.copy),
+        "copy": {"label": first.label} | _plain(words),
         "channels": [
             {
                 "name": entry.address,
                 "refused": None if entry.writable else copy["refused"],
                 "section": "channel-limits",
             }
+            | (
+                {}
+                if viewer is None
+                else {"change": _limits_change(viewer, entry.address, _entry_value(entry))}
+            )
             for entry in facts.limits.entries
         ],
         "permissions": [
@@ -1748,7 +2185,11 @@ def search_index(facts: RenderFacts, reg: SettingsRegistry | None = None) -> dic
 
 
 def _headings(facts: RenderFacts, reg: SettingsRegistry) -> list[dict[str, Any]]:
-    """Every heading in the texts, once per part: its words and the text it is first in."""
+    """Every heading in the texts, once per part, with the row it opens.
+
+    Each is its words, the ``text`` it is first in with that text's ``kind``
+    (a helper and a skill may share a name), and the ``part`` it stands in.
+    """
     found = []
     seen: set[tuple[str, str]] = set()
     for text in _texts(facts, reg, None):
@@ -1759,7 +2200,13 @@ def _headings(facts: RenderFacts, reg: SettingsRegistry) -> list[dict[str, Any]]
                     continue
                 seen.add(key)
                 found.append(
-                    {"name": entry["heading"], "text": text["name"], "section": "assistant"}
+                    {
+                        "name": entry["heading"],
+                        "text": text["name"],
+                        "kind": text["kind"],
+                        "part": part["name"],
+                        "section": "assistant",
+                    }
                 )
     return found
 

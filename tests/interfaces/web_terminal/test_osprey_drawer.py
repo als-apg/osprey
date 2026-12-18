@@ -6,17 +6,22 @@ ariel's base-only drawer (``tests/interfaces/design_system/test_osprey_drawer.py
 exercises.
 
 Covers:
-  - the drawer holds the settings page: opening it reads ``/api/settings`` and
-    shows the first screen, a row opens its detail and ``< Settings`` returns,
-    and closing resets the page so a reopen starts on the first screen again
+  - the drawer holds the settings panel: opening it reads ``/api/settings`` and
+    shows the overview beside the tree pane, a row opens its detail and the
+    path line's Settings (or the header's) returns to the overview, and
+    closing resets the panel so a reopen starts on the overview again
   - the Checks detail reads the safety switches, the Notes detail the
     notebook listing, and a listing that lands after close leaves nothing loaded
-  - resize persists across reload (same ``osprey-drawer-width`` localStorage
-    key) and clamps to the 320px/90vw bounds
+  - the panel opens at 920px over the dimmed terminal, whatever the shared
+    ``osprey-drawer-width`` key holds; its drag persists under its own key and
+    clamps to its own 480px/90vw bounds; below a ~1080px window it takes the
+    whole width, whatever width it remembers; below a 760px panel the tree
+    folds behind Browse with the selection's path in the header
+  - a drawer without the panel's rules keeps the shared 480px width
   - the unsaved-changes guard blocks close via BOTH backdrop click and Escape,
     and releases once the guard allows it
   - the More-menu Settings trigger's ``.active`` class tracks open/close
-  - the web_terminal skin (480px width, CRT glow, backdrop keyed off `[open]`)
+  - the web_terminal skin (CRT glow, backdrop keyed off `[open]`)
   - the trigger opens the drawer directly, with no warning dialog
 
 The walks over real deployment renders live in ``test_settings_page.py``.
@@ -78,8 +83,17 @@ BACKDROP_SELECTOR = "#drawer-backdrop"
 CLOSE_BTN_SELECTOR = ".drawer-close-btn"
 RESIZE_HANDLE_SELECTOR = ".drawer-resize-handle"
 WARNING_OVERLAY_SELECTOR = ".settings-warning-overlay"
-PAGE_ROWS_SELECTOR = "#settings-page .settings-rows button.row[data-section]"
-PAGE_BACK_SELECTOR = "#settings-page .vhead button.back"
+PAGE_ROWS_SELECTOR = "#settings-page .settings-overview .settings-rows button.row[data-section]"
+PAGE_BACK_SELECTOR = "#settings-page .vhead .settings-path button.back"
+HEADER_HOME_SELECTOR = "#settings-drawer .drawer-header .settings-home"
+TREE_PANE_SELECTOR = "#settings-page .settings-tree-pane"
+BROWSE_SELECTOR = "#settings-drawer .drawer-header .settings-browse"
+HEADER_PATH_SELECTOR = "#settings-drawer .drawer-header .settings-header-path"
+
+#: The panel's own width key (``width-key`` in index.html) and the shared one
+#: every other drawer uses, which the panel never reads.
+OWN_WIDTH_KEY = "osprey-settings-width"
+SHARED_WIDTH_KEY = "osprey-drawer-width"
 
 VIEWPORT = {"width": 1280, "height": 800}
 
@@ -169,7 +183,7 @@ def _drag_resize_handle(page: Page, dx: int) -> None:
 
 
 def _open_section(page: Page, section: str):
-    """Click the first screen's *section* row; return its detail body.
+    """Click the overview's *section* row; return its detail body.
 
     The open detail is proven by its head and an attached body, not by the
     body's visibility: a body whose payload lists nothing (the hub fixture's
@@ -184,11 +198,12 @@ def _open_section(page: Page, section: str):
     return detail
 
 
-def test_a_row_opens_its_detail_and_back_returns_to_the_first_screen(
+def test_a_row_opens_its_detail_and_settings_returns_to_the_overview(
     tmp_path, monkeypatch, chromium_browser
 ):
-    """The first screen's five rows; a row opens its detail under ``< Settings``,
-    which returns to the rows."""
+    """The overview's five rows beside the tree pane; a row opens its detail
+    under the path line, whose Settings returns to the rows, and so does the
+    header's word Settings."""
     with _launch_web_terminal(tmp_path, monkeypatch) as base_url:
         page = chromium_browser.new_page(viewport=VIEWPORT)
         _goto(page, base_url)
@@ -196,6 +211,7 @@ def test_a_row_opens_its_detail_and_back_returns_to_the_first_screen(
         with page.expect_request(lambda req: req.url.endswith("/api/settings")):
             _open_settings_drawer(page)
         expect(page.locator(PAGE_ROWS_SELECTOR)).to_have_count(5, timeout=5_000)
+        expect(page.locator(TREE_PANE_SELECTOR)).to_have_count(1)
         assert page.locator(".drawer-tab").count() == 0
 
         _open_section(page, "permissions")
@@ -205,29 +221,59 @@ def test_a_row_opens_its_detail_and_back_returns_to_the_first_screen(
         page.click(PAGE_BACK_SELECTOR)
         expect(page.locator(PAGE_ROWS_SELECTOR)).to_have_count(5, timeout=5_000)
         expect(page.locator("#settings-page .settings-detail")).to_have_count(0)
+
+        _open_section(page, "notes")
+        page.click(HEADER_HOME_SELECTOR)
+        expect(page.locator(PAGE_ROWS_SELECTOR)).to_have_count(5, timeout=5_000)
+        expect(page.locator("#settings-page .settings-detail")).to_have_count(0)
         page.close()
 
 
 # ---------------------------------------------------------------------------
-# Test 2: resize persists across reload
+# Test 2: the panel's own width, persisted under its own key
 # ---------------------------------------------------------------------------
 
 
-def test_resize_persists_width_across_reload(tmp_path, monkeypatch, chromium_browser):
-    """Dragging the resize handle changes the width (persisted under the same
-    ``osprey-drawer-width`` localStorage key as the old drawer.js); it
-    survives a reload.
+def _stored_width(page: Page, base: str):
+    """The size stored under *base* (possibly scoped as ``<base>--<scope>``)."""
+    return page.evaluate(
+        """(base) => {
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                if (key === base || key.startsWith(base + '--')) {
+                    return JSON.parse(localStorage.getItem(key)).size;
+                }
+            }
+            return null;
+        }""",
+        base,
+    )
+
+
+def _seed_width(page: Page, base: str, size: int) -> None:
+    """Store *size* under *base* exactly as the splitter writes it."""
+    page.evaluate(
+        """([base, size]) => localStorage.setItem(
+            base, JSON.stringify({ size, collapsed: false }))""",
+        [base, size],
+    )
+
+
+def test_opens_at_920_while_the_shared_key_holds_480(tmp_path, monkeypatch, chromium_browser):
+    """Settings opens at its own 920px even though the shared drawer key holds
+    480, and a drag persists under its own key, leaving the shared one alone.
+    The width survives a reload.
     """
     with _launch_web_terminal(tmp_path, monkeypatch) as base_url:
         page = chromium_browser.new_page(viewport=VIEWPORT)
         _goto(page, base_url)
+        _seed_width(page, SHARED_WIDTH_KEY, 480)
 
         _open_settings_drawer(page)
-
         drawer = page.locator(DRAWER_SELECTOR)
         initial_width = drawer.bounding_box()["width"]
-        assert initial_width == pytest.approx(480, abs=1), (
-            f"expected the default 480px web_terminal skin, got {initial_width}"
+        assert initial_width == pytest.approx(920, abs=1), (
+            f"expected the 920px panel whatever the shared key holds, got {initial_width}"
         )
 
         _drag_resize_handle(page, dx=-100)  # drag left -> widen
@@ -235,12 +281,12 @@ def test_resize_persists_width_across_reload(tmp_path, monkeypatch, chromium_bro
         assert widened_width == pytest.approx(initial_width + 100, abs=2), (
             f"expected ~{initial_width + 100}px after the drag, got {widened_width}"
         )
-        # The shared splitter persists a {size, collapsed} record under the same
-        # legacy key -- a collapse has to remember what width to restore to.
-        persisted = page.evaluate("JSON.parse(localStorage.getItem('osprey-drawer-width')).size")
+        persisted = _stored_width(page, OWN_WIDTH_KEY)
         assert persisted == pytest.approx(round(widened_width), abs=1), (
-            f"expected the drag to persist under the legacy 'osprey-drawer-width' key, "
-            f"got {persisted!r}"
+            f"expected the drag to persist under {OWN_WIDTH_KEY!r}, got {persisted!r}"
+        )
+        assert _stored_width(page, SHARED_WIDTH_KEY) == 480, (
+            "the panel must never write the shared drawer width"
         )
 
         page.reload(wait_until="domcontentloaded")
@@ -255,12 +301,12 @@ def test_resize_persists_width_across_reload(tmp_path, monkeypatch, chromium_bro
 
 
 # ---------------------------------------------------------------------------
-# Test 3: resize clamps to the 320px / 90vw bounds
+# Test 3: the drag clamps to the panel's own 480px / 90vw bounds
 # ---------------------------------------------------------------------------
 
 
 def test_resize_clamps_to_bounds(tmp_path, monkeypatch, chromium_browser):
-    """Dragging past either bound clamps to 320px (floor) or 90vw (ceiling)."""
+    """Dragging past either bound clamps to 480px (floor) or 90vw (ceiling)."""
     with _launch_web_terminal(tmp_path, monkeypatch) as base_url:
         page = chromium_browser.new_page(viewport=VIEWPORT)
         _goto(page, base_url)
@@ -268,11 +314,11 @@ def test_resize_clamps_to_bounds(tmp_path, monkeypatch, chromium_browser):
         _open_settings_drawer(page)
         drawer = page.locator(DRAWER_SELECTOR)
 
-        # Drag far right (shrinking) well past the 320px floor.
+        # Drag far right (shrinking) well past the 480px floor.
         _drag_resize_handle(page, dx=1000)
         floor_width = drawer.bounding_box()["width"]
-        assert floor_width == pytest.approx(320, abs=1), (
-            f"expected the 320px floor, got {floor_width}"
+        assert floor_width == pytest.approx(480, abs=1), (
+            f"expected the 480px floor, got {floor_width}"
         )
 
         # Drag far left (widening) well past the 90vw ceiling (1280 * 0.9 = 1152).
@@ -282,6 +328,139 @@ def test_resize_clamps_to_bounds(tmp_path, monkeypatch, chromium_browser):
             f"expected the 90vw ceiling (1152px at {VIEWPORT['width']}px viewport), "
             f"got {ceiling_width}"
         )
+        page.close()
+
+
+# ---------------------------------------------------------------------------
+# Test 3a: a narrow window gives the panel its whole width
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("stored", [1000, 600])
+def test_a_narrow_window_takes_the_whole_width_over_a_stored_width(
+    tmp_path, monkeypatch, chromium_browser, stored
+):
+    """In a 1000px window (narrower than the panel plus a strip) the panel
+    takes the whole width, whatever width it remembers."""
+    with _launch_web_terminal(tmp_path, monkeypatch) as base_url:
+        page = chromium_browser.new_page(viewport={"width": 1000, "height": 800})
+        _goto(page, base_url)
+        _seed_width(page, OWN_WIDTH_KEY, stored)
+
+        _open_settings_drawer(page)
+        box = page.locator(DRAWER_SELECTOR).bounding_box()
+        assert box["width"] == pytest.approx(1000, abs=1), (
+            f"expected the whole 1000px window with {stored} stored, got {box['width']}"
+        )
+        assert box["x"] == pytest.approx(0, abs=1)
+        page.close()
+
+
+# ---------------------------------------------------------------------------
+# Test 3b: a narrow panel folds the tree behind Browse
+# ---------------------------------------------------------------------------
+
+
+def test_a_narrow_panel_folds_the_tree_behind_browse(tmp_path, monkeypatch, chromium_browser):
+    """Below a 760px panel the tree pane folds; Browse and the selection's path
+    show in the header; Browse opens the tree over the selection, and choosing
+    something folds it again. A wide panel shows the tree and no Browse."""
+    with _launch_web_terminal(tmp_path, monkeypatch) as base_url:
+        page = chromium_browser.new_page(viewport=VIEWPORT)
+        _goto(page, base_url)
+
+        _open_settings_drawer(page)
+        expect(page.locator(PAGE_ROWS_SELECTOR)).to_have_count(5, timeout=5_000)
+        expect(page.locator(TREE_PANE_SELECTOR)).to_be_visible()
+        expect(page.locator(BROWSE_SELECTOR)).to_be_hidden()
+        expect(page.locator(HEADER_PATH_SELECTOR)).to_be_hidden()
+
+        _drag_resize_handle(page, dx=300)  # 920 -> 620
+        assert page.locator(DRAWER_SELECTOR).bounding_box()["width"] == pytest.approx(620, abs=2)
+        expect(page.locator(TREE_PANE_SELECTOR)).to_be_hidden()
+        expect(page.locator(BROWSE_SELECTOR)).to_be_visible()
+        expect(page.locator(BROWSE_SELECTOR)).to_have_text("Browse")
+
+        _open_section(page, "checks")
+        expect(page.locator(HEADER_PATH_SELECTOR)).to_be_visible()
+        expect(page.locator(HEADER_PATH_SELECTOR)).to_have_text(
+            re.compile(r"Settings\s*\u203a\s*Checks")
+        )
+
+        page.click(BROWSE_SELECTOR)
+        expect(page.locator(TREE_PANE_SELECTOR)).to_be_visible()
+        expect(page.locator(BROWSE_SELECTOR)).to_have_attribute("aria-expanded", "true")
+        tree = page.locator(TREE_PANE_SELECTOR).bounding_box()
+        pane = page.locator("#settings-page").bounding_box()
+        assert tree["width"] == pytest.approx(pane["width"], abs=1), (
+            "the opened tree lies over the whole selection"
+        )
+
+        page.click(f"{HEADER_PATH_SELECTOR} .back")
+        expect(page.locator(TREE_PANE_SELECTOR)).to_be_hidden()
+        expect(page.locator(PAGE_ROWS_SELECTOR)).to_have_count(5, timeout=5_000)
+        expect(page.locator(BROWSE_SELECTOR)).to_have_attribute("aria-expanded", "false")
+        page.close()
+
+
+# ---------------------------------------------------------------------------
+# Test 3c: the panel sits over the dimmed terminal; other drawers unchanged
+# ---------------------------------------------------------------------------
+
+
+def test_the_panel_sits_over_the_dimmed_terminal(tmp_path, monkeypatch, chromium_browser):
+    """The strip left of the panel is the dimming backdrop over the terminal;
+    the panel's own area is the panel, above the backdrop and anything the
+    terminal page draws at its edge."""
+    with _launch_web_terminal(tmp_path, monkeypatch) as base_url:
+        page = chromium_browser.new_page(viewport=VIEWPORT)
+        _goto(page, base_url)
+
+        _open_settings_drawer(page)
+        expect(page.locator(PAGE_ROWS_SELECTOR)).to_have_count(5, timeout=5_000)
+        hits = page.evaluate(
+            """() => {
+                const drawer = document.getElementById('settings-drawer');
+                const box = drawer.getBoundingClientRect();
+                const y = Math.round(box.top + box.height / 2);
+                const strip = document.elementFromPoint(Math.round(box.left / 2), y);
+                const inside = document.elementFromPoint(Math.round(box.right - 4), y);
+                return {
+                    strip: strip && strip.id,
+                    inside: !!inside && drawer.contains(inside),
+                };
+            }"""
+        )
+        assert hits == {"strip": "drawer-backdrop", "inside": True}, hits
+        page.close()
+
+
+def test_a_drawer_without_the_panel_rules_keeps_the_shared_width(
+    tmp_path, monkeypatch, chromium_browser
+):
+    """Every rule of the panel is the panel's own: another drawer on the same
+    page opens at the shared 480px, at the right edge."""
+    with _launch_web_terminal(tmp_path, monkeypatch) as base_url:
+        page = chromium_browser.new_page(viewport=VIEWPORT)
+        _goto(page, base_url)
+        page.evaluate(
+            """() => {
+                const other = document.createElement('osprey-drawer');
+                other.id = 'other-drawer';
+                other.className = 'drawer';
+                other.innerHTML = '<div class="drawer-header">'
+                    + '<span class="drawer-title">Other</span>'
+                    + '<button class="drawer-close-btn">x</button></div>';
+                document.body.appendChild(other);
+                other.open();
+            }"""
+        )
+        other = page.locator("#other-drawer")
+        expect(other).to_have_attribute("open", "", timeout=5_000)
+        expect(other).to_have_css("transform", "matrix(1, 0, 0, 1, 0, 0)", timeout=5_000)
+        box = other.bounding_box()
+        assert box["width"] == pytest.approx(480, abs=1), box
+        assert box["x"] + box["width"] == pytest.approx(VIEWPORT["width"], abs=1), box
         page.close()
 
 
@@ -348,15 +527,15 @@ def test_checks_detail_reads_the_safety_switches(tmp_path, monkeypatch, chromium
 
 
 # ---------------------------------------------------------------------------
-# Test 6: closing resets the page; a reopen starts on the first screen
+# Test 6: closing resets the panel; a reopen starts on the overview
 # ---------------------------------------------------------------------------
 
 
-def test_reopening_rereads_settings_and_starts_on_the_first_screen(
+def test_reopening_rereads_settings_and_starts_on_the_overview(
     tmp_path, monkeypatch, chromium_browser
 ):
-    """Closing on a detail resets the page: the reopen reads ``/api/settings``
-    afresh and shows the first screen, not the detail it was closed on.
+    """Closing on a detail resets the panel: the reopen reads ``/api/settings``
+    afresh and shows the overview, not the detail it was closed on.
     """
     with _launch_web_terminal(tmp_path, monkeypatch) as base_url:
         page = chromium_browser.new_page(viewport=VIEWPORT)
@@ -481,12 +660,12 @@ def test_active_trigger_highlight_tracks_open_close(tmp_path, monkeypatch, chrom
 
 
 # ---------------------------------------------------------------------------
-# Test 9: web_terminal skin unchanged (480px, CRT glow, backdrop keyed off [open])
+# Test 9: web_terminal skin (920px panel, CRT glow, backdrop keyed off [open])
 # ---------------------------------------------------------------------------
 
 
-def test_skin_matches_web_terminal_480px_with_glow(tmp_path, monkeypatch, chromium_browser):
-    """The web_terminal skin (480px width, ``::before`` CRT glow) is intact,
+def test_skin_is_the_920px_panel_with_glow(tmp_path, monkeypatch, chromium_browser):
+    """The Settings panel is 920px wide with the web_terminal ``::before`` CRT glow,
     and the shared backdrop keys off the canonical ``[open]`` attribute state
     (not a class), matching the A.3 ariel-migration retarget pattern.
     """
@@ -497,9 +676,7 @@ def test_skin_matches_web_terminal_480px_with_glow(tmp_path, monkeypatch, chromi
         _open_settings_drawer(page)
 
         width = page.locator(DRAWER_SELECTOR).bounding_box()["width"]
-        assert width == pytest.approx(480, abs=1), (
-            f"expected the 480px web_terminal skin, got {width}"
-        )
+        assert width == pytest.approx(920, abs=1), f"expected the 920px panel, got {width}"
 
         background_image = page.evaluate(
             """() => {

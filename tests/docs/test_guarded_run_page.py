@@ -44,7 +44,7 @@ from tests._guarded_run import (
 
 PAGE = Path(__file__).parents[2] / "docs/source/reference/contracts/guarded-run.rst"
 
-ALICE_LIVE = ActionContext(target="live", owner="alice", approved_target="live")
+ALICE_LIVE = ActionContext(target="live", owner="alice", approved_target="live", tool="execute")
 
 
 def _table(caption: str, text: str | None = None) -> list[list[str]]:
@@ -142,11 +142,13 @@ def test_the_record_keys_are_the_ones_a_held_lock_writes(monkeypatch: pytest.Mon
     assert None not in named.values()
 
 
-def test_an_unread_record_field_reads_the_documented_word():
+def test_a_field_the_record_does_not_name_has_no_line():
     text = PAGE.read_text(encoding="utf-8")
-    word = re.search(r"a key reads ``(\w+)`` when", text)
-    assert word is not None
-    assert str(OspreyRunBusy("d")).count(word.group(1)) == 5
+    assert "a key the record does not name has no line" in text
+    assert str(OspreyRunBusy("d")).splitlines() == [
+        "the target is busy: another guarded run is running on it",
+        "lock d",
+    ]
 
 
 Trigger = Callable[[pytest.MonkeyPatch], None]
@@ -157,8 +159,9 @@ def _enter(target: str = "live") -> None:
         pass
 
 
-def _second_run(_: pytest.MonkeyPatch) -> None:
-    with lock("live"), lock("live"):
+def _second_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(ENV_CONTROL_IDENTITY, "osprey-ops")
+    with lock("live", context=ALICE_LIVE), lock("live"):
         pass
 
 
@@ -275,7 +278,15 @@ TRIGGERS: list[tuple[str, str, Trigger, Callable[[], list[str | None]]]] = [
         "Second run on a held target",
         "second-run",
         _second_run,
-        lambda: [_target_dir(), str(os.getpid()), None, "unknown", "live", "unknown"],
+        lambda: [
+            "live",
+            "a script",
+            "alice",
+            None,
+            str(os.getpid()),
+            "osprey-ops",
+            _target_dir(),
+        ],
     ),
     (
         "Another target while the process holds one",
@@ -348,7 +359,8 @@ def test_the_planted_kinds_are_the_runtime_tests_ones():
 
 
 def _refusals() -> dict[str, str]:
-    return {row[0]: _literals(row[1])[0] for row in _table("Refusals")}
+    """Each case's text; a text of several lines is one literal per line."""
+    return {row[0]: "\n".join(_literals(row[1])) for row in _table("Refusals")}
 
 
 def test_the_refusals_table_and_the_triggers_name_the_same_cases():

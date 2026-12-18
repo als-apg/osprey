@@ -196,17 +196,43 @@ def _timing(item: dict[str, Any], status: str, now: float) -> dict[str, Any]:
     return timing
 
 
-def _with_rate(progress: dict[str, Any], elapsed_s: float | None) -> dict[str, Any]:
+_MIN_ROWS_FOR_RATE = 3
+"""Rows a run must have produced before its rate is estimated: two intervals
+between points. One interval is a single sample of a per-point time that
+varies, and a remaining time extrapolated from it over hundreds of points is
+a guess."""
+
+
+def _rate_end(item: dict[str, Any], status: str, now: float) -> float | None:
+    """The moment the rate is measured up to: the stop stamp once final, else now."""
+    if status in _FINAL_STATUSES:
+        return _stamp(item.get("result"), "time_stop")
+    if status == STATUS_RUNNING:
+        return now
+    return None
+
+
+def _with_rate(
+    progress: dict[str, Any], first_row: float | None, end: float | None
+) -> dict[str, Any]:
     """``progress`` plus ``points_per_s`` and ``remaining_s`` where they are known.
 
-    The rate needs points seen and time elapsed; the remaining time also needs
-    a declared point count and a run that has not completed. Neither key is
-    ever a placeholder.
+    The rate is the points after the first over the time since the first row
+    arrived, so set-up a plan does before its first point is not spread over
+    its points. It needs at least ``_MIN_ROWS_FOR_RATE`` rows; the remaining
+    time also needs a declared point count and a run that has not completed.
+    Neither key is ever a placeholder: with too few rows both are absent.
     """
     rows_seen = progress.get("rows_seen")
-    if not elapsed_s or not isinstance(rows_seen, int) or rows_seen <= 0:
+    if (
+        first_row is None
+        or end is None
+        or not isinstance(rows_seen, int)
+        or rows_seen < _MIN_ROWS_FOR_RATE
+        or end <= first_row
+    ):
         return progress
-    rate = rows_seen / elapsed_s
+    rate = (rows_seen - 1) / (end - first_row)
     progress = {**progress, "points_per_s": rate}
     expected = progress.get("expected_points")
     if isinstance(expected, int) and not progress.get("complete"):
@@ -270,7 +296,9 @@ def record_from_item(
     if run_id is not None:
         progress = document_plane.progress(run_id)
         if progress is not None:
-            record["progress"] = _with_rate(progress, record.get("elapsed_s"))
+            record["progress"] = _with_rate(
+                progress, document_plane.first_row_at(run_id), _rate_end(item, status, now)
+            )
 
     return record
 

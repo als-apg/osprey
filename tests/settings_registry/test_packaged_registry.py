@@ -86,10 +86,6 @@ READER_VALUES = {
 #: of the form that offers them.
 APPROVAL_POLICY_KEY = "approval.default_policy"
 
-#: Exact exemptions today's table carries, each by a different route: a manifest
-#: key claimed by a family the agent may change, and a path no key declares.
-EXEMPTIONS = {("hooks", "debug"), ("web_terminal", "port")}
-
 
 @pytest.fixture(scope="module")
 def packaged() -> Iterator[SettingsRegistry]:
@@ -226,10 +222,6 @@ def test_every_unlisted_entry_gives_a_reason(packaged: SettingsRegistry) -> None
     assert entries
     for entry in entries:
         assert entry.reason.strip(), entry.path
-
-
-def test_the_exemptions_are_todays(packaged: SettingsRegistry) -> None:
-    assert packaged.agent_exemptions() == EXEMPTIONS
 
 
 def test_derived_protection_answers_the_pinned_record(packaged: SettingsRegistry) -> None:

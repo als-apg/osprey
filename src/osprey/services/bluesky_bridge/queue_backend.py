@@ -1283,8 +1283,12 @@ class QueueBackend:
            would not answer this read would not answer ``re_abort`` either.
         5. ``re_abort`` — the plan's remaining points are discarded and the
            queue is left stopped.
-        6. One final ``status(reload=True)`` purely to report the state. A
-           failure here is swallowed: the abort has already been accepted, and
+        6. ``status(reload=True)`` polled over the same bounded window until
+           the manager leaves the active state, purely to report it. An
+           ordinary unwind settles inside the window; a manager still active
+           at its end is still running the plan (one that swallowed the abort,
+           say), and the answer reports that rather than a settled abort. A
+           failed read is swallowed: the abort has already been accepted, and
            turning a reporting failure into a 503 would tell the operator the
            machine did not stop when it did.
 
@@ -1297,8 +1301,9 @@ class QueueBackend:
         Returns:
             ``{"aborted": True, "abort_pending", "paused_first", "manager_state",
             "msg", "stopped_item"}``. ``abort_pending`` is True when the manager
-            had not yet settled out of an active state at the moment of the
-            final read — the abort is accepted and unwinding, not finished.
+            was still active when the window of step 6 closed, or its state
+            could not be read: the abort was accepted but the plan has not
+            been seen to end, and it may still be running.
             ``msg`` is the manager's own sentence, relayed rather than
             rewritten. ``stopped_item`` is the manager's own object for the
             plan this abort stopped, or ``None`` when step 4 did not name one;
@@ -1341,13 +1346,7 @@ class QueueBackend:
 
         result = await self._call("re_abort")
 
-        try:
-            final_state = (await self.status(reload=True)).get("manager_state")
-        except QueueBackendError as exc:  # pragma: no cover - narrow race
-            # The abort is already accepted. Reporting is best-effort; a raise
-            # here would report a delivered halt as a failure.
-            logger.warning("abort accepted but the follow-up status read failed: %s", exc)
-            final_state = None
+        final_state = await self._settle_after_abort()
 
         return {
             "aborted": True,
@@ -1357,6 +1356,41 @@ class QueueBackend:
             "msg": str(result.get("msg") or ""),
             "stopped_item": stopped_item,
         }
+
+    async def _settle_after_abort(self) -> str | None:
+        """Wait for the manager to leave the active state after ``re_abort``.
+
+        Polls ``status(reload=True)`` every ``abort_poll_interval`` for up to
+        ``abort_pause_polls`` polls, the same bounded window the pause gets.
+        An ordinary unwind settles inside it; a manager still active at its
+        end is still running the plan, and the answer must say so rather than
+        read as a settled abort.
+
+        Returns:
+            The first non-active manager state seen, the last state read when
+            the window closed with the manager still active, or ``None`` when
+            a status read failed. A failure is logged, never raised: the abort
+            is already accepted, and a raise here would report a delivered
+            halt as a failure.
+        """
+        state: str | None = None
+        for _ in range(self._abort_pause_polls):
+            await asyncio.sleep(self._abort_poll_interval)
+            try:
+                status = await self.status(reload=True)
+            except QueueBackendError as exc:
+                logger.warning("abort accepted but the follow-up status read failed: %s", exc)
+                return None
+            state = status.get("manager_state")
+            if not is_queue_active(status):
+                return state
+        if state is not None:
+            logger.warning(
+                "abort accepted but the manager is still %r after %gs; the plan may still be running",
+                state,
+                self._abort_pause_polls * self._abort_poll_interval,
+            )
+        return state
 
     async def _running_item_for_abort(self) -> dict[str, Any] | None:
         """The paused plan, for naming it afterwards. Never raises.

@@ -30,7 +30,6 @@ import {
   draftLines,
   ensureDraft,
   errorNote,
-  isRefreshFrame,
   liveStaging,
   loadDraft,
   noTrayLine,
@@ -43,6 +42,7 @@ import {
   shownValue,
   stageError,
   stageLine,
+  stagedValue,
   subscribeDraft,
   switchControl,
 } from '../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/draft.js';
@@ -158,6 +158,11 @@ describe('the lines', () => {
     answer = () => ({ status: 400, body: { detail: 'That value is not one this setting takes.' } });
     await expect(stageLine('a.b', 9)).rejects.toThrow('That value is not one this setting takes.');
     expect(stageError('a.b')).toBe('Not added: That value is not one this setting takes.');
+    expect(errorNote(liveStaging(changes()), change({ handle: 'a.b' }))?.textContent).toBe(
+      'Not added: That value is not one this setting takes.'
+    );
+    expect(draftLine('a.b')).toBeNull();
+    expect(draftLines()).toEqual([]);
     expect(seen).toHaveBeenCalledTimes(2); // once staged at once, once put back
     answer = () => ({ status: 200, body: { line: line('a.b', 3), removed: false } });
     await stageLine('a.b', 3);
@@ -189,13 +194,6 @@ describe('the lines', () => {
     });
     expect((await pending)?.marks).toEqual(['loosens']);
     expect(draftLine('code_review.enabled')?.marks).toEqual(['loosens']);
-  });
-
-  test('a refused first staging leaves the row with no line', async () => {
-    answer = () => ({ status: 400, body: { detail: 'No.' } });
-    await expect(stageLine('a.b', 9)).rejects.toThrow('No.');
-    expect(draftLine('a.b')).toBeNull();
-    expect(draftLines()).toEqual([]);
   });
 
   test('a refused restaging puts the earlier line back as it was', async () => {
@@ -256,10 +254,76 @@ describe('subscribing', () => {
     expect(draftLine('a.b')?.new).toBe(1);
   });
 
-  test('isRefreshFrame', () => {
-    expect(isRefreshFrame({ type: 'settings_changes' })).toBe(true);
-    expect(isRefreshFrame({ type: 'other' })).toBe(false);
-    expect(isRefreshFrame(null)).toBe(false);
+  /**
+   * A fetch whose GET /draft answers wait until released; every other request
+   * answers at once from `answer`. The server's tray is `tray`.
+   */
+  function heldReads() {
+    /** @type {Array<() => void>} */
+    const held = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (/** @type {string} */ url, /** @type {RequestInit | undefined} */ init) => {
+        calls.push({ url, init });
+        const reply = (/** @type {{ status: number, body: any }} */ { status, body }) => ({
+          ok: status < 400,
+          status,
+          statusText: 'OK',
+          json: async () => body,
+        });
+        if (!init?.method && /\/draft$/.test(url)) {
+          // The server answers the tray as it is when the read arrives.
+          const body = { lines: [...tray] };
+          return new Promise((resolve) => held.push(() => resolve(reply({ status: 200, body }))));
+        }
+        return reply(answer(url, init));
+      })
+    );
+    return held;
+  }
+  /** @type {DraftLine[]} */
+  let tray = [];
+
+  test('a read answered before a line was removed does not bring the line back', async () => {
+    tray = [line('a.b', 1), line('c.d', 2)];
+    answer = () => ({ status: 200, body: { lines: tray } });
+    await loadDraft();
+    const held = heldReads();
+    const seen = vi.fn();
+    subscribeDraft(seen);
+    // A refresh frame starts a read; the server answers it before the delete.
+    streams[0].onMessage({ type: 'settings_changes' });
+    await vi.waitFor(() => expect(held).toHaveLength(1));
+    answer = () => {
+      tray = tray.filter((l) => l.id !== 'a.b');
+      return { status: 200, body: { removed: true } };
+    };
+    await removeLine('a.b');
+    expect(draftLines().map((l) => l.id)).toEqual(['c.d']);
+    held.shift()?.();
+    // The stale answer is read again, never shown as the tray.
+    await vi.waitFor(() => expect(held).toHaveLength(1));
+    expect(draftLines().map((l) => l.id)).toEqual(['c.d']);
+    held.shift()?.();
+    await vi.waitFor(() => expect(seen.mock.calls.length).toBeGreaterThan(1));
+    expect(draftLines().map((l) => l.id)).toEqual(['c.d']);
+    expect(calls.filter((c) => !c.init?.method)).toHaveLength(3);
+  });
+
+  test('a refresh frame heard during a read reads the tray again after it', async () => {
+    tray = [line('a.b', 1)];
+    const held = heldReads();
+    subscribeDraft(() => {});
+    streams[0].onMessage({ type: 'settings_changes' });
+    await vi.waitFor(() => expect(held).toHaveLength(1));
+    // Another login's terminal, or this one, changes the tray meanwhile.
+    tray = [];
+    streams[0].onMessage({ type: 'settings_changes' });
+    held.shift()?.();
+    await vi.waitFor(() => expect(held).toHaveLength(1));
+    held.shift()?.();
+    await vi.waitFor(() => expect(draftLines()).toEqual([]));
+    expect(calls.filter((c) => !c.init?.method)).toHaveLength(2);
   });
 });
 
@@ -308,14 +372,6 @@ describe('the shared control pieces', () => {
     expect(noTrayLine(NO_STAGING)).toBeNull();
   });
 
-  test('the error note shows the row error', async () => {
-    answer = () => ({ status: 409, body: { detail: 'No tray.' } });
-    await stageLine('a.b', 1).catch(() => {});
-    expect(errorNote(liveStaging(changes()), change({ handle: 'a.b' }))?.textContent).toBe(
-      'Not added: No tray.'
-    );
-  });
-
   test('the switch and the dropdown stage what is picked', () => {
     /** @type {Array<[string, any]>} */
     const staged = [];
@@ -343,5 +399,63 @@ describe('the shared control pieces', () => {
       ['code_review.enabled', false],
       ['code_review.level', 'flag'],
     ]);
+  });
+});
+
+describe('stagedValue', () => {
+  beforeEach(() => {
+    resetDraft();
+    /** @type {any[]} */
+    let lines = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (/** @type {string} */ url, /** @type {RequestInit | undefined} */ init) => {
+        /** @type {any} */
+        let answer = { lines };
+        if (url.endsWith('/draft-line')) {
+          const sent = JSON.parse(String(init?.body));
+          const line =
+            sent.handle === 'row:a'
+              ? { id: 'l-a', handle: 'row:a', old: 1, new: sent.new, marks: [] }
+              : { id: 'l-t', handle: sent.handle, old: null, new: null, marks: [], diff: {} };
+          lines = [...lines.filter((l) => l.handle !== sent.handle), line];
+          answer = { line, removed: false };
+        } else if (init?.method === 'DELETE') {
+          lines = [];
+          answer = { removed: true };
+        }
+        return { ok: true, status: 200, statusText: 'OK', json: async () => answer };
+      })
+    );
+  });
+
+  afterEach(() => resetDraft());
+
+  test("is the line's served value, else the value this page staged", async () => {
+    await stageLine('row:a', 2);
+    expect(stagedValue('row:a')).toBe(2);
+    await stageLine('text:x', 'New words.');
+    expect(stagedValue('text:x')).toBe('New words.');
+    expect(stagedValue('text:none')).toBeUndefined();
+  });
+
+  test('is forgotten once the line is removed', async () => {
+    await stageLine('text:x', 'New words.');
+    await removeLine('l-t');
+    expect(stagedValue('text:x')).toBeUndefined();
+  });
+
+  test('is forgotten when a reload serves no line for the row', async () => {
+    await stageLine('text:x', 'New words.');
+    await removeLine('l-t').catch(() => {});
+    await stageLine('text:x', 'New words.');
+    /** @type {any} */ (globalThis.fetch).mockImplementationOnce(async () => ({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      json: async () => ({ lines: [] }),
+    }));
+    await loadDraft();
+    expect(stagedValue('text:x')).toBeUndefined();
   });
 });

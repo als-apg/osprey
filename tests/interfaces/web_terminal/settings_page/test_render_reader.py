@@ -563,13 +563,6 @@ def test_a_render_without_agent_files_reads_empty(tmp_path: Path) -> None:
 # ── the moved contracts ─────────────────────────────────────────────────────
 
 
-def test_the_build_writes_the_shared_file_name() -> None:
-    from osprey.cli import build_cmd
-    from osprey.settings_sources import SETTINGS_SOURCES_FILENAME as shared
-
-    assert build_cmd.SETTINGS_SOURCES_FILENAME is shared
-
-
 @pytest.mark.parametrize(
     "document",
     [
@@ -577,8 +570,6 @@ def test_the_build_writes_the_shared_file_name() -> None:
         {"schema": 1},
         {"schema": 1, "keys": {"a.b": "default"}},
         {"schema": 1, "keys": {}, PERSON_SKILLS_SECTION: {"x": 3}},
-        {"schema": 1, "keys": {}, WATCHDOGS_OFF_SECTION: {"x": 3}},
-        {"schema": 1, "keys": {}, WATCHDOGS_OFF_SECTION: ["x"]},
         [],
     ],
 )

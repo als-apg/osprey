@@ -48,6 +48,8 @@ import { insertPrompt } from './first-contact.js';
 import { initControlTargetPopover } from './control-target-popover.js';
 import { initFeedback } from './feedback-boot.js';
 import { hydrateIcons, initSidebar } from './sidebar.js';
+import { initAgentEdgeTab } from './agent-edge-tab.js';
+import { showAgentPane } from './panel-menu-policy.js';
 import { initSidebarTarget } from './sidebar-target.js';
 import { listenForReviewMessages } from './write-request-review.js';
 import {
@@ -97,6 +99,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   // The sidebar shell — width toggle (Cmd/Ctrl+\), list disclosure, the Agent
   // row — before the panel manager renders its rows into it.
   initSidebar();
+  // The tab on the workspace's right edge that brings a closed Agent pane back.
+  initAgentEdgeTab({ open: showAgentPane });
   // One tooltip layer for the whole page. A sidebar row whose label shows
   // needs only its explanation; every other tip carries label and detail.
   initTooltips(document.body, {
@@ -728,10 +732,10 @@ function panelIdForMessageSource(source) {
 /* ---- Keyboard Shortcuts ---- */
 
 /**
- * Cmd+, (macOS) / Ctrl+, opens or closes the settings page the way the More
- * menu's Settings row does: through openSettings()'s warning gate when it
- * opens, never through it when it closes. Cmd/Ctrl+\ (the sidebar's width)
- * and Cmd/Ctrl+K (the palette) are bound by their own modules.
+ * Cmd+, (macOS) / Ctrl+, opens or closes the settings panel the way the More
+ * menu's Settings row does: it opens on the overview, through openSettings().
+ * Cmd/Ctrl+\ (the sidebar's width) and Cmd/Ctrl+K (the palette) are bound by
+ * their own modules.
  */
 function initKeyboardShortcuts() {
   document.addEventListener('keydown', (e) => {

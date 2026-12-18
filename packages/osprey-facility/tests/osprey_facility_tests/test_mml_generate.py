@@ -12,10 +12,12 @@ from __future__ import annotations
 import csv
 import io
 import json
+import math
 import shutil
 import struct
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -594,6 +596,95 @@ def test_the_owners_file_lists_each_value_with_its_owner(facility: Path) -> None
         r[0] for r in TABLE if r[0].startswith((".AO", ".AD"))
     ]
     assert {r["status"] for r in rows} == {"generated", "logic"}
+
+
+# ── The status of an item: the stand-in mark ──────────────────────────────────
+
+STATUS_COLUMNS = [*TABLE_COLUMNS, "item_status", "stand_in"]
+
+
+def _padded(row: list[str]) -> list[str]:
+    return list(row) + [""] * (len(TABLE_COLUMNS) - len(row))
+
+
+def _write_status_table(root: Path, status: dict[str, tuple[str, str]]) -> Path:
+    """The table with the two status columns, ``status`` giving a value path's
+    ``item_status`` and ``stand_in``."""
+    rows = [_padded(r) + list(status.get(r[0], ("", ""))) for r in TABLE]
+    path = root / "own" / "PART-A.csv"
+    path.write_text(_csv(STATUS_COLUMNS, rows, "the owner of each value"), encoding="utf-8")
+    return path
+
+
+def _owner_rows(files: dict[str, bytes], name: str = "owners.csv") -> dict[str, dict[str, str]]:
+    lines = [line for line in files[name].decode().splitlines() if not line.startswith("#")]
+    return {r["value_path"]: r for r in csv.DictReader(lines)}
+
+
+def test_a_reason_without_an_item_status_changes_no_byte(facility: Path) -> None:
+    """The table's reason is the table's: a row with a reason and no item status
+    writes the same bytes as before the status columns existed."""
+    before = _run(facility).files()
+    reason = TABLE_COLUMNS.index("reason")
+    rows = [_padded(r) for r in TABLE]
+    for row in rows:
+        row[reason] = row[reason] or "a reason"
+    _write_table(facility, rows)
+    assert _run(facility).files() == before
+    _write_status_table(facility, {})
+    assert _run(facility).files() == before
+
+
+def test_a_design_row_has_no_mark(facility: Path) -> None:
+    """Only a stand-in is marked: a measured, design or not-measured item writes the
+    same bytes as one with no status."""
+    before = _run(facility).files()
+    status = {
+        ".AO.PICK.FamilyName": ("design", ""),
+        ".AO.PICK.DeviceList": ("measured", ""),
+        ".AO.PICK.Position": ("not-measured", ""),
+    }
+    _write_status_table(facility, status)
+    after = _run(facility).files()
+    assert after == before
+    assert b"STAND-IN" not in b"".join(after.values())
+
+
+def test_a_stand_in_row_has_the_mark_in_its_owner_row(facility: Path) -> None:
+    """A stand-in item's owner row carries ``STAND-IN: <text>`` as its reason; its
+    value and every other file are unchanged (a record holds no comment)."""
+    before = _run(facility).files()
+    text = "the name of the first family; the owner's list gives the real one"
+    _write_status_table(
+        facility,
+        {".AO.PICK.FamilyName": ("stand-in", text), ".AD.Directory.DataRoot": ("stand-in", "x")},
+    )
+    after = _run(facility).files()
+    assert {n for n in after if after[n] != before[n]} == {"owners.csv"}
+    owners = _owner_rows(after)
+    assert owners[".AO.PICK.FamilyName"]["reason"] == f"STAND-IN: {text}"
+    assert owners[".AO.PICK.FamilyName"]["status"] == "generated"
+    assert owners[".AD.Directory.DataRoot"]["reason"] == "STAND-IN: x"
+    assert owners[".AD.Directory.DataRoot"]["status"] == "logic"
+    marked = [p for p, r in owners.items() if "STAND-IN" in r["reason"]]
+    assert marked == [".AO.PICK.FamilyName", ".AD.Directory.DataRoot"]
+
+
+@pytest.mark.parametrize(
+    ("status", "message"),
+    [
+        (("probably", ""), "item status 'probably' is none of"),
+        (("stand-in", ""), "a stand-in states what it stands for"),
+        (("design", "a text"), "only a stand-in has a stand_in text"),
+        (("", "a text"), "only a stand-in has a stand_in text"),
+    ],
+)
+def test_a_malformed_item_status_stops_the_generator(
+    facility: Path, status: tuple[str, str], message: str
+) -> None:
+    _write_status_table(facility, {".AO.PICK.FamilyName": status})
+    with pytest.raises(gen.GenerateError, match=message):
+        _run(facility)
 
 
 # ── The guard ─────────────────────────────────────────────────────────────────
@@ -1592,6 +1683,167 @@ def test_the_control_room_block_is_stated_data(records_facility: Path) -> None:
     assert gen._control_room(records_facility, None).value.fields == ()
 
 
+def test_the_control_room_owners_state_the_path_they_are_given(records_facility: Path) -> None:
+    """The block is read from the file it is given, and its owner rows state the
+    path the caller names: the same values, another fact path's file."""
+    read = gen._control_room(records_facility, "room.csv")
+    stated = gen._control_room(records_facility, "room.csv", stated="logical/room.csv")
+    assert stated.value == read.value
+    assert stated.owners[0].fact_path == "logical/room.csv#path=.AO.PICK.Monitor.Mode/value"
+    assert [o.fact_path.partition("#")[2] for o in stated.owners] == [
+        o.fact_path.partition("#")[2] for o in read.owners
+    ]
+
+
+def test_a_stand_in_of_a_record_part_is_marked_in_its_owner_row(
+    records_facility: Path, tmp_path: Path
+) -> None:
+    """Parts B, C and D carry the mark in their owner rows; the records do not
+    change, and a design row and a row with a reason only are not marked."""
+    before = gen.generate_records(records_facility, _ownership(tmp_path / "c.csv", C_TABLE), "C")
+    head = "value_path,class,owner,fact_path,held,derived_from,reason,source,item_status,stand_in\n"
+    status = {"first.s1": "stand-in,the unit of one channel", "first.s2c4": "design,"}
+    body = "".join(f"{v},{c},{o},{f},,,a reason,,{status.get(v, ',')}\n" for v, c, o, f in C_TABLE)
+    marked = tmp_path / "c-status.csv"
+    marked.write_text(head + body)
+    after = gen.generate_records(records_facility, marked, "C").files()
+    assert {n for n, data in after.items() if before.files()[n] != data} == {"owners-C.csv"}
+    owners = _owner_rows(after, "owners-C.csv")
+    assert owners["first.s1"]["reason"] == "STAND-IN: the unit of one channel"
+    assert [p for p, r in owners.items() if r["reason"]] == ["first.s1"]
+
+
+_STATUS_HEAD = (
+    "value_path,class,owner,fact_path,held,derived_from,reason,source,item_status,stand_in\n"
+)
+
+
+def _status_table(path: Path, rows: list[tuple[str, str, str, str, str]]) -> Path:
+    """An ownership table whose rows state an item status (last element)."""
+    body = "".join(f"{v},{c},{o},{f},,,,,{s},\n" for v, c, o, f, s in rows)
+    path.write_text(_STATUS_HEAD + body)
+    return path
+
+
+B_NO_VALUE = [
+    *[(*row, "design") for row in B_TABLE],
+    ("data/gone.mat#", "data file", "generic", "", "not-measured"),
+    ("data/gone.mat#Rmat", "held data", "generic", "", "not-measured"),
+    ("data/pick.mat#Extra", "held data", "generic", "", "not-measured"),
+]
+
+
+def test_a_not_measured_row_without_a_fact_generates_nothing(
+    records_facility: Path, tmp_path: Path
+) -> None:
+    """A row the model holds no value for is no error: its owner row says ``no
+    value`` and why, a file whose frame row is such a row is not written, and the
+    other records are the bytes they are without those rows."""
+    plain = gen.generate_records(records_facility, _ownership(tmp_path / "b.csv", B_TABLE), "B")
+    table = _status_table(tmp_path / "b-status.csv", B_NO_VALUE)
+    result = gen.generate_records(records_facility, table, "B")
+    assert result.missing == ()
+    assert set(result.records) == set(plain.records) == {"data/pick.mat", "data/ramp.txt"}
+    assert result.records == plain.records
+    files = result.files()
+    assert files["files/SHA256SUMS"] == plain.files()["files/SHA256SUMS"]
+    assert not any("gone" in name for name in files)
+    owners = _owner_rows(files, "owners-B.csv")
+    no_value = {p: r["reason"] for p, r in owners.items() if r["status"] == "no value"}
+    assert no_value == {
+        "data/gone.mat#": "not-measured",
+        "data/gone.mat#Rmat": "not-measured",
+        "data/pick.mat#Extra": "not-measured",
+    }
+    assert gen.no_value_counts(files) == {"B": {"not-measured": 3}}
+
+
+def test_a_function_file_without_a_site_generates_nothing(
+    records_facility: Path, tmp_path: Path
+) -> None:
+    """A function-file row of part C or D (a file, no site) adds no site and no
+    record, even where its value path is no ``<stem>.<site>``; a stand-in of the
+    kind keeps its mark."""
+    plain = gen.generate_records(records_facility, _ownership(tmp_path / "c.csv", C_TABLE), "C")
+    head = _STATUS_HEAD
+    body = "".join(f"{v},{c},{o},{f},,,,,,\n" for v, c, o, f in C_TABLE)
+    body += "dir/third.m,function file,ml-only,,,,,,stand-in,the code of a prototype\n"
+    body += "dir/fourth.m,function file,ml-only,,,,,,design,\n"
+    table = tmp_path / "c-files.csv"
+    table.write_text(head + body)
+    result = gen.generate_records(records_facility, table, "C")
+    assert result.records == plain.records
+    owners = _owner_rows(result.files(), "owners-C.csv")
+    assert owners["dir/third.m"]["status"] == "no value"
+    assert owners["dir/third.m"]["reason"] == "STAND-IN: the code of a prototype; function file"
+    assert owners["dir/fourth.m"]["reason"] == "function file"
+    assert gen.no_value_counts(result.files()) == {"C": {"function file": 2}}
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        ("data/pick.mat#Lost", "held data", "generic", "nowhere.yaml#x", "not-measured"),
+        ("data/pick.mat#Lost", "held data", "generic", "", "design"),
+        ("data/pick.mat#Lost", "function file", "generic", "nowhere.yaml#x", "design"),
+    ],
+)
+def test_a_row_with_a_fact_the_model_does_not_hold_stays_missing(
+    records_facility: Path, tmp_path: Path, row: tuple[str, str, str, str, str]
+) -> None:
+    """Only a row with no fact path is a row of no value: a fact path the model
+    does not hold, or a design row with none, is missing."""
+    table = _status_table(tmp_path / "b-lost.csv", [*B_NO_VALUE, row])
+    with pytest.raises(gen.MissingFact) as raised:
+        gen.generate_records(records_facility, table, "B")
+    assert [m.value_path for m in raised.value.missing] == ["data/pick.mat#Lost"]
+
+
+def test_a_leaf_of_a_file_that_is_not_written_holds_no_value(
+    records_facility: Path, tmp_path: Path
+) -> None:
+    """A row without a fact path in a file whose frame row holds no value is no value
+    too, whatever its item status: it does not say ``generated`` and is not missing."""
+    rows = [*B_NO_VALUE, ("data/gone.mat#Other", "held data", "generic", "", "design")]
+    result = gen.generate_records(records_facility, _status_table(tmp_path / "b.csv", rows), "B")
+    assert result.missing == ()
+    owners = _owner_rows(result.files(), "owners-B.csv")
+    assert owners["data/gone.mat#Other"]["status"] == "no value"
+    assert owners["data/gone.mat#Other"]["reason"] == "file not written"
+    assert gen.no_value_counts(result.files()) == {"B": {"not-measured": 3, "file not written": 1}}
+
+
+def test_a_value_of_a_file_that_is_not_written_is_refused(
+    records_facility: Path, tmp_path: Path
+) -> None:
+    """A row that names a fact in a file whose frame row holds no value would have no
+    file to go to: the table is refused, not reported as generated."""
+    fact = B_TABLE[1][3]
+    rows = [*B_NO_VALUE, ("data/gone.mat#Other", "held data", "generic", fact, "design")]
+    with pytest.raises(gen.GenerateError, match="data/gone.mat#Other"):
+        gen.generate_records(records_facility, _status_table(tmp_path / "b.csv", rows), "B")
+
+
+@pytest.mark.parametrize(
+    ("fact", "expected"),
+    [
+        (["-Inf", 2], [-math.inf, 2.0]),
+        ([["-Inf", 2], [0, "Inf"]], [[-math.inf, 2.0], [0.0, math.inf]]),
+    ],
+)
+def test_an_infinite_text_among_numbers_is_the_number(fact: Any, expected: Any) -> None:
+    """JSON holds no infinite number, so a fact states one as the text ``Inf`` or
+    ``-Inf``; among numbers it is the number. Alone, or among texts, it is a text."""
+    assert gen._decode(fact, "") == numeric(expected)
+    assert gen._decode("Inf", "") == char("Inf")
+    assert isinstance(gen._decode(["Inf", "-Inf"], ""), Cell)
+
+
+def test_no_value_counts_is_empty_without_such_rows(records_facility: Path, tmp_path: Path) -> None:
+    tables = {"B": _ownership(tmp_path / "b.csv", B_TABLE)}
+    assert gen.no_value_counts(gen.export(records_facility, tables)) == {}
+
+
 def test_the_loader_does_not_read_the_control_room_block() -> None:
     assert "control-room" not in gen._loader(("AO", "AD", "THERING"))
 
@@ -1633,6 +1885,134 @@ def test_part_d_adds_install_files_and_changes_none_of_the_package() -> None:
     assert with_d[step] == added.joinpath("mml_generated_install.m").read_bytes()
     for name in ("mml_generated_writes.m", "mmlgen_load.m"):
         assert with_d[f"install/{name}"] == added.joinpath(name).read_bytes()
+
+
+# ── The lattice-only loader ──────────────────────────────────────────────────
+
+
+def _lattice_hook(_model: gen.Model, _rows: tuple[gen.Row, ...]) -> gen.Lattice:
+    return gen.Lattice(parts={"THERING": Cell((1, 1), (char("INJ"),))})
+
+
+def _naming(facility: Path, lattice: str) -> None:
+    """The AD names ``lattice`` as its lattice function (``AD.ATModel``)."""
+    ad = facility / "only" / "ad.csv"
+    row = [".AD.ATModel", "data file name", "char", f"1x{len(lattice)}", lattice, "b.m:5"]
+    ad.write_text(ad.read_text("utf-8") + _csv(VALUE_COLUMNS, [row]).split("\n", 1)[1], "utf-8")
+    _table_with(
+        facility, [".AD.ATModel", "data file name", "ml-only", "only/ad.csv#path=.AD.ATModel/value"]
+    )
+
+
+def test_an_ad_naming_the_lattice_loader_ships_a_loader_of_the_lattice_alone(
+    facility: Path,
+) -> None:
+    _naming(facility, gen.LATTICE_LOADER)
+    result = _run(facility, lattice=_lattice_hook)
+    assert _ad(result, ".ATModel") == char(gen.LATTICE_LOADER)
+    assert result.lattice_loader and result.lattice_parts == ("THERING",)
+    files = result.files()
+    assert set(files) == {
+        "AD.json",
+        "AO.json",
+        "THERING.json",
+        "mml_generated_lattice.m",
+        "mml_generated_load.m",
+        "owners.csv",
+        "record.json",
+    }
+    loader = files["mml_generated_lattice.m"].decode()
+    assert loader.startswith("function mml_generated_lattice(folder)\n")
+    body = [line for line in loader.splitlines() if line and not line.startswith("%")]
+    assert body == [
+        "function mml_generated_lattice(folder)",
+        "global THERING",
+        "THERING = mml_record_read(fullfile(folder, 'THERING.json'));",
+        "end",
+    ]
+    for word in ("setao", "setad", "AO.json", "AD.json", "setappdata"):
+        assert word not in loader, word
+    assert files["mml_generated_load.m"] == gen._loader(("AO", "AD", "THERING")).encode()
+
+
+def test_an_ad_naming_another_lattice_ships_no_lattice_loader(facility: Path) -> None:
+    before = _run(facility, lattice=_lattice_hook).files()
+    _naming(facility, "lattice_deck")
+    result = _run(facility, lattice=_lattice_hook)
+    assert not result.lattice_loader
+    assert set(result.files()) == set(before)
+    assert not gen.Generated({"AO": Struct((1, 1), (), ((),))}, ()).lattice_loader
+
+
+def test_the_lattice_loader_installs_the_parts_the_hook_added_and_no_other() -> None:
+    """A part beside the AO and the AD that the hook did not add is not reinstalled."""
+    parts = {
+        "AO": Struct((1, 1), (), ((),)),
+        "AD": Struct((1, 1), ("ATModel",), ((char(gen.LATTICE_LOADER),),)),
+        "THERING": Cell((1, 1), (char("INJ"),)),
+        "OTHER": Cell((1, 1), (char("X"),)),
+    }
+    result = gen.Generated(parts, (), (), ("THERING",))
+    assert result.lattice_loader and result.lattice_parts == ("THERING",)
+    loader = result.files()["mml_generated_lattice.m"].decode()
+    assert "THERING.json" in loader and "OTHER" not in loader
+
+
+def test_the_lattice_loader_without_a_lattice_part_is_refused(facility: Path) -> None:
+    _naming(facility, gen.LATTICE_LOADER)
+    with pytest.raises(gen.GenerateError, match="no lattice part"):
+        _run(facility)
+
+
+def test_the_lattice_loader_install_file_is_the_package_file_and_adds_nothing_else() -> None:
+    from importlib.resources import files
+
+    folder = files("osprey_facility.layers.mml").joinpath("matlab", "generated", "lattice")
+    assert sorted(p.name for p in folder.iterdir() if p.name.endswith(".m")) == [
+        f"{gen.LATTICE_LOADER}.m"
+    ]
+    for parts in ((), ("A", "D")):
+        plain, with_lattice = (
+            gen.install_files(parts),
+            gen.install_files(parts, lattice_loader=True),
+        )
+        name = f"install/{gen.LATTICE_LOADER}.m"
+        assert set(with_lattice) - set(plain) == {name}
+        assert {n: with_lattice[n] for n in plain} == plain
+        assert with_lattice[name] == folder.joinpath(f"{gen.LATTICE_LOADER}.m").read_bytes()
+    text = folder.joinpath(f"{gen.LATTICE_LOADER}.m").read_text("utf-8")
+    assert text.startswith(f"function {gen.LATTICE_LOADER}()\n")
+    body = [line.strip() for line in text.splitlines() if line.strip() and line[0] != "%"]
+    assert "mml_generated_lattice(folder);" in body
+    for word in ("setao", "setad", "mml_generated_load", "setappdata"):
+        assert word not in text, word
+
+
+def test_the_lattice_function_the_ad_names_is_a_file_the_install_ships(facility: Path) -> None:
+    _naming(facility, gen.LATTICE_LOADER)
+    table = facility / "own" / "PART-A.csv"
+    form = facility / "only" / "form.csv"
+    files = gen.export(facility, {"A": table}, form=form, lattice=_lattice_hook)
+    named = record.loads(files["AD.json"])
+    assert isinstance(named, Struct)
+    function = named["ATModel"]
+    assert isinstance(function, Char)
+    assert f"install/{function.text}.m" in files
+    manifest = json.loads(files["config.json"])
+    assert manifest["lattice_loader"] == f"install/{gen.LATTICE_LOADER}.m"
+    assert {n for n in files if n.startswith("install/")} == set(
+        gen.install_files(["A"], lattice_loader=True)
+    )
+    assert "mml_generated_lattice.m" in files
+
+
+def test_an_export_whose_ad_names_another_lattice_is_what_it_was(facility: Path) -> None:
+    table = facility / "own" / "PART-A.csv"
+    form = facility / "only" / "form.csv"
+    files = gen.export(facility, {"A": table}, form=form, lattice=_lattice_hook)
+    assert "lattice_loader" not in json.loads(files["config.json"])
+    assert {n for n in files if n.startswith("install/")} == set(gen.install_files(["A"]))
+    assert "mml_generated_lattice.m" not in files
 
 
 def _installed(files: dict[str, bytes]) -> list[str]:

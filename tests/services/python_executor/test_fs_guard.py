@@ -995,59 +995,55 @@ class TestProtectedPaths:
         }
 
     @pytest.mark.parametrize("dispatch", [False, True], ids=["web-terminal", "dispatch-worker"])
-    @pytest.mark.parametrize("target", ["notebook", "sidecar"])
-    def test_a_write_to_the_notebook_or_its_sidecar_is_refused(
-        self, roots: _Roots, dispatch: bool, target: str
-    ):
+    def test_a_write_to_the_notebook_or_its_sidecar_is_refused(self, roots: _Roots, dispatch: bool):
         layout = self._layout(roots, dispatch=dispatch)
-        path = layout[target]
-        before = path.read_text()
+        targets = {name: layout[name] for name in ("notebook", "sidecar")}
+        before = {name: path.read_text() for name, path in targets.items()}
         out = roots.run(
             layout["guard"],
             f"""
             from pathlib import Path
-            for attempt in (
-                lambda: open({str(path)!r}, "w").write("FORGED"),
-                lambda: Path({str(path)!r}).write_text("FORGED"),
-                lambda: __import__("os").remove({str(path)!r}),
-            ):
-                try:
-                    attempt()
-                    print("ALLOWED")
-                except PermissionError as exc:
-                    print("REFUSED:", exc)
+            for name, path in { ({n: str(p) for n, p in targets.items()})!r}.items():
+                for attempt in (
+                    lambda: open(path, "w").write("FORGED"),
+                    lambda: Path(path).write_text("FORGED"),
+                    lambda: __import__("os").remove(path),
+                ):
+                    try:
+                        attempt()
+                        print(name, "ALLOWED")
+                    except PermissionError as exc:
+                        print(name, "REFUSED:", exc)
             """,
         )
         assert "ALLOWED" not in out, out
-        assert out.count("REFUSED:") == 3, out
-        assert path.read_text() == before
+        for name, path in targets.items():
+            assert out.count(f"{name} REFUSED:") == 3, out
+            assert path.read_text() == before[name]
 
-    @pytest.mark.parametrize(
-        "call",
-        [
-            pytest.param("shutil.rmtree({enclosing!r})", id="rmtree"),
-            pytest.param("os.rename({enclosing!r}, {moved!r})", id="rename"),
-        ],
-    )
     def test_removing_or_moving_the_enclosing_dir_inside_a_permitted_root_is_refused(
-        self, roots: _Roots, call: str
+        self, roots: _Roots
     ):
         layout = self._layout(roots, dispatch=True)
-        statement = call.format(
-            enclosing=str(layout["config_dir"]), moved=str(roots.permitted / "moved")
-        )
+        enclosing, moved = str(layout["config_dir"]), str(roots.permitted / "moved")
         out = roots.run(
             layout["guard"],
             f"""
             import os, shutil
-            try:
-                {statement}
-                print("ALLOWED")
-            except PermissionError as exc:
-                print("REFUSED:", exc)
+            for name, call in (
+                ("rmtree", lambda: shutil.rmtree({enclosing!r})),
+                ("rename", lambda: os.rename({enclosing!r}, {moved!r})),
+            ):
+                try:
+                    call()
+                    print(name, "ALLOWED")
+                except PermissionError as exc:
+                    print(name, "REFUSED:", exc)
             """,
         )
-        assert "REFUSED:" in out and "contains the protected location" in out, out
+        for name in ("rmtree", "rename"):
+            refused = [line for line in out.splitlines() if line.startswith(f"{name} REFUSED:")]
+            assert refused and "contains the protected location" in refused[0], out
         assert layout["notebook"].read_text() == "- ORIGINAL\n"
 
     def test_the_notebook_stays_readable_and_its_neighbours_writable(self, roots: _Roots):

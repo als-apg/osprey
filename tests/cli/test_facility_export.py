@@ -107,17 +107,17 @@ def _facility(repo: Path) -> Path:
 
 
 def _model(facility: Path, rows: list[str]) -> None:
-    """Write the made-up model of ring ``ring``, mode ``1``, part A."""
+    """Write the made-up model of ring ``R1``, mode ``1``, part A."""
     (facility / "simulation" / "decks").mkdir(parents=True, exist_ok=True)
     (facility / "simulation" / "decks" / "ring.json").write_text(json.dumps(_DECK))
     only = facility / "imported" / "mml-only"
     only.mkdir(parents=True, exist_ok=True)
     (only / "names.csv").write_text(_NAMES)
-    (only / "form.csv").write_text("path,fact,value\n" + "".join(f"{f}\n" for f in _FORM))
-    (only / "control-room.csv").write_text(_ROOM)
+    (only / "R1-1-form.csv").write_text("path,fact,value\n" + "".join(f"{f}\n" for f in _FORM))
+    (only / "R1-1-control-room.csv").write_text(_ROOM)
     ownership = facility / "mml-export" / "ownership"
     ownership.mkdir(parents=True, exist_ok=True)
-    (ownership / "ring-1-A.csv").write_text(_TABLE_HEAD + "".join(f"{r}\n" for r in rows))
+    (ownership / "R1-1-A.csv").write_text(_TABLE_HEAD + "".join(f"{r}\n" for r in rows))
 
 
 def _records(facility: Path) -> None:
@@ -126,9 +126,9 @@ def _records(facility: Path) -> None:
     held.mkdir(parents=True, exist_ok=True)
     (held / "one.json").write_bytes(record.dumps(_HELD))
     ownership = facility / "mml-export" / "ownership"
-    (ownership / "ring-1-B.csv").write_text(_TABLE_HEAD + "".join(f"{r}\n" for r in _B_ROWS))
-    (ownership / "ring-1-C.csv").write_text(_TABLE_HEAD + "".join(f"{r}\n" for r in _C_ROWS))
-    (ownership / "ring-1-D.csv").write_text(_TABLE_HEAD + "".join(f"{r}\n" for r in _D_ROWS))
+    (ownership / "R1-1-B.csv").write_text(_TABLE_HEAD + "".join(f"{r}\n" for r in _B_ROWS))
+    (ownership / "R1-1-C.csv").write_text(_TABLE_HEAD + "".join(f"{r}\n" for r in _C_ROWS))
+    (ownership / "R1-1-D.csv").write_text(_TABLE_HEAD + "".join(f"{r}\n" for r in _D_ROWS))
 
 
 @pytest.fixture
@@ -144,7 +144,7 @@ def _export(
     repo: Path,
     out: Path,
     *extra: str,
-    ring: str = "ring",
+    ring: str = "R1",
     mode: str = "1",
     parts: tuple[str, ...] = ("A",),
 ) -> Result:
@@ -188,6 +188,7 @@ def test_two_runs_write_the_same_bytes_for_the_whole_of_part_a(repo: Path, tmp_p
     assert "control-room" not in files["mml_generated_load.m"].decode()
     room = list(csv.DictReader(files["owners-control-room.csv"].decode().splitlines()[1:]))
     assert [(r["value_path"], r["status"]) for r in room] == [(".AD.Directory", "stated")]
+    assert room[0]["fact_path"] == "imported/mml-only/control-room.csv#path=.AD.Directory/value"
     owners = list(csv.DictReader(files["owners.csv"].decode().splitlines()[1:]))
     assert {row["status"] for row in owners} == {"generated"}
     assert any(row["value_path"] == ".L{2}.PolynomB" for row in owners)
@@ -224,7 +225,7 @@ def test_a_ring_and_mode_with_no_table_exits_non_zero(repo: Path, tmp_path: Path
     the table it looked for."""
     result = _export(repo, tmp_path / "out", mode="2")
     assert result.exit_code != 0
-    assert "mml-export/ownership/ring-2-A.csv" in result.output
+    assert "mml-export/ownership/R1-2-A.csv" in result.output
 
 
 def test_without_part_every_part_is_written(repo: Path, tmp_path: Path) -> None:
@@ -292,7 +293,7 @@ def test_the_parts_before_part_d_are_written_as_without_it(repo: Path, tmp_path:
     three, four, bare = tmp_path / "three", tmp_path / "four", tmp_path / "bare"
     assert _export(repo, three, parts=("A", "B", "C")).exit_code == 0
     assert _export(repo, four, parts=()).exit_code == 0
-    (_facility(repo) / "mml-export" / "ownership" / "ring-1-D.csv").unlink()
+    (_facility(repo) / "mml-export" / "ownership" / "R1-1-D.csv").unlink()
     assert _export(repo, bare, parts=("A", "B", "C")).exit_code == 0
 
     def tree(folder: Path) -> dict[str, bytes]:
@@ -320,7 +321,7 @@ def test_a_missing_fact_of_part_d_writes_no_file(repo: Path, tmp_path: Path) -> 
     and the fact path are named, and no file of any part is written."""
     _records(_facility(repo))
     absent = "simulation/decks/ring.json#elements/1/Tilt"
-    table = _facility(repo) / "mml-export" / "ownership" / "ring-1-D.csv"
+    table = _facility(repo) / "mml-export" / "ownership" / "R1-1-D.csv"
     table.write_text(table.read_text() + f"set.s7c3,set-up value,generic,{absent},,,,\n")
     out = tmp_path / "out"
     result = _export(repo, out, parts=())
@@ -341,9 +342,29 @@ def test_part_b_alone_writes_its_records_and_no_part_a(repo: Path, tmp_path: Pat
     assert sums[1] == "data/one.mat.json"
 
 
+def test_rows_of_no_value_are_counted_in_the_report(repo: Path, tmp_path: Path) -> None:
+    """A not-measured row and a function file with no site write nothing, and the
+    report counts them by part and kind, so none disappears silently."""
+    facility = _facility(repo)
+    _records(facility)
+    head = _TABLE_HEAD.rstrip("\n") + ",item_status,stand_in\n"
+    ownership = facility / "mml-export" / "ownership"
+    b_rows = [f"{r},design," for r in _B_ROWS]
+    b_rows += ["data/two.mat#,data file,generic,,,,,,not-measured,"]
+    (ownership / "R1-1-B.csv").write_text(head + "".join(f"{r}\n" for r in b_rows))
+    c_rows = [f"{r},design," for r in _C_ROWS] + ["dir/f.m,function file,ml-only,,,,,,design,"]
+    (ownership / "R1-1-C.csv").write_text(head + "".join(f"{r}\n" for r in c_rows))
+    out = tmp_path / "out"
+    result = _export(repo, out, parts=("B", "C"))
+    assert result.exit_code == 0, result.output
+    assert not (out / "files" / "data" / "two.mat.json").exists()
+    assert "part B: 1 row(s) hold no value (not-measured 1)" in result.output
+    assert "part C: 1 row(s) hold no value (function file 1)" in result.output
+
+
 def test_an_unknown_part_is_a_usage_error(repo: Path, tmp_path: Path) -> None:
     """The parts are a fixed choice; any other is a usage error."""
-    args = ["facility", "export", "mml", "--repo", str(repo), "--ring", "ring", "--mode", "1"]
+    args = ["facility", "export", "mml", "--repo", str(repo), "--ring", "R1", "--mode", "1"]
     result = CliRunner().invoke(cli, [*args, "--part", "Z", "--out", str(tmp_path / "out")])
     assert result.exit_code == 2
     assert "--part" in result.output
@@ -352,4 +373,27 @@ def test_an_unknown_part_is_a_usage_error(repo: Path, tmp_path: Path) -> None:
 def test_a_part_with_no_table_exits_non_zero(repo: Path, tmp_path: Path) -> None:
     result = _export(repo, tmp_path / "out", parts=("C",))
     assert result.exit_code != 0
-    assert "mml-export/ownership/ring-1-C.csv" in result.output
+    assert "mml-export/ownership/R1-1-C.csv" in result.output
+
+
+@pytest.mark.parametrize(
+    "unkeyed",
+    [
+        "imported/mml-only/form.csv",
+        "imported/mml-only/control-room.csv",
+        "mml-export/protection/owner-log.csv",
+    ],
+)
+def test_an_unkeyed_input_exits_non_zero_and_names_it(
+    repo: Path, tmp_path: Path, unkeyed: str
+) -> None:
+    """An input under its unkeyed name, beside the keyed ones, is the input of no
+    ring: the command names it and writes no file."""
+    path = _facility(repo) / unkeyed
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("path,fact,value\n")
+    out = tmp_path / "out"
+    result = _export(repo, out)
+    assert result.exit_code == 1
+    assert unkeyed in result.output
+    assert not out.exists() or not any(out.iterdir())

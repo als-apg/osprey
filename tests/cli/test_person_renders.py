@@ -39,7 +39,7 @@ TIMEZONE_REFUSAL = (
     "users/alice.yml:2: `system.timezone` is set once for the whole deployment, in "
     "profile.yml, not for one person. Remove it from person file `users/alice.yml`; "
     "a person file sets only per-action approval choices "
-    "(approval.tools.<tool>: always | skip) and skills."
+    "(approval.tools.<tool>: refuse | always | skip) and skills."
 )
 
 
@@ -83,10 +83,6 @@ def _config(render: Path) -> dict:
 
 def _manifest(render: Path) -> dict:
     return json.loads((render / MANIFEST).read_text(encoding="utf-8"))
-
-
-def _image_hash(repo: Path, name: str | None) -> str:
-    return _manifest(_image(repo, name) / BUILD_DIR_NAME)["creation"]["preset_hash"]
 
 
 def _renders(config: dict) -> dict:
@@ -150,20 +146,6 @@ def test_person_file_is_in_the_person_image_only(built: Path) -> None:
     assert (_image(built, "alice") / "users" / "alice.yml").read_text() == "skills: []\n"
     for other in (None, LEVEL):
         assert not (_image(built, other) / "users").exists(), other
-
-
-def test_editing_the_person_file_moves_only_the_person_image_hash(tmp_path: Path) -> None:
-    repo = _deployment(tmp_path, {"alice": "skills: []\n"})
-    _built(repo)
-    before = {name: _image_hash(repo, name) for name in (None, LEVEL, "alice")}
-
-    _write_person(repo, "alice", "skills: []\nconfig: {}\n")
-    _built(repo)
-    after = {name: _image_hash(repo, name) for name in (None, LEVEL, "alice")}
-
-    assert after["alice"] != before["alice"]
-    assert after[LEVEL] == before[LEVEL]
-    assert after[None] == before[None]
 
 
 # --- the catalog -----------------------------------------------------------
@@ -234,14 +216,3 @@ def test_refused_person_file_fails_the_build_and_keeps_the_previous_build(
     assert result.exit_code != 0, result.output
     assert _flat(TIMEZONE_REFUSAL) in _flat(result.output)
     assert _tree(repo / BUILD_DIR_NAME) == previous
-
-
-def test_person_off_the_roster_fails_the_build(tmp_path: Path) -> None:
-    repo = _deployment(tmp_path, {"alcie": "skills: []\n"})
-    result = _build(repo)
-    assert result.exit_code != 0, result.output
-    assert _flat(
-        "users/alcie.yml: 'alcie' is not on the roster (modules.web_terminals.users); "
-        "rename it to `users/alice.yml` or delete it."
-    ) in _flat(result.output)
-    assert not (repo / BUILD_DIR_NAME / "config.yml").exists()

@@ -6,9 +6,9 @@ Facility Rules
 
 The always-in-context tier of :doc:`Facility Knowledge <index>`
 is the set of Markdown rules the build places in the agent's instructions
-(``CLAUDE.md``, and the helpers and skills that need them). They are in the
-agent's context from the start of every session. Several of them carry facility-specific operating
-context.
+(``CLAUDE.md``, and the helpers and skills that need them). Those in
+``CLAUDE.md`` are in the agent's context from the start of every session.
+Several of them carry facility-specific operating context.
 
 To change a rule, see `Changing a rule`_.
 
@@ -104,13 +104,12 @@ the copy in your repo:
   login unless its frontmatter says otherwise
   (:ref:`profile-instruction-text`).
 
-From a web terminal, the assistant can draft a change to an instruction text
-with its ``draft_setting_change`` tool; the admin answers it under **Incoming
-change requests** and an accepted change reaches the repository through a pull
-request (:ref:`web-terminal-text-change-requests`). The settings page has no
-screen for the assistant's texts yet; it arrives in epic phase 7. Until then a
-text change is drafted by the assistant and answered under **Incoming change
-requests**.
+From a web terminal, the settings page shows each instruction text as the
+assistant reads it, and a login can request a change to a part of one in
+place; the assistant can also draft a change with its ``draft_setting_change``
+tool. The admin answers either under **Incoming change requests**, and an
+accepted change reaches the repository through a pull request
+(:ref:`web-terminal-text-change-requests`).
 
 Answer provenance (verify-first)
 ================================

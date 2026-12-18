@@ -73,7 +73,6 @@ from osprey.interfaces.web_terminal.pty_manager import PtyRegistry
 from osprey.interfaces.web_terminal.routes import router
 from osprey.interfaces.web_terminal.routes.agent_activity import ACTIVITY_BUFFER_MAX
 from osprey.interfaces.web_terminal.routes.chat_attachments import sweep_uploads_at_startup
-from osprey.interfaces.web_terminal.routes.live_switches import router as live_switch_router
 from osprey.interfaces.web_terminal.routes.proxy import (
     application_panels,
     panel_offered,
@@ -267,6 +266,12 @@ SHELL_STYLE_BUNDLES: dict[str, tuple[str, ...]] = {
         "/static/css/settings-tray.css",
         "/static/css/settings-my-requests.css",
         "/static/css/settings-incoming.css",
+        "/static/css/settings-frame.css",
+        "/static/css/settings-tree.css",
+        "/static/css/settings-search.css",
+        "/static/css/settings-text.css",
+        "/static/css/settings-diff.css",
+        "/static/css/settings-add-channel.css",
         "/static/css/tour.css",
         "/static/css/login-nudge.css",
         "/static/css/undo-notice.css",
@@ -1570,7 +1575,12 @@ def _start_watchdogs(app: FastAPI, view: TerminalConfigView) -> None:
     switches = switches_of(app)
     if switches is None:
         switches = app.state.safety_switches = SafetySwitches(store_from_env())
-    switches.register(WATCHDOG_SWITCH, "Safety watchdog")
+    from osprey.interfaces.web_terminal.settings_page.payload import watchdog_switch_label
+
+    switches.register(
+        WATCHDOG_SWITCH,
+        watchdog_switch_label([(watchdog.name, watchdog.instructions) for watchdog in definitions]),
+    )
     app.state.watchdog_runner = WatchdogRunner(
         definitions,
         hold_root=root,
@@ -2503,7 +2513,6 @@ def create_app(
     app.include_router(router)
     app.include_router(watchdog_router)
     app.include_router(safety_switch_router)
-    app.include_router(live_switch_router)
     app.include_router(settings_page_router)
     app.include_router(settings_changes_router)
 

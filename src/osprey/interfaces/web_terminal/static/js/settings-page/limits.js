@@ -9,14 +9,17 @@
  * figures and the unit has its own column. A row with a description opens in
  * place to show it.
  *
- * A row the login may propose opens in place to its one-entry editor: Min,
- * Max and Max step, each saying under it what it was and how it changed,
- * Writes allowed or refused, checked while typing, and ending in Remove from
- * table, Cancel and Add to proposed changes. A Not listed channel opens to
- * the same editor, empty, to add it. Staging goes through the tray
+ * A row the login may propose opens in place to its one-entry editor
+ * (limit-editor.js). A Not listed channel opens to the same editor, empty, to
+ * add it; the searched name itself reads among them, flagged, when the
+ * channel database does not have it. Staging goes through the tray
  * (draft.js); a staged row's cells show the old value struck through beside
  * the new one, and the row reads "proposed" with the marks the server
  * returned. A login with no tray sees values only and the one no-tray line.
+ *
+ * Add a channel sits under the table for a login with a tray. A channel name
+ * the table does not list, handed in as `name` (a search answer), opens under
+ * Not listed when the chips offer it, else in Add a channel.
  *
  * Every word on the view is a payload word (the manifest's copy) or render
  * data, apart from the column heads, the editor's labels and its three
@@ -29,26 +32,22 @@ import { el } from '/design-system/js/dom.js';
 import { renderState } from '/design-system/js/panel-state.js';
 import { createLatestRequest } from '/design-system/js/latest-request.js';
 import { registerSettingsDetail, textEl } from './page.js';
+import { addChannel, limitEditor } from './limit-editor.js';
 import {
   CHIP_ALL,
   FILTER_NOT_LISTED,
   LIMIT_FIELDS,
-  changeWord,
   draftOf,
   filterLimitRows,
   footerText,
   limitChips,
-  limitProblem,
-  limitValue,
   numberText,
   pageEnd,
   revealEnd,
-  sameLimit,
 } from './limits-model.js';
 import {
   CONTROL_WORDS,
   NO_STAGING,
-  addButton,
   changesOf,
   errorNote,
   followDraft,
@@ -60,7 +59,6 @@ import {
 } from './draft.js';
 
 /** @typedef {import('./draft.js').Staging} Staging */
-/** @typedef {import('./draft.js').RowChange} RowChange */
 /** @typedef {import('./limits-model.js').LimitDraft} LimitDraft */
 /** @typedef {import('./limits-model.js').LimitValue} LimitValue */
 
@@ -68,6 +66,8 @@ import {
 /** @typedef {import('./limits-model.js').LimitsPayload} LimitsPayload */
 /** @typedef {import('./limits-model.js').NotListedRow} NotListedRow */
 /** @typedef {import('./limits-model.js').NotListedPage} NotListedPage */
+/** @typedef {import('./limit-editor.js').UnlistedRow} UnlistedRow */
+/** @typedef {import('./limit-editor.js').UnlistedPage} UnlistedPage */
 
 /**
  * Where the detail reads; injectable for tests.
@@ -87,14 +87,6 @@ const COLUMNS = /** @type {const} */ ([
   ['Unit', ''],
 ]);
 const NO_MAX_STEP_CELL = '-';
-/** The editor's number fields, labelled as the column heads. */
-const FIELD_LABELS = Object.freeze({ min_value: 'Min', max_value: 'Max', max_step: 'Max step' });
-/** What is wrong with a typed entry, by limitProblem's answer. */
-const PROBLEM_WORDS = Object.freeze({
-  numbers: 'Min and max are required, and every value must be a number.',
-  order: 'Min must be below max.',
-  step: 'Max step must be above 0 and at most max - min.',
-});
 
 /** @param {string} text @param {string} [className] */
 function cell(text, className) {
@@ -146,115 +138,6 @@ export async function renderLimits(body, context, sources = {}) {
 }
 
 /**
- * The one-entry editor, opened in place under its row.
- * @param {LimitRow | NotListedRow} row
- * @param {RowChange} change
- * @param {Staging} staging
- * @param {LimitDraft} draft  the entry as typed; the editor writes into it
- * @param {() => void} close
- * @returns {HTMLElement}
- */
-function limitEditor(row, change, staging, draft, close) {
-  /** @type {LimitValue | null} */
-  const base = change.current ?? null;
-  const line = staging.line(change.handle);
-  /** @type {LimitValue | null} */
-  const shown = line ? line.new : base;
-  const editor = el('div', 'limit-editor');
-  editor.dataset.name = row.name;
-  const top = el('div', 'top');
-  top.append(
-    textEl(row.name, 'mono chn', 'span'),
-    textEl(row.unit ?? row.unit_unknown ?? '', 'sec', 'span')
-  );
-  const fields = el('div', 'fields');
-  /** @type {Array<{ name: typeof LIMIT_FIELDS[number], note: HTMLElement }>} */
-  const notes = [];
-  for (const name of LIMIT_FIELDS) {
-    const label = el('label', 'field');
-    const input = /** @type {HTMLInputElement} */ (el('input', 'osprey-field-input'));
-    input.type = 'text';
-    input.inputMode = 'decimal';
-    input.name = name;
-    input.value = draft[name];
-    input.setAttribute('aria-label', FIELD_LABELS[name]);
-    input.addEventListener('input', () => {
-      draft[name] = input.value;
-      update();
-    });
-    const note = el('span', 'sec was');
-    notes.push({ name, note });
-    label.append(textEl(FIELD_LABELS[name], 'sec', 'span'), input, note);
-    fields.appendChild(label);
-  }
-  const writes = el('div', 'writes');
-  writes.setAttribute('role', 'radiogroup');
-  writes.appendChild(textEl(CONTROL_WORDS.writes, 'sec', 'span'));
-  for (const [allowed, word] of /** @type {const} */ ([
-    [true, CONTROL_WORDS.allowed],
-    [false, CONTROL_WORDS.refused],
-  ])) {
-    const label = el('label');
-    const radio = /** @type {HTMLInputElement} */ (el('input'));
-    radio.type = 'radio';
-    radio.name = `writes-${row.name}`;
-    radio.value = String(allowed);
-    radio.checked = draft.writable === allowed;
-    radio.addEventListener('change', () => {
-      if (!radio.checked) return;
-      draft.writable = allowed;
-      update();
-    });
-    label.append(radio, document.createTextNode(word));
-    writes.appendChild(label);
-  }
-  const problem = el('div', 'line warn limit-problem');
-  const acts = el('div', 'acts');
-  if (base) {
-    const remove = /** @type {HTMLButtonElement} */ (el('button', 'osprey-btn sm ghost remove'));
-    remove.type = 'button';
-    remove.textContent = CONTROL_WORDS.remove;
-    remove.addEventListener('click', () => {
-      staging.stage(change.handle, null);
-      close();
-    });
-    acts.appendChild(remove);
-  }
-  acts.appendChild(el('span', 'grow'));
-  const cancel = /** @type {HTMLButtonElement} */ (el('button', 'osprey-btn sm cancel'));
-  cancel.type = 'button';
-  cancel.textContent = CONTROL_WORDS.cancel;
-  cancel.addEventListener('click', close);
-  const add = addButton(staging);
-  add.addEventListener('click', () => {
-    if (limitProblem(draft)) return;
-    staging.stage(change.handle, limitValue(draft));
-    close();
-  });
-  acts.append(cancel, add);
-
-  function update() {
-    const value = limitValue(draft);
-    for (const { name, note } of notes) {
-      const was = base ? base[name] : null;
-      const word = changeWord(
-        was,
-        value[name],
-        name === 'max_step' ? CONTROL_WORDS.step_removed : CONTROL_WORDS.removed
-      );
-      note.textContent = word ? `${CONTROL_WORDS.was} ${numberText(was)}, ${word}` : '';
-    }
-    const found = limitProblem(draft);
-    problem.textContent = found ? PROBLEM_WORDS[found] : '';
-    problem.hidden = !found;
-    add.disabled = found !== null || sameLimit(value, shown);
-  }
-  update();
-  editor.append(top, fields, writes, problem, acts);
-  return editor;
-}
-
-/**
  * @param {HTMLElement} body
  * @param {LimitsPayload} data
  * @param {string | undefined} target
@@ -266,7 +149,8 @@ function drawLimits(body, data, target, loadNotListed, staging) {
   const head = body.previousElementSibling;
   if (head?.classList.contains('vhead')) {
     head.querySelector('.limits-count')?.remove();
-    head.appendChild(textEl(String(data.count), 'sec num limits-count', 'span'));
+    const title = head.querySelector('.vhead-title') ?? head;
+    title.appendChild(textEl(String(data.count), 'sec num limits-count', 'span'));
   }
 
   /** @type {HTMLElement[]} */
@@ -275,9 +159,12 @@ function drawLimits(body, data, target, loadNotListed, staging) {
   if (noTray) parts.push(noTray);
   if (!data.on && data.off) parts.push(textEl(data.off, 'line warn limits-off'));
   parts.push(textEl(data.mode_line, 'line sec limits-mode'));
+  const adder = addChannel(data, loadNotListed, staging);
   if (!data.rows.length) {
     parts.push(textEl(data.empty ?? '', 'line limits-empty'));
+    if (adder.offered) parts.push(adder.element);
     body.replaceChildren(...parts);
+    if (target) adder.open(target);
     return () => {};
   }
 
@@ -290,8 +177,10 @@ function drawLimits(body, data, target, loadNotListed, staging) {
   const open = new Set();
   /** @type {{ name: string, draft: LimitDraft } | null} */
   let editing = null;
-  /** @type {NotListedRow[]} */
+  /** @type {UnlistedRow[]} */
   let unlisted = [];
+  /** @type {UnlistedRow | null} the searched name itself, when it is an unknown channel */
+  let unlistedUnknown = null;
   let unlistedTotal = 0;
   /** @type {number | null} */
   let unlistedNext = null;
@@ -359,6 +248,7 @@ function drawLimits(body, data, target, loadNotListed, staging) {
     shown = pageSize;
     if (chip === FILTER_NOT_LISTED) {
       unlisted = [];
+      unlistedUnknown = null;
       unlistedTotal = 0;
       unlistedNext = null;
       draw();
@@ -372,7 +262,7 @@ function drawLimits(body, data, target, loadNotListed, staging) {
   /** @param {number} offset */
   async function readUnlisted(offset) {
     const token = unlistedRequest.begin();
-    /** @type {NotListedPage} */
+    /** @type {UnlistedPage} */
     let page;
     try {
       page = await loadNotListed(query.trim(), offset, token.signal);
@@ -381,6 +271,7 @@ function drawLimits(body, data, target, loadNotListed, staging) {
     }
     if (!token.isCurrent() || !body.isConnected) return;
     unlisted = offset === 0 ? page.rows : [...unlisted, ...page.rows];
+    if (offset === 0) unlistedUnknown = page.unknown ?? null;
     unlistedTotal = page.total;
     unlistedNext = page.next_offset;
     draw();
@@ -512,15 +403,19 @@ function drawLimits(body, data, target, loadNotListed, staging) {
     let total;
     let count;
     if (chip === FILTER_NOT_LISTED) {
-      for (const row of unlisted) {
+      const unknown =
+        unlistedUnknown && !unlisted.some((row) => row.name === unlistedUnknown?.name)
+          ? [unlistedUnknown]
+          : [];
+      for (const row of [...unlisted, ...unknown]) {
         const line = staged(row);
         const cells = line
           ? stagedCells(null, line.new)
           : [cell('', 'num'), cell('', 'num'), cell('', 'num')];
         rows.push(...tableRow(row, cells));
       }
-      total = unlistedTotal;
-      count = unlisted.length;
+      total = unlistedTotal + unknown.length;
+      count = unlisted.length + unknown.length;
     } else {
       const matching = filterLimitRows(data.rows, { query, chip });
       shown = Math.min(Math.max(shown, Math.min(pageSize, matching.length)), matching.length);
@@ -534,6 +429,7 @@ function drawLimits(body, data, target, loadNotListed, staging) {
     more.hidden = !foot.more;
   }
 
+  let addTarget = false;
   if (target) {
     const index = data.rows.findIndex((row) => row.name === target);
     if (index >= 0) {
@@ -543,13 +439,17 @@ function drawLimits(body, data, target, loadNotListed, staging) {
       chip = FILTER_NOT_LISTED;
       query = target;
       input.value = target;
+    } else {
+      addTarget = true;
     }
   }
 
   parts.push(search);
   if (chips.length) parts.push(chipBar);
   parts.push(table, footer);
+  if (adder.offered) parts.push(adder.element);
   body.replaceChildren(...parts);
+  if (addTarget && target) adder.open(target);
   if (chip === FILTER_NOT_LISTED) reset();
   else draw();
 

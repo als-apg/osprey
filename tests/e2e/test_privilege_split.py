@@ -27,8 +27,7 @@ dropped privileges before it did.
 
 ``TestAdminTierConfigWrites`` — the admin tier across the split: its image
 keeps ``config.yml`` root-owned, the agent's user cannot rewrite it (through
-the framework's own writer, not only ``touch``), no browser route writes it
-(``PATCH /api/config`` answers ``404``), and a container restart is what
+the framework's own writer, not only ``touch``), and a container restart is what
 re-renders ``.claude/settings.json`` from a change made to it — as root, in the
 entrypoint, into a tree the serving process cannot write.
 
@@ -66,10 +65,8 @@ from __future__ import annotations
 
 import contextlib
 import copy
-import http.cookiejar
 import json
 import os
-import re
 import subprocess
 import time
 import urllib.error
@@ -202,49 +199,6 @@ def _wait_for_health(base_url: str, cid: str, timeout: float = HEALTH_TIMEOUT) -
     pytest.fail(f"server never became healthy ({last}):\n{_logs(cid)[-4000:]}")
 
 
-# The launcher prints its one-time login URL once at startup; the container
-# mints its OWN operator secret, so the token exists nowhere but its log.
-_OPEN_URL_RE = re.compile(r"Open:\s*(http://\S+\?token=\S+)")
-
-
-def _login_opener(base_url: str, cid: str) -> urllib.request.OpenerDirector:
-    """Exchange the container's printed ``?token=`` URL for a session cookie.
-
-    Mirrors ``test_dockerfile_e2e._login_opener``: every ``/api/*`` route is
-    behind the web-auth gate, and a browser gets in by following the announced
-    URL, which sets an HttpOnly session cookie.
-    """
-    match = _OPEN_URL_RE.search(_logs(cid))
-    assert match, f"container never printed an 'Open: …?token=…' URL:\n{_logs(cid)[-4000:]}"
-    query = urllib.parse.urlparse(match.group(1)).query
-    opener = urllib.request.build_opener(
-        urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar())
-    )
-    with opener.open(f"{base_url}/?{query}", timeout=15) as resp:
-        assert resp.status == 200, f"token exchange returned {resp.status}"
-    return opener
-
-
-def _api_patch(base_url: str, opener, path: str, body: dict, timeout: float = 60):
-    """PATCH a JSON body to *path*; return ``(status, body)``.
-
-    The same-origin ``Origin`` header is required, not decorative: ``/api/*``
-    mutations are cookie-authenticated, so the gate refuses one without it 403,
-    and a 404 is then the app's own answer rather than the gate's.
-    """
-    req = urllib.request.Request(
-        f"{base_url}{path}",
-        data=json.dumps(body).encode(),
-        headers={"Content-Type": "application/json", "Origin": base_url},
-        method="PATCH",
-    )
-    try:
-        with opener.open(req, timeout=timeout) as resp:
-            return resp.status, json.loads(resp.read())
-    except urllib.error.HTTPError as exc:
-        return exc.code, exc.read()[:2000]
-
-
 # ── the shared render + the two images ───────────────────────────────────────
 
 
@@ -303,7 +257,7 @@ def _build_image(context: Path, tag: str, deployment_image: str | None = None) -
     A login's image installs nothing; it is the deployment's image plus its own
     render (#3322). The deployment's wheel is not optional. The Dockerfile's default ``OSPREY_PIP_SPEC`` is
     the PyPI release, and everything under test here — the reserved-path gate,
-    the retired config route, the entrypoint itself — is unreleased. Without the staged wheel these tests would build an image
+    the entrypoint itself — is unreleased. Without the staged wheel these tests would build an image
     that does not contain the code they claim to be testing and report green.
     Staged through the production helper (``osprey up --dev``'s own path), so
     the framework AND the connectors workspace member both land.
@@ -587,8 +541,14 @@ def admin_state(admin_image, ro_image, preset_repo: Path, rendered_config: dict)
         before = _exec(cid, "cat", settings)
         assert before.returncode == 0, before.stderr
 
-        opener = _login_opener(base_url, cid)
-        status, body = _api_patch(base_url, opener, "/api/config", {"updates": {DRIFT_KEY: False}})
+        # The spool test below needs the identity's spool directory to exist.
+        # The server creates it with its first record, and the web-auth gate
+        # files every 401/403 it answers: one state-changing request without a
+        # credential is the smallest thing that makes the server spool.
+        refused = urllib.request.Request(f"{base_url}/api/settings", data=b"{}", method="POST")
+        with pytest.raises(urllib.error.HTTPError) as gate_answer:
+            urllib.request.urlopen(refused, timeout=15)
+        assert gate_answer.value.code in (401, 403), gate_answer.value.code
 
         # The framework's own config writer, as the agent's user: refused,
         # because the image leaves config.yml root-owned for this tier too.
@@ -622,8 +582,6 @@ def admin_state(admin_image, ro_image, preset_repo: Path, rendered_config: dict)
             cid=cid,
             project=project,
             root=root,
-            patch_status=status,
-            patch_body=body,
             agent_write=agent_write,
             root_write=root_write,
             settings_before=before.stdout,
@@ -679,11 +637,6 @@ class TestAdminTierConfigWrites:
         )
         assert "WROTE" not in admin_state.agent_write.stdout
         assert "Permission denied" in admin_state.agent_write.stderr, admin_state.agent_write.stderr
-
-    def test_the_config_route_is_gone(self, admin_state):
-        """No browser writes the configuration: the admin's own authorized
-        ``PATCH /api/config`` answers 404, not a gate's 401 or 403."""
-        assert admin_state.patch_status == 404, admin_state.patch_body
 
     def test_restart_re_renders_settings_json_from_the_written_config(self, admin_state):
         """A change to config.yml reaches settings.json at the next start: the

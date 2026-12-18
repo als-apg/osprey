@@ -232,3 +232,23 @@ def test_the_model_line_goes_inside_the_frontmatter_the_loader_read(
     assert text.startswith(f"---\nname: knob-helper\nmodel: {PINNED}\n")
     assert text.endswith("\n---\n\nmodel: body text\n")
     assert parse_agent(text.replace(f"model: {PINNED}\n", ""), app="knob", name="knob-helper")
+
+
+def test_the_page_lists_each_helper_with_its_roster_line(agents_repo: Path) -> None:
+    """The settings page lists each framework helper with the line the roster gives it."""
+    from osprey.interfaces.web_terminal.settings_page.render_reader import read_render
+    from osprey.registry.mcp import FRAMEWORK_AGENTS
+
+    built = agents_repo / "build"
+    claude_md = (built / "CLAUDE.md").read_text(encoding="utf-8")
+    page = {helper.name: helper.description for helper in read_render(built).helpers}
+    framework = set(page) & set(FRAMEWORK_AGENTS)
+
+    assert framework, sorted(page)
+    for name in framework:
+        description = FRAMEWORK_AGENTS[name].description
+        assert page[name] == description, name
+        assert f"- **{name}** — {description}\n" in claude_md, name
+    # Every helper the build ships is on the roster.
+    listed = {line.split("**")[1] for line in claude_md.splitlines() if line.startswith("- **")}
+    assert set(page) <= listed

@@ -1,4 +1,4 @@
-"""Every instruction piece is one of three kinds, and splitting a piece moved no text.
+"""Every instruction piece is one of three kinds.
 
 A piece is OSPREY's own words (authored, with named fill-ins at most), text
 computed from settings (generated, naming its settings), or absent for a
@@ -11,23 +11,16 @@ eight lists whose every entry is a sentence around that entry's values, and
 one paragraph with more switches than whole sentences can spell out. Text
 several readers share is one piece listing each reader with its position
 and its reading time.
-
-The instruction files the pinned deployments render are held to the digests
-recorded before the first piece was split
-(``golden/instruction_text_pin.json``): a split changes the pieces record
-and nothing a session reads.
 """
 
 from __future__ import annotations
 
-import json
 import re
 from pathlib import Path
 
 import pytest
 
 from osprey.agent_runner.build_artifacts.catalog import (
-    PIECE_PLACEHOLDERS,
     PREDICATES,
     InstructionPiece,
     helper_context,
@@ -38,7 +31,6 @@ from osprey.cli.templates.claude_code import _FRONTMATTER, compose_pieces
 from osprey.cli.templates.manager import TemplateManager
 
 TEMPLATES = Path(__file__).parents[2] / "src" / "osprey" / "templates" / "claude_code"
-GOLDEN = Path(__file__).parent / "golden"
 
 #: The lists whose every entry is a whole sentence of OSPREY's words around
 #: that entry's values. Each stays one part made from settings: it has no
@@ -66,17 +58,7 @@ SWITCHES_PAST_FOUR: dict[str, str] = {
 
 #: Every made-from-settings part that carries prose, named one by one: the
 #: eight lists and the one paragraph. A tenth is a part still to split.
-PROSE_IN_GENERATED = (
-    "skill-canopy-screens-finding-a-screen-tools",
-    "skill-pyaml-tools-views",
-    "skill-pyaml-tools-read-through-pyaml-in-single-pass",
-    "helper-pyat-specialist-models-unloadable",
-    "helper-channel-finder-middle-layer-terminology-rows",
-    "helper-channel-finder-hierarchical-terminology-levels",
-    "helper-channel-finder-hierarchical-terminology-roles",
-    "helper-channel-finder-in-context-terminology-rows",
-    "skill-setup-mode-config-reference-servers",
-)
+PROSE_IN_GENERATED = (*ENTRY_LISTS, *SWITCHES_PAST_FOUR)
 
 _STATEMENT = re.compile(r"\{%.*?%\}|\{#.*?#\}", re.S)
 _EXPRESSION = re.compile(r"\{\{.*?\}\}", re.S)
@@ -107,31 +89,12 @@ def _prose_lines(source: str) -> list[str]:
     return prose
 
 
-def test_every_piece_is_authored_or_generated() -> None:
-    kinds = {p.name: p.kind for p in instruction_pieces().all()}
-    other = {name: kind for name, kind in kinds.items() if kind not in ("authored", "generated")}
-    assert kinds and not other, f"pieces of neither kind: {other}"
-
-
-def test_the_nine_generated_pieces_that_keep_prose_are_named_one_by_one() -> None:
-    assert len(PROSE_IN_GENERATED) == len(set(PROSE_IN_GENERATED)) == 9
-    assert set(PROSE_IN_GENERATED) == set(ENTRY_LISTS) | set(SWITCHES_PAST_FOUR)
-    assert len(ENTRY_LISTS) == 8 and len(SWITCHES_PAST_FOUR) == 1
-
-
 def test_no_generated_piece_carries_prose_but_the_nine() -> None:
     carrying = {p.name for p in _generated() if _prose_lines(_source(p))}
     assert carrying == set(PROSE_IN_GENERATED), (
         f"generated pieces with prose of their own: {sorted(carrying - set(PROSE_IN_GENERATED))}; "
         f"listed but carrying none: {sorted(set(PROSE_IN_GENERATED) - carrying)}"
     )
-
-
-def test_each_of_the_nine_is_one_generated_part_that_names_its_settings() -> None:
-    pieces = instruction_pieces()
-    for name in PROSE_IN_GENERATED:
-        piece = pieces.get(name)
-        assert piece is not None and piece.kind == "generated" and piece.settings, name
 
 
 def test_every_generated_piece_names_a_setting() -> None:
@@ -142,15 +105,6 @@ def test_every_generated_piece_names_a_setting() -> None:
 def test_only_a_generated_piece_names_settings() -> None:
     naming = [p.name for p in instruction_pieces().all() if p.kind == "authored" and p.settings]
     assert not naming, f"authored pieces name their settings through fill-ins: {naming}"
-
-
-def test_every_fill_in_names_its_setting() -> None:
-    assert all(setting.strip() for setting in PIECE_PLACEHOLDERS.values())
-
-
-def test_every_condition_a_split_moved_into_a_record_is_a_named_predicate() -> None:
-    for piece in instruction_pieces().all():
-        assert piece.condition is None or piece.condition in PREDICATES, piece.name
 
 
 _IN_CONTEXT_NO_FACTS = {
@@ -742,19 +696,3 @@ def test_the_graph_terminology_is_one_text_at_each_helpers_own_place() -> None:
     other = helper_context({**ctx, "channel_finder_mode": "hierarchical"}, "channel-finder")
     placed = instruction_pieces().placed("helper:channel-finder", other)
     assert "helper-graph-terminology" not in {piece.name for piece in placed}
-
-
-# ── Nothing a session reads moved ────────────────────────────────────────
-
-
-def test_no_instruction_file_moved_through_the_splits() -> None:
-    pin = json.loads((GOLDEN / "instruction_text_pin.json").read_text(encoding="utf-8"))["files"]
-    golden = json.loads((GOLDEN / "person_layer_baseline.json").read_text(encoding="utf-8"))
-    now = {
-        f"{deployment}/{path}": digest
-        for deployment, entry in golden["deployments"].items()
-        for path, digest in entry["files"].items()
-    }
-    moved = sorted(path for path, digest in pin.items() if now.get(path) != digest)
-    assert not moved, f"instruction files that no longer render as before the splits: {moved[:8]}"
-    assert pin

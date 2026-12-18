@@ -14,7 +14,6 @@ from jinja2 import TemplateRuntimeError
 
 from osprey.build.modes import VALID_CHANNEL_FINDER_MODES
 from osprey.cli.init_cmd import init
-from osprey.cli.templates.claude_code import OwnedRuleFileError
 from osprey.cli.templates.manager import TemplateManager
 from osprey.facility.views.facts import zero_source_facts
 from osprey.utils.workspace import CHAT_UPLOADS_SUBDIR
@@ -1075,39 +1074,6 @@ class TestUserOwnedSkipBehavior:
         manager.regenerate_claude_code(project_dir)
 
         assert target.read_text() == custom_content
-
-    def test_user_owned_rule_file_is_kept_and_regen_refuses(self, tmp_path):
-        """A claimed rule file left in the render is never overwritten or removed.
-
-        Rule texts are composed into CLAUDE.md; a deployment's own rule text
-        belongs in ``agent/rules/``. The regen refuses while a claimed copy
-        remains, naming the move, and leaves the custom text untouched.
-        """
-        manager = TemplateManager()
-        project_dir = create_project_with_manifest(
-            manager,
-            project_name="test-skip",
-            output_dir=tmp_path,
-            data_bundle="demo",
-            context={"channel_finder_mode": "hierarchical"},
-            repo_root=bundle_source_root("demo"),
-        )
-        custom_content = "# Custom Safety Rules\nFacility-specific safety."
-        target = project_dir / ".claude" / "rules" / "safety.md"
-        target.parent.mkdir(parents=True)
-        target.write_text(custom_content)
-        config = yaml.safe_load((project_dir / "config.yml").read_text())
-        config.setdefault("scaffold", {}).setdefault("user_owned", []).append("rules/safety")
-        (project_dir / "config.yml").write_text(yaml.dump(config))
-        claude_md_before = (project_dir / "CLAUDE.md").read_text()
-
-        with pytest.raises(OwnedRuleFileError) as refused:
-            manager.regenerate_claude_code(project_dir)
-
-        assert ".claude/rules/safety.md" in str(refused.value)
-        assert "agent/rules/safety.md" in str(refused.value)
-        assert target.read_text() == custom_content
-        assert (project_dir / "CLAUDE.md").read_text() == claude_md_before
 
     def test_no_user_owned_behaves_as_before(self, tmp_path):
         """A project without a prompts section renders unaffected."""

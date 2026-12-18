@@ -16,8 +16,8 @@ from typing import Any
 
 import pytest
 
-from osprey.settings_changes import marks as marks_module
 from osprey.settings_changes.handles import LIMITS, PERSON_TEXT, TEXT, handle_of
+from osprey.settings_changes.judge import key_type
 from osprey.settings_changes.marks import (
     MarkContext,
     handle_fields,
@@ -94,15 +94,6 @@ def test_the_table_covers_every_direction_form_and_mark() -> None:
     assert seen == set(CHANGE_MARKS)
 
 
-def test_accept_all_leaves_only_loosening_and_acts_outside_lines() -> None:
-    registry.cache_clear()
-    assert registry().change_rules.accept_all_skips == frozenset({"loosens", "acts_outside"})
-
-
-def test_no_reason_rule_remains() -> None:
-    assert not hasattr(marks_module, "needs_reason")
-
-
 def test_a_limits_entry_given_as_a_parsed_entry_reads_the_same() -> None:
     @dataclass(frozen=True)
     class Entry:
@@ -137,6 +128,72 @@ def test_every_packaged_permission_row_loosens_from_asks_to_runs() -> None:
         assert ("acts_outside" in marks) is fields.acts_outside, key
 
 
+def _permission_keys() -> list[str]:
+    reg = registry()
+    rows = [
+        key
+        for key, row in reg.keys.items()
+        if key.startswith("approval.tools.") and row.change.proposable
+    ]
+    assert rows
+    return [*rows, "approval.tools.a_tool_with_no_row"]
+
+
+def test_every_packaged_permission_row_offers_never_runs_first() -> None:
+    reg = registry()
+    assert reg.keys["approval.tools"].item["values"][0] == "refuse"
+    for key in _permission_keys()[:-1]:
+        assert key_type(reg, key)[1][0] == "refuse", key
+
+
+@pytest.mark.parametrize("old", ["always", "selective", "skip"])
+def test_a_move_to_never_runs_tightens_and_never_acts_outside(old: str) -> None:
+    reg = registry()
+    ctx = MarkContext(values=reg.keys["approval.tools"].item["values"])
+    for key in _permission_keys():
+        assert mark_of(reg.change_fields(key), old, "refuse", ctx) == {"tightens"}, key
+
+
+@pytest.mark.parametrize("new", ["always", "selective", "skip"])
+def test_a_move_away_from_never_runs_loosens_and_acts_outside_where_the_row_does(
+    new: str,
+) -> None:
+    reg = registry()
+    ctx = MarkContext(values=reg.keys["approval.tools"].item["values"])
+    for key in _permission_keys():
+        fields = reg.change_fields(key)
+        marks = mark_of(fields, "refuse", new, ctx)
+        assert "loosens" in marks and "tightens" not in marks, key
+        assert ("acts_outside" in marks) is fields.acts_outside, key
+
+
+def test_the_never_runs_exception_is_only_for_rows_that_offer_it() -> None:
+    # The spelling alone is no exemption: a row whose domain has no "refuse"
+    # keeps acts_outside even when its new value happens to read "refuse".
+    for direction in (None, Direction(DirectionKind.SAFE, "on")):
+        fields = ChangeFields(proposable=True, direction=direction, acts_outside=True)
+        assert "acts_outside" in mark_of(fields, "on", "refuse", MarkContext()), direction
+
+
+def test_only_approval_policy_rows_offer_never_runs() -> None:
+    reg = registry()
+    offering = [
+        key for key in reg.keys if key_type(reg, key)[1] and "refuse" in key_type(reg, key)[1]
+    ]
+    assert offering
+    assert all(
+        key == "approval.default_policy" or key.startswith("approval.tools") for key in offering
+    ), offering
+
+
+def test_asks_again_still_acts_outside_where_the_row_does() -> None:
+    reg = registry()
+    ctx = MarkContext(values=reg.keys["approval.tools"].item["values"])
+    fields = reg.change_fields("approval.tools.register_panel")
+    assert fields.acts_outside
+    assert mark_of(fields, "skip", "always", ctx) == {"tightens", "acts_outside"}
+
+
 def test_a_strict_first_value_off_its_list_is_refused() -> None:
     fields = ChangeFields(proposable=True, direction=Direction(DirectionKind.STRICT_FIRST))
     with pytest.raises(ValueError, match="never"):
@@ -153,9 +210,3 @@ def test_a_text_handle_carries_no_direction() -> None:
 def test_a_limits_entry_is_not_a_switch() -> None:
     with pytest.raises(ValueError, match="mark_of_limit"):
         handle_fields(LIMITS, "SR:RF:01")
-
-
-def test_marks_read_no_setup_tool_table() -> None:
-    source = Path(marks_module.__file__).read_text()
-    for forbidden in ("osprey.cli", "_HOT_CHANGE_PATHS", "_COLD_CHANGE_NOTES", "setup_patch"):
-        assert forbidden not in source

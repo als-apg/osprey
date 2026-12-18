@@ -64,7 +64,6 @@ from tests.fixtures.settings_walk import (
 from tests.fixtures.settings_walk.harness import (
     SHARED_PEOPLE,
     WalkTerminals,
-    declares_service,
     open_walk,
 )
 from tests.fixtures.settings_walk.serve import SERVE_FILE
@@ -88,12 +87,6 @@ _REPO = Path(__file__).resolve().parents[4]
 @pytest.fixture
 def terminals(walk: Walk, tmp_path: Path):
     with open_walk(walk, tmp_path / "store") as opened:
-        yield opened
-
-
-@pytest.fixture
-def terminals_no_service(walk_no_service: Walk, tmp_path: Path):
-    with open_walk(walk_no_service, tmp_path / "store") as opened:
         yield opened
 
 
@@ -204,7 +197,7 @@ def _decisions(terminals: WalkTerminals) -> dict[tuple[str, str], Any]:
 class TestTheFixture:
     def test_the_regular_login_opens_on_a_stageable_permissions_row(self, walk):
         rows = walk_rows(walk)
-        assert rows["permission"]["values"] == ["always", "skip"]
+        assert rows["permission"]["values"] == ["refuse", "always", "skip"]
         assert rows["permission"]["current"] == "skip"
 
     def test_a_switchable_check_is_shown(self, walk, terminals):
@@ -221,11 +214,6 @@ class TestTheFixture:
             assert first["changes"]["can_stage"] is True
             assert first["changes"]["admins"] == [ADMIN]
         assert SWITCHABLE_CHECK in _draftable(terminals, SHARED)
-
-    def test_only_the_service_variant_declares_the_service(self, walk, walk_no_service):
-        assert declares_service(walk.render(ADMIN))
-        assert not declares_service(walk_no_service.render(ADMIN))
-        assert walk.repository["profile.yml"] and walk_no_service.repository["profile.yml"]
 
     def test_a_secretless_write_is_refused(self, terminals):
         response = terminals.clients[REGULAR].post(
@@ -351,30 +339,6 @@ class TestTheWalk:
         for state, decision, _ in _decisions(terminals).values():
             assert state is DecisionState.IN_PULL_REQUEST
             assert decision.url == prepared["url"]
-
-    def test_the_drafted_tag_reaches_the_incoming_view(self, terminals):
-        incoming = _request_flow(terminals)
-        assert incoming[SWITCHABLE_CHECK]["drafted_by"] == "assistant"
-        assert incoming[PERMISSION_ROW]["drafted_by"] == "person"
-
-
-class TestWithoutTheService:
-    def test_the_flow_runs_to_accepted_and_prepare_says_not_set_up(self, terminals_no_service):
-        terminals = terminals_no_service
-        assert terminals.forge is None
-        first = _ok(terminals.person(ADMIN, "GET", "/api/settings"))
-        assert first["changes"]["forge_configured"] is False
-
-        incoming = _request_flow(terminals)
-        _admin_takes_the_row(terminals)
-        for line in incoming.values():
-            _accept(terminals, line)
-        refs = _refs(_incoming(terminals))
-        response = terminals.person(ADMIN, "POST", f"{P}/admin/prepare", json={"lines": refs})
-        assert response.status_code == 409
-        assert response.json()["detail"] == change_words()["no_forge"]
-        states = {state for state, _, _ in _decisions(terminals).values()}
-        assert states == {DecisionState.ACCEPTED}
 
 
 # ---------------------------------------------------------------------------

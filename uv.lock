@@ -28,8 +28,8 @@ resolution-markers = [
 
 [options.exclude-newer-package]
 lume-pyat = "2026-09-18T00:00:00Z"
-accelerator-middle-layer-apg = "2026-10-18T00:00:00Z"
-lume-pva-apg = "2026-11-11T00:00:00Z"
+accelerator-middle-layer-apg = "2026-12-16T00:00:00Z"
+lume-pva-apg = "2026-12-17T00:00:00Z"
 asyncua = "2026-12-03T00:00:00Z"
 
 [manifest]
@@ -69,7 +69,7 @@ wheels = [
 
 [[package]]
 name = "accelerator-middle-layer-apg"
-version = "0.3.2.post1"
+version = "0.4.0.post1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "accelerator-commissioning" },
@@ -77,14 +77,15 @@ dependencies = [
     { name = "h5py" },
     { name = "matplotlib" },
     { name = "numpy" },
+    { name = "pint" },
     { name = "pydantic" },
     { name = "pyyaml" },
     { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "scipy", version = "1.18.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/0b/91/85c0aa05cc43c8e832af28eec60b58ff00ce9d88f34756e40570a2aacb46/accelerator_middle_layer_apg-0.3.2.post1.tar.gz", hash = "sha256:b38eb9a4a47f6d40c6368d863b82aff5c26cec5091b39c2af1ad26e8f23133bb", size = 4589873, upload-time = "2026-10-17T20:41:20.177Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d3/6c/be49fb95f2c476eaffc83cc59d0e86968a1b49af6ecf7ad48af7a95a3268/accelerator_middle_layer_apg-0.4.0.post1.tar.gz", hash = "sha256:460ceec56f4db5511bb3737a432c7f8711f287f0fe90510f754aab26e81a261a", size = 4622339, upload-time = "2026-12-15T16:07:57.205Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ea/4e/8e3f2361cc8354251df534bcc263c15483d9de4318edc663efd354a26d53/accelerator_middle_layer_apg-0.3.2.post1-py3-none-any.whl", hash = "sha256:84d1df834a0c8712a27ffa07010aefae22bdcd2bb2a417e219d9c5caac4bc043", size = 238803, upload-time = "2026-10-17T20:41:18.3Z" },
+    { url = "https://files.pythonhosted.org/packages/4c/58/63d4398a8d9167331a6e4e8a7d83491111691f5e33d2d236a80078f513d9/accelerator_middle_layer_apg-0.4.0.post1-py3-none-any.whl", hash = "sha256:6b93c902a3fed3866a0eed80e2331bc4a8dbb8e1cdf382879990efd44f1bdcb7", size = 271150, upload-time = "2026-12-15T16:07:54.062Z" },
 ]
 
 [[package]]
@@ -4156,15 +4157,15 @@ wheels = [
 
 [[package]]
 name = "lume-pva-apg"
-version = "0.1.6"
+version = "0.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "lume-base" },
     { name = "numpy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/9e/a9/88a35d1d61362272e056b9846b22c8d5303453f78b6962ff311a472a8681/lume_pva_apg-0.1.6.tar.gz", hash = "sha256:ffc85f1058b0e51bbabea4130f24bf69fe0dca2baad5026b1167c5cf2d27400c", size = 122519, upload-time = "2026-11-10T18:09:12.465Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ba/da/f7465b3715a93901f7151a620f3bc7aae1a751b9b2e789a3a04cb0ef0e2b/lume_pva_apg-0.2.0.tar.gz", hash = "sha256:5764158cec636867ef9bd66a5ca680911a38c2586607c3949d4e526063b04c4d", size = 140239, upload-time = "2026-12-16T07:17:12.854Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/19/39/7c7dab0876033b00b7916856b0f97cfe0ec85adeafbe9e841fd0d3a88525/lume_pva_apg-0.1.6-py3-none-any.whl", hash = "sha256:32036e274d10fcd2421b1d91bebef07bb065a6f10e7b6be7552f3b4be53f5d73", size = 107445, upload-time = "2026-11-10T18:09:10.634Z" },
+    { url = "https://files.pythonhosted.org/packages/60/be/29657479dc47b79cd2766c9cac3ed5751a3654f5edece15afe518826f276/lume_pva_apg-0.2.0-py3-none-any.whl", hash = "sha256:b9c245c8428f4c13e8480a554c3d61e21d2efd713fe51b99116245290ae49fb4", size = 114274, upload-time = "2026-12-16T07:17:11.554Z" },
 ]
 
 [package.optional-dependencies]
@@ -5775,7 +5776,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "accelerator-commissioning", specifier = "==1.5.3" },
-    { name = "accelerator-middle-layer-apg", specifier = "==0.3.2.post1" },
+    { name = "accelerator-middle-layer-apg", specifier = "==0.4.0.post1" },
     { name = "accelerator-toolbox", extras = ["plot"], specifier = ">=0.8.0" },
     { name = "actionlint-py", marker = "extra == 'all'", specifier = "==1.7.12.25" },
     { name = "actionlint-py", marker = "extra == 'dev'", specifier = "==1.7.12.25" },
@@ -5835,7 +5836,7 @@ requires-dist = [
     { name = "linkml", marker = "extra == 'dev'", specifier = "==1.11.1" },
     { name = "litellm", specifier = ">=1.56.0" },
     { name = "lume-base", specifier = "==0.5.0" },
-    { name = "lume-pva-apg", extras = ["ca", "pva"], marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra == 'virtual-accelerator') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'virtual-accelerator')", specifier = "==0.1.6" },
+    { name = "lume-pva-apg", extras = ["ca", "pva"], marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra == 'virtual-accelerator') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'virtual-accelerator')", specifier = "==0.2.0" },
     { name = "lume-pyat", specifier = "==0.2.0" },
     { name = "markdown", specifier = ">=3.5" },
     { name = "markupsafe", specifier = ">=3.0.2" },
@@ -5883,8 +5884,8 @@ requires-dist = [
     { name = "psycopg-pool", marker = "extra == 'ariel'", specifier = ">=3.3.1,<4.0.0" },
     { name = "psycopg-pool", marker = "extra == 'dev'", specifier = ">=3.3.1,<4.0.0" },
     { name = "pyaml-cs-osprey", editable = "packages/pyaml-cs-osprey" },
-    { name = "pyaml-test-lattice", marker = "extra == 'all'", specifier = "==0.2.0" },
-    { name = "pyaml-test-lattice", marker = "extra == 'dev'", specifier = "==0.2.0" },
+    { name = "pyaml-test-lattice", marker = "extra == 'all'", specifier = "==0.5.0" },
+    { name = "pyaml-test-lattice", marker = "extra == 'dev'", specifier = "==0.5.0" },
     { name = "pydantic", specifier = ">=2.11,<3" },
     { name = "pydata-sphinx-theme", marker = "extra == 'all'" },
     { name = "pydata-sphinx-theme", marker = "extra == 'docs'" },
@@ -6850,17 +6851,17 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "accelerator-middle-layer-apg", specifier = "==0.3.2.post1" },
+    { name = "accelerator-middle-layer-apg", specifier = "==0.4.0.post1" },
     { name = "osprey-connectors", editable = "packages/osprey-connectors" },
 ]
 
 [[package]]
 name = "pyaml-test-lattice"
-version = "0.2.0"
+version = "0.5.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/3f/40/42d61f0bbacd259014bfe59c97e377604c673ba71cd56cd58dfb2fa4c186/pyaml_test_lattice-0.2.0.tar.gz", hash = "sha256:b405cc32395158c5d020985e3b7bda1d3484672ed4f937a3fc24dd907ca52e57", size = 34685, upload-time = "2026-09-16T08:25:17.097Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d0/31/1b89e451cbab0ca186ee9f25a929beb8bf17a85e55b532ac15ae11ef6038/pyaml_test_lattice-0.5.0.tar.gz", hash = "sha256:404c850d6eeb7f5c48ed1a2289fbd5b3a158a1131c52712e281d94b5f41d1078", size = 34698, upload-time = "2026-11-30T10:26:21.224Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/48/10/9e6b6746c2a5abc64715e4ae303bf0aec45de11a8d8d29cb6b851d2e788c/pyaml_test_lattice-0.2.0-py3-none-any.whl", hash = "sha256:d0bfe1aa32b661e074951d50fa3553c605e87d79902581831854456d22af4ea1", size = 42852, upload-time = "2026-09-16T08:25:15.573Z" },
+    { url = "https://files.pythonhosted.org/packages/0b/30/ca55fc5c84f239d4e3a4a57e4886a7d7ed1cb765d4d0fd9dd8254a68053d/pyaml_test_lattice-0.5.0-py3-none-any.whl", hash = "sha256:37cdea1cede550a018d8aed26870c9102b8f72974cf7a89cdfdc3c9732b0ce68", size = 42862, upload-time = "2026-11-30T10:26:19.737Z" },
 ]
 
 [[package]]

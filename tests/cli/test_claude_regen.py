@@ -1443,55 +1443,6 @@ class TestFacilityMd:
         assert "Facility Identity" not in content
         assert not (project_dir / ".claude" / "rules").exists()
 
-    def test_facility_md_not_user_owned_on_init(self, tmp_path):
-        """The render registers no facility rule as user-owned: the deployment's
-        text lives in the profile's ``agent/rules/facility.md``, outside the render."""
-        manager = TemplateManager()
-        project_dir = create_project_with_manifest(
-            manager,
-            project_name="facility-owned",
-            output_dir=tmp_path,
-            data_bundle="demo",
-            context={"channel_finder_mode": "hierarchical"},
-            repo_root=bundle_source_root("demo"),
-        )
-
-        config = yaml.safe_load((project_dir / "config.yml").read_text())
-        user_owned = (config.get("scaffold") or {}).get("user_owned") or []
-        assert not [name for name in user_owned if name.startswith("rules/")]
-
-        # No overrides/ directory should exist
-        assert not (project_dir / "overrides").exists()
-
-    def test_facility_md_edited_in_the_render_is_preserved_and_refused(self, tmp_path):
-        """An operator's edit of a render's old ``.claude/rules/facility.md`` is
-        never overwritten: the regen refuses, naming ``osprey init --revalidate``,
-        which moves the text into the profile."""
-        manager = TemplateManager()
-        project_dir = create_project_with_manifest(
-            manager,
-            project_name="facility-preserve",
-            output_dir=tmp_path,
-            data_bundle="demo",
-            context={"channel_finder_mode": "hierarchical"},
-            repo_root=bundle_source_root("demo"),
-        )
-
-        # Customize facility.md in-place, where an earlier release placed it
-        facility_file = project_dir / ".claude" / "rules" / "facility.md"
-        facility_file.parent.mkdir(parents=True, exist_ok=True)
-        custom_content = "# My Custom Facility\n\nExample Research Facility\n"
-        facility_file.write_text(custom_content)
-        claude_md = (project_dir / "CLAUDE.md").read_text()
-
-        # Regen
-        with pytest.raises(claude_code.OwnedRuleFileError, match="osprey init --revalidate"):
-            manager.regenerate_claude_code(project_dir)
-
-        # Verify custom content preserved and nothing rendered over it
-        assert facility_file.read_text() == custom_content
-        assert (project_dir / "CLAUDE.md").read_text() == claude_md
-
     def test_facility_md_created_on_regen_if_missing(self, tmp_path):
         """If CLAUDE.md lost the facility text and nothing owns it, regen composes it again."""
         manager = TemplateManager()
@@ -1542,39 +1493,6 @@ class TestUserOwned:
             manager.template_root, manager.jinja_env, project_dir, config
         )
         assert ctx["user_owned"] == []
-
-    def test_user_owned_controls_regen(self, tmp_path):
-        """Adding a file to user_owned prevents overwrite on regen."""
-        manager = TemplateManager()
-        project_dir = create_project_with_manifest(
-            manager,
-            project_name="owned-regen",
-            output_dir=tmp_path,
-            data_bundle="demo",
-            context={"channel_finder_mode": "hierarchical"},
-            repo_root=bundle_source_root("demo"),
-        )
-
-        # Customize the operator style
-        style_file = project_dir / _OWNED_STYLE
-        assert style_file.is_file(), "the demo render should carry the framework style"
-        custom_style = "# My Custom Operator Style\n\nCustom content here.\n"
-        style_file.write_text(custom_style)
-
-        # Add the style to user_owned
-        config = yaml.safe_load((project_dir / "config.yml").read_text())
-        if "scaffold" not in config:
-            config["scaffold"] = {}
-        user_owned = config["scaffold"].get("user_owned", [])
-        user_owned.append("output-styles/control-operator")
-        config["scaffold"]["user_owned"] = user_owned
-        (project_dir / "config.yml").write_text(yaml.dump(config))
-
-        # Regen
-        manager.regenerate_claude_code(project_dir)
-
-        # The style should be preserved
-        assert style_file.read_text() == custom_style
 
     def test_agents_never_user_owned(self, tmp_path):
         """Agent files are always regenerated even if user_owned list is long."""

@@ -76,9 +76,18 @@ EXTENSION_POINTS: Mapping[str, str] = {
     "osprey_facility.kinds.block_problems": "a kind plug-in checks its measurement block",
     "osprey_facility.kinds.member_sorts": "a kind plug-in reads a declaration's member sorts",
     "osprey_facility.kinds.plan_problems": "a kind plug-in checks its measure plan",
+    "osprey_facility.layers.mml.configuration.KEYED_INPUTS": (
+        "a facility repository's tools name the inputs the export reads by ring and mode"
+    ),
+    "osprey_facility.layers.mml.configuration.keyed_path": (
+        "a facility repository's tools resolve an owner row's logical path to the keyed file"
+    ),
     "osprey_facility.layers.mml.generate.Generated": "returned by generate",
     "osprey_facility.layers.mml.generate.GuardError": (
         "a facility repository's tests expect a guarded value's refusal in this type"
+    ),
+    "osprey_facility.layers.mml.generate.LATTICE_LOADER": (
+        "a facility repository's accelerator data names the lattice-only loader with it"
     ),
     "osprey_facility.layers.mml.generate.MissingFact": ("raised by generate and generate_records"),
     "osprey_facility.layers.mml.generate.Owner": (

@@ -36,10 +36,11 @@ from typing import Any, Final
 __all__ = ["WALK_SWITCHES", "front_door", "main", "register_walk_switches"]
 
 #: The safety switches the walk shows the admin: name and label, as the
-#: terminal registers them for a render that runs them.
+#: terminal registers them for a render that runs them, each by its check's
+#: own name. The page offers a switch only under a check the build runs.
 WALK_SWITCHES: Final = (
     ("code_review", "Code review"),
-    ("watchdog", "Safety watchdog"),
+    ("watchdog", "Guard circumvention"),
 )
 
 #: The forwarded-identity headers a front door sets, lower-cased as ASGI carries them.

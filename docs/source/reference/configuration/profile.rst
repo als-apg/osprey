@@ -908,8 +908,8 @@ file-writing tools the deny floor leaves reachable:
 - ``Write`` reaches only the agent's notebook: ``MEMORY.md`` and the topic
   notes directly in Claude Code's memory directory for the project, plus the
   plan file while the session is planning. Every other target is refused.
-- A write to the notebook is a note, and a note is never saved without the
-  person's approval. The hook asks, showing only the notes the write adds,
+- A write to the notebook is a note, and the hook lets none through without
+  the person's approval. It asks, showing only the notes the write adds,
   changes or removes, and says so when it changes or removes a note someone
   added on the settings page (:ref:`web-terminal-notes`). An approved note is
   recorded as the assistant's, approved by the terminal's login when the
@@ -2128,7 +2128,7 @@ the valid set:
        the host's loopback address only.
 
 Without the block, people can still propose, send, accept and decline
-changes; only preparing the pull request is refused, with a sentence saying
+changes; only previewing and preparing the pull request are refused, with a sentence saying
 that pull requests are not set up.
 
 The service runs in a container of its own, and it is the one place the
@@ -2183,8 +2183,8 @@ files it would write. The admin's preview flags a change the deployment would
 refuse, with a sentence saying why. When the build's checks refuse the files,
 nothing is opened, the admin is told the pull request could not be prepared,
 and the changes are accepted again. Where the deployment's channel limits live
-in its machine repository, a limits change is made there, and no pull request
-is prepared for it. The
+in its machine repository, a limits change is made there: a preparation that
+holds one is refused, and no pull request is opened. The
 image is built locally on the first ``osprey up``; set
 ``OSPREY_CHANGE_PROPOSALS_IMAGE`` to run a published one.
 
@@ -2194,7 +2194,7 @@ live-switches
 =============
 
 The ``live-switches`` service keeps the admin's own-login safety switches: a
-check an admin turned off for their own login on :ref:`the settings page
+check an admin turned off for their own login under :ref:`Settings › Checks
 <web-terminal-live-switches>`, with its end time and reason when there are
 ones, and the history of every move and every expiry. It holds one directory
 per admin login under ``var/live_switches/`` at the repository root, outside

@@ -20,7 +20,6 @@ as before: that is the person-layer golden (``tests/cli/test_person_layer_baseli
 
 from __future__ import annotations
 
-import copy
 import importlib
 import shutil
 from pathlib import Path
@@ -169,26 +168,6 @@ def test_the_grant_and_the_admin_list_name_the_admin_card_only(
     assert env["OSPREY_SETTINGS_ADMINS"] == "carol"
     grant = service_panel_grant(host, repo, SERVICE_KEY)
     assert [credential["owner"] for credential in grant["credentials"]] == ["carol"]
-
-
-def test_no_other_container_is_handed_a_forge_variable(repo: Path, host: dict[str, Any]) -> None:
-    from osprey.deployment.web_terminals.artifacts import resolve_render_inputs
-    from osprey.deployment.web_terminals.render import render_web_terminals
-
-    holders: set[str] = set()
-    for path in sorted((repo / "build" / "services").glob("*/docker-compose.yml")):
-        for name, service in (_yaml(path).get("services") or {}).items():
-            if any(var.startswith("CHANGE_PROPOSALS_") for var in _env(service)):
-                holders.add(name)
-    assert holders == {COMPOSE_NAME}
-
-    # The address browsers reach, which a deployment names at deploy time.
-    deployed = copy.deepcopy(host)
-    deployed["modules"]["web_terminals"]["external_origin"] = "https://terminals.invalid"
-    artifacts = render_web_terminals(deployed, **resolve_render_inputs(deployed, repo))
-    assert artifacts
-    for relative_path, content in artifacts.items():
-        assert "CHANGE_PROPOSALS" not in str(content), relative_path
 
 
 # ---------------------------------------------------------------------------

@@ -39,7 +39,7 @@ import time
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 import httpx
 
@@ -52,7 +52,10 @@ from tests.fixtures.settings_walk.harness import (
     panel_token,
 )
 
-__all__ = ["SERVE_FILE", "main"]
+if TYPE_CHECKING:
+    from tests.interfaces.change_proposals.fakes import FakeForge
+
+__all__ = ["SERVE_FILE", "main", "serving"]
 
 #: The file under the root naming each login's terminal once every one answers.
 SERVE_FILE: Final = "serve.json"
@@ -81,8 +84,9 @@ def _reserve_port(stack: ExitStack) -> int:
 
 
 @contextmanager
-def _service(walk: Walk, store_root: Path) -> Iterator[str | None]:
-    """The change-proposals service with the fake forge, on loopback; its URL."""
+def _service(walk: Walk, store_root: Path, forge: FakeForge | None = None) -> Iterator[str | None]:
+    """The change-proposals service holding ``forge`` (a fresh fake forge
+    over the walk's repository when ``None``), on loopback; its URL."""
     if not declares_service(walk.render(ADMIN)):
         yield None
         return
@@ -90,7 +94,8 @@ def _service(walk: Walk, store_root: Path) -> Iterator[str | None]:
     from tests.fixtures.settings_walk.harness import service_app
     from tests.interfaces.change_proposals.fakes import FakeForge
 
-    with run_app_server(service_app(store_root, FakeForge(walk.repository))) as url:
+    held = forge if forge is not None else FakeForge(walk.repository)
+    with run_app_server(service_app(store_root, held)) as url:
         yield url
 
 
@@ -167,6 +172,68 @@ def _answers(url: str, login: str) -> bool:
     return response.status_code == 200
 
 
+#: Where the search for a free port block starts: above the default block, and
+#: whole blocks below the ephemeral range.
+_FIRST_BLOCK = 20_000
+_LAST_BLOCK = 48_000
+
+
+def _free(port: int) -> bool:
+    import socket
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        try:
+            probe.bind(("127.0.0.1", port))
+        except OSError:
+            return False
+    return True
+
+
+def _shift_ports(node: object, old: int, shift: int) -> None:
+    from osprey.port_layout import BLOCK_SIZE
+
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key in ("port", "port_host") and isinstance(value, int):
+                if old <= value < old + BLOCK_SIZE:
+                    node[key] = value + shift
+            else:
+                _shift_ports(value, old, shift)
+    elif isinstance(node, list):
+        for child in node:
+            _shift_ports(child, old, shift)
+
+
+def _own_port_block(render: Path, taken: set[int]) -> int:
+    """Give ``render`` a port block of its own, free on this host; its base.
+
+    Every login is built from one profile, so every render names the same
+    panel ports. Started side by side, the first terminal would hold them and
+    every other login's panels would reach a server holding another secret,
+    which refuses them as signed out. As ``deployment.port_base`` moves a
+    built deployment, the render's block moves to a base no other login and
+    no other server on this host holds.
+    """
+    import yaml
+
+    from osprey.port_layout import BLOCK_SIZE, layout_ports, resolve_port_base
+
+    path = render / "config.yml"
+    config = yaml.safe_load(path.read_text(encoding="utf-8"))
+    old = resolve_port_base(config)
+    span = (_LAST_BLOCK - _FIRST_BLOCK) // BLOCK_SIZE
+    start = os.getpid() % span
+    for step in range(span):
+        base = _FIRST_BLOCK + ((start + step) % span) * BLOCK_SIZE
+        if base in taken or not all(_free(p) for p in set(layout_ports(base).values())):
+            continue
+        _shift_ports(config, old, base - old)
+        config.setdefault("deployment", {})["port_base"] = base
+        path.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
+        return base
+    raise RuntimeError("no free port block on this host for the walk's panels")
+
+
 def _start(walk: Walk, store_root: Path, services: dict[str, str | None], stack: ExitStack) -> dict:
     """Start every login's terminal; each login's URLs, directories and log once all answer."""
     from osprey.agent_runner.project_paths import CLAUDE_CONFIG_DIR_ENV
@@ -176,7 +243,9 @@ def _start(walk: Walk, store_root: Path, services: dict[str, str | None], stack:
     logs = walk.root / "logs"
     logs.mkdir(exist_ok=True)
     started: dict[str, dict] = {}
+    bases: set[int] = set()
     for login in LOGINS:
+        bases.add(_own_port_block(walk.render(login), bases))
         port = _reserve_port(stack)
         people = (
             {person: _reserve_port(stack) for person in SHARED_PEOPLE} if login == SHARED else {}
@@ -256,6 +325,35 @@ def _interrupted(signum: int, _frame: object) -> None:
     raise KeyboardInterrupt(signum)
 
 
+@contextmanager
+def serving(walk: Walk, forge: FakeForge | None = None) -> Iterator[dict]:
+    """Serve ``walk``: its services and one terminal per login, stopped on exit.
+
+    ``forge`` is the fake forge the change-proposals service holds, for a
+    caller that reads the pull requests it is handed; a fresh one over the
+    walk's repository when ``None``. Yields what ``serve.json`` names, which
+    is also written under the root once every terminal answers.
+    """
+    store_root = walk.root / "store"
+    store_root.mkdir(exist_ok=True)
+    (walk.root / SERVE_FILE).unlink(missing_ok=True)
+    with ExitStack() as stack:
+        service_url = stack.enter_context(_service(walk, store_root, forge))
+        switch_root = walk.root / "live_switches"
+        switch_url = stack.enter_context(_switch_service(switch_root))
+        services = {"proposals": service_url, "switches": switch_url}
+        logins = _start(walk, store_root, services, stack)
+        served = {
+            "store_root": str(store_root),
+            "service_url": service_url,
+            "switch_root": str(switch_root),
+            "switch_service_url": switch_url,
+            "logins": logins,
+        }
+        (walk.root / SERVE_FILE).write_text(json.dumps(served, indent=2), encoding="utf-8")
+        yield served
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--root", type=Path, help="the walk directory (default: a new temp dir)")
@@ -267,36 +365,20 @@ def main(argv: list[str] | None = None) -> int:
     print(f"building the walk deployment under {root} ...", flush=True)
     walk = build_walk(root, service=not args.no_forge)
     walk_rows(walk)
-    store_root = walk.root / "store"
-    store_root.mkdir(exist_ok=True)
-    (walk.root / SERVE_FILE).unlink(missing_ok=True)
     signal.signal(signal.SIGTERM, _interrupted)
-    with ExitStack() as stack:
-        try:
-            service_url = stack.enter_context(_service(walk, store_root))
-            switch_root = walk.root / "live_switches"
-            switch_url = stack.enter_context(_switch_service(switch_root))
-            services = {"proposals": service_url, "switches": switch_url}
-            logins = _start(walk, store_root, services, stack)
-            served = {
-                "store_root": str(store_root),
-                "service_url": service_url,
-                "switch_root": str(switch_root),
-                "switch_service_url": switch_url,
-                "logins": logins,
-            }
-            (walk.root / SERVE_FILE).write_text(json.dumps(served, indent=2), encoding="utf-8")
-            print(f"service: {service_url or 'not enabled (--no-forge)'}", flush=True)
-            print(f"live switches: {switch_url}", flush=True)
-            for login, entry in logins.items():
+    try:
+        with serving(walk) as served:
+            print(f"service: {served['service_url'] or 'not enabled (--no-forge)'}", flush=True)
+            print(f"live switches: {served['switch_service_url']}", flush=True)
+            for login, entry in served["logins"].items():
                 print(f"{login}: {entry['login_url']}", flush=True)
                 for person, door in entry["people"].items():
                     print(f"{login} as {person}: {door['login_url']}", flush=True)
             print("serving; Ctrl-C stops every terminal", flush=True)
             while True:
                 time.sleep(3600)
-        except KeyboardInterrupt:
-            pass
+    except KeyboardInterrupt:
+        pass
     return 0
 
 

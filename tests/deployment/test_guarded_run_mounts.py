@@ -157,17 +157,17 @@ def _container_repo_root(service: dict[str, Any]) -> PurePosixPath | None:
     return PurePosixPath(*path.parts[:-depth])
 
 
-#: Services that name a spool directory yet run no framework MCP server: the
-#: history page serves a web app and runs no agent tool, the bluesky queueserver
-#: and web sidecars (bluesky's and the optimizer's) record their own decisions, each chat bridge records its
+#: Services that name a spool directory yet take no run lock: the history page
+#: serves a web app and runs no agent tool, the web sidecars (bluesky's and the
+#: optimizer's) record their own decisions, each chat bridge records its
 #: conversations, the optimizer names one for its put-log identity alone, and
 #: the server fleet service serves snapshots its refreshers read and writes nothing,
-#: and the change-proposals service records the pull requests it opens.
+#: and the change-proposals service records the pull requests it opens. The bluesky
+#: queueserver is not among them: a plan takes its target's run lock at its first write.
 _NO_MCP_SERVER = frozenset(
     {
         "history.yml:history",
         "server_fleet.yml:server-fleet",
-        "bluesky.yml:queueserver",
         "bluesky_web.yml:bluesky-web",
         "change_proposals.yml:change-proposals",
         "live_switches.yml:live-switches",

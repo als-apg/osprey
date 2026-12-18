@@ -9,7 +9,9 @@ it, and an accepted change is prepared into the deployment's own copy of the
 piece, which the next build places where the piece already sat.
 
 What makes a text line its own: it carries no marks and is never taken by
-accept all; a change to a safety piece needs its name typed at accept; its
+accept all; it is served under its part's plain title or quoted opening
+heading and its readers, never its piece name; a change to a safety piece
+needs that heading typed at accept, quote marks or not; its
 placeholders stay as the author wrote them in the file; and its base is the
 piece's source, so a source that moved since the request (a deployment edit
 or a changed OSPREY text) is caught at accept, while a piece changed again
@@ -34,8 +36,10 @@ from osprey.cli.build_persistence import PIECES_RECORD_FILENAME
 from osprey.cli.templates import claude_code
 from osprey.cli.templates.claude_code import _FRONTMATTER, base_fact
 from osprey.interfaces.web_terminal.routes import settings_changes as routes
+from osprey.settings_changes.line_words import assistant_words, opening_heading, quoted
 from osprey.settings_changes.model import DecisionState, RequesterState
 from osprey.settings_changes.store import RequestStore
+from osprey.settings_registry import registry
 from tests._builds import init_project, run_build
 from tests.fixtures.settings_walk import ADMIN, LOGINS, REGULAR, Walk, _snapshot
 from tests.fixtures.settings_walk.harness import WalkTerminals, open_walk
@@ -198,10 +202,10 @@ def _move_source(render: Path, name: str, added: str) -> None:
 
 
 class TestDraftAndSend:
-    def test_a_text_change_is_staged_with_its_diff_and_no_marks(self, either):
-        new = _edited(either, UNCOPIED_HANDLE, "Report the error once, in one sentence.")
+    def test_a_text_change_is_staged_with_its_diff_and_no_marks(self, terminals):
+        new = _edited(terminals, UNCOPIED_HANDLE, "Report the error once, in one sentence.")
 
-        line = _stage(either, REGULAR, UNCOPIED_HANDLE, new)["line"]
+        line = _stage(terminals, REGULAR, UNCOPIED_HANDLE, new)["line"]
 
         assert line["handle"] == UNCOPIED_HANDLE
         assert line["marks"] == []
@@ -210,32 +214,32 @@ class TestDraftAndSend:
         added = [row for row in line["diff"]["lines"] if row["kind"] == "added"]
         assert any("Report the error once" in json.dumps(row) for row in added)
 
-    def test_staging_the_text_it_already_has_leaves_nothing_in_the_tray(self, either):
-        current = _current(either, REGULAR, UNCOPIED_HANDLE)
+    def test_staging_the_text_it_already_has_leaves_nothing_in_the_tray(self, terminals):
+        current = _current(terminals, REGULAR, UNCOPIED_HANDLE)
 
-        staged = _stage(either, REGULAR, UNCOPIED_HANDLE, current)
+        staged = _stage(terminals, REGULAR, UNCOPIED_HANDLE, current)
 
         assert staged["line"] is None
-        tray = either.person(REGULAR, "GET", f"{P}/draft").json()
+        tray = terminals.person(REGULAR, "GET", f"{P}/draft").json()
         assert tray["lines"] == []
 
-    def test_a_sent_text_change_reaches_the_admin_as_a_text_line(self, either):
-        request_id, _ = _request(either, UNCOPIED_HANDLE, "Name the tool that failed.")
+    def test_a_sent_text_change_reaches_the_admin_as_a_text_line(self, terminals):
+        request_id, _ = _request(terminals, UNCOPIED_HANDLE, "Name the tool that failed.")
 
-        mine = either.person(REGULAR, "GET", f"{P}/mine").json()["requests"]
+        mine = terminals.person(REGULAR, "GET", f"{P}/mine").json()["requests"]
         assert [item["id"] for item in mine] == [request_id]
         assert mine[0]["lines"][0]["state"] == RequesterState.SENT.value
-        line = _incoming(either)[UNCOPIED_HANDLE]
+        line = _incoming(terminals)[UNCOPIED_HANDLE]
         assert line["typed_name"] is None
         assert line["accept_all_skips"] is True
         assert line["refusal"] is None
         assert line["diff"]["added"] >= 1
 
-    def test_the_request_records_the_pieces_source_as_its_base(self, either):
-        current = _current(either, REGULAR, UNCOPIED_HANDLE)
-        request_id, _ = _request(either, UNCOPIED_HANDLE, "Name the tool that failed.")
+    def test_the_request_records_the_pieces_source_as_its_base(self, terminals):
+        current = _current(terminals, REGULAR, UNCOPIED_HANDLE)
+        request_id, _ = _request(terminals, UNCOPIED_HANDLE, "Name the tool that failed.")
 
-        store = RequestStore(either.store_root, ADMIN, admin=True)
+        store = RequestStore(terminals.store_root, ADMIN, admin=True)
         entry = next(entry for entry in store.incoming() if entry.request.id == request_id)
         assert entry.request.line(UNCOPIED_HANDLE).source_fact == {"text": base_fact(current)}
 
@@ -339,8 +343,11 @@ class TestAcceptAndPrepare:
         assert _frontmatter(written) == _frontmatter(before)
 
     def test_the_pull_request_names_each_text_by_its_size_not_its_words(self, landed):
-        for handle in (UNCOPIED_HANDLE, COPIED_HANDLE):
-            assert f"`{handle}`" in landed.description
+        record = _record(landed.walk.render(REGULAR))
+        for name in (UNCOPIED, COPIED):
+            label = quoted(opening_heading(record[name]["source"]))
+            assert f"**{label}**: " in landed.description
+        assert "text:" not in landed.description
         assert UNCOPIED_WORDS not in landed.description
         assert "control room is staffed" not in landed.description
 
@@ -381,12 +388,12 @@ class TestAcceptAndPrepare:
 
 
 class TestDecline:
-    def test_a_declined_text_change_changes_nothing(self, either):
-        render = either.walk.render(REGULAR)
+    def test_a_declined_text_change_changes_nothing(self, terminals):
+        render = terminals.walk.render(REGULAR)
         record_before = (render / PIECES_RECORD_FILENAME).read_bytes()
-        request_id, _ = _request(either, COPIED_HANDLE, "A paragraph nobody wanted.")
+        request_id, _ = _request(terminals, COPIED_HANDLE, "A paragraph nobody wanted.")
 
-        answer = either.person(
+        answer = terminals.person(
             ADMIN,
             "POST",
             f"{P}/admin/decline",
@@ -394,12 +401,11 @@ class TestDecline:
         )
 
         assert answer.status_code == 200, answer.text
-        assert _state(either, request_id, COPIED_HANDLE) is DecisionState.DECLINED
+        assert _state(terminals, request_id, COPIED_HANDLE) is DecisionState.DECLINED
         assert (render / PIECES_RECORD_FILENAME).read_bytes() == record_before
-        if either.forge is not None:
-            assert either.forge.commits_created == []
-            assert either.forge.requests_created == []
-        mine = either.person(REGULAR, "GET", f"{P}/mine").json()["requests"]
+        assert terminals.forge.commits_created == []
+        assert terminals.forge.requests_created == []
+        mine = terminals.person(REGULAR, "GET", f"{P}/mine").json()["requests"]
         line = mine[0]["lines"][0]
         assert line["state"] == DecisionState.DECLINED.value
         assert line["decision_reason"] == "not now"
@@ -409,13 +415,23 @@ class TestDecline:
 # Safety pieces are strict lines
 
 
+def _heading(terminals: WalkTerminals, name: str, login: str = ADMIN) -> str:
+    """The words of the heading ``name``'s text opens with, in ``login``'s render."""
+    heading = opening_heading(_record(terminals.walk.render(login))[name]["source"])
+    assert heading, name
+    return heading
+
+
 class TestSafetyPiece:
-    def test_the_admin_sees_the_name_to_type(self, either):
-        _request(either, SAFETY_HANDLE, "Ask the shift lead before any write.")
+    def test_the_admin_sees_the_name_to_type(self, terminals):
+        _request(terminals, SAFETY_HANDLE, "Ask the shift lead before any write.")
 
-        line = _incoming(either)[SAFETY_HANDLE]
+        line = _incoming(terminals)[SAFETY_HANDLE]
 
-        assert line["typed_name"] == SAFETY
+        heading = _heading(terminals, SAFETY)
+        assert line["typed_name"] == heading
+        assert line["label"] == quoted(heading)
+        assert line["typed_name"] != SAFETY
         assert line["accept_all_skips"] is True
 
     def test_accept_needs_the_typed_name(self, either):
@@ -423,30 +439,76 @@ class TestSafetyPiece:
 
         refused = _accept(either, request_id, SAFETY_HANDLE)
         wrong = _accept(either, request_id, SAFETY_HANDLE, typed_name="error-handling")
-        typed = _accept(either, request_id, SAFETY_HANDLE, typed_name="  Safety ")
+        piece_name = _accept(either, request_id, SAFETY_HANDLE, typed_name=SAFETY)
+        typed = _accept(
+            either,
+            request_id,
+            SAFETY_HANDLE,
+            typed_name=f"  {quoted(_heading(either, SAFETY)).lower()} ",
+        )
 
-        assert refused.status_code == 409 and refused.json()["detail"] == routes._TYPE_NAME
-        assert wrong.status_code == 409 and wrong.json()["detail"] == routes._TYPE_NAME
+        for answer in (refused, wrong, piece_name):
+            assert answer.status_code == 409 and answer.json()["detail"] == routes._TYPE_NAME
         assert typed.status_code == 200, typed.text
         assert _state(either, request_id, SAFETY_HANDLE) is DecisionState.ACCEPTED
 
-    def test_accept_all_skips_every_text_line(self, either):
+    def test_accept_all_skips_every_text_line(self, terminals):
         _stage(
-            either, REGULAR, SAFETY_HANDLE, _edited(either, SAFETY_HANDLE, "Ask the shift lead.")
+            terminals,
+            REGULAR,
+            SAFETY_HANDLE,
+            _edited(terminals, SAFETY_HANDLE, "Ask the shift lead."),
         )
-        _stage(either, REGULAR, UNCOPIED_HANDLE, _edited(either, UNCOPIED_HANDLE, "Name the tool."))
-        request_id = _send(either)
+        _stage(
+            terminals,
+            REGULAR,
+            UNCOPIED_HANDLE,
+            _edited(terminals, UNCOPIED_HANDLE, "Name the tool."),
+        )
+        request_id = _send(terminals)
 
-        answer = either.person(ADMIN, "POST", f"{P}/admin/accept-all")
+        answer = terminals.person(ADMIN, "POST", f"{P}/admin/accept-all")
 
         assert answer.status_code == 200, answer.text
         assert answer.json()["accepted"] == []
         skipped = {item["line_id"] for item in answer.json()["skipped"]}
         assert skipped == {SAFETY_HANDLE, UNCOPIED_HANDLE}
         for handle in skipped:
-            assert _state(either, request_id, handle) is RequesterState.SENT
-        if either.forge is not None:
-            assert either.forge.commits_created == []
+            assert _state(terminals, request_id, handle) is RequesterState.SENT
+        assert terminals.forge.commits_created == []
+
+
+# ---------------------------------------------------------------------------
+# A text line is served under its words, never its piece name
+
+
+class TestLineWords:
+    def test_every_place_a_text_line_is_served_names_it_by_its_words(self, terminals):
+        heading = quoted(_heading(terminals, UNCOPIED, REGULAR))
+        rows = {
+            row["handle"]: row
+            for row in terminals.person(REGULAR, "GET", f"{P}/draftable").json()["rows"]
+        }
+        staged = _stage(
+            terminals, REGULAR, UNCOPIED_HANDLE, _edited(terminals, UNCOPIED_HANDLE, "Once.")
+        )["line"]
+        tray = terminals.person(REGULAR, "GET", f"{P}/draft").json()["lines"]
+        request_id = _send(terminals)
+        mine = terminals.person(REGULAR, "GET", f"{P}/mine").json()["requests"][0]["lines"]
+        incoming = _incoming(terminals)[UNCOPIED_HANDLE]
+
+        served = [rows[UNCOPIED_HANDLE], staged, tray[0], mine[0], incoming]
+        copy = assistant_words()
+        readers = [
+            {"name": None, "audience": copy["audience"]["everyone"], "read": copy["read"]["always"]}
+        ]
+        for view in served:
+            assert view["label"] == heading, view
+            assert view["readers"] == readers, view
+            assert view["section"] == "assistant"
+            assert view["reach"] == registry().change_copy["tray"]["every_login"]
+        assert incoming["typed_name"] is None
+        assert request_id
 
 
 # ---------------------------------------------------------------------------
@@ -583,14 +645,21 @@ class TestAdminsOwnChange:
         refused = either.person(
             ADMIN, "POST", f"{P}/admin/send-and-accept", json={"line_id": SAFETY_HANDLE}
         )
-        typed = either.person(
+        piece_name = either.person(
             ADMIN,
             "POST",
             f"{P}/admin/send-and-accept",
             json={"line_id": SAFETY_HANDLE, "typed_name": SAFETY},
         )
+        typed = either.person(
+            ADMIN,
+            "POST",
+            f"{P}/admin/send-and-accept",
+            json={"line_id": SAFETY_HANDLE, "typed_name": _heading(either, SAFETY)},
+        )
 
-        assert refused.status_code == 409 and refused.json()["detail"] == routes._TYPE_NAME
+        for answer in (refused, piece_name):
+            assert answer.status_code == 409 and answer.json()["detail"] == routes._TYPE_NAME
         assert typed.status_code == 200, typed.text
         request_id = typed.json()["request"]["id"]
         assert _state(either, request_id, SAFETY_HANDLE) is DecisionState.ACCEPTED

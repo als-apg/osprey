@@ -132,12 +132,14 @@ async def get_run(run_id: str, wait_s: float = 0) -> str:
         UTC, ABSENT while the run is still pending), ``"finished_at"`` (ISO-8601
         UTC, present only on a final status), and ``"elapsed_s"`` (seconds the
         run has run so far, or ran in all once final; ABSENT when the start is
-        not known). Inside ``"progress"``: ``"points_per_s"`` (points so far
-        over ``"elapsed_s"``, ABSENT before the first point or without a start)
-        and ``"remaining_s"`` (the points left over that rate, ABSENT when no
-        point count was declared, the run is complete, or there is no rate).
-        ``"remaining_s"`` is an estimate from the rate so far, which counts
-        the plan's set-up before its first point.
+        not known). Inside ``"progress"``: ``"points_per_s"`` (the points
+        since the first one over the time since it arrived, ABSENT until the
+        run has three points: too few to estimate a time from, so the time
+        the run needs is not known yet) and ``"remaining_s"`` (the points left
+        over that rate, ABSENT when no point count was declared, the run is
+        complete, or there is no rate). The rate starts at the first point, so
+        the plan's set-up before it is not counted; ``"elapsed_s"`` does count
+        it and is no basis for an estimate.
 
         "stopped" means a human stopped it, by any route. An item that left the
         queue without a cleanly recorded finish reads as "error" by design, so
@@ -431,6 +433,13 @@ async def get_run_data(
         Readable for runs get_run no longer knows about: a run rotated out of
         the manager's history still has its data, so a 404 from get_run is
         never a reason to skip reading here.
+
+    Refusals:
+        - no_run_data: the manager knows the run but it recorded no data (a
+          plan that failed before its run opened, or one not started yet);
+          the message names its status and error.
+        - unknown_run: neither the bridge's data nor the manager knows this
+          run id.
     """
     params = f"max_rows={max_rows}"
     if offset is not None:
@@ -439,10 +448,42 @@ async def get_run_data(
         params += "&tail=true"
     status, body = await anyio.to_thread.run_sync(_http_get_json, f"/runs/{run_id}/data?{params}")
     if status == 404:
-        return make_error("unknown_run", bridge_error_message(body, status), UNKNOWN_RUN_HINTS)
+        return await _refuse_missing_run_data(run_id, body, status)
     if status != 200:
         return make_error("bluesky_bridge_error", bridge_error_message(body, status))
     return _fit_to_budget(body, RUN_DATA_MAX_BYTES, tail=tail)
+
+
+# A data read's 404 (get_run_data, get_run_figure) has already looked in the
+# live buffer, durable storage and the manager, so neither list may send the
+# agent to another data read.
+_UNKNOWN_RUN_DATA_HINTS = [
+    "Neither the bridge's data nor the queue manager knows this run id.",
+    "Check the id against list_runs.",
+]
+_NO_RUN_DATA_HINTS = [
+    "The run never opened, so there are no rows to read; its record is in get_run.",
+    "Report the status and error; reading again will not find data.",
+]
+
+
+async def _refuse_missing_run_data(run_id: str, body: Any, status: int) -> str:
+    """The refusal of a data read's 404: no_run_data if the manager knows the run, else unknown_run."""
+    record_status, record = await anyio.to_thread.run_sync(_http_get_json, f"/runs/{run_id}")
+    if record_status == 200 and isinstance(record, dict):
+        return make_error("no_run_data", _no_run_data_message(run_id, record), _NO_RUN_DATA_HINTS)
+    return make_error("unknown_run", bridge_error_message(body, status), _UNKNOWN_RUN_DATA_HINTS)
+
+
+def _no_run_data_message(run_id: str, record: dict[str, Any]) -> str:
+    """The 404 of a run the manager knows: it has recorded no data."""
+    state = record.get("status")
+    if state in _FINAL_RUN_STATUSES:
+        message = f"run {run_id} ended with status {state} before recording any data"
+    else:
+        message = f"run {run_id} has status {state} and has recorded no data yet"
+    error = record.get("error")
+    return f"{message}: {error}" if error else message
 
 
 #: The most JSON one get_run_data answer carries. A row budget alone does not
@@ -666,9 +707,13 @@ async def get_run_figure(run_id: str) -> str:
           cell matters.
 
     Refusals:
-        - unknown_run: neither the bridge's live buffer nor durable storage
-          knows this run id. A run get_run no longer lists can still have a
-          figure, so a 404 from get_run is never a reason to skip this.
+        - no_run_data: the manager knows the run but it recorded no data (a
+          plan that failed before its run opened, or one not started yet);
+          the message names its status and error.
+        - unknown_run: neither the bridge's live buffer, durable storage nor
+          the manager knows this run id. A run get_run no longer lists can
+          still have a figure, so a 404 from get_run is never a reason to skip
+          this.
         - service_unavailable: the run's rows could not be read
           (``details.reason`` is ``"source_unavailable"``). That means "could
           not read", never "the run recorded nothing". Read the figure again,
@@ -676,7 +721,7 @@ async def get_run_figure(run_id: str) -> str:
     """
     status, body = await anyio.to_thread.run_sync(_http_get_json, f"/runs/{run_id}/figure")
     if status == 404:
-        return make_error("unknown_run", bridge_error_message(body, status), UNKNOWN_RUN_HINTS)
+        return await _refuse_missing_run_data(run_id, body, status)
     if status != 200:
         return make_error("bluesky_bridge_error", bridge_error_message(body, status))
     try:

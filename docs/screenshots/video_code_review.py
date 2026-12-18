@@ -1,7 +1,7 @@
 """The code review demo: its storyboard and the probes only it needs.
 
 The video opens on the Channels page, and the operator looks up the reviewer's instructions
-through ⌘K: they open under Settings → Review, and the deployment's one rule is that a script
+through ⌘K: the palette opens Settings, Checks holds code review, and the deployment's one rule is that a script
 moving a corrector first reads the beam mode. The operator asks for a corrector scan, which the
 agent writes without the check, since the rule is the reviewer's and not the agent's. The review
 blocks it before anyone is asked, the agent adds the check, and the corrected script reaches the
@@ -23,6 +23,7 @@ from docs.screenshots.video_beats import (
     focus,
     hold,
     prompt,
+    shown,
     spotlight,
     wait_for,
     wait_until,
@@ -51,15 +52,19 @@ INIT_SETS = (
     f"skills={json.dumps(SKILLS, separators=(',', ':'))}",
 )
 
-# The way to the reviewer's rules: ⌘K, a search, and the palette's row for them, which opens
-# Settings → Review.
+# The way to the reviewer's rules: ⌘K, a search, the palette's Settings command, then the
+# overview's Checks row and code review under it in the tree.
 PALETTE_INPUT = ".command-palette-input"
 PALETTE_ROW = ".command-palette-item"
 PALETTE_ACTIVE = ".command-palette-item--active"
-SEARCH = "code review"
-# A row's words, as ROWS_JS reads them: its label (the gallery card's name) and its detail.
-ROW_TEXT = "Code review rules · Review"
-RULE = "#tab-review .code-review-rule"
+SEARCH = "settings"
+# The command's words, as ROWS_JS reads them: its label, then its detail (the chord).
+ROW_TEXT = "Open settings"
+CHECKS = "checks"
+CHECKS_ROW = f"#settings-page .settings-pane .settings-rows button.row[data-section='{CHECKS}']"
+CHECKS_NODE = f"#settings-page .settings-tree .tr[data-node='s:{CHECKS}']"
+REVIEW_NODE = f"#settings-page .settings-tree .tr[data-node='s:{CHECKS}|c:code-review']"
+RULE = "#settings-page .settings-check[data-check='code-review'] pre.reviewer-rules"
 CLOSE_DRAWER = "#settings-drawer .drawer-close-btn"
 DRAWER_BUDGET_MS = 15_000
 PALETTE_BUDGET_MS = 10_000
@@ -101,6 +106,18 @@ DRAWER_JS = """
     gone: box.left >= innerWidth - 0.5,
   };
 }
+"""
+
+# The words the terminal serves for the two rows the operator picks: the Checks row of the
+# overview (GET /api/settings) and code review's name in it (GET /api/settings/checks).
+SERVED_JS = f"""
+async () => {{
+  const read = async (path) => (await fetch(path, {{ credentials: 'same-origin' }})).json();
+  const overview = await read('/api/settings');
+  const checks = await read('/api/settings/{CHECKS}');
+  const row = (overview.rows || []).find((r) => r.id === '{CHECKS}');
+  return {{ checks: row ? row.label : null, review: checks.code_review?.label ?? null }};
+}}
 """
 
 CARD = video_chat.CARD
@@ -240,6 +257,37 @@ def _choose_row(take: Take) -> None:
     raise ProbeFailed("reveal", f"no palette row {ROW_TEXT!r} became active")
 
 
+def _served(take: Take, step: str) -> dict[str, str]:
+    """The served names of the Checks row and of code review; fail ``step`` without them."""
+    words = take.page.evaluate(SERVED_JS) or {}
+    if not words.get("checks") or not words.get("review"):
+        raise ProbeFailed(step, f"the terminal serves no Checks row or code review: {words}")
+    return words
+
+
+def _choose(take: Take, step: str, selector: str, words: str) -> None:
+    """Click the visible row ``selector`` once it carries ``words``."""
+    for _ in range(DRAWER_BUDGET_MS // POLL_MS):
+        if shown(take.page, selector, words):
+            take.click(take.page.locator(selector).first)
+            return
+        take.page.wait_for_timeout(POLL_MS)
+    raise ProbeFailed(step, f"no row {words!r} at {selector}")
+
+
+def _open_checks(take: Take) -> None:
+    """Choose Checks on the overview, by the label the terminal serves for it."""
+    _choose(take, "checks", CHECKS_ROW, _served(take, "checks")["checks"])
+
+
+def _open_review(take: Take) -> None:
+    """Choose code review under Checks in the tree, unfolding Checks when it is folded."""
+    label = _served(take, "code-review")["review"]
+    if not shown(take.page, REVIEW_NODE) and shown(take.page, CHECKS_NODE):
+        take.click(take.page.locator(f"{CHECKS_NODE} .dis").first)
+    _choose(take, "code-review", f"{REVIEW_NODE} .tt", label)
+
+
 def _wait_done(take: Take) -> Any:
     for _ in range(RUN_BUDGET_MS // POLL_MS):
         if video_chat.ready(take.page):
@@ -257,6 +305,8 @@ CODE_REVIEW = (
     hold("rest", CHANNELS, SEARCH_REST_MS),
     Beat("reveal", THE_RULE, _choose_row),
     Beat("settings-open", THE_RULE, lambda take: _drawer(take, "settings-open", "shown")),
+    Beat("checks", THE_RULE, _open_checks),
+    Beat("code-review", THE_RULE, _open_review),
     wait_for("rules-shown", THE_RULE, RULE, budget_ms=DRAWER_BUDGET_MS, text=BEAM_MODE),
     spotlight("rule", THE_RULE, RULE, text=BEAM_MODE, ms=6_000),
     click("close", ASK, CLOSE_DRAWER),

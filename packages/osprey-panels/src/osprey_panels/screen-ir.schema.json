@@ -153,6 +153,14 @@
             "writePasswordHash": {
               "description": "A password the viewer asks for before each write and each action of the widget, given as a salted hash; the password itself never appears in a screen. A speed bump, as in Phoebus, not access control.",
               "$ref": "#/$defs/WritePasswordHash"
+            },
+            "visible": {
+              "description": "false hides the widget and everything in it: it isn't drawn and takes no input. A string, after macro expansion, is read as Phoebus reads a boolean: false, no (either case) and 0 hide, after trimming spaces; any other text, the empty one included, shows. Default true. A rule targeting visible binds it to live data.",
+              "type": ["boolean", "string"]
+            },
+            "opacity": {
+              "description": "How transparent the widget is drawn, in percent: 0 (the default) is opaque, 100 invisible (an EDM object's invisible). A value outside 0 to 100 is clamped.",
+              "type": "number"
             }
           },
           "additionalProperties": { "$ref": "#/$defs/PropertyValue" }

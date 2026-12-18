@@ -37,6 +37,7 @@ from osprey.settings_changes.judge import (
     judge_line_registry,
     left_by_accept_all,
     needs_typed_name,
+    person_choice_registry_fault,
     person_file_possible,
     refusal_of_verdict,
     row_refusal,
@@ -115,6 +116,7 @@ def _fault(refusal: Refusal | None) -> str | None:
 
 def test_every_fault_has_page_copy_and_nothing_else_does(fault_copy) -> None:
     assert {fault.value for fault in Fault} == set(fault_copy)
+    assert all(sentence.endswith(".") for sentence in fault_copy.values())
 
 
 def test_a_refusal_names_its_page_copy_key(fault_copy) -> None:
@@ -250,11 +252,19 @@ def test_proposable_lines_pass_the_registry(reg, line: Line) -> None:
 # --- per-login lines ---------------------------------------------------------
 
 
-@pytest.mark.parametrize("value", ["selective", "ask", True])
-def test_a_per_login_choice_is_always_or_skip(reg, value: Any) -> None:
+@pytest.mark.parametrize("value", ["selective", "ask", "never", True])
+def test_a_per_login_choice_is_always_skip_or_refuse(reg, value: Any) -> None:
     line = _line("approval.tools.channel_read", "always", value)
     assert line.file_kind is FileKind.PERSON
     assert _fault(judge_line_registry(reg, line)) == "per_login_choice"
+
+
+@pytest.mark.parametrize(("old", "new"), [("always", "refuse"), ("refuse", "skip")])
+def test_never_runs_is_a_per_login_choice(reg, old: str, new: str) -> None:
+    line = _line("approval.tools.channel_read", old, new)
+    assert line.file_kind is FileKind.PERSON
+    assert judge_line_registry(reg, line) is None
+    assert person_choice_registry_fault(reg, "approval.tools.channel_read", new) is None
 
 
 def test_a_setting_for_every_login_cannot_be_a_per_login_line(reg) -> None:

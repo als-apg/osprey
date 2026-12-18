@@ -69,28 +69,14 @@ def test_the_manifest_states_the_pinned_derived_key_phrases() -> None:
     assert dict(registry().derived_key_phrases()) == _PINNED_DERIVED_KEY_PHRASES
 
 
-def test_derived_keys_are_the_manifest_derived_keys() -> None:
-    """DERIVED_KEYS is the manifest's key set, nothing added or dropped."""
-    assert frozenset(_PINNED_DERIVED_KEY_PHRASES) == DERIVED_KEYS
-
-
-@pytest.mark.parametrize("dotted_key", sorted(_PINNED_DERIVED_KEY_PHRASES))
-def test_each_refusal_carries_the_pinned_phrase(dotted_key: str) -> None:
-    """The refusal text is the manifest phrase, verbatim."""
-    assert derived_key_errors({dotted_key: "x"}, source="profile.yml") == [
+@pytest.mark.parametrize("dotted_key", sorted(DERIVED_KEYS))
+def test_every_derived_key_is_refused_dotted(dotted_key: str) -> None:
+    """The flat spelling — how a preset and `osprey set` write a key — refused
+    with the pinned phrase, verbatim."""
+    assert derived_key_errors({dotted_key: "x"}) == [
         f"config: {dotted_key} is rendered by the build; "
         f"{_PINNED_DERIVED_KEY_PHRASES[dotted_key]}. Remove it from profile.yml."
     ]
-
-
-@pytest.mark.parametrize("dotted_key", sorted(DERIVED_KEYS))
-def test_every_derived_key_is_refused_dotted(dotted_key: str) -> None:
-    """The flat spelling — how a preset and `osprey set` write a key."""
-    errors = derived_key_errors({dotted_key: "x"})
-
-    assert len(errors) == 1
-    assert dotted_key in errors[0]
-    assert "profile.yml" in errors[0]
 
 
 @pytest.mark.parametrize("dotted_key", sorted(DERIVED_KEYS))

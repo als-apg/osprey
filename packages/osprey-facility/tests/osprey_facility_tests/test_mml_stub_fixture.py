@@ -25,6 +25,11 @@ These tests hold that fixture without MATLAB:
 - readings replaced for a step are the only readings in force until the armed
   ones are put back, and the stand-ins' records are numbered on through it
   (held once the self-test has recorded that session);
+- the answer kinds of the second stage (the second button, an item, a
+  sequence over the calls of a site, a panel set by a wait, a stop pressed by
+  a pass at its Nth call) answer as the configuration says, and an answer of
+  no known kind is a fault (held once the self-test has recorded the kinds
+  session; until then on the stand-ins' code and configuration);
 - no stubbed name, entry or rule is written into the stand-ins' code;
 - the sources the fixture was made from are the sources in this tree, or the
   fixture is stale and the self-test must be run again.
@@ -283,7 +288,7 @@ def outputs() -> list[Path]:
     """Every file the self-test wrote."""
     return [
         p
-        for case in ("main", "shadow", "defaults", "readings", "roots")
+        for case in ("main", "shadow", "defaults", "readings", "kinds", "roots")
         for p in (FIXTURE / case).rglob("*")
         if p.is_file()
     ] + [FIXTURE / "selftest.txt", FIXTURE / "sources.sha256"]
@@ -618,8 +623,13 @@ class TestTheConfiguration:
             assert "mml_observe_roots(" in "\n".join(code), arm
 
     def test_the_stand_ins_name_nothing_of_the_facility(self):
-        config = selftest_module().stub_config()
+        config = selftest_module().stub_config("kinds")
         names = [i["name"] for i in config["link"] + config["prompts"]]
+        names += [a["answer"]["stop"]["control"] for a in config["answers"]
+                  if isinstance(a["answer"], dict) and "stop" in a["answer"]]  # fmt: skip
+        names += [tag for a in config["answers"]
+                  if isinstance(a["answer"], dict) and "panel" in a["answer"]
+                  for tag in a["answer"]["panel"]]  # fmt: skip
         names += [r["site"] for r in config["channel_rules"]]
         names += [e.rsplit("/", 1)[-1].removesuffix(".m")
                   for e in selftest_module().names(FIXTURE / "inputs/generic_entries.txt")]  # fmt: skip
@@ -629,6 +639,143 @@ class TestTheConfiguration:
                 code.append(line.split("%", 1)[0])
         found = [n for n in names if re.search(rf"\b{re.escape(n)}\b", "\n".join(code))]
         assert found == []
+
+
+K = f"{M}/stb_kinds.m"
+
+#: The prompts the kinds session answered, in order.
+KINDS_PROMPTS = [
+    {"name": "questdlg", "site": f"{K}:3", "answer": "second", "value": ["Skip"]},
+    {"name": "menu", "site": f"{K}:4", "answer": "item", "value": [[3.0]]},
+    {"name": "listdlg", "site": f"{K}:5", "answer": "item", "value": [[2.0], [1.0]]},
+    {"name": "questdlg", "site": f"{K}:8", "answer": "first", "value": ["Yes"], "call": [1.0]},
+    {"name": "questdlg", "site": f"{K}:8", "answer": "second", "value": ["No"], "call": [2.0]},
+    {"name": "questdlg", "site": f"{K}:8", "answer": "value", "value": ["Maybe"], "call": [3.0]},
+    {"name": "uiwait", "site": f"{K}:14", "answer": "panel", "value": [],
+     "controls": {"GainEdit": "2.5", "SpeedMenu": "fast", "RampBox": [1.0]}},
+    {"name": "waitfor", "site": f"{K}:16", "answer": "panel", "value": [],
+     "controls": {"GainEdit": "3"}},
+    {"name": "pause", "site": f"{K}:24", "answer": "stop", "value": [], "call": [3.0],
+     "control": "StopButton"},
+]  # fmt: skip
+
+#: The fault of the kinds session: the answer of no known kind, caught by its caller.
+KINDS_FAULTS = [
+    {"kind": "prompt", "name": "questdlg", "detail": f"{K}:30", "site": f"{K}:30",
+     "stack": [f"{K}:30", ENTRY],
+     "message": f"the prompt questdlg at {K}:30 has the answer bogus, which is no answer kind"},
+]  # fmt: skip
+
+#: The names the placement of the kinds session checks: four link entries, the
+#: seven shared prompts, a wait and two passes more, and the three functions the
+#: stand-ins and the recorders call.
+CHECKED_KINDS = [17.0]
+
+#: The answer kinds of the contract, beside the first ones.
+NEW_KINDS = ("second", "item", "sequence", "panel", "stop")
+
+
+def prompt_code() -> str:
+    """The code of the prompt stand-in, without its comments."""
+    text = (PACKAGE / STUBS_DIR / "mml_stub_prompt.m").read_text(encoding="utf-8")
+    return "\n".join(line.split("%", 1)[0] for line in text.splitlines())
+
+
+class TestTheAnswerKinds:
+    """The answer kinds of the second stage, on the stand-ins' code and the
+    self-test's configuration. What each kind does in MATLAB is held by the
+    kinds session below, once the self-test has recorded it."""
+
+    def test_the_kinds_session_is_configured_with_every_new_kind(self):
+        config = selftest_module().stub_config("kinds")
+        given = [a["answer"] for a in config["answers"]]
+        named = {a if isinstance(a, str) else next(iter(a)) for a in given}
+        assert set(NEW_KINDS) <= named
+        kinds = {p["name"]: p["kind"] for p in config["prompts"]}
+        assert kinds["waitfor"] == "wait"
+        assert kinds["pause"] == kinds["drawnow"] == "pass"
+
+    def test_only_the_kinds_session_has_the_kinds_inputs(self):
+        module = selftest_module()
+        assert module.KINDS == {"kinds"}
+        for case in set(module.CASES) - module.KINDS:
+            config = module.stub_config(case)
+            assert [p["kind"] for p in config["prompts"]].count("pass") == 0
+            assert not any("stb_kinds" in a["site"] for a in config["answers"])
+
+    def test_every_new_kind_is_answered_in_the_prompt_stand_in(self):
+        code = prompt_code()
+        for kind in ("item", "panel"):
+            assert f"case '{kind}'" in code, kind
+        assert "case 'buttons:second'" in code and "case 'choice:second'" in code
+        assert "{'sequence'}" in code
+        assert "'stop'" in code and "after_passes" in code
+
+    def test_an_answer_of_no_known_kind_is_a_fault(self):
+        text = (PACKAGE / STUBS_DIR / "mml_stub_prompt.m").read_text(encoding="utf-8")
+        code = "\n".join(s for s in text.splitlines() if not s.lstrip().startswith("%"))
+        assert code.count("which is no answer kind") == 4
+        assert "'has an answer of no known kind'" in code
+
+    def test_a_pass_runs_the_built_in_function_after_the_quiet_is_given_back(self):
+        lines = prompt_code().splitlines()
+        builtin = lines.index("    [varargout{1:nargout}] = builtin(name, varargin{:});")
+        assert lines.index("clear restore") < builtin
+
+    def test_the_stand_in_raises_its_fault_where_the_fixture_says(self):
+        line = int(PROMPT_RAISE.rsplit(":", 1)[1])
+        text = (PACKAGE / STUBS_DIR / "mml_stub_prompt.m").read_text(encoding="utf-8")
+        assert text.splitlines()[line - 1].strip().startswith("error(fault.identifier")
+
+    def test_the_arm_refuses_a_prompt_of_no_known_kind(self):
+        arm = (PACKAGE / STUBS_DIR / "mml_stub_arm.m").read_text(encoding="utf-8")
+        assert "prompt_kinds(S.prompt);" in arm
+        known = "{'buttons', 'fields', 'list', 'choice', 'text', 'wait', 'pass'}"
+        assert known in arm
+        assert "exist(names{k}, 'builtin') ~= 5" in arm
+
+    def test_the_calls_of_a_site_are_counted_from_the_arm_on(self):
+        arm = (PACKAGE / STUBS_DIR / "mml_stub_arm.m").read_text(encoding="utf-8")
+        state = (PACKAGE / STUBS_DIR / "private/stubs_state.m").read_text(encoding="utf-8")
+        made = "containers.Map('KeyType', 'char', 'ValueType', 'double')"
+        assert f"S.visits = {made};" in arm
+        assert f"'visits', {made}" in state
+
+
+class TestTheKindsSession:
+    """The session that gives the answer kinds of the second stage. The fixture
+    holds it from the self-test run that first recorded it on."""
+
+    @pytest.fixture(autouse=True)
+    def recorded(self):
+        if not (FIXTURE / "kinds").is_dir():
+            pytest.skip("the kinds session is not recorded yet: re-run the self-test")
+
+    def test_the_answered_prompts_equal_the_expected_list(self):
+        assert numbered(FIXTURE / "kinds/stubs/prompts") == KINDS_PROMPTS
+
+    def test_the_answer_of_no_known_kind_is_the_one_fault(self):
+        assert numbered(FIXTURE / "kinds/stubs/faults") == KINDS_FAULTS
+
+    def test_the_caller_got_what_each_answer_gives(self):
+        writes = {w["channel"]: w["value"] for w in numbered(FIXTURE / "kinds/stubs/writes")}
+        assert writes["SYN:Kinds"] == [
+            "Skip", [3.0], [2.0], [1.0],  # second; the items of a choice and a list
+            ["Yes", "No", "Maybe"],  # one answer per call at the site
+            ["2.5", [2.0], [1.0]],  # the panel the figure's wait set
+            "3",  # the panel the control's wait set
+            [3.0],  # the loop stopped at its third pass
+            "mml_stub:prompt",  # the fault its caller caught
+        ]  # fmt: skip
+
+    def test_the_session_ended_ok_and_placed_every_stand_in(self):
+        end = load(FIXTURE / "kinds/observe/end.json")
+        assert end["status"] == "ok"
+        assert not (FIXTURE / "kinds/stubs/stop.json").exists()
+        assert numbered(FIXTURE / "kinds/stubs/places") == [
+            {"site": "", "names": CHECKED_KINDS, "shadowed": []},
+            {"site": f"{K}:3", "names": CHECKED_KINDS, "shadowed": []},
+        ]
 
 
 class TestStaleness:

@@ -17,7 +17,6 @@ from osprey.runtime import (
     ENV_CONTROL_TARGET_GENERATION,
     ControlTargetChangedError,
 )
-from osprey.runtime.guarded_run import lock
 from osprey_connectors.control_system._base import (
     ChannelMetadata,
     ChannelValue,
@@ -34,6 +33,7 @@ from osprey_connectors.errors import (
 from osprey_connectors.workspace import reset_config_cache
 from pyaml_cs_osprey import _run
 from tests._facility_file import write_facility_v4
+from tests._guarded_run import measure_hold
 
 RUNTIME_FUNCTIONS = (
     "read_channel",
@@ -331,18 +331,16 @@ class RunRecord:
 
 @pytest.fixture
 def guarded(guarded_repo: Path) -> Iterator[RunRecord]:  # noqa: ARG001 - the run needs its repo
-    """A pyAML run under ``live``'s run lock in a throwaway deployment repo, for the test."""
-    with lock("live"), _run.opened("live"):
+    """A pyAML run under ``live``'s ``pyaml_measure`` hold in a throwaway deployment repo."""
+    with measure_hold("live"), _run.opened():
         yield RunRecord()
     assert _run.moved() == {}, "the run ends with the test"
 
 
 @pytest.fixture
-def in_run() -> Iterator[RunRecord]:
-    """A pyAML run open for the test, as a ``run_tool`` call opens it, with no lock taken."""
-    with _run.opened("live"):
-        yield RunRecord()
-    assert _run.moved() == {}, "the run ends with the test"
+def in_run(guarded: RunRecord) -> RunRecord:
+    """A pyAML run open for the test, as a ``run_tool`` call of ``pyaml_measure`` opens it."""
+    return guarded
 
 
 def plant_facility(root: Path, channels: dict[str, tuple[str, float | None]]) -> Path:

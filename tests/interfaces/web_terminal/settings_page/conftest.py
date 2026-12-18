@@ -1,11 +1,12 @@
 """Fixture renders for the settings page's server model, built once per run.
 
-Two deployments are built for real with the demo build helpers: the ``demo``
-preset (its deployment render and its ``admin`` login render) and the checked-in
-two-person ``person_layer`` deployment with one person file for ``alice`` (one
-approval choice set to ``skip``, one skill her access level does not carry). Each
-render the tests read is copied out of its repo, and the repo is then deleted, so
-every test here reads a render whose source tree is absent.
+Two deployments are built for real with the demo build helpers, once per run
+and shared by every worker: the ``demo`` preset (its deployment render and its
+``admin`` login render) and the checked-in two-person ``person_layer``
+deployment with one person file for ``alice`` (one approval choice set to
+``skip``, one skill her access level does not carry). Each render the tests read
+is copied out of its repo, and the repo is then deleted, so every test here
+reads a render whose source tree is absent. Each worker reads its own copy.
 
 The renders:
 
@@ -18,9 +19,9 @@ The renders:
   hello-world, whose facility file lists no channel).
 
 The owner-walk fixture deployment (:mod:`tests.fixtures.settings_walk`) is built
-once per run too: ``walk`` declares the change-proposals service and
-``walk_no_service`` does not. Each is checked on build to open on the rows the
-walk stages first.
+once per run too, and each worker serves its own copy: ``walk`` declares the
+change-proposals service and ``walk_no_service`` does not. Each is checked to
+open on the rows the walk stages first.
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ from pathlib import Path
 
 import pytest
 
-from tests._builds import init_project, run_build
+from tests._builds import _built_once, init_project, run_build
 from tests.fixtures.settings_walk import Walk, build_walk, walk_rows
 
 #: The person, the choice and the skill of the person fixture.
@@ -95,16 +96,19 @@ def _copy_render(render: Path, destination: Path, project: str) -> Path:
     return destination
 
 
-@pytest.fixture(scope="session")
-def fixture_renders(tmp_path_factory: pytest.TempPathFactory) -> FixtureRenders:
-    """Every fixture render, built once per run, its source tree deleted."""
-    builds = tmp_path_factory.mktemp("settings-page-builds")
-    renders = tmp_path_factory.mktemp("settings-page-renders")
+def _built_renders(builds: Path) -> tuple[dict[str, Path], tuple[Path, ...]]:
+    """Build both deployments under *builds*, copy out the renders, delete the repos.
 
+    Returns:
+        The renders by name, and the repos they were built in.
+    """
+    renders = builds / "renders"
     demo = init_project(builds, "demo", "demo")
     _build(demo)
-    regular = _copy_render(demo / "build", renders / "regular", "demo")
-    admin = _copy_render(demo / "build" / "demo-admin", renders / "admin", "demo")
+    built = {
+        "regular": _copy_render(demo / "build", renders / "regular", "demo"),
+        "admin": _copy_render(demo / "build" / "demo-admin", renders / "admin", "demo"),
+    }
 
     person_repo = builds / PERSON_PROJECT
     shutil.copytree(PERSON_FIXTURE, person_repo)
@@ -112,10 +116,30 @@ def fixture_renders(tmp_path_factory: pytest.TempPathFactory) -> FixtureRenders:
     (person_repo / "users" / f"{PERSON}.yml").write_text(PERSON_FILE_TEXT, encoding="utf-8")
     _build(person_repo)
     build = person_repo / "build"
-    person = _copy_render(build / f"{PERSON_PROJECT}-{PERSON}", renders / "person", PERSON_PROJECT)
-    person_login = _copy_render(
+    built["person"] = _copy_render(
+        build / f"{PERSON_PROJECT}-{PERSON}", renders / "person", PERSON_PROJECT
+    )
+    built["person_login"] = _copy_render(
         build / f"{PERSON_PROJECT}-{PERSON_LEVEL}", renders / "person-login", PERSON_PROJECT
     )
+
+    shutil.rmtree(demo)
+    shutil.rmtree(person_repo)
+    return built, (demo, person_repo)
+
+
+@pytest.fixture(scope="session")
+def fixture_renders(tmp_path_factory: pytest.TempPathFactory) -> FixtureRenders:
+    """Every fixture render, built once per run, its source tree deleted, copied for this worker."""
+    built, repos = _built_once(
+        tmp_path_factory, "settings-page-builds", "settings-page-renders.pickle", _built_renders
+    )
+    renders = tmp_path_factory.mktemp("settings-page-renders")
+    own = {
+        name: Path(shutil.copytree(render, renders / render.name, symlinks=True))
+        for name, render in built.items()
+    }
+    regular = own["regular"]
 
     three_limits = _copy_render(regular, renders / "three-limits", "demo")
     (three_limits / LIMITS_FILE).write_text(
@@ -124,31 +148,38 @@ def fixture_renders(tmp_path_factory: pytest.TempPathFactory) -> FixtureRenders:
     no_limits = _copy_render(regular, renders / "no-limits", "demo")
     (no_limits / LIMITS_FILE).unlink()
 
-    shutil.rmtree(demo)
-    shutil.rmtree(person_repo)
     return FixtureRenders(
         regular=regular,
-        admin=admin,
-        person=person,
-        person_login=person_login,
+        admin=own["admin"],
+        person=own["person"],
+        person_login=own["person_login"],
         three_limits=three_limits,
         no_limits=no_limits,
-        no_channels=person_login,
-        repos=(demo, person_repo),
+        no_channels=own["person_login"],
+        repos=repos,
     )
+
+
+def _walk(tmp_path_factory: pytest.TempPathFactory, name: str, *, service: bool) -> Walk:
+    """The walk built once per run, copied into a directory of this worker's own."""
+    built: Walk = _built_once(
+        tmp_path_factory, name, f"{name}.pickle", lambda root: build_walk(root, service=service)
+    )
+    own = tmp_path_factory.mktemp(name)
+    shutil.rmtree(own)
+    shutil.copytree(built.root, own, symlinks=True)
+    copied = build_walk(own, service=service)
+    walk_rows(copied)
+    return copied
 
 
 @pytest.fixture(scope="session")
 def walk(tmp_path_factory: pytest.TempPathFactory) -> Walk:
     """The owner-walk deployment with the change-proposals service declared."""
-    built = build_walk(tmp_path_factory.mktemp("settings-walk"), service=True)
-    walk_rows(built)
-    return built
+    return _walk(tmp_path_factory, "settings-walk", service=True)
 
 
 @pytest.fixture(scope="session")
 def walk_no_service(tmp_path_factory: pytest.TempPathFactory) -> Walk:
     """The owner-walk deployment without the change-proposals service."""
-    built = build_walk(tmp_path_factory.mktemp("settings-walk-no-service"), service=False)
-    walk_rows(built)
-    return built
+    return _walk(tmp_path_factory, "settings-walk-no-service", service=False)

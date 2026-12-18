@@ -1,4 +1,4 @@
-"""The stand-ins' host self-test: four observed sessions on synthetic functions.
+"""The stand-ins' host self-test: five observed sessions on synthetic functions.
 
     python3 mml_stub_selftest.py --harness H --wrapper W --sessions S --out OUT
 
@@ -30,6 +30,14 @@ readings, prompt answers and monitor partners) and ``mask.json``:
   the table in force does not name reads as the default, a read-back and a
   monitor partner answer as before, and the writes and the defaults records
   are numbered on through the changes. The session ends by itself.
+- ``kinds``: the stand-ins armed with the prompts and answers of
+  ``inputs/kinds.json`` beside the shared ones: a wait stand-in more and two
+  pass stand-ins (a step of a loop). The answers of the second stage are
+  given: the second button, an item of a choice and of a list, a sequence
+  over the calls of one site, a panel set by two waits (on a figure and on a
+  control), a stop that presses the stop control of a loop at its third
+  pass, and an answer of no known kind, a fault its caller catches. The
+  session ends by itself.
 
 OUT/<case>/ receives what the observer wrote (observe/), what the stand-ins
 wrote (stubs/) and the driver's result (driver.json); OUT/selftest.txt the
@@ -83,13 +91,17 @@ CASES = {
     "shadow": ("stb_shadow", ("machine/stb_shadow.m", 4), 1800),
     "defaults": ("stb_defaults", ("machine/stb_defaults.m", 3), 1800),
     "readings": ("stb_readings", ("machine/stb_readings.m", 3), 1800),
+    "kinds": ("stb_kinds", ("machine/stb_kinds.m", 3), 1800),
 }
 
 #: The exit status of each case: main ends ok, the shadow check stops its session.
-EXITS = {"main": 0, "shadow": 8, "defaults": 0, "readings": 0}
+EXITS = {"main": 0, "shadow": 8, "defaults": 0, "readings": 0, "kinds": 0}
 
 #: The cases whose stand-ins return a default for a read with no value.
 DEFAULTS = {"defaults", "readings"}
+
+#: The cases armed with the prompts and answers of ``inputs/kinds.json`` too.
+KINDS = {"kinds"}
 
 
 def quote(text: str) -> str:
@@ -106,6 +118,9 @@ def names(path: Path) -> list[str]:
 def stub_config(case: str = "main") -> dict:
     """The stand-ins' configuration of CASE, from the synthetic inputs."""
     given = json.loads((FIXTURE / "inputs/stubs.json").read_text(encoding="utf-8"))
+    more = {"prompts": [], "answers": []}
+    if case in KINDS:
+        more = json.loads((FIXTURE / "inputs/kinds.json").read_text(encoding="utf-8"))
     kinds = given["link_kinds"]
     entries = names(FIXTURE / "inputs/generic_entries.txt")
     return {
@@ -115,12 +130,12 @@ def stub_config(case: str = "main") -> dict:
             {"name": n, "kind": kinds.get(n, "fault")}
             for n in names(FIXTURE / "inputs/stub_names.txt")
         ],
-        "prompts": given["prompts"],
+        "prompts": given["prompts"] + more["prompts"],
         "generic": sorted({str(PurePosixPath(e).parent) for e in entries}),
         "channel_rules": given["channel_rules"],
         "mask": str(FIXTURE / "mask.json"),
         "readings": given["readings"],
-        "answers": given["answers"],
+        "answers": given["answers"] + more["answers"],
         "partners": given["partners"],
         **({"default_readings": "zero"} if case in DEFAULTS else {}),
         "exit": True,

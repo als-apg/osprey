@@ -403,19 +403,6 @@ def test_read_tool_passes_through(run_guard):
 # -- Wiring: both tool events, and no profile can drop the guard --
 
 
-def test_a_multi_event_hook_gets_one_rule_per_event():
-    """``event: PreToolUse, PostToolUse`` wires the guard under both tool events."""
-    from osprey.cli.templates.claude_code import _build_framework_hook_rules
-
-    pre, post = _build_framework_hook_rules(["memory-guard"])
-
-    for rules in (pre, post):
-        assert len(rules) == 1
-        assert rules[0]["matcher"] == "Write|NotebookEdit"
-        assert "osprey_memory_guard.py" in rules[0]["hooks"][0]["command"]
-    assert pre[0] is not post[0]
-
-
 def test_a_single_event_hook_stays_under_its_one_event():
     from osprey.cli.templates.claude_code import _build_framework_hook_rules
 

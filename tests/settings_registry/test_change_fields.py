@@ -261,8 +261,6 @@ def test_absent_change_rules_are_the_strictest(tmp_path: Path) -> None:
         ({"accept_all_skips": ["widens"]}, "'widens' is not a mark"),
         ({"accept_all_skips": "loosens"}, "change_rules accept_all_skips: must be a list"),
         ({"accept_all_skips": [""]}, "change_rules accept_all_skips: must be a list of names"),
-        # The reason rule is gone: no line needs a reason.
-        ({"reason_required_for": ["loosens"]}, "unknown field 'reason_required_for'"),
     ],
 )
 def test_malformed_change_rules_are_refused(tmp_path: Path, rules: Any, complaint: str) -> None:

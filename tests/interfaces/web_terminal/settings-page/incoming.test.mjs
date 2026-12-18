@@ -30,7 +30,7 @@ import {
   resetDraft,
   CONTROL_WORDS,
 } from '../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/draft.js';
-import { renderIncoming } from '../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/incoming.js';
+import '../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/incoming.js';
 
 const COPY = {
   no_forge:
@@ -46,6 +46,8 @@ const COPY = {
     decline_reason: 'Reason for declining',
     accept_all: 'Accept all',
     changed_since: 'changed since the request',
+    confirm_again: 'Confirm again',
+    accept_all_left: 'Left for you to decide',
     accepted_waiting: 'Accepted, not yet in a pull request',
     prepare: 'Prepare pull request',
     open: 'Open pull request',
@@ -59,7 +61,10 @@ const COPY = {
     preparing: 'being prepared',
     in_pull_request: 'in a pull request',
   },
-  pull_request: { sections: { added: 'added', replaced: 'replaced' } },
+  pull_request: {
+    sections: { added: 'added', replaced: 'replaced' },
+    entry: { read_by: 'read by' },
+  },
 };
 
 const EMPTY = 'Nothing is waiting for you.';
@@ -285,6 +290,9 @@ function allowedAtoms() {
     for (const l of r.lines) {
       atoms.push(String(l.old), String(l.new), l.reason, l.handle);
       atoms.push(l.old_word ?? '', l.new_word ?? '');
+      atoms.push(l.label ?? '', l.reach ?? '', l.typed_name ?? '', l.diff?.summary ?? '');
+      for (const r of l.readers ?? []) atoms.push(r.name ?? '', r.audience ?? '', r.read ?? '');
+      for (const d of l.diff?.lines ?? []) for (const sp of d.spans ?? []) atoms.push(sp.text);
     }
   }
   return atoms.filter(Boolean).sort((a, b) => b.length - a.length);
@@ -354,7 +362,6 @@ describe('registration', () => {
     await openIncoming();
     expect(view().dataset.section).toBe('incoming');
     expect(view().classList.contains('incoming-view')).toBe(true);
-    expect(typeof renderIncoming).toBe('function');
   });
 });
 
@@ -518,7 +525,8 @@ describe('accept and decline', () => {
     expect(moved.textContent).toContain('changed since the request');
     expect([...moved.querySelectorAll('.mark')].map((m) => m.textContent)).toEqual(['LOOSENS']);
     expectOnlyServedWords(view());
-    button('Accept', row('l2')).click();
+    expect(hasButton('Accept', row('l2'))).toBe(false);
+    button('Confirm again', row('l2')).click();
     await settle();
     const [first, second] = posted('/admin/accept');
     expect(first.body.base_fact).toBeUndefined();
@@ -554,34 +562,16 @@ describe('accept all', () => {
       'SR:BPM1LOOSENS',
       'Code review',
     ]);
+    const first = /** @type {HTMLElement} */ (list.querySelector('.skipped-line'));
+    expect(first.querySelector('.lbl')?.textContent).toBe('Write a channel');
+    expect([...first.querySelectorAll('.mark')].map((n) => n.textContent)).toEqual([
+      'LOOSENS',
+      'acts outside OSPREY',
+    ]);
     expect(row('l1').classList.contains('skipped')).toBe(true);
     expect(row('l3').classList.contains('skipped')).toBe(true);
     expect(row('l4').classList.contains('skipped')).toBe(true);
     expectOnlyServedWords(view());
-  });
-
-  test('heads the left lines with the served word when there is one', async () => {
-    await openIncoming({
-      copy: { ...COPY, incoming: { ...COPY.incoming, accept_all_left: 'Left for you to decide' } },
-    });
-    button('Accept all', view()).click();
-    await settle();
-    const list = /** @type {HTMLElement} */ (view().querySelector('.incoming-skipped'));
-    expect(list.firstElementChild?.textContent).toBe('Left for you to decide');
-  });
-
-  test("sets each left line's label apart from its marks", async () => {
-    await openIncoming();
-    button('Accept all', view()).click();
-    await settle();
-    const entry = /** @type {HTMLElement} */ (
-      view().querySelector('.incoming-skipped .skipped-line')
-    );
-    expect(entry.querySelector('.lbl')?.textContent).toBe('Write a channel');
-    expect([...entry.querySelectorAll('.mark')].map((n) => n.textContent)).toEqual([
-      'LOOSENS',
-      'acts outside OSPREY',
-    ]);
   });
 
   test('drops a left line from the list once it is decided', async () => {
@@ -624,6 +614,15 @@ describe('prepare a pull request', () => {
     );
     expect(way.querySelector('[data-line="l3"] .state')?.textContent).toBe('in a pull request');
     expectOnlyServedWords(view());
+  });
+
+  test('the prepare dialog opens over the settings panel, not over the window', async () => {
+    await openIncoming();
+    button('Prepare pull request', view()).click();
+    await settle();
+    const overlay = /** @type {HTMLElement} */ (document.querySelector('.settings-review-overlay'));
+    expect(overlay.parentElement).toBe(document.getElementById('settings-drawer'));
+    expect(overlay.querySelector('.settings-review-dialog')).not.toBeNull();
   });
 
   test('the dialog names each file and whether it adds or replaces, then opens', async () => {
@@ -723,4 +722,93 @@ describe('the header row carries no setting-change element', () => {
       }
     });
   }
+});
+
+describe('a text line', () => {
+  const DIFF = {
+    lines: [
+      {
+        kind: 'context',
+        old_number: 1,
+        new_number: 1,
+        spans: [{ text: '# Operators', changed: false }],
+      },
+      { kind: 'gap' },
+      {
+        kind: 'removed',
+        old_number: 9,
+        new_number: null,
+        spans: [{ text: 'Be brief', changed: true }],
+      },
+      {
+        kind: 'added',
+        old_number: null,
+        new_number: 9,
+        spans: [{ text: 'Be thorough', changed: true }],
+      },
+    ],
+    added: 1,
+    removed: 1,
+    summary: '1 line added, 1 removed · 2 → 2 words',
+  };
+  const textLine = () =>
+    line('t1', 'text:operators', null, null, {
+      file_kind: 'agent',
+      diff: DIFF,
+      label: 'Operator notes',
+      readers: [{ name: 'the assistant', audience: null, read: 'every session' }],
+      section: 'assistant',
+      reach: 'applies to every login',
+      typed_name: 'Operator notes',
+      accept_all_skips: true,
+    });
+
+  beforeEach(() => {
+    requests = [
+      {
+        id: 'r9',
+        sender: 'alice',
+        lines: [textLine(), line('s1', 'code_review.enabled', false, true)],
+      },
+    ];
+  });
+
+  test('draws its diff as one column under its served label, readers and reach', async () => {
+    await openIncoming();
+    const node = row('t1');
+    expect(node.querySelector('.lbl')?.textContent).toBe('Operator notes');
+    expect(node.querySelector('.vals')).toBeNull();
+    expect(node.textContent).not.toContain('text:operators');
+    expect(node.querySelector('.readers')?.textContent).toBe('read by the assistant every session');
+    expect(node.querySelector('.reach')?.textContent).toBe('applies to every login');
+    const diff = /** @type {HTMLElement} */ (node.querySelector('.settings-diff'));
+    expect([...diff.querySelectorAll('.diff-row')].map((r) => r.className)).toEqual([
+      'diff-row diff-ctx',
+      'diff-row diff-gap',
+      'diff-row diff-del',
+      'diff-row diff-add',
+    ]);
+    expect([...diff.querySelectorAll('mark')].map((m) => m.textContent)).toEqual([
+      'Be brief',
+      'Be thorough',
+    ]);
+    expect(row('s1').querySelector('.vals')?.textContent).toBe('false → true');
+    expectOnlyServedWords(view());
+  });
+
+  test('accept all counts without it and leaves it drawn with accept and typed name', async () => {
+    await openIncoming();
+    button('Accept all', view()).click();
+    await settle();
+    expect(view().querySelector('.incoming-note')?.textContent).toBe('1 accepted');
+    const node = row('t1');
+    expect(node.classList.contains('skipped')).toBe(true);
+    expect(node.querySelector('.settings-diff')).not.toBeNull();
+    expect(node.querySelector('input.typed-name')).not.toBeNull();
+    expect(hasButton('Accept', node)).toBe(true);
+    const list = /** @type {HTMLElement} */ (view().querySelector('.incoming-skipped'));
+    expect(list.firstElementChild?.textContent).toBe('Left for you to decide');
+    expect(list.querySelector('.skipped-line .lbl')?.textContent).toBe('Operator notes');
+    expectOnlyServedWords(view());
+  });
 });

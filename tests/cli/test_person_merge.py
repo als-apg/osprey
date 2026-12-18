@@ -18,7 +18,7 @@ import yaml
 
 from osprey.cli.build_profile_emit import effective_config_subtree
 from osprey.cli.build_profile_load import load_person_document
-from osprey.cli.build_profile_merge import render_document, resolve_profile_document
+from osprey.cli.build_profile_merge import resolve_profile_document
 from osprey.cli.build_profile_resolve import resolve_build_document
 from osprey.cli.build_sources import ConfigProvenance
 from osprey_connectors.errors import BuildProfileError
@@ -169,32 +169,7 @@ def test_the_seal_is_applied_after_the_person(tmp_path: Path) -> None:
     assert with_person.raw == expected
 
 
-def test_render_document_without_a_person_is_unchanged() -> None:
-    host = {"name": "Facility", "skills": ["a"], "config": {"web.theme": "plain"}}
-    layer = {"name": "Ops", "config": {"web.theme": "retro"}}
-
-    default = render_document(dict(host), dict(layer), "tiers/ops.yml")
-    explicit = render_document(dict(host), dict(layer), "tiers/ops.yml", person=None)
-
-    assert json.dumps(default, sort_keys=False) == json.dumps(explicit, sort_keys=False)
-
-
 # ── the build entry point ────────────────────────────────────────────────────
-
-
-def test_build_resolution_without_a_person_is_byte_identical(tmp_path: Path) -> None:
-    root = _deployment(tmp_path)
-    tier = root / "tiers" / "readonly.yml"
-
-    default = resolve_build_document(tier, None, track_provenance=True)
-    explicit = resolve_build_document(tier, None, track_provenance=True, person=None)
-
-    assert json.dumps(default.document.raw, default=str) == json.dumps(
-        explicit.document.raw, default=str
-    )
-    assert default.provenance is not None and explicit.provenance is not None
-    assert default.provenance.keys() == explicit.provenance.keys()
-    assert default.provenance.fields() == explicit.provenance.fields()
 
 
 def test_build_resolution_merges_a_person_file_given_by_path(tmp_path: Path) -> None:

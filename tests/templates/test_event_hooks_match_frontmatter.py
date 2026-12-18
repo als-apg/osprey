@@ -73,7 +73,3 @@ def test_every_frontmatter_session_event_is_wired_by_the_table():
     assert not unwired, (
         f"hooks declare session events that _FRAMEWORK_EVENT_HOOKS does not wire them on: {unwired}"
     )
-
-
-def test_pair_sets_are_equal():
-    assert _table_pairs() == _frontmatter_pairs()

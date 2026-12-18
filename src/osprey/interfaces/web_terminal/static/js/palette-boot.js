@@ -175,12 +175,12 @@ function buildPaletteDeps() {
   /** @type {Array<{ label: string, detail?: string, run: () => void }>} */
   const actions = [];
 
-  // The settings page always opens THROUGH openSettings's warning gate.
+  // The Settings command opens the panel on its overview.
   actions.push({
     label: 'Open settings',
     detail: hintFor('settings'),
     run: () => {
-      void openSettings();
+      void openSettings(null);
     },
   });
   // Appearance: the toggle the chord runs, and ☰ More's three choices.
@@ -262,12 +262,13 @@ function buildPaletteDeps() {
   const providers = getSessionProviders();
   deps.asyncProviders = [providers.sessions];
   // The settings page's search answers, read once per open where the page
-  // is served; picking one opens its detail through the warning gate.
+  // is served; picking one opens the panel on the answer's row through the
+  // same target the panel's own search opens.
   if (document.getElementById('settings-page')) {
     deps.asyncProviders.push(
       createSettingsProvider({
         load: async () => (await fetchJSON('/api/settings')).search,
-        reveal: (answer) => void openSettings({ section: answer.section, name: answer.name }),
+        reveal: (answer) => void openSettings(answer.target),
       })
     );
   }

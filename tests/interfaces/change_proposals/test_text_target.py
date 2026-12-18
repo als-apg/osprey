@@ -140,11 +140,6 @@ def test_with_nothing_recorded_the_lines_old_text_is_the_base() -> None:
 # Writing the tree
 
 
-def _located(line: Line, sender: str = "alice") -> Any:
-    """What the writer reads of a located line: the line, its sender and its ids."""
-    return SimpleNamespace(line=line, sender=sender, ids={"request_id": "req", "line": line.id})
-
-
 def test_apply_replaces_the_body_and_keeps_the_frontmatter(tmp_path: Path) -> None:
     tree = _tree(tmp_path, **{"agent/rules/safety.md": COPY})
     line = _text("text:safety", new="# Safety\n\nNew words.\n", old="# Safety\n\nOld words.\n")
@@ -258,6 +253,92 @@ def test_the_pull_request_names_a_text_line_by_its_change_never_its_words(
     assert answer.status_code == 200, answer.text
     body = project.requests_created[0]["description"]
     assert "`agent/rules/safety.md` — added" in body
-    assert "**`text:safety`**: 1 line added, 0 removed" in body
+    assert "**\u201cSafety Rules\u201d**: 1 line added, 0 removed" in body
+    assert "text:" not in body
     assert "One more rule of my own." not in body
     assert source.strip().splitlines()[-1] not in body
+
+
+# ---------------------------------------------------------------------------
+# The pull request names each text by its words
+
+
+def _located(line: Line, sender: str = "alice") -> Any:
+    return preparation.Located(
+        request=SimpleNamespace(id="20261216T000000000000Z-0123abcd"),
+        line=line,
+        decision=None,
+        sender=sender,
+    )
+
+
+def _entries(description: str) -> list[str]:
+    return [row for row in description.splitlines() if row.startswith("- ")]
+
+
+def test_the_pull_request_names_each_text_by_its_title_and_readers(tmp_path: Path) -> None:
+    """A bundled heading, a deployment's own headingless piece, and a person's text."""
+    from osprey.settings_changes.line_words import assistant_words
+    from osprey.settings_registry import registry
+
+    tree = _tree(
+        tmp_path,
+        **{"agent/rules/beamline-habits.md": NEW_PIECE, "users/alice.yml": "config: {}\n"},
+    )
+    located = [
+        _located(_text("text:error-handling", old=_shipped_source("error-handling"))),
+        _located(_text("text:beamline-habits", new="New habit.\n", old="Old habit.\n")),
+        _located(_text("person-text:alice", old=None)),
+    ]
+    texts = preparation.text_words(located, tree)
+    files = {target_file(item.line, item.sender): "replaced" for item in located}
+
+    _, description = preparation.pull_request_text(registry(), located, files, Place(), texts)
+
+    copy = assistant_words()
+    read_by = registry().change_copy["pull_request"]["entry"]["read_by"]
+    everyone = f"{copy['audience']['everyone']} {copy['read']['always']}"
+    main = f"{copy['audience']['main']} {copy['read']['always']}"
+    heading, own, person = _entries(description)
+    assert heading.startswith("- **\u201cError-Handling Protocol\u201d**: ")
+    assert f"{read_by} {everyone}" in heading
+    assert own.startswith("- **Beamline habits.**: ")
+    assert f"{read_by} {main}" in own
+    assert person.startswith(f"- **{copy['person_title']}**: ")
+    assert f"{read_by} {main}" in person
+    for entry in (heading, own, person):
+        assert "text:" not in entry
+        assert "error-handling" not in entry and "beamline-habits" not in entry
+
+
+def test_the_words_are_read_from_the_base_before_the_lines_are_written(tmp_path: Path) -> None:
+    """A copy that renames the heading is named as the base had it, not as the line writes it."""
+    tree = _tree(tmp_path, **{"agent/rules/safety.md": COPY})
+    line = _text(
+        "text:safety", new="# Renamed Rules\n\nNew words.\n", old="# Safety\n\nOld words.\n"
+    )
+    located = [_located(line)]
+
+    texts = preparation.text_words(located, tree)
+    preparation._apply(located, tree)
+
+    assert texts["text:safety"].label == "\u201cSafety\u201d"
+
+
+def test_a_prepared_deployment_piece_is_named_by_its_description(
+    store: Path,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The whole path: the service reads the deployment's own piece before writing it."""
+    monkeypatch.setattr(preparation, "judge_line_registry", lambda reg, line: None)
+    project = FakeForge(deployment(**{"agent/rules/beamline-habits.md": NEW_PIECE}))
+    line = _text("text:beamline-habits", new="New habit.\n", old="Old habit.\n")
+    ids = prepared(store, line, base_fact={"text": base_fact("Old habit.\n")})
+
+    answer = _propose(project, store, ids)
+
+    assert answer.status_code == 200, answer.text
+    [entry] = _entries(project.requests_created[0]["description"])
+    assert entry.startswith("- **Beamline habits.**: ")
+    assert "read by the assistant and the built-in general-purpose helper" in entry
+    assert "text:" not in entry and "beamline-habits" not in entry

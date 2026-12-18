@@ -29,6 +29,7 @@ from osprey.cli.templates.claude_code import (
     skill_sources,
 )
 from osprey.cli.validate_claude_artifacts import _parse_frontmatter
+from tests._builds import BuiltProject
 
 STATIC = (
     "---\n"
@@ -223,16 +224,12 @@ def test_every_bundled_skill_has_a_source_and_a_placed_piece() -> None:
 
 
 @pytest.fixture(scope="module")
-def built(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, dict, Environment]:
+def built(built_demo: BuiltProject) -> tuple[Path, dict, Environment]:
     from osprey.cli.templates.claude_code import build_claude_code_context
     from osprey.cli.templates.manager import TemplateManager
     from osprey_connectors.config import resolve_env_vars
-    from tests._builds import init_project, run_build
 
-    repo = init_project(tmp_path_factory.mktemp("skills"), "hello-world", "hello-agent")
-    result = run_build(repo)
-    assert result.exit_code == 0, result.output
-    render = repo / "build"
+    render = built_demo.build_dir
     manager = TemplateManager()
     config = resolve_env_vars(yaml.safe_load((render / "config.yml").read_text(encoding="utf-8")))
     ctx = build_claude_code_context(manager.template_root, manager.jinja_env, render, config)
@@ -242,17 +239,6 @@ def built(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, dict, Environ
 def _composed(env: Environment, name: str, source: str, ctx: dict) -> str:
     """A skill as its row's frontmatter followed by its placed pieces' texts."""
     return render_skill_text(env, source, instruction_pieces().placed(f"skill:{name}", ctx), ctx)
-
-
-def test_the_built_skills_are_their_row_and_pieces(built) -> None:
-    render, ctx, env = built
-    skills = render / ".claude" / "skills"
-
-    for name, source in skill_sources().items():
-        path = skills / name / "SKILL.md"
-        if not path.exists():
-            continue
-        assert path.read_text(encoding="utf-8") == _composed(env, name, source, ctx), name
 
 
 @pytest.mark.parametrize(

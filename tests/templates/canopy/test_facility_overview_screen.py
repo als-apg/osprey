@@ -43,7 +43,7 @@ EXAMPLE_CHANNELS = (
     ROOT / "src" / "osprey" / "templates" / "facilities" / "example" / "records" / "channels.yaml"
 )
 SCREEN = LIBRARY / "screens" / "facility" / "overview.screen.json"
-ORBIT_FEEDBACK = LIBRARY / "screens" / "sr" / "orbit-feedback.screen.json"
+ORBIT_FEEDBACK = LIBRARY / "screens" / "storage-ring" / "orbit-feedback.screen.json"
 DRAFT_ID = "facility/overview"
 
 _SPEC = importlib.util.spec_from_file_location(
@@ -93,10 +93,10 @@ INJECTOR_LEDS = [
 ]
 # The section areas, bottom to top: hover text, screen opened.
 AREAS = [
-    *((f"Open SR sector {n:02d} →", f"sr/sector-{n:02d}") for n in range(1, 13)),
-    ("Open BTS →", "bts/BTS"),
-    ("Open GTL →", "gtl/GTL"),
-    ("Open Booster →", "br/overview"),
+    *((f"Open SR sector {n:02d} →", f"storage-ring/sectors/sector-{n:02d}") for n in range(1, 13)),
+    ("Open BTS →", "injector/bts/bts"),
+    ("Open GTL →", "injector/gtl/gtl"),
+    ("Open Booster →", "injector/booster/booster"),
 ]
 # The section areas' hover text prop, as the pinned runtime names it.
 HOVER_LABEL = "hoverLabel"
@@ -525,10 +525,10 @@ def test_one_area_per_storage_ring_sector_and_none_for_the_whole_ring(nodes: lis
     """Twelve sector areas, no orbit-feedback link, nothing that holds the whole ring."""
     areas = _areas(nodes)
     targets = [_resolve(a["props"]["actions"][0]["file"]) for a in areas]
-    assert [t for t in targets if t.startswith("sr/")] == [
-        f"sr/sector-{n:02d}.screen.json" for n in range(1, 13)
+    assert [t for t in targets if t.startswith("storage-ring/")] == [
+        f"storage-ring/sectors/sector-{n:02d}.screen.json" for n in range(1, 13)
     ]
-    assert "sr/orbit-feedback.screen.json" not in targets
+    assert "storage-ring/orbit-feedback.screen.json" not in targets
     for area in areas:
         if area["type"] == "ellipse":
             assert area["geometry"]["width"] < 400, area["props"][HOVER_LABEL]

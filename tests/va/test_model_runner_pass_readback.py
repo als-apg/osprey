@@ -33,6 +33,7 @@ from osprey.services.virtual_accelerator.serving.runner_config import (
     setting_records,
     write_records,
 )
+from osprey.services.virtual_accelerator.serving.step_clock import StepClock
 from osprey_connectors.simulation.composite import Composite
 from osprey_connectors.simulation.view import SEEDS_FILE, SimulatorView
 
@@ -199,6 +200,7 @@ def test_each_write_pass_reads_back_what_its_write_can_change(
         Runner, "_run_cycle", lambda self, _item: read.append(self._cycle_output_names())
     )
     runner = object.__new__(ModelRunner)
+    runner._step_clock = StepClock()
     runner.queue = queue.Queue()
     runner._periodic = periodic_addresses(view)
     runner._setting_records = write_records(view, composite.texture_reach())

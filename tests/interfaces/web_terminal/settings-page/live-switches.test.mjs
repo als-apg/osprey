@@ -5,17 +5,17 @@
  *
  * The banner above the first screen names each check held off for the admin's
  * login, with the end time only when there is one and the reason only when one
- * was given; the Live switches detail turns a check off through the dialog
- * (reason and hours both optional) and back on, and lists the History. A
- * refused move shows the served sentence and leaves the switch as it was. A
- * regular login sees neither banner nor row, and nothing offers "All writes
- * off".
+ * was given; the switch under each check on the Checks screen turns it off
+ * through the dialog (reason and hours both optional) and back on. A refused
+ * move shows the served sentence and leaves the switch as it was. A regular
+ * login sees no banner, and nothing offers "All writes off".
  */
 
 import { test, expect, describe, beforeEach, afterEach, vi } from 'vitest';
 
 import { createSettingsPage } from '../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/page.js';
 import '../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/live-switches.js';
+import '../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/checks.js';
 import {
   _resetSafetySwitchesForTest,
   refreshSafetySwitches,
@@ -25,17 +25,16 @@ import { setChatNoticeSink } from '../../../../src/osprey/interfaces/web_termina
 const AT = 1_700_000_000;
 const UNTIL = AT + 2 * 3600;
 
+/** Each switch goes by its check's own name. */
+const NAMES = { code_review: 'Code review', watchdog: 'Guard circumvention' };
+
 const COPY = {
-  label: 'Live switches',
-  help: 'Checks you turn off for your own login; a switch acts at once and is never a proposed change.',
   live: 'live',
-  switches: { code_review: 'Code review', watchdog: 'Safety watchdog' },
+  for_my_login: 'Off for my login',
   meanwhile: {
     code_review: "Meanwhile the assistant's Python and notebook code runs unreviewed.",
     watchdog: 'Open holds stay open.',
   },
-  on: 'on',
-  off: 'off',
   turn_off: 'Turn off',
   turn_on: 'Turn back on',
   dialog: {
@@ -58,14 +57,6 @@ const COPY = {
     unreachable: 'The live switches could not be reached, so nothing was changed.',
     unreadable: 'The live switches could not be read, so nothing was changed.',
   },
-  history: {
-    label: 'History',
-    turned_off: 'turned off',
-    turned_on: 'turned back on',
-    came_back: 'came back on by itself',
-    reason: 'reason',
-    empty: 'no switch moves yet',
-  },
 };
 
 /**
@@ -77,7 +68,7 @@ function sw(name, over = {}) {
   const on = over.on ?? true;
   return {
     name,
-    label: /** @type {Record<string, string>} */ (COPY.switches)[name],
+    label: /** @type {Record<string, string>} */ (NAMES)[name],
     on,
     off_by: on ? null : 'carol',
     off_at: on ? null : AT,
@@ -91,8 +82,6 @@ function sw(name, over = {}) {
 let state;
 /** @type {Array<{ url: string, body: any }>} */
 let posts;
-/** @type {Array<{ label: string, kind: string, says: string, state: string, by: string | null, at: number, reason: string | null, until: number | null }>} */
-let history;
 /** @type {{ status: number, detail: string } | null} */
 let refuse;
 
@@ -102,7 +91,6 @@ beforeEach(() => {
   setChatNoticeSink(() => true);
   state = { switches: [sw('code_review'), sw('watchdog')], can_change: true };
   posts = [];
-  history = [];
   refuse = null;
   vi.stubGlobal(
     'fetch',
@@ -138,7 +126,7 @@ beforeEach(() => {
       /** @type {unknown} */
       let json;
       if (url.endsWith('/api/safety-switches')) json = state;
-      else if (url.endsWith('/api/live-switches/history')) json = { entries: history };
+      else if (url.endsWith('/api/settings/checks')) json = checksPayload();
       else return { ok: false, status: 404, statusText: 'Not Found', json: async () => ({}) };
       return { ok: true, status: 200, statusText: 'OK', json: async () => json };
     })
@@ -152,34 +140,86 @@ afterEach(() => {
 });
 
 /**
+ * A running check's served state, from its switch as the store holds it now.
+ * @param {string} name
+ */
+function served(name) {
+  const s = state.switches.find((x) => x.name === name);
+  if (!s || s.on) return { kind: 'on', value: 'on' };
+  return {
+    kind: 'login',
+    value: 'off for your login',
+    set_by: 'set by',
+    by: s.off_by,
+    at: s.off_at,
+  };
+}
+
+/** GET /api/settings/checks: code review and one watchdog, both running in this build. */
+function checksPayload() {
+  const does = 'watches for attempts to get past a check';
+  return {
+    label: 'Checks',
+    intro: [],
+    limits: { label: 'Limits', on: true, mode: 'optional', value: 'on' },
+    code_review: {
+      label: NAMES.code_review,
+      on: true,
+      readable: true,
+      value: null,
+      level: { label: 'When it objects', value: null },
+      time_limit: { label: 'Time limit', value: null },
+      rules: { label: 'Reviewer rules', body: '# Rules' },
+      state: served('code_review'),
+    },
+    watchdog: {
+      label: 'Watchdogs',
+      count: 1,
+      rows: [
+        {
+          name: 'guard-circumvention',
+          label: NAMES.watchdog,
+          on: true,
+          does,
+          state: served('watchdog'),
+          text: {
+            kind: 'watchdog',
+            name: NAMES.watchdog,
+            title: NAMES.watchdog,
+            kind_word: 'watchdog',
+            path: ['Checks', 'Watchdogs'],
+            header: { does, who: 'Read by this watchdog.' },
+            words: 3,
+            parts: [],
+            body: '# Guard circumvention\n',
+          },
+        },
+      ],
+    },
+  };
+}
+
+/**
  * The first-screen payload as the admin (with switches) or a regular login reads it.
  * @param {boolean} admin
  */
 function overview(admin) {
   const rows = [{ id: 'checks', label: 'Checks', limits: true, code_review: true, watchdog: true }];
-  if (admin) {
-    rows.push(
-      /** @type {any} */ ({
-        id: 'live-switches',
-        label: COPY.label,
-        takes_effect: 'live',
-        switches: state.switches.map((s) => ({
-          ...s,
-          meanwhile: /** @type {Record<string, string>} */ (COPY.meanwhile)[s.name],
-          live: COPY.live,
-          takes_effect: 'live',
-        })),
-        copy: COPY,
-        help: COPY.help,
-      })
-    );
-  }
   const off = state.switches.filter((s) => !s.on);
   return {
     admin,
     rows,
     ...(admin
       ? {
+          live: {
+            switches: state.switches.map((s) => ({
+              ...s,
+              meanwhile: /** @type {Record<string, string>} */ (COPY.meanwhile)[s.name],
+              live: COPY.live,
+              takes_effect: 'live',
+            })),
+            copy: COPY,
+          },
           banner: off.length
             ? { off: off.map((s) => ({ label: s.label })), unreadable: null, bare_launch: null }
             : null,
@@ -225,15 +265,20 @@ function dialog() {
   );
 }
 
-/** @param {string} name */
+/** The switch under its check on the Checks screen. @param {string} name */
 function liveRow(name) {
-  return /** @type {HTMLElement} */ (mount().querySelector(`.live-switch[data-switch="${name}"]`));
+  return /** @type {HTMLElement} */ (mount().querySelector(`.live-control[data-switch="${name}"]`));
 }
 
-/** @param {string} name */
+/** Open the Checks screen as the admin and wait for *name*'s switch. */
 async function openDetail(name = 'code_review') {
-  await open(true, { section: 'live-switches' });
+  await open(true, { section: 'checks' });
   await vi.waitFor(() => expect(liveRow(name)).not.toBeNull());
+}
+
+/** Code review's one state on the Checks screen. */
+function reviewState() {
+  return mount().querySelector('[data-check="code-review"] > .row .val:not(.ctl)')?.textContent;
 }
 
 /** A time, with the date before it when it is not today (the fixture's epoch is not). */
@@ -258,19 +303,28 @@ describe('banner', () => {
     state.switches[1] = sw('watchdog', { on: false, reason: 'noisy during the test shift' });
     await open(true);
     const text = banners()[0].querySelector('.grow')?.textContent ?? '';
-    expect(text).toMatch(/^Safety watchdog is off for your login\. Set by carol /);
+    expect(text).toMatch(/^Guard circumvention is off for your login\. Set by carol /);
     expect(text).not.toContain('until');
     expect(text).toMatch(/: noisy during the test shift\.$/);
   });
 
-  test('sits above the search box, with Turn back on and History', async () => {
+  test('sits under the overview title, above the rows, with Turn back on and nothing more', async () => {
     state.switches[0] = sw('code_review', { on: false });
     await open(true);
-    const first = mount().firstElementChild;
-    expect(first?.classList.contains('settings-banners')).toBe(true);
-    expect(first?.nextElementSibling?.classList.contains('search')).toBe(true);
+    const overview = mount().querySelector('.settings-overview');
+    const holder = overview?.querySelector(':scope > .settings-banners');
+    expect(banners()).toHaveLength(1);
+    expect(holder?.contains(banners()[0])).toBe(true);
+    const order = [...(overview?.children ?? [])].map((child) => child.className);
+    expect(order).toEqual([
+      'settings-overview-head',
+      'settings-overview-hint',
+      'settings-banners',
+      'settings-rows',
+    ]);
+    expect(overview?.querySelector('.search, .settings-answers')).toBeNull();
     const buttons = [...banners()[0].querySelectorAll('button')].map((b) => b.textContent);
-    expect(buttons).toEqual(['Turn back on', 'History']);
+    expect(buttons).toEqual(['Turn back on']);
   });
 
   test('nothing off: no banner', async () => {
@@ -278,17 +332,9 @@ describe('banner', () => {
     expect(banners()).toEqual([]);
   });
 
-  test('a regular login sees no banner and no Live switches row', async () => {
+  test('a regular login sees no banner', async () => {
     await open(false);
     expect(banners()).toEqual([]);
-    expect(mount().querySelector('[data-section="live-switches"]')).toBeNull();
-  });
-
-  test('the admin has the Live switches row on the first screen', async () => {
-    await open(true);
-    expect(mount().querySelector('[data-section="live-switches"] .lbl')?.textContent).toBe(
-      'Live switches'
-    );
   });
 
   test('a switch store that cannot be read says so', async () => {
@@ -330,31 +376,15 @@ describe('banner', () => {
     state.switches[1] = sw('watchdog', { on: false });
     await refreshSafetySwitches();
     expect(banners()).toHaveLength(1);
-    expect(banners()[0].textContent).toContain('Safety watchdog is off for your login');
-  });
-
-  test('History opens the Live switches detail', async () => {
-    state.switches[0] = sw('code_review', { on: false });
-    await open(true);
-    /** @type {HTMLButtonElement} */ ([...banners()[0].querySelectorAll('button')][1]).click();
-    await vi.waitFor(() => expect(mount().querySelector('.live-switch-history')).not.toBeNull());
+    expect(banners()[0].textContent).toContain('Guard circumvention is off for your login');
   });
 });
 
-describe('Live switches detail', () => {
-  test('each switch is marked live, never as a proposed change', async () => {
-    await openDetail();
-    for (const name of ['code_review', 'watchdog']) {
-      const row = liveRow(name);
-      expect(row.querySelector('.live-tag')?.textContent).toBe('live');
-      expect(row.querySelector('.is-proposed, .proposed')).toBeNull();
-    }
-    expect(liveRow('code_review').textContent).not.toContain('code_review');
-    expect(liveRow('code_review').querySelector('button')?.textContent).toBe('Turn off');
-  });
-
+describe('the switch under its check on Checks', () => {
   test('Turn off opens the dialog: Why and Hours both optional', async () => {
     await openDetail();
+    expect(liveRow('code_review').textContent).not.toContain('code_review');
+    expect(liveRow('code_review').querySelector('button')?.textContent).toBe('Turn off');
     /** @type {HTMLButtonElement} */ (liveRow('code_review').querySelector('button')).click();
     const box = /** @type {HTMLElement} */ (dialog());
     expect(box.getAttribute('role')).toBe('dialog');
@@ -381,7 +411,7 @@ describe('Live switches detail', () => {
     );
   });
 
-  test('turned off in the detail, then < Settings: the first screen has the banner', async () => {
+  test('reopened after a move, Checks shows the switch and the state as they are now', async () => {
     await openDetail();
     /** @type {HTMLButtonElement} */ (liveRow('code_review').querySelector('button')).click();
     /** @type {HTMLButtonElement} */ (dialog()?.querySelector('.osprey-btn.primary'))?.click();
@@ -389,19 +419,13 @@ describe('Live switches detail', () => {
     /** @type {HTMLButtonElement} */ (mount().querySelector('button.back')).click();
     await vi.waitFor(() => expect(banners()).toHaveLength(1));
     expect(banners()[0].textContent).toContain('Code review is off for your login');
-  });
-
-  test('reopened after a move, the detail shows the switch as it is now', async () => {
-    await openDetail();
-    /** @type {HTMLButtonElement} */ (liveRow('code_review').querySelector('button')).click();
-    /** @type {HTMLButtonElement} */ (dialog()?.querySelector('.osprey-btn.primary'))?.click();
-    await vi.waitFor(() => expect(dialog()).toBeNull());
-    /** @type {HTMLButtonElement} */ (mount().querySelector('button.back')).click();
-    await vi.waitFor(() => expect(banners()).toHaveLength(1));
-    /** @type {HTMLButtonElement} */ ([...banners()[0].querySelectorAll('button')][1]).click();
+    /** @type {HTMLButtonElement} */ (
+      mount().querySelector('.settings-rows button.row[data-section="checks"]')
+    ).click();
     await vi.waitFor(() =>
       expect(liveRow('code_review')?.querySelector('button')?.textContent).toBe('Turn back on')
     );
+    expect(reviewState()).toBe('off for your login, set by carol');
   });
 
   test('a move that never reaches the server says the served unreachable sentence', async () => {
@@ -486,56 +510,16 @@ describe('Live switches detail', () => {
     expect(liveRow('watchdog').querySelector('button')?.textContent).toBe('Turn back on');
   });
 
-  test('History lists moves newest first, the reason only when given', async () => {
-    history = [
-      {
-        label: 'Code review',
-        kind: 'move',
-        says: 'turned off',
-        state: 'off',
-        by: 'carol',
-        at: AT,
-        reason: 'slow',
-        until: null,
-      },
-      {
-        label: 'Code review',
-        kind: 'expiry',
-        says: 'came back on by itself',
-        state: 'on',
-        by: null,
-        at: AT + 60,
-        reason: null,
-        until: null,
-      },
-    ];
+  test('a frame reads Checks again: the switch and the one state follow', async () => {
     await openDetail();
-    await vi.waitFor(() =>
-      expect(mount().querySelectorAll('.live-switch-history .sl')).toHaveLength(2)
-    );
-    const entries = [...mount().querySelectorAll('.live-switch-history .sl')];
-    expect(entries[0].textContent).toContain('Code review came back on by itself');
-    expect(entries[0].querySelector('.sec')).toBeNull();
-    expect(entries[1].textContent).toContain('carol');
-    expect(entries[1].textContent).toContain('Code review turned off');
-    expect(entries[1].querySelector('.sec')?.textContent).toBe('reason: slow');
-  });
-
-  test('History with no moves says so', async () => {
-    await openDetail();
-    await vi.waitFor(() =>
-      expect(mount().querySelector('.live-switch-history')?.textContent).toContain(
-        'no switch moves yet'
-      )
-    );
-  });
-
-  test('a frame redraws the detail', async () => {
-    await openDetail();
+    expect(reviewState()).toBe('on');
     state.switches[0] = sw('code_review', { on: false });
     await refreshSafetySwitches();
-    expect(liveRow('code_review').querySelector('button')?.textContent).toBe('Turn back on');
-    expect(liveRow('code_review').textContent).toContain('Code review is off for your login');
+    await vi.waitFor(() =>
+      expect(liveRow('code_review').querySelector('button')?.textContent).toBe('Turn back on')
+    );
+    expect(reviewState()).toBe('off for your login, set by carol');
+    expect(mount().querySelector('.live-off')).toBeNull();
   });
 });
 
@@ -543,7 +527,6 @@ test('nothing offers to turn every write off', async () => {
   state.switches[0] = sw('code_review', { on: false });
   await open(true);
   expect(mount().textContent).not.toMatch(/all writes/i);
-  await open(true, { section: 'live-switches' });
-  await vi.waitFor(() => expect(liveRow('code_review')).not.toBeNull());
+  await openDetail();
   expect(mount().textContent).not.toMatch(/all writes/i);
 });

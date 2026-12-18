@@ -328,12 +328,10 @@ When an OSPREY upgrade changes a text a copy was taken from, every
 Your copy keeps rendering as it is; the line is how you learn that OSPREY's
 wording moved under it.
 
-The profile keys that used to select instruction text are retired:
-``rules:``, ``claude_md_template:`` and an ``exclude:`` entry ``rules:``.
-``osprey build`` and ``osprey validate`` refuse each, in ``profile.yml`` and in
-a login file alike, and the message names the fix: delete the key, or run
-``osprey init --revalidate``, which deletes it. To take out a text of your own,
-delete its file.
+``rules:``, ``claude_md_template:`` and an ``exclude:`` entry ``rules:`` no
+longer exist. ``osprey build`` and ``osprey validate`` refuse each, in
+``profile.yml`` and in a login file; ``osprey init --revalidate`` deletes them.
+To take out a text of your own, delete its file.
 
 .. _profile-reserved-paths:
 
@@ -616,15 +614,10 @@ out or by a ``--set`` edit. A declaration on any other event reaches a ``lists: 
 ``profile.yml``'s config, and a ``lists: own`` login only when its own
 ``config:`` declares it.
 
-That floor is what holds the assistant's notes to the person's approval. The
-``memory-guard`` asks before every note the assistant saves, refuses one where
-nobody can answer, and keeps ``NotebookEdit`` to the agent-data notebooks, in
-every login's render; no setting loosens it
-(:ref:`profile-memory-guard`). It is a check on two tools, not a sandbox: a
-render with a reachable shell, the development-box waiver
-:ref:`dangerously_allow_bash <config-dangerously-allow-bash>` among them,
-writes notes without asking, and the python executor's refusal of the notebook
-is defence in depth, not a boundary.
+That floor is what holds the assistant's notes to the person's approval: the
+``memory-guard`` asks before every note the assistant saves, in every login's
+render. It checks two tools and is not a sandbox; a render with a reachable
+shell writes notes without asking (:ref:`profile-memory-guard`).
 
 Declared wiring is **added** to the framework's, never put in its place. Your
 declaration cannot remove, alter, or displace anything the generated settings

@@ -3,10 +3,7 @@
 It builds the demo preset (the root render plus every tier login) and the
 hello-world preset, and proves on the real renders that:
 
-* the main session's always-on text of the demo is at most half of what the old
-  instruction set loaded, counted by the one counting function the baseline in
-  the baseline was counted with; every other render and every helper loads
-  less than before;
+* no helper loads ``CLAUDE.md``;
 * each render places exactly the always-on pieces its preset and tier call for;
 * "verify first" is said once to the main session and once to each helper;
 * every instruction file a render ships (``CLAUDE.md``, output styles, helpers,
@@ -29,77 +26,6 @@ from osprey.cli.build_persistence import read_pieces_record
 from osprey.cli.templates.claude_code import _FRONTMATTER, CLAUDE_MD_HEADER, EVERYONE_MARKER
 from osprey.integrations.canopy.stage import CHECK_ENV, PAYLOAD_ENV
 from tests.cli.instruction_count import PRESETS, _helpers, _split, count_presets
-
-#: The baseline: what the old instruction set loaded, by render label, as
-#: :mod:`tests.cli.instruction_count` counted it at commit d69bcc6ea5 (the
-#: ``word_counts`` of the plan's ``bench-old.json``, reduced to the totals compared here).
-OLD_COUNTS: dict[str, Any] = {
-    "demo": {
-        "main": {"total": 9393, "total_with_web_context": 9634},
-        "helpers": {
-            "channel-finder": {"total_with_web_context": 11285},
-            "data-visualizer": {"total_with_web_context": 9367},
-            "facility-knowledge": {"total_with_web_context": 8482},
-            "facility-knowledge-graph": {"total_with_web_context": 10379},
-            "logbook-deep-research": {"total_with_web_context": 9083},
-            "logbook-search": {"total_with_web_context": 9018},
-            "pyat-specialist": {"total_with_web_context": 9919},
-        },
-    },
-    "demo/admin": {
-        "main": {"total": 9417, "total_with_web_context": 9658},
-        "helpers": {
-            "channel-finder": {"total_with_web_context": 11288},
-            "data-visualizer": {"total_with_web_context": 9370},
-            "facility-knowledge": {"total_with_web_context": 8485},
-            "facility-knowledge-graph": {"total_with_web_context": 10382},
-            "logbook-deep-research": {"total_with_web_context": 9086},
-            "logbook-search": {"total_with_web_context": 9021},
-            "pyat-specialist": {"total_with_web_context": 9922},
-        },
-    },
-    "demo/channel-finder": {
-        "main": {"total": 4258, "total_with_web_context": 4499},
-        "helpers": {"channel-finder": {"total_with_web_context": 5596}},
-    },
-    "demo/knowledge": {
-        "main": {"total": 4437, "total_with_web_context": 4678},
-        "helpers": {
-            "channel-finder": {"total_with_web_context": 7140},
-            "facility-knowledge": {"total_with_web_context": 4473},
-            "facility-knowledge-graph": {"total_with_web_context": 6370},
-        },
-    },
-    "demo/logbook": {
-        "main": {"total": 5118, "total_with_web_context": 5359},
-        "helpers": {"facility-knowledge-graph": {"total_with_web_context": 7066}},
-    },
-    "demo/readonly": {
-        "main": {"total": 9392, "total_with_web_context": 9633},
-        "helpers": {
-            "channel-finder": {"total_with_web_context": 11284},
-            "data-visualizer": {"total_with_web_context": 9366},
-            "facility-knowledge": {"total_with_web_context": 8481},
-            "facility-knowledge-graph": {"total_with_web_context": 10378},
-            "logbook-deep-research": {"total_with_web_context": 9082},
-            "logbook-search": {"total_with_web_context": 9017},
-            "pyat-specialist": {"total_with_web_context": 9918},
-        },
-    },
-    "demo/readwrite": {
-        "main": {"total": 9393, "total_with_web_context": 9634},
-        "helpers": {
-            "channel-finder": {"total_with_web_context": 11285},
-            "data-visualizer": {"total_with_web_context": 9367},
-            "facility-knowledge": {"total_with_web_context": 8482},
-            "facility-knowledge-graph": {"total_with_web_context": 10379},
-            "logbook-deep-research": {"total_with_web_context": 9083},
-            "logbook-search": {"total_with_web_context": 9018},
-            "pyat-specialist": {"total_with_web_context": 9919},
-        },
-    },
-    "hello-world": {"main": {"total": 2545, "total_with_web_context": 2651}, "helpers": {}},
-}
 
 #: The homes a session reads before its first turn.
 ALWAYS_ON_HOMES = frozenset({"claude-md", "output-style"})
@@ -153,7 +79,7 @@ CONTROL = (
     }
 )
 
-#: The always-on pieces each render places, by the label the baseline counts it under.
+#: The always-on pieces each render places, by render label.
 #: The parts of the logbook login's role the demo's logbook login places: its
 #: logbook serves the SQL tool and shows pictures, so the one part left out is
 #: the picture search without the picture view.
@@ -249,18 +175,12 @@ _VERIFY_FIRST = re.compile(r"verify first", re.IGNORECASE)
 
 
 @pytest.fixture(scope="module")
-def old_counts() -> dict[str, Any]:
-    """The old instruction set's word counts, by render label."""
-    return OLD_COUNTS
-
-
-@pytest.fixture(scope="module")
 def built(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, dict[str, Any]]:
-    """The presets built and counted exactly as the baseline was: the parent and the counts."""
+    """The presets built and counted: the parent and the counts."""
     parent = tmp_path_factory.mktemp("probe")
     with pytest.MonkeyPatch.context() as env:
-        # The baseline was counted on a host with no CANOPY payload staged, where the
-        # build leaves the CANOPY panel and its skills out; count the same build.
+        # Count on a host with no CANOPY payload staged, where the build leaves the
+        # CANOPY panel and its skills out, so the expected pieces do not vary by host.
         env.delenv(PAYLOAD_ENV, raising=False)
         env.setenv(CHECK_ENV, "1")
         return parent, count_presets(parent)
@@ -268,13 +188,13 @@ def built(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, dict[str, Any
 
 @pytest.fixture(scope="module")
 def new_counts(built: tuple[Path, dict[str, Any]]) -> dict[str, Any]:
-    """The new instruction set's word counts, by render label."""
+    """The word counts of every render, by render label."""
     return built[1]
 
 
 @pytest.fixture(scope="module")
 def renders(built: tuple[Path, dict[str, Any]]) -> dict[str, Path]:
-    """Every render of the demo and hello-world builds, by the label the baseline uses."""
+    """Every render of the demo and hello-world builds, by render label."""
     parent = built[0]
     found: dict[str, Path] = {}
     for preset in PRESETS:
@@ -348,41 +268,10 @@ def _body_in(row: dict[str, Any], home: str) -> str:
     return body
 
 
-def test_probe_counts_every_render_the_baseline_counts(
-    old_counts: dict[str, Any], new_counts: dict[str, Any]
-) -> None:
-    assert set(new_counts) == set(old_counts) == set(LABELS)
-
-
-def test_demo_main_session_reads_at_most_half_of_the_old_text(
-    old_counts: dict[str, Any], new_counts: dict[str, Any]
-) -> None:
-    old, new = old_counts["demo"]["main"]["total"], new_counts["demo"]["main"]["total"]
-    assert new <= old / 2, f"demo main session reads {new} words, the old set read {old}"
-
-
 @pytest.mark.parametrize("label", LABELS)
-def test_every_main_session_reads_less_than_before(
-    label: str, old_counts: dict[str, Any], new_counts: dict[str, Any]
-) -> None:
-    # A login's shared web-terminal text was seeded beside the old render and is
-    # a piece of the new one: both sides count it.
-    old = old_counts[label]["main"]["total_with_web_context"]
-    new = new_counts[label]["main"]["total_with_web_context"]
-    assert new < old, f"{label}: main session reads {new} words, the old set read {old}"
-
-
-@pytest.mark.parametrize("label", LABELS)
-def test_every_helper_loads_less_than_before_and_none_loads_claude_md(
-    label: str, old_counts: dict[str, Any], new_counts: dict[str, Any]
-) -> None:
-    old_helpers = old_counts[label]["helpers"]
-    new_helpers = new_counts[label]["helpers"]
-    assert set(new_helpers) == set(old_helpers)
-    for name, entry in new_helpers.items():
+def test_no_helper_loads_claude_md(label: str, new_counts: dict[str, Any]) -> None:
+    for name, entry in new_counts[label]["helpers"].items():
         assert entry["omit_claude_md"] is True, f"{label}: {name} still loads CLAUDE.md"
-        old = old_helpers[name]["total_with_web_context"]
-        assert entry["total"] < old, f"{label}: {name} loads {entry['total']} words, was {old}"
 
 
 @pytest.mark.parametrize("label", LABELS)

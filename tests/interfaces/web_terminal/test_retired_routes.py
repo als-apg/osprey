@@ -10,8 +10,6 @@ still exists behind a gate; only a 404 says it is gone.
 
 from __future__ import annotations
 
-import pytest
-
 #: Every verb the retired routes answered, as ``(METHOD, path)``.
 RETIRED_ROUTES = [
     ("GET", "/api/config"),
@@ -28,37 +26,25 @@ RETIRED_ROUTES = [
 RETIRED_PREFIXES = ("/api/config", "/api/claude-setup", "/api/hooks")
 
 
-@pytest.fixture
-def admin_client(isolated_app):
-    """The whole app, on the admin login, so no gate can be what answers."""
+def test_the_retired_routes_answer_404_on_the_admin_login(isolated_app):
+    """Every retired verb answers 404 and the schema serves nothing under its prefix.
+
+    The control: the app is up and on the admin login, so an admin-only write
+    clears the gate and reaches its handler, which refuses a switch this process
+    does not run with its own 404 detail, never the gate's 403. No gate can be
+    what answers the retired routes.
+    """
     with isolated_app() as client:
         client.app.state.config_panel_enabled = True
-        yield client
+        control = client.post("/api/safety-switches/no-such-switch", json={"state": "on"})
+        assert control.status_code != 403
+        assert control.json()["detail"] == "unknown_switch"
 
+        answered = {
+            (method, path): client.request(method, path, json={}).status_code
+            for method, path in RETIRED_ROUTES
+        }
+        assert answered == dict.fromkeys(RETIRED_ROUTES, 404)
 
-@pytest.mark.parametrize(("method", "path"), RETIRED_ROUTES)
-def test_a_retired_route_answers_404(admin_client, method, path):
-    response = admin_client.request(method, path, json={})
-
-    assert response.status_code == 404, f"{method} {path} answered {response.status_code}"
-
-
-def test_the_schema_serves_nothing_under_a_retired_prefix(admin_client):
-    paths = admin_client.app.openapi()["paths"]
-
-    served = sorted(path for path in paths if path.startswith(RETIRED_PREFIXES))
-
-    assert served == []
-
-
-def test_the_admin_gate_lets_this_login_through(admin_client):
-    """A control: the app is up and on the admin login, so no gate answers above.
-
-    An admin-only write that clears the gate reaches the handler, which then
-    refuses a switch this process does not run -- with its own 404 detail,
-    never the gate's 403.
-    """
-    response = admin_client.post("/api/safety-switches/no-such-switch", json={"state": "on"})
-
-    assert response.status_code != 403
-    assert response.json()["detail"] == "unknown_switch"
+        paths = client.app.openapi()["paths"]
+        assert sorted(path for path in paths if path.startswith(RETIRED_PREFIXES)) == []

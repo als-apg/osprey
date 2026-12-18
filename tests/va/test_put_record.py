@@ -32,6 +32,7 @@ from osprey.services.virtual_accelerator.serving.put_record import (
     encode_value,
     read_put_record,
 )
+from osprey.services.virtual_accelerator.serving.step_clock import StepClock
 from tests.va._collection import assert_module_collected
 from tests.va.test_runner_emitted_post import serving  # noqa: F401 - the fixture
 
@@ -511,6 +512,7 @@ class TestSwitchedOff:
             raising=False,
         )
         runner = object.__new__(module.ModelRunner)
+        runner._step_clock = StepClock()
 
         def done(_error: str | None) -> None:
             return None
@@ -540,6 +542,7 @@ class TestSwitchedOff:
             raising=False,
         )
         runner = object.__new__(module.ModelRunner)
+        runner._step_clock = StepClock()
         runner._put_recorder = PutRecorder(record)
 
         def write(reason: str, value: Any) -> bool:
@@ -560,6 +563,7 @@ class TestTheRefusalCause:
 
     def _runner(self, module: Any) -> Any:
         runner = object.__new__(module.ModelRunner)
+        runner._step_clock = StepClock()
         runner.pv_to_var = {SETPOINT: SETPOINT, READING: READING, MODE: MODE}
         runner.pvdb = {
             SETPOINT: {"type": "float"},

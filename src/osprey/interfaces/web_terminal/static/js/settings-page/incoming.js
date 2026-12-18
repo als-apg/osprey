@@ -17,7 +17,8 @@
  */
 
 import { fetchJSON } from '../api.js';
-import { fadeOutOverlay, mountOverlay } from '../modal-overlay.js';
+import { fadeOutOverlay } from '../modal-overlay.js';
+import { mountSettingsDialog } from './dialog.js';
 import {
   BASE,
   CONTROL_WORDS,
@@ -31,6 +32,7 @@ import {
 } from './draft.js';
 import { registerSettingsDetail, textEl } from './page.js';
 import { el } from '/design-system/js/dom.js';
+import { hasDiff, lineLabel, textLineParts } from './diff.js';
 
 /** @typedef {import('./draft.js').ChangesOverview} ChangesOverview */
 
@@ -38,8 +40,6 @@ import { el } from '/design-system/js/dom.js';
  * One line of a request as the admin decides it.
  * @typedef {import('./draft.js').DraftLine & {
  *   state: string,
- *   old_word?: string | null,
- *   new_word?: string | null,
  *   typed_name: string | null,
  *   accept_all_skips: boolean,
  *   refusal: string | null,
@@ -104,7 +104,7 @@ function channelOf(handle) {
 }
 
 /** @type {import('./page.js').DetailRenderer} */
-export function renderIncoming(body, { overview }) {
+function renderIncoming(body, { overview }) {
   const changes = changesOf(overview);
   if (!changes) return;
   const copy = wordsOf(changes);
@@ -179,19 +179,16 @@ export function renderIncoming(body, { overview }) {
   /** The values and the facts every line shows. @param {IncomingRequest} request @param {IncomingLine} line */
   function lineHead(request, line) {
     const top = el('div', 'top');
-    top.append(
-      textEl(labels.get(line.handle) ?? line.handle, 'lbl', 'span'),
-      textEl(
-        `${line.old_word ?? valueWord(line.old)} → ${line.new_word ?? valueWord(line.new)}`,
-        'vals mono',
-        'span'
-      ),
-      textEl(request.sender, 'sender', 'span')
-    );
+    top.appendChild(textEl(lineLabel(line, labels), 'lbl', 'span'));
+    const vals = `${line.old_word ?? valueWord(line.old)} → ${line.new_word ?? valueWord(line.new)}`;
+    if (!hasDiff(line)) top.appendChild(textEl(vals, 'vals mono', 'span'));
+    if (line.reach) top.appendChild(textEl(line.reach, 'reach sec', 'span'));
+    top.appendChild(textEl(request.sender, 'sender', 'span'));
     const sub = el('div', 'sub');
     sub.append(...markSpans(line.marks ?? []));
     if (line.drafted_by === 'assistant') sub.appendChild(textEl(copy.drafted, 'tag ai', 'span'));
     const parts = [top, sub];
+    parts.push(...textLineParts(line, copy.pull_request?.entry?.read_by));
     if (line.reason) parts.push(textEl(`“${line.reason}”`, 'reason-quote'));
     return parts;
   }
@@ -232,10 +229,7 @@ export function renderIncoming(body, { overview }) {
       const item = /** @type {SkippedLine} */ (skipped.get(skipKey(request.id, line.id)));
       const entry = el('div', 'line skipped-line');
       entry.dataset.line = line.id;
-      entry.append(
-        textEl(labels.get(line.handle) ?? line.handle, 'lbl', 'span'),
-        ...markSpans(item.marks)
-      );
+      entry.append(textEl(lineLabel(line, labels), 'lbl', 'span'), ...markSpans(item.marks));
       list.appendChild(entry);
     }
     return list;
@@ -259,8 +253,12 @@ export function renderIncoming(body, { overview }) {
     if (state.error) node.appendChild(textEl(state.error, 'line warn line-error'));
 
     const acts = el('div', 'acts');
+    // A pressed Accept, a moved line and a line "accept all" left ask for the name.
+    const asking = Boolean(
+      state.typing || state.moved || skipped.has(skipKey(request.id, line.id))
+    );
     if (!line.refusal) {
-      if (line.typed_name && (state.typing || state.moved)) {
+      if (line.typed_name && asking) {
         const name = /** @type {HTMLInputElement} */ (el('input', 'osprey-field-input typed-name'));
         name.placeholder = words.type_name;
         name.value = state.typed ?? '';
@@ -269,13 +267,15 @@ export function renderIncoming(body, { overview }) {
         });
         acts.appendChild(name);
       }
-      const accept = button(
-        line.typed_name && !state.typing && !state.moved ? words.accept_typed : words.accept,
-        'primary accept'
-      );
+      const acceptWord = state.moved
+        ? words.confirm_again
+        : line.typed_name && !asking
+          ? words.accept_typed
+          : words.accept;
+      const accept = button(acceptWord, 'primary accept');
       accept.disabled = busy;
       accept.addEventListener('click', () => {
-        if (line.typed_name && !state.typing && !state.moved) {
+        if (line.typed_name && !asking) {
           state.typing = true;
           redraw();
           return;
@@ -413,7 +413,7 @@ export function renderIncoming(body, { overview }) {
     overlay.addEventListener('keydown', (event) => {
       if (/** @type {KeyboardEvent} */ (event).key === 'Escape') close();
     });
-    mountOverlay(overlay);
+    mountSettingsDialog(overlay);
 
     /** @param {string} sentence */
     const refuse = (sentence) => {

@@ -1463,19 +1463,19 @@ keys:
       those tools to the rendered settings.json permissions alone.
   approval.default_policy:
     type: enum
-    values: [always, selective, skip]
+    values: [refuse, always, selective, skip]
     label: Policy for unlisted actions
     all-templates: true
     same-value: true
     evidence: 'default_policy'
     default: required
     default_note: >-
-      always, skip or selective, applied to any hook-wired tool with no policy
-      of its own. selective is content-aware for `execute` and reads as always
-      everywhere else.
+      refuse, always, skip or selective, applied to any hook-wired tool with no
+      policy of its own. selective is content-aware for `execute` and reads as
+      always everywhere else; refuse denies every call.
   approval.tools:
     type: map
-    item: {type: enum, values: [always, selective, skip], proposable: true, direction: strict-first}
+    item: {type: enum, values: [refuse, always, selective, skip], proposable: true, direction: strict-first}
     label: Policy per action
     covered-by: approval
     note: >-
@@ -1486,7 +1486,7 @@ keys:
   # preset that lists a tool lists it at one policy; an unlisted tool falls to default_policy.
   approval.tools.channel_read:
     type: enum
-    values: [always, selective, skip]
+    values: [refuse, always, selective, skip]
     proposable: true
     direction: strict-first
     label: Read channel values
@@ -1500,17 +1500,17 @@ keys:
       vacuity guard -- a match that no longer proved a reader existed.
     default: derived
     default_note: falls through to approval.default_policy
-  approval.tools.archiver_read: {type: enum, values: [always, selective, skip], label: Read archived history, group: Reading, same-value: true, evidence: 'archiver_read', default: derived, default_note: falls through to approval.default_policy, proposable: true, direction: strict-first}
+  approval.tools.archiver_read: {type: enum, values: [refuse, always, selective, skip], label: Read archived history, group: Reading, same-value: true, evidence: 'archiver_read', default: derived, default_note: falls through to approval.default_policy, proposable: true, direction: strict-first}
   # The settings-draft tool stages a line in the login's own tray and never
   # writes, so it is allowed without asking and is no per-login choice.
-  approval.tools.setup_patch: {type: enum, values: [always, selective, skip], label: Change OSPREY settings, same-value: true, evidence: 'setup_patch', default: derived, default_note: falls through to approval.default_policy}
+  approval.tools.setup_patch: {type: enum, values: [refuse, always, selective, skip], label: Change OSPREY settings, same-value: true, evidence: 'setup_patch', default: derived, default_note: falls through to approval.default_policy}
   # The logbook write pair is stated by demo and by the `logbook`
   # app, and parity compares root presets only, so neither carries a same-value
   # mark: with one root stating it, the mark would compare nothing.
-  approval.tools.entry_create: {type: enum, values: [always, selective, skip], label: Draft an entry, group: Logbook, evidence: 'entry_create', default: derived, default_note: falls through to approval.default_policy, proposable: true, direction: strict-first}
+  approval.tools.entry_create: {type: enum, values: [refuse, always, selective, skip], label: Draft an entry, group: Logbook, evidence: 'entry_create', default: derived, default_note: falls through to approval.default_policy, proposable: true, direction: strict-first}
   approval.tools.entry_publish:
     type: enum
-    values: [always, selective, skip]
+    values: [refuse, always, selective, skip]
     proposable: true
     direction: strict-first
     acts_outside: true
@@ -1528,15 +1528,15 @@ keys:
   # because the reader is the same approval table `execute` is read from, and a
   # bare literal would pin the tool name instead of the policy key.
   approval.tools.add_panel_to_rail:
-    {type: enum, values: [always, selective, skip], label: Add a panel to my rail, group: Panels, proposable: true, direction: strict-first,
+    {type: enum, values: [refuse, always, selective, skip], label: Add a panel to my rail, group: Panels, proposable: true, direction: strict-first,
      same-value: true, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.remove_panel_from_rail:
-    {type: enum, values: [always, selective, skip], label: Remove a panel from my rail, group: Panels, proposable: true, direction: strict-first,
+    {type: enum, values: [refuse, always, selective, skip], label: Remove a panel from my rail, group: Panels, proposable: true, direction: strict-first,
      same-value: true, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.register_panel:
-    {type: enum, values: [always, selective, skip], label: Register a new panel, group: Panels, proposable: true, direction: strict-first, acts_outside: true,
+    {type: enum, values: [refuse, always, selective, skip], label: Register a new panel, group: Panels, proposable: true, direction: strict-first, acts_outside: true,
      same-value: true, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   # The approval-gated framework tools no root preset spells a policy for:
@@ -1546,73 +1546,73 @@ keys:
   # `covered-by` because the reader is the approval table the rows above are
   # read from.
   approval.tools.write_plan:
-    {type: enum, values: [always, selective, skip], label: Write a plan, group: Bluesky plans, proposable: true, direction: strict-first,
+    {type: enum, values: [refuse, always, selective, skip], label: Write a plan, group: Bluesky plans, proposable: true, direction: strict-first,
      rendered: false, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.validate_plan:
-    {type: enum, values: [always, selective, skip], label: Validate a plan (dry run), group: Bluesky plans, proposable: true, direction: strict-first,
+    {type: enum, values: [refuse, always, selective, skip], label: Validate a plan (dry run), group: Bluesky plans, proposable: true, direction: strict-first,
      rendered: false, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.stop_run:
-    {type: enum, values: [always, selective, skip], label: Stop a run, group: Bluesky plans, proposable: true, direction: strict-first, acts_outside: true,
+    {type: enum, values: [refuse, always, selective, skip], label: Stop a run, group: Bluesky plans, proposable: true, direction: strict-first, acts_outside: true,
      rendered: false, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.queue_stop:
-    {type: enum, values: [always, selective, skip], label: Stop the queue, group: Bluesky plans, proposable: true, direction: strict-first, acts_outside: true,
+    {type: enum, values: [refuse, always, selective, skip], label: Stop the queue, group: Bluesky plans, proposable: true, direction: strict-first, acts_outside: true,
      rendered: false, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.queue_remove:
-    {type: enum, values: [always, selective, skip], label: Remove a plan from the queue, group: Bluesky plans, proposable: true, direction: strict-first, acts_outside: true,
+    {type: enum, values: [refuse, always, selective, skip], label: Remove a plan from the queue, group: Bluesky plans, proposable: true, direction: strict-first, acts_outside: true,
      rendered: false, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.pause_job:
-    {type: enum, values: [always, selective, skip], label: Pause a run, group: Optimizer, proposable: true, direction: strict-first,
+    {type: enum, values: [refuse, always, selective, skip], label: Pause a run, group: Optimizer, proposable: true, direction: strict-first,
      rendered: false, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.cancel_job:
-    {type: enum, values: [always, selective, skip], label: Cancel a run, group: Optimizer, proposable: true, direction: strict-first,
+    {type: enum, values: [refuse, always, selective, skip], label: Cancel a run, group: Optimizer, proposable: true, direction: strict-first,
      rendered: false, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.draft_concept:
-    {type: enum, values: [always, selective, skip], label: Draft a facility concept, group: Knowledge and events, proposable: true, direction: strict-first,
+    {type: enum, values: [refuse, always, selective, skip], label: Draft a facility concept, group: Knowledge and events, proposable: true, direction: strict-first,
      rendered: false, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.manual_fire:
-    {type: enum, values: [always, selective, skip], label: Start a scheduled job by hand, group: Knowledge and events, proposable: true, direction: strict-first, acts_outside: true,
+    {type: enum, values: [refuse, always, selective, skip], label: Start a scheduled job by hand, group: Knowledge and events, proposable: true, direction: strict-first, acts_outside: true,
      rendered: false, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.new_screen:
-    {type: enum, values: [always, selective, skip], label: Start a new screen, group: Panel builder, proposable: true, direction: strict-first,
+    {type: enum, values: [refuse, always, selective, skip], label: Start a new screen, group: Panel builder, proposable: true, direction: strict-first,
      rendered: false, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.patch_node:
-    {type: enum, values: [always, selective, skip], label: Change part of a screen, group: Panel builder, proposable: true, direction: strict-first,
+    {type: enum, values: [refuse, always, selective, skip], label: Change part of a screen, group: Panel builder, proposable: true, direction: strict-first,
      rendered: false, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.add_node:
-    {type: enum, values: [always, selective, skip], label: Add an element to a screen, group: Panel builder, proposable: true, direction: strict-first,
+    {type: enum, values: [refuse, always, selective, skip], label: Add an element to a screen, group: Panel builder, proposable: true, direction: strict-first,
      rendered: false, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.remove_node:
-    {type: enum, values: [always, selective, skip], label: Remove an element from a screen, group: Panel builder, proposable: true, direction: strict-first,
+    {type: enum, values: [refuse, always, selective, skip], label: Remove an element from a screen, group: Panel builder, proposable: true, direction: strict-first,
      rendered: false, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.convert_legacy:
-    {type: enum, values: [always, selective, skip], label: Convert an older screen, group: Panel builder, proposable: true, direction: strict-first,
+    {type: enum, values: [refuse, always, selective, skip], label: Convert an older screen, group: Panel builder, proposable: true, direction: strict-first,
      rendered: false, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.delete_draft:
-    {type: enum, values: [always, selective, skip], label: Delete a screen draft, group: Panel builder, proposable: true, direction: strict-first,
+    {type: enum, values: [refuse, always, selective, skip], label: Delete a screen draft, group: Panel builder, proposable: true, direction: strict-first,
      rendered: false, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.request_push:
-    {type: enum, values: [always, selective, skip], label: Ask to publish a screen, group: Panel builder, proposable: true, direction: strict-first,
+    {type: enum, values: [refuse, always, selective, skip], label: Ask to publish a screen, group: Panel builder, proposable: true, direction: strict-first,
      rendered: false, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   # The panel-builder application's proposal tool: it opens a request on the
   # deployment's forge, so its action reaches beyond OSPREY.
   approval.tools.propose_panel:
-    {type: enum, values: [always, selective, skip], label: Propose a screen for the shared library, group: Panel builder, proposable: true, direction: strict-first, acts_outside: true,
+    {type: enum, values: [refuse, always, selective, skip], label: Propose a screen for the shared library, group: Panel builder, proposable: true, direction: strict-first, acts_outside: true,
      rendered: false, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   hooks:
@@ -5919,7 +5919,7 @@ change_copy:
     retired_spelling: This setting has a newer name; ask for the change under that one.
     set_by_access_level: This is set by your access level; ask the admin to change it there.
     not_per_login: This setting applies to every login, not to one.
-    per_login_choice: For this login only, an action either asks you first or runs without asking.
+    per_login_choice: For this login only, an action asks you first, runs without asking or never runs.
     no_person_file: This login cannot keep choices of its own; it is shared, or its access level is decided at sign-in.
     follows_write_switch: This action follows the write switch at the top of the window, not an approval choice.
     approval_off: The approval check is off for your access level, so there is no choice to make.
@@ -5971,7 +5971,7 @@ change_copy:
       one: change
       many: changes
     to: to
-    nothing_changes: Nothing changes until the admin accepts, the pull request is merged and OSPREY restarts.
+    nothing_changes: Nothing changes until the admin accepts, the pull request is merged and OSPREY is rebuilt and restarted.
     back: Back
     send_request: Send change request
   # The admin's view of the requests waiting.
@@ -5991,6 +5991,8 @@ change_copy:
     accept_all_left: Accept all skipped these lines. Decide each one yourself.
     remind_to_revert: remind to revert
     changed_since: changed since the request
+    # Accepts a line whose setting changed since the request, after the admin has seen it.
+    confirm_again: Confirm again
     conflicts_with: conflicts with
     accepted_waiting: Accepted, not yet in a pull request
     prepare: Prepare pull request
@@ -6014,9 +6016,19 @@ change_copy:
   clear_finished: Clear finished
   # The requests detail when the login has no request left in it.
   requests_empty: You have no change requests.
+  # An instruction text's change in a few words:
+  # "<count> lines added, <count> removed · <count> → <count> words"
+  diff:
+    line:
+      one: line
+      many: lines
+    added: added
+    removed: removed
+    words: words
   # The pull request: "Settings: <count> changes from <logins>", then one
   # section per file, added or replaced, one entry per line; a line's reason,
-  # when it has one, is quoted under it.
+  # when it has one, is quoted under it. An instruction text's entry names the
+  # text by its plain title or quoted heading, then "read by" and its readers.
   pull_request:
     title:
       prefix: "Settings:"
@@ -6026,6 +6038,7 @@ change_copy:
       added: added
       replaced: replaced
     entry:
+      read_by: read by
       sent_by: sent by
       accepted_by: accepted by
       reason: reason
@@ -6047,7 +6060,7 @@ page_sections:
     label: Settings
     provisional: true
     copy:
-      search_placeholder: Find a channel, permission, helper or skill
+      search_placeholder: Find a channel, permission, helper, skill or heading
       nothing_matches: Nothing matches.
       # Printed after the count of answers past the cap and before the
       # section's label.
@@ -6060,6 +6073,55 @@ page_sections:
         skills: Skills
         headings: Headings in the texts
       writes_refused: Writes refused.
+      # The two-pane panel's own words: its header, the tree, a text in the
+      # right pane and the in-place editor. The overview's one-line summaries
+      # are each row's own first_screen words.
+      frame:
+        # The header: Browse shows the folded tree; the word Settings (this
+        # section's label) returns to the overview, and the selection's path
+        # follows it, each step set off by the separator.
+        browse: Browse
+        path:
+          home: "Settings: the overview"
+          separator: "\u203a"
+        close: Close settings
+        # The overview's one line under its title, Settings.
+        overview_hint: Pick anything in the tree on the left, or find it with the search above the tree.
+        # The tree, the search field above it and the handle between the panes.
+        tree: Everything in Settings
+        find: Find in Settings
+        resize: Resize the tree
+        fold: Fold
+        unfold: Unfold
+        # On a folded row with a change somewhere below it.
+        change_below: Something below has a change
+        # After a whole text's word count on its tree row, as in "3,541 w".
+        words_unit: w
+        # The tree's last row while the tray holds proposed changes.
+        proposed_changes: Proposed changes
+        # A text in the right pane: how it is shown, remembered per person.
+        show_the_text: Show the text
+        formatted: Formatted
+        markdown: Markdown
+        # On each helper and skill row of the Assistant screens.
+        read_its_text: Read its text
+        # The edge of the part under the pointer: a regular login asks, the
+        # admin changes it.
+        request_a_change: Request a change
+        change_the_text: Change the text
+        edit_again: Edit again
+        undo: Undo
+        before_after: Before and after
+        hide_before_after: Hide before and after
+        # A part made from settings has no editor.
+        made_from_settings: Change those settings, not the text.
+        # The in-place editor.
+        editing: Editing the Markdown
+        no_change_yet: No change yet
+        cancel: Cancel
+        safety: "Safety: the admin types its name to accept this change."
+        # Asked before closing the panel or leaving the text drops an unsaved edit.
+        unsaved: You have an unsaved change to this text. Discard it?
   - id: assistant
     label: Assistant
     provisional: true
@@ -6141,6 +6203,108 @@ page_sections:
       also_read_by: also read by
       # Said before the reason a text is not here for the viewing login.
       not_here: not here for this login, because
+      # Why a skill the record names is not here: this login's build does
+      # not include it.
+      left_out: this build does not include it
+      # Said before the settings a part's filled-in values come from.
+      fills: filled in from
+      # A whole text's title row: its name as the title ({name} is the
+      # helper's or skill's name), the kind beside it, and the steps of the
+      # path line between the word Settings and the title.
+      title:
+        instructions: Instructions
+        helper: "{name}"
+        skill: "{name}"
+      kind:
+        instructions: read every session
+        helper: helper
+        skill: skill
+      # A whole text's header, two short lines. The first says what the text
+      # does: one sentence per helper and per skill by its name, else the
+      # kind's own sentence. The second says who reads it and when, then its
+      # length: {name} is the helper's or skill's name, {read} when it is read
+      # (from `read`), {words} its word count rounded to tens.
+      does:
+        instructions: The rules and facts the assistant starts every session with.
+        helper: A helper the assistant hands work to.
+        skill: A skill the assistant may use.
+        helpers:
+          channel-finder: Finds and checks channel addresses in the channel database.
+          data-visualizer: Makes plots and charts and compiles LaTeX documents.
+          facility-knowledge: Answers questions about the facility from its documents.
+          facility-knowledge-graph: Answers questions about the machine's devices from the knowledge graph.
+          logbook-deep-research: Investigates the logbook in depth, over many searches.
+          logbook-search: Searches the logbook for what happened and when.
+          pyat-specialist: Computes orbits, tunes and optics from the accelerator model.
+        skills:
+          artifacts: How to find, make and hand back artifacts in the gallery.
+          bluesky-plans: Whether a Bluesky request takes a registered plan or a new one.
+          canopy-operator: How to open, arrange and close screens in the Canopy workspace.
+          canopy-panel-builder: How to build, change and port Canopy screens.
+          canopy-screens: Which Canopy screen shows which device, and how the screens open each other.
+          control-system-connections: How Python and the tools read and write the control system here.
+          demo-gallery: Makes a showcase set of artifacts for the gallery.
+          demo-ui: Runs a short scripted demonstration of the web workspace.
+          diagnose: How to read a tool error and look into a failure.
+          logbook-deep-research: How to investigate the logbook in depth.
+          operating-bluesky-plans: How to stage and run a registered Bluesky plan.
+          operating-optimizer: How to prepare, watch, pause or cancel an optimizer run.
+          pyaml-tools: How to measure orbit, dispersion, tune and chromaticity responses.
+          reported-events: How to look into an event the operator reports.
+          session-report: Writes an HTML report of the session's work.
+          setup-mode: How to inspect and fix the assistant's own configuration.
+          test-ioc-safety: The ports and prefix a test IOC uses to stay off the production network.
+          writing-bluesky-plans: How to write a new Bluesky plan.
+      header:
+        instructions: "Read {read} by those each group's title names; about {words} words."
+        helper: "Read by {name} {read}; about {words} words."
+        skill: "Read by the assistant {read}; about {words} words."
+      # A run of parts not here for this login is one greyed row. A run of one
+      # part is named by that part. A longer run whose every part is missing
+      # for one family of reasons is named by the family and counts the roles
+      # or kinds it stands for; any other run is named `and_others`, {first}
+      # being its first part's name, and counts its parts. Each family maps a
+      # condition to the condition it implies: a part under a narrower
+      # condition (the logbook login with its SQL tool) is missing for the
+      # family's reason only where the wider one (the logbook login) is
+      # missing too.
+      # The one line of a greyed row: its name, how many it stands for, and
+      # one sentence; the reasons are its tooltip. `line_one` is the line of
+      # a row standing for one.
+      gaps:
+        line: "{label} ({count}): not here for this login."
+        line_one: "{label}: not here for this login."
+        and_others: "{first} and others"
+        families:
+          login-role:
+            label: Other login roles
+            conditions:
+              control-login: control-login
+              logbook-login: logbook-login
+              knowledge-login: knowledge-login
+              channel-finder-login: channel-finder-login
+              not-knowledge-login: not-knowledge-login
+              logbook-login-sql: logbook-login
+              logbook-login-attachment-view: logbook-login
+              logbook-login-no-attachment-view: logbook-login
+          database-kind:
+            label: Other database kinds
+            conditions:
+              channel-finder-in-context: channel-finder-in-context
+              channel-finder-hierarchical: channel-finder-hierarchical
+              channel-finder-middle-layer: channel-finder-middle-layer
+              channel-finder-graph: channel-finder-graph
+              channel-finder-middle-layer-classes: channel-finder-middle-layer
+              channel-finder-middle-layer-no-classes: channel-finder-middle-layer
+              channel-finder-hierarchical-classes: channel-finder-hierarchical
+              channel-finder-hierarchical-no-classes: channel-finder-hierarchical
+              channel-finder-hierarchy-known: channel-finder-hierarchical
+              channel-finder-hierarchy-unknown: channel-finder-hierarchical
+              channel-finder-hierarchy-no-level-left-out: channel-finder-hierarchical
+              channel-finder-hierarchy-levels-left-out: channel-finder-hierarchical
+              channel-finder-in-context-classes: channel-finder-in-context
+              channel-finder-in-context-no-classes: channel-finder-in-context
+              channel-finder-in-context-table: channel-finder-in-context
       # A text placed only under a condition: the plain "only ..." line, and
       # the reason it is not here when the condition does not hold, by the
       # condition's name.
@@ -6424,8 +6588,9 @@ page_sections:
         pyat-specialist-helper:
           only_with: only with the accelerator model helper
           absent: the accelerator model helper is not on
-      # The settings a made-from-settings text is computed from, in plain
-      # words, by the name the instruction catalog gives each.
+      # The settings a made-from-settings text is computed from, and the
+      # settings a text's filled-in values come from, in plain words, by the
+      # name the instruction catalog gives each.
       settings:
         writes_tier: the login's write tier
         target_switch_enabled: the machine switch (live, simulation, stand-in)
@@ -6451,6 +6616,11 @@ page_sections:
         settings_draft_offered: whether setup may draft settings
         agent_data_root: the data folder
         phoebus_agent_access: operator screen access
+        system.timezone: the facility time zone
+        the helper the text is composed for: the helper the text is written for
+        the channel finder's name for a missing level: the channel database's name for "no value at this level"
+        the channel-directory server's tools: the channel directory's tools
+        the Lattice panel's tools: the lattice screen's tools
       # Said as the reason a text is not here when its condition holds but the
       # build gives it no text for this login.
       no_text: this deployment gives it no text
@@ -6624,13 +6794,19 @@ page_sections:
       no_max_step: No max step
       not_listed: Not listed
       unit_unknown: unit unknown
+      # The action that starts a limits entry for a channel the table does not list.
+      add_channel: Add a channel
+      # The flag on a channel name neither the table nor the channel database has.
+      unknown_channel: unknown channel
   - id: permissions
     label: Permissions
     provisional: true
     copy:
-      help: Which actions wait for your approval before they run; changing one decides whether you are asked first.
+      help: Which actions wait for your approval before they run; changing one decides whether you are asked first, or whether it runs at all.
       asks: Asks me first
       runs: Runs without asking
+      # A policy of `refuse`: the approval check denies every call of the action.
+      never: Never runs
       # Printed above the rows when approval.enabled is false; every row then
       # reads `runs`.
       approval_off: The approval check is off, so every action here runs without asking.
@@ -6660,7 +6836,7 @@ page_sections:
         Optimizer: Pausing and cancelling optimizer runs.
         Knowledge and events: Drafting facility concepts and starting scheduled jobs by hand.
         Panel builder: Building, changing and publishing operator screens.
-        Other actions: Actions outside the groups above; each asks or runs as shown.
+        Other actions: Actions outside the groups above; each asks, runs or never runs as shown.
         Fixed: Actions whose approval is set in the files and cannot be changed here.
       # The fixed actions: listed, never a policy the page offers.
       fixed:
@@ -6684,25 +6860,43 @@ page_sections:
         exclusive: on; channels not in the table are refused
       limits_off: "off: every write goes unchecked"
       code_review_off: "off"
-      watchdog: watches for attempts to get past a check
-      watchdog_off: "off"
+      # The Watchdogs group: a heading with its count, then one row per
+      # watchdog, each opening to its own text, read-only.
+      watchdogs:
+        label: Watchdogs
+        # One sentence per shipped watchdog preset, by its name (provisional).
+        does:
+          guard-circumvention: watches for attempts to get past a check
+        # A watchdog the deployment defines itself ships no sentence of its own.
+        does_other: checks the assistant's work against its own text
+        # Each watchdog's text: the word beside its title, and its second
+        # header line, by whether the watchdog runs.
+        kind: watchdog
+        who:
+          "on": "Read by this watchdog on every action it checks; about {words} words."
+          "off": "Shipped switched off; read once it is turned on; about {words} words."
+      # Each check's one state: running, off in this build, or held off for
+      # this login by its live switch: "off for your login until 16:00, set
+      # by carol". "until" only when there is an end time; the reason follows
+      # after a colon only when one was given.
+      state:
+        "on": "on"
+        build: off in this build
+        login: off for your login
+        until: until
+        set_by: set by
       # The admin's own live switches: a check turned off for the admin's
-      # login only. A switch acts at once and is never a proposed change.
+      # login only, from under the check. A switch acts at once and is never
+      # a proposed change. A switch goes by its check's own name.
       live_switches:
-        label: Live switches
-        help: Checks you turn off for your own login; a switch acts at once and is never a proposed change.
         # Beside each switch, so no one reads it as a proposed change.
         live: live
-        # A switch's name, by switch.
-        switches:
-          code_review: Code review
-          watchdog: Safety watchdog
+        # The admin's switch under its check, in one line beside its button.
+        for_my_login: Off for my login
         # What turning a switch off means, by switch.
         meanwhile:
           code_review: Meanwhile the assistant's Python and notebook code runs unreviewed.
           watchdog: Open holds stay open.
-        "on": "on"
-        "off": "off"
         turn_off: Turn off
         turn_on: Turn back on
         # The switch-off dialog. No end time keeps the check off until it is
@@ -6729,14 +6923,6 @@ page_sections:
         refused:
           unreachable: The live switches could not be reached, so nothing was changed.
           unreadable: The live switches could not be read, so nothing was changed.
-        # The admin's own list of switch moves: when, who, what and the reason.
-        history:
-          label: History
-          turned_off: turned off
-          turned_on: turned back on
-          came_back: came back on by itself
-          reason: reason
-          empty: no switch moves yet
       # The row's value names the limits check and code review, each on or off.
       first_screen:
         limits: limits

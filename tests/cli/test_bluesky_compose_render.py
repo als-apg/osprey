@@ -24,13 +24,9 @@ import pytest
 import yaml
 from jinja2 import Environment, FileSystemLoader
 
-from osprey.bluesky_bridge_connection import LANE_KEYS, lane_control_identity
 from osprey.deployment.compose_generator import resolve_upstream_images
-from osprey.deployment.control_identity import (
-    CONTROL_IDENTITY_CONTAINER_DIR,
-    CONTROL_IDENTITY_CONTAINER_PATH,
-)
 from osprey.port_layout import DEFAULT_PORT_BASE, default_port, layout_ports
+from tests._queueserver_context import queueserver_context
 
 # Rooted at the templates/ PROJECT root, not services/, because service
 # templates import the shared axis macros as "services/_*.j2" — the spelling
@@ -40,20 +36,6 @@ _TEMPLATES_ROOT = Path(__file__).resolve().parents[2] / "src" / "osprey" / "temp
 TEMPLATE_DIR = _TEMPLATES_ROOT / "services"
 _LOADER_ROOTS = [str(_TEMPLATES_ROOT), str(TEMPLATE_DIR)]
 BLUESKY_TEMPLATE = "bluesky/docker-compose.yml.j2"
-
-
-def _control_identity_context() -> dict[str, Any]:
-    """The two control-identity keys ``_inject_project_metadata`` injects, for hand-built ctx.
-
-    Every bluesky lane's queueserver renames root to its lane identity before
-    ``start-re-manager`` runs, so the template reads both keys with no fallback:
-    a context without them is not a render any deploy produces.
-    """
-    return {
-        "control_identity_container_path": CONTROL_IDENTITY_CONTAINER_PATH,
-        "control_identity_container_dir": CONTROL_IDENTITY_CONTAINER_DIR,
-        "lane_control_identities": {lane: lane_control_identity(lane) for lane in LANE_KEYS},
-    }
 
 
 def _image_defaults(project_name: str) -> dict[str, str]:
@@ -195,7 +177,7 @@ def _render(
         # ``<key> | default(osprey_ports.<slot>, true)``, so a context without
         # this table is not a render any deploy produces.
         "osprey_ports": layout_ports(DEFAULT_PORT_BASE),
-        **_control_identity_context(),
+        **queueserver_context(),
         **_write_ledger_context(),
     }
     if limits_mount is not None:
@@ -913,7 +895,7 @@ def test_redis_image_honours_a_config_override() -> None:
                 "deployed_services": ["bluesky"],
                 "services": {"bluesky": {"redis_image": context_image}},
                 "osprey_ports": layout_ports(DEFAULT_PORT_BASE),
-                **_control_identity_context(),
+                **queueserver_context(),
             }
         )
     )
@@ -1062,7 +1044,7 @@ def test_dev_guard_keys_on_the_build_arg_the_compose_template_passes() -> None:
                 "deployed_services": ["bluesky"],
                 "services": {"bluesky": {}},
                 "osprey_ports": layout_ports(DEFAULT_PORT_BASE),
-                **_control_identity_context(),
+                **queueserver_context(),
                 "dev_mode": True,
             }
         )
@@ -1089,7 +1071,7 @@ def test_dev_guard_keys_on_the_build_arg_the_compose_template_passes() -> None:
                 "deployed_services": ["bluesky"],
                 "services": {"bluesky": {}},
                 "osprey_ports": layout_ports(DEFAULT_PORT_BASE),
-                **_control_identity_context(),
+                **queueserver_context(),
             }
         )
     )

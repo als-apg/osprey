@@ -393,15 +393,17 @@ class TestBuildProjectClaudeCodeFilesSmoke:
 
     @pytest.mark.e2e_smoke
     def test_build_creates_valid_claude_code_files(self, tmp_path):
-        """osprey build creates all 8 Claude Code files with valid content."""
+        """osprey build creates the Claude Code files with valid content."""
         repo = init_project(tmp_path, "smoke-test", provider=e2e_provider())
         render = render_dir(repo)
 
-        # -- All 8 files exist, in the render (the agent's cwd) --
+        # -- The files exist, in the render (the agent's cwd) --
         assert (render / ".mcp.json").exists()
         assert (render / "CLAUDE.md").exists()
         assert (render / ".claude" / "settings.json").exists()
-        assert (render / ".claude" / "rules" / "safety.md").exists()
+        # The safety rules are composed into CLAUDE.md; no rule file is written.
+        assert "# Safety Rules" in (render / "CLAUDE.md").read_text(encoding="utf-8")
+        assert not (render / ".claude" / "rules").exists()
         assert (render / ".claude" / "hooks" / "osprey_writes_check.py").exists()
         assert (render / ".claude" / "hooks" / "osprey_limits.py").exists()
         assert (render / ".claude" / "hooks" / "osprey_approval.py").exists()

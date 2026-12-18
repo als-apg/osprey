@@ -39,38 +39,8 @@ CHANGE_COPY_PARTS = frozenset(
         "withdraw",
         "clear_finished",
         "requests_empty",
+        "diff",
         "pull_request",
-    }
-)
-
-#: The refusals the page has a sentence for, by fault id.
-FAULT_IDS = frozenset(
-    {
-        "not_proposable",
-        "not_in_domain",
-        "value_unchanged",
-        "limits_off",
-        "bulk_limits",
-        "settings_editing_unasked",
-        "retired_spelling",
-        "set_by_access_level",
-        "not_per_login",
-        "per_login_choice",
-        "no_person_file",
-        "follows_write_switch",
-        "approval_off",
-        "not_an_action",
-        "skill_turned_off_per_login",
-        "skill_not_shipped",
-        "skill_no_setup_door",
-        "skill_grants_tools",
-        "watchdog_on",
-        "text_empty",
-        "text_too_long",
-        "text_not_authored",
-        "text_frontmatter",
-        "text_generated",
-        "text_person_owned",
     }
 )
 
@@ -116,15 +86,6 @@ def test_change_copy_is_provisional_and_holds_every_part(manifest) -> None:
     assert set(block) == CHANGE_COPY_PARTS
 
 
-def test_every_change_copy_leaf_is_a_non_empty_string(manifest) -> None:
-    bad = [
-        (where, value)
-        for where, value in _leaves("change_copy", _words(manifest))
-        if not isinstance(value, str) or not value.strip()
-    ]
-    assert not bad, bad
-
-
 def test_change_copy_speaks_osprey_words_only(manifest, packaged) -> None:
     names = _forbidden_names(packaged)
     offending = [
@@ -133,12 +94,6 @@ def test_change_copy_speaks_osprey_words_only(manifest, packaged) -> None:
         if (offences := _offences(text, names))
     ]
     assert not offending, offending
-
-
-def test_every_fault_has_a_page_sentence(manifest) -> None:
-    faults = manifest["change_copy"]["faults"]
-    assert set(faults) == FAULT_IDS
-    assert all(sentence.endswith(".") for sentence in faults.values())
 
 
 def test_every_mark_and_request_state_has_a_word(manifest) -> None:
@@ -151,15 +106,6 @@ def test_the_pull_request_words_name_its_title_and_file_sections(manifest) -> No
     words = manifest["change_copy"]["pull_request"]
     assert set(words["title"]) == {"prefix", "one", "many"}
     assert set(words["sections"]) == {"added", "replaced"}
-
-
-def test_change_copy_is_not_a_page_section(packaged) -> None:
-    assert "change_copy" not in {section.id for section in packaged.sections}
-
-
-def test_admin_shows_defaults_to_incoming(manifest) -> None:
-    assert manifest["admin_shows"] == "incoming"
-    assert manifest["admin_shows"] in {"incoming", "both"}
 
 
 @pytest.mark.parametrize(

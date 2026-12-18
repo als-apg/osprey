@@ -81,6 +81,7 @@
   }
   .row + .row,
   .osprey-card-body > p + .row { margin-top: 10px; }
+  .osprey-card-body > p + p { margin-top: 8px; }
   .stack { display: flex; flex-direction: column; gap: 12px; }
   .master-detail-demo { position: relative; display: flex; height: 560px; }
   .edge-demo { display: flex; height: 220px; }
@@ -395,6 +396,21 @@
       <span class="osprey-chev left"></span>
       <span class="osprey-edge-label">Device control</span>
     </button>
+  </section>
+
+  <section class="osprey-card" id="drawer">
+    <header class="osprey-card-head"><span class="osprey-card-title">Drawer</span>
+      <span class="osprey-card-sub">&lt;osprey-drawer&gt;, the side panel an edge tab opens</span></header>
+    <div class="osprey-card-body">
+      <p>With <code>resizable</code>, its left edge drags its width, remembered under
+        <code>osprey-drawer-width</code>, which every drawer without
+        <code>width-key</code> shares.</p>
+      <p><code>width-key="&lt;storage key&gt;"</code> gives a host a width of its own,
+        never reading or writing the shared one. Its bounds come from
+        <code>--osprey-drawer-width-min</code>, <code>--osprey-drawer-width-max</code> and
+        <code>--osprey-drawer-width-collapsed</code> on the drawer, each a px or vw length.
+        With nothing remembered, it opens at its stylesheet width.</p>
+    </div>
   </section>
 
   <p class="footnote">

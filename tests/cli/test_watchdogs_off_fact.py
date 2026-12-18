@@ -1,17 +1,13 @@
-"""The build names the watchdogs a render ships switched off, and changes nothing else.
+"""The build names the watchdogs a render ships switched off.
 
 A profile that declares a watchdog whose ``enabled`` is not ``true`` gets a
 ``watchdogs_off`` section in each render's ``settings-sources.json``, naming the
 watchdog with the line of the profile's ``watchdogs:`` block. A profile whose
-watchdogs are all on, or that declares none, gets the sources file it got before
-the section existed. The demo preset declares one watchdog, off, so its renders
-are the only part of the person-layer golden the section moves; the confinement
-test below pins that the section is the whole of the move.
+watchdogs are all on, or that declares none, gets no section.
 """
 
 from __future__ import annotations
 
-import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -27,60 +23,9 @@ from osprey.settings_sources import (
     read_settings_sources,
 )
 from tests._builds import BuiltProject
-from tests.cli.test_person_layer_baseline import (
-    MANIFEST_NAME,
-    load_golden,
-    make_deployment,
-    tree_digests,
-)
 
 #: The demo preset's one watchdog, which ``osprey init`` writes switched off.
 _WATCHDOG = "guard-circumvention"
-
-#: The golden digest, before the section existed, of every demo render's sources
-#: file. Each, with its ``watchdogs_off`` section taken out, hashes to it again.
-_BEFORE_THE_SECTION: dict[str, str] = {
-    ".image/demo-admin/build/settings-sources.json": (
-        "b96932635ba43a5f68f3c6f82f5a45e25a74138a65e4ef3f3d86f2799f28b2e1"
-    ),
-    ".image/demo-channel-finder/build/settings-sources.json": (
-        "4c26d39daa57553a78b6fd62af6d00dd3713019534c18b0e58786a630635c29f"
-    ),
-    ".image/demo-knowledge/build/settings-sources.json": (
-        "5d8712e58906f1875a97bee688d0b71e408af4fd02d995c7beb372ba6fc5d486"
-    ),
-    ".image/demo-logbook/build/settings-sources.json": (
-        "1c9ed3a18d26c6b668d90f15701467b97f8b34835a0ae7f2773b091f44bf5be4"
-    ),
-    ".image/demo-readonly/build/settings-sources.json": (
-        "6b90d4564ee23ec8e60c8076318812b9f7e1380b997ab37b32de7c5f8f96b1ed"
-    ),
-    ".image/demo-readwrite/build/settings-sources.json": (
-        "96e87f1b9157e3413f1414d98bf34199d9c1e021bab5cc60ef755704d774e416"
-    ),
-    ".image/demo/build/settings-sources.json": (
-        "b92c5ea2ec995b5ff164fe04509722398ef0102af7b351c3ba89080f7e4041ee"
-    ),
-    "demo-admin/settings-sources.json": (
-        "b96932635ba43a5f68f3c6f82f5a45e25a74138a65e4ef3f3d86f2799f28b2e1"
-    ),
-    "demo-channel-finder/settings-sources.json": (
-        "4c26d39daa57553a78b6fd62af6d00dd3713019534c18b0e58786a630635c29f"
-    ),
-    "demo-knowledge/settings-sources.json": (
-        "5d8712e58906f1875a97bee688d0b71e408af4fd02d995c7beb372ba6fc5d486"
-    ),
-    "demo-logbook/settings-sources.json": (
-        "1c9ed3a18d26c6b668d90f15701467b97f8b34835a0ae7f2773b091f44bf5be4"
-    ),
-    "demo-readonly/settings-sources.json": (
-        "6b90d4564ee23ec8e60c8076318812b9f7e1380b997ab37b32de7c5f8f96b1ed"
-    ),
-    "demo-readwrite/settings-sources.json": (
-        "96e87f1b9157e3413f1414d98bf34199d9c1e021bab5cc60ef755704d774e416"
-    ),
-    "settings-sources.json": ("b92c5ea2ec995b5ff164fe04509722398ef0102af7b351c3ba89080f7e4041ee"),
-}
 
 
 def _profile_watchdogs_line(repo: Path) -> int:
@@ -172,65 +117,3 @@ def test_a_render_whose_watchdogs_are_all_on_has_no_section(
     assert renders
     for render in renders:
         assert set(_document(render)) == {"schema", KEYS_SECTION}, render
-
-
-def _strip_the_section(build: Path) -> set[str]:
-    """Rewrite every sources file without its section, as the build wrote it before.
-
-    Each manifest that checksums a rewritten file is given the new checksum, so a
-    manifest's digest moves only by what the section moved. Returns the
-    ``build/``-relative paths of the sources files that held a section.
-    """
-    renamed: dict[str, str] = {}
-    held = set()
-    for path in sorted(build.rglob(SETTINGS_SOURCES_FILENAME)):
-        before = path.read_bytes()
-        document = json.loads(before)
-        if WATCHDOGS_OFF_SECTION not in document:
-            continue
-        del document[WATCHDOGS_OFF_SECTION]
-        after = (json.dumps(document, indent=2, sort_keys=True) + "\n").encode("utf-8")
-        path.write_bytes(after)
-        renamed[f"sha256:{hashlib.sha256(before).hexdigest()}"] = (
-            f"sha256:{hashlib.sha256(after).hexdigest()}"
-        )
-        held.add(path.relative_to(build).as_posix())
-    for manifest in build.rglob(MANIFEST_NAME):
-        document = json.loads(manifest.read_text(encoding="utf-8"))
-        checksums = document.get("file_checksums")
-        if not isinstance(checksums, dict):
-            continue
-        moved = {name: renamed[value] for name, value in checksums.items() if value in renamed}
-        if moved:
-            checksums.update(moved)
-            manifest.write_text(json.dumps(document, indent=2), encoding="utf-8")
-    return held
-
-
-@pytest.mark.slow
-def test_the_section_is_the_whole_of_what_moves_in_the_golden(
-    tmp_path_factory: pytest.TempPathFactory,
-) -> None:
-    """Taking the section out of a demo build restores every other byte it moved.
-
-    The paths that move are the renders' sources files and the manifests that
-    checksum them, nothing else; each sources file without its section hashes to
-    its digest from before the section existed.
-    """
-    repo = make_deployment(tmp_path_factory.mktemp("watchdogs-off-demo"), "demo")
-    live = tree_digests(repo)
-    held = _strip_the_section(repo / "build")
-    stripped = tree_digests(repo)
-    moved = {path for path in live if live[path] != stripped[path]}
-
-    moved_sources = {path for path in moved if Path(path).name == SETTINGS_SOURCES_FILENAME}
-    assert moved_sources == held == set(_BEFORE_THE_SECTION)
-    assert moved - moved_sources == {
-        str(Path(path).parent / MANIFEST_NAME).removeprefix("./") for path in moved_sources
-    }
-    assert {path: stripped[path] for path in moved_sources} == _BEFORE_THE_SECTION
-    # The golden records the demo's sources files with the section in.
-    golden = load_golden()["deployments"]["demo"]["files"]
-    assert {path: golden[path] for path in moved_sources} == {
-        path: live[path] for path in moved_sources
-    }

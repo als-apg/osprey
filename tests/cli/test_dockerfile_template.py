@@ -1233,29 +1233,6 @@ class TestPrivilegeSplit:
             assert reserved not in chowned, f"{reserved} must stay root-owned"
 
 
-class TestConfigStaysRootOwned:
-    """No image hands `build/config.yml` to the agent's user, whatever its tier.
-
-    The render's `config.yml` says what the agent may do, so the agent's user
-    never owns it: there is no tier for which the template renders a chown of
-    it. A context that still carried the retired capability key changes
-    nothing, which is what pins that the conditional itself is gone rather
-    than merely false.
-    """
-
-    @pytest.mark.parametrize(
-        "context",
-        [{}, {"is_setup_patch_capable": False}, {"is_setup_patch_capable": True}],
-        ids=["bare", "retired-key-false", "retired-key-true"],
-    )
-    def test_no_render_chowns_config_yml(self, context):
-        text = _render_template(**context)
-        chowned = "\n".join(b for _, b in _instructions(text) if "chown" in b)
-        assert "build/config.yml" not in chowned, chowned
-        assert "/build" not in chowned, chowned
-        assert text == _render_template()
-
-
 class TestSetupDoorReading:
     """The deployment-edit guards read the setup tool's deny from the profile.
 

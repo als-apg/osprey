@@ -1104,6 +1104,33 @@ def stage_startup_script() -> Path:
     return Path(shutil.copy2(source, directory / source.name))
 
 
+def install_run_lock(run_engine: Any) -> str | None:
+    """Make every plan ``run_engine`` executes hold this lane's run lock from its first write.
+
+    Attaches :func:`~osprey.services.bluesky_bridge.run_lock.attach` for the
+    lane's target (:func:`~osprey.services.bluesky_bridge.queue_backend.resolve_lane_identity`),
+    so a plan and a script or pyAML measurement on that target exclude each
+    other. A degraded lane gets none: the connector refuses each of its writes.
+
+    Returns:
+        The target the plans lock, ``None`` when none is installed.
+    """
+    from osprey.services.bluesky_bridge import run_lock
+    from osprey.services.bluesky_bridge.queue_backend import (
+        resolve_lane_connector_type,
+        resolve_lane_identity,
+    )
+
+    degraded = resolve_lane_connector_type()[1]
+    if degraded:
+        logger.info("qserver_startup: degraded lane, plans take no run lock: %s", degraded)
+        return None
+    target = resolve_lane_identity()[1]
+    run_lock.attach(run_engine, target)
+    logger.info("qserver_startup: plans hold the %s run lock from their first write", target)
+    return target
+
+
 def build_namespace(
     env: Mapping[str, str] | None = None,
     *,
@@ -1121,7 +1148,8 @@ def build_namespace(
     device-less worker is the browse-only case, and exposing plans there would
     advertise executable work that could only fail at run time; leaving the
     namespace with just ``RE`` makes the manager report an empty allowed-plan
-    list, so the queue is fail-closed by construction.
+    list, so the queue is fail-closed by construction. With plans registered,
+    the RunEngine gets the run-lock preprocessor (:func:`install_run_lock`).
 
     Args:
         env: Environment mapping to read; defaults to ``os.environ``.
@@ -1157,6 +1185,7 @@ def build_namespace(
         # Before any plan runs: a request this holder still has filed was
         # left by a worker that died waiting for its approval.
         withdraw_leftover_requests()
+        install_run_lock(run_engine)
         plan_functions = build_plan_functions(devices, plans)
         namespace.update(plan_functions)
         logger.info(

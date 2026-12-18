@@ -43,8 +43,6 @@ NOT_A_PERMISSION_ROW = {
 #: ``health_check_full`` asks through the health server's own ask list.
 FIXED_ACTIONS = ("setup_patch", "health_check_full")
 
-#: The label of the key that marks the admin login.
-ADMIN_LOGIN_KEY = "web.config_panel.enabled"
 
 #: Declared types under which a value can never be a string, so a name the
 #: masking rule reads only for strings (``max_tokens``) holds no credential.
@@ -155,14 +153,6 @@ def test_every_group_is_page_copy(packaged: SettingsRegistry) -> None:
     assert groups
     for group in groups:
         assert group == group.strip() and not group.endswith("."), group
-
-
-def test_the_admin_login_key_is_labelled(packaged: SettingsRegistry) -> None:
-    row = packaged.keys[ADMIN_LOGIN_KEY]
-    assert row.label == "Admin login"
-    note = row.raw["note"]
-    assert "admin login" in note
-    assert "/api/config" not in note
 
 
 def _names_a_credential(dotted: str, row) -> bool:

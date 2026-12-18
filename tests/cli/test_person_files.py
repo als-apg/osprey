@@ -10,6 +10,7 @@ refuses it too. One test below per caller of the resolver.
 from __future__ import annotations
 
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import click
@@ -25,7 +26,7 @@ from osprey.cli.profile_root import (
     resolve_profile_root,
     resolve_project_profile,
 )
-from osprey.utils.workspace import LAYER_DIR_KINDS, LAYER_DIRNAMES, USERS_DIRNAME
+from osprey.utils.workspace import USERS_DIRNAME
 from osprey_connectors.errors import BuildProfileError
 
 #: The refusal every reader gives a person file: only the build of the
@@ -43,15 +44,6 @@ def _repo(tmp_path: Path, *files: str) -> Path:
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text("config: {}\n", encoding="utf-8")
     return root
-
-
-# --- the layout -------------------------------------------------------------------------
-
-
-def test_users_is_its_own_directory_and_no_layer_directory() -> None:
-    assert USERS_DIRNAME == "users"
-    assert USERS_DIRNAME not in LAYER_DIRNAMES
-    assert dict(LAYER_DIR_KINDS) == {"tiers": "tier"}
 
 
 # --- person_name ------------------------------------------------------------------------
@@ -151,41 +143,58 @@ def test_resolve_profile_root_refuses_a_person_file(person: Path) -> None:
     assert REFUSAL in message
 
 
-def test_load_profile_document_refuses_a_person_file(person: Path) -> None:
+def _load_profile_document(path: Path) -> object:
     from osprey.cli.build_profile_load import load_profile_document
 
-    with pytest.raises(PersonFileError, match=REFUSAL):
-        load_profile_document(person)
+    return load_profile_document(path)
 
 
-def test_resolve_profile_document_refuses_a_person_file(person: Path) -> None:
+def _resolve_profile_document(path: Path) -> object:
     from osprey.cli.build_profile_merge import resolve_profile_document
 
-    with pytest.raises(PersonFileError, match=REFUSAL):
-        resolve_profile_document({"config": {}}, person, warn=False)
+    return resolve_profile_document({"config": {}}, path, warn=False)
 
 
-def test_set_legal_keys_refuses_a_person_file(person: Path) -> None:
+def _set_legal_keys(path: Path) -> object:
     from osprey.cli.set_cmd import _legal_keys
 
-    with pytest.raises(PersonFileError, match=REFUSAL):
-        _legal_keys(person)
+    return _legal_keys(path)
 
 
-def test_preset_update_status_refuses_a_person_file(person: Path) -> None:
-    from osprey.cli.build_profile_updates import preset_update_note, preset_update_status
+def _preset_update_status(path: Path) -> object:
+    from osprey.cli.build_profile_updates import preset_update_status
 
-    with pytest.raises(PersonFileError, match=REFUSAL):
-        preset_update_status(person)
-    with pytest.raises(PersonFileError, match=REFUSAL):
-        preset_update_note(person)
+    return preset_update_status(path)
 
 
-def test_validate_layer_key_check_refuses_a_person_file(person: Path) -> None:
+def _preset_update_note(path: Path) -> object:
+    from osprey.cli.build_profile_updates import preset_update_note
+
+    return preset_update_note(path)
+
+
+def _validate_layer_key_check(path: Path) -> object:
     from osprey.cli.validate_cmd import _reject_unknown_layer_keys
 
+    return _reject_unknown_layer_keys(path)
+
+
+@pytest.mark.parametrize(
+    "reader",
+    [
+        _load_profile_document,
+        _resolve_profile_document,
+        _set_legal_keys,
+        _preset_update_status,
+        _preset_update_note,
+        _validate_layer_key_check,
+    ],
+)
+def test_each_profile_reader_refuses_a_person_file(
+    person: Path, reader: Callable[[Path], object]
+) -> None:
     with pytest.raises(PersonFileError, match=REFUSAL):
-        _reject_unknown_layer_keys(person)
+        reader(person)
 
 
 def test_validate_refuses_a_person_file(person: Path) -> None:

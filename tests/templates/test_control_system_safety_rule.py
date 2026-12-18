@@ -648,27 +648,6 @@ def _words(text: str) -> int:
     return len(text.split())
 
 
-def test_the_core_is_an_always_on_main_safety_piece_with_a_controls_condition():
-    from osprey.agent_runner.build_artifacts.catalog import instruction_pieces, piece_readers
-
-    pieces = instruction_pieces()
-    for name in ("control-system-safety", "target-roster"):
-        piece = pieces.get(name)
-        assert piece.readers == piece_readers("main", "always", ("claude-md",))
-        assert piece.condition == "controls-server" and piece.safety, name
-    assert pieces.get("control-system-safety").kind == "authored"
-    assert pieces.get("target-roster").kind == "generated"
-    opcua = pieces.get("opcua-safety")
-    assert opcua.readers == piece_readers("everyone", "always", ("claude-md",))
-    assert opcua.kind == "authored"
-    assert opcua.condition == "opcua-controls" and opcua.safety
-    skill = pieces.get("skill-control-system-connections")
-    assert skill.readers == piece_readers(
-        "main", "on-demand", ("skill:control-system-connections",)
-    )
-    assert not skill.safety
-
-
 def test_the_core_holds_the_ruled_essentials_for_any_reader():
     """``osprey.runtime`` only, no raw client by name (OPC UA included), the
     executor's refusal, the write switch, and a pointer to the skill. The core

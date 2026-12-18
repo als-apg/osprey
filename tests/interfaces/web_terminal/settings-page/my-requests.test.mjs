@@ -13,9 +13,6 @@
  */
 
 import { test, expect, describe, beforeEach, afterEach, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import process from 'node:process';
 
 /** @type {Array<{ onMessage: (data: any) => void }>} */
 const streams = vi.hoisted(() => []);
@@ -35,15 +32,13 @@ import {
   resetDraft,
   CONTROL_WORDS,
 } from '../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/draft.js';
-import {
-  renderMyRequests,
-  safeLink,
-} from '../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/my-requests.js';
+import { safeLink } from '../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/my-requests.js';
 
 const COPY = {
   no_tray: 'Proposed changes are not available on this login.',
   tray: { reason: 'Reason', optional: '(optional)' },
   incoming: { open: 'Open pull request' },
+  pull_request: { entry: { read_by: 'read by' } },
   drafted: 'drafted by the assistant',
   marks: { loosens: 'LOOSENS', tightens: 'TIGHTENS', acts_outside: 'acts outside OSPREY' },
   states: {
@@ -221,6 +216,9 @@ function allowedAtoms() {
     for (const l of r.lines) {
       atoms.push(String(l.old), String(l.new), l.reason, l.decision_reason ?? '');
       atoms.push(l.old_word ?? '', l.new_word ?? '');
+      atoms.push(l.label ?? '', l.reach ?? '', l.diff?.summary ?? '');
+      for (const r of l.readers ?? []) atoms.push(r.name ?? '', r.audience ?? '', r.read ?? '');
+      for (const d of l.diff?.lines ?? []) for (const sp of d.spans ?? []) atoms.push(sp.text);
     }
   }
   return atoms.filter(Boolean).sort((a, b) => b.length - a.length);
@@ -294,11 +292,65 @@ describe('registration', () => {
     await openRequests();
     expect(detail().dataset.section).toBe('requests');
     expect(detail().querySelectorAll('.sl')).toHaveLength(7);
-    expect(typeof renderMyRequests).toBe('function');
   });
 });
 
 describe('the lines', () => {
+  test('a text line draws its diff under its served words, never "— → removed"', async () => {
+    requests = [
+      {
+        id: 'r1',
+        created: '',
+        lines: [
+          mineLine('t1', 'person-text:alice', null, null, 'sent', {
+            file_kind: 'agent',
+            label: 'Your notes',
+            readers: [{ name: 'the assistant', audience: null, read: 'in your sessions' }],
+            section: 'assistant',
+            reach: 'applies to alice only',
+            diff: {
+              lines: [
+                {
+                  kind: 'added',
+                  old_number: null,
+                  new_number: 1,
+                  spans: [{ text: 'Prefer plots', changed: true }],
+                },
+              ],
+              summary: '1 line added, 0 removed · 0 → 2 words',
+            },
+          }),
+          mineLine('l1', 'code_review.enabled', true, false, 'sent'),
+        ],
+      },
+    ];
+    await openRequests();
+    const row = rowOf('t1');
+    expect(row.querySelector('.lbl')?.textContent).toBe('Your notes');
+    expect(row.querySelector('.vals')).toBeNull();
+    expect(row.textContent).not.toContain('→ removed');
+    expect(row.textContent).not.toContain('person-text:alice');
+    expect(row.querySelector('.reach')?.textContent).toBe('applies to alice only');
+    expect(row.querySelector('.readers')?.textContent).toBe(
+      'read by the assistant in your sessions'
+    );
+    expect(row.querySelector('.settings-diff .diff-add mark')?.textContent).toBe('Prefer plots');
+    expect(rowOf('l1').querySelector('.vals')?.textContent).toBe('true → false');
+    expectOnlyServedWords(detail());
+  });
+
+  test('a line without any label never shows its handle', async () => {
+    requests = [
+      {
+        id: 'r1',
+        created: '',
+        lines: [mineLine('l9', 'approval.unlisted', 'ask', 'skip', 'sent')],
+      },
+    ];
+    await openRequests();
+    expect(rowOf('l9').querySelector('.lbl')?.textContent).toBe('');
+  });
+
   test('each line shows its label, values and served state word', async () => {
     await openRequests();
     const sent = rowOf('l1');
@@ -373,17 +425,6 @@ describe('the lines', () => {
       `Asks me first → ${CONTROL_WORDS.removed}`
     );
   });
-
-  test('a removed value reads as removed', async () => {
-    requests[0].lines[0].new = null;
-    await openRequests();
-    expect(rowOf('l1').querySelector('.vals')?.textContent).toBe(`ask → ${CONTROL_WORDS.removed}`);
-  });
-
-  test('every word drawn is served', async () => {
-    await openRequests();
-    expectOnlyServedWords(detail());
-  });
 });
 
 describe('the pull-request link', () => {
@@ -456,22 +497,6 @@ describe('withdraw', () => {
   });
 });
 
-/**
- * A top-level word of the manifest's `change_copy` block, the block the
- * server serves as `changes.copy`; undefined when the manifest has none.
- * @param {string} word
- * @returns {string | undefined}
- */
-function servedChangeWord(word) {
-  const manifest = readFileSync(
-    resolve(process.cwd(), 'src/osprey/profiles/config_key_manifest.yml'),
-    'utf8'
-  );
-  const block = manifest.split(/^change_copy:\n/m)[1]?.split(/^\S/m)[0] ?? '';
-  const line = block.match(new RegExp(`^  ${word}:[ \\t]*(.+)$`, 'm'));
-  return line ? line[1].trim().replace(/^(["'])(.*)\1$/, '$2') : undefined;
-}
-
 describe('clear finished', () => {
   test('clears the finished lines and keeps the others', async () => {
     await openRequests();
@@ -484,18 +509,6 @@ describe('clear finished', () => {
       (r) => /** @type {HTMLElement} */ (r).dataset.line
     );
     expect(left).toEqual(['l1', 'l4', 'l6']);
-    expect(buttonIn(detail(), 'Clear finished')).toBeUndefined();
-  });
-
-  test('not offered while no line is finished', async () => {
-    requests = [
-      {
-        id: 'r1',
-        created: '',
-        lines: [mineLine('l1', 'code_review.enabled', true, false, 'sent')],
-      },
-    ];
-    await openRequests();
     expect(buttonIn(detail(), 'Clear finished')).toBeUndefined();
   });
 
@@ -528,14 +541,6 @@ describe('clear finished', () => {
       expect(buttonIn(detail(), 'Clear finished')).toBeUndefined();
     }
   );
-
-  test('the deployment serves the word, and the served word is what draws', async () => {
-    const served = servedChangeWord('clear_finished');
-    expect(served).toBeTruthy();
-    await openRequests({ copy: { ...COPY, clear_finished: served } });
-    const clear = buttonIn(detail(), /** @type {string} */ (served));
-    expect(clear?.classList.contains('clear-finished')).toBe(true);
-  });
 
   test('not offered when the copy serves no word for it', async () => {
     const rest = Object.fromEntries(

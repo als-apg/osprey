@@ -323,7 +323,6 @@ GRANT_PREDICATES = [
     lambda c, r: roster.renders_needing_channel_directory_credentials(c, r),
     lambda c, r: roster.renders_needing_channel_directory_ca_bundles(c, r),
     lambda c, r: roster.renders_with_open_shell(c, r),
-    lambda c, r: roster._renders_whose_config(c, r, lambda _config: True),
 ]
 
 

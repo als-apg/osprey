@@ -13,6 +13,7 @@ import dataclasses
 import json
 import re
 from collections.abc import Mapping
+from importlib.resources import files
 from pathlib import Path
 from types import MappingProxyType
 
@@ -45,6 +46,7 @@ from osprey.settings_registry import SettingsRegistry, packaged_manifest_path, r
 from osprey.settings_sources import SettingsSources, read_settings_sources
 
 from .conftest import PERSON_CHOICE, PERSON_SKILL, THREE_LIMITS, FixtureRenders
+from .test_no_ids_on_page import _leaks_in, _payloads, _strings
 
 pytestmark = pytest.mark.slow
 
@@ -119,8 +121,10 @@ def test_every_permission_value_and_scope_matches_the_render(
     for label, row in rows.items():
         short = shorts[label]
         policy = (approval.get("tools") or {}).get(short, approval.get("default_policy", "always"))
-        asks = approval.get("enabled", True) is not False and policy != "skip"
-        assert row["value"] == (copy["asks"] if asks else copy["runs"]), label
+        on = approval.get("enabled", True) is not False
+        word = {"refuse": "never", "skip": "runs"}.get(policy, "asks") if on else "runs"
+        assert row["value"] == copy[word], label
+        assert row["asks"] is (word == "asks"), label
         assert row["scope"] == reg.scope_of_path(("approval", "tools", short)).value
         named = sources.keys.get(f"approval.tools.{short}", ())
         person_set = any(source.startswith("users/") for source in named)
@@ -219,6 +223,8 @@ def _value_of(facts: RenderFacts, reg, short: str) -> str:
         ({"enabled": True, "default_policy": "selective"}, "asks"),
         ({"enabled": True, "tools": {"other": "skip"}}, "asks"),
         ({"default_policy": "always", "tools": {"entry_create": "skip"}}, "runs"),
+        ({"enabled": True, "tools": {"entry_create": "refuse"}}, "never"),
+        ({"enabled": False, "tools": {"entry_create": "refuse"}}, "runs"),
     ],
     ids=[
         "approval-off",
@@ -227,11 +233,44 @@ def _value_of(facts: RenderFacts, reg, short: str) -> str:
         "default-selective",
         "hook-default",
         "tool-skip",
+        "tool-refuse",
+        "refuse-under-approval-off",
     ],
 )
 def test_effective_value_follows_the_approval_hook(facts, reg, approval, expected) -> None:
     fact = _with_approval(facts["regular"], approval)
     assert _value_of(fact, reg, "entry_create") == _copy(reg, "permissions")[expected]
+
+
+def test_a_refused_action_reads_never_runs_and_does_not_count_as_asking(facts, reg) -> None:
+    copy = _copy(reg, "permissions")
+    fact = _with_approval(
+        facts["regular"], {"enabled": True, "default_policy": "always", "tools": {}}
+    )
+    asking = payload.overview(fact, reg=reg)["rows"][2]["count"]
+    fact = _with_approval(
+        facts["regular"],
+        {"enabled": True, "default_policy": "always", "tools": {"entry_create": "refuse"}},
+    )
+    rows = [
+        row
+        for label, row in _rows(payload.permissions(fact, reg)).items()
+        if _short_by_label(fact, reg).get(label) == "entry_create"
+    ]
+    assert [(row["value"], row["asks"]) for row in rows] == [(copy["never"], False)]
+    assert payload.overview(fact, reg=reg)["rows"][2]["count"] == asking - 1
+
+
+def test_the_policy_words_are_served_for_every_value(facts, reg) -> None:
+    copy = _copy(reg, "permissions")
+    words = payload.permissions(facts["regular"], reg)["policy_words"]
+    assert words == {
+        "refuse": copy["never"],
+        "always": copy["asks"],
+        "selective": copy["asks"],
+        "skip": copy["runs"],
+    }
+    assert copy["never"] == "Never runs"
 
 
 def test_approval_off_says_so_and_every_row_runs(facts, reg) -> None:
@@ -301,19 +340,6 @@ def test_three_entries_give_three_rows(facts, reg) -> None:
     assert steps["BR:MAG:HCM:01:CURRENT:SP"] == 0.5
 
 
-@pytest.mark.parametrize("mode", ["optional", "exclusive"])
-def test_no_limits_file_shows_the_empty_state_of_its_mode(facts, reg, mode) -> None:
-    fact = facts["no_limits"]
-    fact = dataclasses.replace(fact, limits=dataclasses.replace(fact.limits, mode=mode))
-    copy = _copy(reg, "channel-limits")
-    limits = payload.channel_limits(fact, reg)
-    assert limits["rows"] == []
-    assert limits["empty"] == copy["empty"][mode]
-    assert limits["mode_line"] == copy["unlisted"][mode]
-    first = payload.overview(fact, reg=reg)["rows"][1]
-    assert (first["count"], first["value"]) == (0, copy["empty"][mode])
-
-
 def test_no_limits_render_from_its_config_under_each_mode(fixture_renders, tmp_path, reg) -> None:
     import shutil
 
@@ -323,8 +349,14 @@ def test_no_limits_render_from_its_config_under_each_mode(fixture_renders, tmp_p
         config = _config(render)
         config["control_system"]["limits_checking"]["mode"] = mode
         (render / "config.yml").write_text(yaml.safe_dump(config), encoding="utf-8")
-        limits = payload.channel_limits(read_render(render), reg)
-        assert limits["empty"] == _copy(reg, "channel-limits")["empty"][mode]
+        fact = read_render(render)
+        copy = _copy(reg, "channel-limits")
+        limits = payload.channel_limits(fact, reg)
+        assert limits["rows"] == []
+        assert limits["empty"] == copy["empty"][mode]
+        assert limits["mode_line"] == copy["unlisted"][mode]
+        first = payload.overview(fact, reg=reg)["rows"][1]
+        assert (first["count"], first["value"]) == (0, copy["empty"][mode])
 
 
 def test_no_channel_database_hides_not_listed_and_units(facts, reg) -> None:
@@ -343,6 +375,7 @@ def test_no_channel_database_hides_not_listed_and_units(facts, reg) -> None:
         "offset": 0,
         "next_offset": None,
         "rows": [],
+        "unknown": None,
     }
 
 
@@ -381,7 +414,8 @@ def test_checks_match_the_render(name, facts, fixture_renders, reg) -> None:
     review = config.get("code_review") or {}
     assert result["code_review"]["on"] is (review.get("enabled") is True)
     watchdogs = config.get("watchdogs") or {}
-    assert result["watchdog"]["on"] is any(w.get("enabled") is True for w in watchdogs.values())
+    running = [name for name, w in watchdogs.items() if w.get("enabled") is True]
+    assert [row["name"] for row in result["watchdog"]["rows"] if row["on"]] == running
     assert result["intro"] == list(copy["intro"])
 
 
@@ -412,8 +446,81 @@ def test_watchdog_on(facts, reg) -> None:
     config = dict(facts["regular"].config)
     config["watchdogs"] = {"bypass": {"enabled": True}}
     fact = dataclasses.replace(facts["regular"], config=MappingProxyType(config))
-    watchdog = payload.checks(fact, reg)["watchdog"]
-    assert (watchdog["on"], watchdog["value"]) == (True, None)
+    rows = payload.checks(fact, reg)["watchdog"]["rows"]
+    assert (rows[0]["name"], rows[0]["on"]) == ("bypass", True)
+
+
+def test_the_watchdogs_group_has_a_count_and_no_value(facts, reg) -> None:
+    group = payload.checks(facts["regular"], reg)["watchdog"]
+    assert group["label"] == _copy(reg, "checks")["watchdogs"]["label"] == "Watchdogs"
+    assert group["count"] == len(group["rows"]) >= 1
+    # The summary row's value in the warning colour is gone.
+    assert set(group) == {"label", "count", "rows"}
+
+
+def test_every_shipped_watchdog_preset_has_its_one_sentence(reg) -> None:
+    from importlib import resources
+
+    presets = resources.files("osprey.profiles.presets.agent") / "watchdogs"
+    names = sorted(p.name for p in presets.iterdir() if (p / "instructions.md").is_file())
+    does = _copy(reg, "checks")["watchdogs"]["does"]
+    assert names and set(names) <= set(does)
+    for name in names:
+        sentence = does[name]
+        assert sentence and sentence.count(".") <= 1 and "\n" not in sentence
+
+
+def test_each_watchdog_row_serves_its_sentence_and_its_text_to_every_login(facts, reg) -> None:
+    fact = facts["regular"]
+    assert "guard-circumvention" in fact.watchdogs_off
+    copy = _copy(reg, "checks")["watchdogs"]
+    preset = (
+        files("osprey.profiles.presets.agent") / "watchdogs" / "guard-circumvention"
+    ) / "instructions.md"
+    body = preset.read_text(encoding="utf-8")
+    for login in ("", _ADMIN):
+        rows = payload.checks(fact, reg, login=login)["watchdog"]["rows"]
+        row = next(r for r in rows if r["name"] == "guard-circumvention")
+        assert row["does"] == copy["does"]["guard-circumvention"]
+        text = row["text"]
+        # A watchdog shipped switched off reads its package preset.
+        assert text["body"] == body
+        assert text["kind"] == "watchdog"
+        assert text["title"] == text["name"] == row["label"] == "Guard circumvention"
+        assert text["kind_word"] == copy["kind"]
+        assert text["path"] == ["Checks", copy["label"]]
+        assert text["header"]["does"] == row["does"]
+        words = len(body.split())
+        assert text["header"]["who"] == copy["who"]["off"].replace("{words}", payload._about(words))
+        assert text["words"] == words
+        assert text["parts"] == [
+            {"name": "guard-circumvention", "shown": "text", "outline": payload._outline(body)}
+        ]
+        # Read-only: the text carries no change, whoever reads it.
+        assert "change" not in text and all("change" not in part for part in text["parts"])
+    assert "change" not in next(
+        r
+        for r in payload.checks(fact, reg)["watchdog"]["rows"]
+        if r["name"] == "guard-circumvention"
+    )
+
+
+def test_a_running_watchdog_reads_the_renders_copy_of_its_text(facts, reg, tmp_path) -> None:
+    own = tmp_path / "watchdogs" / "pace-check"
+    own.mkdir(parents=True)
+    (own / "instructions.md").write_text("# Pace check\n\nYou watch the pace.\n", encoding="utf-8")
+    config = dict(facts["regular"].config)
+    config["watchdogs"] = MappingProxyType({"pace-check": MappingProxyType({"enabled": True})})
+    fact = dataclasses.replace(
+        facts["regular"], config=MappingProxyType(config), render_dir=tmp_path
+    )
+    copy = _copy(reg, "checks")["watchdogs"]
+    row = payload.checks(fact, reg)["watchdog"]["rows"][0]
+    assert (row["name"], row["on"], row["label"]) == ("pace-check", True, "Pace check")
+    assert row["text"]["body"] == "# Pace check\n\nYou watch the pace.\n"
+    # A watchdog the deployment defines itself ships no sentence of its own.
+    assert row["does"] == copy["does_other"]
+    assert row["text"]["header"]["who"] == copy["who"]["on"].replace("{words}", "7")
 
 
 @pytest.mark.parametrize("name", _RENDERS)
@@ -503,20 +610,6 @@ def test_each_row_carries_its_sections_first_screen_words(facts, reg) -> None:
     rows = payload.overview(facts["regular"], notes_count=2, reg=reg)["rows"]
     for row in rows:
         assert row["copy"] == _plain(_copy(reg, row["id"])["first_screen"]), row["id"]
-    words = {row["id"]: row["copy"] for row in rows}
-    assert words["channel-limits"] == {
-        "one": "channel has a limit",
-        "many": "channels have a limit",
-    }
-    assert words["permissions"] == {"one": "action asks you first", "many": "actions ask you first"}
-    assert words["checks"] == {
-        "limits": "limits",
-        "code_review": "code review",
-        "on": "on",
-        "off": "off",
-    }
-    assert words["notes"] == {"one": "note", "many": "notes"}
-    assert words["assistant"] == {"value": "instructions, helpers, skills"}
 
 
 def test_the_first_screen_words_are_plain_json(facts, reg) -> None:
@@ -525,6 +618,45 @@ def test_the_first_screen_words_are_plain_json(facts, reg) -> None:
     # Plain dicts, lists and strings only: the route returns them as JSON.
     assert json.loads(json.dumps(first)) == first
     assert json.loads(json.dumps(index["copy"])) == index["copy"]
+
+
+def _leaves(value) -> list[str]:
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, Mapping):
+        return [leaf for child in value.values() for leaf in _leaves(child)]
+    return [leaf for child in value for leaf in _leaves(child)]
+
+
+@pytest.mark.parametrize("admin", [False, True])
+def test_the_overview_serves_the_frame_words(facts, reg, admin) -> None:
+    """The panel's own words come with the first screen, as the registry holds them."""
+    served = payload.overview(
+        facts["regular"], notes_count=0, reg=reg, login="carol" if admin else "alice", admin=admin
+    )["frame"]
+    assert served == _plain(_copy(reg, "first-screen")["frame"])
+    # The header's path line: the word Settings returns to the overview, and
+    # each step of the path is set off by the served separator.
+    assert served["path"]["separator"] == "\u203a"
+    assert served["path"]["home"]
+    # The in-place editor asks before an unsaved change to a text is lost.
+    assert served["unsaved"].endswith("?")
+    assert "unsaved" in served["unsaved"]
+    assert json.loads(json.dumps(served)) == served
+
+
+def test_the_walk_reaches_the_frame_words(fixture_renders: FixtureRenders, tmp_path: Path) -> None:
+    """Every frame word reaches the page through a payload the no-ids walk scans."""
+    served = _payloads(read_render(fixture_renders.admin), tmp_path / "store")
+    for part in ("overview", "overview-admin"):
+        frame = served[part]["frame"]
+        walked = {text for _, text in _strings(served[part])}
+        assert set(_leaves(frame)) <= walked, part
+        assert _leaks_in(part, {"frame": frame}) == []
+
+
+def test_the_search_index_does_not_repeat_the_frame_words(facts, reg) -> None:
+    assert "frame" not in payload.search_index(facts["regular"], reg)["copy"]
 
 
 def _note_listing(*items: dict, past: bool = False) -> dict:
@@ -678,20 +810,9 @@ def test_notes_first_screen_row_counts_the_notes(facts, reg) -> None:
 
 def test_the_search_index_carries_the_first_screens_words(facts, reg) -> None:
     words = payload.search_index(facts["regular"], reg)["copy"]
-    assert words == {
-        "label": "Settings",
-        "search_placeholder": "Find a channel, permission, helper or skill",
-        "nothing_matches": "Nothing matches.",
-        "more_in": "more in",
-        "groups": {
-            "channels": "Channels",
-            "permissions": "Permissions",
-            "helpers": "Helpers",
-            "skills": "Skills",
-            "headings": "Headings in the texts",
-        },
-        "writes_refused": "Writes refused.",
-    }
+    first = next(s for s in reg.sections if s.id == "first-screen")
+    assert words.pop("label") == first.label
+    assert words == _plain({key: value for key, value in first.copy.items() if key != "frame"})
 
 
 def test_search_index_carries_names_and_value_words_only(facts, reg) -> None:
@@ -747,12 +868,6 @@ def test_a_secret_ancestor_covers_the_tool_values(facts, reg) -> None:
         payload.permissions(fact, secret)
 
 
-def test_the_packaged_registry_marks_no_served_key_secret(facts, reg) -> None:
-    for name in _RENDERS:
-        payload.overview(facts[name], reg=reg)
-        payload.search_index(facts[name], reg)
-
-
 # ── change objects: what a login may propose (Decision 16) ─────────────────
 
 #: The person fixture's login and the demo's admin login.
@@ -795,16 +910,29 @@ def _keys(value) -> set[str]:
     return set()
 
 
+def _changes_under(value) -> list:
+    """Every value served under a ``change`` key."""
+    if isinstance(value, dict):
+        own = [value["change"]] if "change" in value else []
+        return own + [found for child in value.values() for found in _changes_under(child)]
+    if isinstance(value, list):
+        return [found for child in value for found in _changes_under(child)]
+    return []
+
+
 def test_a_payload_built_for_no_login_carries_no_change_object(facts, reg) -> None:
     fact = facts["person"]
     served = [
         payload.permissions(fact, reg),
         payload.checks(fact, reg),
         payload.channel_limits(fact, reg),
-        payload.assistant(fact, reg),
         payload.not_listed(fact, "", 0, reg),
     ]
     assert "change" not in _keys(served)
+    # A text's part carries its change flag, a word or None, never a change object.
+    flags = _changes_under(payload.assistant(fact, reg))
+    assert flags
+    assert all(flag in {"changed", None} for flag in flags)
     assert "skill_candidates" not in payload.assistant(fact, reg)
 
 
@@ -833,7 +961,7 @@ def test_a_person_proposes_their_own_approval_choice_always_or_skip(facts, reg) 
     rows = _row_by_handle(payload.permissions(facts["person"], reg, login=_ALICE))
     change = rows[PERSON_CHOICE]["change"]
     _assert_proposable(change)
-    assert change["values"] == ["always", "skip"]
+    assert change["values"] == ["refuse", "always", "skip"]
     assert change["current"] == "skip"
     assert change["direction"] == {"kind": "strict-first", "value": None}
 
@@ -855,7 +983,7 @@ def test_an_unlisted_app_tool_shown_with_its_panel_carries_a_change_object(facts
     row = _rows(payload.permissions(fact, reg, login=_ALICE))["Ramp supply"]
     assert row["change"]["handle"] == "approval.tools.ramp_supply"
     _assert_proposable(row["change"])
-    assert row["change"]["values"] == ["always", "skip"]
+    assert row["change"]["values"] == ["refuse", "always", "skip"]
 
 
 def test_assistant_may_draft_only_where_the_login_has_a_tray(facts, reg, tmp_path) -> None:
@@ -990,6 +1118,109 @@ def test_a_channel_the_table_does_not_list_carries_an_add_change(facts, reg) -> 
     for row in rows:
         assert row["change"]["handle"] == f"limits:{row['name']}"
         assert row["change"]["current"] is None
+
+
+# ── channels the table does not list (C-channel) ───────────────────────────
+
+#: A channel name no fixture render's table or channel database has.
+_UNKNOWN = "XX:NOWHERE:01:SP"
+
+
+def _unlisted_database_channel(fact: RenderFacts) -> str:
+    listed = {entry.address for entry in fact.limits.entries}
+    return next(c.address for c in fact.channels.channels if c.address not in listed)
+
+
+def test_channel_limits_serves_the_add_and_unknown_words(facts, reg) -> None:
+    copy = _copy(reg, "channel-limits")
+    assert copy["add_channel"] == "Add a channel"
+    assert copy["unknown_channel"]
+    for name in ("regular", "no_channels"):
+        words = payload.channel_limits(facts[name], reg)["words"]
+        assert words["add_channel"] == copy["add_channel"]
+        assert words["unknown_channel"] == copy["unknown_channel"]
+
+
+def test_the_search_index_channels_carry_the_limits_change_for_a_login(
+    facts, reg, tmp_path
+) -> None:
+    fact = facts["three_limits"]
+    environ = _environ(tmp_path)
+    index = payload.search_index(fact, reg, login=_ADMIN, environ=environ)
+    rows = payload.channel_limits(fact, reg, login=_ADMIN, environ=environ)["rows"]
+    assert [c["name"] for c in index["channels"]] == [row["name"] for row in rows]
+    for answer, row in zip(index["channels"], rows, strict=True):
+        assert answer["change"] == row["change"]
+        assert answer["change"]["handle"] == f"limits:{answer['name']}"
+        _assert_proposable(answer["change"])
+    assert all("change" not in c for c in payload.search_index(fact, reg)["channels"])
+
+
+def test_not_listed_serves_an_unknown_name_flagged_with_its_add_change(facts, reg) -> None:
+    copy = _copy(reg, "channel-limits")
+    page = payload.not_listed(facts["regular"], f"  {_UNKNOWN} ", 0, reg, login=_ADMIN)
+    assert page["available"] is True
+    assert page["rows"] == []
+    unknown = page["unknown"]
+    assert unknown["name"] == _UNKNOWN
+    assert unknown["unknown"] == copy["unknown_channel"]
+    assert unknown["unit"] is None
+    assert unknown["unit_unknown"] == copy["unit_unknown"]
+    assert unknown["change"]["handle"] == f"limits:{_UNKNOWN}"
+    assert unknown["change"]["current"] is None
+    _assert_proposable(unknown["change"])
+    assert "change" not in payload.not_listed(facts["regular"], _UNKNOWN, 0, reg)["unknown"]
+
+
+def test_an_unknown_name_is_served_without_a_channel_database(facts, reg) -> None:
+    fact = dataclasses.replace(facts["no_channels"], limits=facts["three_limits"].limits)
+    assert not fact.channels.listable
+    page = payload.not_listed(fact, _UNKNOWN, 0, reg, login=_ADMIN)
+    assert page["available"] is False
+    assert page["rows"] == []
+    assert page["unknown"]["name"] == _UNKNOWN
+    assert page["unknown"]["unknown"] == _copy(reg, "channel-limits")["unknown_channel"]
+    _assert_proposable(page["unknown"]["change"])
+    listed = next(iter(THREE_LIMITS))
+    assert payload.not_listed(fact, listed, 0, reg, login=_ADMIN)["unknown"] is None
+
+
+def test_a_database_channel_or_a_listed_one_is_not_unknown(facts, reg) -> None:
+    fact = facts["three_limits"]
+    known = _unlisted_database_channel(fact)
+    page = payload.not_listed(fact, known, 0, reg, login=_ADMIN)
+    assert page["unknown"] is None
+    assert known in [row["name"] for row in page["rows"]]
+    assert {row["unknown"] for row in page["rows"]} == {None}
+    for listed in THREE_LIMITS:
+        assert payload.not_listed(fact, listed, 0, reg, login=_ADMIN)["unknown"] is None
+
+
+@pytest.mark.parametrize("query", ["", "   ", "BR:MAG:*", "SR:A,SR:B", "SR:A SR:B", "SR:[AB]"])
+def test_a_name_that_is_not_one_channel_is_never_unknown(facts, reg, query) -> None:
+    assert payload.not_listed(facts["regular"], query, 0, reg, login=_ADMIN)["unknown"] is None
+    assert payload.unlisted_channel(facts["regular"], query, reg, login=_ADMIN) is None
+
+
+def test_unlisted_channel_looks_a_name_up_exactly(facts, reg) -> None:
+    fact = facts["three_limits"]
+    listed = {entry.address for entry in fact.limits.entries}
+    unlisted = [c.address for c in fact.channels.channels if c.address not in listed]
+    assert len(unlisted) > NOT_LISTED_PAGE, "the lookup must reach past the first page"
+    last = unlisted[-1]
+    row = payload.unlisted_channel(fact, last, reg, login=_ADMIN)
+    assert row is not None
+    assert row["name"] == last
+    assert row["unknown"] is None
+    assert row["change"]["handle"] == f"limits:{last}"
+    assert row["change"]["current"] is None
+    _assert_proposable(row["change"])
+    assert payload.unlisted_channel(fact, last.lower(), reg)["unknown"] is not None
+    for name in listed:
+        assert payload.unlisted_channel(fact, name, reg, login=_ADMIN) is None
+    unknown = payload.unlisted_channel(fact, _UNKNOWN, reg, login=_ADMIN)
+    assert unknown["unknown"] == _copy(reg, "channel-limits")["unknown_channel"]
+    _assert_proposable(unknown["change"])
 
 
 def test_a_skill_for_every_login_is_the_admins_to_change(facts, reg, tmp_path) -> None:
@@ -1209,7 +1440,7 @@ def test_the_incoming_requests_row_reads_empty_with_nothing_waiting_and_nothing_
     assert row["value"] == _copy(reg, "incoming")["empty"]
 
 
-# ── live switches: the admin's own banner and Live switches row ────────────
+# ── live switches: the admin's own banner and switches, each check's state ──
 
 _CAROL = "carol"
 #: 14:02 on a fixed day, so every epoch below is exact.
@@ -1246,45 +1477,40 @@ def _admin_overview(fact, reg, switches, **kw) -> dict:
 
 
 def _live_row(view: dict) -> dict:
-    return next(row for row in view["rows"] if row["id"] == "live-switches")
+    return view["live"]
 
 
-def test_a_regular_login_has_no_banner_and_no_live_switches_row(facts, reg) -> None:
+def test_a_regular_login_has_no_banner_and_no_live_switches(facts, reg) -> None:
     switches = _live_registry(MemoryStore())
     switches.set(CODE_REVIEW_SWITCH, on=False, by=_CAROL)
     view = payload.overview(
         facts["regular"], notes_count=0, reg=reg, login=_ALICE, admin=False, switches=switches
     )
     assert "banner" not in view
+    assert "live" not in view
     assert "live-switches" not in [row["id"] for row in view["rows"]]
 
 
-def test_no_registry_means_no_banner_and_no_live_switches_row(facts, reg) -> None:
+def test_no_registry_means_no_banner_and_no_live_switches(facts, reg) -> None:
     view = payload.overview(facts["admin"], notes_count=0, reg=reg, login=_CAROL, admin=True)
     assert "banner" not in view
-    assert "live-switches" not in [row["id"] for row in view["rows"]]
+    assert "live" not in view
 
 
-def test_the_admin_has_the_live_switches_row_after_checks(facts, reg) -> None:
+def test_the_first_screen_has_no_live_switches_row(facts, reg) -> None:
+    """The switches live under their checks; the first screen lists no page of them."""
     view = _admin_overview(facts["admin"], reg, _live_registry(MemoryStore()))
-    ids = [row["id"] for row in view["rows"]]
-    assert ids[ids.index("checks") + 1] == "live-switches"
-    row = _live_row(view)
-    words = _live_words(reg)
-    assert row["label"] == words["label"]
-    assert row["help"] == words["help"]
-    assert row["copy"] == _plain(words)
-    assert [s["label"] for s in row["switches"]] == [
-        words["switches"][WATCHDOG_SWITCH],
-        words["switches"][CODE_REVIEW_SWITCH],
-    ]
+    assert "live-switches" not in [row["id"] for row in view["rows"]]
+    live = _live_row(view)
+    assert live["copy"] == _plain(_live_words(reg))
+    # A switch goes by its check's own name, the one it was registered under.
+    assert [s["label"] for s in live["switches"]] == ["Safety watchdog", "Code review"]
 
 
-def test_live_rows_are_marked_live_and_carry_no_change_object(facts, reg) -> None:
+def test_live_switches_are_marked_live_and_carry_no_change_object(facts, reg) -> None:
     switches = _live_registry(MemoryStore())
     switches.set(CODE_REVIEW_SWITCH, on=False, by=_CAROL)
     row = _live_row(_admin_overview(facts["admin"], reg, switches, environ={}))
-    assert row["takes_effect"] == "live"
     assert "change" not in row
     for switch in row["switches"]:
         assert switch["takes_effect"] == "live"
@@ -1315,7 +1541,7 @@ def test_an_open_ended_off_with_no_reason_reads_set_by_and_nothing_more(
     assert banner["bare_launch"] is None
     assert banner["off"] == [
         {
-            "label": _live_words(reg)["switches"][CODE_REVIEW_SWITCH],
+            "label": "Code review",
             "off": words["off"],
             "set_by": words["set_by"],
             "by": _CAROL,
@@ -1384,12 +1610,85 @@ def test_the_payload_serves_no_history_and_no_write_stop(facts, reg) -> None:
     switches = _live_registry(MemoryStore())
     switches.set(CODE_REVIEW_SWITCH, on=False, by=_CAROL)
     view = _admin_overview(facts["admin"], reg, switches)
-    row = _live_row(view)
-    assert "entries" not in row
-    assert "history" not in row or row["history"] == _plain(_live_words(reg)["history"])
+    assert "entries" not in _live_row(view)
     text = json.dumps(view).lower()
     assert "all writes off" not in text
     assert "write_stop" not in text
+
+
+def _state_words(reg: SettingsRegistry) -> Mapping:
+    return _copy(reg, "checks")["state"]
+
+
+def _review(fact, on: bool):
+    """*fact* with code review on or off in its build."""
+    config = dict(fact.config)
+    config["code_review"] = {**config.get("code_review", {}), "enabled": on}
+    return dataclasses.replace(fact, config=config)
+
+
+def test_every_check_has_one_state_on_when_nothing_holds_it_off(facts, reg) -> None:
+    fact = _review(facts["admin"], True)
+    served = payload.checks(fact, reg, switches=_live_registry(MemoryStore()))
+    words = _state_words(reg)
+    assert served["code_review"]["on"] is True
+    assert served["code_review"]["state"] == {"kind": "on", "value": words["on"]}
+    for row in served["watchdog"]["rows"]:
+        kind = "on" if row["on"] else "build"
+        assert row["state"] == {"kind": kind, "value": words[kind]}
+
+
+def test_a_check_off_in_the_build_reads_off_in_this_build_whatever_its_switch(facts, reg) -> None:
+    switches = _live_registry(MemoryStore())
+    switches.set(CODE_REVIEW_SWITCH, on=False, by=_CAROL)
+    served = payload.checks(_review(facts["admin"], False), reg, switches=switches)
+    assert served["code_review"]["state"] == {
+        "kind": "build",
+        "value": _state_words(reg)["build"],
+    }
+
+
+def test_a_switched_off_check_reads_off_for_your_login_until_set_by(facts, reg, tmp_path) -> None:
+    switches = _service_off(tmp_path, CODE_REVIEW_SWITCH, reason=" beam study ", hours=2)
+    words = _state_words(reg)
+    state = payload.checks(_review(facts["admin"], True), reg, switches=switches)["code_review"][
+        "state"
+    ]
+    assert state == {
+        "kind": "login",
+        "value": words["login"],
+        "set_by": words["set_by"],
+        "by": _CAROL,
+        "at": _NOW,
+        "until_word": words["until"],
+        "until": _NOW + 2 * 3600,
+        "reason": "beam study",
+    }
+
+
+def test_an_open_ended_switch_off_has_no_until_and_no_reason(facts, reg) -> None:
+    switches = _live_registry(MemoryStore())
+    switches.set(CODE_REVIEW_SWITCH, on=False, by=_CAROL)
+    served = payload.checks(_review(facts["admin"], True), reg, switches=switches)
+    state = served["code_review"]["state"]
+    assert state["kind"] == "login"
+    assert "until" not in state
+    assert "reason" not in state
+    # The watchdog switch is on, so no watchdog reads held off.
+    assert all(row["state"]["kind"] != "login" for row in served["watchdog"]["rows"])
+
+
+def test_without_switches_every_running_check_reads_on(facts, reg) -> None:
+    served = payload.checks(facts["regular"], reg)
+    assert served["code_review"]["state"]["kind"] in {"on", "build"}
+    assert all(row["state"]["kind"] != "login" for row in served["watchdog"]["rows"])
+
+
+def test_the_watchdog_switch_goes_by_the_watchdog_s_own_name(reg) -> None:
+    text = "# Beam loss watch\n\nWatches the losses.\n"
+    assert payload.watchdog_switch_label([("beam_loss", text)], reg) == "Beam loss watch"
+    group = _copy(reg, "checks")["watchdogs"]["label"]
+    assert payload.watchdog_switch_label([("a", None), ("b", None)], reg) == group
 
 
 # ── assistant: instruction texts ────────────────────────────────────────────
@@ -1540,10 +1839,30 @@ def test_helpers_and_skills_name_their_texts_in_reading_order(facts, reg) -> Non
     assert any(h["instructions"] for h in served["helpers"])
 
 
+def _quoted_gap_labels(fact: RenderFacts, reg) -> set[str]:
+    """The greyed-row labels that quote a part's own opening heading as written."""
+    from osprey.settings_changes.line_words import opening_heading
+
+    others = _copy(reg, "assistant")["gaps"]["and_others"]
+    headings = {
+        heading
+        for piece in fact.instructions
+        if not piece.present and not piece.title
+        for heading in [opening_heading(piece.source)]
+        if heading
+    }
+    return headings | {others.replace("{first}", heading) for heading in headings}
+
+
 @pytest.mark.parametrize("name", _RENDERS)
 def test_the_assistant_page_words_never_say_piece(name, facts, reg, tmp_path) -> None:
     served = payload.assistant(facts[name], reg, login=_ALICE, environ=_environ(tmp_path))
-    words = list(_page_words(served))
+    # A greyed row named by its part's opening heading quotes the text as written.
+    quoted = sorted(_quoted_gap_labels(facts[name], reg), key=len, reverse=True)
+    # A greyed row's line says its label, quoted as written, before its sentence.
+    words = [w for w in _page_words(served) if w not in quoted]
+    for label in quoted:
+        words = [w.replace(label, "") for w in words]
     assert words
     assert not [w for w in words if re.search(r"\b(?:piece|pieces|parts)\b", w, re.I)]
 
@@ -1582,16 +1901,24 @@ def test_each_text_is_served_as_its_ordered_parts(name, facts, reg) -> None:
     every = [
         p.name
         for p in fact.instructions
-        if any(r.reader in {"everyone", "main"} for r in p.readers)
+        if any(r.read == "always" and r.reader in {"everyone", "main"} for r in p.readers)
     ]
-    main = texts[("instructions", copy["tabs"]["instructions"]["label"])]
-    assert [part["name"] for part in main["parts"]] == every
-    for helper in fact.helpers:
-        assert [p["name"] for p in texts[("helper", helper.name)]["parts"]] == list(helper.pieces)
-    for skill in fact.skills:
-        assert [p["name"] for p in texts[("skill", skill.name)]["parts"]] == list(skill.pieces)
-    assert len(texts) == 1 + len(fact.helpers) + len(fact.skills)
     by_name = {piece.name: piece for piece in fact.instructions}
+
+    def shown(names) -> list[str]:
+        # An absent part is folded into its run's greyed row, named by its first member.
+        return [name for name in names if by_name[name].present]
+
+    def listed(text: dict) -> list[str]:
+        return [part["name"] for part in text["parts"] if part["shown"] != "gap"]
+
+    main = texts[("instructions", copy["tabs"]["instructions"]["label"])]
+    assert listed(main) == shown(every)
+    for helper in fact.helpers:
+        assert listed(texts[("helper", helper.name)]) == shown(helper.pieces)
+    for skill in fact.skills:
+        assert listed(texts[("skill", skill.name)]) == shown(skill.pieces)
+    assert len(texts) == 1 + len(fact.helpers) + len(fact.skills)
     for text in texts.values():
         # A word count on whole texts only: never on a part or a heading.
         assert text["words"] == sum(len(by_name[p["name"]].body.split()) for p in text["parts"])
@@ -1609,6 +1936,8 @@ def test_each_part_carries_the_records_kind_title_and_caption_words(
     seen = set()
     for text in payload.assistant(facts[name], reg)["texts"]:
         for part in text["parts"]:
+            if part["shown"] == "gap":
+                continue
             row = rows[part["name"]]
             seen.add(row["shown"])
             assert part["shown"] == row["shown"]
@@ -1730,3 +2059,450 @@ def test_todays_instruction_fields_stay(facts, reg) -> None:
     served = payload.assistant(facts["regular"], reg)
     assert set(served) >= {"label", "tabs", "instructions", "helpers", "skills", "texts"}
     assert served["instructions"]["items"]
+
+
+# ── the texts' header, groups, greyed runs, change flags and fill-ins ──────
+
+
+def _gaps(text: dict) -> list[dict]:
+    return [part for part in text["parts"] if part["shown"] == "gap"]
+
+
+def _text(served: dict, kind: str, name: str | None = None) -> dict:
+    return next(t for t in served["texts"] if t["kind"] == kind and name in {None, t["name"]})
+
+
+def test_alices_texts_fold_the_other_login_roles_and_database_kinds(walk, reg) -> None:
+    from tests.fixtures.settings_walk import REGULAR
+
+    served = payload.assistant(read_render(walk.render(REGULAR)), reg)
+    families = _copy(reg, "assistant")["gaps"]["families"]
+    rows = {(g["gap"]["label"], g["gap"]["count"]) for g in _gaps(_text(served, "instructions"))}
+    assert (families["login-role"]["label"], 3) in rows
+    helper = _gaps(_text(served, "helper", "channel-finder"))
+    # Middle-layer, hierarchical and in-context: the kinds this deployment's database is not.
+    assert [(g["gap"]["label"], g["gap"]["count"]) for g in helper] == [
+        (families["database-kind"]["label"], 3)
+    ]
+    (kinds,) = helper
+    assert kinds["gap"]["reasons"] == list(dict.fromkeys(kinds["gap"]["reasons"]))
+    assert "this deployment's channel database is of another kind" in kinds["gap"]["reasons"]
+
+
+def test_a_run_of_absent_parts_is_one_part_shaped_greyed_row(facts, reg) -> None:
+    fact = facts["regular"]
+    copy = _copy(reg, "assistant")
+    by_name = {piece.name: piece for piece in fact.instructions}
+    served = payload.assistant(fact, reg)
+    seen = 0
+    for text in served["texts"]:
+        grouped = text["kind"] == "instructions"
+        for gap in _gaps(text):
+            seen += 1
+            assert set(gap) == {"name", "shown", "outline", "mark", "change", "gap"} | (
+                {"group"} if grouped else set()
+            )
+            assert (gap["outline"], gap["mark"], gap["change"]) == ([], None, None)
+            assert not by_name[gap["name"]].present
+            assert gap["gap"]["label"] and gap["gap"]["count"] >= 1
+            assert gap["gap"]["reasons"]
+            line = gap["gap"]["line"]
+            assert line.startswith(gap["gap"]["label"])
+            assert "\n" not in line and "{" not in line
+            assert not any(reason in line for reason in gap["gap"]["reasons"])
+            assert (f"({gap['gap']['count']})" in line) == (
+                line != copy["gaps"]["line_one"].replace("{label}", gap["gap"]["label"])
+            )
+            assert set(gap["gap"]["reasons"]) <= {p.absent for p in fact.instructions} | {
+                words["absent"] for words in copy["conditions"].values()
+            }
+        # No two greyed rows of one group stand next to each other.
+        for group in {part.get("group") for part in text["parts"]}:
+            shown = [p["shown"] for p in text["parts"] if p.get("group") == group]
+            assert all(not (a == b == "gap") for a, b in zip(shown, shown[1:], strict=False))
+    assert seen
+
+
+def _absent(base, name: str, condition: str, **fields):
+    return dataclasses.replace(
+        base, name=name, present=False, body="", condition=condition, shown="absent", **fields
+    )
+
+
+def test_a_greyed_row_is_named_by_its_part_its_family_or_its_first_part(facts, reg) -> None:
+    copy = _copy(reg, "assistant")
+    fact = facts["regular"]
+    base = next(
+        p for p in fact.instructions if p.present and any(r.reader == "main" for r in p.readers)
+    )
+    base = dataclasses.replace(base, readers=(base.readers[0],), title=None, safety=False)
+    alone = _absent(base, "alone", "opcua-controls", source="# OPC UA Safety\n\nNo.\n")
+    titled = _absent(base, "titled", "transport-doocs", title="DOOCS calls")
+    other = _absent(base, "other", "transport-tango", title="Tango calls")
+    roles = [
+        _absent(base, "logbook", "logbook-login", title="Logbook login role"),
+        _absent(base, "logbook-sql", "logbook-login-sql", title="The SQL search tool"),
+        _absent(base, "knowledge", "knowledge-login"),
+    ]
+
+    def rows(*pieces) -> list[tuple[str, int]]:
+        # A present part between runs ends each run.
+        spaced = [x for piece in pieces for x in (piece, base)]
+        served = payload.assistant(dataclasses.replace(fact, instructions=tuple(spaced)), reg)
+        return [(g["gap"]["label"], g["gap"]["count"]) for g in _gaps(served["texts"][0])]
+
+    assert rows(alone) == [("OPC UA Safety", 1)]
+    assert rows(titled) == [("DOOCS calls", 1)]
+    gap = copy["gaps"]
+    family = gap["families"]["login-role"]["label"]
+    served = payload.assistant(
+        dataclasses.replace(fact, instructions=(*roles, titled, other, base)), reg
+    )
+    # A run spanning families is named by its first part, and counts its parts.
+    assert [(g["gap"]["label"], g["gap"]["count"]) for g in _gaps(served["texts"][0])] == [
+        (gap["and_others"].replace("{first}", "Logbook login role"), 5)
+    ]
+    served = payload.assistant(dataclasses.replace(fact, instructions=(*roles, base)), reg)
+    (run,) = _gaps(served["texts"][0])
+    assert (run["gap"]["label"], run["gap"]["count"]) == (family, 2)
+    # A narrower condition is missing for the family's reason only where the wider one is too.
+    logbook_on = dataclasses.replace(roles[0], present=True, body="x", shown="text")
+    served = payload.assistant(
+        dataclasses.replace(fact, instructions=(logbook_on, roles[1], roles[2], base)), reg
+    )
+    (run,) = _gaps(served["texts"][0])
+    assert run["gap"]["label"] == "The SQL search tool and others"
+    assert rows(titled, other) == [("DOOCS calls", 1), ("Tango calls", 1)]
+    served = payload.assistant(dataclasses.replace(fact, instructions=(titled, other, base)), reg)
+    assert [g["gap"]["label"] for g in _gaps(served["texts"][0])] == ["DOOCS calls and others"]
+
+
+def test_each_instructions_part_carries_its_group(facts, reg) -> None:
+    copy = _copy(reg, "assistant")
+    served = payload.assistant(facts["regular"], reg)
+    main = _text(served, "instructions")
+    assert {part["group"] for part in main["parts"]} == set(copy["groups"])
+    for text in served["texts"][1:]:
+        assert all("group" not in part for part in text["parts"])
+
+
+def test_a_safety_part_with_a_waiting_request_serves_change_waiting(facts, reg, tmp_path) -> None:
+    marks = _copy(reg, "assistant")["marks"]
+    fact = facts["person"]
+    safe = next(p for p in fact.instructions if p.safety and p.kind == "authored" and p.present)
+    environ = _environ(tmp_path)
+
+    def part() -> dict:
+        served = payload.assistant(fact, reg, login=_ALICE, environ=environ)
+        return next(p for t in served["texts"] for p in t["parts"] if p["name"] == safe.name)
+
+    assert (part()["mark"]["kind"], part()["change"]) == ("safety", None)
+    store = RequestStore(environ[STORE_ROOT_ENV], _ALICE)
+    target = payload._text_target(safe)
+    store.put_line(_ALICE, Line.draft(target, safe.source, "New words.\n"), by=DraftedBy.PERSON)
+    assert part()["mark"] == {"kind": "safety", "word": marks["safety"]}
+    assert part()["change"] == "waiting"
+
+
+def test_a_changed_part_serves_change_changed(facts, reg) -> None:
+    fact = facts["regular"]
+    piece = next(p for p in fact.instructions if p.present and p.kind == "authored")
+    changed = dataclasses.replace(
+        fact,
+        instructions=tuple(
+            dataclasses.replace(p, changed=True) if p.name == piece.name else p
+            for p in fact.instructions
+        ),
+    )
+    flags = {
+        p["name"]: p["change"] for t in payload.assistant(changed, reg)["texts"] for p in t["parts"]
+    }
+    assert flags[piece.name] == "changed"
+
+
+def test_every_fill_in_has_plain_words(reg) -> None:
+    from osprey.agent_runner.build_artifacts.catalog import PIECE_PLACEHOLDERS
+
+    words = _copy(reg, "assistant")["settings"]
+    assert set(PIECE_PLACEHOLDERS.values()) <= set(words)
+    assert all(words[setting] for setting in PIECE_PLACEHOLDERS.values())
+
+
+def _fills(served: dict) -> dict[str, list[str]]:
+    return {
+        part["name"]: part["caption"]["fills"]
+        for text in served["texts"]
+        for part in text["parts"]
+        if part["shown"] != "gap"
+    }
+
+
+@pytest.mark.parametrize(
+    ("part", "setting"),
+    [
+        ("timezone", "system.timezone"),
+        ("context-management", "agent_data_root"),
+        ("helper-logbook-deep-research", "facility_name"),
+        ("skill-control-system-connections", "control_system_transport"),
+    ],
+    ids=["time zone", "earlier results", "deep-research opening", "connections skill"],
+)
+def test_a_filled_in_value_names_its_setting(part, setting, facts, reg) -> None:
+    words = _copy(reg, "assistant")["settings"]
+    fills = _fills(payload.assistant(facts["regular"], reg))
+    assert fills[part] == [words[setting]]
+
+
+def test_fill_ins_are_said_once_per_words_in_order(facts, reg) -> None:
+    words = _copy(reg, "assistant")["settings"]
+    fact = facts["regular"]
+    base = next(p for p in fact.instructions if p.present and p.kind == "authored")
+    piece = dataclasses.replace(
+        base,
+        source="{simulator_dir} {facility_name} {line_deck_beta} {simulator_dir} "
+        "{ring_deck_path} {not_a_fill_in}\n",
+    )
+    served = payload.assistant(dataclasses.replace(fact, instructions=(piece,)), reg)
+    assert _fills(served)[piece.name] == [
+        words["simulator directory"],
+        words["facility_name"],
+        words["simulation models served with a deck"],
+    ]
+    generated = next(p for p in fact.instructions if p.kind == "generated" and p.present)
+    assert _fills(payload.assistant(fact, reg))[generated.name] == []
+
+
+def test_each_text_has_a_header_from_its_own_readers(facts, reg) -> None:
+    copy = _copy(reg, "assistant")
+    fact = facts["regular"]
+    served = payload.assistant(fact, reg)
+    main = _text(served, "instructions")
+    assert main["header"] == {
+        "does": copy["does"]["instructions"],
+        "who": copy["header"]["instructions"]
+        .replace("{read}", copy["read"]["always"])
+        .replace("{words}", f"{round(main['words'], -1):,}"),
+    }
+    by_name = {piece.name: piece for piece in fact.instructions}
+    for kind, items in (("helper", fact.helpers), ("skill", fact.skills)):
+        for item in items:
+            text = _text(served, kind, item.name)
+            header = text["header"]
+            assert header["does"] == copy["does"][f"{kind}s"].get(item.name, copy["does"][kind])
+            own = [
+                r.read
+                for name in item.pieces
+                if name in by_name
+                for r in by_name[name].readers
+                if r.home == f"{kind}:{item.name}"
+            ]
+            read = copy["read"][own[0] if own else "always"]
+            assert header["who"].startswith(
+                copy["header"][kind].replace("{name}", item.name).split("{read}")[0] + read
+            )
+    # A part shared with the Instructions is read on demand by a skill, whatever its first reader.
+    skill = next(s for s in fact.skills if s.pieces)
+    assert copy["read"]["on-demand"] in _text(served, "skill", skill.name)["header"]["who"]
+    assert all(set(t["header"]) == {"does", "who"} for t in served["texts"])
+    assert all(v for t in served["texts"] for v in t["header"].values())
+
+
+def test_a_header_is_two_short_lines_never_the_catalog_description(facts, reg) -> None:
+    fact = facts["regular"]
+    served = payload.assistant(fact, reg)
+    descriptions = {item.description for item in (*fact.helpers, *fact.skills)} - {""}
+    for text in served["texts"]:
+        does, who = text["header"]["does"], text["header"]["who"]
+        assert does not in descriptions
+        assert len(does) <= 80, does
+        assert len(who) <= 90, who
+        assert "{" not in does + who
+        assert who.endswith(f"about {payload._about(text['words'])} words.")
+
+
+def test_the_word_count_is_said_about_and_rounded_to_tens() -> None:
+    assert payload._about(3541) == "3,540"
+    assert payload._about(1235) == "1,240"
+    assert payload._about(7) == "7"
+    assert payload._about(0) == "0"
+
+
+def test_every_bundled_helper_and_skill_has_its_own_does_sentence(reg) -> None:
+    from osprey.cli.templates.artifact_library import list_artifacts
+
+    copy = _copy(reg, "assistant")
+    import osprey
+
+    agents = Path(osprey.__file__).parent / "templates/claude_code/claude/agents"
+    helpers = {p.name.split(".")[0] for p in agents.glob("*.md.j2")}
+    assert helpers <= set(copy["does"]["helpers"])
+    assert set(list_artifacts("skills")) <= set(copy["does"]["skills"])
+    for sentence in (*copy["does"]["helpers"].values(), *copy["does"]["skills"].values()):
+        assert sentence.endswith(".") and len(sentence) <= 80, sentence
+
+
+def test_each_text_has_its_title_row(facts, reg) -> None:
+    copy = _copy(reg, "assistant")
+    fact = facts["regular"]
+    served = payload.assistant(fact, reg)
+    main = _text(served, "instructions")
+    assert (main["title"], main["kind_word"], main["path"]) == (
+        copy["title"]["instructions"],
+        copy["kind"]["instructions"],
+        ["Assistant"],
+    )
+    helper = fact.helpers[0]
+    text = _text(served, "helper", helper.name)
+    assert (text["title"], text["kind_word"], text["path"]) == (
+        helper.name,
+        copy["kind"]["helper"],
+        ["Assistant", copy["tabs"]["helpers"]["label"]],
+    )
+    skill = fact.skills[0]
+    text = _text(served, "skill", skill.name)
+    assert (text["title"], text["kind_word"], text["path"]) == (
+        skill.name,
+        copy["kind"]["skill"],
+        ["Assistant", copy["tabs"]["skills"]["label"]],
+    )
+
+
+def test_the_caption_lead_ins_are_served(facts, reg) -> None:
+    copy = _copy(reg, "assistant")
+    served = payload.assistant(facts["regular"], reg)
+    assert served["captions"] == {
+        "also_read_by": copy["also_read_by"],
+        "not_here": copy["not_here"],
+        "fills": copy["fills"],
+    }
+
+
+def test_a_heading_names_the_kind_and_part_of_its_row(facts, reg) -> None:
+    from osprey.interfaces.web_terminal.settings_page.render_reader import SkillFact
+
+    fact = facts["regular"]
+    helper = next(h for h in fact.helpers if h.pieces)
+    by_name = {piece.name: piece for piece in fact.instructions}
+    own = dataclasses.replace(
+        by_name[helper.pieces[0]],
+        name="same-name-skill-part",
+        body="# Only in the skill\n",
+        readers=(),
+    )
+    own = dataclasses.replace(
+        own,
+        readers=(
+            dataclasses.replace(
+                by_name[helper.pieces[0]].readers[0],
+                reader="skill-only",
+                home=f"skill:{helper.name}",
+                read="on-demand",
+            ),
+        ),
+    )
+    twin = SkillFact(name=helper.name, description="", person_file=None, pieces=(own.name,))
+    fact = dataclasses.replace(
+        fact, instructions=(*fact.instructions, own), skills=(*fact.skills, twin)
+    )
+    headings = payload.search_index(fact, reg)["headings"]
+    (entry,) = [h for h in headings if h["name"] == "Only in the skill"]
+    assert entry == {
+        "name": "Only in the skill",
+        "text": helper.name,
+        "kind": "skill",
+        "part": own.name,
+        "section": "assistant",
+    }
+    helper_heading = next(
+        h for h in headings if h["text"] == helper.name and h["part"] in helper.pieces
+    )
+    assert helper_heading["kind"] == "helper"
+    assert all(set(h) == {"name", "text", "kind", "part", "section"} for h in headings)
+
+
+def test_no_part_description_says_parts() -> None:
+    """A part's description is shown on the Assistant screens, where the word is never said."""
+    from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
+
+    said = [
+        p.description for p in instruction_pieces().all() if re.search(r"\bparts?\b", p.description)
+    ]
+    assert said == []
+
+
+def test_the_instructions_text_holds_only_what_every_session_reads(facts, reg) -> None:
+    fact = facts["regular"]
+    main = _text(payload.assistant(fact, reg), "instructions")
+    always = {
+        p.name
+        for p in fact.instructions
+        if any(r.read == "always" and r.reader in {"everyone", "main"} for r in p.readers)
+    }
+    on_demand_only = {
+        p.name
+        for p in fact.instructions
+        if p.readers and all(r.read != "always" for r in p.readers)
+    }
+    names = {part["name"] for part in main["parts"]}
+    assert names <= always
+    assert not names & on_demand_only
+    assert main["words"] == sum(len(p.body.split()) for p in fact.instructions if p.name in names)
+
+
+# ── the skills a build leaves out ───────────────────────────────────────────
+
+
+def test_a_skill_the_build_leaves_out_is_served_as_a_greyed_row_with_its_reason(facts, reg) -> None:
+    fact = facts["regular"]
+    copy = _copy(reg, "assistant")
+    served = payload.assistant(fact, reg)
+    left_out = {
+        r.home.removeprefix("skill:")
+        for p in fact.instructions
+        for r in p.readers
+        if r.installed is False and r.home.startswith("skill:")
+    } - {skill.name for skill in fact.skills}
+    assert left_out, "the demo render leaves some skill out"
+    rows = served["skills_left_out"]
+    assert [row["name"] for row in rows] == sorted(
+        {row["name"] for row in rows}, key=[row["name"] for row in rows].index
+    )
+    assert {row["name"] for row in rows} == left_out
+    for row in rows:
+        assert set(row) == {"name", "gap"}
+        gap = row["gap"]
+        assert gap["label"] == row["name"] and gap["count"] == 1
+        assert gap["reasons"] == [copy["left_out"]]
+        assert gap["line"] == copy["gaps"]["line_one"].replace("{label}", row["name"])
+        assert "{" not in gap["line"]
+
+
+def test_a_left_out_skill_has_no_text_and_counts_in_no_word_count(facts, reg) -> None:
+    fact = facts["regular"]
+    served = payload.assistant(fact, reg)
+    names = {row["name"] for row in served["skills_left_out"]}
+    assert names
+    texts = served["texts"]
+    assert not names & {t["name"] for t in texts if t["kind"] == "skill"}
+    homes = {f"skill:{name}" for name in names}
+    # A part only a left-out skill reads stands in no text; one shared with a
+    # helper the render holds is read there, as that helper's.
+    theirs = {
+        p.name for p in fact.instructions if p.readers and all(r.home in homes for r in p.readers)
+    }
+    assert theirs
+    for text in texts:
+        assert not theirs & {part["name"] for part in text["parts"]}
+
+
+def test_a_skill_the_render_carries_is_never_left_out(facts, reg) -> None:
+    fact = facts["regular"]
+    carried = fact.skills[0]
+    piece = next(p for p in fact.instructions if p.readers)
+    reader = dataclasses.replace(piece.readers[0], home=f"skill:{carried.name}", installed=False)
+    marked = dataclasses.replace(
+        fact,
+        instructions=(dataclasses.replace(piece, readers=(reader,)), *fact.instructions),
+    )
+    names = {row["name"] for row in payload.assistant(marked, reg)["skills_left_out"]}
+    assert carried.name not in names

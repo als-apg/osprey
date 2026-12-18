@@ -56,11 +56,24 @@ together with the regenerated report**. ``osprey build`` checks that the report
 still matches the files before it builds anything, and the image build has
 CANOPY recompute the report and compare.
 
-A deployment made from the ``demo`` preset starts with the
-example facility's screens: ``facility/overview``, a plan of the whole machine
-where each part opens its own screen (``gtl/GTL``, ``br/overview``,
-``bts/BTS``, ``sr/sector-01`` to ``sr/sector-12``), and ``sr/orbit-feedback``.
+A deployment made from the ``demo`` preset starts with the example facility's
+screens, filed by machine area and listed in the sidebar in the order of the
+library's ``navigation.json``:
+
+- ``facility/overview``: a plan of the machine that opens each part's screen.
+- ``injector/``: ``gtl/gtl``, ``booster/booster`` and ``bts/bts``.
+- ``storage-ring/``: ``orbit-feedback``, ``rf-phoebus/storage-ring-rf`` and
+  ``sectors/sector-01`` to ``sectors/sector-12``.
+
 They are a starting point to replace with your facility's own.
+``rf-phoebus/storage-ring-rf`` is a Phoebus display that PyDMConverter
+converted from the Display Builder files (``.bob``) in
+``web/canopy/sources/storage-ring/rf-phoebus``, beside the library. After editing those, convert them again and regenerate
+the report (:ref:`canopy-library-report`):
+
+.. code-block:: bash
+
+   python -m pydmconverter web/canopy/sources web/canopy/library/screens bob --target react --override
 
 .. warning::
 
@@ -332,8 +345,8 @@ Each entry maps a folder name to a directory, relative to the repository root
 or absolute. Every web terminal that shows CANOPY binds the directory
 read-only as ``screens/<folder>/`` of its library, so the file
 ``var/canopy/generated/home/overview.screen.json`` is the screen
-``generated/home/overview``: in the sidebar, as a home screen and in
-``navigation.json``, like a committed one. A terminal
+``generated/home/overview``: in the sidebar, as a home screen, in
+``navigation.json`` and in a facility collection, like a committed one. A terminal
 sees a regenerated set without a restart. A path under ``var/`` is already
 outside git in a deployment ``osprey init`` set up; ignore any other
 directory inside the repository yourself.
@@ -344,7 +357,8 @@ screens. The directory must lie outside ``web/canopy/library``.
 
 ``osprey build`` and ``osprey validate`` judge ``home_screen`` and
 ``navigation.json`` against the committed library and the declared sets
-together. On a machine that does not hold a set's directory, such as a
+together, and ``osprey build`` judges the screens of the facility collections
+the same way. On a machine that does not hold a set's directory, such as a
 laptop or a CI runner, an entry of that set cannot be judged; the build goes
 through and names what it left unjudged in a warning. On the host, where the
 directory exists, a missing screen is refused like any other. ``osprey up``
@@ -361,17 +375,17 @@ Three things stay with you:
   the writes gate of the user's project (:doc:`canopy`).
 - A set is served in the web terminals. ``osprey web`` on your own machine
   shows the committed library only.
-- A facility collection names committed screens only: the image build checks
-  the collections against the library in the image, which holds no set.
 
 Facility collections
 --------------------
 
 A **collection** opens several screens and tools together in one view. The
 deployment's own collections are JSON files in ``web/canopy/collections``,
-one ``<id>.json`` each, and every user sees them read-only. The image build
-checks them against the library and fails on a collection that names a
-screen the library does not hold. The format is CANOPY's own; see its
+one ``<id>.json`` each, and every user sees them read-only. ``osprey build``
+and the image build fail on a collection that names a screen neither the
+library nor a :ref:`screen set <canopy-library-screen-sets>` holds. The image
+holds no set, so the image build leaves a set's screens to ``osprey build``
+on the host and says how many it left. The format is CANOPY's own; see its
 documentation on collections. The ``demo`` preset ships one,
 ``demo``, which opens by default: the overview, orbit feedback,
 and Trace, the correlation plot and the waveform view, each already showing
@@ -394,6 +408,8 @@ when:
 - ``navigation.json`` is not a navigation the viewer draws as written, or
   names a screen that neither the library nor a screen set on this machine
   holds (see :ref:`canopy-library-navigation`);
+- a facility collection names a screen that neither the library nor a
+  screen set on this machine holds;
 - a screen set is named like a folder the committed library holds under
   ``screens/`` (see :ref:`canopy-library-screen-sets`);
 - a file is not readable by other users, or is writable by them. The refusal

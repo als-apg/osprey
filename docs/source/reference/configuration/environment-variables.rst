@@ -220,6 +220,12 @@ points it reads.
      - The secret a model RPC write must present, passed through from the
        project ``.env`` to the virtual accelerator instance only. Unset or
        empty refuses every model write.
+   * - ``VA_TRANSPORTS``
+     - The transports the process serves: ``ca,pva``, the default when
+       unset, or ``ca`` for Channel Access alone. With ``ca`` no PVAccess
+       server is created, so the process opens no PVAccess socket and the
+       model RPC is not served. Any other value refuses the boot. Not passed
+       by the compose file: a process started outside it sets it.
    * - ``VA_PUT_RECORD``
      - A file every Channel Access put is recorded in, on its arrival and
        again with its verdict. A PVAccess put is not recorded. Unset, the

@@ -31,12 +31,14 @@ import {
 } from './draft.js';
 import { registerSettingsDetail, textEl } from './page.js';
 import { el } from '/design-system/js/dom.js';
+import { hasDiff, lineLabel, textLineParts } from './diff.js';
 
 /**
  * The settings-changes words this view prints. `clear_finished` is drawn only
  * when served.
  * @typedef {{
  *   incoming: { open: string },
+ *   pull_request?: { entry?: { read_by?: string } },
  *   drafted: string,
  *   marks: Record<string, string>,
  *   states: Record<string, string>,
@@ -52,8 +54,6 @@ import { el } from '/design-system/js/dom.js';
  * decided, the reason given and the pull request's address.
  * @typedef {import('./draft.js').DraftLine & {
  *   state: string,
- *   old_word?: string | null,
- *   new_word?: string | null,
  *   decided_by?: string | null,
  *   decision_reason?: string | null,
  *   url?: string | null,
@@ -86,7 +86,7 @@ function quoted(text, className) {
 }
 
 /** @type {import('./page.js').DetailRenderer} */
-export function renderMyRequests(body, { overview }) {
+function renderMyRequests(body, { overview }) {
   const changes = changesOf(overview);
   if (!changes) return;
   if (!changes.can_stage) {
@@ -143,11 +143,16 @@ export function renderMyRequests(body, { overview }) {
     row.dataset.state = line.state;
 
     const top = el('div', 'top');
-    top.appendChild(textEl(labels.get(line.handle) ?? line.handle, 'lbl', 'span'));
-    const next = line.new === null ? CONTROL_WORDS.removed : (line.new_word ?? valueWord(line.new));
-    const was = line.old_word ?? valueWord(line.old);
-    top.appendChild(textEl(`${was} → ${next}`, 'vals mono', 'span'));
+    top.appendChild(textEl(lineLabel(line, labels), 'lbl', 'span'));
+    if (!hasDiff(line)) {
+      const next =
+        line.new === null ? CONTROL_WORDS.removed : (line.new_word ?? valueWord(line.new));
+      const was = line.old_word ?? valueWord(line.old);
+      top.appendChild(textEl(`${was} → ${next}`, 'vals mono', 'span'));
+    }
+    if (line.reach) top.appendChild(textEl(line.reach, 'reach sec', 'span'));
     row.appendChild(top);
+    row.append(...textLineParts(line, copy.pull_request?.entry?.read_by));
 
     const about = el('div', 'sub');
     for (const mark of line.marks ?? []) {

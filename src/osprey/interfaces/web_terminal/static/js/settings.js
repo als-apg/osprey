@@ -1,12 +1,15 @@
 // @ts-check
-/* OSPREY Web Terminal — Settings drawer entry points
+/* OSPREY Web Terminal — Settings panel entry points
  *
- * Every way into the settings page (the More menu's Settings row, Cmd/Ctrl+,,
- * the command palette, a search answer) goes through openSettings(). Closing
- * the drawer returns the page to its first screen.
+ * Every way into the settings panel (the More menu's Settings row, Cmd/Ctrl+,,
+ * the command palette's Settings command, a palette Settings answer) goes
+ * through openSettings() with a target: null for the overview, else the
+ * section and whatever of its entry, kind, part and heading the way in knows.
+ * Closing the panel returns it to the overview.
  */
 
 import { createSettingsPage } from './settings-page/page.js';
+import { TARGET_FIELDS } from './settings-page/tree.js';
 // Each section's detail registers its renderer with the page when it loads.
 import './settings-page/limits.js';
 import './settings-page/permissions.js';
@@ -33,7 +36,7 @@ const SETTINGS_TRIGGER = '[data-drawer-trigger="settings-drawer"]';
 let settingsDrawer = null;
 /** @type {import('./settings-page/page.js').SettingsPage | null} */
 let page = null;
-/** Where the page goes when the drawer next opens; null is the first screen. */
+/** Where the panel goes when the drawer next opens; null is the overview. */
 /** @type {SettingsTarget | null} */
 let pendingTarget = null;
 
@@ -47,7 +50,8 @@ export function initSettings() {
   if (!settingsDrawer) return;
   const mount = /** @type {HTMLElement|null} */ (settingsDrawer.querySelector('#settings-page'));
   if (mount) {
-    const shell = createSettingsPage(mount);
+    const header = /** @type {HTMLElement|null} */ (settingsDrawer.querySelector('.drawer-header'));
+    const shell = createSettingsPage(mount, { header });
     page = shell;
     settingsDrawer.addEventListener('drawer:open', () => {
       const target = pendingTarget;
@@ -63,17 +67,24 @@ export function initSettings() {
 }
 
 /**
+ * A target as the panel takes it: a section id widens to `{section}`, an
+ * object keeps its section and the fields it sets, nothing is the overview.
  * @param {string | SettingsTarget | null | undefined} detail
  * @returns {SettingsTarget | null}
  */
-function targetOf(detail) {
+export function targetOf(detail) {
   if (!detail) return null;
-  return typeof detail === 'string' ? { section: detail } : detail;
+  if (typeof detail === 'string') return { section: detail };
+  if (!detail.section) return null;
+  /** @type {SettingsTarget} */
+  const target = { section: detail.section };
+  for (const key of TARGET_FIELDS) if (detail[key]) target[key] = detail[key];
+  return target;
 }
 
 /**
- * Open the settings page on its first screen, or on the detail a section id
- * (or target) names.
+ * Open the settings panel on the overview (no target), or on what a section
+ * id or a target names.
  * @param {string | SettingsTarget | null} [detail]
  * @returns {Promise<boolean>} true once the drawer is open; false when there
  *   is no drawer.
@@ -99,7 +110,7 @@ function showPage(target) {
 }
 
 /**
- * Close the drawer when it is open, else open the first screen through
+ * Close the drawer when it is open, else open the overview through
  * openSettings().
  * @returns {Promise<boolean>} whether the drawer is open afterwards
  */
@@ -108,5 +119,5 @@ export async function toggleSettings() {
     settingsDrawer.close();
     return false;
   }
-  return openSettings();
+  return openSettings(null);
 }

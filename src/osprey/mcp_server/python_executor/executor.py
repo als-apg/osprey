@@ -1358,6 +1358,10 @@ async def _execute_via_local(
         # renderer's caveat rather than any stronger one this module could
         # claim.
         perimeter_denied_ports=_perimeter_denied_ports(os.environ),
+        # The tool _check_approved_call admitted above. The sandbox's lock
+        # context names it, and pyAML accepts a write only under a context
+        # that names pyaml_measure.
+        tool=tool,
     )
     wrapped_code = wrapper.create_wrapper(code, execution_folder)
 

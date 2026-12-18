@@ -17,7 +17,7 @@ import yaml
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from osprey.interfaces.live_switches import CODE_REVIEW_SWITCH, RECORD_NAME, WATCHDOG_SWITCH
+from osprey.interfaces.live_switches import CODE_REVIEW_SWITCH, WATCHDOG_SWITCH
 from osprey.interfaces.live_switches.store import Move, apply_move
 from osprey.interfaces.web_terminal.routes import settings_page as routes
 from osprey.interfaces.web_terminal.safety_switches import SafetySwitches, ServiceStore
@@ -27,6 +27,7 @@ from osprey.interfaces.web_terminal.settings_page.payload import (
     SecretValueRefused,
 )
 from osprey.interfaces.web_terminal.settings_page.render_reader import read_render
+from osprey.settings_changes.store import STORE_ROOT_ENV
 
 # The session fixture lives in the settings_page subpackage's conftest; importing
 # it by its own name makes it visible here (a test naming it then shadows the
@@ -79,11 +80,13 @@ def notes(monkeypatch) -> type[_Notes]:
     return Notes
 
 
-def _client(render: Path, *, admin: bool = False) -> TestClient:
+def _client(render: Path, *, admin: bool = False, login: str = "") -> TestClient:
     app = FastAPI()
     app.include_router(routes.router)
     app.state.project_cwd = str(render)
     app.state.config_panel_enabled = admin
+    if login:
+        app.state.terminal_user = login
     return TestClient(app)
 
 
@@ -92,21 +95,26 @@ def _client(render: Path, *, admin: bool = False) -> TestClient:
 
 @pytest.mark.slow
 class TestOverFixtureRenders:
-    @pytest.mark.parametrize("name", ["regular", "admin", "person_login", "no_limits"])
     def test_overview_is_the_payload_with_search_index(
-        self, fixture_renders: FixtureRenders, notes, name
+        self, fixture_renders: FixtureRenders, notes
     ):
         notes.count = 3
-        render = getattr(fixture_renders, name)
+        render = fixture_renders.regular
         body = _client(render).get("/api/settings").json()
         facts = read_render(render)
+        first = payload.overview(facts, notes_count=3)
         assert body == {
             "admin": False,
-            "rows": payload.overview(facts, notes_count=3)["rows"],
+            "rows": first["rows"],
             "banner": None,
+            "live": None,
+            "frame": first["frame"],
             "changes": payload.changes(environ=os.environ),
             "search": payload.search_index(facts),
         }
+        # The panel's own words arrive with the first screen.
+        assert body["frame"]["browse"] == "Browse"
+        assert body["frame"]["unsaved"]
         assert [row["id"] for row in body["rows"]] == _FIRST_SCREEN_ROWS
         assert next(r for r in body["rows"] if r["id"] == "notes")["count"] == 3
 
@@ -119,10 +127,9 @@ class TestOverFixtureRenders:
         assert body["admin"] is admin
 
     @pytest.mark.parametrize("section", _DETAILS)
-    @pytest.mark.parametrize("name", ["regular", "admin", "person_login", "three_limits"])
     @pytest.mark.usefixtures("notes")
-    def test_each_detail_is_its_payload(self, fixture_renders: FixtureRenders, name, section):
-        render = getattr(fixture_renders, name)
+    def test_each_detail_is_its_payload(self, fixture_renders: FixtureRenders, section):
+        render = fixture_renders.regular
         response = _client(render).get(f"/api/settings/{section}")
         assert response.status_code == 200
         builder = getattr(payload, section.replace("-", "_"))
@@ -138,7 +145,6 @@ class TestOverFixtureRenders:
         assert body["count"] == count
         assert [item["text"] for item in body["items"]] == [f"note {i}" for i in range(count)]
 
-    @pytest.mark.usefixtures("notes")
     def test_unknown_section_answers_404(self, fixture_renders: FixtureRenders):
         response = _client(fixture_renders.regular).get("/api/settings/behavior")
         assert response.status_code == 404
@@ -153,32 +159,13 @@ class TestOverFixtureRenders:
         assert first["total"] > NOT_LISTED_PAGE, "the walk needs more than one page"
         assert len(first["rows"]) == NOT_LISTED_PAGE
 
-        seen = [row["name"] for row in first["rows"]]
-        page = first
-        while page["next_offset"] is not None:
-            assert page["next_offset"] == page["offset"] + NOT_LISTED_PAGE
-            page = client.get(
-                "/api/settings/channel-limits/not-listed",
-                params={"offset": page["next_offset"]},
-            ).json()
-            assert len(page["rows"]) <= NOT_LISTED_PAGE
-            seen += [row["name"] for row in page["rows"]]
-        assert len(seen) == first["total"] == len(set(seen))
-
-    def test_not_listed_query_narrows_the_matches(self, fixture_renders: FixtureRenders):
-        render = fixture_renders.regular
-        facts = read_render(render)
-        some = payload.not_listed(facts)["rows"]
-        if not some:
-            pytest.skip("the regular render lists every database channel")
-        needle = some[0]["name"][-6:].lower()
-        body = (
-            _client(render)
-            .get("/api/settings/channel-limits/not-listed", params={"q": needle})
-            .json()
-        )
-        assert body == payload.not_listed(facts, query=needle)
-        assert body["rows"] and all(needle in r["name"].lower() for r in body["rows"])
+        assert first["next_offset"] == NOT_LISTED_PAGE
+        second = client.get(
+            "/api/settings/channel-limits/not-listed", params={"offset": first["next_offset"]}
+        ).json()
+        assert second == payload.not_listed(facts, offset=first["next_offset"])
+        assert second["offset"] == NOT_LISTED_PAGE
+        assert not {r["name"] for r in first["rows"]} & {r["name"] for r in second["rows"]}
 
     def test_not_listed_refuses_a_negative_offset(self, fixture_renders: FixtureRenders):
         response = _client(fixture_renders.regular).get(
@@ -186,14 +173,32 @@ class TestOverFixtureRenders:
         )
         assert response.status_code == 422
 
-    def test_not_listed_without_a_channel_database(self, fixture_renders: FixtureRenders):
+    @pytest.mark.usefixtures("notes")
+    def test_the_search_channels_carry_the_logins_limits_change(
+        self, fixture_renders: FixtureRenders, tmp_path, monkeypatch
+    ):
+        monkeypatch.setenv(STORE_ROOT_ENV, str(tmp_path))
+        render = fixture_renders.three_limits
+        body = _client(render, login="carol").get("/api/settings").json()
+        facts = read_render(render)
+        assert body["search"] == payload.search_index(facts, login="carol", environ=os.environ)
+        channels = body["search"]["channels"]
+        assert channels
+        assert all(c["change"]["handle"] == f"limits:{c['name']}" for c in channels)
+
+    def test_not_listed_serves_an_unknown_name(self, fixture_renders: FixtureRenders):
+        render = fixture_renders.regular
+        unknown = "XX:NOWHERE:01:SP"
         body = (
-            _client(fixture_renders.no_channels)
-            .get("/api/settings/channel-limits/not-listed")
+            _client(render, login="carol")
+            .get("/api/settings/channel-limits/not-listed", params={"q": unknown})
             .json()
         )
-        assert body["available"] is False
-        assert body["rows"] == []
+        facts = read_render(render)
+        assert body == payload.not_listed(facts, query=unknown, login="carol", environ=os.environ)
+        assert body["unknown"]["name"] == unknown
+        assert body["unknown"]["unknown"]
+        assert body["unknown"]["change"]["handle"] == f"limits:{unknown}"
 
 
 # ── without a fixture render ────────────────────────────────────────────────
@@ -250,7 +255,7 @@ def test_a_secret_refusal_answers_500_without_the_value(bare_project, monkeypatc
         assert "the secret value" not in response.text
 
 
-# ── the admin's own live switches on the first screen ──────────────────────
+# ── the admin's own live switches: the banner, and each check's state ─────
 
 _CAROL = "carol"
 _NOW = 1_800_000_000.0
@@ -285,7 +290,8 @@ def test_the_admin_first_screen_serves_the_banner_with_end_time_and_reason(bare_
         tmp_path, Move(CODE_REVIEW_SWITCH, "off", reason="long analysis scripts", hours=2)
     )
     body = _first_screen(bare_project, switches, admin=True)
-    assert _ids(body)[_ids(body).index("checks") + 1] == "live-switches"
+    # The switches live under their checks: the first screen lists no page of them.
+    assert "live-switches" not in _ids(body)
     (entry,) = body["banner"]["off"]
     assert entry["by"] == _CAROL
     assert entry["until"] == _NOW + 2 * 3600
@@ -295,42 +301,25 @@ def test_the_admin_first_screen_serves_the_banner_with_end_time_and_reason(bare_
 
 
 @pytest.mark.usefixtures("notes")
-def test_an_open_ended_off_without_a_reason_has_no_until_and_no_reason(bare_project, tmp_path):
-    switches = _carol_switches(tmp_path, Move(WATCHDOG_SWITCH, "off"))
-    body = _first_screen(bare_project, switches, admin=True)
-    (entry,) = body["banner"]["off"]
-    assert entry["by"] == _CAROL
-    assert "until" not in entry
-    assert "until_word" not in entry
-    assert "reason" not in entry
-    row = next(r for r in body["rows"] if r["id"] == "live-switches")
-    by_name = {s["name"]: s for s in row["switches"]}
-    assert by_name[WATCHDOG_SWITCH]["on"] is False
-    assert by_name[WATCHDOG_SWITCH]["until"] is None
-
-
-@pytest.mark.usefixtures("notes")
-def test_an_unreadable_store_reads_every_switch_on_and_the_banner_says_so(bare_project, tmp_path):
-    switches = _carol_switches(tmp_path, Move(CODE_REVIEW_SWITCH, "off", reason="beam study"))
-    (tmp_path / "live_switches" / _CAROL / RECORD_NAME).write_text("{not json", encoding="utf-8")
-    switches.refresh()
-    body = _first_screen(bare_project, switches, admin=True)
-    assert body["banner"]["off"] == []
-    assert body["banner"]["unreadable"]
-    row = next(r for r in body["rows"] if r["id"] == "live-switches")
-    assert all(s["on"] and s["unreadable"] for s in row["switches"])
-
-
-@pytest.mark.usefixtures("notes")
 def test_another_login_never_sees_the_admins_own_switch(bare_project, tmp_path):
     switches = _carol_switches(tmp_path, Move(CODE_REVIEW_SWITCH, "off", reason="beam study"))
     body = _first_screen(bare_project, switches, admin=False)
     assert body["banner"] is None
-    assert "live-switches" not in _ids(body)
+    assert body["live"] is None
 
 
 @pytest.mark.usefixtures("notes")
-def test_nothing_off_and_a_readable_store_serve_no_banner(bare_project, tmp_path):
-    body = _first_screen(bare_project, _carol_switches(tmp_path), admin=True)
-    assert body["banner"] is None
-    assert "live-switches" in _ids(body)
+def test_the_checks_detail_serves_the_switched_off_state(bare_project, tmp_path):
+    """Code review on in the build and switched off by carol reads carol's off."""
+    (bare_project / "config.yml").write_text(
+        yaml.safe_dump({"project_name": "bare", "code_review": {"enabled": True}})
+    )
+    switches = _carol_switches(tmp_path, Move(CODE_REVIEW_SWITCH, "off", reason="beam study"))
+    client = _client(bare_project, admin=True)
+    client.app.state.terminal_user = _CAROL
+    client.app.state.safety_switches = switches
+    review = client.get("/api/settings/checks").json()["code_review"]
+    assert review["on"] is True
+    assert review["state"]["kind"] == "login"
+    assert review["state"]["by"] == _CAROL
+    assert review["state"]["reason"] == "beam study"

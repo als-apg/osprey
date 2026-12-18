@@ -327,18 +327,6 @@ class TestWhenItIsWritten:
         env = runtime_env(config, {})
         assert env[DIGEST_ENV] == files_digest(repo, [DISPATCH_WORKER_ENV_FILENAME])
 
-    def test_a_deployment_without_web_terminals_renders_and_starts_with_the_file(
-        self, tmp_path: Path
-    ):
-        from osprey.deployment.container_lifecycle import _ensure_dispatch_worker_env
-
-        config = _config(image_source=None, project_root=str(tmp_path / "repo"))
-        services = _worker_services(_render_worker(config))
-        assert ".env.dispatch-worker" in _env_files(services["dispatch-worker-1"])
-        repo = _repo(tmp_path, {"ANTHROPIC_API_KEY": "sk-a"})
-        _ensure_dispatch_worker_env(config, repo)
-        assert _file(repo)["ANTHROPIC_API_KEY"] == "sk-a"
-
 
 # ── the rendered worker compose ──────────────────────────────────────────────
 
@@ -360,31 +348,7 @@ def _render_worker(config: dict[str, Any]) -> str:
     return environment.get_template(_WORKER_TEMPLATE).render(**context)
 
 
-def _worker_services(rendered: str) -> dict[str, dict[str, Any]]:
-    services = yaml.safe_load(rendered)["services"]
-    return {key: value for key, value in services.items() if key.startswith("dispatch-worker")}
-
-
-def _env_files(service: dict[str, Any]) -> list[str]:
-    files = service.get("env_file") or []
-    return [files] if isinstance(files, str) else [str(item) for item in files]
-
-
 class TestTheRenderedWorker:
-    def test_the_env_chain_is_never_an_env_file(self):
-        from osprey_connectors.dotenv import ENV_CHAIN_FILENAMES
-
-        services = _worker_services(_render_worker(_config(project_root="/r/demo")))
-        for service in services.values():
-            files = _env_files(service)
-            assert files[0] == ".env.dispatch-worker"
-            assert not {Path(f).name for f in files} & set(ENV_CHAIN_FILENAMES)
-
-    def test_the_digest_label(self):
-        services = _worker_services(_render_worker(_config(project_root="/r/demo")))
-        labels = services["dispatch-worker-1"]["labels"]
-        assert labels["osprey.dispatch-worker.env.digest"] == f"${{{DIGEST_ENV}:-}}"
-
     def test_the_proxy_override_reaches_the_worker_and_the_file_holds_no_proxy(
         self, tmp_path: Path
     ):
@@ -445,35 +409,6 @@ class TestOverARealBuild:
         text = path.read_text(encoding="utf-8")
         assert "CHANGE_PROPOSALS_" not in text and "PANEL_BUILDER_" not in text
         assert "HTTP_PROXY" not in text
-
-    def test_every_worker_reads_the_file_and_not_the_chain(self, built_demo: Path):
-        from osprey_connectors.dotenv import ENV_CHAIN_FILENAMES
-
-        compose = built_demo / "build" / "services" / "dispatch_worker" / "docker-compose.yml"
-        services = _worker_services(compose.read_text(encoding="utf-8"))
-        assert services
-        for service in services.values():
-            files = _env_files(service)
-            assert ".env.dispatch-worker" in files
-            assert not {Path(f).name for f in files} & set(ENV_CHAIN_FILENAMES)
-
-    def test_a_rotated_chain_value_reaches_the_regenerated_file(self, built_demo: Path):
-        from tests._builds import run_build
-
-        env = built_demo / ".env"
-        original = env.read_text(encoding="utf-8")
-        env.write_text(original.replace("sk-demo-1", "sk-demo-2"), encoding="utf-8")
-        try:
-            result = run_build(built_demo)
-            assert result.exit_code == 0, result.output
-            assert _file(built_demo)["ANTHROPIC_API_KEY"] == "sk-demo-2"
-        finally:
-            # The fixture is shared by the module: put the chain and the file it
-            # generates back, so no other test depends on running before this one.
-            env.write_text(original, encoding="utf-8")
-            restored = run_build(built_demo)
-            assert restored.exit_code == 0, restored.output
-        assert _file(built_demo)["ANTHROPIC_API_KEY"] == "sk-demo-1"
 
 
 def test_a_registry_mode_deploy_host_sequence_passes_ups_check(

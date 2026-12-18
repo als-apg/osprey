@@ -48,7 +48,6 @@ from osprey.deployment.compose_generator import (
     _host_dial_address,
     derived_compose_dirs,
     find_existing_compose_files,
-    guarded_run_relpath,
     prepare_compose_files,
     resolve_project_name,
     resolve_upstream_images,
@@ -66,6 +65,7 @@ from osprey.deployment.web_terminals.render import render_web_terminals
 from osprey.port_layout import CA_DEFAULT_PORT, default_port, layout_ports, resolve_port_base
 from osprey_connectors.workspace import DEFAULT_AGENT_DATA_BASE_DIR, RENDERED_CONFIG_RELPATH
 from tests._preset_data import bundle_source_root
+from tests._queueserver_context import queueserver_context
 from tests._renders import tier_render
 from tests._scoped_stdlib import scoped
 from tests.deployment.web_terminals.test_golden_render import EXAMPLE_CONFIG
@@ -374,20 +374,6 @@ def _render_worker_template(
 _DISPATCHER_TEMPLATE = "services/event_dispatcher/docker-compose.yml.j2"
 
 
-def _control_identity_context() -> dict[str, Any]:
-    """The control-identity keys ``_inject_project_metadata`` injects, for hand-built ctx.
-
-    Every bluesky lane's queueserver renames root to its lane identity before
-    ``start-re-manager`` runs, so the template reads both keys with no fallback:
-    a context without them is not a render any deploy produces.
-    """
-    return {
-        "control_identity_container_path": CONTROL_IDENTITY_CONTAINER_PATH,
-        "control_identity_container_dir": CONTROL_IDENTITY_CONTAINER_DIR,
-        "lane_control_identities": {lane: lane_control_identity(lane) for lane in LANE_KEYS},
-    }
-
-
 def _image_defaults(project_name: str = "p") -> dict[str, str]:
     """The image map ``_inject_project_metadata`` injects, for hand-built ctx.
 
@@ -496,34 +482,6 @@ def _assert_worker_reads_no_chain_file(env_file: list[str]) -> None:
 
     names = {Path(entry).name for entry in env_file}
     assert not names & set(ENV_CHAIN_FILENAMES), env_file
-
-
-def test_worker_template_declares_env_file_when_present() -> None:
-    """A repo with a ``.env`` still hands the worker only its generated file.
-
-    The chain holds every secret of the deployment; the worker gets the
-    allowlisted ``.env.dispatch-worker`` derived from it, plus its login.
-    """
-    rendered = _render_worker_template(env_present=True)
-    env_file = _worker_service(rendered)["env_file"]
-    assert env_file == [_WORKER_ENV_FILE, _RECORD_LOGIN]
-    _assert_worker_reads_no_chain_file(env_file)
-    assert _ENV_FILE_LINE not in rendered
-    assert f"/app/{_WORKER_PROJECT_NAME}/.env" not in rendered, (
-        "no env file may be bind-mounted into the container — the non-root "
-        "worker can't open a 0600 file owned by a different uid"
-    )
-
-
-def test_worker_template_omits_env_file_when_absent() -> None:
-    """A repo with no ``.env`` renders the same two entries.
-
-    ``osprey build`` writes both files before the compose file is used, so the
-    list does not depend on which chain members exist.
-    """
-    rendered = _render_worker_template(env_present=False)
-    assert _ENV_FILE_LINE not in rendered
-    assert _worker_service(rendered)["env_file"] == [_WORKER_ENV_FILE, _RECORD_LOGIN]
 
 
 def test_inject_project_metadata_flags_env_presence(
@@ -1729,6 +1687,10 @@ def test_worker_env_file_is_the_same_whatever_chain_the_repo_carries(
     env_file = _worker_service(rendered)["env_file"]
     assert env_file == [_WORKER_ENV_FILE, _RECORD_LOGIN]
     _assert_worker_reads_no_chain_file(env_file)
+    assert _ENV_FILE_LINE not in rendered
+    # No env file is bind-mounted: the non-root worker cannot open a 0600 file
+    # owned by a different uid.
+    assert f"/app/{_WORKER_PROJECT_NAME}/.env" not in rendered
 
 
 def test_dev_wheel_build_uses_sys_executable(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1787,7 +1749,7 @@ def _render_bluesky_template(
         "upstream_images": resolve_upstream_images({}),
         "osprey_ports": _layout_ports_for(),
         "osprey_version": "",
-        **_control_identity_context(),
+        **queueserver_context(),
     }
     # control_system is omitted by default (matching every pre-existing call
     # site below). The template reads each lane's posture from
@@ -3313,11 +3275,7 @@ def _render_service_template(rel_path: str, project_name: str, **overrides: obje
             "virtual_accelerator": f"./{DEFAULT_AGENT_DATA_BASE_DIR}/simulation",
             "live_standin": f"./{DEFAULT_AGENT_DATA_BASE_DIR}/simulation/standin",
         },
-        "osprey_guarded_run_mount": {
-            "source": f"./{guarded_run_relpath()}",
-            "target": f"/app/{project_name}/{guarded_run_relpath()}",
-        },
-        **_control_identity_context(),
+        **queueserver_context(project_name),
     }
     ctx.update(overrides)
     # After the overrides, never before: a caller that hands this helper its own
@@ -9514,7 +9472,6 @@ def test_inject_project_metadata_carries_control_identity_keys(
     """The container directory the staged script is bound at, the script's path
     inside it, and each lane's identity reach every render context, goldens
     included."""
-    from osprey.bluesky_bridge_connection import LANE_KEYS, lane_control_identity
     from osprey.deployment.compose_generator import _inject_project_metadata
 
     monkeypatch.chdir(tmp_path)

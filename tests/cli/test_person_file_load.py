@@ -20,7 +20,7 @@ from osprey.cli.build_profile_document import (
     _parse_profile_document,
     _read_profile_document,
 )
-from osprey.cli.build_profile_load import PERSON_KEYS, PersonDocument, load_person_document
+from osprey.cli.build_profile_load import PersonDocument, load_person_document
 from osprey_connectors.errors import BuildProfileError
 
 FIXTURE = Path(__file__).parent / "fixtures" / "person_layer"
@@ -55,10 +55,6 @@ def test_reads_config_and_skills(tmp_path: Path) -> None:
     }
     assert person.config == {"approval.tools.channel_read": "always"}
     assert person.skills == ("epics-basics", "logbook")
-
-
-def test_legal_keys_are_config_and_skills() -> None:
-    assert PERSON_KEYS == frozenset({"config", "skills"})
 
 
 @pytest.mark.parametrize("text", ["", "# nothing set yet\n", "{}\n"])

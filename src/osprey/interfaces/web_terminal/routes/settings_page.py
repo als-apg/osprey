@@ -4,8 +4,10 @@
 ``admin`` (whether this is the admin login, the one ``web.config_panel.enabled``
 marks), ``banner`` (the admin's own-login banner, from this process's live
 switches; ``None`` for every other login and whenever nothing is off and the
-switch store was read; the admin's rows then carry the Live switches row too),
-``changes`` (whether this login can stage and send proposed changes,
+switch store was read), ``live`` (the admin's own switches and their words, which
+the banner and the Checks screen draw; ``None`` for every other login),
+``frame`` (the panel's own words: its header, tree, text view and in-place
+editor), ``changes`` (whether this login can stage and send proposed changes,
 and the words of that flow) and ``search``, the index the page's search box and
 the command palette answer from. ``GET /api/settings/{section}`` answers one
 section's detail, and ``GET /api/settings/channel-limits/not-listed`` pages
@@ -47,10 +49,13 @@ router = APIRouter()
 #: The section details served from the render, by section id. Notes live in the
 #: notes store, outside the render: their detail is read from the store, and the
 #: page edits them through ``/api/claude-memory``.
+#: The Checks detail also reads this terminal's live switches: a check its
+#: switch holds off reads so.
+_CHECKS = "checks"
 _DETAILS: dict[str, Callable[..., dict[str, Any]]] = {
     "channel-limits": payload.channel_limits,
     "permissions": payload.permissions,
-    "checks": payload.checks,
+    _CHECKS: payload.checks,
     "assistant": payload.assistant,
 }
 
@@ -99,7 +104,7 @@ def _refused() -> HTTPException:
 
 @router.get("/api/settings")
 async def get_settings(request: Request) -> dict[str, Any]:
-    """The first screen: rows, admin flag, own-login banner, change facts and search index."""
+    """The first screen: rows, admin flag, own-login banner, frame words, change facts, search."""
     facts = _facts(request)
     login, admin = _login(request), _admin(request)
     try:
@@ -111,13 +116,15 @@ async def get_settings(request: Request) -> dict[str, Any]:
             admin=admin,
             switches=switches_of(request.app),
         )
-        search = payload.search_index(facts)
+        search = payload.search_index(facts, login=login, environ=os.environ)
     except SecretValueRefused:
         raise _refused() from None
     return {
         "admin": admin,
         "rows": first["rows"],
         "banner": first.get("banner"),
+        "live": first.get("live"),
+        "frame": first["frame"],
         "changes": payload.changes(
             login=login, environ=os.environ, admin=admin, panels=_declared_panels(request)
         ),
@@ -149,6 +156,7 @@ async def get_section(section: str, request: Request) -> dict[str, Any]:
     if detail is None:
         raise HTTPException(status_code=404, detail=f"No settings section is named {section!r}.")
     try:
-        return detail(_facts(request), login=_login(request), environ=os.environ)
+        live = {"switches": switches_of(request.app)} if section == _CHECKS else {}
+        return detail(_facts(request), login=_login(request), environ=os.environ, **live)
     except SecretValueRefused:
         raise _refused() from None

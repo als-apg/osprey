@@ -285,6 +285,18 @@
       <!-- Dockview mounts its managed grid here. -->
       <div class="dock-root" id="dock-root"></div>
 
+      <!-- The Agent pane's way back while it is closed: a tab floating on the
+           right edge, the side the pane reopens on; it can be dragged along
+           the edge (agent-edge-tab.js). Drawn only while
+           html[data-agent="closed"] (terminal.css). -->
+      <button class="agent-edge-tab" id="agent-edge-tab" type="button"
+              aria-label="Open the Agent pane" data-tip="Agent"
+              data-tip-detail="Click to open the Agent pane · drag to move the tab">
+        <span class="agent-edge-tab-label" aria-hidden="true">Agent</span>
+        <svg class="osprey-ic" data-icon="agent" aria-hidden="true"></svg>
+        <span class="osprey-nav-badge" data-agent-badge hidden></span>
+      </button>
+
       <!-- Source subtrees parked here at load — kept OUT of #dock-root because
            dockview fully manages its root's children. `display: contents` lets
            them lay out normally during the (paint-free) boot tick so xterm opens
@@ -416,21 +428,23 @@
   <!-- Drawer Backdrop -->
   <div class="drawer-backdrop" id="drawer-backdrop"></div>
 
-  <!-- Unified Settings Drawer -->
-  <osprey-drawer resizable class="drawer" id="settings-drawer">
+  <!-- The Settings panel: two panes over the dimmed terminal. It remembers
+       its own width (width-key), never another drawer's; settings-frame.css
+       sets its width, bounds and narrow-window rules. -->
+  <osprey-drawer resizable width-key="osprey-settings-width" class="drawer" id="settings-drawer">
     <div class="drawer-resize-handle osprey-splitter" role="separator"
          aria-orientation="vertical" aria-label="Resize settings drawer"
          tabindex="0"></div>
     <div class="drawer-header">
       <div class="drawer-header-left">
         <span class="drawer-icon">&#9881;</span>
-        <span class="drawer-title">Settings</span>
+        <button type="button" class="drawer-title settings-home">Settings</button>
       </div>
       <button class="drawer-close-btn">&times;</button>
     </div>
 
-    <!-- The settings page: the first screen and each section's detail,
-         drawn by settings-page/page.js. -->
+    <!-- The tree and the selection, drawn by settings-page/page.js; the
+         word Settings above returns to the overview. -->
     <div class="settings-page" id="settings-page"></div>
   </osprey-drawer>
 

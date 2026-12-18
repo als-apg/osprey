@@ -929,6 +929,46 @@ holding an `.osprey-edge-dot`, an `.osprey-chev.left` and an
 vertically; the dot flags pending work. The host keeps `aria-expanded` in
 step from the drawer's `drawer:open` / `drawer:close`.
 
+### Drawer [Drawer]
+
+`<osprey-drawer>` (`/design-system/js/components/osprey-drawer.js`) is the
+modal side panel a `[data-drawer]` trigger opens. With `resizable` and a
+`.drawer-resize-handle.osprey-splitter` child, its left edge drags its width
+through the shared splitter, and the width is remembered under
+`osprey-drawer-width`, bounded by 320px and 90% of the window. Every drawer
+without `width-key` shares that one record.
+
+`width-key="<storage key>"` gives a host a width of its own. Its width is
+remembered under that key only, and `osprey-drawer-width` is never read or
+written for it. Its bounds come from custom properties set on the drawer, each
+a `px` or `vw` length:
+
+| Property | Meaning | Unset |
+|----------|---------|-------|
+| `--osprey-drawer-width-min` | Narrowest width a drag or restore allows | 320px |
+| `--osprey-drawer-width-max` | Widest width; `vw` follows the window | 90vw |
+| `--osprey-drawer-width-collapsed` | Width the handle's collapse (Enter, double-click) snaps to | the minimum |
+
+With nothing remembered under its key, the drawer opens at its stylesheet
+width. A remembered width is applied as an inline `width`, so a host rule that
+must win over it (full width on a narrow window) needs `!important`.
+
+```html
+<osprey-drawer resizable width-key="my-panel-width" id="my-drawer">
+  <div class="drawer-resize-handle osprey-splitter" role="separator"
+       aria-orientation="vertical" tabindex="0"></div>
+  ...
+</osprey-drawer>
+```
+
+```css
+#my-drawer {
+  width: 920px;
+  --osprey-drawer-width-min: 640px;
+  --osprey-drawer-width-max: 95vw;
+}
+```
+
 ### Machine map [Master-detail]
 
 `<osprey-machine-map>` (`/design-system/js/components/osprey-machine-map.js`)

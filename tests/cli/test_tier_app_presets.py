@@ -85,7 +85,6 @@ from osprey.port_layout import (
 from osprey.registry.mcp import FRAMEWORK_SERVERS
 from osprey.utils.config_writer import config_update_fields
 from osprey_connectors.types import configured_targets, tier_writes
-from tests._preset_data import create_project_as_built
 from tests._renders import tier_render
 from tests._scoped_stdlib import scoped
 from tests.cli._lifecycle_build import invoke_build, rendered_config
@@ -399,21 +398,6 @@ def test_app_lists_are_lists_of_names(app: str) -> None:
 def test_app_default_panel_is_one_of_its_panels(app: str) -> None:
     document = _load_app(app)
     assert document["default_panel"] in document["web_panels"]
-
-
-@pytest.mark.parametrize("app", APP_NAMES)
-def test_app_brief_piece_ships(app: str) -> None:
-    """Each app's brief is its login's role piece: a bundled source placed by that login."""
-    from osprey.agent_runner.build_artifacts.catalog import instruction_pieces, piece_readers
-
-    piece = instruction_pieces().get(f"{app}-assistant")
-    assert piece is not None, f"the {app} brief has no role piece"
-    shipped = (
-        Path(__file__).resolve().parents[2] / "src/osprey/templates/claude_code" / piece.source
-    )
-    assert shipped.is_file(), f"the {app} brief does not ship: {piece.source}"
-    assert piece.condition == f"{app}-login"
-    assert piece.readers == piece_readers("main", "always", ("claude-md",))
 
 
 @pytest.mark.parametrize("app", APP_NAMES)
@@ -1914,18 +1898,6 @@ class TestWebTerminalContextShipped:
     at build time. No built project carries a ``docker/web-terminal-context/``
     copy of it, and seeding a running container needs none: it only clears
     what earlier seeds left there."""
-
-    def test_built_project_carries_no_context_tree(self, tmp_path: Path) -> None:
-        from osprey.cli.templates.manager import TemplateManager
-
-        project_dir = create_project_as_built(
-            TemplateManager(),
-            project_name="ctx-ship-test",
-            output_dir=tmp_path,
-            data_bundle="demo",
-            context={"channel_finder_mode": "hierarchical"},
-        )
-        assert not (project_dir / "docker" / "web-terminal-context").exists()
 
     def test_base_md_is_package_data(self) -> None:
         """The template source is reachable through ``importlib.resources``, so

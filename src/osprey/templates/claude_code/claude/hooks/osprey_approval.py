@@ -83,6 +83,7 @@ stdin ──► Parse JSON
   Look up policy for tool
   (fallback: default_policy)
      │
+     ├── refuse ────► DENY (refused for this login; names who can change it)
      ├── skip ──────► EXIT (allow)
      ├── selective ──► Content analysis (execute: write patterns)
      └── always ────► ASK (with tool details)
@@ -91,6 +92,11 @@ stdin ──► Parse JSON
 ## Details
 
 Per-tool policies from `approval.tools` in config.yml:
+- **refuse**: while approval is on, a tool the write switch does not govern
+  never runs for this login; every call is denied with one sentence the
+  assistant can pass on, in a dispatch run as well. It does not outrank the
+  checks above it: `enabled: false`, the write switch and the deny lists
+  still decide first
 - **skip**: tool allowed without prompt
 - **always**: every call requires approval
 - **selective**: content-aware (execute checks write patterns + exec mode)
@@ -3649,6 +3655,17 @@ _STORE_PATH_REASON = (
 )
 _STORE_PATH_AUDIT_REASON = "store_path"
 
+#: The approval policy under which an action never runs for this login.
+_REFUSE_POLICY = "refuse"
+
+#: The sentence a refused action is denied with: the assistant passes it on, so
+#: it says the action is refused for this login and who can change that.
+_REFUSED_POLICY_REASON = (
+    "This action never runs for this login; the deployment admin can change that "
+    "in Settings, Permissions."
+)
+_REFUSED_POLICY_AUDIT_REASON = "policy_refuse"
+
 
 def _store_path_markers():
     """The posture store's path spellings, from the twin when it is rendered."""
@@ -3753,6 +3770,38 @@ def _deny_raw_client_write(hook_input, tool_name, spelling):
             "hookEventName": "PreToolUse",
             "permissionDecision": "deny",
             "permissionDecisionReason": _RAW_CLIENT_WRITE_REASON.format(spelling=spelling),
+        }
+    }
+    json.dump(output, sys.stdout)
+    sys.exit(0)
+
+
+def _deny_refused_policy(hook_input, tool_name):
+    """Emit the deny for an action whose policy is ``refuse`` and exit 0. Does not return.
+
+    An explicit deny, not a missing decision, so a dispatch run, whose backstop
+    allows its trigger-listed tools, honours the same rule. Filed as
+    ``refused``; both filesystem touches are wrapped and happen before the
+    exit, so an unwritable log or audit zone costs a record, never the decision.
+    """
+    # logging must never cost the deny
+    with contextlib.suppress(Exception):
+        log_hook("approval", hook_input, status="deny", detail=_REFUSED_POLICY_AUDIT_REASON)
+    # the audit trail must never cost the deny
+    with contextlib.suppress(Exception):
+        emit_audit(
+            "approval",
+            hook_input,
+            decision=AUDIT_DECISION_REFUSED,
+            subject=tool_name,
+            reason=_REFUSED_POLICY_AUDIT_REASON,
+            detail=_REFUSED_POLICY_REASON,
+        )
+    output = {
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": _REFUSED_POLICY_REASON,
         }
     }
     json.dump(output, sys.stdout)
@@ -4862,6 +4911,10 @@ def main():
     default_policy = approval_config.get("default_policy", "always")
     tool_policies = approval_config.get("tools", {})
     policy = tool_policies.get(short_name, default_policy)
+
+    # Refuse policy — the action never runs for this login, asked or not
+    if policy == _REFUSE_POLICY:
+        _deny_refused_policy(hook_input, tool_name)
 
     # A session-approvable tool with no stated policy: in a prompted session the
     # permission flow asks, and a session allow rule the operator added answers

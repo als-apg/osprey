@@ -79,7 +79,7 @@ if importlib.util.find_spec("aioca") is None:
 #: stub view again for a start-up pass that fails. ``stop`` and ``fleet`` are
 #: the servers of ``test_stopped_servers_live.py`` and ``test_server_fleet_live.py``,
 #: which serve through this harness.
-SERVERS = ("names", "demo", "stub", "first_pass", "stop", "fleet")
+SERVERS = ("names", "demo", "stub", "first_pass", "stop", "fleet", "ca_only")
 
 #: Whether this is the pytest process rather than a server it spawns. A spawned
 #: server re-imports this module and takes its ports from the spec its parent
@@ -244,6 +244,9 @@ STUB_READING = 4.0
 STUB_SETPOINT_START = 1.0
 STUB_COUNT_NOMINAL = 7
 STUB_WAVE_NOMINAL = [0.13, 0.22, 0.0086]
+STUB_FRAME = "ZZSEAM:T:FRAME"  # a uint16 waveform of rows and columns, seeded from an array file
+STUB_FRAME_ROWS, STUB_FRAME_COLUMNS = 4, 6
+STUB_FRAME_FILE = "arrays/0123456789abcdef.npy"
 #: The periodic pass of the stub view's runner.
 STUB_TICK_S = 0.05
 #: How long each read of the slow stub takes.
@@ -327,7 +330,9 @@ _DESCRIBED_READBACK = {"engine_role": "readback", "plane": None, "refresh": "pas
 
 def _write_stub_view(root: Path) -> Path:
     """A view of two stub children and the texture; returns its directory."""
-    from osprey_connectors.simulation.view import SCHEMAS
+    import numpy as np
+
+    from osprey_connectors.simulation.view import SCHEMAS, SEEDS_ARRAYS_SCHEMA, SEEDS_FILE
 
     channels = [
         _stub_channel(STUB_RANGE, "M", value_range=[0.0, 1.0], precision=STUB_PRECISION),
@@ -336,6 +341,13 @@ def _write_stub_view(root: Path) -> Path:
         _stub_channel(STUB_MODE, "F", value_type="enum", options=["IDLE", "RUN", "FAULT"]),
         _stub_channel(STUB_COUNT, "texture", value_type="int"),
         _stub_channel(STUB_WAVE, "texture", value_type="waveform", shape=[3]),
+        _stub_channel(
+            STUB_FRAME,
+            "texture",
+            value_type="waveform",
+            element_type="uint16",
+            shape=[STUB_FRAME_ROWS, STUB_FRAME_COLUMNS],
+        ),
     ]
     stub_models: dict[str, dict[str, Any]] = {
         "M": {
@@ -388,17 +400,29 @@ def _write_stub_view(root: Path) -> Path:
             "seeds": {
                 STUB_COUNT: {"nominal": STUB_COUNT_NOMINAL},
                 STUB_WAVE: {"nominal": STUB_WAVE_NOMINAL},
+                STUB_FRAME: {"nominal_array": STUB_FRAME_FILE},
             }
         },
         "scenarios.json": {"scenarios": [{"name": "nominal"}]},
     }
     view = root / "data" / "simulator"
     view.mkdir(parents=True)
+    schemas = {**SCHEMAS, SEEDS_FILE: SEEDS_ARRAYS_SCHEMA}
     for name, document in documents.items():
         (view / name).write_text(
-            json.dumps({"schema": SCHEMAS[name], **document}), encoding="utf-8"
+            json.dumps({"schema": schemas[name], **document}), encoding="utf-8"
         )
+    (view / STUB_FRAME_FILE).parent.mkdir()
+    np.save(view / STUB_FRAME_FILE, _stub_frame())
     return view
+
+
+def _stub_frame() -> Any:
+    """The frame the stub view seeds: every pixel another number, the last above 32767."""
+    import numpy as np
+
+    pixels = np.arange(STUB_FRAME_ROWS * STUB_FRAME_COLUMNS, dtype=np.uint16) * 2800
+    return pixels.reshape(STUB_FRAME_ROWS, STUB_FRAME_COLUMNS)
 
 
 # =============================================================================
@@ -624,6 +648,7 @@ def _serve(spec: dict[str, Any], conn: Any) -> None:
             model_write_token=TOKEN,
             tick_interval_s=spec["tick"],
             health_file=Path(spec["health_file"]),
+            pvaccess=spec["pvaccess"],
         )
         _fault_periodic_passes(runner, fault)
         _instrument(runner, observed)
@@ -689,6 +714,13 @@ def _serve(spec: dict[str, Any], conn: Any) -> None:
         with observed.lock:
             observed.hold_put_cycle = True
 
+    def bound_ports() -> list[int]:
+        # Every local port a socket of this process is bound to, TCP and UDP.
+        import psutil
+
+        sockets = psutil.Process().net_connections(kind="inet")
+        return sorted({sock.laddr.port for sock in sockets if sock.laddr})
+
     commands: dict[str, Callable[..., Any]] = {
         "config": lambda: json.loads(json.dumps(runner.config)),
         "tick": runner._start_periodic,
@@ -700,6 +732,7 @@ def _serve(spec: dict[str, Any], conn: Any) -> None:
         "fail_next_pass": fail_next_pass,
         "undeliverable_next_reply": undeliverable_next_reply,
         "hold_next_put_cycle": hold_next_put_cycle,
+        "bound_ports": bound_ports,
     }
     while True:
         try:
@@ -724,6 +757,8 @@ class _Server:
         self.channels = {str(c["address"]): c for c in view["channels"]}
         self.started: dict[str, Any] | None = None
         self.health_file = Path(spec["health_file"])
+        #: The PVAccess server port and search port this server was given.
+        self.pva_ports = (int(spec["pva_port"]), int(spec["pva_broadcast"]))
         context = multiprocessing.get_context("spawn")
         self._conn, child = context.Pipe()
         self._proc = context.Process(target=_serve, args=(spec, child), daemon=True)
@@ -794,6 +829,7 @@ def _served(
     physics: bool = False,
     stub: bool = False,
     first_pass_fault: str | None = None,
+    pvaccess: bool = True,
 ) -> Iterator[_Server]:
     from osprey_connectors.control_system._ca_loop import get_ca_loop
 
@@ -808,6 +844,7 @@ def _served(
             "physics": physics,
             "stub": stub,
             "first_pass_fault": first_pass_fault,
+            "pvaccess": pvaccess,
             "health_file": str(view_dir.parent / f"{server}-health" / "health.json"),
         }
         view = json.loads((view_dir / "variables.json").read_text(encoding="utf-8"))
@@ -1541,6 +1578,11 @@ class TestStubComposite:
         # A float channel stating no precision is served the default, not CA's 0.
         assert _ca_precision(STUB_SETPOINT) == FLOAT_PRECISION
 
+    def test_both_transports_bind_the_pvaccess_ports(self, stub_server: _Server) -> None:
+        # The counterpart of the Channel Access only server below: the probe
+        # that finds no PVAccess socket there finds both of them here.
+        assert set(stub_server.pva_ports) <= set(stub_server.ask("bound_ports"))
+
     def test_a_child_failed_at_build_names_its_error_on_its_status_channel(
         self, stub_server: _Server
     ) -> None:
@@ -1612,6 +1654,30 @@ class TestStubComposite:
         assert _caput(STUB_SETPOINT, target)
         assert _ca(STUB_SETPOINT)["value"] == pytest.approx(target)
 
+    def test_a_uint16_frame_from_an_array_file_is_served_in_its_type_and_shape(
+        self, stub_server: _Server
+    ) -> None:
+        import aioca
+        import numpy as np
+
+        frame = _stub_frame()
+        pva = stub_server.pva_get(STUB_FRAME)
+        info = _on_ca_loop(aioca.cainfo(STUB_FRAME, timeout=CA_TIMEOUT_S, throw=False))
+
+        assert stub_server.channels[STUB_FRAME]["element_type"] == "uint16"
+        # PVAccess: the union member is the element type, and the dimensions run
+        # fastest first, columns before rows, as a standard client reads them.
+        assert np.asarray(pva["value"]).dtype == np.uint16
+        assert np.asarray(pva["value"]).tolist() == frame.reshape(-1).tolist()
+        assert [int(dimension["size"]) for dimension in pva["dimension"]] == [
+            STUB_FRAME_COLUMNS,
+            STUB_FRAME_ROWS,
+        ]
+        # Channel Access has no unsigned 16-bit type: the frame is an array of longs.
+        assert info.ok and info.datatype == aioca.DBR_LONG
+        assert info.count == frame.size
+        assert _ca(STUB_FRAME)["value"] == frame.reshape(-1).tolist()
+
     def test_ticks_coalesce_under_a_slow_stub_and_a_put_lands_within_two_passes(
         self, stub_server: _Server
     ) -> None:
@@ -1677,3 +1743,34 @@ def test_a_failing_start_up_pass_is_what_first_pass_returns(
     assert started["health"]["state"] == "degraded"
     assert started["health"]["passes_failed"] == 1
     assert started["health"]["last_pass"]["outcome"] == "failed"
+
+
+def test_channel_access_alone_serves_without_a_pvaccess_socket(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> None:
+    view_dir = _write_stub_view(tmp_path_factory.mktemp("ca_only"))
+
+    with _served(
+        view_dir, "ca_only", tick_interval_s=STUB_TICK_S, stub=True, pvaccess=False
+    ) as served:
+        config = served.ask("config")
+        setpoint = _ca(STUB_SETPOINT)
+        assert _caput(STUB_SETPOINT, STUB_SETPOINT_START + 1.0)
+        written = _wait_until(
+            lambda: _ca(STUB_SETPOINT)["value"] == pytest.approx(STUB_SETPOINT_START + 1.0)
+        )
+        served.ask("tick_and_wait")
+        bound = set(served.ask("bound_ports"))
+        health = json.loads(served.health_file.read_text(encoding="utf-8"))
+        with pytest.raises(TimeoutError):
+            served.rpc("status", timeout=2.0)
+
+    assert config["protocol"] == ["ca"]
+    assert setpoint["value"] == pytest.approx(STUB_SETPOINT_START)
+    assert written
+    # Channel Access is served, and neither PVAccess port is bound.
+    assert int(CA_PORTS["ca_only"]) in bound
+    assert not bound & set(served.pva_ports)
+    # The health record is kept without the PVAccess side.
+    assert health["state"] == "serving"
+    assert health["passes_failed"] == 0

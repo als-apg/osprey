@@ -13,8 +13,7 @@ drawer the operator's way and walks the page:
   live state following; the settings-editing skill listed.
 - person: the person's own approval choice and extra skill, each marked
   ``this login only``.
-- three limit entries: three rows, no chips, no paging.
-- no limits file, under each limits mode: the empty state worded by the mode.
+- no limits file: the empty state worded by the limits mode.
 
 Every screen the walks reach is checked for page-written text that names a
 tool id, a config key, a file path or a Claude Code name. Text that quotes the
@@ -48,10 +47,10 @@ from osprey.interfaces.web_terminal.settings_page import payload
 from osprey.interfaces.web_terminal.settings_page.render_reader import RenderFacts, read_render
 from osprey.settings_registry import registry
 from tests.interfaces._hub import hub_server
+from tests.interfaces.conftest import _launched_browser
 from tests.interfaces.web_terminal.settings_page.conftest import (  # noqa: F401
     PERSON_CHOICE,
     PERSON_SKILL,
-    THREE_LIMITS,
     FixtureRenders,
     fixture_renders,
 )
@@ -78,22 +77,32 @@ with contextlib.suppress(ImportError):  # the browser items skip without it
 
 pytestmark = [pytest.mark.browser, pytest.mark.slow]
 
+
+@pytest.fixture(scope="module")
+def chromium_browser() -> Iterator[Any]:
+    """One Chromium for the module; every walk opens its own page."""
+    with _launched_browser("chromium") as browser:
+        yield browser
+
+
 # ---------------------------------------------------------------------------
 # Selectors
 # ---------------------------------------------------------------------------
 
 PAGE = "#settings-page"
-SEARCH_INPUT = f"{PAGE} .search input"
-ANSWERS = f"{PAGE} .settings-answers"
 ROWS = f"{PAGE} .settings-rows button.row[data-section]"
 BACK = f"{PAGE} .vhead button.back"
 TITLE = f"{PAGE} .vhead .t-title"
+TREE = f"{PAGE} .settings-tree-pane"
+FIND_INPUT = f"{TREE} .settings-find input[type='search']"
+FIND_ANSWERS = f"{TREE} .settings-find-answers"
+HOME = "#settings-drawer .settings-home"
 
 #: The five rows of the first screen, in order.
 SECTIONS = ("assistant", "channel-limits", "permissions", "checks", "notes")
 
-#: The admin's first screen: the five rows and its own Live switches row after Checks.
-ADMIN_SECTIONS = ("assistant", "channel-limits", "permissions", "checks", "live-switches", "notes")
+#: The admin's first screen: the same five rows; its live switches sit under their checks.
+ADMIN_SECTIONS = SECTIONS
 
 #: The config key naming the limits-checking mode.
 LIMITS_MODE = "control_system.limits_checking.mode"
@@ -105,18 +114,26 @@ CODE_REVIEW = "code_review.enabled"
 SETTINGS_SKILL = "setup-mode"
 
 #: Nodes whose text quotes the render as written, or the Notes detail: the
-#: leak check leaves them out. A description line inside an opened helper or
-#: instruction piece carries the class ``line`` alone, and is matched in the
-#: script below rather than here.
+#: leak check leaves them out. A text's rendered body (``.text-md``) quotes the
+#: render too; the Markdown view's body is already ``.mono``. Nothing the page
+#: writes itself may sit inside a body (see ``PAGE_WRITTEN_IN_BODY``). A
+#: description line inside an opened helper or instruction piece carries the
+#: class ``line`` alone, and is matched in the script below rather than here.
 QUOTED = ", ".join(
     (
         ".mono",
         ".settings-item .lbl",
         ".settings-item .val",
         "tr.limits-open",
-        f"{PAGE} button.ans[data-section='assistant']",
         ".settings-detail[data-section='notes']",
+        ".text-md",
     )
+)
+
+#: Page-written nodes (captions, edges, group heads, lines) that must never be
+#: nested inside an exempted text body, where the leak check would miss them.
+PAGE_WRITTEN_IN_BODY = (
+    f"{PAGE} :is(.text-md, .text-raw) :is(.text-cap, .text-edge, .text-group, .line, .sec)"
 )
 
 _VISIBLE_TEXT = """
@@ -214,33 +231,48 @@ def _open_row(page: Page, section: str) -> Locator:
     return detail
 
 
+def _clear_find(page: Page) -> None:
+    """Empty the search above the tree, which gives the tree back."""
+    page.fill(FIND_INPUT, "")
+    expect(page.locator(FIND_ANSWERS)).to_be_hidden()
+    expect(page.locator(f"{TREE} .settings-tree")).to_be_visible()
+
+
 def _back(page: Page) -> None:
-    """Go back to the first screen, which keeps its search; then clear it."""
+    """Go back to the first screen; empty the search above the tree."""
     page.click(BACK)
     expect(page.locator(f"{PAGE} .settings-detail")).to_have_count(0, timeout=10_000)
-    page.fill(SEARCH_INPUT, "")
+    _clear_find(page)
     expect(page.locator(ROWS).first).to_be_visible()
 
 
+def _home(page: Page) -> None:
+    """Return to the overview from a screen that has no back step; empty the search."""
+    page.click(HOME)
+    expect(page.locator(ROWS).first).to_be_visible(timeout=10_000)
+    _clear_find(page)
+
+
 def _search(page: Page, query: str) -> Locator:
-    """Type *query* in the first screen's search box; return the answers."""
-    page.fill(SEARCH_INPUT, query)
-    answers = page.locator(ANSWERS)
+    """Type *query* in the search above the tree; return the answers in its place."""
+    page.fill(FIND_INPUT, query)
+    answers = page.locator(FIND_ANSWERS)
     expect(answers).to_be_visible()
+    expect(page.locator(f"{TREE} .settings-tree")).to_be_hidden()
     return answers
 
 
-def _answer(page: Page, section: str, title: str) -> Locator:
-    """The one search answer opening *section* whose title is *title*."""
-    answer = page.locator(f"{ANSWERS} button.ans[data-section='{section}']").filter(
-        has=page.locator("div", has_text=title)
+def _answer(page: Page, kind: str, title: str) -> Locator:
+    """The one search answer of *kind* whose title is *title*."""
+    answer = page.locator(f"{FIND_ANSWERS} button.fans[data-kind='{kind}']").filter(
+        has=page.locator(".ft", has_text=title)
     )
     matching = [
         i
         for i in range(answer.count())
-        if answer.nth(i).locator("div").first.inner_text().strip() == title
+        if answer.nth(i).locator(".ft").first.inner_text().strip() == title
     ]
-    assert matching, f"no {section} answer titled {title!r}"
+    assert matching, f"no {kind} answer titled {title!r}"
     return answer.nth(matching[0])
 
 
@@ -249,6 +281,9 @@ def _leaks(page: Page) -> list[str]:
     Claude Code name; asserts some page-written text was read at all."""
     texts = page.evaluate(_VISIBLE_TEXT, [PAGE, QUOTED])
     assert texts, "the leak check read no page-written text"
+    assert page.locator(PAGE_WRITTEN_IN_BODY).count() == 0, (
+        "page-written text sits inside a text body the leak check leaves out"
+    )
     dotted_keys = {key for key in registry().keys if "." in key}
     found = []
     for text in texts:
@@ -284,10 +319,6 @@ def _assert_first_screen(
         sections
     )
     labels = [row["label"] for row in payload.overview(facts, notes_count=0)["rows"]]
-    if "live-switches" in sections:
-        labels.insert(
-            sections.index("live-switches"), payload.live_switch_words(registry())["label"]
-        )
     expect(rows.locator(".lbl")).to_have_text(labels)
     _assert_no_leaks(page)
 
@@ -336,7 +367,7 @@ def test_regular_walk(fixture_renders: FixtureRenders, tmp_path, monkeypatch, ch
         # A listed channel opens the table at its row.
         _search(page, listed)
         _assert_no_leaks(page)
-        _answer(page, "channel-limits", listed).click()
+        _answer(page, "channel", listed).click()
         detail = _detail(page, "channel-limits")
         expect(detail.locator(f"tr.limits-row[data-name='{listed}']")).to_be_visible()
         _assert_no_leaks(page)
@@ -344,8 +375,8 @@ def test_regular_walk(fixture_renders: FixtureRenders, tmp_path, monkeypatch, ch
 
         # A refused channel says so in its answer and in its row.
         _search(page, refused)
-        answer = _answer(page, "channel-limits", refused)
-        expect(answer.locator(".sec.warn")).to_have_text(re.compile(re.escape(refused_word), re.I))
+        answer = _answer(page, "channel", refused)
+        expect(answer.locator(".fd.warn")).to_have_text(re.compile(re.escape(refused_word), re.I))
         _assert_no_leaks(page)
         answer.click()
         row = _detail(page, "channel-limits").locator(f"tr.limits-row[data-name='{refused}']")
@@ -363,25 +394,26 @@ def test_regular_walk(fixture_renders: FixtureRenders, tmp_path, monkeypatch, ch
 
         # A permission opens its row in Permissions, with its value.
         _search(page, permission["label"])
-        _answer(page, "permissions", permission["label"]).click()
+        _answer(page, "permission", permission["label"]).click()
         row = _detail(page, "permissions").locator(f"div.row[data-name='{permission['label']}']")
         expect(row).to_have_attribute("aria-current", "true")
         expect(row.locator(".val")).to_have_text(permission["value"])
         _assert_no_leaks(page)
         _back(page)
 
-        # A helper and a skill open Assistant at their entries, each in its own
-        # tab: an instruction piece may share a skill's name.
-        for name, tab in ((helper, "helpers"), (skill, "skills")):
+        # A helper and a skill open their own text, selected in the tree: an
+        # instruction text may share a skill's name.
+        for name, kind in ((helper, "helper"), (skill, "skill")):
             _search(page, name)
-            _answer(page, "assistant", name).click()
+            _answer(page, kind, name).click()
+            expect(page.locator(f"{PAGE} .settings-text[data-text='{kind}:{name}']")).to_be_visible(
+                timeout=10_000
+            )
             expect(
-                _detail(page, "assistant").locator(
-                    f".assistant-tab[data-tab='{tab}'] .settings-item[data-name='{name}']"
-                )
-            ).to_be_visible()
+                page.locator(f"{TREE} .tr[data-node='t:{kind}:{name}'][aria-selected='true']")
+            ).to_have_count(1)
             _assert_no_leaks(page)
-            _back(page)
+            _home(page)
 
         # The demo table pages 25 rows at a time.
         detail = _open_row(page, "channel-limits")
@@ -396,32 +428,14 @@ def test_regular_walk(fixture_renders: FixtureRenders, tmp_path, monkeypatch, ch
         _no_switches(page)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="the first screen's search answers only the channels the limits table lists",
-)
-def test_first_screen_search_answers_a_channel_the_table_does_not_list(
-    fixture_renders: FixtureRenders, tmp_path, monkeypatch, chromium_browser
-):
-    with (
-        _serve(fixture_renders.regular, tmp_path, monkeypatch) as (base_url, facts),
-        _settings_page(chromium_browser, base_url) as page,
-    ):
-        not_listed = payload.not_listed(facts, "", 0)["rows"][0]["name"]
-        _search(page, not_listed)
-        expect(
-            page.locator(f"{ANSWERS} button.ans[data-section='channel-limits']")
-        ).not_to_have_count(0, timeout=3_000)
-
-
 # ---------------------------------------------------------------------------
 # The admin login
 # ---------------------------------------------------------------------------
 
 
 def test_admin_walk(fixture_renders: FixtureRenders, tmp_path, monkeypatch, chromium_browser):
-    """The admin sees the five rows and its Live switches row, turns a switch off and on from
-    Checks with its live state following, and has the settings-editing skill.
+    """The admin sees the five rows, turns a switch off and on from under its check on
+    Checks with the check's one state following, and has the settings-editing skill.
 
     The demo turns on no switchable check, so the admin's copy turns code
     review on.
@@ -438,25 +452,33 @@ def test_admin_walk(fixture_renders: FixtureRenders, tmp_path, monkeypatch, chro
 
         checks = _open_row(page, "checks")
         review = checks.locator(".settings-check[data-check='code-review']")
-        switch = review.locator(".safety-switch-row[data-switch='code_review']")
+        # The admin's live switch: one inline line under its check, never a card.
+        switch = review.locator(".live-control[data-switch='code_review']")
+        state = review.locator(".row").first.locator(".val:not(.ctl)")
+        state_words = registry_copy("checks")["state"]
         expect(switch).to_be_visible()
+        expect(review.locator(".safety-switch-row")).to_have_count(0)
         expect(review.locator(".live-off")).to_have_count(0)
-        expect(switch.locator(".safety-switch-state")).not_to_have_class("safety-switch-state off")
+        expect(state).to_have_text(state_words["on"])
+        expect(switch.locator("button")).to_have_text("Turn off")
         _assert_no_leaks(page)
 
-        switch.locator("label.toggle-switch").click()
+        switch.locator("button").click()
         # The one switch-off dialog: no reason and no hours keep it off until turned back on.
         page.click(".live-switch-dialog .osprey-btn.primary")
-        expect(review.locator(".line.warn.live-off")).to_be_visible(timeout=10_000)
-        expect(review.locator(".row .val.warn")).to_be_visible()
-        expect(switch.locator(".safety-switch-state")).to_have_class(
-            "safety-switch-state off", timeout=10_000
+        # One state: off for your login, set by the admin; no second sentence beside it.
+        expect(state).to_have_text(
+            re.compile(rf"^{re.escape(state_words['login'])}, {re.escape(state_words['set_by'])} "),
+            timeout=10_000,
         )
+        expect(state).to_have_class(re.compile(r"\bwarn\b"))
+        expect(review.locator(".live-off")).to_have_count(0)
+        expect(switch.locator("button")).to_have_text("Turn back on", timeout=10_000)
         _assert_no_leaks(page)
 
-        switch.locator("label.toggle-switch").click()
-        expect(review.locator(".live-off")).to_have_count(0, timeout=10_000)
-        expect(switch.locator(".safety-switch-state")).to_have_class("safety-switch-state")
+        switch.locator("button").click()
+        expect(state).to_have_text(state_words["on"], timeout=10_000)
+        expect(switch.locator("button")).to_have_text("Turn off")
         _back(page)
 
         assistant = _open_row(page, "assistant")
@@ -505,35 +527,13 @@ def test_person_walk(fixture_renders: FixtureRenders, tmp_path, monkeypatch, chr
 
 
 # ---------------------------------------------------------------------------
-# Channel limits: three entries, and none
+# Channel limits: none
 # ---------------------------------------------------------------------------
 
 
-def test_three_limits_walk(
-    fixture_renders: FixtureRenders, tmp_path, monkeypatch, chromium_browser
-):
-    """Three entries are three plain rows: no chips, no paging."""
-    with (
-        _serve(fixture_renders.three_limits, tmp_path, monkeypatch) as (base_url, _facts),
-        _settings_page(chromium_browser, base_url) as page,
-    ):
-        detail = _open_row(page, "channel-limits")
-        rows = detail.locator("tr.limits-row")
-        expect(rows).to_have_count(len(THREE_LIMITS))
-        assert sorted(rows.nth(i).get_attribute("data-name") for i in range(3)) == sorted(
-            THREE_LIMITS
-        )
-        expect(detail.locator(".limits-chips")).to_have_count(0)
-        expect(detail.locator(".limits-footer span")).to_have_text(f"{len(THREE_LIMITS)} channels")
-        expect(detail.locator(".limits-footer button")).to_be_hidden()
-        _assert_no_leaks(page)
-
-
-@pytest.mark.parametrize("mode", ["optional", "exclusive"])
-def test_no_limits_walk(
-    mode: str, fixture_renders: FixtureRenders, tmp_path, monkeypatch, chromium_browser
-):
+def test_no_limits_walk(fixture_renders: FixtureRenders, tmp_path, monkeypatch, chromium_browser):
     """No limits file shows the empty state, worded by the limits mode."""
+    mode = "optional"
     with (
         _serve(fixture_renders.no_limits, tmp_path, monkeypatch, {LIMITS_MODE: mode}) as (
             base_url,

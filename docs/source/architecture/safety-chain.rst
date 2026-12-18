@@ -55,8 +55,9 @@ drive meet the first and the last:
 3. **Does a human approve?** (``osprey_approval``) --- for a governed write the switch's
    position decides: at *asked* the operator answers a prompt at the terminal, at *allowed*
    the write runs unprompted on a record naming the switch. Every other tool keeps its own
-   policy: ``always``, ``selective``, or ``skip``. One person's file
-   (``users/<name>.yml``) may set that policy to ``always`` or ``skip`` for their own login,
+   policy: ``always``, ``selective``, ``skip``, or ``refuse``, which denies every call, in a
+   dispatch run as well. One person's file
+   (``users/<name>.yml``) may set that policy to ``always``, ``skip`` or ``refuse`` for their own login,
    for a tool their tier serves other than a governed write or ``setup_patch``. When a Python run
    needs approval, the exact code is saved as an **Approval preview** notebook in the
    artifact gallery and linked from the prompt, so the operator can read what is about to run.
@@ -285,6 +286,9 @@ with none of the checks in the way. Both then meet the gates the queue holds:
 - **Each write is checked as it happens**, a positioner's stop included: the verdict for the
   plan's owner on the machine the lane drives, then the limits. A refused stop is named in
   the run's error.
+- **One run per machine.** A plan takes its target's run lock at its first write; a script or
+  pyAML tool already running there fails the plan before anything is written
+  (:ref:`Guarded Runs <architecture-safety-chain-guarded-run>`).
 
 Stopping a plan never needs a token, anywhere. See :doc:`/how-to/bluesky/queue` for the token
 and :doc:`/how-to/bluesky/write-plans` for the pre-run check.
@@ -353,16 +357,20 @@ Guarded Runs
 
 None of the six paths remembers what it moved. Each write is checked on its own, and a
 script, a plan or a cell that stops half way leaves the machine where it stopped. A *guarded
-run* adds a lock around a run's writes, and only the two paths that run code in the
-executor's sandbox take part in it: Python the agent wrote and a pyAML tool. A channel write,
-a Bluesky plan, a notebook cell and a panel write do not hold the lock, and nothing puts back
-what any path moved.
+run* adds a lock around a run's writes. A run, which owns its target for a stretch of many
+writes, takes it; a single write does not. Three kinds of run take part: Python the agent
+wrote and a pyAML tool, both in the executor's sandbox, and a Bluesky plan that writes.
+Nothing puts back what any path moved.
 
 **One run per machine.** A read-write Python run and a pyAML tool run each hold a lock on
 their control target for as long as they run, from whichever terminal, job or container of
-the deployment they were launched. A second run on that target, of either kind, is refused
-before it starts, naming the holder. The lock is between these two kinds of run only; it keeps
-no channel write, plan, cell or panel write off the machine.
+the deployment they were launched. A Bluesky plan takes the lock on its lane's target at its
+first write and holds it until the RunEngine is done with it; a paused plan keeps it. A
+second run on that target, of any of the three kinds, is refused naming what holds it: a
+script or a pyAML tool before it starts, a plan before its first write is sent. A plan
+refused this way fails, and its queue stops. The lock is between these three kinds of run
+only; it keeps no channel write, cell, panel write or optimizer run off the machine. A plan
+on an external-worker lane takes no lock.
 
 **What a stopped tool leaves.** Nothing is written back. A pyAML tool that stops, fails or is
 interrupted leaves the machine where it stopped, and its result lists each setpoint it moved

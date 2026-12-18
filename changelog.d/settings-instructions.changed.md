@@ -17,5 +17,4 @@ entry `rules:`, and `osprey init --revalidate` deletes them.
 - The assistant's `draft_setting_change` tool also drafts a change to an
   instruction text, which the admin answers under **Incoming change requests**.
   Unlike a setting change, it carries no mark, **Accept all** never takes it,
-  and a safety text needs its name typed. The settings page has no screen for
-  the assistant's texts yet; it arrives in epic phase 7.
+  and a safety text needs its name typed.
