@@ -3134,7 +3134,9 @@ elements, stated unless it is <code class="docutils literal notranslate"><span c
 <dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">TypedDict</span></code></p>
 <p>One channel’s seed in <code class="docutils literal notranslate"><span class="pre">seeds.json</span></code>.</p>
 <p>A waveform’s start value is <code class="docutils literal notranslate"><span class="pre">nominal</span></code>, a list, or <code class="docutils literal notranslate"><span class="pre">nominal_array</span></code>, the
-path under the view of a NumPy array file; a seed states at most one.</p>
+path under the view of a NumPy array file; a seed states at most one.
+<code class="docutils literal notranslate"><span class="pre">stream</span></code> is on a waveform that is posted at a rate, and <code class="docutils literal notranslate"><span class="pre">counts</span></code> on the
+int channel that counts the posts of the waveform it names.</p>
 <dl class="py attribute">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.records.SeedRecord.nominal">
 <span class="sig-name descname"><span class="pre">nominal</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">object</span></span><a class="headerlink" href="#osprey_connectors.simulation.records.SeedRecord.nominal" title="Link to this definition">#</a></dt>
@@ -3178,6 +3180,16 @@ path under the view of a NumPy array file; a seed states at most one.</p>
 <dl class="py attribute">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.records.SeedRecord.pulse">
 <span class="sig-name descname"><span class="pre">pulse</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference internal" href="#osprey_connectors.simulation.records.PulseRecord" title="osprey_connectors.simulation.records.PulseRecord"><span class="pre">PulseRecord</span></a></span><a class="headerlink" href="#osprey_connectors.simulation.records.SeedRecord.pulse" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="osprey_connectors.simulation.records.SeedRecord.stream">
+<span class="sig-name descname"><span class="pre">stream</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference internal" href="#osprey_connectors.simulation.records.StreamRecord" title="osprey_connectors.simulation.records.StreamRecord"><span class="pre">StreamRecord</span></a></span><a class="headerlink" href="#osprey_connectors.simulation.records.SeedRecord.stream" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="osprey_connectors.simulation.records.SeedRecord.counts">
+<span class="sig-name descname"><span class="pre">counts</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span></span><a class="headerlink" href="#osprey_connectors.simulation.records.SeedRecord.counts" title="Link to this definition">#</a></dt>
 <dd></dd></dl>
 
 <dl class="py attribute">
@@ -3232,6 +3244,23 @@ path under the view of a NumPy array file; a seed states at most one.</p>
 <dl class="py attribute">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.records.ServedModelsDocument.models">
 <span class="sig-name descname"><span class="pre">models</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Sequence</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span><a class="headerlink" href="#osprey_connectors.simulation.records.ServedModelsDocument.models" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+</dd></dl>
+
+<dl class="py class">
+<dt class="sig sig-object py" id="osprey_connectors.simulation.records.StreamRecord">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.records.</span></span><span class="sig-name descname"><span class="pre">StreamRecord</span></span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/records.html#StreamRecord"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.records.StreamRecord" title="Link to this definition">#</a></dt>
+<dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">TypedDict</span></code></p>
+<p>A <code class="docutils literal notranslate"><span class="pre">stream</span></code> seed: the posts per second of a waveform, and the channel that switches them.</p>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="osprey_connectors.simulation.records.StreamRecord.rate_hz">
+<span class="sig-name descname"><span class="pre">rate_hz</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">float</span></span><a class="headerlink" href="#osprey_connectors.simulation.records.StreamRecord.rate_hz" title="Link to this definition">#</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="osprey_connectors.simulation.records.StreamRecord.enable">
+<span class="sig-name descname"><span class="pre">enable</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">NotRequired</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span><a class="headerlink" href="#osprey_connectors.simulation.records.StreamRecord.enable" title="Link to this definition">#</a></dt>
 <dd></dd></dl>
 
 </dd></dl>
@@ -5015,7 +5044,7 @@ active, and answers again, with its current value, once it is not.</p>
 the composite share one table.</p>
 <dl class="py data">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.channel_faults.CHANNEL_FAULTS">
-<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.channel_faults.</span></span><span class="sig-name descname"><span class="pre">CHANNEL_FAULTS</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Mapping</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><a class="reference internal" href="#osprey_connectors.simulation.channel_faults.ChannelFault" title="osprey_connectors.simulation.channel_faults.ChannelFault"><span class="pre">ChannelFault</span></a><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">mappingproxy({'stuck':</span> <span class="pre">ChannelFault(roles=frozenset({'setpoint'}),</span> <span class="pre">write=True,</span> <span class="pre">read=None,</span> <span class="pre">severity=None),</span> <span class="pre">'frozen':</span> <span class="pre">ChannelFault(roles=frozenset({'readback',</span> <span class="pre">'none'}),</span> <span class="pre">write=False,</span> <span class="pre">read=&lt;function</span> <span class="pre">_snapshot&gt;,</span> <span class="pre">severity=None),</span> <span class="pre">'disconnected':</span> <span class="pre">ChannelFault(roles=frozenset({'setpoint',</span> <span class="pre">'readback',</span> <span class="pre">'none'}),</span> <span class="pre">write=True,</span> <span class="pre">read=&lt;function</span> <span class="pre">_not_a_number&gt;,</span> <span class="pre">severity='udf')})</span></span><a class="headerlink" href="#osprey_connectors.simulation.channel_faults.CHANNEL_FAULTS" title="Link to this definition">#</a></dt>
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.channel_faults.</span></span><span class="sig-name descname"><span class="pre">CHANNEL_FAULTS</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Mapping</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><a class="reference internal" href="#osprey_connectors.simulation.channel_faults.ChannelFault" title="osprey_connectors.simulation.channel_faults.ChannelFault"><span class="pre">ChannelFault</span></a><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">mappingproxy({'stuck':</span> <span class="pre">ChannelFault(roles=frozenset({'setpoint'}),</span> <span class="pre">write=True,</span> <span class="pre">read=None,</span> <span class="pre">severity=None),</span> <span class="pre">'frozen':</span> <span class="pre">ChannelFault(roles=frozenset({'none',</span> <span class="pre">'readback'}),</span> <span class="pre">write=False,</span> <span class="pre">read=&lt;function</span> <span class="pre">_snapshot&gt;,</span> <span class="pre">severity=None),</span> <span class="pre">'disconnected':</span> <span class="pre">ChannelFault(roles=frozenset({'none',</span> <span class="pre">'setpoint',</span> <span class="pre">'readback'}),</span> <span class="pre">write=True,</span> <span class="pre">read=&lt;function</span> <span class="pre">_not_a_number&gt;,</span> <span class="pre">severity='udf')})</span></span><a class="headerlink" href="#osprey_connectors.simulation.channel_faults.CHANNEL_FAULTS" title="Link to this definition">#</a></dt>
 <dd><p>Every channel fault, by its word.</p>
 </dd></dl>
 
@@ -5394,7 +5423,8 @@ read from; <code class="docutils literal notranslate"><span class="pre">None</sp
 <dt class="sig sig-object py" id="osprey_connectors.simulation.texture.TextureModel.reset">
 <span class="sig-name descname"><span class="pre">reset</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/texture.html#TextureModel.reset"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.texture.TextureModel.reset" title="Link to this definition">#</a></dt>
 <dd><p>Return every texture-owned channel to its nominal, then apply the active writes.</p>
-<p>Every running response ends, and every momentary command’s time.</p>
+<p>Every running response ends, and every momentary command’s time. Every
+stream’s count returns to zero, and a post not yet drained is dropped.</p>
 <dl class="field-list simple">
 </dl>
 </dd></dl>
@@ -5759,7 +5789,7 @@ config, one <code class="docutils literal notranslate"><span class="pre">os.writ
 bytes. Without a loaded config the records go to the process logger only.</p>
 <dl class="py class">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.composite.Composite">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.composite.</span></span><span class="sig-name descname"><span class="pre">Composite</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">view</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">state_dir</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">instance</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'in_process'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">clock</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">time.time</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">model_log</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">log_dir</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">evolve</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">read_clock</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/composite.html#Composite"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.composite.Composite" title="Link to this definition">#</a></dt>
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.composite.</span></span><span class="sig-name descname"><span class="pre">Composite</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">view</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">state_dir</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">instance</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'in_process'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">clock</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">time.time</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">model_log</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">log_dir</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">evolve</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">read_clock</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">streams</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/composite.html#Composite"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.composite.Composite" title="Link to this definition">#</a></dt>
 <dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">LUMEModel</span></code></p>
 <p>Serve one simulator view through its physics children and the texture.</p>
 <dl class="field-list simple">
@@ -5778,6 +5808,10 @@ only, for a composite no instance serves.</p></li>
 <a class="reference internal" href="#osprey_connectors.simulation.composite.log_dir" title="osprey_connectors.simulation.composite.log_dir"><code class="xref py py-func docutils literal notranslate"><span class="pre">log_dir()</span></code></a> when <code class="docutils literal notranslate"><span class="pre">model_log</span></code> is set.</p></li>
 <li><p><strong>evolve</strong> (<em>bool</em>) – Drive the children’s time contract with <code class="docutils literal notranslate"><span class="pre">clock</span></code>; <code class="docutils literal notranslate"><span class="pre">False</span></code>
 never calls it, so every channel holds its start state until written.</p></li>
+<li><p><strong>streams</strong> (<em>bool</em>) – Post each waveform whose seed states <code class="docutils literal notranslate"><span class="pre">stream</span></code> at its rate,
+as part of the time contract: such a post is a deadline, is
+emitted, and is counted. It takes <code class="docutils literal notranslate"><span class="pre">evolve</span></code>; <code class="docutils literal notranslate"><span class="pre">False</span></code> posts none,
+and the channels that count a stream stay at zero.</p></li>
 <li><p><strong>read_clock</strong> (<em>Callable</em><em>[</em><em>[</em><em>]</em><em>, </em><em>float</em><em>] </em><em>| </em><em>None</em>) – Returns the instant the keyed motion of a read (drift,
 couplings, noise, the tooth of a top-off and a pulse’s trace) is
 taken at, in epoch seconds; <code class="docutils literal notranslate"><span class="pre">None</span></code> takes it at <code class="docutils literal notranslate"><span class="pre">clock</span></code>’s.
@@ -5795,7 +5829,7 @@ server health stay on <code class="docutils literal notranslate"><span class="pr
 </dl>
 <dl class="py method">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.composite.Composite.__init__">
-<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">view</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">state_dir</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">instance</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'in_process'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">clock</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">time.time</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">model_log</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">log_dir</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">evolve</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">read_clock</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/composite.html#Composite.__init__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.composite.Composite.__init__" title="Link to this definition">#</a></dt>
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">view</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">state_dir</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">instance</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'in_process'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">clock</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">time.time</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">model_log</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">log_dir</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">evolve</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">read_clock</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">streams</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/composite.html#Composite.__init__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.composite.Composite.__init__" title="Link to this definition">#</a></dt>
 <dd><dl class="field-list simple">
 </dl>
 </dd></dl>
@@ -5824,7 +5858,8 @@ server health stay on <code class="docutils literal notranslate"><span class="pr
 <span class="sig-name descname"><span class="pre">next_deadline</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/composite.html#Composite.next_deadline"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.composite.Composite.next_deadline" title="Link to this definition">#</a></dt>
 <dd><p>The earliest epoch second a time-driven child has a step due, else <code class="docutils literal notranslate"><span class="pre">None</span></code>.</p>
 <p><code class="docutils literal notranslate"><span class="pre">None</span></code> too when the composite does not evolve; a child whose engine
-raises is failed and has no deadline.</p>
+raises is failed and has no deadline. A composite that posts streams
+counts each stream’s next post, of every stream that is switched on.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>float | None</p>
@@ -5837,10 +5872,30 @@ raises is failed and has no deadline.</p>
 <span class="sig-name descname"><span class="pre">emitted</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/composite.html#Composite.emitted"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.composite.Composite.emitted" title="Link to this definition">#</a></dt>
 <dd><p>The addresses the time-driven children emitted since the last call, drained.</p>
 <p>Empty when the composite does not evolve; a child whose engine raises
-is failed and emits nothing.</p>
+is failed and emits nothing. A composite that posts streams emits each
+stream posted since the last call and the channels that count it.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>frozenset[str]</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="osprey_connectors.simulation.composite.Composite.stream_posts">
+<span class="sig-name descname"><span class="pre">stream_posts</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">names</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/simulation/composite.html#Composite.stream_posts"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.simulation.composite.Composite.stream_posts" title="Link to this definition">#</a></dt>
+<dd><p>The posts since the last reset of each waveform of <code class="docutils literal notranslate"><span class="pre">names</span></code> posted at a rate.</p>
+<p>The number is the one a channel that counts the waveform reads.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>names</strong> (<em>Sequence</em><em>[</em><em>str</em><em>]</em>) – Addresses; one that is no waveform whose seed states
+<code class="docutils literal notranslate"><span class="pre">stream</span></code> is left out.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>The posts by address; all zero for a composite that posts no stream.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>dict[str, int]</p>
 </dd>
 </dl>
 </dd></dl>
@@ -6874,6 +6929,8 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.SeedRecord.linear"><code class="docutils literal notranslate"><span class="pre">SeedRecord.linear</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.SeedRecord.gate"><code class="docutils literal notranslate"><span class="pre">SeedRecord.gate</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.SeedRecord.pulse"><code class="docutils literal notranslate"><span class="pre">SeedRecord.pulse</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.SeedRecord.stream"><code class="docutils literal notranslate"><span class="pre">SeedRecord.stream</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.SeedRecord.counts"><code class="docutils literal notranslate"><span class="pre">SeedRecord.counts</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.SeedRecord.topoff"><code class="docutils literal notranslate"><span class="pre">SeedRecord.topoff</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.SeedRecord.topoff_lifetime"><code class="docutils literal notranslate"><span class="pre">SeedRecord.topoff_lifetime</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.SeedRecord.responds"><code class="docutils literal notranslate"><span class="pre">SeedRecord.responds</span></code></a></li>
@@ -6888,6 +6945,11 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ServedModelsDocument"><code class="docutils literal notranslate"><span class="pre">ServedModelsDocument</span></code></a><ul class="visible nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ServedModelsDocument.schema"><code class="docutils literal notranslate"><span class="pre">ServedModelsDocument.schema</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.ServedModelsDocument.models"><code class="docutils literal notranslate"><span class="pre">ServedModelsDocument.models</span></code></a></li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.StreamRecord"><code class="docutils literal notranslate"><span class="pre">StreamRecord</span></code></a><ul class="visible nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.StreamRecord.rate_hz"><code class="docutils literal notranslate"><span class="pre">StreamRecord.rate_hz</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.StreamRecord.enable"><code class="docutils literal notranslate"><span class="pre">StreamRecord.enable</span></code></a></li>
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.records.TopoffRecord"><code class="docutils literal notranslate"><span class="pre">TopoffRecord</span></code></a><ul class="visible nav section-nav flex-column">
@@ -7082,6 +7144,7 @@ with <code class="docutils literal notranslate"><span class="pre">low</span> <sp
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.composite.Composite.advance"><code class="docutils literal notranslate"><span class="pre">Composite.advance()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.composite.Composite.next_deadline"><code class="docutils literal notranslate"><span class="pre">Composite.next_deadline()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.composite.Composite.emitted"><code class="docutils literal notranslate"><span class="pre">Composite.emitted()</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.composite.Composite.stream_posts"><code class="docutils literal notranslate"><span class="pre">Composite.stream_posts()</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.composite.Composite.supported_variables"><code class="docutils literal notranslate"><span class="pre">Composite.supported_variables</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.composite.Composite.models"><code class="docutils literal notranslate"><span class="pre">Composite.models</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.simulation.composite.Composite.faulted"><code class="docutils literal notranslate"><span class="pre">Composite.faulted</span></code></a></li>

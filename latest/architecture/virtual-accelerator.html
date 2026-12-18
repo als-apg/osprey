@@ -583,7 +583,7 @@ one instant; no engine sees a further address.</p>
 <p>Each channel also names the node it is <code class="docutils literal notranslate"><span class="pre">on</span></code>.</p>
 <p>The server publishes channel values in <em>passes</em>: one after each write, one at
 start-up, the periodic passes, and the timed passes of a view holding a
-<code class="docutils literal notranslate"><span class="pre">fast</span></code> or <code class="docutils literal notranslate"><span class="pre">event</span></code> channel:</p>
+<code class="docutils literal notranslate"><span class="pre">fast</span></code> or <code class="docutils literal notranslate"><span class="pre">event</span></code> channel or a waveform posted at a rate:</p>
 <ul class="simple">
 <li><p><strong>What a write’s pass reads.</strong> It reads what the write can change, and
 never a channel whose binding refreshes <code class="docutils literal notranslate"><span class="pre">periodic</span></code>; the next periodic pass
@@ -606,7 +606,20 @@ It advances the composite and posts the <code class="docutils literal notranslat
 when the fast period fell due, the <code class="docutils literal notranslate"><span class="pre">fast</span></code> channels. Each raises a Channel
 Access event even at a repeated value, unless a <code class="docutils literal notranslate"><span class="pre">frozen</span></code> or
 <code class="docutils literal notranslate"><span class="pre">disconnected</span></code> fault holds it. A view with no <code class="docutils literal notranslate"><span class="pre">fast</span></code> or <code class="docutils literal notranslate"><span class="pre">event</span></code>
-channel runs no timed pass.</p></li>
+channel and no stream runs no timed pass.</p></li>
+<li><p><strong>What a stream is.</strong> A waveform whose seed states <code class="docutils literal notranslate"><span class="pre">stream</span></code> is posted
+<code class="docutils literal notranslate"><span class="pre">rate_hz</span></code> times a second at the value it holds. Its next post is one of
+the composite’s deadlines, on a grid of the rate counted from the epoch, so
+the timed pass that falls due there posts it and the channels that count
+it, each with a Channel Access event. A pass that comes late posts once and
+rejoins the grid. While the stream’s <code class="docutils literal notranslate"><span class="pre">enable</span></code> channel is off the stream
+has no deadline and nothing is posted. The posts are counted in the model:
+the counter channel, the <code class="docutils literal notranslate"><span class="pre">uniqueId</span></code> of the array on PVAccess and the
+events a monitor receives are one number, and a reset of the simulation
+returns it to zero. An unchanged frame is the one array the model holds, so
+no pass compares its elements to decide whether to post it. Only the
+served virtual accelerator posts streams: the composite takes them as an
+option (<code class="docutils literal notranslate"><span class="pre">streams</span></code>) that the in-process connector does not set.</p></li>
 </ul>
 <p><strong>When a put is acknowledged.</strong> A put with callback completes when the
 write’s own pass has: the model holds the value and the pass has posted. It

@@ -884,6 +884,10 @@
 <span class="sd">            :func:`log_dir` when ``model_log`` is set.</span>
 <span class="sd">        evolve: Drive the children&#39;s time contract with ``clock``; ``False``</span>
 <span class="sd">            never calls it, so every channel holds its start state until written.</span>
+<span class="sd">        streams: Post each waveform whose seed states ``stream`` at its rate,</span>
+<span class="sd">            as part of the time contract: such a post is a deadline, is</span>
+<span class="sd">            emitted, and is counted. It takes ``evolve``; ``False`` posts none,</span>
+<span class="sd">            and the channels that count a stream stay at zero.</span>
 <span class="sd">        read_clock: Returns the instant the keyed motion of a read (drift,</span>
 <span class="sd">            couplings, noise, the tooth of a top-off and a pulse&#39;s trace) is</span>
 <span class="sd">            taken at, in epoch seconds; ``None`` takes it at ``clock``&#39;s.</span>
@@ -909,6 +913,7 @@
         <span class="n">log_dir</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">evolve</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
         <span class="n">read_clock</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[],</span> <span class="nb">float</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">streams</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
         <span class="k">if</span> <span class="n">instance</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">_INSTANCES</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;instance is </span><span class="si">{</span><span class="n">instance</span><span class="si">!r}</span><span class="s2">; use one of </span><span class="si">{</span><span class="nb">list</span><span class="p">(</span><span class="n">_INSTANCES</span><span class="p">)</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
@@ -919,6 +924,7 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">_read_clock</span> <span class="o">=</span> <span class="n">read_clock</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_started_s</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">clock</span><span class="p">())</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_evolve</span> <span class="o">=</span> <span class="n">evolve</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span> <span class="o">=</span> <span class="nb">bool</span><span class="p">(</span><span class="n">evolve</span> <span class="ow">and</span> <span class="n">streams</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_state_path</span> <span class="o">=</span> <span class="p">(</span>
             <span class="kc">None</span> <span class="k">if</span> <span class="n">state_dir</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">Path</span><span class="p">(</span><span class="n">state_dir</span><span class="p">)</span> <span class="o">/</span> <span class="n">ACTIVE_SCENARIOS_FILENAME</span>
         <span class="p">)</span>
@@ -1251,6 +1257,8 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">_advance</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">t_s</span><span class="p">:</span> <span class="nb">float</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
         <span class="k">for</span> <span class="n">child</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_children</span><span class="o">.</span><span class="n">values</span><span class="p">():</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_advance_child</span><span class="p">(</span><span class="n">child</span><span class="p">,</span> <span class="n">t_s</span><span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_texture</span><span class="o">.</span><span class="n">_advance_streams</span><span class="p">(</span><span class="n">t_s</span><span class="p">)</span>
 
 <div class="viewcode-block" id="Composite.now">
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.composite.Composite.now">[docs]</a>
@@ -1273,10 +1281,16 @@
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;The earliest epoch second a time-driven child has a step due, else ``None``.</span>
 
 <span class="sd">        ``None`` too when the composite does not evolve; a child whose engine</span>
-<span class="sd">        raises is failed and has no deadline.</span>
+<span class="sd">        raises is failed and has no deadline. A composite that posts streams</span>
+<span class="sd">        counts each stream&#39;s next post, of every stream that is switched on.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_refresh</span><span class="p">()</span>
         <span class="n">deadlines</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_texture</span><span class="o">.</span><span class="n">_advance_streams</span><span class="p">(</span><span class="nb">float</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_clock</span><span class="p">()),</span> <span class="n">post</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+            <span class="n">stream_due</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_texture</span><span class="o">.</span><span class="n">_stream_deadline</span><span class="p">()</span>
+            <span class="k">if</span> <span class="n">stream_due</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">deadlines</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">stream_due</span><span class="p">)</span>
         <span class="k">for</span> <span class="n">child</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_children</span><span class="o">.</span><span class="n">values</span><span class="p">():</span>
             <span class="n">deadline</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_call_time</span><span class="p">(</span><span class="n">child</span><span class="p">,</span> <span class="s2">&quot;next_deadline&quot;</span><span class="p">)</span>
             <span class="k">if</span> <span class="n">deadline</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
@@ -1290,10 +1304,11 @@
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;The addresses the time-driven children emitted since the last call, drained.</span>
 
 <span class="sd">        Empty when the composite does not evolve; a child whose engine raises</span>
-<span class="sd">        is failed and emits nothing.</span>
+<span class="sd">        is failed and emits nothing. A composite that posts streams emits each</span>
+<span class="sd">        stream posted since the last call and the channels that count it.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_refresh</span><span class="p">()</span>
-        <span class="n">fired</span><span class="p">:</span> <span class="nb">set</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
+        <span class="n">fired</span><span class="p">:</span> <span class="nb">set</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_texture</span><span class="o">.</span><span class="n">_drain_streams</span><span class="p">()</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span> <span class="k">else</span> <span class="nb">set</span><span class="p">()</span>
         <span class="k">for</span> <span class="n">child</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_children</span><span class="o">.</span><span class="n">values</span><span class="p">():</span>
             <span class="n">emitted</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_time_function</span><span class="p">(</span><span class="n">child</span><span class="p">,</span> <span class="s2">&quot;emitted&quot;</span><span class="p">)</span>
             <span class="k">if</span> <span class="n">emitted</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
@@ -1306,6 +1321,25 @@
             <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">_fail</span><span class="p">(</span><span class="n">child</span><span class="p">,</span> <span class="n">exc</span><span class="p">)</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_with_further</span><span class="p">(</span><span class="n">fired</span><span class="p">)</span></div>
+
+
+<div class="viewcode-block" id="Composite.stream_posts">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.composite.Composite.stream_posts">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">stream_posts</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">names</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;The posts since the last reset of each waveform of ``names`` posted at a rate.</span>
+
+<span class="sd">        The number is the one a channel that counts the waveform reads.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            names: Addresses; one that is no waveform whose seed states</span>
+<span class="sd">                ``stream`` is left out.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            The posts by address; all zero for a composite that posts no stream.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">own</span> <span class="o">=</span> <span class="p">{</span><span class="n">name</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_record_of</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">names</span><span class="p">}</span>
+        <span class="n">posts</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_texture</span><span class="o">.</span><span class="n">_stream_posts</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">own</span><span class="o">.</span><span class="n">values</span><span class="p">()))</span>
+        <span class="k">return</span> <span class="p">{</span><span class="n">name</span><span class="p">:</span> <span class="n">posts</span><span class="p">[</span><span class="n">record</span><span class="p">]</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">record</span> <span class="ow">in</span> <span class="n">own</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">if</span> <span class="n">record</span> <span class="ow">in</span> <span class="n">posts</span><span class="p">}</span></div>
 
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_own</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">names</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>

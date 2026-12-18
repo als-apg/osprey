@@ -475,6 +475,7 @@
     <span class="s2">&quot;SeedRecord&quot;</span><span class="p">,</span>
     <span class="s2">&quot;SeedsDocument&quot;</span><span class="p">,</span>
     <span class="s2">&quot;ServedModelsDocument&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;StreamRecord&quot;</span><span class="p">,</span>
     <span class="s2">&quot;TopoffRecord&quot;</span><span class="p">,</span>
     <span class="s2">&quot;VariablesDocument&quot;</span><span class="p">,</span>
     <span class="s2">&quot;WiringRecord&quot;</span><span class="p">,</span>
@@ -556,6 +557,16 @@
 
 
 
+<div class="viewcode-block" id="StreamRecord">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.records.StreamRecord">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">StreamRecord</span><span class="p">(</span><span class="n">TypedDict</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;A ``stream`` seed: the posts per second of a waveform, and the channel that switches them.&quot;&quot;&quot;</span>
+
+    <span class="n">rate_hz</span><span class="p">:</span> <span class="nb">float</span>
+    <span class="n">enable</span><span class="p">:</span> <span class="n">NotRequired</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span></div>
+
+
+
 <div class="viewcode-block" id="LinearTerm">
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.records.LinearTerm">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">LinearTerm</span><span class="p">(</span><span class="n">TypedDict</span><span class="p">):</span>
@@ -612,6 +623,8 @@
 
 <span class="sd">    A waveform&#39;s start value is ``nominal``, a list, or ``nominal_array``, the</span>
 <span class="sd">    path under the view of a NumPy array file; a seed states at most one.</span>
+<span class="sd">    ``stream`` is on a waveform that is posted at a rate, and ``counts`` on the</span>
+<span class="sd">    int channel that counts the posts of the waveform it names.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
     <span class="n">nominal</span><span class="p">:</span> <span class="nb">object</span>
@@ -623,6 +636,8 @@
     <span class="n">linear</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">LinearTerm</span><span class="p">]</span>
     <span class="n">gate</span><span class="p">:</span> <span class="n">GateRecord</span>
     <span class="n">pulse</span><span class="p">:</span> <span class="n">PulseRecord</span>
+    <span class="n">stream</span><span class="p">:</span> <span class="n">StreamRecord</span>
+    <span class="n">counts</span><span class="p">:</span> <span class="nb">str</span>
     <span class="n">topoff</span><span class="p">:</span> <span class="n">TopoffRecord</span>
     <span class="n">topoff_lifetime</span><span class="p">:</span> <span class="n">_LifetimeRecord</span>
     <span class="n">responds</span><span class="p">:</span> <span class="n">RespondsRecord</span>

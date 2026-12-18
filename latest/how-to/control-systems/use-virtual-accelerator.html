@@ -1314,6 +1314,10 @@ written and starts no shot, so a shot is never taken twice.</p></li>
 </ul>
 <p>A deployment whose sessions span processes serves the simulator from its
 container.</p>
+<p>A waveform whose seed states <code class="docutils literal notranslate"><span class="pre">stream</span></code> is posted at its rate by the container
+alone. In process, with or without <code class="docutils literal notranslate"><span class="pre">evolve</span></code>, it holds its value, a
+subscription to it fires when the value changes, and a channel that <code class="docutils literal notranslate"><span class="pre">counts</span></code>
+it reads 0.</p>
 </section>
 <section id="a-device-state-its-commands-set">
 <span id="va-state-ladder"></span><h3>A device state its commands set<a class="headerlink" href="#a-device-state-its-commands-set" title="Link to this heading">#</a></h3>

@@ -1626,6 +1626,24 @@
 
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_archived_addresses</span><span class="p">(</span><span class="n">view</span><span class="p">:</span> <span class="n">SimulatorView</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The channels of ``view`` the seeded history holds, sorted.</span>
+
+<span class="sd">    Every channel but one whose seed states ``counts``: the posts it counts</span>
+<span class="sd">    are of the running simulation, which the history is not a record of.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        view: The simulator view.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The addresses; every channel of a view with no such seed.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">seeds</span> <span class="o">=</span> <span class="n">view</span><span class="o">.</span><span class="n">document</span><span class="p">(</span><span class="n">SEEDS_FILE</span><span class="p">)[</span><span class="s2">&quot;seeds&quot;</span><span class="p">]</span>
+    <span class="k">return</span> <span class="nb">sorted</span><span class="p">(</span>
+        <span class="n">address</span> <span class="k">for</span> <span class="n">address</span> <span class="ow">in</span> <span class="n">view</span><span class="o">.</span><span class="n">channels</span><span class="p">()</span> <span class="k">if</span> <span class="s2">&quot;counts&quot;</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="n">seeds</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">address</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span>
+    <span class="p">)</span>
+
+
 <div class="viewcode-block" id="build">
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.archive.build">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">build</span><span class="p">(</span>
@@ -1672,7 +1690,7 @@
         <span class="nb">str</span><span class="p">(</span><span class="n">channel</span><span class="p">[</span><span class="s2">&quot;address&quot;</span><span class="p">]):</span> <span class="n">channel</span> <span class="k">for</span> <span class="n">channel</span> <span class="ow">in</span> <span class="n">view</span><span class="o">.</span><span class="n">document</span><span class="p">(</span><span class="n">VARIABLES_FILE</span><span class="p">)[</span><span class="s2">&quot;channels&quot;</span><span class="p">]</span>
     <span class="p">}</span>
     <span class="n">seeds</span> <span class="o">=</span> <span class="n">view</span><span class="o">.</span><span class="n">document</span><span class="p">(</span><span class="n">SEEDS_FILE</span><span class="p">)[</span><span class="s2">&quot;seeds&quot;</span><span class="p">]</span>
-    <span class="n">archived</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">view</span><span class="o">.</span><span class="n">channels</span><span class="p">())</span>
+    <span class="n">archived</span> <span class="o">=</span> <span class="n">_archived_addresses</span><span class="p">(</span><span class="n">view</span><span class="p">)</span>
     <span class="n">names</span> <span class="o">=</span> <span class="n">resolve_active_scenarios</span><span class="p">([</span><span class="n">name</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">active_set</span> <span class="k">if</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">scenarios</span><span class="p">])</span>
 
     <span class="n">state</span> <span class="o">=</span> <span class="n">tempfile</span><span class="o">.</span><span class="n">TemporaryDirectory</span><span class="p">(</span><span class="n">prefix</span><span class="o">=</span><span class="s2">&quot;osprey-archive-&quot;</span><span class="p">)</span>

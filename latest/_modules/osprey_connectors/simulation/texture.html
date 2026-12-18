@@ -543,6 +543,7 @@
         <span class="n">RespondsRecord</span><span class="p">,</span>
         <span class="n">SeedRecord</span><span class="p">,</span>
         <span class="n">SeedsDocument</span><span class="p">,</span>
+        <span class="n">StreamRecord</span><span class="p">,</span>
         <span class="n">VariablesDocument</span><span class="p">,</span>
     <span class="p">)</span>
 
@@ -797,6 +798,32 @@
                 <span class="bp">self</span><span class="o">.</span><span class="n">_momentary</span><span class="p">[</span><span class="n">address</span><span class="p">]</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">momentary</span><span class="p">[</span><span class="s2">&quot;for_s&quot;</span><span class="p">])</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_pressed</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
 
+        <span class="c1">#: Each waveform posted at a rate: its posts per second and the channel</span>
+        <span class="c1">#: that switches them, ``None`` for one that is always posted.</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="k">for</span> <span class="n">address</span> <span class="ow">in</span> <span class="n">owned</span><span class="p">:</span>
+            <span class="n">stream</span><span class="p">:</span> <span class="n">StreamRecord</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_seeds</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">address</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;stream&quot;</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">stream</span> <span class="ow">and</span> <span class="n">values</span><span class="o">.</span><span class="n">is_waveform</span><span class="p">(</span><span class="n">channel_value_type</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_channels</span><span class="p">[</span><span class="n">address</span><span class="p">])):</span>
+                <span class="n">enable</span> <span class="o">=</span> <span class="n">stream</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;enable&quot;</span><span class="p">)</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="p">[</span><span class="n">address</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span>
+                    <span class="nb">float</span><span class="p">(</span><span class="n">stream</span><span class="p">[</span><span class="s2">&quot;rate_hz&quot;</span><span class="p">]),</span>
+                    <span class="kc">None</span> <span class="k">if</span> <span class="n">enable</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="nb">str</span><span class="p">(</span><span class="n">enable</span><span class="p">),</span>
+                <span class="p">)</span>
+        <span class="c1">#: Each counter&#39;s stream, and each stream&#39;s counters.</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_counts</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_counters</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="k">for</span> <span class="n">address</span> <span class="ow">in</span> <span class="n">owned</span><span class="p">:</span>
+            <span class="n">counted</span> <span class="o">=</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_seeds</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">address</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;counts&quot;</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">counted</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="nb">str</span><span class="p">(</span><span class="n">counted</span><span class="p">)</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_counts</span><span class="p">[</span><span class="n">address</span><span class="p">]</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">counted</span><span class="p">)</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_counters</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">counted</span><span class="p">),</span> <span class="p">[])</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">address</span><span class="p">)</span>
+        <span class="c1">#: Each stream&#39;s posts since the last reset, the epoch second its next</span>
+        <span class="c1">#: post is due (absent while it is off or not yet on its grid), and the</span>
+        <span class="c1">#: streams posted since the last drain.</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_posts</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="nb">dict</span><span class="o">.</span><span class="n">fromkeys</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_stream_due</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_stream_pending</span><span class="p">:</span> <span class="nb">set</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
+
         <span class="c1">#: Each array file a typed waveform&#39;s seed names, loaded once and held read-only.</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_seed_arrays</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">_typed_arrays</span><span class="o">.</span><span class="n">StoredArray</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_nominals</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">values</span><span class="o">.</span><span class="n">StoredValue</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
@@ -943,12 +970,16 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">reset</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Return every texture-owned channel to its nominal, then apply the active writes.</span>
 
-<span class="sd">        Every running response ends, and every momentary command&#39;s time.</span>
+<span class="sd">        Every running response ends, and every momentary command&#39;s time. Every</span>
+<span class="sd">        stream&#39;s count returns to zero, and a post not yet drained is dropped.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_fired</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_pressed</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_held</span> <span class="o">=</span> <span class="p">{</span><span class="n">address</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_nominals</span><span class="p">[</span><span class="n">address</span><span class="p">]</span> <span class="k">for</span> <span class="n">address</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_variables</span><span class="p">}</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_active</span><span class="p">,</span> <span class="n">at</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></div>
+        <span class="bp">self</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_active</span><span class="p">,</span> <span class="n">at</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_posts</span> <span class="o">=</span> <span class="nb">dict</span><span class="o">.</span><span class="n">fromkeys</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_stream_due</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_stream_pending</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span></div>
 
 
 <div class="viewcode-block" id="TextureModel.set_active">
@@ -1040,7 +1071,13 @@
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_derived</span><span class="p">(</span><span class="n">address</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_held</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_derived</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">address</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">held</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">values</span><span class="o">.</span><span class="n">StoredValue</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">values</span><span class="o">.</span><span class="n">StoredValue</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;A channel&#39;s value from ``held``: its weighted sum, then its response, then its gate.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;A channel&#39;s value from ``held``: its weighted sum, then its response, then its gate.</span>
+
+<span class="sd">        A channel that counts a stream reads the stream&#39;s posts instead.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">counted</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_counts</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">address</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">counted</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_posts</span><span class="p">[</span><span class="n">counted</span><span class="p">]</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_gated</span><span class="p">(</span>
             <span class="n">address</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_responding</span><span class="p">(</span><span class="n">address</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_weighted_sum</span><span class="p">(</span><span class="n">address</span><span class="p">,</span> <span class="n">held</span><span class="p">)),</span> <span class="n">held</span>
         <span class="p">)</span>
@@ -1283,6 +1320,64 @@
             <span class="n">labels</span> <span class="o">=</span> <span class="n">values</span><span class="o">.</span><span class="n">channel_labels</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_channels</span><span class="p">[</span><span class="n">enable_address</span><span class="p">])</span>
             <span class="n">enable</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_held_value</span><span class="p">(</span><span class="n">enable_address</span><span class="p">)</span> <span class="o">==</span> <span class="n">labels</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span>
         <span class="k">return</span> <span class="n">pulse</span><span class="o">.</span><span class="n">trace</span><span class="p">(</span><span class="n">address</span><span class="p">,</span> <span class="n">t_s</span><span class="p">,</span> <span class="n">driver</span><span class="p">,</span> <span class="n">enable</span><span class="p">)</span>
+
+    <span class="c1"># -- waveforms posted at a rate -------------------------------------------</span>
+    <span class="c1">#</span>
+    <span class="c1"># A stream posts on the grid of its rate, counted from the epoch: the n-th</span>
+    <span class="c1"># grid point is ``n / rate_hz``. Which point an instant falls after is a</span>
+    <span class="c1"># function of the instant alone, so a later model that shows another frame</span>
+    <span class="c1"># at each post can take the frame&#39;s index from it.</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_stream_on</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">address</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Whether the stream at ``address`` is switched on; one with no switch always is.&quot;&quot;&quot;</span>
+        <span class="n">enable</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="p">[</span><span class="n">address</span><span class="p">][</span><span class="mi">1</span><span class="p">]</span>
+        <span class="k">if</span> <span class="n">enable</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">True</span>
+        <span class="k">if</span> <span class="n">enable</span> <span class="ow">not</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_held</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">False</span>
+        <span class="k">return</span> <span class="nb">bool</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_held_value</span><span class="p">(</span><span class="n">enable</span><span class="p">)</span> <span class="o">==</span> <span class="n">values</span><span class="o">.</span><span class="n">channel_labels</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_channels</span><span class="p">[</span><span class="n">enable</span><span class="p">])[</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_advance_streams</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">t_s</span><span class="p">:</span> <span class="nb">float</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">post</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Post every stream whose next post is due by ``t_s``.</span>
+
+<span class="sd">        A stream that is on and has no post due yet joins its grid: its first</span>
+<span class="sd">        post is the next grid point after ``t_s``. One that is due is posted</span>
+<span class="sd">        once, however many grid points have passed, and counted unless its</span>
+<span class="sd">        last post is not drained yet. One that is off leaves its grid. With</span>
+<span class="sd">        ``post`` unset the streams join and leave their grids and none is</span>
+<span class="sd">        posted, so one that is due stays due.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">for</span> <span class="n">address</span><span class="p">,</span> <span class="p">(</span><span class="n">rate_hz</span><span class="p">,</span> <span class="n">_</span><span class="p">)</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_stream_on</span><span class="p">(</span><span class="n">address</span><span class="p">):</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_stream_due</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="n">address</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+                <span class="k">continue</span>
+            <span class="n">due</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_stream_due</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">address</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">due</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_stream_due</span><span class="p">[</span><span class="n">address</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="n">math</span><span class="o">.</span><span class="n">floor</span><span class="p">(</span><span class="n">t_s</span> <span class="o">*</span> <span class="n">rate_hz</span><span class="p">)</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span> <span class="o">/</span> <span class="n">rate_hz</span>
+                <span class="k">continue</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">post</span> <span class="ow">or</span> <span class="n">t_s</span> <span class="o">&lt;</span> <span class="n">due</span><span class="p">:</span>
+                <span class="k">continue</span>
+            <span class="k">if</span> <span class="n">address</span> <span class="ow">not</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_stream_pending</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_stream_pending</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">address</span><span class="p">)</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_posts</span><span class="p">[</span><span class="n">address</span><span class="p">]</span> <span class="o">+=</span> <span class="mi">1</span>
+            <span class="c1"># The grid point after ``t_s``; never the one just posted, whatever</span>
+            <span class="c1"># the rounding of ``t_s * rate_hz`` at a grid point.</span>
+            <span class="n">point</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">math</span><span class="o">.</span><span class="n">floor</span><span class="p">(</span><span class="n">t_s</span> <span class="o">*</span> <span class="n">rate_hz</span><span class="p">),</span> <span class="nb">round</span><span class="p">(</span><span class="n">due</span> <span class="o">*</span> <span class="n">rate_hz</span><span class="p">))</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_stream_due</span><span class="p">[</span><span class="n">address</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="n">point</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span> <span class="o">/</span> <span class="n">rate_hz</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_stream_deadline</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;The earliest epoch second a stream&#39;s post is due, ``None`` when none is.&quot;&quot;&quot;</span>
+        <span class="k">return</span> <span class="nb">min</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_stream_due</span><span class="o">.</span><span class="n">values</span><span class="p">(),</span> <span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_drain_streams</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">set</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;The streams posted since the last call and the channels that count them, drained.&quot;&quot;&quot;</span>
+        <span class="n">posted</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_stream_pending</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_stream_pending</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
+        <span class="k">return</span> <span class="n">posted</span><span class="o">.</span><span class="n">union</span><span class="p">(</span><span class="o">*</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_counters</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">address</span><span class="p">,</span> <span class="p">())</span> <span class="k">for</span> <span class="n">address</span> <span class="ow">in</span> <span class="n">posted</span><span class="p">))</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_stream_posts</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">names</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;The posts since the last reset of each of ``names`` that is a stream.&quot;&quot;&quot;</span>
+        <span class="k">return</span> <span class="p">{</span><span class="n">name</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_posts</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">names</span> <span class="k">if</span> <span class="n">name</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_posts</span><span class="p">}</span>
 
 <div class="viewcode-block" id="TextureModel.clamp">
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.texture.TextureModel.clamp">[docs]</a>

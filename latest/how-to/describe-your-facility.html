@@ -1513,6 +1513,52 @@ the trace is flat zero. The preset’s septum current waveform:</p>
 <span class="w">    </span><span class="nt">enable</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">SR:MAG:SEPTUM:01:STATUS:ON</span>
 </pre></div>
 </div>
+<p><code class="docutils literal notranslate"><span class="pre">stream</span></code> makes a waveform channel post like a detector that acquires: the
+simulator posts it again <code class="docutils literal notranslate"><span class="pre">rate_hz</span></code> times a second at the value it holds, so
+a client’s monitor receives every post although the frame never changes.
+<code class="docutils literal notranslate"><span class="pre">enable</span></code> names a bool channel, typically the setpoint that starts the
+acquisition, that switches the posts: while it reads its first label nothing
+is posted and the last frame stays readable, and when it reads its second
+label again the posts resume. A stream that names no <code class="docutils literal notranslate"><span class="pre">enable</span></code> is always
+posted. The enable channel starts at its own seed’s <code class="docutils literal notranslate"><span class="pre">nominal</span></code>, so a bool
+channel with no seed starts the stream switched off. <code class="docutils literal notranslate"><span class="pre">counts</span></code> on an int
+channel names such a waveform, and the channel then reads the number of its
+posts since the simulator started or was last reset. The counter is a channel
+of its own:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ES1:DET:MCA:01:FRAMES:RB</span>
+<span class="w">  </span><span class="s">&#39;on&#39;</span><span class="p p-Indicator">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">device</span><span class="p">:</span><span class="w"> </span><span class="nv">ES1-MCA01</span><span class="p p-Indicator">}</span>
+<span class="w">  </span><span class="nt">value_type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">int</span>
+</pre></div>
+</div>
+<p>and the two seeds state the stream and what counts it:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">ES1:DET:MCA:01:FRAMES:RB</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">counts</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ES1:DET:MCA:01:SPECTRUM:WAVEFORM</span>
+<span class="nt">ES1:DET:MCA:01:SPECTRUM:WAVEFORM</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">nominal_file</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">simulation/values/mca_spectrum.npy</span>
+<span class="w">  </span><span class="nt">stream</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">rate_hz</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1</span>
+<span class="w">    </span><span class="nt">enable</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ES1:DET:MCA:01:ACQUIRE:SP</span>
+</pre></div>
+</div>
+<p>The counter, the <code class="docutils literal notranslate"><span class="pre">uniqueId</span></code> of the array PVAccess carries and the monitor
+events a client receives after its first are the same number. Posts fall on a
+grid of the rate counted from the epoch, so a stream switched on between two
+grid points first posts at the next one. A served virtual accelerator posts
+streams; the in-process connector does not, and there the waveform holds its
+value and the counter reads 0. A channel that <code class="docutils literal notranslate"><span class="pre">counts</span></code> is left out of the
+seeded archive history, which records no posts; the archive recorder samples
+it like any other int channel.</p>
+<p>The build stops with <code class="docutils literal notranslate"><span class="pre">value-invalid</span></code> when <code class="docutils literal notranslate"><span class="pre">stream</span></code> sits on a channel that
+is not a waveform, <code class="docutils literal notranslate"><span class="pre">rate_hz</span></code> is not a number above 0, or <code class="docutils literal notranslate"><span class="pre">enable</span></code> is not an
+unwired bool channel; and when <code class="docutils literal notranslate"><span class="pre">counts</span></code> sits on a channel that is not an
+int. A waveform of more than 100,000 elements is posted at most 2 times a
+second: a higher <code class="docutils literal notranslate"><span class="pre">rate_hz</span></code> on one stops the build with <code class="docutils literal notranslate"><span class="pre">value-invalid</span></code>,
+since every post copies the whole array to each client that monitors it. The
+two numbers are <code class="docutils literal notranslate"><span class="pre">STREAM_LARGE_ELEMENTS</span></code> and <code class="docutils literal notranslate"><span class="pre">STREAM_LARGE_MAX_RATE_HZ</span></code> in
+<code class="docutils literal notranslate"><span class="pre">osprey_facility.validate</span></code>. The build stops with <code class="docutils literal notranslate"><span class="pre">seed-invalid</span></code> when
+<code class="docutils literal notranslate"><span class="pre">stream</span></code> sits beside <code class="docutils literal notranslate"><span class="pre">pulse</span></code> or on a channel a model wires, and when
+<code class="docutils literal notranslate"><span class="pre">counts</span></code> sits beside <code class="docutils literal notranslate"><span class="pre">nominal</span></code>, on a setpoint, on a channel a model
+wires, or names a channel whose seed states no <code class="docutils literal notranslate"><span class="pre">stream</span></code>.</p>
 <p><code class="docutils literal notranslate"><span class="pre">gate</span></code> says what a channel does while an interlock-like input blocks it.
 <code class="docutils literal notranslate"><span class="pre">inputs</span></code> maps each input’s address to its <strong>blocking label</strong>; while any input
 reads its blocking label the channel takes <code class="docutils literal notranslate"><span class="pre">gated</span></code>, and otherwise it behaves
@@ -1539,8 +1585,8 @@ wired, is not a bool or enum channel, or names a label that channel does not
 have; or <code class="docutils literal notranslate"><span class="pre">gated</span></code> does not fit the channel’s type as above;</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">gate</span></code> inputs form a cycle (<code class="docutils literal notranslate"><span class="pre">a</span></code> gated by <code class="docutils literal notranslate"><span class="pre">b</span></code> gated by <code class="docutils literal notranslate"><span class="pre">a</span></code>).</p></li>
 </ul>
-<p>A <code class="docutils literal notranslate"><span class="pre">pulse</span></code> or <code class="docutils literal notranslate"><span class="pre">gate</span></code> input that names no channel stops the build with
-<code class="docutils literal notranslate"><span class="pre">reference-missing</span></code>.</p>
+<p>A <code class="docutils literal notranslate"><span class="pre">pulse</span></code> or <code class="docutils literal notranslate"><span class="pre">gate</span></code> input, a <code class="docutils literal notranslate"><span class="pre">stream</span></code>’s <code class="docutils literal notranslate"><span class="pre">enable</span></code> or a <code class="docutils literal notranslate"><span class="pre">counts</span></code> that
+names no channel stops the build with <code class="docutils literal notranslate"><span class="pre">reference-missing</span></code>.</p>
 <p><code class="docutils literal notranslate"><span class="pre">topoff</span></code> makes a float channel a stored current under top-off: it starts
 each <code class="docutils literal notranslate"><span class="pre">period_s</span></code> at <code class="docutils literal notranslate"><span class="pre">ceiling</span></code> and decays with the lifetime <code class="docutils literal notranslate"><span class="pre">lifetime_h</span></code>
 until the next refill. <code class="docutils literal notranslate"><span class="pre">topoff_lifetime</span></code> makes a channel read that lifetime,
