@@ -109,13 +109,18 @@ it into ``apps/panel-builder/`` and lists it under ``apps:`` in
 
 The readonly, readwrite and admin tiers get the app without further setup;
 these are the tiers that show the Screens tab. A login whose file under
-``tiers/`` states ``lists: own``, which includes the shared logins, has to
-select the app itself:
+``tiers/`` states ``lists: own``, which includes the shared logins, gets it
+only when the app's line in ``profile.yml`` names it. Once a line is written
+it is the whole list, so keep ``host`` and ``roster`` on it:
 
 .. code-block:: yaml
 
+   # profile.yml
    apps:
-     panel-builder: {shown: true}
+     panel-builder:
+       shown: [host, roster, panels]
+
+``panels`` here is a shared login (see `A login for building screens`_).
 
 A login also needs the Screens tab, because that is where drafts live.
 
@@ -226,9 +231,6 @@ this as ``tiers/panels.yml``:
    web_panels: [canopy, channel-finder]
    mcp_servers: {}
 
-   apps:
-     panel-builder: {shown: true}
-
    config:
      control_system.writes: never
      claude_code.servers.python.enabled: false
@@ -242,7 +244,8 @@ this as ``tiers/panels.yml``:
      approval.tools.convert_legacy: always
 
 Then name it under ``modules.web_terminals.shared`` in ``profile.yml`` to put
-its card on the landing page.
+its card on the landing page, and add ``panels`` to the app's ``shown`` line
+(`Turn the app on`_).
 
 Everyone who opens a shared login works in the same draft store. That is why
 the example makes each tool that edits a draft ask on every call; on a

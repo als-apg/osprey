@@ -234,6 +234,16 @@ is a build step, never a runtime lookup: the web server never asks *who is
 this user and what tier are they?* Identity lives in the roster and the login
 wall; capability lives in the render.
 
+A tier usually has one render, shared by every card that runs it. When an
+application's ``shown`` line in ``profile.yml`` names single cards, the cards
+whose applications differ from the rest of their tier get a render of their
+own, named after the tier and the application (``readonly-corrector-trim``);
+the other cards keep the tier's render and its name. ``osprey profile renders``
+lists every render a build makes. ``tier:<tier>`` matches a card by the tier
+the build gives it, from its ``tier:``, its ``role:`` or ``default_tier``, and
+a card named on a line gets a render on that same tier. A role single sign-on
+asserts at login does not change which render the card opens.
+
 Any number of roster entries can share a tier, so ten operators who need the
 same setup point at one file. OSPREY enforces the two switches with some care;
 the names ``readonly``, ``readwrite`` and ``admin``, and the fact that there
@@ -249,8 +259,9 @@ can use. A shared card never writes: the build seals its render
 ``control_system.writes: never`` whatever the file says. The bundled
 ``logbook``, ``knowledge`` and ``channel-finder`` logins say ``lists: own``, so
 their lists are the whole selection rather than additions to the
-deployment's. A login's ``apps:`` block picks which of the deployment's
-applications its card shows; a shown application writes only where the
+deployment's. Which applications a card shows is each application's
+``shown`` line in ``profile.yml``, which names a shared login by its card name
+(:ref:`how-to-apps-logins`); a shown application writes only where the
 login's tier is ``asked`` or ``allowed`` and the operator's switch is on for
 that machine. :doc:`Build Profiles <../../build-profiles>` lists every key a
 login file may carry, and ``osprey init --revalidate`` moves a login an older
