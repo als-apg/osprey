@@ -1,11 +1,11 @@
-"""The AmSC Model Access Gateway provider and its per-model routing header.
+"""Tests for the AmSC Model Access Gateway provider and its routing header.
 
-A model id pinned to one of MAG's upstream clouds (``<model>@<vendor>``) also
-names that vendor in ``X-AmSC-MAG-Provider``; a bare id sends no header and
-leaves the choice to MAG. These tests pin that mapping, that every call path
-(LiteLLM completion, health probe, translation proxy) sends it, and that the
-retired ``amsc-i2`` name is refused with a pointer to its replacement. Nothing
-here reaches the network.
+A model id with a vendor suffix (``<model>@<vendor>``) sends that vendor in
+``X-AmSC-MAG-Provider``; a bare id sends no header and MAG picks the vendor.
+These tests check that mapping, that every call path (LiteLLM completion,
+health check, translation proxy) sends the header, that the retired
+``amsc-i2`` name is refused with a pointer to ``amsc-mag``, and that a suffixed
+Claude id still displays as its model. Nothing here touches the network.
 """
 
 from __future__ import annotations

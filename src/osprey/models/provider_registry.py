@@ -142,10 +142,9 @@ _BUILTIN_PROVIDERS: dict[str, _ProviderEntry] = {
 
 
 # ── Retired built-in providers ────────────────────────────────────────
-# A name OSPREY once shipped, mapped to what an operator does instead. No
-# registry lookup resolves these names; they exist so a deployment still
-# naming one is told where the service went rather than that the name is
-# unknown.
+# Provider names OSPREY used to ship, each mapped to the steps for moving off
+# it. The registry does not resolve these names. They exist so a deployment
+# that still uses one gets told what replaced it, not just "unknown provider".
 RETIRED_PROVIDERS: Mapping[str, str] = MappingProxyType(
     {
         "amsc-i2": (
@@ -161,7 +160,7 @@ RETIRED_PROVIDERS: Mapping[str, str] = MappingProxyType(
 
 
 def retired_provider_notice(name: str | None) -> str | None:
-    """What to do instead of the retired provider *name*, or ``None`` when it is not retired."""
+    """Return the migration steps for retired provider *name*, or ``None`` if not retired."""
     if not name:
         return None
     return RETIRED_PROVIDERS.get(name)

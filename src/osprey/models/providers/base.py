@@ -309,19 +309,19 @@ class BaseProvider(ABC):  # noqa: B024 - every endpoint has a "not served" defau
 
     @classmethod
     def request_headers(cls, model_id: str) -> dict[str, str]:
-        """The extra HTTP headers a request for *model_id* carries to this provider.
+        """Extra HTTP headers to send with every request for *model_id*.
 
-        None by default. A gateway that routes on a header of its own, whose
-        value depends on the model asked for, overrides this. Every call path
-        to an OpenAI-compatible endpoint sends them: the LiteLLM completion,
-        embedding and health-check calls, and the translation proxy the agent
-        reaches such a provider through.
+        Empty by default. Override it for a gateway that needs a header whose
+        value depends on the model, such as AmSC MAG's vendor header. The
+        headers are sent on every path to an OpenAI-compatible endpoint: LiteLLM
+        completion, embedding and health-check calls, and the translation proxy
+        the agent goes through.
 
         Args:
-            model_id: The provider's bare model identifier.
+            model_id: The model id as the provider knows it.
 
         Returns:
-            Header names mapped to values; empty when the request needs none.
+            Header names mapped to values; empty if none are needed.
         """
         return {}
 

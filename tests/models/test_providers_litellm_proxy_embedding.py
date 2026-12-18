@@ -100,8 +100,8 @@ class TestExecuteEmbedding:
         assert embed.call_args.kwargs["model"] == "openai/lbl/nomic-embed-text"
 
     def test_amsc_mag_routes_openai_compatible_with_attribution(self, amsc, monkeypatch):
-        """AmSC MAG is a LiteLLM gateway: the call carries the acting identity, and
-        a model of no known vendor family carries no MAG routing header."""
+        """AmSC MAG is a LiteLLM gateway, so the call carries the acting user.
+        A bare model id (no ``@vendor`` suffix) adds no MAG routing header."""
         monkeypatch.setenv("OSPREY_TERMINAL_USER", "alice")
         with patch(_EMBEDDING, return_value=_response([1.0], [2.0])) as embed:
             vectors = amsc.execute_embedding(
@@ -119,7 +119,7 @@ class TestExecuteEmbedding:
         }
 
     def test_amsc_mag_names_the_vendor_a_pinned_model_names(self, amsc, monkeypatch):
-        """A model id pinned to one MAG vendor carries X-AmSC-MAG-Provider."""
+        """A model id with an ``@vendor`` suffix sends X-AmSC-MAG-Provider."""
         monkeypatch.setenv("OSPREY_TERMINAL_USER", "alice")
         with patch(_EMBEDDING, return_value=_response([1.0])) as embed:
             amsc.execute_embedding(

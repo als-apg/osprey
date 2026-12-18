@@ -288,8 +288,8 @@ export ALS_APG_BASE_URL="https://your-gateway.example.org/v1"
 # The key is all a lane needs; the endpoint ships in the provider catalog.
 export CBORG_API_KEY="your-key"
 
-# For the AmSC Model Access Gateway (the provider matrix only). The key is all a lane needs; the
-# endpoint ships in the provider catalog.
+# For the AmSC Model Access Gateway (the provider matrix only). The key is all
+# a lane needs; the endpoint ships in the provider catalog.
 export AMSC_MAG_API_KEY="your-key"
 
 # Optional: point these lanes at a different host than the catalog's.

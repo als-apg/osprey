@@ -1,16 +1,15 @@
-"""American Science Cloud Model Access Gateway (AmSC MAG) Provider Adapter Implementation.
+"""Provider adapter for the American Science Cloud Model Access Gateway (AmSC MAG).
 
-This provider uses LiteLLM as the backend for unified API access.
-AmSC MAG is a LiteLLM proxy that fronts several model vendors behind one
-OpenAI-compatible endpoint, served at
-``https://mag.genesis.americansciencecloud.org/v1``. It replaces the retired
-AmSC i2 service (provider ``amsc-i2``).
+MAG is a LiteLLM proxy that serves models from several vendors through one
+OpenAI-compatible endpoint, ``https://mag.genesis.americansciencecloud.org/v1``.
+It replaces the retired AmSC i2 service (provider ``amsc-i2``). Calls go
+through LiteLLM, like the other OpenAI-compatible gateways.
 
-MAG serves most models from more than one upstream cloud. A bare model id
-(``claude-sonnet-5-5``) leaves the choice to MAG; an id with a vendor suffix
-(``claude-sonnet-5-5@google``) pins it. MAG also reads the vendor from its
-``X-AmSC-MAG-Provider`` header, which OSPREY sets from that suffix so the two
-always agree; see :meth:`AMSCMAGProviderAdapter.request_headers`.
+Most models are available from more than one cloud. A bare model id
+(``claude-sonnet-5-5``) lets MAG choose the cloud; a vendor suffix
+(``claude-sonnet-5-5@google``) picks one. For a suffixed id OSPREY also sends
+the vendor in MAG's ``X-AmSC-MAG-Provider`` header, so the id and the header
+always agree (see :meth:`AMSCMAGProviderAdapter.request_headers`).
 """
 
 from .litellm_adapter import (
@@ -31,15 +30,15 @@ __all__ = [
     "execute_litellm_embedding",
 ]
 
-#: The header MAG routes a request to its upstream vendor by.
+#: The header MAG reads to pick the vendor (cloud) that serves a request.
 MAG_PROVIDER_HEADER = "X-AmSC-MAG-Provider"
 
-#: The vendor suffixes MAG spells its pinned model ids with (``<model>@<vendor>``).
+#: The vendors MAG accepts as a model id suffix (``<model>@<vendor>``).
 MAG_VENDORS: frozenset[str] = frozenset({"amazon", "cborg", "google", "microsoft", "openai"})
 
 
 class AMSCMAGProviderAdapter(LiteLLMEmbeddingDelegatingProvider):
-    """American Science Cloud Model Access Gateway (AmSC MAG) provider implementation using LiteLLM."""
+    """American Science Cloud Model Access Gateway (AmSC MAG), called through LiteLLM."""
 
     # Metadata (single source of truth)
     name = "amsc-mag"
@@ -47,14 +46,14 @@ class AMSCMAGProviderAdapter(LiteLLMEmbeddingDelegatingProvider):
     requires_api_key = True
     requires_base_url = True
     supports_proxy = True
-    # The gateway's own endpoint, so a call that names none still reaches it.
-    # ``requires_base_url`` above is what makes this value reachable at all.
+    # Used when the config gives no base_url. The fallback applies only because
+    # ``requires_base_url`` is True (see ``BaseProvider.effective_base_url``).
     default_base_url = "https://mag.genesis.americansciencecloud.org/v1"
     default_model_id = "claude-sonnet-5-5"
     health_check_model_id = "claude-haiku-5-5"
 
-    # API key acquisition information. Access and key creation are documented by
-    # the AmSC; this points there rather than repeating steps that may change.
+    # API key help. Points to the AmSC documentation instead of copying steps
+    # that may change.
     api_key_url = "https://docs.amsc.energy.gov/model-access-gateway"
     api_key_instructions = [
         "Follow https://docs.amsc.energy.gov/model-access-gateway to get access and an API key.",
@@ -73,21 +72,21 @@ class AMSCMAGProviderAdapter(LiteLLMEmbeddingDelegatingProvider):
 
     # LiteLLM integration - AmSC MAG is an OpenAI-compatible LiteLLM proxy
     is_openai_compatible = True
-    # A LiteLLM proxy: requests carry the acting identity so the gateway's
-    # spend logs book each call to a person, not to the deployment's key.
+    # A LiteLLM proxy: each request carries the acting user's identity, so the
+    # gateway's spend logs charge the call to that person, not to the shared key.
     gateway = "litellm"
     supports_native_structured_output = True  # proxies to models with native json_schema support
 
     @classmethod
     def vendor_for(cls, model_id: str) -> str | None:
-        """The MAG vendor *model_id* pins with its ``@<vendor>`` suffix, or ``None``.
+        """Return the vendor named by *model_id*'s ``@<vendor>`` suffix.
 
         Args:
-            model_id: The model identifier MAG serves, bare or suffixed.
+            model_id: A MAG model id, with or without a suffix.
 
         Returns:
-            The suffix when it is one of :data:`MAG_VENDORS`; ``None`` for a bare
-            id, whose upstream MAG chooses.
+            The lowercased suffix if it is in :data:`MAG_VENDORS`, else ``None``
+            (no suffix, or one MAG does not know).
         """
         _, sep, vendor = model_id.rpartition("@")
         if not sep:
@@ -97,30 +96,31 @@ class AMSCMAGProviderAdapter(LiteLLMEmbeddingDelegatingProvider):
 
     @classmethod
     def request_headers(cls, model_id: str) -> dict[str, str]:
-        """Name the vendor a suffixed *model_id* pins in MAG's routing header.
+        """Return MAG's routing header for *model_id*.
 
-        A bare id sends no header and is left to MAG's own routing.
+        A suffixed id gets ``X-AmSC-MAG-Provider`` set to its vendor. A bare id
+        gets no header, and MAG picks the vendor itself.
 
         Args:
-            model_id: The model identifier MAG serves, bare or suffixed.
+            model_id: A MAG model id, with or without a suffix.
 
         Returns:
-            ``{"X-AmSC-MAG-Provider": <vendor>}``, or an empty mapping.
+            ``{"X-AmSC-MAG-Provider": <vendor>}``, or an empty dict.
         """
         vendor = cls.vendor_for(model_id)
         return {MAG_PROVIDER_HEADER: vendor} if vendor else {}
 
     @classmethod
     def accepts_temperature(cls, model_id: str) -> bool:
-        """Whether a request for *model_id* carries the caller's temperature.
+        """Whether a request for *model_id* may include the caller's temperature.
 
-        The gateway fronts reasoning models (GPT-6, Claude 5.5) that refuse every
-        temperature but their default, and may front a new model before this
-        adapter knows its rules, so no request to it carries one and every
-        model samples at its default.
+        Never. MAG serves reasoning models (GPT-6, Claude 5.5) that reject any
+        temperature other than their default, and it can add new models before
+        this adapter knows their rules. Leaving temperature out is always safe:
+        every model then uses its default.
 
         Args:
-            model_id: The bare model identifier the gateway serves.
+            model_id: A MAG model id (ignored).
 
         Returns:
             False for every model.

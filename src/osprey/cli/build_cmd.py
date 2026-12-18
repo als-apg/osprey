@@ -4562,8 +4562,9 @@ def _build_repo(
                 f"are the entries of {catalog_named}; add your own there for a gateway "
                 "it does not list."
             )
-        # Checked before the catalog: a repo's own providers.yml may still hold
-        # the retired entry, and the fix is a new provider, not a catalog edit.
+        # Check retired names first: the repo's providers.yml may still list the
+        # old entry, so the catalog check below could pass. The fix is to switch
+        # provider, not to edit the catalog.
         from osprey.models.provider_registry import retired_provider_notice
 
         retired_notice = retired_provider_notice(build_profile.provider)

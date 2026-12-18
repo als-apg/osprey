@@ -183,10 +183,10 @@ def _accepts_temperature(provider: str, model_id: str) -> bool:
 
 
 def _request_headers(provider: str, model_id: str) -> dict[str, str]:
-    """The extra headers *provider*'s adapter class declares for *model_id*.
+    """Return the extra headers *provider*'s adapter wants sent for *model_id*.
 
-    Asked of the registered adapter class (``request_headers``). An unregistered
-    name sends none.
+    Comes from the registered adapter's ``request_headers``. An unregistered
+    provider gets none.
     """
     from osprey.models.provider_registry import get_provider_registry
 
@@ -274,8 +274,8 @@ def execute_litellm_completion(
         completion_kwargs["user"] = acting_identity()
         completion_kwargs["extra_headers"] = {TAGS_HEADER: attribution_tags()}
 
-    # Headers the provider routes on (a gateway that picks its upstream from a
-    # header of its own), set last so the adapter's value always wins.
+    # Provider-specific headers (e.g. AmSC MAG's vendor header). Merged last so
+    # they override any header of the same name set above.
     routing_headers = _request_headers(provider, model_id)
     if routing_headers:
         completion_kwargs["extra_headers"] = {

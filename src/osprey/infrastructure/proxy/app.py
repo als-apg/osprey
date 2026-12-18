@@ -114,11 +114,10 @@ def create_proxy_app(
             case, and a header the proxy owns is refused.
         supports_images: Whether the upstream route takes images, as resolved by
             the lifecycle; when False every image is replaced by a note.
-        request_headers: Asked with each request's model for the headers the
-            upstream routes on (the provider adapter's ``request_headers``);
-            None sends none. They win over a forwarded client header of the
-            same name; the proxy's own authorization and content type win over
-            both.
+        request_headers: Called with each request's model to get extra headers
+            for the upstream (the provider adapter's ``request_headers``). None
+            adds no headers. These replace a forwarded client header of the same
+            name; the proxy's own Authorization and Content-Type replace both.
         usage_per_chunk: Whether the upstream reports token usage on every
             stream chunk when asked, so a streamed reply starts with the
             prompt size.
@@ -210,6 +209,8 @@ def create_proxy_app(
         headers = {
             name: value for name, value in request.headers.items() if name.lower() in forwarded
         }
+        # Provider headers replace forwarded client headers of the same name
+        # (compared case-insensitively).
         if request_headers is not None:
             routing = request_headers(model)
             if routing:
