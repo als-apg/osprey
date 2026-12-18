@@ -2499,8 +2499,8 @@ tail cadence: <strong>every 60 seconds</strong> at the shipped defaults
 the hot span holds no denser waveform history than the rest of the window. The
 build requires the recorder’s tail cadence (<code class="docutils literal notranslate"><span class="pre">recorder_tail_cadence_sec</span></code>)
 to equal the seed’s, so both write one history on one grid.
-<code class="docutils literal notranslate"><span class="pre">waveform_cadence_sec</span></code> archives waveforms less often than that; see
-<a class="reference internal" href="#va-archive-waveform-cadence"><span class="std std-ref">How often a waveform is archived</span></a>.</p></li>
+<code class="docutils literal notranslate"><span class="pre">waveform_reduced_cadence_sec</span></code> archives a waveform stored as block means
+less often than that; see <a class="reference internal" href="#va-archive-waveform-cadence"><span class="std std-ref">How often a reduced waveform is archived</span></a>.</p></li>
 <li><p><strong>raw reads only.</strong> The archiver connector returns a waveform channel’s value
 as <code class="docutils literal notranslate"><span class="pre">list[float]</span></code>, every stored trace in range, unbinned. Raw is the only
 processing defined for a waveform; asking for an average, a min/max or any
@@ -2519,8 +2519,9 @@ only available from the store this stack deploys.</p>
 <section id="large-waveforms">
 <span id="va-archive-waveform-size"></span><h4>Large waveforms<a class="headerlink" href="#large-waveforms" title="Link to this heading">#</a></h4>
 <p>The store holds a trace as one document, and one document holds at most
-1,000,000 elements. Two keys of the <code class="docutils literal notranslate"><span class="pre">va_archiver:</span></code> block say what the
-archive does with a large waveform, an image for example:</p>
+1,000,000 elements. Three keys of the <code class="docutils literal notranslate"><span class="pre">va_archiver:</span></code> block say what the
+archive does with a large waveform, an image for example. The first two say
+which waveform is large and whether it is archived:</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">va_archiver</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">waveform_max_elements</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">500000</span><span class="w">   </span><span class="c1"># largest waveform archived as it is</span>
 <span class="w">  </span><span class="nt">waveform_oversize</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">omit</span><span class="w">         </span><span class="c1"># a larger one: omit | downsample</span>
@@ -2542,11 +2543,26 @@ size, the limit and, for a reduced one, the factors:</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span>waveform CAM:image (1,442,820 elements, shape [1038, 1390]) is above va_archiver.waveform_max_elements (500,000) and is archived as block means: factors [2, 2], stored shape [519, 695], 360,705 elements (va_archiver.waveform_oversize: downsample)
 </pre></div>
 </div>
+<p><strong>How small a reduced waveform is.</strong> The third key states it:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">va_archiver</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">waveform_oversize</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">downsample</span>
+<span class="w">  </span><span class="nt">waveform_reduced_elements</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">16000</span><span class="w">   </span><span class="c1"># block means of at most this many elements</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">waveform_reduced_elements</span></code> is the most elements the block means of a
+waveform above <code class="docutils literal notranslate"><span class="pre">waveform_max_elements</span></code> may have. Left out, it is
+<code class="docutils literal notranslate"><span class="pre">waveform_max_elements</span></code> itself: a reduced waveform is then as large as a
+whole one may be. It takes no value above <code class="docutils literal notranslate"><span class="pre">waveform_max_elements</span></code>. The limit
+says which waveform is reduced, and this key says to what; a waveform at the
+limit or below is archived whole whatever this key says. At the default limit
+and 16,000 here, an image of 1038 x 1390 pixels is archived as 104 x 139 block
+means, and a trace of 131,072 elements is archived as it is. Under <code class="docutils literal notranslate"><span class="pre">omit</span></code>
+the key changes nothing.</p>
 <p><strong>How a waveform is reduced.</strong> The channel’s <code class="docutils literal notranslate"><span class="pre">shape</span></code> is cut into blocks of
 the same length along every axis, and each block is stored as the mean of its
-elements. The block length is the smallest that brings the result to the limit
-or below, so the stored trace is the largest one of the channel’s proportions
-that fits. Where the length of an axis is not a multiple of the block length,
+elements. The block length is the smallest that brings the result to
+<code class="docutils literal notranslate"><span class="pre">waveform_reduced_elements</span></code> or below, so the stored trace is the largest one
+of the channel’s proportions that fits. Where the length of an axis is not a multiple of the block length,
 the last block of that axis is shorter and its mean is taken over the elements
 it has: nothing is dropped and nothing is counted twice. An axis shorter than
 the block length becomes one block. A one-dimensional waveform is reduced the
@@ -2566,36 +2582,44 @@ The archiver connector’s <code class="docutils literal notranslate"><span clas
 file, and names the reduced channels in <code class="docutils literal notranslate"><span class="pre">summary.waveforms.reduced</span></code>.
 <code class="docutils literal notranslate"><span class="pre">archiver_downsample</span></code> and the gallery’s chart data carry the same
 <code class="docutils literal notranslate"><span class="pre">reduction</span></code>. A waveform archived whole states no reduction.</p>
-<p>Changing either key changes what the archive holds, so the next <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code>
-reseeds it.</p>
+<p>Changing any of the three keys changes what the archive holds, so the next
+<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> reseeds it.</p>
 </section>
-<section id="how-often-a-waveform-is-archived">
-<span id="va-archive-waveform-cadence"></span><h4>How often a waveform is archived<a class="headerlink" href="#how-often-a-waveform-is-archived" title="Link to this heading">#</a></h4>
+<section id="how-often-a-reduced-waveform-is-archived">
+<span id="va-archive-waveform-cadence"></span><h4>How often a reduced waveform is archived<a class="headerlink" href="#how-often-a-reduced-waveform-is-archived" title="Link to this heading">#</a></h4>
 <p>A trace is a document of its own for each channel and instant, so the size of
 an archive of images is set by how often a trace is stored. One key of the
-<code class="docutils literal notranslate"><span class="pre">va_archiver:</span></code> block states it, apart from the cadence of the scalars:</p>
+<code class="docutils literal notranslate"><span class="pre">va_archiver:</span></code> block states it for the waveforms stored as block means,
+apart from the cadence of everything else:</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">va_archiver</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">waveform_oversize</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">downsample</span>
-<span class="w">  </span><span class="nt">waveform_max_elements</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">16000</span>
-<span class="w">  </span><span class="nt">waveform_cadence_sec</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">3600</span><span class="w">     </span><span class="c1"># one trace an hour</span>
+<span class="w">  </span><span class="nt">waveform_reduced_elements</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">16000</span>
+<span class="w">  </span><span class="nt">waveform_reduced_cadence_sec</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">3600</span><span class="w">     </span><span class="c1"># one reduced trace an hour</span>
 </pre></div>
 </div>
-<p><code class="docutils literal notranslate"><span class="pre">waveform_cadence_sec</span></code> is the seconds between the archived traces of every
-waveform channel, reduced or whole, pulsed or held. Left out, it is
-<code class="docutils literal notranslate"><span class="pre">tail_cadence_sec</span></code>, which is what the archive did before the key existed. It
-must be a whole multiple of <code class="docutils literal notranslate"><span class="pre">tail_cadence_sec</span></code>: every trace then sits on an
-instant that also holds a sample of each scalar, so a read of a waveform beside
-a scalar finds both at the trace’s instant. The scalars keep their own two
-cadences.</p>
+<p><code class="docutils literal notranslate"><span class="pre">waveform_reduced_cadence_sec</span></code> is the seconds between the archived traces of
+a waveform stored as block means, pulsed or held. Left out, it is
+<code class="docutils literal notranslate"><span class="pre">tail_cadence_sec</span></code>. A waveform archived whole is not slowed by it: it keeps
+one trace every <code class="docutils literal notranslate"><span class="pre">tail_cadence_sec</span></code>. So the block above reads: a waveform
+above the limit is archived as block means of at most 16,000 elements once an
+hour, and every other waveform as it was without the two keys. The key must be
+a whole multiple of <code class="docutils literal notranslate"><span class="pre">tail_cadence_sec</span></code>: every trace then sits on an instant
+that also holds a sample of each scalar, so a read of a waveform beside a
+scalar finds both at the trace’s instant. The scalars keep their own two
+cadences. Under <code class="docutils literal notranslate"><span class="pre">omit</span></code> no waveform is reduced and the key changes nothing.</p>
 <p>The seed and the recorder follow the key alike. Every trace is kept for
 <code class="docutils literal notranslate"><span class="pre">retention_days</span></code>; the hot span holds no denser traces, as before. Changing
 the key changes what the archive holds, so the next <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> reseeds it.</p>
-<p>Where a waveform is stored as block means, <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> states the cadence
-in force, the documents it makes of one channel over the retention window and
-their size as the store receives them, before it compresses them:</p>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>a waveform is archived every 3,600 s (va_archiver.waveform_cadence_sec) over 30 days: 720 documents a channel
+<p>Where a waveform is stored as block means, <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> states what the
+archived waveforms cost: the documents of each over the retention window and
+their size as the store receives them, before it compresses them. Where the
+reduced waveforms have a cadence of their own, the first line counts them,
+with that cadence and their size together, and a later line does the same for
+the waveforms archived whole; here, an image and a trace of 1,024 elements:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>1 waveform is archived every 3,600 s (va_archiver.waveform_reduced_cadence_sec) over 30 days, 1 above va_archiver.waveform_max_elements: 720 documents a channel, about 148.2 MB
 waveform CAM:image: 720 documents of [104, 139] block means, about 148.2 MB
-1 archived waveform: about 148.2 MB before the store compresses it
+1 other waveform is archived whole every 60 s (va_archiver.tail_cadence_sec): 43,200 documents a channel, about 575.7 MB
+2 archived waveforms: about 723.9 MB before the store compresses it
 </pre></div>
 </div>
 <p>The build warns, and goes on, where the archived waveforms together are above
@@ -2609,9 +2633,59 @@ minute for 30 days) the archive writes 43,200 documents per channel.
 Forty-six cameras of 1038 x 1390 16-bit pixels reduced to the default limit
 are then about 1.8 TB on disk; reduced to 16,000 elements they are still
 about 130 GB. Before turning <code class="docutils literal notranslate"><span class="pre">downsample</span></code> on for images, set
-<code class="docutils literal notranslate"><span class="pre">waveform_cadence_sec</span></code>, lower <code class="docutils literal notranslate"><span class="pre">waveform_max_elements</span></code> or shorten
-<code class="docutils literal notranslate"><span class="pre">retention_days</span></code>, and give the store’s volume the room.</p>
+<code class="docutils literal notranslate"><span class="pre">waveform_reduced_cadence_sec</span></code>, lower <code class="docutils literal notranslate"><span class="pre">waveform_reduced_elements</span></code> or
+shorten <code class="docutils literal notranslate"><span class="pre">retention_days</span></code>, and give the store’s volume the room.</p>
+<p>A waveform archived whole costs a document a minute as well, whatever the
+two keys say: a trace of 131,072 elements is about 2 MB a document as the
+store receives it, 86 GB over the same 30 days. The build’s last line counts
+those too. Lower <code class="docutils literal notranslate"><span class="pre">waveform_max_elements</span></code> below such a trace to have it
+reduced and slowed with the images.</p>
 </div>
+</section>
+<section id="images-as-thumbnails-whatever-their-size">
+<span id="va-archive-waveform-images"></span><h4>Images as thumbnails, whatever their size<a class="headerlink" href="#images-as-thumbnails-whatever-their-size" title="Link to this heading">#</a></h4>
+<p>The size of a waveform does not say whether it is an image: a camera frame of
+300 x 300 pixels has fewer elements than a trace of 131,072 samples, so no
+<code class="docutils literal notranslate"><span class="pre">waveform_max_elements</span></code> reduces the one and keeps the other whole. One more
+key tells them apart by their dimensions:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">va_archiver</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">waveform_reduce_images</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<span class="w">  </span><span class="nt">waveform_reduced_elements</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">16000</span><span class="w">       </span><span class="c1"># an image: at most this many block means</span>
+<span class="w">  </span><span class="nt">waveform_reduced_cadence_sec</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">3600</span><span class="w">     </span><span class="c1"># and one trace of it an hour</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">waveform_reduce_images</span></code> is <code class="docutils literal notranslate"><span class="pre">false</span></code> unless the block states it, and a
+block without it archives every waveform as the sections above say. Set to
+<code class="docutils literal notranslate"><span class="pre">true</span></code>, it changes what happens to an <strong>image</strong>, a waveform whose <code class="docutils literal notranslate"><span class="pre">shape</span></code>
+has two or more axes longer than one:</p>
+<ul class="simple">
+<li><p>an image of more than <code class="docutils literal notranslate"><span class="pre">waveform_reduced_elements</span></code> elements is archived as
+block means of at most that many, whatever <code class="docutils literal notranslate"><span class="pre">waveform_max_elements</span></code> and
+<code class="docutils literal notranslate"><span class="pre">waveform_oversize</span></code> say. It is never left out. Each axis is cut by the
+same factor, as for any reduced waveform, so the stored trace is an image of
+the same number of axes and nearly the same aspect ratio;</p></li>
+<li><p>an image of no more elements than that is archived whole;</p></li>
+<li><p>either way it is archived every <code class="docutils literal notranslate"><span class="pre">waveform_reduced_cadence_sec</span></code>
+(<code class="docutils literal notranslate"><span class="pre">tail_cadence_sec</span></code> where that is left out), so all the images of an
+archive are on one grid.</p></li>
+</ul>
+<p>A waveform with one axis longer than one (<code class="docutils literal notranslate"><span class="pre">[131072]</span></code>, and <code class="docutils literal notranslate"><span class="pre">[1,</span> <span class="pre">131072]</span></code>
+too) is no image, and the key changes nothing of it: whole at
+<code class="docutils literal notranslate"><span class="pre">tail_cadence_sec</span></code> up to <code class="docutils literal notranslate"><span class="pre">waveform_max_elements</span></code>, and above it what
+<code class="docutils literal notranslate"><span class="pre">waveform_oversize</span></code> says. The key needs <code class="docutils literal notranslate"><span class="pre">waveform_reduced_elements</span></code>; the
+build refuses a block that states the one without the other.</p>
+<p>The build names each reduced image and counts, in its first line, how many
+waveforms are on the reduced grid as images and how many for being above the
+limit; here, two cameras and a trace of 1,024 elements:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>2 waveforms are archived every 3,600 s (va_archiver.waveform_reduced_cadence_sec) over 30 days, 2 as images (va_archiver.waveform_reduce_images): 720 documents a channel, about 248.3 MB
+waveform CAM:image: 720 documents of [104, 139] block means, about 148.2 MB
+waveform CAM:spot: 720 documents of [100, 100] block means, about 100.1 MB
+1 other waveform is archived whole every 60 s (va_archiver.tail_cadence_sec): 43,200 documents a channel, about 575.7 MB
+3 archived waveforms: about 824.0 MB before the store compresses it
+</pre></div>
+</div>
+<p>The seed and the recorder follow the key alike, and changing it reseeds the
+archive on the next <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code>.</p>
 </section>
 </section>
 <section id="what-the-archive-will-not-claim">
@@ -2773,7 +2847,8 @@ reporting the key as merely unset.</p>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#what-history-is-there">What history is there</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#waveform-channels">Waveform channels</a><ul class="nav section-nav flex-column">
 <li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#large-waveforms">Large waveforms</a></li>
-<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#how-often-a-waveform-is-archived">How often a waveform is archived</a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#how-often-a-reduced-waveform-is-archived">How often a reduced waveform is archived</a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#images-as-thumbnails-whatever-their-size">Images as thumbnails, whatever their size</a></li>
 </ul>
 </li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#what-the-archive-will-not-claim">What the archive will not claim</a></li>

@@ -2124,13 +2124,31 @@ leaves the channel out of the archive. <code class="docutils literal notranslate
 means over its <code class="docutils literal notranslate"><span class="pre">shape</span></code>, and every read reports the stored shape and the
 reduction (see <a class="reference internal" href="../../how-to/control-systems/use-virtual-accelerator.html#va-archive-waveform-size"><span class="std std-ref">Large waveforms</span></a>).</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">waveform_cadence_sec</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">waveform_reduced_elements</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">waveform_max_elements</span></code></p></td>
+<td><p>The most elements the block means of a waveform larger than
+<code class="docutils literal notranslate"><span class="pre">waveform_max_elements</span></code> may have, at most that limit. The limit says
+which waveform is reduced, this key to what: a waveform no larger than
+the limit is archived whole (see <a class="reference internal" href="../../how-to/control-systems/use-virtual-accelerator.html#va-archive-waveform-size"><span class="std std-ref">Large waveforms</span></a>).</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">waveform_reduced_cadence_sec</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">tail_cadence_sec</span></code></p></td>
-<td><p>Seconds between the archived traces of a waveform channel, reduced or
-not. A whole multiple of <code class="docutils literal notranslate"><span class="pre">tail_cadence_sec</span></code>. The seed and the recorder
-both follow it, every trace is kept for <code class="docutils literal notranslate"><span class="pre">retention_days</span></code>, and the
-build states what the archived waveforms cost at it (see
-<a class="reference internal" href="../../how-to/control-systems/use-virtual-accelerator.html#va-archive-waveform-cadence"><span class="std std-ref">How often a waveform is archived</span></a>).</p></td>
+<td><p>Seconds between the archived traces of a waveform stored as block means.
+A whole multiple of <code class="docutils literal notranslate"><span class="pre">tail_cadence_sec</span></code>. A waveform archived whole keeps
+one trace every <code class="docutils literal notranslate"><span class="pre">tail_cadence_sec</span></code>. The seed and the recorder both
+follow it, every trace is kept for <code class="docutils literal notranslate"><span class="pre">retention_days</span></code>, and the build
+states what the archived waveforms cost (see
+<a class="reference internal" href="../../how-to/control-systems/use-virtual-accelerator.html#va-archive-waveform-cadence"><span class="std std-ref">How often a reduced waveform is archived</span></a>).</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">waveform_reduce_images</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">false</span></code></p></td>
+<td><p>Whether an image, a waveform whose <code class="docutils literal notranslate"><span class="pre">shape</span></code> has two or more axes longer
+than one, is archived by its dimensions and not by its size: as block
+means of at most <code class="docutils literal notranslate"><span class="pre">waveform_reduced_elements</span></code> elements (whole where it
+has no more), every <code class="docutils literal notranslate"><span class="pre">waveform_reduced_cadence_sec</span></code>, whatever
+<code class="docutils literal notranslate"><span class="pre">waveform_max_elements</span></code> and <code class="docutils literal notranslate"><span class="pre">waveform_oversize</span></code> say. It needs
+<code class="docutils literal notranslate"><span class="pre">waveform_reduced_elements</span></code>. A waveform of one axis keeps the rule of
+its size (see <a class="reference internal" href="../../how-to/control-systems/use-virtual-accelerator.html#va-archive-waveform-images"><span class="std std-ref">Images as thumbnails, whatever their size</span></a>).</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">freshness_channel</span></code></p></td>
 <td><p>derived</p></td>

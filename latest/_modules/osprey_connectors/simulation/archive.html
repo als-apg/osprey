@@ -659,6 +659,21 @@
 <span class="c1">#: The knobs that shape the archive&#39;s time grid.</span>
 <span class="n">_GRID_KNOBS</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;retention_days&quot;</span><span class="p">,</span> <span class="s2">&quot;hot_span_hours&quot;</span><span class="p">,</span> <span class="s2">&quot;hot_cadence_sec&quot;</span><span class="p">,</span> <span class="s2">&quot;tail_cadence_sec&quot;</span><span class="p">)</span>
 
+<span class="c1">#: The knobs of a waveform stored as block means: its size and its cadence.</span>
+<span class="n">_REDUCED_KNOBS</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;waveform_reduced_elements&quot;</span><span class="p">,</span> <span class="s2">&quot;waveform_reduced_cadence_sec&quot;</span><span class="p">)</span>
+
+<span class="c1">#: The key that set one cadence for every archived waveform. Its successor</span>
+<span class="c1">#: sets the cadence of the reduced ones alone, so a config that still states</span>
+<span class="c1">#: it is refused: read as unstated, it would archive every image at the tail</span>
+<span class="c1">#: cadence; read as its successor, every small waveform too.</span>
+<span class="n">_RETIRED_CADENCE_KNOB</span> <span class="o">=</span> <span class="s2">&quot;waveform_cadence_sec&quot;</span>
+<span class="n">_RETIRED_CADENCE_MESSAGE</span> <span class="o">=</span> <span class="p">(</span>
+    <span class="s2">&quot;va_archiver.waveform_cadence_sec is now va_archiver.waveform_reduced_cadence_sec: &quot;</span>
+    <span class="s2">&quot;it is the cadence of a waveform stored as block means, and a waveform stored whole &quot;</span>
+    <span class="s2">&quot;is archived at tail_cadence_sec. Rename the key in the build profile and rebuild &quot;</span>
+    <span class="s2">&quot;the project with `osprey build`.&quot;</span>
+<span class="p">)</span>
+
 
 <div class="viewcode-block" id="StoredWaveform">
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.archive.StoredWaveform">[docs]</a>
@@ -782,11 +797,21 @@
     <span class="n">waveform_max_elements</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">500_000</span>
     <span class="c1">#: What happens to a larger one: ``omit`` leaves the channel out of the</span>
     <span class="c1">#: archive, ``downsample`` stores it as block means of at most</span>
-    <span class="c1">#: ``waveform_max_elements`` elements (:class:`StoredWaveform`).</span>
+    <span class="c1">#: ``waveform_reduced_elements`` elements (:class:`StoredWaveform`).</span>
     <span class="n">waveform_oversize</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;omit&quot;</span>
-    <span class="c1">#: Seconds between the stored traces of a waveform, a whole multiple of</span>
-    <span class="c1">#: ``tail_cadence_sec``. ``None`` is the tail cadence itself.</span>
-    <span class="n">waveform_cadence_sec</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="c1">#: The most elements the block means of a larger one may have, at most</span>
+    <span class="c1">#: ``waveform_max_elements``. ``None`` is ``waveform_max_elements`` itself.</span>
+    <span class="n">waveform_reduced_elements</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="c1">#: Seconds between the stored traces of a waveform stored as block means,</span>
+    <span class="c1">#: a whole multiple of ``tail_cadence_sec``. ``None`` is the tail cadence</span>
+    <span class="c1">#: itself, at which a waveform stored whole is always archived.</span>
+    <span class="n">waveform_reduced_cadence_sec</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="c1">#: Whether an image, a waveform of two or more axes longer than one, is</span>
+    <span class="c1">#: stored by its dimensions and not by its size: as block means of at most</span>
+    <span class="c1">#: ``waveform_reduced_elements`` elements (whole where it has no more), at</span>
+    <span class="c1">#: the cadence of the reduced waveforms, whatever ``waveform_max_elements``</span>
+    <span class="c1">#: and ``waveform_oversize`` say.</span>
+    <span class="n">waveform_reduce_images</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
 
 <div class="viewcode-block" id="SeedKnobs.from_config">
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.archive.SeedKnobs.from_config">[docs]</a>
@@ -810,8 +835,11 @@
         <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;config &#39;va_archiver&#39; must be a mapping (got </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">block</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">)&quot;</span><span class="p">)</span>
 
+        <span class="k">if</span> <span class="n">block</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">_RETIRED_CADENCE_KNOB</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="n">_RETIRED_CADENCE_MESSAGE</span><span class="p">)</span>
+
         <span class="n">values</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
-        <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="p">(</span><span class="o">*</span><span class="n">_GRID_KNOBS</span><span class="p">,</span> <span class="s2">&quot;waveform_max_elements&quot;</span><span class="p">,</span> <span class="s2">&quot;waveform_cadence_sec&quot;</span><span class="p">):</span>
+        <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="p">(</span><span class="o">*</span><span class="n">_GRID_KNOBS</span><span class="p">,</span> <span class="s2">&quot;waveform_max_elements&quot;</span><span class="p">,</span> <span class="o">*</span><span class="n">_REDUCED_KNOBS</span><span class="p">):</span>
             <span class="k">if</span> <span class="n">block</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">name</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
                 <span class="n">raw</span> <span class="o">=</span> <span class="n">block</span><span class="p">[</span><span class="n">name</span><span class="p">]</span>
                 <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">raw</span><span class="p">,</span> <span class="nb">bool</span><span class="p">)</span> <span class="ow">or</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">raw</span><span class="p">,</span> <span class="nb">int</span><span class="p">):</span>
@@ -819,6 +847,11 @@
                 <span class="n">values</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="n">raw</span>
 
         <span class="n">shipped</span> <span class="o">=</span> <span class="bp">cls</span><span class="p">()</span>
+        <span class="n">reduce_images</span> <span class="o">=</span> <span class="n">block</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;waveform_reduce_images&quot;</span><span class="p">,</span> <span class="n">shipped</span><span class="o">.</span><span class="n">waveform_reduce_images</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">reduce_images</span><span class="p">,</span> <span class="nb">bool</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;va_archiver.waveform_reduce_images must be true or false (got </span><span class="si">{</span><span class="n">reduce_images</span><span class="si">!r}</span><span class="s2">)&quot;</span>
+            <span class="p">)</span>
 
         <span class="k">def</span><span class="w"> </span><span class="nf">knob</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
             <span class="n">default</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">shipped</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span>
@@ -831,7 +864,9 @@
             <span class="n">tail_cadence_sec</span><span class="o">=</span><span class="n">knob</span><span class="p">(</span><span class="s2">&quot;tail_cadence_sec&quot;</span><span class="p">),</span>
             <span class="n">waveform_max_elements</span><span class="o">=</span><span class="n">knob</span><span class="p">(</span><span class="s2">&quot;waveform_max_elements&quot;</span><span class="p">),</span>
             <span class="n">waveform_oversize</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;waveform_oversize&quot;</span><span class="p">,</span> <span class="n">shipped</span><span class="o">.</span><span class="n">waveform_oversize</span><span class="p">)),</span>
-            <span class="n">waveform_cadence_sec</span><span class="o">=</span><span class="n">values</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;waveform_cadence_sec&quot;</span><span class="p">),</span>
+            <span class="n">waveform_reduced_elements</span><span class="o">=</span><span class="n">values</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;waveform_reduced_elements&quot;</span><span class="p">),</span>
+            <span class="n">waveform_reduced_cadence_sec</span><span class="o">=</span><span class="n">values</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;waveform_reduced_cadence_sec&quot;</span><span class="p">),</span>
+            <span class="n">waveform_reduce_images</span><span class="o">=</span><span class="n">reduce_images</span><span class="p">,</span>
         <span class="p">)</span>
         <span class="n">knobs</span><span class="o">.</span><span class="n">validate</span><span class="p">()</span>
         <span class="k">return</span> <span class="n">knobs</span></div>
@@ -847,7 +882,8 @@
 <span class="sd">                retention, or the coarse cadence is not a whole multiple of the</span>
 <span class="sd">                dense one — that last is what makes the coarse grid a subset of</span>
 <span class="sd">                the dense one rather than a second grid interleaved with it. The</span>
-<span class="sd">                waveform cadence is held to the coarse one in the same way.</span>
+<span class="sd">                cadence of reduced waveforms is held to the coarse one in the</span>
+<span class="sd">                same way, and their size to ``waveform_max_elements``.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="p">(</span><span class="o">*</span><span class="n">_GRID_KNOBS</span><span class="p">,</span> <span class="s2">&quot;waveform_max_elements&quot;</span><span class="p">):</span>
             <span class="n">value</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span>
@@ -873,11 +909,22 @@
                 <span class="sa">f</span><span class="s2">&quot;va_archiver.tail_cadence_sec (</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">tail_cadence_sec</span><span class="si">}</span><span class="s2">) must be a whole &quot;</span>
                 <span class="sa">f</span><span class="s2">&quot;multiple of hot_cadence_sec (</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">hot_cadence_sec</span><span class="si">}</span><span class="s2">)&quot;</span>
             <span class="p">)</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">waveform_cadence_sec</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="p">(</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">waveform_cadence_sec</span> <span class="o">&lt;</span> <span class="mi">1</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">waveform_cadence_sec</span> <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">tail_cadence_sec</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">waveform_reduced_elements</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="ow">not</span> <span class="p">(</span>
+            <span class="mi">1</span> <span class="o">&lt;=</span> <span class="bp">self</span><span class="o">.</span><span class="n">waveform_reduced_elements</span> <span class="o">&lt;=</span> <span class="bp">self</span><span class="o">.</span><span class="n">waveform_max_elements</span>
         <span class="p">):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                <span class="sa">f</span><span class="s2">&quot;va_archiver.waveform_cadence_sec (</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">waveform_cadence_sec</span><span class="si">}</span><span class="s2">) must be a &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;va_archiver.waveform_reduced_elements (</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">waveform_reduced_elements</span><span class="si">}</span><span class="s2">) &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;must be between 1 and waveform_max_elements (</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">waveform_max_elements</span><span class="si">}</span><span class="s2">)&quot;</span>
+            <span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">waveform_reduce_images</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">waveform_reduced_elements</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="s2">&quot;va_archiver.waveform_reduce_images needs va_archiver.waveform_reduced_elements: &quot;</span>
+                <span class="s2">&quot;the most elements an image is stored with&quot;</span>
+            <span class="p">)</span>
+        <span class="n">cadence</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">waveform_reduced_cadence_sec</span>
+        <span class="k">if</span> <span class="n">cadence</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="p">(</span><span class="n">cadence</span> <span class="o">&lt;</span> <span class="mi">1</span> <span class="ow">or</span> <span class="n">cadence</span> <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">tail_cadence_sec</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">&quot;va_archiver.waveform_reduced_cadence_sec (</span><span class="si">{</span><span class="n">cadence</span><span class="si">}</span><span class="s2">) must be a &quot;</span>
                 <span class="sa">f</span><span class="s2">&quot;whole multiple of tail_cadence_sec (</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">tail_cadence_sec</span><span class="si">}</span><span class="s2">)&quot;</span>
             <span class="p">)</span></div>
 
@@ -890,7 +937,14 @@
 <span class="sd">        A waveform of at most ``waveform_max_elements`` elements is stored</span>
 <span class="sd">        whole. A larger one is left out under ``waveform_oversize: omit`` and</span>
 <span class="sd">        stored as block means under ``downsample``, at the smallest factor</span>
-<span class="sd">        that brings it to the limit or below.</span>
+<span class="sd">        that brings it to ``waveform_reduced_elements`` or below (to</span>
+<span class="sd">        ``waveform_max_elements`` where that is not stated).</span>
+
+<span class="sd">        Under ``waveform_reduce_images`` an image is stored by its dimensions</span>
+<span class="sd">        instead: as block means of at most ``waveform_reduced_elements``</span>
+<span class="sd">        elements, each axis cut by the same factor, or whole where it has no</span>
+<span class="sd">        more elements than that. It is never left out. A waveform with one</span>
+<span class="sd">        axis longer than one is no image and keeps the rule above.</span>
 
 <span class="sd">        Args:</span>
 <span class="sd">            channel: The channel&#39;s address, for the error.</span>
@@ -905,12 +959,14 @@
         <span class="k">if</span> <span class="ow">not</span> <span class="n">lengths</span> <span class="ow">or</span> <span class="nb">any</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">n</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="nb">int</span> <span class="ow">or</span> <span class="n">n</span> <span class="o">&lt;</span> <span class="mi">1</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">lengths</span><span class="p">):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;waveform </span><span class="si">{</span><span class="n">channel</span><span class="si">}</span><span class="s2"> states the shape </span><span class="si">{</span><span class="nb">list</span><span class="p">(</span><span class="n">shape</span><span class="p">)</span><span class="si">!r}</span><span class="s2">&quot;</span><span class="p">)</span>
         <span class="n">elements</span> <span class="o">=</span> <span class="n">math</span><span class="o">.</span><span class="n">prod</span><span class="p">(</span><span class="n">lengths</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">elements</span> <span class="o">&lt;=</span> <span class="bp">self</span><span class="o">.</span><span class="n">waveform_max_elements</span><span class="p">:</span>
+        <span class="n">by_dimension</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reduced_by_dimension</span><span class="p">(</span><span class="n">lengths</span><span class="p">)</span>
+        <span class="n">whole_up_to</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reduced_limit</span> <span class="k">if</span> <span class="n">by_dimension</span> <span class="k">else</span> <span class="bp">self</span><span class="o">.</span><span class="n">waveform_max_elements</span>
+        <span class="k">if</span> <span class="n">elements</span> <span class="o">&lt;=</span> <span class="n">whole_up_to</span><span class="p">:</span>
             <span class="n">stored</span> <span class="o">=</span> <span class="n">StoredWaveform</span><span class="p">(</span><span class="n">lengths</span><span class="p">,</span> <span class="p">(</span><span class="mi">1</span><span class="p">,)</span> <span class="o">*</span> <span class="nb">len</span><span class="p">(</span><span class="n">lengths</span><span class="p">))</span>
-        <span class="k">elif</span> <span class="bp">self</span><span class="o">.</span><span class="n">waveform_oversize</span> <span class="o">==</span> <span class="s2">&quot;omit&quot;</span><span class="p">:</span>
+        <span class="k">elif</span> <span class="bp">self</span><span class="o">.</span><span class="n">waveform_oversize</span> <span class="o">==</span> <span class="s2">&quot;omit&quot;</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">by_dimension</span><span class="p">:</span>
             <span class="k">return</span> <span class="kc">None</span>
         <span class="k">else</span><span class="p">:</span>
-            <span class="n">factor</span> <span class="o">=</span> <span class="n">_reduction_factor</span><span class="p">(</span><span class="n">lengths</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">waveform_max_elements</span><span class="p">)</span>
+            <span class="n">factor</span> <span class="o">=</span> <span class="n">_reduction_factor</span><span class="p">(</span><span class="n">lengths</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reduced_limit</span><span class="p">)</span>
             <span class="n">stored</span> <span class="o">=</span> <span class="n">StoredWaveform</span><span class="p">(</span><span class="n">lengths</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">min</span><span class="p">(</span><span class="n">factor</span><span class="p">,</span> <span class="n">n</span><span class="p">)</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">lengths</span><span class="p">))</span>
         <span class="n">kept</span> <span class="o">=</span> <span class="n">math</span><span class="o">.</span><span class="n">prod</span><span class="p">(</span><span class="n">stored</span><span class="o">.</span><span class="n">stored_shape</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">kept</span> <span class="o">&gt;</span> <span class="n">_MAX_STORED_ELEMENTS</span><span class="p">:</span>
@@ -921,6 +977,35 @@
             <span class="p">)</span>
         <span class="k">return</span> <span class="n">stored</span></div>
 
+
+<div class="viewcode-block" id="SeedKnobs.waveform_on_reduced_grid">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.archive.SeedKnobs.waveform_on_reduced_grid">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">waveform_on_reduced_grid</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">stored</span><span class="p">:</span> <span class="n">StoredWaveform</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Whether a waveform stored as ``stored`` has the cadence of the reduced waveforms.</span>
+
+<span class="sd">        One stored as block means has, and so has every image under</span>
+<span class="sd">        ``waveform_reduce_images``, one small enough to be stored whole</span>
+<span class="sd">        included: the images of an archive are then on one grid. Its traces</span>
+<span class="sd">        are :attr:`waveform_grid_s` apart, those of any other waveform</span>
+<span class="sd">        ``tail_cadence_sec``. The seed and the recorder both ask here.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">return</span> <span class="n">stored</span><span class="o">.</span><span class="n">reduced</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reduced_by_dimension</span><span class="p">(</span><span class="n">stored</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span></div>
+
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_reduced_by_dimension</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">shape</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">int</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Whether ``shape`` is an image that ``waveform_reduce_images`` stores by its dimensions.&quot;&quot;&quot;</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">waveform_reduce_images</span> <span class="ow">and</span> <span class="nb">sum</span><span class="p">(</span><span class="n">length</span> <span class="o">&gt;</span> <span class="mi">1</span> <span class="k">for</span> <span class="n">length</span> <span class="ow">in</span> <span class="n">shape</span><span class="p">)</span> <span class="o">&gt;=</span> <span class="mi">2</span>
+
+    <span class="nd">@property</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_reduced_limit</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;The most elements a trace stored as block means has.</span>
+
+<span class="sd">        ``waveform_reduced_elements``, or ``waveform_max_elements`` where it</span>
+<span class="sd">        is not stated.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">waveform_reduced_elements</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">waveform_max_elements</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">waveform_reduced_elements</span>
 
 <div class="viewcode-block" id="SeedKnobs.waveform_note">
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.archive.SeedKnobs.waveform_note">[docs]</a>
@@ -944,39 +1029,57 @@
             <span class="p">)</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">stored</span><span class="o">.</span><span class="n">reduced</span><span class="p">:</span>
             <span class="k">return</span> <span class="kc">None</span>
+        <span class="n">target</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="s2">&quot;&quot;</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">waveform_reduced_elements</span> <span class="ow">is</span> <span class="kc">None</span>
+            <span class="k">else</span> <span class="sa">f</span><span class="s2">&quot;, va_archiver.waveform_reduced_elements: </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">waveform_reduced_elements</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2">&quot;</span>
+        <span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reduced_by_dimension</span><span class="p">(</span><span class="n">stored</span><span class="o">.</span><span class="n">shape</span><span class="p">):</span>
+            <span class="n">why</span> <span class="o">=</span> <span class="s2">&quot;is an image&quot;</span>
+            <span class="n">rule</span> <span class="o">=</span> <span class="s2">&quot;va_archiver.waveform_reduce_images: true&quot;</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">why</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">&quot;is above </span><span class="si">{</span><span class="n">limit</span><span class="si">}</span><span class="s2">&quot;</span>
+            <span class="n">rule</span> <span class="o">=</span> <span class="s2">&quot;va_archiver.waveform_oversize: downsample&quot;</span>
         <span class="k">return</span> <span class="p">(</span>
-            <span class="sa">f</span><span class="s2">&quot;waveform </span><span class="si">{</span><span class="n">channel</span><span class="si">}</span><span class="s2"> (</span><span class="si">{</span><span class="n">size</span><span class="si">}</span><span class="s2">) is above </span><span class="si">{</span><span class="n">limit</span><span class="si">}</span><span class="s2"> and is archived as block means: &quot;</span>
+            <span class="sa">f</span><span class="s2">&quot;waveform </span><span class="si">{</span><span class="n">channel</span><span class="si">}</span><span class="s2"> (</span><span class="si">{</span><span class="n">size</span><span class="si">}</span><span class="s2">) </span><span class="si">{</span><span class="n">why</span><span class="si">}</span><span class="s2"> and is archived as block means: &quot;</span>
             <span class="sa">f</span><span class="s2">&quot;factors </span><span class="si">{</span><span class="nb">list</span><span class="p">(</span><span class="n">stored</span><span class="o">.</span><span class="n">factors</span><span class="p">)</span><span class="si">}</span><span class="s2">, stored shape </span><span class="si">{</span><span class="nb">list</span><span class="p">(</span><span class="n">stored</span><span class="o">.</span><span class="n">stored_shape</span><span class="p">)</span><span class="si">}</span><span class="s2">, &quot;</span>
-            <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">math</span><span class="o">.</span><span class="n">prod</span><span class="p">(</span><span class="n">stored</span><span class="o">.</span><span class="n">stored_shape</span><span class="p">)</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2"> elements &quot;</span>
-            <span class="s2">&quot;(va_archiver.waveform_oversize: downsample)&quot;</span>
+            <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">math</span><span class="o">.</span><span class="n">prod</span><span class="p">(</span><span class="n">stored</span><span class="o">.</span><span class="n">stored_shape</span><span class="p">)</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2"> elements (</span><span class="si">{</span><span class="n">rule</span><span class="si">}{</span><span class="n">target</span><span class="si">}</span><span class="s2">)&quot;</span>
         <span class="p">)</span></div>
 
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">waveform_grid_s</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Seconds between the stored traces of a waveform.</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Seconds between the stored traces of a waveform stored as block means.</span>
 
-<span class="sd">        ``waveform_cadence_sec``, or the tail cadence where it is not stated.</span>
-<span class="sd">        Either way a whole multiple of the tail cadence: a stored trace sits on</span>
-<span class="sd">        an instant that also holds a snapshot of the scalars, and it lives out</span>
-<span class="sd">        the retention span as that snapshot does. The dense tier holds no</span>
-<span class="sd">        traces.</span>
+<span class="sd">        ``waveform_reduced_cadence_sec``, or the tail cadence where it is not</span>
+<span class="sd">        stated. It is also the cadence of every image under</span>
+<span class="sd">        ``waveform_reduce_images``, one small enough to be stored whole</span>
+<span class="sd">        included. Any other waveform stored whole is archived at the tail</span>
+<span class="sd">        cadence whatever this says. Either way a whole multiple of the tail cadence: a</span>
+<span class="sd">        stored trace sits on an instant that also holds a snapshot of the</span>
+<span class="sd">        scalars, and it lives out the retention span as that snapshot does.</span>
+<span class="sd">        The dense tier holds no traces.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">waveform_cadence_sec</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">waveform_reduced_cadence_sec</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">tail_cadence_sec</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">waveform_cadence_sec</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">waveform_reduced_cadence_sec</span>
 
 <div class="viewcode-block" id="SeedKnobs.waveform_cost_notes">
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.archive.SeedKnobs.waveform_cost_notes">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">waveform_cost_notes</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">shapes</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">int</span><span class="p">]])</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;What the archive of these waveform channels costs, as lines for a person.</span>
 
-<span class="sd">        The first line states the cadence in force and the documents it makes</span>
-<span class="sd">        of one channel over the retention span. One line follows per channel</span>
-<span class="sd">        stored as block means, with its documents and their size, and one for</span>
-<span class="sd">        all archived waveforms together. Sizes are of the documents as the</span>
-<span class="sd">        store receives them, before it compresses them. The last line is a</span>
-<span class="sd">        warning when the total is above 100 GB.</span>
+<span class="sd">        Where every archived waveform is on the tail grid and none is stored</span>
+<span class="sd">        by its dimensions, the first line states that cadence and the</span>
+<span class="sd">        documents it makes of one channel over the retention span. Otherwise</span>
+<span class="sd">        the first line counts the waveforms on the grid of the reduced ones,</span>
+<span class="sd">        how many of them are there as images and how many for being above the</span>
+<span class="sd">        limit, with their cadence, documents and size, and a later line does</span>
+<span class="sd">        the same for the waveforms on the tail grid. One line per channel</span>
+<span class="sd">        stored as block means states its documents and their size, and one</span>
+<span class="sd">        line all archived waveforms together. Sizes are of the documents as</span>
+<span class="sd">        the store receives them, before it compresses them. The last line is</span>
+<span class="sd">        a warning when the total is above 100 GB.</span>
 
 <span class="sd">        Args:</span>
 <span class="sd">            shapes: The shape of each waveform channel of the archive.</span>
@@ -988,41 +1091,80 @@
 <span class="sd">            ValueError: As :meth:`stored_waveform`.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">validate</span><span class="p">()</span>
-        <span class="n">instants</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">retention_s</span> <span class="o">//</span> <span class="bp">self</span><span class="o">.</span><span class="n">waveform_grid_s</span>
-        <span class="n">total</span> <span class="o">=</span> <span class="mi">0</span>
-        <span class="n">archived</span> <span class="o">=</span> <span class="mi">0</span>
+        <span class="n">sizes</span> <span class="o">=</span> <span class="p">{</span><span class="kc">True</span><span class="p">:</span> <span class="mi">0</span><span class="p">,</span> <span class="kc">False</span><span class="p">:</span> <span class="mi">0</span><span class="p">}</span>  <span class="c1"># on the grid of the reduced waveforms, or not</span>
+        <span class="n">images</span> <span class="o">=</span> <span class="mi">0</span>
+        <span class="n">above</span> <span class="o">=</span> <span class="mi">0</span>
+        <span class="n">others</span> <span class="o">=</span> <span class="mi">0</span>
         <span class="n">reduced</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="k">for</span> <span class="n">channel</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">shapes</span><span class="p">):</span>
             <span class="n">stored</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">stored_waveform</span><span class="p">(</span><span class="n">channel</span><span class="p">,</span> <span class="n">shapes</span><span class="p">[</span><span class="n">channel</span><span class="p">])</span>
             <span class="k">if</span> <span class="n">stored</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
                 <span class="k">continue</span>
-            <span class="n">archived</span> <span class="o">+=</span> <span class="mi">1</span>
+            <span class="n">slowed</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">waveform_on_reduced_grid</span><span class="p">(</span><span class="n">stored</span><span class="p">)</span>
+            <span class="n">instants</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">retention_s</span> <span class="o">//</span> <span class="n">_trace_grid_s</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">stored</span><span class="p">)</span>
             <span class="n">size</span> <span class="o">=</span> <span class="n">instants</span> <span class="o">*</span> <span class="n">_trace_bytes</span><span class="p">(</span><span class="n">math</span><span class="o">.</span><span class="n">prod</span><span class="p">(</span><span class="n">stored</span><span class="o">.</span><span class="n">stored_shape</span><span class="p">))</span>
-            <span class="n">total</span> <span class="o">+=</span> <span class="n">size</span>
+            <span class="n">sizes</span><span class="p">[</span><span class="n">slowed</span><span class="p">]</span> <span class="o">+=</span> <span class="n">size</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reduced_by_dimension</span><span class="p">(</span><span class="n">stored</span><span class="o">.</span><span class="n">shape</span><span class="p">):</span>
+                <span class="n">images</span> <span class="o">+=</span> <span class="mi">1</span>
+            <span class="k">elif</span> <span class="n">slowed</span><span class="p">:</span>
+                <span class="n">above</span> <span class="o">+=</span> <span class="mi">1</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">others</span> <span class="o">+=</span> <span class="mi">1</span>
             <span class="k">if</span> <span class="n">stored</span><span class="o">.</span><span class="n">reduced</span><span class="p">:</span>
                 <span class="n">reduced</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
                     <span class="sa">f</span><span class="s2">&quot;waveform </span><span class="si">{</span><span class="n">channel</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">instants</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2"> documents of &quot;</span>
                     <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="nb">list</span><span class="p">(</span><span class="n">stored</span><span class="o">.</span><span class="n">stored_shape</span><span class="p">)</span><span class="si">}</span><span class="s2"> block means, about </span><span class="si">{</span><span class="n">_readable_bytes</span><span class="p">(</span><span class="n">size</span><span class="p">)</span><span class="si">}</span><span class="s2">&quot;</span>
                 <span class="p">)</span>
+        <span class="n">archived</span> <span class="o">=</span> <span class="n">images</span> <span class="o">+</span> <span class="n">above</span> <span class="o">+</span> <span class="n">others</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">archived</span><span class="p">:</span>
             <span class="k">return</span> <span class="p">[]</span>
-        <span class="n">stated</span> <span class="o">=</span> <span class="p">(</span>
-            <span class="s2">&quot;va_archiver.tail_cadence_sec&quot;</span>
-            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">waveform_cadence_sec</span> <span class="ow">is</span> <span class="kc">None</span>
-            <span class="k">else</span> <span class="s2">&quot;va_archiver.waveform_cadence_sec&quot;</span>
+        <span class="n">span</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">&quot;over </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">retention_days</span><span class="si">}</span><span class="s2"> days&quot;</span>
+        <span class="n">tail</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">&quot;every </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">tail_cadence_sec</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2"> s (va_archiver.tail_cadence_sec)&quot;</span>
+        <span class="n">tail_instants</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">retention_s</span> <span class="o">//</span> <span class="bp">self</span><span class="o">.</span><span class="n">tail_cadence_sec</span>
+        <span class="n">slowed_count</span> <span class="o">=</span> <span class="n">images</span> <span class="o">+</span> <span class="n">above</span>
+        <span class="k">if</span> <span class="n">slowed_count</span> <span class="ow">and</span> <span class="p">(</span><span class="n">images</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">waveform_grid_s</span> <span class="o">!=</span> <span class="bp">self</span><span class="o">.</span><span class="n">tail_cadence_sec</span><span class="p">):</span>
+            <span class="n">every</span> <span class="o">=</span> <span class="p">(</span>
+                <span class="n">tail</span>
+                <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">waveform_reduced_cadence_sec</span> <span class="ow">is</span> <span class="kc">None</span>
+                <span class="k">else</span> <span class="sa">f</span><span class="s2">&quot;every </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">waveform_grid_s</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2"> s (va_archiver.waveform_reduced_cadence_sec)&quot;</span>
+            <span class="p">)</span>
+            <span class="n">why</span> <span class="o">=</span> <span class="s2">&quot; and &quot;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span>
+                <span class="n">part</span>
+                <span class="k">for</span> <span class="n">part</span><span class="p">,</span> <span class="n">count</span> <span class="ow">in</span> <span class="p">(</span>
+                    <span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">images</span><span class="si">}</span><span class="s2"> as image</span><span class="si">{</span><span class="n">_s</span><span class="p">(</span><span class="n">images</span><span class="p">)</span><span class="si">}</span><span class="s2"> (va_archiver.waveform_reduce_images)&quot;</span><span class="p">,</span> <span class="n">images</span><span class="p">),</span>
+                    <span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">above</span><span class="si">}</span><span class="s2"> above va_archiver.waveform_max_elements&quot;</span><span class="p">,</span> <span class="n">above</span><span class="p">),</span>
+                <span class="p">)</span>
+                <span class="k">if</span> <span class="n">count</span>
+            <span class="p">)</span>
+            <span class="n">lines</span> <span class="o">=</span> <span class="p">[</span>
+                <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">slowed_count</span><span class="si">}</span><span class="s2"> waveform</span><span class="si">{</span><span class="n">_s</span><span class="p">(</span><span class="n">slowed_count</span><span class="p">)</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">_are</span><span class="p">(</span><span class="n">slowed_count</span><span class="p">)</span><span class="si">}</span><span class="s2"> archived </span><span class="si">{</span><span class="n">every</span><span class="si">}</span><span class="s2"> &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">span</span><span class="si">}</span><span class="s2">, </span><span class="si">{</span><span class="n">why</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">retention_s</span><span class="w"> </span><span class="o">//</span><span class="w"> </span><span class="bp">self</span><span class="o">.</span><span class="n">waveform_grid_s</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2"> documents a &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;channel, about </span><span class="si">{</span><span class="n">_readable_bytes</span><span class="p">(</span><span class="n">sizes</span><span class="p">[</span><span class="kc">True</span><span class="p">])</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">,</span>
+                <span class="o">*</span><span class="n">reduced</span><span class="p">,</span>
+            <span class="p">]</span>
+            <span class="k">if</span> <span class="n">others</span><span class="p">:</span>
+                <span class="n">lines</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">others</span><span class="si">}</span><span class="s2"> other waveform</span><span class="si">{</span><span class="n">_s</span><span class="p">(</span><span class="n">others</span><span class="p">)</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">_are</span><span class="p">(</span><span class="n">others</span><span class="p">)</span><span class="si">}</span><span class="s2"> archived whole </span><span class="si">{</span><span class="n">tail</span><span class="si">}</span><span class="s2">: &quot;</span>
+                    <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">tail_instants</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2"> documents a channel, about </span><span class="si">{</span><span class="n">_readable_bytes</span><span class="p">(</span><span class="n">sizes</span><span class="p">[</span><span class="kc">False</span><span class="p">])</span><span class="si">}</span><span class="s2">&quot;</span>
+                <span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">lines</span> <span class="o">=</span> <span class="p">[</span>
+                <span class="sa">f</span><span class="s2">&quot;a waveform is archived </span><span class="si">{</span><span class="n">tail</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">span</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">tail_instants</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2"> documents a channel&quot;</span><span class="p">,</span>
+                <span class="o">*</span><span class="n">reduced</span><span class="p">,</span>
+            <span class="p">]</span>
+        <span class="n">total</span> <span class="o">=</span> <span class="n">sizes</span><span class="p">[</span><span class="kc">True</span><span class="p">]</span> <span class="o">+</span> <span class="n">sizes</span><span class="p">[</span><span class="kc">False</span><span class="p">]</span>
+        <span class="n">lines</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">archived</span><span class="si">}</span><span class="s2"> archived waveform</span><span class="si">{</span><span class="n">_s</span><span class="p">(</span><span class="n">archived</span><span class="p">)</span><span class="si">}</span><span class="s2">: about &quot;</span>
+            <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">_readable_bytes</span><span class="p">(</span><span class="n">total</span><span class="p">)</span><span class="si">}</span><span class="s2"> before the store compresses it&quot;</span>
         <span class="p">)</span>
-        <span class="n">lines</span> <span class="o">=</span> <span class="p">[</span>
-            <span class="sa">f</span><span class="s2">&quot;a waveform is archived every </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">waveform_grid_s</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2"> s (</span><span class="si">{</span><span class="n">stated</span><span class="si">}</span><span class="s2">) over &quot;</span>
-            <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">retention_days</span><span class="si">}</span><span class="s2"> days: </span><span class="si">{</span><span class="n">instants</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2"> documents a channel&quot;</span><span class="p">,</span>
-            <span class="o">*</span><span class="n">reduced</span><span class="p">,</span>
-            <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">archived</span><span class="si">}</span><span class="s2"> archived waveform</span><span class="si">{</span><span class="s1">&#39;s&#39;</span><span class="w"> </span><span class="k">if</span><span class="w"> </span><span class="n">archived</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="k">else</span><span class="w"> </span><span class="s1">&#39;&#39;</span><span class="si">}</span><span class="s2">: about &quot;</span>
-            <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">_readable_bytes</span><span class="p">(</span><span class="n">total</span><span class="p">)</span><span class="si">}</span><span class="s2"> before the store compresses it&quot;</span><span class="p">,</span>
-        <span class="p">]</span>
         <span class="k">if</span> <span class="n">total</span> <span class="o">&gt;</span> <span class="n">_WAVEFORM_WARN_BYTES</span><span class="p">:</span>
             <span class="n">lines</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
                 <span class="sa">f</span><span class="s2">&quot;warning: the waveform archive is above </span><span class="si">{</span><span class="n">_readable_bytes</span><span class="p">(</span><span class="n">_WAVEFORM_WARN_BYTES</span><span class="p">)</span><span class="si">}</span><span class="s2">&quot;</span>
-                <span class="s2">&quot;; raise va_archiver.waveform_cadence_sec, lower &quot;</span>
-                <span class="s2">&quot;va_archiver.waveform_max_elements or shorten va_archiver.retention_days&quot;</span>
+                <span class="s2">&quot;; raise va_archiver.waveform_reduced_cadence_sec or lower &quot;</span>
+                <span class="s2">&quot;va_archiver.waveform_reduced_elements for the waveforms stored as block &quot;</span>
+                <span class="s2">&quot;means, set va_archiver.waveform_reduce_images or lower &quot;</span>
+                <span class="s2">&quot;va_archiver.waveform_max_elements so that more are, or shorten &quot;</span>
+                <span class="s2">&quot;va_archiver.retention_days&quot;</span>
             <span class="p">)</span>
         <span class="k">return</span> <span class="n">lines</span></div>
 
@@ -1037,6 +1179,26 @@
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Dense-tier span in seconds.&quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">hot_span_hours</span> <span class="o">*</span> <span class="mi">3600</span></div>
 
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_trace_grid_s</span><span class="p">(</span><span class="n">knobs</span><span class="p">:</span> <span class="n">SeedKnobs</span><span class="p">,</span> <span class="n">stored</span><span class="p">:</span> <span class="n">StoredWaveform</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Seconds between the stored traces of a waveform stored as ``stored``.</span>
+
+<span class="sd">    :attr:`SeedKnobs.waveform_grid_s` for one on the grid of the reduced</span>
+<span class="sd">    waveforms (:meth:`SeedKnobs.waveform_on_reduced_grid`), the tail cadence</span>
+<span class="sd">    for any other.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="n">knobs</span><span class="o">.</span><span class="n">waveform_on_reduced_grid</span><span class="p">(</span><span class="n">stored</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">knobs</span><span class="o">.</span><span class="n">waveform_grid_s</span>
+    <span class="k">return</span> <span class="n">knobs</span><span class="o">.</span><span class="n">tail_cadence_sec</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_s</span><span class="p">(</span><span class="n">count</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+    <span class="k">return</span> <span class="s2">&quot;&quot;</span> <span class="k">if</span> <span class="n">count</span> <span class="o">==</span> <span class="mi">1</span> <span class="k">else</span> <span class="s2">&quot;s&quot;</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_are</span><span class="p">(</span><span class="n">count</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+    <span class="k">return</span> <span class="s2">&quot;is&quot;</span> <span class="k">if</span> <span class="n">count</span> <span class="o">==</span> <span class="mi">1</span> <span class="k">else</span> <span class="s2">&quot;are&quot;</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_trace_bytes</span><span class="p">(</span><span class="n">elements</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
@@ -1728,10 +1890,11 @@
 <span class="sd">    (:data:`~osprey_connectors.simulation.topoff.SHAPE_VERSION`). Nothing here is an instant or a count — those move</span>
 <span class="sd">    on every deploy and would make the comparison a coin flip.</span>
 
-<span class="sd">    The waveform knobs are ``None`` at their defaults (the waveform cadence</span>
-<span class="sd">    while it is the tail cadence), which is also what a manifest written</span>
-<span class="sd">    before they existed answers for them: a store seeded without them still</span>
-<span class="sd">    matches until a profile moves one of them.</span>
+<span class="sd">    The waveform knobs are ``None`` at their defaults (the reduced size while</span>
+<span class="sd">    it is the limit, the reduced cadence while it is the tail cadence, the</span>
+<span class="sd">    image rule while it is off), which</span>
+<span class="sd">    is also what a manifest written before they existed answers for them: a</span>
+<span class="sd">    store seeded without them still matches until a profile moves one of them.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">        knobs: The archive&#39;s shape.</span>
@@ -1752,9 +1915,13 @@
         <span class="s2">&quot;tail_cadence_sec&quot;</span><span class="p">:</span> <span class="n">knobs</span><span class="o">.</span><span class="n">tail_cadence_sec</span><span class="p">,</span>
         <span class="s2">&quot;waveform_max_elements&quot;</span><span class="p">:</span> <span class="n">_unless_default</span><span class="p">(</span><span class="n">knobs</span><span class="p">,</span> <span class="s2">&quot;waveform_max_elements&quot;</span><span class="p">),</span>
         <span class="s2">&quot;waveform_oversize&quot;</span><span class="p">:</span> <span class="n">_unless_default</span><span class="p">(</span><span class="n">knobs</span><span class="p">,</span> <span class="s2">&quot;waveform_oversize&quot;</span><span class="p">),</span>
-        <span class="s2">&quot;waveform_cadence_sec&quot;</span><span class="p">:</span> <span class="p">(</span>
+        <span class="s2">&quot;waveform_reduced_elements&quot;</span><span class="p">:</span> <span class="p">(</span>
+            <span class="kc">None</span> <span class="k">if</span> <span class="n">knobs</span><span class="o">.</span><span class="n">_reduced_limit</span> <span class="o">==</span> <span class="n">knobs</span><span class="o">.</span><span class="n">waveform_max_elements</span> <span class="k">else</span> <span class="n">knobs</span><span class="o">.</span><span class="n">_reduced_limit</span>
+        <span class="p">),</span>
+        <span class="s2">&quot;waveform_reduced_cadence_sec&quot;</span><span class="p">:</span> <span class="p">(</span>
             <span class="kc">None</span> <span class="k">if</span> <span class="n">knobs</span><span class="o">.</span><span class="n">waveform_grid_s</span> <span class="o">==</span> <span class="n">knobs</span><span class="o">.</span><span class="n">tail_cadence_sec</span> <span class="k">else</span> <span class="n">knobs</span><span class="o">.</span><span class="n">waveform_grid_s</span>
         <span class="p">),</span>
+        <span class="s2">&quot;waveform_reduce_images&quot;</span><span class="p">:</span> <span class="n">_unless_default</span><span class="p">(</span><span class="n">knobs</span><span class="p">,</span> <span class="s2">&quot;waveform_reduce_images&quot;</span><span class="p">),</span>
         <span class="s2">&quot;compression&quot;</span><span class="p">:</span> <span class="n">compression</span><span class="p">,</span>
         <span class="s2">&quot;shape_version&quot;</span><span class="p">:</span> <span class="n">pulse</span><span class="o">.</span><span class="n">SHAPE_VERSION</span><span class="p">,</span>
         <span class="s2">&quot;topoff_shape_version&quot;</span><span class="p">:</span> <span class="n">topoff</span><span class="o">.</span><span class="n">SHAPE_VERSION</span><span class="p">,</span>
@@ -1985,13 +2152,15 @@
 <span class="sd">    stays bounded at a few chunks rather than the whole window.</span>
 
 <span class="sd">    A ``waveform`` channel&#39;s traces go to the :func:`waveform_collection` beside</span>
-<span class="sd">    ``collection``, one document per channel per instant of the waveform</span>
-<span class="sd">    cadence (:attr:`SeedKnobs.waveform_grid_s`) over the whole retention</span>
-<span class="sd">    window (:func:`waveform_document`), written in the same</span>
-<span class="sd">    chunk loop and so also before the manifest. Each is stored as</span>
+<span class="sd">    ``collection``, one document per channel per instant of its cadence over</span>
+<span class="sd">    the whole retention window (:func:`waveform_document`), written in the</span>
+<span class="sd">    same chunk loop and so also before the manifest. Each is stored as</span>
 <span class="sd">    :meth:`SeedKnobs.stored_waveform` says: a channel above</span>
 <span class="sd">    ``waveform_max_elements`` is left out or stored as block means, and the</span>
-<span class="sd">    log names it. A waveform without a ``pulse`` seed holds one trace over the</span>
+<span class="sd">    log names it. A waveform stored as block means, and any image under</span>
+<span class="sd">    ``waveform_reduce_images``, has a trace at every instant of</span>
+<span class="sd">    :attr:`SeedKnobs.waveform_grid_s`; any other at every instant of the tail</span>
+<span class="sd">    cadence. A waveform without a ``pulse`` seed holds one trace over the</span>
 <span class="sd">    whole window, so its stored trace is computed and encoded once, and each</span>
 <span class="sd">    of its documents is that encoding between a date and an expiry.</span>
 
@@ -2039,6 +2208,10 @@
         <span class="n">report</span><span class="o">.</span><span class="n">end</span> <span class="o">=</span> <span class="n">datetime</span><span class="o">.</span><span class="n">fromtimestamp</span><span class="p">(</span><span class="nb">float</span><span class="p">(</span><span class="n">times</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]),</span> <span class="n">UTC</span><span class="p">)</span>
 
     <span class="n">traced</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">plan</span><span class="p">)</span>
+    <span class="c1"># The waveforms of one cadence are written together, in the plan&#39;s order.</span>
+    <span class="n">by_grid</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">StoredWaveform</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{}</span>
+    <span class="k">for</span> <span class="n">address</span><span class="p">,</span> <span class="n">stored</span> <span class="ow">in</span> <span class="n">plan</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+        <span class="n">by_grid</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">_trace_grid_s</span><span class="p">(</span><span class="n">knobs</span><span class="p">,</span> <span class="n">stored</span><span class="p">),</span> <span class="p">{})[</span><span class="n">address</span><span class="p">]</span> <span class="o">=</span> <span class="n">stored</span>
     <span class="n">unchanging</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">_EncodedTrace</span> <span class="o">|</span> <span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{}</span>
     <span class="k">if</span> <span class="n">traced</span> <span class="ow">and</span> <span class="n">waveforms</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">waveforms</span> <span class="o">=</span> <span class="n">collection</span><span class="o">.</span><span class="n">database</span><span class="p">[</span><span class="n">waveform_collection</span><span class="p">(</span><span class="n">collection</span><span class="o">.</span><span class="n">name</span><span class="p">)]</span>
@@ -2053,11 +2226,16 @@
 
             <span class="n">pending</span> <span class="o">=</span> <span class="n">_submit_bounded</span><span class="p">(</span><span class="n">pool</span><span class="p">,</span> <span class="n">pending</span><span class="p">,</span> <span class="n">collection</span><span class="p">,</span> <span class="n">documents</span><span class="p">,</span> <span class="n">workers</span><span class="p">)</span>
             <span class="k">if</span> <span class="n">traced</span> <span class="ow">and</span> <span class="n">waveforms</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-                <span class="n">traced_at</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">mod</span><span class="p">(</span><span class="n">chunk_times</span><span class="p">,</span> <span class="n">knobs</span><span class="o">.</span><span class="n">waveform_grid_s</span><span class="p">)</span> <span class="o">==</span> <span class="mi">0</span>
-                <span class="k">for</span> <span class="n">traces</span> <span class="ow">in</span> <span class="n">_waveform_batches</span><span class="p">(</span>
-                    <span class="n">archive</span><span class="p">,</span> <span class="n">plan</span><span class="p">,</span> <span class="n">unchanging</span><span class="p">,</span> <span class="n">chunk_times</span><span class="p">[</span><span class="n">traced_at</span><span class="p">],</span> <span class="n">chunk_expiry</span><span class="p">[</span><span class="n">traced_at</span><span class="p">]</span>
-                <span class="p">):</span>
-                    <span class="n">pending</span> <span class="o">=</span> <span class="n">_submit_bounded</span><span class="p">(</span><span class="n">pool</span><span class="p">,</span> <span class="n">pending</span><span class="p">,</span> <span class="n">waveforms</span><span class="p">,</span> <span class="n">traces</span><span class="p">,</span> <span class="n">workers</span><span class="p">)</span>
+                <span class="k">for</span> <span class="n">grid_s</span><span class="p">,</span> <span class="n">at_grid</span> <span class="ow">in</span> <span class="n">by_grid</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+                    <span class="n">traced_at</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">mod</span><span class="p">(</span><span class="n">chunk_times</span><span class="p">,</span> <span class="n">grid_s</span><span class="p">)</span> <span class="o">==</span> <span class="mi">0</span>
+                    <span class="k">for</span> <span class="n">traces</span> <span class="ow">in</span> <span class="n">_waveform_batches</span><span class="p">(</span>
+                        <span class="n">archive</span><span class="p">,</span>
+                        <span class="n">at_grid</span><span class="p">,</span>
+                        <span class="n">unchanging</span><span class="p">,</span>
+                        <span class="n">chunk_times</span><span class="p">[</span><span class="n">traced_at</span><span class="p">],</span>
+                        <span class="n">chunk_expiry</span><span class="p">[</span><span class="n">traced_at</span><span class="p">],</span>
+                    <span class="p">):</span>
+                        <span class="n">pending</span> <span class="o">=</span> <span class="n">_submit_bounded</span><span class="p">(</span><span class="n">pool</span><span class="p">,</span> <span class="n">pending</span><span class="p">,</span> <span class="n">waveforms</span><span class="p">,</span> <span class="n">traces</span><span class="p">,</span> <span class="n">workers</span><span class="p">)</span>
 
             <span class="n">report</span><span class="o">.</span><span class="n">documents</span> <span class="o">+=</span> <span class="nb">len</span><span class="p">(</span><span class="n">documents</span><span class="p">)</span>
             <span class="n">report</span><span class="o">.</span><span class="n">chunks</span> <span class="o">+=</span> <span class="mi">1</span>
