@@ -1,4 +1,4 @@
-"""The code review video's own beats: the ⌘K route to the rules and the Settings drawer."""
+"""The code review video's own beats: ⌘K to Settings, Checks, code review, and the drawer."""
 
 from __future__ import annotations
 
@@ -6,15 +6,20 @@ from types import SimpleNamespace
 
 import pytest
 from docs.screenshots import video_code_review
+from docs.screenshots.video_beats import _SHOWN_JS
 from docs.screenshots.video_code_review import (
+    CHECKS_NODE,
+    CHECKS_ROW,
     CHORD_JS,
     DRAWER_JS,
     PALETTE_ACTIVE,
     PALETTE_FOCUSED_JS,
     PALETTE_ROW,
+    REVIEW_NODE,
     ROW_TEXT,
     ROWS_JS,
     SEARCH,
+    SERVED_JS,
 )
 from docs.screenshots.video_probes import ProbeFailed
 
@@ -44,7 +49,9 @@ class FakeLocator:
 class FakePage:
     """``states`` are the drawer readings in order; the last one repeats."""
 
-    def __init__(self, states=(), rows=(), platform="mac", focus_after=0):
+    def __init__(
+        self, states=(), rows=(), platform="mac", focus_after=0, served=None, visible=None
+    ):
         self.states = list(states)
         self.rows = list(rows)
         self.active = 0
@@ -53,6 +60,10 @@ class FakePage:
         self.keys: list = []
         self.waits = 0
         self.keyboard = FakeKeyboard(self)
+        # The served words, and each visible selector with the words it carries.
+        self.served = served if served is not None else SERVED
+        self.visible = dict(visible or {})
+        self.clicked: list[str] = []
 
     def evaluate(self, js, arg=None):
         if js == DRAWER_JS:
@@ -65,6 +76,11 @@ class FakePage:
             return list(self.rows)
         if js == ROWS_JS and arg == PALETTE_ACTIVE:
             return [self.rows[self.active]] if self.rows else []
+        if js == SERVED_JS:
+            return self.served
+        if js == _SHOWN_JS:
+            selector, text = arg
+            return selector in self.visible and (not text or text in self.visible[selector])
         raise AssertionError(js)
 
     def locator(self, selector):
@@ -75,7 +91,11 @@ class FakePage:
 
 
 def _take(page):
-    return SimpleNamespace(page=page)
+    return SimpleNamespace(page=page, click=lambda locator: page.clicked.append(locator.selector))
+
+
+SERVED = {"checks": "Checks", "review": "Code review"}
+REVIEW_TITLE = f"{REVIEW_NODE} .tt"
 
 
 CLOSED = {"open": False, "shown": False, "gone": True}
@@ -123,14 +143,14 @@ def test_the_search_is_typed_at_reading_speed() -> None:
     assert (kind, text) == ("type", SEARCH) and delay == video_code_review.SEARCH_DELAY_MS
 
 
-def test_the_reveal_arrows_down_to_the_rules_row_and_presses_enter() -> None:
-    page = FakePage(rows=["code_review.level · Settings", ROW_TEXT, "Other"])
+def test_the_reveal_arrows_down_to_the_settings_command_and_presses_enter() -> None:
+    page = FakePage(rows=["Code review · Checks", f"{ROW_TEXT} · ⌘,", "Other"])
     STORYBOARD["reveal"].run(_take(page))
     assert page.keys == ["ArrowDown", "Enter"]
 
 
-def test_the_reveal_without_the_rules_row_fails_and_presses_no_enter() -> None:
-    page = FakePage(rows=["code_review.level · Settings", "Other"])
+def test_the_reveal_without_the_settings_command_fails_and_presses_no_enter() -> None:
+    page = FakePage(rows=["Code review · Checks", "Other"])
     with pytest.raises(ProbeFailed) as failed:
         STORYBOARD["reveal"].run(_take(page))
     assert failed.value.step == "reveal" and "Enter" not in page.keys
@@ -143,7 +163,42 @@ def test_every_row_of_the_script_has_its_own_subtitle() -> None:
     assert shown == list(video_code_review.CAPTIONS)
 
 
-def test_the_rules_row_is_listed_by_its_label_and_detail() -> None:
+def test_the_settings_command_is_listed_by_its_label() -> None:
     listed = video_code_review._row_listed
-    assert listed(_take(FakePage(rows=["Other", ROW_TEXT])))
-    assert not listed(_take(FakePage(rows=["rules · Agent · claude"])))
+    assert listed(_take(FakePage(rows=["Other", f"{ROW_TEXT} · ⌘,"])))
+    assert not listed(_take(FakePage(rows=["Settings · Checks"])))
+
+
+def test_checks_is_chosen_on_the_overview_by_its_served_label() -> None:
+    page = FakePage(visible={CHECKS_ROW: "Checks Code review on"})
+    STORYBOARD["checks"].run(_take(page))
+    assert page.clicked == [CHECKS_ROW]
+
+
+def test_checks_under_another_served_label_is_not_clicked() -> None:
+    page = FakePage(
+        served={"checks": "Safety checks", "review": "Code review"},
+        visible={CHECKS_ROW: "Checks Code review on"},
+    )
+    with pytest.raises(ProbeFailed) as failed:
+        STORYBOARD["checks"].run(_take(page))
+    assert failed.value.step == "checks" and page.clicked == []
+
+
+def test_a_terminal_serving_no_code_review_fails_the_beat_before_any_click() -> None:
+    page = FakePage(served={"checks": "Checks", "review": None}, visible={REVIEW_TITLE: "x"})
+    with pytest.raises(ProbeFailed) as failed:
+        STORYBOARD["code-review"].run(_take(page))
+    assert failed.value.step == "code-review" and page.clicked == []
+
+
+def test_code_review_is_chosen_in_the_tree_when_checks_is_unfolded() -> None:
+    page = FakePage(visible={REVIEW_NODE: "Code review", REVIEW_TITLE: "Code review"})
+    STORYBOARD["code-review"].run(_take(page))
+    assert page.clicked == [REVIEW_TITLE]
+
+
+def test_a_folded_checks_is_unfolded_before_code_review_is_chosen() -> None:
+    page = FakePage(visible={CHECKS_NODE: "Checks", REVIEW_TITLE: "Code review"})
+    STORYBOARD["code-review"].run(_take(page))
+    assert page.clicked == [f"{CHECKS_NODE} .dis", REVIEW_TITLE]
