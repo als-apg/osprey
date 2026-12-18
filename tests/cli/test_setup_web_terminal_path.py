@@ -303,15 +303,19 @@ def test_the_spliced_profile_refuses_until_its_tiers_and_apps_exist(
     assert "tiers/readonly.yml" in result.output, result.output
 
 
-def test_the_profile_validates_once_the_tiers_and_apps_are_written(
+def test_the_scaffolded_tiers_are_judged_until_their_panels_are_pruned(
     built_repo: dict[str, Any],
 ) -> None:
-    """From the scaffold verb onward validation is green, before any
-    pruning — which is what makes "validate after every change" true for every
-    later step instead of only the last one."""
+    """Validate resolves every tier file as the build does, to work out the
+    renders it makes. Straight after the scaffold verb the write-armed tiers
+    still add panels this base does not serve, so validate refuses and names
+    the tier file; once the recipe prunes them, the fixture's last validate is
+    green (it runs through ``invoke``, which asserts success)."""
     result: Result = built_repo["scaffolded_validate"]
 
-    assert result.exit_code == 0, result.output
+    assert result.exit_code != 0, result.output
+    assert "Unknown web_panel" in result.output, result.output
+    assert any(f"tiers/{name}.yml" in result.output for name in PANEL_PRUNED_TIERS), result.output
 
 
 def test_the_recipe_writes_every_tier_and_app_the_preset_names(

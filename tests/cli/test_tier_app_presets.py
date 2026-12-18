@@ -63,6 +63,7 @@ import yaml
 from osprey.cli.build_cmd import _profile_data_bundle
 from osprey.cli.build_persistence import _apply_config_overrides
 from osprey.cli.build_profile import BuildProfile, resolve_build_profile
+from osprey.cli.build_profile_deploy import deployment_render_groups
 from osprey.cli.build_profile_document import retired_write_answer
 from osprey.cli.build_profile_load import _KNOWN_PROFILE_KEYS, load_profile
 from osprey.cli.build_profile_presets import _presets_dir, list_presets, list_tiers
@@ -238,6 +239,35 @@ def test_admin_tier_lifts_the_three_deployment_privileges() -> None:
 
 def test_tier_files_are_not_listed_as_deployment_presets() -> None:
     assert not (set(TIER_NAMES) & set(list_presets()))
+
+
+def _shown_values(node: Any) -> list[Any]:
+    """Every value under an ``apps.<name>.shown`` key anywhere in *node*."""
+    found: list[Any] = []
+    if isinstance(node, dict):
+        apps = node.get("apps")
+        if isinstance(apps, dict):
+            found.extend(e["shown"] for e in apps.values() if isinstance(e, dict) and "shown" in e)
+        for value in node.values():
+            found.extend(_shown_values(value))
+    elif isinstance(node, list):
+        for value in node:
+            found.extend(_shown_values(value))
+    return found
+
+
+@pytest.mark.parametrize("tier", list_tiers())
+def test_bundled_login_names_no_application(tier: str) -> None:
+    """Who sees an application is its line in profile.yml; a login file names none."""
+    raw = yaml.safe_load(_tier_path(tier).read_text(encoding="utf-8"))
+    assert "apps" not in raw
+
+
+def test_demo_preset_writes_no_boolean_shown() -> None:
+    """The demo's application lines need no rewrite: none says ``shown: true|false``."""
+    raw = yaml.safe_load((_presets_dir() / "demo.yml").read_text(encoding="utf-8"))
+    assert "apps" in raw
+    assert not [v for v in _shown_values(raw) if isinstance(v, bool)]
 
 
 # ── Bundled app presets ──────────────────────────────────────────────────────
@@ -696,7 +726,10 @@ def _render_deployable_config(tmp_path: Path, repo: Path, preset: str = "demo") 
     config_update_fields(config_path, resolved.config)
     config_update_fields(
         config_path,
-        {"project_name": preset, **derived_renders(resolved.config, preset, repo)},
+        {
+            "project_name": preset,
+            **derived_renders(resolved.config, preset, repo, groups=deployment_render_groups(repo)),
+        },
     )
     return yaml.safe_load(config_path.read_text(encoding="utf-8"))
 
