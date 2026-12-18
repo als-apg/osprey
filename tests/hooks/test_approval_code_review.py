@@ -53,7 +53,11 @@ CONCERN = ReviewVerdict("concern", (REASON,))
 PASS = ReviewVerdict("pass", ())
 FAILURE = ReviewFailure("timeout", "no reply within 60 seconds")
 
-HOOK_CONFIG = {"server_prefixes": ["mcp__python__"], "approval_prefixes": ["mcp__python__"]}
+HOOK_CONFIG = {
+    "server_prefixes": ["mcp__python__"],
+    "framework_prefixes": ["mcp__python__"],
+    "approval_prefixes": ["mcp__python__"],
+}
 
 #: The budget the render gives the two reviewed executor rules: the prompt's own five seconds
 #: plus the default review deadline.

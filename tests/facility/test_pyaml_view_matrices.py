@@ -75,6 +75,36 @@ def test_a_rank_one_matrix_is_written_without_its_correction_tool(tmp_path: Path
     assert "DEFAULT_TUNE_RESPONSE_MATRIX" in names
 
 
+def test_a_correction_left_out_is_noted_with_its_rank(tmp_path: Path, monkeypatch) -> None:
+    from osprey.facility.views import pyaml as view
+
+    noted: list[str] = []
+    monkeypatch.setattr(view, "report_note", lambda inputs, text: noted.append(text))
+    tree = measured_tree()
+    tree["records/groups.yaml"] = [
+        group if group["id"] != "SR/Q" else {"id": "SR/Q", "members": ["SR/QD"]}
+        for group in tree["records/groups.yaml"]
+    ]
+
+    write_view(tmp_path, tree)
+
+    assert (
+        "view pyaml: SR has no tune correction: its response matrix has rank 1, and a "
+        "two-plane correction needs rank 2"
+    ) in noted
+
+
+def test_a_view_with_its_corrections_notes_nothing_about_them(tmp_path: Path, monkeypatch) -> None:
+    from osprey.facility.views import pyaml as view
+
+    noted: list[str] = []
+    monkeypatch.setattr(view, "report_note", lambda inputs, text: noted.append(text))
+
+    write_view(tmp_path, measured_tree())
+
+    assert not [text for text in noted if "tune correction" in text]
+
+
 def test_a_single_pass_model_has_no_matrix(tmp_path: Path) -> None:
     _, written = write_view(tmp_path, measured_tree())
     assert {path.name for path in written if path.parent.name == "LINE"} == {CONFIGURATION_FILE}

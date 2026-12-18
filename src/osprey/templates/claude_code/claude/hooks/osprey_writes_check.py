@@ -5,7 +5,7 @@ name: Writes Kill Switch
 description: Blocks write operations the write verdict refuses, and every write in a read-only run
 summary: Blocks write operations in a read-only run or when the write switch is off for their machine
 event: PreToolUse
-tools: channel_write, phoebus_drive, execute, execute_file, pyaml_measure, queue_add, queue_start
+tools: channel_write, phoebus_drive, execute, execute_file, pyaml_measure, pyaml_apply, queue_add, queue_start
 safety_layer: 1
 ---
 
@@ -97,6 +97,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from osprey_hook_log import (
     AUDIT_DECISION_REFUSED,
+    builtin_tool_name,
     emit_audit,
     get_hook_input,
     is_write_call,
@@ -104,7 +105,6 @@ from osprey_hook_log import (
     load_hook_config,
     load_osprey_config,
     log_hook,
-    short_tool_name,
     write_tools,
 )
 
@@ -130,8 +130,9 @@ EXECUTION_MODE_ENV_VAR = "OSPREY_EXECUTION_MODE"
 SANDBOX_MODE = "readonly"
 
 #: The hook_config key naming the tools stage 2 leaves to their own lane gate.
-#: Short names, so an `extends` clone of the server — which renames only the
-#: prefix — keeps the carve-out.
+#: Short names of framework tools, matched against :func:`builtin_tool_name`, so
+#: an `extends` clone of the server keeps the carve-out and an application or
+#: facility tool of the same name never takes it.
 _LANE_ADDRESSED_KEY = "lane_addressed_tools"
 
 #: What every deny opens with; the twin's refusal text follows it.
@@ -171,29 +172,7 @@ _RECORD_UNAVAILABLE_PHRASE = (
 _POSTURE_UNKNOWN = "posture unknown"
 
 
-def _server_prefixes():
-    """Every MCP server prefix this render generated into hook_config.
-
-    `server_prefixes` is the full list; `approval_prefixes` — the subset of
-    servers that also wired the approval hook — is appended so a hook_config
-    carrying only that one still resolves a short name.
-
-    Never raises: a hook_config carrying something other than a list under those
-    keys must not cost the gate a short name, and `short_tool_name` still
-    resolves one from the `mcp__<server>__<tool>` shape without any prefixes.
-    """
-    try:
-        hook_config = load_hook_config()
-        return [
-            prefix
-            for key in ("server_prefixes", "approval_prefixes")
-            for prefix in hook_config.get(key) or ()
-        ]
-    except Exception:
-        return []
-
-
-def _is_lane_addressed(short_name):
+def _is_lane_addressed(tool_name):
     """Whether stage 2 leaves a tool alone because a lane addresses it.
 
     A queue operation binds to one plan lane, not to the deployment's target:
@@ -206,14 +185,21 @@ def _is_lane_addressed(short_name):
     in this file — a renamed tool would otherwise detach its carve-out here
     while still looking gated.
 
+    Only a framework tool takes the carve-out (:func:`builtin_tool_name`): an
+    application or facility tool spelled like a queue tool is gated on the
+    target like any other write.
+
     Fails *towards* gating, twice over: a hook_config that lists no such tools
-    leaves every write tool subject to the target posture, and one whose
-    prefixes could not be read leaves *short_name* as the full tool name, which
-    no short name matches. Both are the more restrictive answer.
+    leaves every write tool subject to the target posture, and one that names
+    no framework prefixes names no framework tool. Both are the more restrictive
+    answer.
     """
     try:
+        builtin = builtin_tool_name(tool_name)
+        if builtin is None:
+            return False
         listed = load_hook_config().get(_LANE_ADDRESSED_KEY) or ()
-        return short_name in tuple(listed)
+        return builtin in tuple(listed)
     except Exception:
         return False
 
@@ -257,7 +243,7 @@ def _text(reason, kind=None):
     return _fallback_text(reason)
 
 
-def _stage_two(hook_input, tool_name, short_name):
+def _stage_two(hook_input, tool_name):
     """The verdict on this call's machine, as ``(allowed, reason, target, kind)``.
 
     ``None`` for a call the classifier says writes nothing, and
@@ -279,7 +265,7 @@ def _stage_two(hook_input, tool_name, short_name):
         if not isinstance(config, dict):
             config = {}
         section = config.get("control_system")
-        target = _target_state.hook_write_target(config, tool_name, short_name, hook_input)
+        target = _target_state.hook_write_target(config, tool_name, hook_input)
         if target is None:
             return None
         if target is _target_state.UNRESOLVED:
@@ -391,15 +377,13 @@ def main():
 
     tool_input = hook_input.get("tool_input", {})
 
-    # Resolved once, against this render's own server prefixes: both exits below
-    # are carve-outs for a TOOL rather than for a server, and an `extends` clone
-    # renames only the prefix — a carve-out matched on the full name would miss
-    # every clone.
-    short_name = short_tool_name(tool_name, _server_prefixes())
+    # Both exits below are carve-outs for a framework TOOL, served under any of
+    # the render's framework prefixes (an `extends` clone's included), and
+    # never for an application or facility tool of the same name.
 
-    # For execute: allow readonly whatever the switch says.
+    # For the framework's execute: allow readonly whatever the switch says.
     # The server defaults execution_mode to "readonly", so treat missing as readonly.
-    if not is_write_call(tool_name, tool_input, short_name):
+    if not is_write_call(tool_name, tool_input):
         sys.exit(0)
 
     # -- Stage 1: deployment-wide read-only run ---------------------------
@@ -415,13 +399,13 @@ def main():
         _deny(hook_input, tool_name, "readonly_run")
 
     # -- Stage 2: the write verdict, for the machine the call writes to ---
-    if _is_lane_addressed(short_name):
+    if _is_lane_addressed(tool_name):
         if _lane_tool_held(hook_input):
             _deny(hook_input, tool_name, "session_held")
         log_hook("writes-check", hook_input, status="allow", detail="lane_addressed")
         sys.exit(0)
 
-    answer = _stage_two(hook_input, tool_name, short_name)
+    answer = _stage_two(hook_input, tool_name)
     if answer == _POSTURE_UNKNOWN:
         _deny_posture_unknown(hook_input, tool_name)
     if answer is None:

@@ -132,10 +132,11 @@ class TestTheSwitchBuildFollowsTheCell:
     board cell forces. Outside the board they keep the pair CI uses."""
 
     def _built_with(self, monkeypatch, tmp_path) -> dict[str, str]:
+        from tests.e2e import project_build
         from tests.e2e import test_target_switch_agentic as switch
 
         calls = []
-        monkeypatch.setattr(switch, "_run_osprey", lambda verb, args, **_k: calls.append(args))
+        monkeypatch.setattr(project_build, "_run_verb", lambda verb, args, **_k: calls.append(args))
         monkeypatch.setattr(switch, "_profile_edits", lambda **_k: {})
         with contextlib.suppress(Exception):  # the steps after init need a real render
             switch._init_and_build(tmp_path, bench_port=1, va_port=2)

@@ -639,14 +639,16 @@ _MACOS_RUNS = (
 
 #: The sweep's roots. An explicit path replaces testpaths, so each package's own
 #: suite runs only where it is named; the ``rest-b`` shard takes what the other
-#: shards leave of them. The engine package's tests that need PyORBIT3 skip here,
-#: naming why, and run in the package's test image (the ``osprey-pyorbit`` job).
+#: shards leave of them. The engine packages' tests that need their engine skip
+#: here, naming why: PyORBIT3's run in the package's test image (the
+#: ``osprey-pyorbit`` job), dt4acc-lib's in the ``osprey-dt4acc`` job.
 _SWEEP_ROOTS = (
     "tests/",
     "packages/osprey-connectors/tests",
     "packages/osprey-facility/tests",
     "packages/osprey-panels/tests",
     "packages/osprey-pyorbit/tests",
+    "packages/osprey-dt4acc/tests",
 )
 
 UNIT_SELECTION = UnitSelection(
@@ -662,6 +664,7 @@ UNIT_SELECTION = UnitSelection(
         ("tests/va/test_server_fleet_live.py", "live-ca"),
         ("tests/va/test_put_kinds_live.py", "live-ca"),
         ("tests/va/test_put_record_live.py", "live-ca"),
+        ("tests/va/test_waveform_stream_live.py", "live-ca"),
         ("tests/integration/test_build_boot.py", "build-boot-smoke"),
         ("tests/integration/test_preset_static.py", "static-checks"),
         ("tests/integration/test_preset_build.py", "static-checks"),
@@ -2079,6 +2082,7 @@ CHECKS: tuple[Check, ...] = (
             "tests/va/test_server_fleet_live.py",
             "tests/va/test_put_kinds_live.py",
             "tests/va/test_put_record_live.py",
+            "tests/va/test_waveform_stream_live.py",
             "scripts/va/live_ca/**",
             "src/osprey/services/virtual_accelerator/**",
         ),
@@ -2348,6 +2352,8 @@ LANES: tuple[Lane, ...] = (
             "tests/e2e/test_single_pass_views.py",
             "tests/fixtures/pyorbit_machine/**",
             "packages/osprey-pyorbit/**",
+            "tests/fixtures/dt4acc_machine/**",
+            "packages/osprey-dt4acc/**",
         ),
     ),
     *(

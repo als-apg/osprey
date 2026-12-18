@@ -43,6 +43,12 @@ DEFAULT_APPROVAL_CONFIG = {
         "mcp__osprey_workspace__",
         "mcp__ariel__",
     ],
+    "framework_prefixes": [
+        "mcp__controls__",
+        "mcp__python__",
+        "mcp__osprey_workspace__",
+        "mcp__ariel__",
+    ],
     "approval_prefixes": [
         "mcp__controls__",
         "mcp__python__",
@@ -665,6 +671,7 @@ def test_custom_server_prefix_triggers_approval(tmp_path, hook_runner, make_conf
 
     custom_config = {
         "server_prefixes": ["mcp__controls__", "mcp__my_plc__"],
+        "framework_prefixes": ["mcp__controls__"],
         "approval_prefixes": ["mcp__controls__", "mcp__my_plc__"],
     }
 
@@ -681,6 +688,111 @@ def test_custom_server_prefix_triggers_approval(tmp_path, hook_runner, make_conf
     output = result["hookSpecificOutput"]
     assert output["permissionDecision"] == "ask"
     assert "set_output" in output["permissionDecisionReason"]
+
+
+#: A facility server whose tools are spelled like the framework's.
+NAMESAKE_HOOK_CONFIG = {
+    "server_prefixes": ["mcp__python__", "mcp__controls__", "mcp__my_plc__"],
+    "framework_prefixes": ["mcp__python__", "mcp__controls__"],
+    "approval_prefixes": ["mcp__python__", "mcp__controls__", "mcp__my_plc__"],
+}
+
+
+@pytest.mark.parametrize(
+    ("tool_name", "tool_input", "asks"),
+    [
+        # The framework's readonly execute keeps its selective allow...
+        pytest.param(
+            "mcp__python__execute",
+            {"code": "print(42)", "execution_mode": "readonly"},
+            False,
+            id="framework-execute-allows",
+        ),
+        # ...a facility tool named `execute` is asked, whatever mode it names.
+        pytest.param(
+            "mcp__my_plc__execute",
+            {"code": "print(42)", "execution_mode": "readonly"},
+            True,
+            id="facility-execute-asks",
+        ),
+        pytest.param(
+            "mcp__my_plc__channel_write",
+            {"operations": [{"channel": "TEST:PV", "value": 1.0}]},
+            True,
+            id="facility-channel-write-asks",
+        ),
+        # A facility `pyaml_apply` is asked under its policy; the framework's
+        # would read the record first and deny it, since none is stored.
+        pytest.param(
+            "mcp__my_plc__pyaml_apply",
+            {"record": "0" * 64},
+            True,
+            id="facility-pyaml-apply-asks",
+        ),
+    ],
+)
+def test_a_tool_named_like_a_framework_tool_is_gated_as_its_own_servers(
+    tmp_path, hook_runner, make_config, tool_name, tool_input, asks
+):
+    """The hook knows a framework tool by its full name, never the short one."""
+    config = make_config({"approval": DEFAULT_TOOLS_CONFIG})
+
+    result = hook_runner(
+        "osprey_approval.py",
+        tool_name,
+        tool_input,
+        config_path=config,
+        cwd=tmp_path,
+        hook_config=NAMESAKE_HOOK_CONFIG,
+    )
+
+    if asks:
+        assert result is not None
+        output = result["hookSpecificOutput"]
+        assert output["permissionDecision"] == "ask"
+        # Asked under the policy path, not the framework's describers.
+        assert "Approval policy:" in output["permissionDecisionReason"]
+    else:
+        assert _is_allow(result)
+
+
+def test_the_framework_pyaml_apply_reads_its_record_where_a_namesake_does_not(
+    tmp_path, hook_runner, make_config
+):
+    """The record check is the framework's; its namesake case above never reaches it."""
+    config = make_config({"approval": DEFAULT_TOOLS_CONFIG})
+
+    result = hook_runner(
+        "osprey_approval.py",
+        "mcp__python__pyaml_apply",
+        {"record": "0" * 64},
+        config_path=config,
+        cwd=tmp_path,
+        hook_config=NAMESAKE_HOOK_CONFIG,
+    )
+
+    assert _decision(result) == "deny"
+    assert _denied_reason(result).startswith("pyaml_apply: ")
+
+
+def test_a_render_naming_no_framework_server_asks_for_a_readonly_execute(
+    tmp_path, hook_runner, make_config
+):
+    """A hook_config without ``framework_prefixes`` reads no tool as the framework's."""
+    config = make_config({"approval": DEFAULT_TOOLS_CONFIG})
+    hook_config = {k: v for k, v in NAMESAKE_HOOK_CONFIG.items() if k != "framework_prefixes"}
+
+    result = hook_runner(
+        "osprey_approval.py",
+        "mcp__python__execute",
+        {"code": "print(42)", "execution_mode": "readonly"},
+        config_path=config,
+        cwd=tmp_path,
+        hook_config=hook_config,
+    )
+
+    assert result is not None
+    assert result["hookSpecificOutput"]["permissionDecision"] == "ask"
 
 
 # ============================================================================
@@ -789,6 +901,7 @@ def test_clone_approval_gated_tools_still_ask(tmp_path, hook_runner, make_config
         cwd=tmp_path,
         hook_config={
             "server_prefixes": ["mcp__ring__"],
+            "framework_prefixes": ["mcp__ring__"],
             "approval_prefixes": ["mcp__ring__"],
         },
     )
@@ -1014,6 +1127,7 @@ def test_selective_readwrite_asks_whatever_the_detector_sees(
 #: does, with the queue tools a plan lane addresses.
 POSTURE_HOOK_CONFIG = {
     "server_prefixes": ["mcp__controls__", "mcp__python__", "mcp__bluesky__"],
+    "framework_prefixes": ["mcp__controls__", "mcp__python__", "mcp__bluesky__"],
     "approval_prefixes": ["mcp__controls__", "mcp__python__", "mcp__bluesky__"],
     "write_tools": [
         "mcp__controls__channel_write",
@@ -2256,6 +2370,122 @@ def test_prompt_text_renders_each_setpoint_as_one_printable_line(
     assert first != second
 
 
+# ---------------------------------------------------------------------------
+# pyaml_apply: the record, the view and the binding
+# ---------------------------------------------------------------------------
+
+
+def _store_correction(stamp_dir, **changes):
+    """Store a correction record as ``pyaml_correct`` stores it; its name."""
+    from osprey.mcp_server.python_executor.tools._pyaml_correction import CORRECTIONS_DIR
+
+    record = {
+        "tool": "tune",
+        "model": "SR",
+        "view_sha256": hashlib.sha256(_VIEW_BYTES).hexdigest(),
+        "array": "SR_QF",
+        "present": [0.262, 0.214],
+        "present_from": "tune monitor",
+        "target": [0.25, 0.2],
+        "predicted": [0.25, 0.2],
+        "setpoints": [
+            {
+                "magnet": a,
+                "address": a,
+                "before": 50.0,
+                "after": 51.5,
+                "strength_before": 0.5,
+                "strength_after": 0.515,
+            }
+            for a in _QUADS
+        ],
+        "strength_unit": "1/m",
+    } | changes
+    data = (json.dumps(record, sort_keys=True, indent=2) + "\n").encode()
+    name = hashlib.sha256(data).hexdigest()
+    folder = stamp_dir / CORRECTIONS_DIR
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{name}.json").write_bytes(data)
+    return name
+
+
+def _apply(hook_runner, make_config, tmp_path, name):
+    hook_config = {**DEFAULT_APPROVAL_CONFIG, "measurement": {"SR": _measurement_block()}}
+    return hook_runner(
+        "osprey_approval.py",
+        "mcp__python__pyaml_apply",
+        {"record": name, "approved_view_sha256": "ab" * 32},
+        config_path=make_config(GUARDED_ALWAYS_CONFIG),
+        cwd=tmp_path,
+        hook_config=hook_config,
+    )
+
+
+def test_the_hook_restates_the_correction_record_directory(hook_module):
+    from osprey.mcp_server.python_executor.tools._pyaml_correction import CORRECTIONS_DIR
+
+    assert hook_module("osprey_approval")._PYAML_CORRECTIONS_DIR == CORRECTIONS_DIR
+
+
+def test_the_correction_prompt_shows_every_setpoint_and_binds_the_view(
+    tmp_path, hook_runner, make_config, stamp_dir
+):
+    _plant_view(tmp_path)
+    name = _store_correction(stamp_dir)
+
+    result = _apply(hook_runner, make_config, tmp_path, name)
+
+    assert _decision(result) == "ask"
+    reason = _reason(result)
+    digest = hashlib.sha256(_VIEW_BYTES).hexdigest()
+    assert 'Model: SR\nCorrection: "tune"\n' in reason
+    assert 'Present: [0.262, 0.214] ("tune monitor")\nTarget: [0.25, 0.2]\n' in reason
+    assert f"Record: {name}\npyAML view: {_VIEW_RELATIVE}\n  sha256 {digest}\n" in reason
+    listed = "".join(f'\n  "{address}": 50.0 -> 51.5' for address in _QUADS)
+    assert f"Setpoints written: 2{listed}" in reason
+    assert _updated(result)["approved_view_sha256"] == digest
+
+
+def test_a_correction_record_whose_bytes_changed_is_denied(
+    tmp_path, hook_runner, make_config, stamp_dir
+):
+    from osprey.mcp_server.python_executor.tools._pyaml_correction import CORRECTIONS_DIR
+
+    _plant_view(tmp_path)
+    name = _store_correction(stamp_dir)
+    path = stamp_dir / CORRECTIONS_DIR / f"{name}.json"
+    path.write_bytes(path.read_bytes().replace(b"51.5", b"81.5"))
+
+    result = _apply(hook_runner, make_config, tmp_path, name)
+
+    assert _denied_reason(result) == (
+        f"pyaml_apply: correction record {name} differs from the one pyaml_correct stored"
+    )
+
+
+def test_a_correction_computed_on_another_view_is_denied(
+    tmp_path, hook_runner, make_config, stamp_dir
+):
+    _plant_view(tmp_path)
+    name = _store_correction(stamp_dir, view_sha256="cd" * 32)
+
+    result = _apply(hook_runner, make_config, tmp_path, name)
+
+    assert "was computed on another pyAML view of SR" in _denied_reason(result)
+
+
+@pytest.mark.usefixtures("stamp_dir")
+@pytest.mark.parametrize("name", ["ab" * 32, "../../etc/passwd", None])
+def test_a_correction_name_with_no_stored_record_is_denied(
+    tmp_path, hook_runner, make_config, name
+):
+    _plant_view(tmp_path)
+
+    result = _apply(hook_runner, make_config, tmp_path, name)
+
+    assert _denied_reason(result).startswith("pyaml_apply: ")
+
+
 def test_a_view_whose_bytes_differ_from_the_record_is_denied(tmp_path, hook_runner, make_config):
     _plant_view(tmp_path, _VIEW_BYTES + b"# edited\n")
 
@@ -2480,6 +2710,7 @@ GOVERNED_PREFIXES = ["mcp__controls__", "mcp__python__", "mcp__bluesky__", "mcp_
 #: A render whose governed set is the framework's; `phoebus_drive` keeps its policy.
 GOVERNED_HOOK_CONFIG = {
     "server_prefixes": GOVERNED_PREFIXES,
+    "framework_prefixes": GOVERNED_PREFIXES,
     "approval_prefixes": GOVERNED_PREFIXES,
     "write_tools": [
         "mcp__controls__channel_write",
@@ -2792,6 +3023,7 @@ def test_an_ungoverned_render_keeps_the_policy_path(governed):
 #: A render's hook config with the plan-mode list, in the shape the build writes.
 PLAN_MODE_HOOK_CONFIG = {
     "server_prefixes": ["mcp__controls__", "mcp__bluesky__"],
+    "framework_prefixes": ["mcp__controls__", "mcp__bluesky__"],
     "approval_prefixes": ["mcp__controls__", "mcp__bluesky__"],
     "write_tools": ["mcp__controls__channel_write", "mcp__bluesky__queue_add"],
     "plan_mode_denied_tools": ["mcp__controls__channel_write", "mcp__bluesky__queue_add"],
@@ -3128,6 +3360,7 @@ def test_both_execute_prompts_thread_the_payload_session(
 
 _SESSION_HOOK_CONFIG = {
     "server_prefixes": ["mcp__screens__"],
+    "framework_prefixes": [],
     "approval_prefixes": ["mcp__screens__"],
     "session_ask_groups": [{"label": "draft edits", "tools": ["mcp__screens__add_node"]}],
 }

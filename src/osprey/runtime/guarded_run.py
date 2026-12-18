@@ -133,6 +133,7 @@ BLUESKY_PLAN_TOOL = "bluesky_plan"
 _HOLDER_WORDS = {
     BLUESKY_PLAN_TOOL: "a Bluesky plan",
     "pyaml_measure": "a pyAML measurement",
+    "pyaml_apply": "a pyAML correction",
     "execute": "a script",
     "execute_file": "a script",
 }

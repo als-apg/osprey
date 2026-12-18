@@ -658,6 +658,17 @@ classes:
         range: Pulse
         inlined: true
         description: The trace of a waveform channel, shaped in code and scaled by a driving channel.
+      stream:
+        range: Stream
+        inlined: true
+        description: >-
+          On a waveform channel: the simulated channel is posted again at
+          `rate_hz` at an unchanged value, as a detector posts each frame it
+          acquires.
+      counts:
+        description: >-
+          On an int channel: the address of the waveform channel whose `stream`
+          posts this channel counts. It starts at 0, so it carries no `nominal`.
       gate:
         range: Gate
         inlined: true
@@ -750,6 +761,24 @@ classes:
       enable:
         required: true
         description: The address of the bool channel that switches the trace on; off gives a flat zero trace.
+
+  Stream:
+    description: >-
+      The posts of a waveform channel that is posted at a rate. Each post is a
+      monitor event of the channel at its held value, and a channel whose seed
+      states `counts` counts them.
+    attributes:
+      rate_hz:
+        range: float
+        required: true
+        description: >-
+          The posts per second; above 0, and at most 2 on a waveform of more
+          than 100000 elements.
+      enable:
+        description: >-
+          The address of the bool channel that switches the posts on; while it
+          is off nothing is posted and the count holds. Absent, the channel is
+          always posted.
 
   Gate:
     description: >-

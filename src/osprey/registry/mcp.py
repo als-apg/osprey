@@ -407,20 +407,23 @@ _SPELLED_SERVERS: dict[str, ServerDefinition] = {
         # SDK's disallow engine match tool names exactly, so a regex would gate
         # nothing there.
         #
-        # pyaml_measure steps setpoints through pyAML, so
-        # it is a pure-write tool: approval on every call and a hard deny when
+        # pyaml_measure steps setpoints through pyAML and pyaml_apply writes a
+        # correction through it, so each is a pure-write tool: approval on every call and a hard deny when
         # writes are off, never the read/write-mixed exception execute is. Its
         # ask row and hook rule render whether or not the render carries a
         # pyAML view; the view gates only whether the server registers the
         # tool. A row that followed the view would make the write floor, the
         # deny list and the approval set depend on it, and a server that
         # registers the tool while the render left its row out would serve an
-        # ungated write. model_response_matrix only reads the model, so its
-        # allow row follows the view like its registration.
-        permissions_allow=["model_response_matrix"],
-        permissions_ask=["execute", "execute_file", "pyaml_measure"],
+        # ungated write. model_response_matrix only reads the model and
+        # pyaml_correct runs read-only, so their allow rows follow the view
+        # like their registration.
+        permissions_allow=["model_response_matrix", "pyaml_correct"],
+        permissions_ask=["execute", "execute_file", "pyaml_measure", "pyaml_apply"],
         optional_tools={
             "pyaml_measure": OptionalTool("pyaml_view_present"),
+            "pyaml_apply": OptionalTool("pyaml_view_present"),
+            "pyaml_correct": OptionalTool("pyaml_view_present"),
             "model_response_matrix": OptionalTool("pyaml_view_present"),
         },
         hooks_pre=[
@@ -434,6 +437,10 @@ _SPELLED_SERVERS: dict[str, ServerDefinition] = {
             ),
             HookRule(
                 matcher="mcp__python__pyaml_measure",
+                hooks=[_WRITES_CHECK, _APPROVAL],
+            ),
+            HookRule(
+                matcher="mcp__python__pyaml_apply",
                 hooks=[_WRITES_CHECK, _APPROVAL],
             ),
         ],
@@ -1067,7 +1074,7 @@ del _unregistered_pipelines
 #: and write-access kernels, so a readonly posture must keep them reachable and
 #: let the writes-check hook (and, server-side, the audit middleware) decide
 #: per call. Every other ``_WRITES_CHECK``-gated tool — ``python``'s
-#: ``pyaml_measure`` included — is pure-write and denied outright when writes
+#: ``pyaml_measure`` and ``pyaml_apply`` included — is pure-write and denied outright when writes
 #: are off.
 #:
 #: It lives in the registry rather than in a renderer because the registry is
@@ -1198,6 +1205,36 @@ def framework_write_tools() -> list[str]:
         for template in sorted(FRAMEWORK_SERVERS)
         for matcher in writes_check_matchers(template)
     ]
+
+
+def framework_server_prefixes(servers: list[dict]) -> list[str]:
+    """The ``mcp__<server>__`` prefix of every framework server one render enables.
+
+    The one producer of the set the hooks read to tell a framework tool from an
+    application's or a facility's: a tool is the framework's ``execute``,
+    ``channel_write`` or ``queue_start`` only under one of these prefixes, so an
+    application or facility tool of the same name is never handled as the
+    framework's. A :data:`FRAMEWORK_SERVERS` entry and every ``extends`` clone of
+    one count, under the name the render serves it by; application and custom
+    servers do not.
+
+    Args:
+        servers: Output of :func:`resolve_servers`. Disabled servers are skipped:
+            a server that does not render serves no tools.
+
+    Returns:
+        In resolved-server order, each once.
+    """
+    prefixes: list[str] = []
+    for server in servers:
+        if not server.get("enabled"):
+            continue
+        if (server.get("extends_of") or server["name"]) not in FRAMEWORK_SERVERS:
+            continue
+        prefix = f"mcp__{server['name']}__"
+        if prefix not in prefixes:
+            prefixes.append(prefix)
+    return prefixes
 
 
 def mixed_read_write_tools(servers: list[dict]) -> list[str]:
@@ -2295,9 +2332,6 @@ def _custom_server_from_spec(name: str, spec: dict) -> ServerDefinition | None:
     # answers well inside it.
     approval = _APPROVAL_PREFLIGHT if app else _APPROVAL
     if writes is not None:
-        refusal = reserved_write_tool_refusal(name, writes, perms)
-        if refusal is not None:
-            raise ValueError(refusal)
         hooks_pre.extend(
             HookRule(matcher=f"mcp__{name}__{tool}", hooks=[_WRITES_CHECK, approval])
             for tool in _declared_write_rule_tools(name, writes, spec.get("permissions", {}))
@@ -2407,7 +2441,7 @@ def _spec_confirms(name: str, spec: dict, writes: tuple[str, ...] | None) -> tup
     ``apps.<app>.confirm.<tool>`` declaration is what makes each call a
     person's to answer, and a server that names no application has none. A
     tool is a write or a confirm tool, never both, and takes no name the
-    framework reserves or the permission lists already hold.
+    permission lists already hold.
 
     Raises:
         ValueError: The list is malformed, sits on a server that names no
@@ -2433,15 +2467,7 @@ def _spec_confirms(name: str, spec: dict, writes: tuple[str, ...] | None) -> tup
         for key in ("allow", "ask")
         for entry in perms.get(key) or []
     }
-    from osprey.apps.rules import reserved_tool_name
-
     for tool in confirms:
-        taken = reserved_tool_name(tool)
-        if taken is not None:
-            raise ValueError(
-                f"MCP server '{name}' confirms entry {tool!r} takes a name the framework "
-                f"reserves: {taken[1]}. Rename the tool on the server."
-            )
         if tool in (writes or ()) or tool in listed:
             raise ValueError(
                 f"MCP server '{name}' names {tool!r} in `confirms:` and in another list; a "
@@ -2460,29 +2486,6 @@ def _declared_write_rule_tools(name: str, writes: tuple[str, ...], perms: dict) 
     does not depend on it.
     """
     return [*writes, *(tool for tool, _asked in undeclared_write_tools(name, writes, perms))]
-
-
-def reserved_write_tool_refusal(name: str, writes: tuple[str, ...], perms: dict) -> str | None:
-    """Why a declaring server's write tools cannot be gated, or ``None`` when they can.
-
-    A write tool, declared or undeclared but write-looking, may not take a name the
-    framework reserves for its own tools (:func:`osprey.apps.rules.reserved_tool_name`),
-    the rule applications follow. The registry and the profile loader both
-    refuse with this text.
-    """
-    # Imported lazily: the application rules load the application manifest
-    # model, which only a server that declares writes needs here.
-    from osprey.apps.rules import reserved_tool_name
-
-    for tool in _declared_write_rule_tools(name, writes, perms):
-        taken = reserved_tool_name(tool)
-        if taken is not None:
-            entry = "writes entry" if tool in writes else "permissions entry"
-            return (
-                f"MCP server '{name}' {entry} {tool!r} takes a name the framework "
-                f"reserves: {taken[1]}. Rename the tool on the server."
-            )
-    return None
 
 
 #: Characters that make a permission entry a pattern rather than one tool name.

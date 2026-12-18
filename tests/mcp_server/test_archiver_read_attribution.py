@@ -179,3 +179,36 @@ async def test_the_mock_archiver_is_left_to_the_pairing(
 
     assert response["status"] == "success"
     connector.get_data.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    ("baseline", "target"),
+    [("virtual_accelerator", "va"), ("live_standin", "standin"), ("epics", "live")],
+)
+async def test_a_deployment_that_keeps_no_history_tells_every_target_so(
+    tmp_path,
+    monkeypatch,
+    archiver_read,
+    control_context_root,
+    write_control_context,
+    baseline,
+    target,
+):
+    """``archiver.type: no_archiver``: the same ``no_archive`` answer on every
+    target, no other target to switch to, and no connector opened."""
+    _project(
+        tmp_path, monkeypatch, archiver={"type": "no_archiver"}, baseline=baseline, simulator=True
+    )
+    write_control_context(control_context_root, target=target)
+    fn, connector = archiver_read
+
+    with assert_raises_error(error_type="no_archive") as ctx:
+        await fn(**_READ)
+
+    envelope = ctx["envelope"]
+    assert envelope["details"] == {"target": target, "archive_targets": []}
+    assert "this deployment keeps no history" in envelope["error_message"]
+    assert "archiver.type is no_archiver" in envelope["error_message"]
+    assert "another machine" not in envelope["error_message"]
+    assert not any("Switch" in suggestion for suggestion in envelope["suggestions"])
+    connector.get_data.assert_not_called()

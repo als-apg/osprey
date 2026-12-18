@@ -49,6 +49,7 @@ from osprey_connectors_tests._harness import ci_diagnostics
 from osprey_facility import source_tree
 from tests.e2e import refusals
 from tests.e2e.profile_edits import e2e_scenario_pin, set_pairs
+from tests.e2e.project_build import init_and_build
 from tests.e2e.provider import build_model, build_provider
 from tests.e2e.tool_errors import tool_error_count
 
@@ -504,11 +505,10 @@ def init_project(
     init_args.extend(["--set", f"port_base={e2e_port_base()}"])
     if channel_finder_mode is not None:
         init_args.extend(["--set", f"channel_finder_mode={channel_finder_mode}"])
-    _run_osprey("init", init_args, timeout=180)
-    _run_osprey(
-        "build",
-        ["--repo", str(repo), "--skip-deps", "--skip-lifecycle", *(["--dev"] if dev else [])],
-        timeout=300,
+    init_and_build(
+        repo,
+        init_args,
+        build_args=["--skip-deps", "--skip-lifecycle", *(["--dev"] if dev else [])],
     )
 
     assert repo.is_dir(), f"Deployment repo not created: {repo}"

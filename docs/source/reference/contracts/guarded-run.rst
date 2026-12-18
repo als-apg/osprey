@@ -5,7 +5,7 @@ Guarded Run Contract
 ====================
 
 A guarded run is the lock a read-write ``execute`` or ``execute_file`` run, a
-``pyaml_measure`` run and a Bluesky plan that writes hold on their control
+``pyaml_measure`` or ``pyaml_apply`` run and a Bluesky plan that writes hold on their control
 target, so two runs never drive one machine at once. A run, which owns its
 target for a stretch of many writes, takes the lock; a single write does not.
 A channel write, a panel write, a notebook cell and an optimizer run take no
@@ -66,7 +66,7 @@ Who holds it
    * - A read-write ``execute`` or ``execute_file`` run
      - Takes it before its code starts and releases it after its record is
        saved.
-   * - ``pyaml_measure``
+   * - ``pyaml_measure``, ``pyaml_apply``
      - Runs its script through the same sandbox, so it takes the lock the
        same way.
    * - ``pyaml_cs_osprey.run_tool``, which runs every pyAML tool of a
@@ -104,7 +104,7 @@ posture is complete and states ``enabled: false``; silence or an unreadable
 limits block is not off. A record that says otherwise is refused before
 anything is opened.
 
-- A read-write ``execute``, ``execute_file`` or ``pyaml_measure`` run fills
+- A read-write ``execute``, ``execute_file``, ``pyaml_measure`` or ``pyaml_apply`` run fills
   the record once, as its sandbox starts: the stamped target, the account the
   write path names (nobody when it names none), that same target as the
   admitted one, which the executor checked before it started the sandbox, the
@@ -116,12 +116,12 @@ anything is opened.
   the admitted one, the target's limits posture, and the tool
   ``bluesky_plan``.
 - A pyAML write is accepted only under a record whose tool is
-  ``pyaml_measure``. Under any other record, ``execute`` included, or with no
-  lock held, it is refused before anything is read or written:
-  ``OSPREY refused the write to '<address>': pyAML writes run only inside
-  pyaml_measure``. Code in the sandbox runs in the same process as this check,
-  so the check keeps pyAML writes on the measurement path; it does not stop
-  code written to get around it.
+  ``pyaml_measure`` or ``pyaml_apply``. Under any other record, ``execute``
+  included, or with no lock held, it is refused before anything is read or
+  written: ``OSPREY refused the write to '<address>': pyAML writes run only
+  inside pyaml_measure or pyaml_apply``. Code in the sandbox runs in the same
+  process as this check, so the check keeps pyAML writes on those two paths;
+  it does not stop code written to get around it.
 
 Command write
 =============
@@ -207,13 +207,13 @@ object with these keys. The record is emptied on release.
      - The process sets none
    * - ``tool``
      - The tool the run was admitted for: ``execute``, ``execute_file``,
-       ``pyaml_measure`` or ``bluesky_plan``
+       ``pyaml_measure``, ``pyaml_apply`` or ``bluesky_plan``
      - The lock was taken without a record
 
 A refusal of a held target names each key the holder's record names, one
 line each; a key the record does not name has no line. The tool is named in
 the operator's words: a script (``execute``, ``execute_file``), a pyAML measurement, a
-Bluesky plan, or another guarded run when the record names no tool.
+pyAML correction, a Bluesky plan, or another guarded run when the record names no tool.
 
 ``run.lock`` is a regular file with one name, opened inside the target's
 directory without following a link at ``guarded_run``, at the target's
@@ -284,9 +284,10 @@ them with their old values.
 - The lock records and restores nothing.
 - A run that is killed, fails or is interrupted leaves every setpoint where it
   stopped, as the MATLAB Middle Layer and pyAML do.
-- ``pyaml_measure`` lists in its result every setpoint whose write may have
-  gone out, a write whose outcome is unknown included, with its value before
-  the call (``moved``), whether the run completed, stopped or failed.
+- ``pyaml_measure`` and ``pyaml_apply`` list in their result every setpoint
+  whose write may have gone out, a write whose outcome is unknown included,
+  with its value before the call (``moved``), whether the run completed,
+  stopped or failed.
 - A run killed outright cannot list values, and its failure names the channels
   it attempted. That includes a run that reaches the execution timeout:
   nothing stops a tool early to leave time for a report, so it is killed like

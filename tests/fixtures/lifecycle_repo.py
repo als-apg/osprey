@@ -366,6 +366,7 @@ va_archiver:
   recorder_poll_sec: 30              # how often the recorder re-reads config.yml
   waveform_max_elements: 500000      # largest waveform archived as it is, in elements
   waveform_oversize: omit            # a larger one: omit | downsample
+  waveform_reduce_images: false      # true: an image is reduced whatever its size
   database: osprey_archiver          # database holding the history
   collection: pv_history             # collection the samples go to
   compression: zstd                  # zstd | snappy | zlib | none
@@ -610,8 +611,9 @@ config:
   # The store's coordinates (`archiver.mongodb_archiver.*`) are derived from
   # that block, so they are not written here. The alternatives are
   # "mock_archiver" (synthesized history), "epics_archiver" (an Archiver
-  # Appliance, configured below), "doocs_archiver" (DOOCS local history) and
-  # "mya_archiver" (MYA over the myquery HTTP service).
+  # Appliance, configured below), "doocs_archiver" (DOOCS local history),
+  # "mya_archiver" (MYA over the myquery HTTP service) and "no_archiver" (this
+  # deployment keeps no history).
   archiver.type: mongodb_archiver
   # When a read names no bin size, the bin is chosen so a continuously archived
   # channel returns about this many points. The agent is told which bin it got.
@@ -620,6 +622,10 @@ config:
   # view the simulator serves; it takes no file setting.
   # archiver.type: mock_archiver
   # archiver.settings.sample_rate_hz: 1.0
+  # No archive at all: nothing is stored and nothing is invented, and every
+  # reader is told there is no history. It takes no settings. Drop the
+  # `va_archiver:` block with it; the build refuses the two together.
+  # archiver.type: no_archiver
   # EPICS Archiver Appliance: ships unconfigured on purpose, for the same
   # reason as the `epics` gateways. Authoring it travels with the flip to
   # `archiver.type: epics_archiver`.

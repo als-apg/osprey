@@ -42,6 +42,7 @@ from osprey.deployment.compose_generator import (
     REPO_ID_LABEL,
     _copy_local_framework_for_override,
     _dedupe_compose_files,
+    archiver_store_deployed,
     claude_projects_volumes,
     compose_base_cmd,
     compose_provider_env,
@@ -4802,8 +4803,12 @@ def _archiver_store_deployed(config: dict) -> bool:
     below: a project that reads a store someone *else* runs (an attached
     facility project, which sets ``va_archiver.host``) must never have its
     history seeded or reseeded by a local deploy.
+
+    A deployment that states it keeps no history (``archiver.type:
+    no_archiver``) has no archiver store: a ``mongodb`` service it deploys is
+    there for another database, and is started with the stack and never seeded.
     """
-    return _ARCHIVER_STORE_SERVICE in (config.get("deployed_services") or [])
+    return bool(archiver_store_deployed(config))
 
 
 def _preflight_archiver_pymongo(config: dict) -> None:
@@ -4870,7 +4875,7 @@ def _archive_seed_state(
     from osprey.simulation.apply import persisted_scenario_anchor
     from osprey.simulation.targets import HISTORY_TARGET, target_state_dir
     from osprey_connectors.simulation.state import read_active_state
-    from osprey_connectors.simulation.view import SimulatorView
+    from osprey_connectors.simulation.view import SEEDS_FILE, SimulatorView
 
     view = SimulatorView.find(project_dir)
     if view is None:
@@ -4881,7 +4886,13 @@ def _archive_seed_state(
         )
     names, _ = read_active_state(target_state_dir(config, project_dir, HISTORY_TARGET))
     anchor = persisted_scenario_anchor(config, project_dir)
-    return sorted(view.channels()), list(names), None if anchor is None else anchor.timestamp()
+    # The archive composite leaves out a channel whose seed states `counts`:
+    # the posts it counts are of the running simulation, not of its history.
+    seeds = view.document(SEEDS_FILE)["seeds"]
+    addresses = sorted(
+        address for address in view.channels() if "counts" not in (seeds.get(address) or {})
+    )
+    return addresses, list(names), None if anchor is None else anchor.timestamp()
 
 
 def _va_image_build_services(

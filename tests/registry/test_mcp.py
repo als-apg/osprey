@@ -11,7 +11,9 @@ from osprey.registry.mcp import (
     FRAMEWORK_SERVERS,
     HOOK_PRESETS,
     MIXED_READ_WRITE_TEMPLATES,
+    facility_write_tools,
     framework_mixed_read_write_tools,
+    framework_server_prefixes,
     governed_write_tools,
     mixed_read_write_tools,
     resolve_agents,
@@ -449,42 +451,18 @@ class TestResolveServers:
         assert any("osprey_limits.py" in c for c in commands)
 
     @pytest.mark.parametrize(
-        ("tool", "reserved"),
-        [
-            ("execute", "built-in tool"),
-            ("execute_file", "built-in tool"),
-            ("pyaml_measure", "built-in tool"),
-            ("channel_write", "built-in tool"),
-            ("queue_add", "queue_*"),
-            ("queue_start", "queue_*"),
-            ("queue_flush", "queue_*"),
-        ],
+        "tool",
+        ["execute", "execute_file", "pyaml_measure", "channel_write", "queue_add", "queue_start"],
     )
-    def test_a_write_tool_with_a_reserved_name_is_refused(self, tool, reserved):
-        """The write hooks recognise the framework's tools on the bare name, so a
-        facility write tool spelled the same is refused instead of gated as one."""
+    def test_a_write_tool_named_like_a_framework_tool_is_gated_as_the_servers_own(self, tool):
+        """The hooks know a framework tool by its full name, so a facility write
+        tool spelled the same is gated like any other of its server's writes."""
         cfg = {"servers": {"magnets": {"command": "x", "writes": ["set_current", tool]}}}
-        with pytest.raises(ValueError) as excinfo:
-            resolve_servers(cfg, _base_ctx())
-        message = str(excinfo.value)
-        assert "'magnets' writes entry" in message
-        assert repr(tool) in message
-        assert reserved in message
-
-    def test_a_reserved_name_in_the_write_window_is_refused(self):
-        """An undeclared ``permissions.ask`` tool is gated as a write, so the same
-        name rule holds for it."""
-        cfg = {
-            "servers": {
-                "magnets": {
-                    "command": "x",
-                    "writes": ["set_current"],
-                    "permissions": {"ask": ["mcp__magnets__execute"]},
-                }
-            }
-        }
-        with pytest.raises(ValueError, match="'magnets' permissions entry 'execute'"):
-            resolve_servers(cfg, _base_ctx())
+        servers = resolve_servers(cfg, _base_ctx())
+        magnets = next(s for s in servers if s["name"] == "magnets")
+        assert f"mcp__magnets__{tool}" in [r["matcher"] for r in magnets["hooks_pre"]]
+        assert f"mcp__magnets__{tool}" in facility_write_tools(servers)
+        assert "mcp__magnets__" not in framework_server_prefixes(servers)
 
     def test_a_write_tool_with_a_free_name_is_gated(self):
         cfg = {
@@ -1766,7 +1744,12 @@ class TestMixedReadWriteTools:
         assert (
             writes_check_matchers("python")
             == expected
-            == ["mcp__python__execute", "mcp__python__execute_file", "mcp__python__pyaml_measure"]
+            == [
+                "mcp__python__execute",
+                "mcp__python__execute_file",
+                "mcp__python__pyaml_measure",
+                "mcp__python__pyaml_apply",
+            ]
         )
 
     def test_writes_check_matchers_rewrite_the_clone_prefix(self):
@@ -1776,6 +1759,7 @@ class TestMixedReadWriteTools:
             "mcp__python2__execute",
             "mcp__python2__execute_file",
             "mcp__python2__pyaml_measure",
+            "mcp__python2__pyaml_apply",
         ]
 
     def test_writes_check_matchers_unknown_template_is_empty(self):
@@ -1839,6 +1823,33 @@ class TestMixedReadWriteTools:
             "mcp__python2__execute",
             "mcp__python2__execute_file",
         ]
+
+
+class TestFrameworkServerPrefixes:
+    """The prefixes under which the hooks read a tool as the framework's own."""
+
+    def test_enabled_framework_servers_and_their_clones_are_named(self):
+        servers = resolve_servers(
+            {
+                "servers": {
+                    "python2": {"extends": "python", "enabled": True},
+                    "my-plc": {"command": "my-plc", "writes": ["execute", "channel_write"]},
+                }
+            },
+            _base_ctx(),
+        )
+        prefixes = framework_server_prefixes(servers)
+        assert "mcp__python__" in prefixes
+        assert "mcp__python2__" in prefixes
+        assert "mcp__my-plc__" not in prefixes
+        for prefix in prefixes:
+            name = prefix.removeprefix("mcp__").removesuffix("__")
+            entry = next(s for s in servers if s["name"] == name)
+            assert (entry.get("extends_of") or name) in FRAMEWORK_SERVERS
+
+    def test_a_disabled_framework_server_is_not_named(self):
+        servers = resolve_servers({"servers": {"python": {"enabled": False}}}, _base_ctx())
+        assert "mcp__python__" not in framework_server_prefixes(servers)
 
 
 # ---------------------------------------------------------------------------

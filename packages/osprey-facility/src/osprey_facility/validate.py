@@ -98,6 +98,8 @@ __all__ = [
     "FACILITY_HEADER",
     "LIMIT_BOUNDS",
     "STAGES",
+    "STREAM_LARGE_ELEMENTS",
+    "STREAM_LARGE_MAX_RATE_HZ",
     "Stage",
     "StageReport",
     "Validated",
@@ -173,7 +175,14 @@ _ROW: dict[str, int] = {kind: row for row, kinds in enumerate(_TABLE_ROWS) for k
 
 #: The seed keys that give a channel a value of its own, which a followed readback
 #: cannot keep: a write to its setpoint replaces the held value.
-_OWN_VALUE_KEYS = ("topoff", "topoff_lifetime", "linear", "pulse")
+_OWN_VALUE_KEYS = ("topoff", "topoff_lifetime", "linear", "pulse", "counts")
+
+#: A waveform of more than this many elements is a large one to post at a rate:
+#: one post of it copies megabytes to every client that monitors it.
+STREAM_LARGE_ELEMENTS = 100_000
+#: The most posts per second a seed's ``stream`` may state for a waveform of
+#: more than :data:`STREAM_LARGE_ELEMENTS` elements.
+STREAM_LARGE_MAX_RATE_HZ = 2.0
 #: The value types of a start command: a move writes it 1.
 _START_TYPES = frozenset({"bool", "int", "float"})
 
@@ -1103,7 +1112,7 @@ class _References:
     def _seed_inputs(
         self, address: str, channel: Mapping[str, Any]
     ) -> Iterator[FacilityBuildError]:
-        """The channels a seed's ``pulse`` and ``gate`` read exist."""
+        """The channels a seed's ``pulse``, ``stream``, ``counts`` and ``gate`` read exist."""
         files = self._seed_files(channel)
         for slot, source in _seed_inputs(channel.get("simulation")):
             yield from self._missing(
@@ -2391,6 +2400,10 @@ class _Records:
             yield from self._nominal_file(address, channel, seed, files)
         if isinstance(seed.get("pulse"), dict):
             yield from self._pulse(address, seed["pulse"], files)
+        if isinstance(seed.get("stream"), dict):
+            yield from self._stream(address, channel, seed, files)
+        if "counts" in seed:
+            yield from self._counts(address, channel, seed, files)
         if isinstance(seed.get("gate"), dict):
             yield from self._gate(address, seed["gate"], files)
         if isinstance(seed.get("topoff"), dict):
@@ -2648,6 +2661,128 @@ class _Records:
                 "unwired bool channel",
             )
 
+    def _stream(
+        self, address: str, channel: Mapping[str, Any], seed: Mapping[str, Any], files: list[str]
+    ) -> Iterator[FacilityBuildError]:
+        """A ``stream`` posts an unwired waveform at a rate, switched by an unwired bool.
+
+        The first rule that fails ends the checks: the channel's type, what
+        serves the channel, what the slot sits beside, the rate, the rate of a
+        large waveform, then the switch.
+        """
+        stream = seed["stream"]
+        value_type = self._type(address)
+
+        def stop(code: str, detail: str, remedy: str) -> FacilityBuildError:
+            return self._error(code, "channel", address, files, detail, remedy)
+
+        if not is_waveform(value_type):
+            yield stop(
+                "value-invalid",
+                f"a {value_type} channel carries `stream`; `stream` applies to waveform "
+                "channels only",
+                "remove `stream`, or make the channel a waveform",
+            )
+            return
+        wired = self.index.wired.get(address)
+        if wired:
+            yield stop(
+                "seed-invalid",
+                f"a `stream` on a channel model {', '.join(sorted(wired))} wires",
+                "remove `stream`; the model serves the channel",
+            )
+            return
+        if "pulse" in seed:
+            yield stop(
+                "seed-invalid",
+                "`stream` beside `pulse`",
+                "remove one of them; a pulsed trace is posted as it changes",
+            )
+            return
+        rate = stream.get("rate_hz")
+        if not _finite(rate) or not rate > 0:
+            yield stop(
+                "value-invalid",
+                f"`stream.rate_hz` is {rate}, not a number above 0",
+                "state `stream.rate_hz` above 0, in posts per second",
+            )
+            return
+        elements = math.prod(int(size) for size in channel.get("shape") or ())
+        if elements > STREAM_LARGE_ELEMENTS and rate > STREAM_LARGE_MAX_RATE_HZ:
+            yield stop(
+                "value-invalid",
+                f"`stream.rate_hz` is {rate} on a waveform of {elements} elements; a waveform "
+                f"of more than {STREAM_LARGE_ELEMENTS} elements is posted at most "
+                f"{STREAM_LARGE_MAX_RATE_HZ:g} times a second",
+                f"state `stream.rate_hz` at or below {STREAM_LARGE_MAX_RATE_HZ:g}",
+            )
+            return
+        if "enable" not in stream:
+            return
+        enable = str(stream["enable"])
+        problem = None
+        if enable in self.index.wired:
+            problem = f"`stream.enable` {enable} is wired"
+        elif self._type(enable) != "bool":
+            problem = f"`stream.enable` {enable} is {self._type(enable)}, not bool"
+        if problem is not None:
+            yield stop(
+                "value-invalid", problem, "take `stream.enable` from an unwired bool channel"
+            )
+
+    def _counts(
+        self, address: str, channel: Mapping[str, Any], seed: Mapping[str, Any], files: list[str]
+    ) -> Iterator[FacilityBuildError]:
+        """A ``counts`` makes an unwired int reading count the posts of a ``stream``.
+
+        The first rule that fails ends the checks.
+        """
+        source = str(seed["counts"])
+        value_type = self._type(address)
+
+        def stop(code: str, detail: str, remedy: str) -> FacilityBuildError:
+            return self._error(code, "channel", address, files, detail, remedy)
+
+        if value_type != "int":
+            yield stop(
+                "value-invalid",
+                f"a {value_type} channel carries `counts`; `counts` applies to int channels only",
+                "remove `counts`, or make the channel an int",
+            )
+            return
+        wired = self.index.wired.get(address)
+        if wired:
+            yield stop(
+                "seed-invalid",
+                f"a `counts` on a channel model {', '.join(sorted(wired))} wires",
+                "remove `counts`; the model serves the channel",
+            )
+            return
+        if channel.get("role") == "setpoint":
+            yield stop(
+                "seed-invalid",
+                "a setpoint carries `counts`",
+                "remove `counts`; a setpoint holds the value written to it",
+            )
+            return
+        if "nominal" in seed:
+            yield stop(
+                "seed-invalid",
+                "`counts` beside `nominal`",
+                "remove `nominal`; a count starts at 0",
+            )
+            return
+        counted = self.index.channels.get(source)
+        if counted is None:
+            return
+        counted_seed = counted.get("simulation")
+        if not isinstance(counted_seed, dict) or not isinstance(counted_seed.get("stream"), dict):
+            yield stop(
+                "seed-invalid",
+                f"`counts` names {source}, whose seed states no `stream`",
+                "name in `counts` a waveform channel whose seed states `stream`",
+            )
+
     def _topoff(
         self, address: str, seed: Mapping[str, Any], files: list[str]
     ) -> Iterator[FacilityBuildError]:
@@ -2820,8 +2955,11 @@ class _Records:
             for slot, source in _seed_inputs(channel.get("simulation")):
                 if slot.startswith("pulse."):
                     reason = f"the `{slot}` of {address}"
-                else:
+                elif slot.startswith("gate."):
                     reason = f"a `gate` input of {address}"
+                else:
+                    # A stream's switch and a counted waveform shape no history.
+                    continue
                 refused.setdefault(source, reason)
         return refused
 
@@ -4543,10 +4681,15 @@ def _usable_weight(weight: Any) -> bool:
 
 
 def _seed_inputs(seed: Any) -> list[tuple[str, str]]:
-    """``(slot, address)`` for each channel a seed's ``pulse`` and ``gate`` read."""
+    """``(slot, address)`` for each channel a seed's ``pulse``, ``stream``, ``counts`` and ``gate`` read."""
     if not isinstance(seed, dict):
         return []
     found: list[tuple[str, str]] = []
+    stream = seed.get("stream")
+    if isinstance(stream, dict) and "enable" in stream:
+        found.append(("stream.enable", str(stream["enable"])))
+    if "counts" in seed:
+        found.append(("counts", str(seed["counts"])))
     pulse = seed.get("pulse")
     if isinstance(pulse, dict):
         found.extend(

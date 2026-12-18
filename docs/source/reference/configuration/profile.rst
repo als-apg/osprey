@@ -725,10 +725,8 @@ Each entry under ``mcp_servers:`` takes these keys:
        in ``permissions.ask``, or in ``permissions.allow`` with a destructive
        marker in its name, fails the build until it is listed. ``[]`` declares
        that no tool writes; absent leaves gating to the server's ``hooks`` and
-       ``permissions``. A write tool named like a framework tool the write
-       hooks recognise by name (``execute``, ``execute_file``, ``pyaml_measure``,
-       ``channel_write``, ``queue_*``) is refused. The build never asks the
-       server for its tool list, so a name it does not serve is not caught.
+       ``permissions``. The build never asks the server for its tool list, so
+       a name it does not serve is not caught.
    * - ``condition``
      - absent
      - A render-context key that must be truthy for the server to render. A
@@ -1554,13 +1552,29 @@ presence is the decision, not its contents.
        leaves the channel out of the archive. ``downsample`` stores it as block
        means over its ``shape``, and every read reports the stored shape and the
        reduction (see :ref:`va-archive-waveform-size`).
-   * - ``waveform_cadence_sec``
+   * - ``waveform_reduced_elements``
+     - ``waveform_max_elements``
+     - The most elements the block means of a waveform larger than
+       ``waveform_max_elements`` may have, at most that limit. The limit says
+       which waveform is reduced, this key to what: a waveform no larger than
+       the limit is archived whole (see :ref:`va-archive-waveform-size`).
+   * - ``waveform_reduced_cadence_sec``
      - ``tail_cadence_sec``
-     - Seconds between the archived traces of a waveform channel, reduced or
-       not. A whole multiple of ``tail_cadence_sec``. The seed and the recorder
-       both follow it, every trace is kept for ``retention_days``, and the
-       build states what the archived waveforms cost at it (see
+     - Seconds between the archived traces of a waveform stored as block means.
+       A whole multiple of ``tail_cadence_sec``. A waveform archived whole keeps
+       one trace every ``tail_cadence_sec``. The seed and the recorder both
+       follow it, every trace is kept for ``retention_days``, and the build
+       states what the archived waveforms cost (see
        :ref:`va-archive-waveform-cadence`).
+   * - ``waveform_reduce_images``
+     - ``false``
+     - Whether an image, a waveform whose ``shape`` has two or more axes longer
+       than one, is archived by its dimensions and not by its size: as block
+       means of at most ``waveform_reduced_elements`` elements (whole where it
+       has no more), every ``waveform_reduced_cadence_sec``, whatever
+       ``waveform_max_elements`` and ``waveform_oversize`` say. It needs
+       ``waveform_reduced_elements``. A waveform of one axis keeps the rule of
+       its size (see :ref:`va-archive-waveform-images`).
    * - ``freshness_channel``
      - derived
      - Canary channel for a derived ``archiver_freshness`` health check. The
@@ -1638,8 +1652,11 @@ store and then reads something else beside it.
    whose history is synthesized at read time reports a past that never
    happened, and nothing can catch it. The error names the fix — declare this
    block and select ``mongodb_archiver``, or point the archiver at a store you
-   run yourself. A project meant to be honestly storeless serves the simulator
-   in process instead
+   run yourself. A project meant to keep no history states it,
+   ``config: {archiver.type: no_archiver}``: the build then renders no store,
+   recorder or seed job, every archive reader answers that there is none, and
+   the build refuses this block beside that type. A project may also serve the
+   simulator in process
    (``control_system.connector.virtual_accelerator.serving: in_process``), which
    has no recorder and so may keep the mock archiver. See
    :doc:`/how-to/control-systems/use-virtual-accelerator`.

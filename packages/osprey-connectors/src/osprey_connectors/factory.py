@@ -721,6 +721,13 @@ BUILTIN_CONNECTORS: tuple[BuiltinConnector, ...] = (
         "MYA archiver connector, read over the myquery HTTP service "
         "(requires jlab-archiver-client)",
     ),
+    BuiltinConnector(
+        types.NO_ARCHIVER,
+        "archiver",
+        "osprey_connectors.archiver._no_archiver_connector",
+        "NoArchiverConnector",
+        "The archiver of a deployment that keeps no history: every read is empty",
+    ),
 )
 
 _BUILTIN_CONTROL_SYSTEMS = tuple(c.name for c in BUILTIN_CONNECTORS if c.kind == "control_system")

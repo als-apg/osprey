@@ -764,6 +764,58 @@ the trace is flat zero. The preset's septum current waveform:
        driver: SR:MAG:SEPTUM:01:CURRENT:SP
        enable: SR:MAG:SEPTUM:01:STATUS:ON
 
+``stream`` makes a waveform channel post like a detector that acquires: the
+simulator posts it again ``rate_hz`` times a second at the value it holds, so
+a client's monitor receives every post although the frame never changes.
+``enable`` names a bool channel, typically the setpoint that starts the
+acquisition, that switches the posts: while it reads its first label nothing
+is posted and the last frame stays readable, and when it reads its second
+label again the posts resume. A stream that names no ``enable`` is always
+posted. The enable channel starts at its own seed's ``nominal``, so a bool
+channel with no seed starts the stream switched off. ``counts`` on an int
+channel names such a waveform, and the channel then reads the number of its
+posts since the simulator started or was last reset. The counter is a channel
+of its own:
+
+.. code-block:: yaml
+
+   - id: ES1:DET:MCA:01:FRAMES:RB
+     'on': {device: ES1-MCA01}
+     value_type: int
+
+and the two seeds state the stream and what counts it:
+
+.. code-block:: yaml
+
+   ES1:DET:MCA:01:FRAMES:RB:
+     counts: ES1:DET:MCA:01:SPECTRUM:WAVEFORM
+   ES1:DET:MCA:01:SPECTRUM:WAVEFORM:
+     nominal_file: simulation/values/mca_spectrum.npy
+     stream:
+       rate_hz: 1
+       enable: ES1:DET:MCA:01:ACQUIRE:SP
+
+The counter, the ``uniqueId`` of the array PVAccess carries and the monitor
+events a client receives after its first are the same number. Posts fall on a
+grid of the rate counted from the epoch, so a stream switched on between two
+grid points first posts at the next one. A served virtual accelerator posts
+streams; the in-process connector does not, and there the waveform holds its
+value and the counter reads 0. A channel that ``counts`` is left out of the
+seeded archive history, which records no posts; the archive recorder samples
+it like any other int channel.
+
+The build stops with ``value-invalid`` when ``stream`` sits on a channel that
+is not a waveform, ``rate_hz`` is not a number above 0, or ``enable`` is not an
+unwired bool channel; and when ``counts`` sits on a channel that is not an
+int. A waveform of more than 100,000 elements is posted at most 2 times a
+second: a higher ``rate_hz`` on one stops the build with ``value-invalid``,
+since every post copies the whole array to each client that monitors it. The
+two numbers are ``STREAM_LARGE_ELEMENTS`` and ``STREAM_LARGE_MAX_RATE_HZ`` in
+``osprey_facility.validate``. The build stops with ``seed-invalid`` when
+``stream`` sits beside ``pulse`` or on a channel a model wires, and when
+``counts`` sits beside ``nominal``, on a setpoint, on a channel a model
+wires, or names a channel whose seed states no ``stream``.
+
 ``gate`` says what a channel does while an interlock-like input blocks it.
 ``inputs`` maps each input's address to its **blocking label**; while any input
 reads its blocking label the channel takes ``gated``, and otherwise it behaves
@@ -792,8 +844,8 @@ The build checks both keys and stops with ``value-invalid`` when:
   have; or ``gated`` does not fit the channel's type as above;
 - ``gate`` inputs form a cycle (``a`` gated by ``b`` gated by ``a``).
 
-A ``pulse`` or ``gate`` input that names no channel stops the build with
-``reference-missing``.
+A ``pulse`` or ``gate`` input, a ``stream``'s ``enable`` or a ``counts`` that
+names no channel stops the build with ``reference-missing``.
 
 ``topoff`` makes a float channel a stored current under top-off: it starts
 each ``period_s`` at ``ceiling`` and decays with the lifetime ``lifetime_h``

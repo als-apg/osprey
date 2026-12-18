@@ -447,3 +447,32 @@ def test_the_app_stopping_cancels_the_warm_up_and_its_read(
 
     assert ended == ["cancelled"]
     assert knob_history._reads == {}
+
+
+def test_a_deployment_that_keeps_no_history_is_never_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``archiver.type: no_archiver`` serves no target: the panel is told the
+    history is not available, with nothing to retry, and no connector is built."""
+    knob_history.clear_cache()
+    config = {
+        "control_system": {"type": "virtual_accelerator"},
+        "services": {"virtual_accelerator": {"port": 5064}},
+        "archiver": {"type": "no_archiver"},
+    }
+    reads: list[object] = []
+
+    async def read(*args: object) -> dict[str, list[float]]:
+        reads.append(args)
+        return {}
+
+    monkeypatch.setattr(knob_history, "_config", lambda: config)
+    monkeypatch.setattr(knob_history, "read_means", read)
+    app = FastAPI()
+    app.include_router(knob_history.router)
+
+    assert knob_history.archived_targets() == frozenset()
+    with TestClient(app) as client:
+        for target in ("va", "standin", "live"):
+            body = client.get("/knob-history", params={"target": target, "channels": ["A:SP"]})
+            assert body.json()["available"] is False
+            assert "retry" not in body.json()
+    assert reads == []

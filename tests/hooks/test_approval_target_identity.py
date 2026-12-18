@@ -90,6 +90,7 @@ STANDIN_META = {
 
 HOOK_CONFIG = {
     "server_prefixes": ["mcp__controls__", "mcp__workspace__"],
+    "framework_prefixes": ["mcp__controls__"],
     "approval_prefixes": ["mcp__controls__", "mcp__workspace__"],
 }
 
