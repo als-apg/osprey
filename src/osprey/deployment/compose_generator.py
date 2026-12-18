@@ -6664,6 +6664,11 @@ ARCHIVER_RECORDER_SERVICE = "archiver_recorder"
 #: archive job writes.
 ARCHIVER_STORE_SERVICE = "mongodb"
 
+#: ``osprey_connectors.types.NO_ARCHIVER``, the archiver type of a deployment
+#: that keeps no history. The released connectors floor does not carry the name
+#: yet; import it from there once the floor does.
+NO_ARCHIVER = "no_archiver"
+
 #: Filename the services' /channels routes read from their mounted snapshot.
 CHANNEL_SNAPSHOT_FILENAME = "channels.json"
 
@@ -7685,6 +7690,26 @@ def declares_session_plots(view_dir):
     return False
 
 
+def archiver_store_deployed(config):
+    """Whether the deployment of *config* runs the archiver store itself.
+
+    The store is the ``mongodb`` entry of ``deployed_services``. A deployment
+    that states it keeps no history (``archiver.type: no_archiver``) has no
+    archiver store: a ``mongodb`` service it deploys is there for another
+    database, and is started with the stack and never seeded.
+
+    :param config: Configuration dictionary
+    :type config: dict
+    :rtype: bool
+    """
+    from osprey_connectors.types import resolve_archiver_type
+
+    if resolve_archiver_type(config.get("archiver")) == NO_ARCHIVER:
+        return False
+    deployed = [str(name) for name in (config.get("deployed_services") or [])]
+    return ARCHIVER_STORE_SERVICE in deployed
+
+
 def archive_job_rendered(config, view_dir):
     """Whether the build renders the archive job's compose file for *config*.
 
@@ -7700,8 +7725,7 @@ def archive_job_rendered(config, view_dir):
     :type view_dir: str or pathlib.Path
     :rtype: bool
     """
-    deployed = [str(name) for name in (config.get("deployed_services") or [])]
-    return ARCHIVER_STORE_SERVICE in deployed or declares_session_plots(view_dir)
+    return archiver_store_deployed(config) or declares_session_plots(view_dir)
 
 
 def _render_archive_job(config):

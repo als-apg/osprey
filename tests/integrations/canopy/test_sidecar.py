@@ -431,6 +431,19 @@ class TestMoleBlock:
         assert mole_block(config, "standin") == expected
         assert mole_block(config, "va") == {}
 
+    @pytest.mark.parametrize("target", ["va", "standin", "live", None])
+    def test_a_deployment_that_keeps_no_history_gives_no_target_an_archive(self, target):
+        """``archiver.type: no_archiver``: no trend reader is rendered, whatever
+        the block holds beside the type."""
+        config = {
+            "services": {"virtual_accelerator": {"port": 5064}},
+            "archiver": {
+                "type": "no_archiver",
+                "settings": {"url": "https://archiver.example.org"},
+            },
+        }
+        assert mole_block(config, target) == {}
+
     def test_an_appliance_behind_a_renaming_proxy_is_read_where_the_config_says(self):
         """The panel reads the appliance at the address the connector uses: a
         proxy that renames the retrieval servlet and a management interface

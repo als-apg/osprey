@@ -628,6 +628,68 @@ def test_the_refusal_names_both_ways_out() -> None:
     assert "run yourself" in message
 
 
+def test_the_refusal_names_the_way_to_state_no_archive() -> None:
+    """A deployment that wants no store is told the type that says so."""
+    message = _pairing_errors({"control_system.type": _VA})[0]
+
+    assert "keep no history" in message
+    assert "archiver.type: no_archiver" in message
+
+
+@pytest.mark.parametrize("machine", [_VA, "live_standin"])
+@pytest.mark.parametrize("spelling", ["flat", "nested"])
+def test_a_simulated_machine_that_states_no_archive_is_accepted(
+    machine: str, spelling: str
+) -> None:
+    """``no_archiver`` invents nothing, so there is no pairing to refuse."""
+    flat = {"control_system.type": machine, "archiver.type": "no_archiver"}
+    nested = {"control_system": {"type": machine}, "archiver": {"type": "no_archiver"}}
+
+    assert _pairing_errors(flat if spelling == "flat" else nested) == []
+
+
+def test_no_archive_has_to_be_stated_an_absent_type_is_refused_as_before() -> None:
+    assert len(_pairing_errors({"control_system.type": _VA})) == 1
+    assert len(_pairing_errors({"control_system.type": _VA, "archiver.type": None})) == 1
+    assert len(_pairing_errors({"control_system.type": _VA, "archiver.type": ""})) == 1
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        pytest.param({"archiver.type": "no_archiver"}, id="flat"),
+        pytest.param({"archiver": {"type": "no_archiver"}}, id="nested"),
+    ],
+)
+def test_a_store_beside_a_stated_no_archive_is_refused(config: dict[str, Any]) -> None:
+    """The block deploys, seeds and records a store; the type says there is none."""
+    errors = _errors(config)
+
+    assert len(errors) == 1
+    assert "va_archiver" in errors[0]
+    assert "no_archiver" in errors[0]
+    assert "mongodb_archiver" in errors[0]
+
+
+def test_a_store_beside_any_other_archiver_type_is_left_alone() -> None:
+    assert _errors({"archiver.type": "mongodb_archiver"}) == []
+    assert _errors({"archiver.type": "epics_archiver"}) == []
+    assert _errors({}) == []
+
+
+def test_a_served_simulator_that_states_no_archive_validates(
+    runner: CliRunner, tmp_path: Path
+) -> None:
+    path = _write_profile(
+        tmp_path,
+        None,
+        config={"control_system.type": _VA, _SERVING: "container", "archiver.type": "no_archiver"},
+    )
+    result = runner.invoke(profile, ["validate", str(path)])
+
+    assert result.exit_code == 0, result.output
+
+
 # ---------------------------------------------------------------------------
 # The refusal names the machine the profile actually selected
 #

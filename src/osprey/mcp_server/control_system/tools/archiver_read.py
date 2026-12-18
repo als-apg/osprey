@@ -24,6 +24,11 @@ from osprey_connectors.types import published_machine_kind, resolve_archiver_typ
 if TYPE_CHECKING:
     import pandas as pd
 
+#: ``osprey_connectors.types.NO_ARCHIVER``, the archiver type of a deployment
+#: that keeps no history. The released connectors floor does not carry the name
+#: yet; import it from there once the floor does.
+_NO_ARCHIVER = "no_archiver"
+
 logger = logging.getLogger("osprey.mcp_server.tools.archiver_read")
 
 #: Points per channel the default bin aims for when the caller names no
@@ -561,6 +566,21 @@ async def archiver_read(
         situation = target_banner.resolve_target_situation()
         if archive_withheld(registry.config.raw, situation.control_target):
             served = sorted(archive_targets(registry.config.raw))
+            if resolve_archiver_type(registry.config.archiver) == _NO_ARCHIVER:
+                # The deployment states it keeps no history: the same answer,
+                # with no target to send the session to.
+                return make_error(
+                    "no_archive",
+                    f"No archive for {_machine_words(situation.control_target)} here: this "
+                    f"deployment keeps no history (archiver.type is {_NO_ARCHIVER}), so no "
+                    "target of it has a past to read.",
+                    [
+                        "Tell the user that this deployment records no history; "
+                        "only live values can be read.",
+                        "Do not reconstruct a history from live reads or from memory.",
+                    ],
+                    details={"target": situation.control_target, "archive_targets": served},
+                )
             holds = ", ".join(_machine_words(t) for t in served) or "no machine"
             return make_error(
                 "no_archive",

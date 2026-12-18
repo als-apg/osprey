@@ -42,6 +42,7 @@ from osprey.deployment.compose_generator import (
     REPO_ID_LABEL,
     _copy_local_framework_for_override,
     _dedupe_compose_files,
+    archiver_store_deployed,
     claude_projects_volumes,
     compose_base_cmd,
     compose_provider_env,
@@ -4802,8 +4803,12 @@ def _archiver_store_deployed(config: dict) -> bool:
     below: a project that reads a store someone *else* runs (an attached
     facility project, which sets ``va_archiver.host``) must never have its
     history seeded or reseeded by a local deploy.
+
+    A deployment that states it keeps no history (``archiver.type:
+    no_archiver``) has no archiver store: a ``mongodb`` service it deploys is
+    there for another database, and is started with the stack and never seeded.
     """
-    return _ARCHIVER_STORE_SERVICE in (config.get("deployed_services") or [])
+    return archiver_store_deployed(config)
 
 
 def _preflight_archiver_pymongo(config: dict) -> None:

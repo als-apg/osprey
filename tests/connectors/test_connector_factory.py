@@ -139,8 +139,8 @@ class TestConnectorFactory:
 
 # Written out here rather than read from ``_BUILTIN_CONTROL_SYSTEMS`` /
 # ``_BUILTIN_ARCHIVERS``: a name dropped from a tuple must still produce a case.
-# The connectors floor has no OPC UA connector, so its name is listed where the
-# installed package has it (test_builtin_type_registration.py holds that it does here).
+# The connectors floor has no OPC UA connector and no no_archiver type, so each name
+# is listed where the installed package has it (test_builtin_type_registration.py holds that it does here).
 _EVERY_BUILTIN_CONTROL_SYSTEM = (
     types.EPICS,
     types.VIRTUAL_ACCELERATOR,
@@ -155,6 +155,7 @@ _EVERY_BUILTIN_ARCHIVER = (
     types.MONGODB_ARCHIVER,
     types.DOOCS_ARCHIVER,
     types.MYA_ARCHIVER,
+    *((types.NO_ARCHIVER,) if hasattr(types, "NO_ARCHIVER") else ()),
 )
 
 
@@ -406,3 +407,17 @@ class TestRegisteredControlSystemPaths:
     def test_an_unusable_entry_is_refused(self, paths, message):
         with pytest.raises(ValueError, match=message):
             ConnectorFactory.register_control_system_paths(paths)
+
+
+@pytest.mark.skipif(not hasattr(types, "NO_ARCHIVER"), reason="the floor has no such type yet")
+def test_the_frameworks_copies_of_the_no_archive_type_are_the_connectors_name() -> None:
+    """Each is a copy only until the released floor carries the name."""
+    from osprey.cli import build_profile_archiver
+    from osprey.deployment import compose_generator
+    from osprey.health.probes import archiver_freshness
+    from osprey.mcp_server.control_system.tools import archiver_read
+
+    assert build_profile_archiver.NO_ARCHIVER == types.NO_ARCHIVER
+    assert compose_generator.NO_ARCHIVER == types.NO_ARCHIVER
+    assert archiver_freshness._NO_ARCHIVER == types.NO_ARCHIVER
+    assert archiver_read._NO_ARCHIVER == types.NO_ARCHIVER
