@@ -21,9 +21,10 @@ What does not belong to the build is taken out before hashing, and nothing else:
 - a DuckDB file is recorded by its contents, every table's rows in order, because the
   file's bytes differ from one write of the same rows to the next;
 - the OSPREY version is pinned while each deployment is made and built, the login name
-  the build derives the host identity from is pinned, and the CANOPY payload staging step
-  is skipped as in every test build, so neither the commit, the account nor the host
-  running the test moves a digest.
+  the build derives the host identity from is pinned, the container runtime the build
+  asks the host for is pinned, and the CANOPY payload staging step is skipped as in every
+  test build, so neither the commit, the account nor the host running the test moves a
+  digest.
 
 Every one of these is listed in the golden's ``excluded`` entry.
 
@@ -93,6 +94,14 @@ _IMAGE_PIN_VERSION = "get_image_pin_version"
 FIXED_LOGIN = "baseline"
 _LOGIN_VARIABLES = ("LOGNAME", "USER", "LNAME", "USERNAME")
 
+#: The container runtime the build asks the host for and writes into every render. A
+#: runtime that answers one build and not the next (a daemon under load, none on the
+#: host) would move ``config.yml`` and its sources map between two builds of one tree.
+FIXED_RUNTIME = "docker"
+#: Where the build reads the runtime answer: the helper's module, for the callers that
+#: import it when they run, and the compose generator's own binding of it.
+_RUNTIME_READERS = ("osprey.deployment.runtime_helper", "osprey.deployment.compose_generator")
+
 #: The demo preset's CANOPY payload step stages a prebuilt payload only some hosts
 #: have; every test build skips it, and so does every build this golden records.
 _CANOPY_PAYLOAD_CHECK = ("OSPREY_CANOPY_PAYLOAD_CHECK", "0")
@@ -113,19 +122,26 @@ EXCLUDED = (
     "*.duckdb files, recorded by every table's columns and rows instead of the file bytes",
     f"the OSPREY version, pinned to {FIXED_OSPREY_VERSION} while making and building",
     f"the login name the host identity is derived from, pinned to {FIXED_LOGIN}",
+    f"the container runtime the build asks the host for, pinned to {FIXED_RUNTIME}",
     f"the CANOPY payload staging step, skipped ({'='.join(_CANOPY_PAYLOAD_CHECK)})",
 )
 
 
 @contextmanager
 def pinned_host() -> Iterator[None]:
-    """Pin the OSPREY version, the login name and the CANOPY payload step for the duration."""
+    """Pin the OSPREY version, the login name, the container runtime and the CANOPY
+    payload step for the duration."""
     with pytest.MonkeyPatch.context() as patch:
         for module in _VERSION_READERS:
             patch.setattr(module, "__version__", FIXED_OSPREY_VERSION)
         patch.setattr(osprey.version, _IMAGE_PIN_VERSION, lambda _dev: FIXED_OSPREY_VERSION)
         for variable in _LOGIN_VARIABLES:
             patch.setenv(variable, FIXED_LOGIN)
+        for module in _RUNTIME_READERS:
+            patch.setattr(
+                f"{module}.get_runtime_command",
+                lambda _config=None: [FIXED_RUNTIME, "compose"],
+            )
         patch.setenv(*_CANOPY_PAYLOAD_CHECK)
         yield
 

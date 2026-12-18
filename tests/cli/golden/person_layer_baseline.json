@@ -1,5 +1,5 @@
 {
- "base_sha": "7fedaa11ce5fde7c66acb934bfd0d92ed61f08f1",
+ "base_sha": "65f05b65e3d8ced9787932f5cd8e699d5ace2846",
  "excluded": [
   "the repo's absolute path, replaced by <repo> in every file",
   "the repo identity derived from that path, replaced by <repo-id>",
@@ -10,6 +10,7 @@
   "*.duckdb files, recorded by every table's columns and rows instead of the file bytes",
   "the OSPREY version, pinned to 0.0.0+person-layer-baseline while making and building",
   "the login name the host identity is derived from, pinned to baseline",
+  "the container runtime the build asks the host for, pinned to docker",
   "the CANOPY payload staging step, skipped (OSPREY_CANOPY_PAYLOAD_CHECK=0)"
  ],
  "deployments": {
