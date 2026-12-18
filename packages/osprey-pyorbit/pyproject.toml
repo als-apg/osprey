@@ -17,7 +17,7 @@ license = {text = "BSD-3-Clause"}
 # releases whose engine contract and build refusals the engine uses; numpy is
 # bounded by the image it runs in.
 dependencies = [
-    "osprey-connectors>=2026.12.3",
+    "osprey-connectors>=2026.12.4",
     "osprey-facility>=2026.12.3",
     "numpy",
 ]
