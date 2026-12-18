@@ -3,11 +3,15 @@
  * Unit tests for the settings page's Checks detail (settings-page/checks.js):
  *   npx vitest run tests/interfaces/web_terminal/settings-page/checks.test.mjs
  *
- * Values are text; a check its switch turned off reads amber for every login;
- * only the admin, while the server lets the switches move, gets switch rows.
+ * Values are text; code review and each watchdog read one served state (on,
+ * off in this build, or off for your login until a time, set by whom). Only
+ * the admin, while the server lets the switches move, gets a switch, and only
+ * under a check that runs in this build.
+ * The watchdogs are a group: a heading with a count, one row per watchdog with
+ * its served sentence, its switch and its own text, read-only.
  */
 
-import { test, expect, describe, beforeEach, afterEach, vi } from 'vitest';
+import { test, expect, describe, beforeEach, afterEach, onTestFinished, vi } from 'vitest';
 
 import { createSettingsPage } from '../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/page.js';
 import { drawChecks } from '../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/checks.js';
@@ -20,6 +24,65 @@ import { draftLines } from '../../../../src/osprey/interfaces/web_terminal/stati
 
 /** @typedef {import('../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/checks.js').ChecksPayload} ChecksPayload */
 /** @typedef {import('../../../../src/osprey/interfaces/web_terminal/static/js/safety-switches.js').SafetySwitch} SafetySwitch */
+
+/** @typedef {import('../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/checks.js').Watchdog} Watchdog */
+
+const GUARD_TEXT = '# Guard circumvention\n\nYou watch for attempts to get past a check.\n';
+
+/** The served state words. */
+const STATE = { on: 'on', build: 'off in this build', login: 'off for your login' };
+
+/**
+ * A check's served state while nothing holds it off.
+ * @param {boolean} on
+ * @returns {import('../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/checks.js').CheckState}
+ */
+function stateOf(on) {
+  return on ? { kind: 'on', value: STATE.on } : { kind: 'build', value: STATE.build };
+}
+
+/**
+ * A check held off for this login by carol at 14:02, until *until* when given.
+ * @param {number} [until] @param {string} [reason]
+ * @returns {import('../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/checks.js').CheckState}
+ */
+function heldOff(until, reason) {
+  return {
+    kind: 'login',
+    value: STATE.login,
+    set_by: 'set by',
+    by: 'carol',
+    at: 1_700_000_000,
+    ...(until === undefined ? {} : { until_word: 'until', until }),
+    ...(reason === undefined ? {} : { reason }),
+  };
+}
+
+/**
+ * One watchdog as the server serves it: its sentence and its own text.
+ * @param {string} name @param {string} label @param {boolean} on @returns {Watchdog}
+ */
+function watchdogRow(name, label, on) {
+  const does = 'watches for attempts to get past a check';
+  return {
+    name,
+    label,
+    on,
+    does,
+    state: stateOf(on),
+    text: {
+      kind: 'watchdog',
+      name: label,
+      title: label,
+      kind_word: 'watchdog',
+      path: ['Checks', 'Watchdogs'],
+      header: { does, who: 'Read by this watchdog on every action it checks; about 10 words.' },
+      words: 10,
+      parts: [{ name, shown: 'text', outline: [{ level: 1, heading: label }] }],
+      body: GUARD_TEXT,
+    },
+  };
+}
 
 /** @param {{ review?: boolean, watchdog?: boolean, limits?: boolean }} [on] @returns {ChecksPayload} */
 function payload(on = {}) {
@@ -48,12 +111,12 @@ function payload(on = {}) {
       level: { label: 'When it objects', value: review ? 'block' : null },
       time_limit: { label: 'Time limit', value: review ? 60 : null },
       rules: { label: 'Reviewer rules', body: null },
+      state: stateOf(review),
     },
     watchdog: {
-      label: 'Watchdog',
-      on: watchdog,
-      value: watchdog ? null : 'off',
-      meaning: 'watches for attempts to get past a check',
+      label: 'Watchdogs',
+      count: 1,
+      rows: [watchdogRow('guard-circumvention', 'Guard circumvention', watchdog)],
     },
   };
 }
@@ -93,22 +156,65 @@ function check(check, root = body) {
 }
 
 describe('drawChecks', () => {
-  test('intro, then limits, code review and watchdog as text', () => {
+  test('intro, then limits, code review and the watchdogs group as text', () => {
     drawChecks(body, payload());
     expect(texts(':scope > .line')).toEqual(payload().intro);
-    expect(texts('.settings-check > .row .lbl')).toEqual(['Limits', 'Code review', 'Watchdog']);
+    expect(texts('.settings-check > .row .lbl')).toEqual([
+      'Limits',
+      'Code review',
+      'Watchdogs',
+      'Guard circumvention',
+    ]);
     expect(texts('.settings-check > .row .val')).toEqual([
       'on; channels not in the table are written without a range check',
-      'off',
-      'off; watches for attempts to get past a check',
+      STATE.build,
+      STATE.build,
+      'watches for attempts to get past a check',
     ]);
     expect(body.querySelector('input, select, textarea, [data-switch]')).toBeNull();
+  });
+
+  test('the Watchdogs heading has a count and no value', () => {
+    drawChecks(body, payload({ watchdog: false }));
+    const group = check('watchdog');
+    const head = /** @type {HTMLElement} */ (group.querySelector('.watchdog-group'));
+    expect(head.querySelector('.lbl')?.textContent).toBe('Watchdogs');
+    expect(head.querySelector('.cnt')?.textContent).toBe('(1)');
+    expect(head.querySelector('.val')).toBeNull();
+  });
+
+  test('each watchdog row: its name, then its served sentence and Read its text', () => {
+    const open = vi.fn();
+    drawChecks(body, payload({ watchdog: true }), { read: 'Read its text', open });
+    const group = check('watchdog');
+    const row = /** @type {HTMLElement} */ (group.querySelector('.watchdog-row'));
+    expect(row.querySelector('.lbl')?.textContent).toBe('Guard circumvention');
+    const does = /** @type {HTMLElement} */ (group.querySelector('.watchdog-does'));
+    expect(does.previousElementSibling).toBe(row);
+    expect(does.querySelector('.val')?.textContent).toBe(
+      'watches for attempts to get past a check'
+    );
+    const read = /** @type {HTMLButtonElement} */ (does.querySelector('button.read-text'));
+    expect(read.textContent).toBe('Read its text');
+    read.click();
+    expect(open).toHaveBeenCalledWith({
+      section: 'checks',
+      kind: 'watchdog',
+      name: 'guard-circumvention',
+    });
   });
 
   test('a check off in the render reads amber', () => {
     drawChecks(body, payload({ limits: false }));
     expect(check('limits').querySelector('.val')?.classList.contains('warn')).toBe(true);
     expect(check('code-review').querySelector('.val')?.classList.contains('warn')).toBe(true);
+  });
+
+  test('a watchdog shipped switched off reads off in this build in the plain colour, never amber', () => {
+    drawChecks(body, payload({ watchdog: false }));
+    const state = check('watchdog').querySelector('.watchdog-row .val');
+    expect(state?.textContent).toBe(STATE.build);
+    expect(state?.classList.contains('warn')).toBe(false);
   });
 
   test('code review on: when it objects, time limit and rules quoted', () => {
@@ -120,9 +226,7 @@ describe('drawChecks', () => {
     expect(review.querySelector('pre.mono')?.textContent).toContain(
       'Refuse a script that writes without reading back.'
     );
-    expect(check('watchdog').querySelector('.val')?.textContent).toBe(
-      'on; watches for attempts to get past a check'
-    );
+    expect(check('watchdog').querySelector('.watchdog-row .val')?.textContent).toBe('on');
   });
 
   test('flag reads as flags it; rules that cannot be read are left out', () => {
@@ -133,11 +237,13 @@ describe('drawChecks', () => {
     expect(check('code-review').querySelector('pre')).toBeNull();
   });
 
-  test('a check off live reads amber with who and when, for any login', () => {
-    drawChecks(body, payload({ review: true, watchdog: true }), {
+  test('a check held off reads one amber state: until, set by whom, the reason', () => {
+    const data = payload({ review: true, watchdog: true });
+    data.watchdog.rows[0].state = heldOff(1_700_007_200, 'beam study');
+    drawChecks(body, data, {
       live: {
         switches: [
-          sw('watchdog', 'Safety watchdog', false),
+          sw('watchdog', 'Guard circumvention', false),
           sw('code_review', 'Code review', true),
         ],
         canChange: false,
@@ -145,43 +251,105 @@ describe('drawChecks', () => {
       admin: false,
     });
     const watchdog = check('watchdog');
-    expect(watchdog.querySelector('.val')?.classList.contains('warn')).toBe(true);
-    const off = watchdog.querySelector('.live-off');
-    expect(off?.classList.contains('warn')).toBe(true);
-    expect(off?.textContent).toMatch(/^Safety watchdog is off in this terminal by carol at /);
-    expect(check('code-review').querySelector('.live-off')).toBeNull();
+    expect(watchdog.querySelector('.watchdog-group .val')).toBeNull();
+    const state = /** @type {HTMLElement} */ (watchdog.querySelector('.watchdog-row .val'));
+    expect(state.classList.contains('warn')).toBe(true);
+    expect(state.textContent).toMatch(/^off for your login until \S.*, set by carol: beam study$/);
+    // One state: no second sentence under the check.
+    expect(body.querySelector('.live-off')).toBeNull();
+    expect(texts('.row .val', check('code-review'))[0]).toBe(STATE.on);
     expect(body.querySelector('[data-switch], input')).toBeNull();
   });
 
-  test('a regular login sees no switch controls even when the server allows moves', () => {
-    drawChecks(body, payload({ review: true, watchdog: true }), {
-      live: { switches: [sw('watchdog', 'Safety watchdog', true)], canChange: true },
-      admin: false,
-    });
-    expect(body.querySelector('[data-switch], input')).toBeNull();
+  test('an open-ended hold without a reason reads no until and no reason', () => {
+    const data = payload({ review: true });
+    data.code_review.state = heldOff();
+    drawChecks(body, data);
+    const state = /** @type {HTMLElement} */ (check('code-review').querySelector('.row .val'));
+    expect(state.textContent).toBe('off for your login, set by carol');
+    expect(state.classList.contains('warn')).toBe(true);
   });
 
-  test('the admin gets each switch under its check, live', () => {
-    drawChecks(body, payload({ review: true, watchdog: true }), {
+  test('code review off in the build offers no instant switch and reads one state', () => {
+    drawChecks(body, payload({ review: false, watchdog: true }), {
       live: {
-        switches: [sw('watchdog', 'Safety watchdog', true), sw('code_review', 'Code review', true)],
+        switches: [
+          sw('watchdog', 'Guard circumvention', true),
+          sw('code_review', 'Code review', true),
+        ],
         canChange: true,
       },
       admin: true,
       liveCopy: LIVE_COPY,
     });
-    const toggle = /** @type {HTMLInputElement} */ (
-      check('watchdog').querySelector('[data-switch="watchdog"] input')
-    );
-    expect(toggle.disabled).toBe(false);
+    const review = check('code-review');
+    expect(review.querySelector('.live-control')).toBeNull();
+    expect(texts('.row .val', review)).toEqual([STATE.build]);
+    expect(review.querySelector('.live-off')).toBeNull();
+    expect(check('watchdog').querySelector('.live-control[data-switch="watchdog"]')).not.toBeNull();
+  });
+
+  test('a regular login sees no switch controls even when the server allows moves', () => {
+    drawChecks(body, payload({ review: true, watchdog: true }), {
+      live: { switches: [sw('watchdog', 'Guard circumvention', true)], canChange: true },
+      admin: false,
+    });
+    expect(body.querySelector('[data-switch], input')).toBeNull();
+  });
+
+  test('the admin gets each switch once under its check, inline: off for my login and its button', () => {
+    drawChecks(body, payload({ review: true, watchdog: true }), {
+      live: {
+        switches: [
+          sw('watchdog', 'Guard circumvention', true),
+          sw('code_review', 'Code review', true),
+        ],
+        canChange: true,
+      },
+      admin: true,
+      liveCopy: LIVE_COPY,
+    });
+    const group = check('watchdog');
+    const lines = group.querySelectorAll('.live-control[data-switch="watchdog"]');
+    expect(lines).toHaveLength(1);
+    const line = /** @type {HTMLElement} */ (lines[0]);
+    // Under the group, after its last watchdog's rows.
+    expect(line.parentElement).toBe(group);
+    expect(texts('.lbl > span', line)).toEqual(['Off for my login', 'live']);
+    expect(texts('button', line)).toEqual(['Turn off']);
+    // Never a card stating a second on/off beside the row's own.
+    expect(line.querySelector('.val:not(.ctl), input, .safety-switch-row')).toBeNull();
+    expect(group.querySelector('.safety-switch-row')).toBeNull();
     expect(check('code-review').querySelector('[data-switch="code_review"]')).not.toBeNull();
     expect(check('limits').querySelector('[data-switch]')).toBeNull();
     expect(body.textContent).not.toContain('Set by your deployment admin');
   });
 
+  test('the admin gets no off-for-my-login switch under Watchdogs while no watchdog runs', () => {
+    const live = {
+      switches: [
+        sw('watchdog', 'Guard circumvention', true),
+        sw('code_review', 'Code review', true),
+      ],
+      canChange: true,
+    };
+    drawChecks(body, payload({ review: true, watchdog: false }), {
+      live,
+      admin: true,
+      liveCopy: LIVE_COPY,
+    });
+    expect(check('watchdog').querySelector('.live-control')).toBeNull();
+    expect(check('code-review').querySelector('.live-control')).not.toBeNull();
+    const none = payload({ review: true });
+    none.watchdog.rows = [];
+    none.watchdog.count = 0;
+    drawChecks(body, none, { live, admin: true, liveCopy: LIVE_COPY });
+    expect(check('watchdog').querySelector('.live-control')).toBeNull();
+  });
+
   test('the admin without leave to move the switches gets none', () => {
     drawChecks(body, payload({ watchdog: true }), {
-      live: { switches: [sw('watchdog', 'Safety watchdog', true)], canChange: false },
+      live: { switches: [sw('watchdog', 'Guard circumvention', true)], canChange: false },
       admin: true,
     });
     expect(body.querySelector('[data-switch]')).toBeNull();
@@ -209,18 +377,15 @@ function withChanges(on = {}) {
   data.code_review.time_limit.change = proposable('code_review.time_limit', 60);
   data.watchdog.rows = [
     {
-      name: 'readback-mismatch',
-      label: 'Readback mismatch',
-      on: true,
+      ...watchdogRow('readback-mismatch', 'Readback mismatch', true),
       change: proposable('watchdogs.readback-mismatch.enabled', true),
     },
     {
-      name: 'guard-circumvention',
-      label: 'Guard circumvention',
-      on: false,
+      ...watchdogRow('guard-circumvention', 'Guard circumvention', false),
       change: proposable('watchdogs.guard-circumvention.enabled', false),
     },
   ];
+  data.watchdog.count = 2;
   return data;
 }
 
@@ -376,7 +541,10 @@ describe('in the page', () => {
   beforeEach(() => {
     detail = payload({ review: true, watchdog: true });
     switches = {
-      switches: [sw('watchdog', 'Safety watchdog', true), sw('code_review', 'Code review', true)],
+      switches: [
+        sw('watchdog', 'Guard circumvention', true),
+        sw('code_review', 'Code review', true),
+      ],
       can_change: true,
     };
     vi.stubGlobal(
@@ -403,11 +571,9 @@ describe('in the page', () => {
           admin,
           rows: [
             { id: 'checks', label: 'Checks', limits: true, code_review: true, watchdog: true },
-            // The server serves the Live switches row to the admin's own login only.
-            ...(admin
-              ? [{ id: 'live-switches', label: 'Live switches', switches: [], copy: LIVE_COPY }]
-              : []),
           ],
+          // The server serves the switches' words to the admin's own login only.
+          ...(admin ? { live: { switches: [], copy: LIVE_COPY } } : {}),
           search: {
             channels: [],
             permissions: [],
@@ -427,23 +593,82 @@ describe('in the page', () => {
     return { mount, page };
   }
 
+  test('the tree lists limits, code review and Watchdogs; a child scrolls to its block', async () => {
+    const scrolled = vi.fn();
+    const spy = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(
+      /** @this {HTMLElement} */ function () {
+        scrolled(this.dataset.toc);
+      }
+    );
+    onTestFinished(() => spy.mockRestore());
+    const { mount, page } = await open(false);
+    /** @type {HTMLElement} */ (mount.querySelector('[data-node="s:checks"] .dis')).click();
+    const kids = [...mount.querySelectorAll('[role="treeitem"][data-node^="s:checks|c:"]')].filter(
+      (r) => !/\|c:.*\|c:/.test(/** @type {HTMLElement} */ (r).dataset.node ?? '')
+    );
+    expect(kids.map((r) => r.querySelector('.tt')?.textContent)).toEqual([
+      detail.limits.label,
+      detail.code_review.label,
+      detail.watchdog.label,
+    ]);
+    expect(
+      [...mount.querySelectorAll('.settings-check')].map(
+        (n) => /** @type {HTMLElement} */ (n).dataset.toc
+      )
+    ).toEqual(['limits', 'code-review', 'watchdog']);
+    await page.show({ section: 'checks', name: 'watchdog' });
+    expect(scrolled).toHaveBeenLastCalledWith('watchdog');
+  });
+
+  test('the tree lists each watchdog under Checks > Watchdogs; it opens the text, read-only', async () => {
+    const { mount, page } = await open(false);
+    /** @type {HTMLElement} */ (mount.querySelector('[data-node="s:checks"] .dis')).click();
+    const group = /** @type {HTMLElement} */ (
+      mount.querySelector('[data-node="s:checks|c:watchdog"]')
+    );
+    expect(group.querySelector('.cnt')?.textContent).toBe('1');
+    /** @type {HTMLElement} */ (group.querySelector('.dis')).click();
+    const row = /** @type {HTMLElement} */ (
+      mount.querySelector('[data-node="s:checks|c:watchdog|c:guard-circumvention"]')
+    );
+    expect(row.querySelector('.tt')?.textContent).toBe('Guard circumvention');
+    await page.show({ section: 'checks', kind: 'watchdog', name: 'guard-circumvention' });
+    await vi.waitFor(() => expect(mount.querySelector('.settings-text')).not.toBeNull());
+    const head = /** @type {HTMLElement} */ (mount.querySelector('.vhead.text-title-row'));
+    expect(head.querySelector('.text-name')?.textContent).toBe('Guard circumvention');
+    expect(head.querySelector('.text-kind')?.textContent).toBe('watchdog');
+    expect(texts('.settings-path .step', head)).toEqual(['Checks', 'Watchdogs']);
+    expect(texts('.text-view button', head)).toHaveLength(2);
+    expect(texts('.text-head > div', mount)).toEqual([
+      'watches for attempts to get past a check',
+      'Read by this watchdog on every action it checks; about 10 words.',
+    ]);
+    expect(mount.querySelector('.text-doc')?.textContent).toContain(
+      'You watch for attempts to get past a check.'
+    );
+    // Read-only: no edit offer and no change request on this text.
+    expect(mount.querySelector('.text-edge, textarea, .settings-check')).toBeNull();
+  });
+
   test('rules are quoted and the rules file path is never shown', async () => {
     const { mount } = await open(false);
     expect(mount.querySelector('pre.mono')?.textContent).toContain('Refuse a script');
     expect(mount.textContent).not.toContain('prompts/review.md');
   });
 
-  test('a change frame re-draws the detail with the live state', async () => {
+  test('a change frame reads the detail again and draws its served state', async () => {
     const { mount } = await open(false);
-    expect(mount.querySelector('.live-off')).toBeNull();
-    switches.switches[0] = sw('watchdog', 'Safety watchdog', false);
+    const state = () => check('watchdog', mount).querySelector('.watchdog-row .val')?.textContent;
+    expect(state()).toBe(STATE.on);
+    switches.switches[0] = sw('watchdog', 'Guard circumvention', false);
+    detail = payload({ review: true, watchdog: true });
+    detail.watchdog.rows[0].state = heldOff();
     await refreshSafetySwitches();
-    expect(check('watchdog', mount).querySelector('.live-off')?.textContent).toContain(
-      'Safety watchdog is off'
-    );
+    await vi.waitFor(() => expect(state()).toBe('off for your login, set by carol'));
+    expect(mount.querySelector('.live-off')).toBeNull();
   });
 
-  test("without the live row's words the admin gets no control to move", () => {
+  test("without the switches' served words the admin gets no control to move", () => {
     drawChecks(body, payload({ review: true, watchdog: true }), {
       live: { switches: [sw('code_review', 'Code review', true)], canChange: true },
       admin: true,
@@ -462,16 +687,18 @@ describe('in the page', () => {
   test('a detail left behind stops listening', async () => {
     const { mount, page } = await open(false);
     page.reset();
-    switches.switches[0] = sw('watchdog', 'Safety watchdog', false);
+    switches.switches[0] = sw('watchdog', 'Guard circumvention', false);
     await refreshSafetySwitches();
     expect(mount.childElementCount).toBe(0);
   });
 });
 
-/** The live row's words the Checks detail reads for the admin's live switches. */
+/** The overview's live words the Checks detail reads for the admin's live switches. */
 const LIVE_COPY = {
   live: 'live',
-  switches: { code_review: 'Code review', watchdog: 'Safety watchdog' },
+  for_my_login: 'Off for my login',
+  turn_off: 'Turn off',
+  turn_on: 'Turn back on',
   meanwhile: {
     code_review: 'Meanwhile the code runs unreviewed.',
     watchdog: 'Open holds stay open.',
@@ -538,12 +765,12 @@ describe('live controls', () => {
   test("a live switch move leaves the tray's line count unchanged", async () => {
     const before = draftLines().length;
     const stage = drawAdmin(false);
-    const input = () =>
-      /** @type {HTMLInputElement} */ (
-        body.querySelector('.live-control[data-switch="code_review"] input')
+    const button = () =>
+      /** @type {HTMLButtonElement} */ (
+        body.querySelector('.live-control[data-switch="code_review"] button')
       );
-    input().checked = true;
-    input().dispatchEvent(new Event('change'));
+    expect(button().textContent).toBe('Turn back on');
+    button().click();
     await vi.waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0]).toEqual({
       url: expect.stringContaining('/api/safety-switches/code_review'),
@@ -551,8 +778,8 @@ describe('live controls', () => {
     });
 
     drawAdmin(true, stage);
-    input().checked = false;
-    input().dispatchEvent(new Event('change'));
+    expect(button().textContent).toBe('Turn off');
+    button().click();
     const ok = /** @type {HTMLButtonElement} */ (
       document.querySelector('.live-switch-dialog .osprey-btn.primary')
     );

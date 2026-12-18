@@ -6,42 +6,35 @@
  *
  * The first screen opens with one banner per check held off, above the search
  * box: "<check> is off for your login[ until <time>]. Set by <who> <time>[:
- * <reason>]." with "Turn back on" and "History". The end time is there only
- * when the switch-off has one, the reason only when one was given. A store
- * that cannot be read says so instead, and every check then reads on.
+ * <reason>]." with "Turn back on". The end time is there only when the
+ * switch-off has one, the reason only when one was given. A store that cannot
+ * be read says so instead, and every check then reads on.
  *
- * The Live switches detail lists each switch marked "live", with "Turn off"
- * (the dialog: why and how many hours, both optional; no hours keeps it off
- * until it is turned back on) or "Turn back on", then the History of moves,
- * newest first. A move the server refuses shows the served sentence where the
- * admin acted and leaves the switch as it was.
+ * Each switch lives under its check on the Checks screen, marked "live", with
+ * "Turn off" (the dialog: why and how many hours, both optional; no hours
+ * keeps it off until it is turned back on) or "Turn back on". A move the
+ * server refuses shows the served sentence where the admin acted and leaves
+ * the switch as it was. A switch goes by its check's own name.
  *
- * Every word comes from the live row's `copy`; the state comes from the row's
+ * Every word comes from the overview's `live` words; the state comes from its
  * switches and then from every re-read of GET /api/safety-switches, so a
- * `safety_switch` frame redraws the banner and the detail. Only the admin's
- * first screen has the row, so a regular login sees neither banner nor row.
+ * `safety_switch` frame redraws the banner. Only the admin's first screen
+ * carries `live`, so a regular login sees no banner and no switch.
  */
 
 import { el } from '/design-system/js/dom.js';
-import { fetchJSON } from '../api.js';
-import { fadeOutOverlay, mountOverlay } from '../modal-overlay.js';
+import { fadeOutOverlay } from '../modal-overlay.js';
+import { mountSettingsDialog } from './dialog.js';
 import { refreshSafetySwitches, watchSafetySwitches } from '../safety-switches.js';
 import { postAnswer, sentenceOf, unanswered } from './draft.js';
-import { registerSettingsBanner, registerSettingsDetail, textEl, timeWords } from './page.js';
-
-/** The first-screen row's id. */
-export const LIVE_SWITCHES = 'live-switches';
+import { registerSettingsBanner, textEl, timeWords } from './page.js';
 
 /**
- * The live row's words (the manifest's `checks.copy.live_switches`).
+ * The live switches' words (the manifest's `checks.copy.live_switches`).
  * @typedef {{
- *   label?: string,
- *   help?: string,
  *   live: string,
- *   switches?: Record<string, string>,
+ *   for_my_login?: string,
  *   meanwhile?: Record<string, string>,
- *   on?: string,
- *   off?: string,
  *   turn_off?: string,
  *   turn_on?: string,
  *   dialog: {
@@ -50,15 +43,11 @@ export const LIVE_SWITCHES = 'live-switches';
  *   },
  *   banner?: { off: string, until: string, set_by: string, unreadable: string, bare_launch: string },
  *   refused?: Record<string, string>,
- *   history?: {
- *     label: string, turned_off: string, turned_on: string, came_back: string,
- *     reason: string, empty: string,
- *   },
  * }} LiveCopy
  */
 
 /**
- * One switch as the live row and GET /api/safety-switches serve it.
+ * One switch as the overview's `live` and GET /api/safety-switches serve it.
  * @typedef {{
  *   name: string,
  *   label: string,
@@ -73,31 +62,14 @@ export const LIVE_SWITCHES = 'live-switches';
  */
 
 /**
- * One History entry of GET /api/live-switches/history.
- * @typedef {{
- *   label: string, kind: string, says: string, state: string,
- *   by: string | null, at: number, reason: string | null, until: number | null,
- * }} HistoryEntry
- */
-
-/**
- * The admin's live row on the first screen, if the overview has one.
+ * The admin's own switches and their words, if the overview serves them.
  * @param {import('./page.js').SettingsOverview} overview
  * @returns {{ switches: LiveSwitch[], copy: LiveCopy } | null}
  */
-export function liveRowOf(overview) {
-  const row = /** @type {any} */ (overview?.rows?.find((r) => r.id === LIVE_SWITCHES));
-  if (!row || !row.copy) return null;
-  return { switches: Array.isArray(row.switches) ? row.switches : [], copy: row.copy };
-}
-
-/**
- * The switch's name as the manifest words it.
- * @param {LiveSwitch} sw
- * @param {LiveCopy} copy
- */
-function labelOf(sw, copy) {
-  return copy.switches?.[sw.name] ?? sw.label;
+export function liveOf(overview) {
+  const live = /** @type {any} */ (overview)?.live;
+  if (!live || !live.copy) return null;
+  return { switches: Array.isArray(live.switches) ? live.switches : [], copy: live.copy };
 }
 
 /**
@@ -114,10 +86,10 @@ function closed(text) {
  * @param {LiveSwitch} sw
  * @param {LiveCopy} copy
  */
-export function offWords(sw, copy) {
+function offWords(sw, copy) {
   const words = /** @type {NonNullable<LiveCopy['banner']>} */ (copy.banner);
   const until = typeof sw.until === 'number' ? ` ${words.until} ${timeWords(sw.until)}` : '';
-  let text = `${labelOf(sw, copy)} ${words.off}${until}.`;
+  let text = `${sw.label} ${words.off}${until}.`;
   const at = typeof sw.off_at === 'number' ? timeWords(sw.off_at) : '';
   const who = [sw.off_by ?? '', at].filter(Boolean).join(' ');
   if (who) {
@@ -195,9 +167,8 @@ async function turnOn(sw, copy, trigger, said) {
  * turned back on). A refusal stays in the dialog and nothing changes.
  * @param {LiveSwitch} sw
  * @param {LiveCopy} copy
- * @param {{ meanwhile?: string | null }} [extra]
  */
-export function openOffDialog(sw, copy, extra = {}) {
+function openOffDialog(sw, copy) {
   const words = copy.dialog;
   const overlay = el('div', 'settings-review-overlay');
   const dialog = el('div', 'settings-review-dialog live-switch-dialog');
@@ -207,8 +178,8 @@ export function openOffDialog(sw, copy, extra = {}) {
   const heading = textEl(words.title, 'settings-confirm-title');
   heading.id = 'live-switch-dialog-title';
   dialog.setAttribute('aria-labelledby', heading.id);
-  dialog.append(heading, textEl(labelOf(sw, copy), 'line live-switch-name'));
-  const meanwhile = extra.meanwhile ?? sw.meanwhile ?? copy.meanwhile?.[sw.name] ?? null;
+  dialog.append(heading, textEl(sw.label, 'line live-switch-name'));
+  const meanwhile = sw.meanwhile ?? copy.meanwhile?.[sw.name] ?? null;
   if (meanwhile) dialog.appendChild(textEl(meanwhile, 'line sec'));
 
   const fields = el('div', 'live-switch-fields');
@@ -281,7 +252,7 @@ export function openOffDialog(sw, copy, extra = {}) {
     close();
     await refreshSafetySwitches();
   });
-  mountOverlay(overlay);
+  mountSettingsDialog(overlay);
   reason.focus();
 }
 
@@ -292,9 +263,8 @@ export function openOffDialog(sw, copy, extra = {}) {
  * @param {LiveSwitch[]} switches
  * @param {LiveCopy} copy
  * @param {string | null} bareLaunch
- * @param {() => void} history  opens the History
  */
-function drawBanners(holder, switches, copy, bareLaunch, history) {
+function drawBanners(holder, switches, copy, bareLaunch) {
   const words = /** @type {NonNullable<LiveCopy['banner']>} */ (copy.banner);
   /** @type {HTMLElement[]} */
   const parts = [];
@@ -310,9 +280,7 @@ function drawBanners(holder, switches, copy, bareLaunch, history) {
     const said = saidLine();
     const back = button(copy.turn_on ?? '');
     back.addEventListener('click', () => void turnOn(sw, copy, back, said));
-    const link = button(copy.history?.label ?? '', 'ghost link');
-    link.addEventListener('click', history);
-    banner.append(textEl(offWords(sw, copy), 'grow', 'span'), back, link, said);
+    banner.append(textEl(offWords(sw, copy), 'grow', 'span'), back, said);
     parts.push(banner);
   }
   if (off.length && bareLaunch) parts.push(textEl(bareLaunch, 'line sec settings-banner-note'));
@@ -334,17 +302,16 @@ function shownOf(switches) {
 
 /** @type {import('./page.js').BannerRenderer} */
 function renderBanners(holder, context) {
-  const live = liveRowOf(context.overview);
+  const live = liveOf(context.overview);
   if (!live) return undefined;
   const served = /** @type {any} */ (context.overview).banner;
   const bareLaunch = typeof served?.bare_launch === 'string' ? served.bare_launch : null;
-  const history = () => context.open({ section: LIVE_SWITCHES });
   let shown = shownOf(live.switches);
-  drawBanners(holder, live.switches, live.copy, bareLaunch, history);
+  drawBanners(holder, live.switches, live.copy, bareLaunch);
   const stop = watchSafetySwitches(({ switches }) => {
     if (!holder.isConnected || shownOf(switches) === shown) return;
     shown = shownOf(switches);
-    drawBanners(holder, switches, live.copy, bareLaunch, history);
+    drawBanners(holder, switches, live.copy, bareLaunch);
   });
   // The overview is read once per opening; the live state may have moved since.
   void refreshSafetySwitches();
@@ -352,18 +319,21 @@ function renderBanners(holder, context) {
 }
 
 /**
- * One switch's row in the detail: its name, the "live" mark, its state, the
- * button that moves it, and the line a refusal is said on.
+ * The admin's switch under its check, in one line: the served "off for my
+ * login" words and the "live" mark, then the one button that moves it. The
+ * line states no on or off of its own; the check's row and the off sentence
+ * under it already say it. Turning off goes through the switch-off dialog,
+ * turning back on acts at once; neither ever stages a line in the tray.
  * @param {LiveSwitch} sw
  * @param {LiveCopy} copy
+ * @returns {HTMLElement}
  */
-function switchLine(sw, copy) {
-  const row = el('div', 'live-switch');
+export function inlineSwitch(sw, copy) {
+  const row = el('div', 'live-control');
   row.dataset.switch = sw.name;
   const head = el('div', 'row');
   const lbl = el('span', 'lbl');
-  lbl.append(textEl(labelOf(sw, copy), '', 'span'), textEl(copy.live, 'live-tag', 'span'));
-  const val = textEl((sw.on ? copy.on : copy.off) ?? '', sw.on ? 'val' : 'val warn', 'span');
+  lbl.append(textEl(copy.for_my_login ?? '', '', 'span'), textEl(copy.live, 'live-tag', 'span'));
   const ctl = el('span', 'val ctl');
   const said = saidLine();
   if (sw.on) {
@@ -375,80 +345,9 @@ function switchLine(sw, copy) {
     back.addEventListener('click', () => void turnOn(sw, copy, back, said));
     ctl.appendChild(back);
   }
-  head.append(lbl, val, ctl);
-  row.appendChild(head);
-  if (!sw.on) row.appendChild(textEl(offWords(sw, copy), 'line warn'));
-  row.appendChild(said);
+  head.append(lbl, ctl);
+  row.append(head, said);
   return row;
 }
 
-/**
- * The History list, newest first: when, who, what, and the reason only when
- * one was given.
- * @param {HTMLElement} holder
- * @param {HistoryEntry[]} entries
- * @param {LiveCopy} copy
- */
-function drawHistory(holder, entries, copy) {
-  const words = /** @type {NonNullable<LiveCopy['history']>} */ (copy.history);
-  holder.replaceChildren(textEl(words.label, 'ghead'));
-  if (!entries.length) {
-    holder.appendChild(textEl(words.empty, 'line sec'));
-    return;
-  }
-  for (const entry of [...entries].reverse()) {
-    const item = el('div', 'sl');
-    const top = el('div', 'top');
-    top.append(textEl(typeof entry.at === 'number' ? timeWords(entry.at) : '', '', 'span'));
-    if (entry.by) top.append(textEl(entry.by, '', 'span'));
-    top.append(textEl(`${entry.label} ${entry.says}`, '', 'span'));
-    item.appendChild(top);
-    const reason = typeof entry.reason === 'string' ? entry.reason.trim() : '';
-    if (reason) item.appendChild(textEl(`${words.reason}: ${reason}`, 'sec'));
-    holder.appendChild(item);
-  }
-}
-
-/** @returns {Promise<HistoryEntry[]>} */
-async function readHistory() {
-  try {
-    const data = await fetchJSON('/api/live-switches/history');
-    return Array.isArray(data?.entries) ? data.entries : [];
-  } catch {
-    return [];
-  }
-}
-
-/** @type {import('./page.js').DetailRenderer} */
-export function renderLiveSwitches(body, context) {
-  const live = liveRowOf(context.overview);
-  if (!live) return;
-  const { copy } = live;
-  const rows = el('div', 'live-switch-rows');
-  const history = el('div', 'live-switch-history');
-  body.replaceChildren(el('div', 'rule'), rows, history);
-
-  /** @param {LiveSwitch[]} switches */
-  const draw = (switches) => {
-    rows.replaceChildren(...switches.map((sw) => switchLine(sw, copy)));
-    void readHistory().then((entries) => {
-      if (history.isConnected) drawHistory(history, entries, copy);
-    });
-  };
-  let shown = shownOf(live.switches);
-  draw(live.switches);
-  const stop = watchSafetySwitches(({ switches }) => {
-    if (!body.isConnected) {
-      stop();
-      return;
-    }
-    if (shownOf(switches) === shown) return;
-    shown = shownOf(switches);
-    draw(switches);
-  });
-  // The overview is read once per opening; the live state may have moved since.
-  void refreshSafetySwitches();
-}
-
 registerSettingsBanner(renderBanners);
-registerSettingsDetail(LIVE_SWITCHES, renderLiveSwitches);

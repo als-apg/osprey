@@ -54,7 +54,6 @@ from osprey.interfaces.live_switches import STORE_ROOT_ENV as SWITCH_STORE_ENV
 from osprey.interfaces.live_switches import app as switch_service
 from osprey.interfaces.web_auth import WebCredentials
 from osprey.interfaces.web_terminal.routes import (
-    live_switches,
     safety_switches,
     settings_changes,
     settings_page,
@@ -281,7 +280,6 @@ def _terminal(
     app.include_router(settings_changes.router)
     app.include_router(settings_page.router)
     app.include_router(safety_switches.router)
-    app.include_router(live_switches.router)
     app.state.broadcaster = MagicMock()
     app.state.project_cwd = str(render)
     app.state.terminal_user = login

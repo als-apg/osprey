@@ -1,13 +1,12 @@
 /* OSPREY Web Terminal — runtime safety switches
  *
- * The row is shared: the settings page's Checks detail draws each switch with
- * it under its check, so a switch looks and moves the same wherever it
- * appears. A view that shows the switches' live state watches every re-read
- * (watchSafetySwitches), so a change frame re-draws it. */
+ * The switches' live state, read from GET /api/safety-switches, and the words
+ * that say a switch is off. A view that shows the live state watches every
+ * re-read (watchSafetySwitches), so a change frame re-draws it. */
 
 import { formatFacilityTime } from '/design-system/js/facility-time.js';
 
-import { apiRequest, fetchJSON } from './api.js';
+import { fetchJSON } from './api.js';
 import { postChatNotice } from './chat-events.js';
 import { showUndoNotice } from './undo-notice.js';
 
@@ -26,9 +25,6 @@ import { showUndoNotice } from './undo-notice.js';
 
 /** The change notice the server broadcasts when a switch moves. */
 export const SAFETY_SWITCH_FRAME = 'safety_switch';
-
-/** Beside a toggle the tier may not move. */
-export const ADMIN_LOCK_TEXT = '🔒 Set by your deployment admin';
 
 /** How long the "turned off" notice stays up. */
 const NOTICE_MS = 8000;
@@ -156,97 +152,6 @@ export function rulesSpans(rules) {
     }
   }
   return spans;
-}
-
-/**
- * One switch: its label, its state, and a toggle that is live only for a tier
- * the server says may move it. Turning it off opens `offDialog`, the one
- * switch-off dialog, which posts the move itself; until the off is posted the
- * toggle shows on.
- * @param {SafetySwitch} sw
- * @param {boolean} canChange
- * @param {() => Promise<void>} [refresh]  re-reads the view the row sits in after a move
- * @param {{ offDialog: (sw: SafetySwitch) => void } | null} [options]  needed when *canChange*
- * @returns {HTMLElement}
- */
-export function switchRow(sw, canChange, refresh = refreshSafetySwitches, options = null) {
-  const bar = document.createElement('div');
-  bar.className = 'hook-debug-bar safety-switch-row';
-  bar.dataset.switch = sw.name;
-
-  const text = document.createElement('div');
-  text.className = 'safety-switch-text';
-  const label = document.createElement('span');
-  label.className = 'hook-debug-label';
-  label.textContent = sw.label;
-  text.appendChild(label);
-  const state = document.createElement('div');
-  state.className = 'safety-switch-state' + (sw.on ? '' : ' off');
-  state.textContent = sw.on ? 'On, as the profile sets it.' : offSentence(sw);
-  text.appendChild(state);
-
-  const toggleLabel = document.createElement('label');
-  toggleLabel.className = 'toggle-switch';
-  toggleLabel.title = canChange ? `Turn ${sw.label} ${sw.on ? 'off' : 'on'}` : 'Admin tier only';
-  const input = document.createElement('input');
-  input.type = 'checkbox';
-  input.checked = sw.on;
-  input.disabled = !canChange || !options;
-  input.setAttribute('aria-label', sw.label);
-  const slider = document.createElement('span');
-  slider.className = 'toggle-slider';
-  toggleLabel.append(input, slider);
-  if (options) {
-    const { offDialog } = options;
-    input.addEventListener('change', () => void move(sw, input, refresh, offDialog));
-  }
-
-  const right = document.createElement('span');
-  right.className = 'safety-switch-lock';
-  if (!canChange) {
-    const lock = document.createElement('span');
-    lock.textContent = ADMIN_LOCK_TEXT;
-    right.appendChild(lock);
-  }
-  right.appendChild(toggleLabel);
-  bar.append(text, right);
-  return bar;
-}
-
-/**
- * @param {SafetySwitch} sw
- * @param {HTMLInputElement} input
- * @param {() => Promise<void>} refresh
- * @param {(sw: SafetySwitch) => void} offDialog
- */
-async function move(sw, input, refresh, offDialog) {
-  const on = input.checked;
-  if (on) {
-    try {
-      await post(sw, true);
-    } catch (err) {
-      input.checked = false;
-      showUndoNotice({ message: /** @type {Error} */ (err).message, durationMs: NOTICE_MS });
-      return;
-    }
-    await refresh();
-    return;
-  }
-  // Off waits for the dialog, which posts the move itself; until then the toggle shows on.
-  input.checked = true;
-  offDialog(sw);
-}
-
-/**
- * @param {SafetySwitch} sw
- * @param {boolean} on
- */
-async function post(sw, on) {
-  await apiRequest(`/api/safety-switches/${encodeURIComponent(sw.name)}`, {
-    method: 'POST',
-    json: { state: on ? 'on' : 'off' },
-    errorPrefix: `Could not turn ${sw.label} ${on ? 'on' : 'off'}`,
-  });
 }
 
 /** Forget what was seen; for tests. */
