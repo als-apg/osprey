@@ -433,8 +433,8 @@
 <span class="sd">The hooks place every hooked call before they judge it: the stdlib twin&#39;s</span>
 <span class="sd">``hook_write_target`` (``osprey_target_state.py``) answers ``None`` for a call</span>
 <span class="sd">that writes nothing, the session&#39;s target for an application tool, the real</span>
-<span class="sd">machine for a facility write tool, the lane&#39;s target for a lane-addressed tool,</span>
-<span class="sd">and the session&#39;s target for every other framework write tool. :func:`write_target_for_tool` is the package restatement</span>
+<span class="sd">machine for a facility write tool, the lane&#39;s target for a lane-addressed</span>
+<span class="sd">framework tool, and the session&#39;s target for every other framework write tool. :func:`write_target_for_tool` is the package restatement</span>
 <span class="sd">of that placement, for a surface that has to name the machine before the hook</span>
 <span class="sd">has run — the operator chat&#39;s approval card (C-FRAME). A parity test</span>
 <span class="sd">(``tests/hooks/test_write_target_parity.py``) pins the two against each other</span>
@@ -501,11 +501,16 @@
 <span class="c1">#: The suffix of a whole-server matcher, ``mcp__&lt;server&gt;__.*``.</span>
 <span class="n">_MATCHER_WILDCARD</span> <span class="o">=</span> <span class="s2">&quot;.*&quot;</span>
 
-<span class="c1">#: The one tool whose call may write nothing: a readonly execution.</span>
+<span class="c1">#: The one framework tool whose call may write nothing: a readonly execution.</span>
 <span class="n">_EXECUTE_TOOL</span> <span class="o">=</span> <span class="s2">&quot;execute&quot;</span>
 
-<span class="c1">#: The hook_config key naming the tools a plan lane addresses, as short names.</span>
+<span class="c1">#: The hook_config key naming the tools a plan lane addresses, as the short names</span>
+<span class="c1">#: of framework tools.</span>
 <span class="n">_LANE_ADDRESSED_KEY</span> <span class="o">=</span> <span class="s2">&quot;lane_addressed_tools&quot;</span>
+
+<span class="c1">#: The hook_config key naming the framework&#39;s own server prefixes, ``extends``</span>
+<span class="c1">#: clones included. A tool is a framework tool only under one of them.</span>
+<span class="n">_FRAMEWORK_PREFIXES_KEY</span> <span class="o">=</span> <span class="s2">&quot;framework_prefixes&quot;</span>
 
 <span class="c1">#: The hook_config key naming the ``control_system.write_tools`` entries the</span>
 <span class="c1">#: render appended to ``write_tools``: the deployment&#39;s own write tools.</span>
@@ -579,28 +584,35 @@
     <span class="k">return</span> <span class="kc">False</span>
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_is_write_call</span><span class="p">(</span><span class="n">tool_input</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span> <span class="n">short_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Whether this call writes: only a readonly (or modeless) ``execute`` does not.&quot;&quot;&quot;</span>
-    <span class="k">if</span> <span class="n">short_name</span> <span class="o">!=</span> <span class="n">_EXECUTE_TOOL</span><span class="p">:</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_is_write_call</span><span class="p">(</span><span class="n">tool_input</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span> <span class="n">builtin</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Whether this call writes: only the framework&#39;s readonly (or modeless) ``execute`` does not.&quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="n">builtin</span> <span class="o">!=</span> <span class="n">_EXECUTE_TOOL</span><span class="p">:</span>
         <span class="k">return</span> <span class="kc">True</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">tool_input</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">):</span>
         <span class="n">tool_input</span> <span class="o">=</span> <span class="p">{}</span>
     <span class="k">return</span> <span class="nb">bool</span><span class="p">(</span><span class="n">tool_input</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;execution_mode&quot;</span><span class="p">,</span> <span class="s2">&quot;readonly&quot;</span><span class="p">)</span> <span class="o">!=</span> <span class="s2">&quot;readonly&quot;</span><span class="p">)</span>
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_short_tool_name</span><span class="p">(</span><span class="n">tool_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">prefixes</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">object</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;*tool_name* without its server prefix; the longest matching prefix wins.</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_builtin_tool_name</span><span class="p">(</span><span class="n">tool_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">hook_config</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The framework tool *tool_name* is, by its short name, or ``None``.</span>
 
-<span class="sd">    With no prefix matching, the ``mcp__&lt;server&gt;__&lt;tool&gt;`` shape decides, and a</span>
-<span class="sd">    name in no MCP shape is its own short name.</span>
+<span class="sd">    Only under one of the render&#39;s ``framework_prefixes``, the longest prefix the</span>
+<span class="sd">    render names winning: an application or facility tool of the same name is</span>
+<span class="sd">    its own server&#39;s tool, and a render that names no framework prefixes names</span>
+<span class="sd">    no framework tool.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
-    <span class="n">matched</span> <span class="o">=</span> <span class="p">[</span><span class="n">p</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">prefixes</span> <span class="ow">or</span> <span class="p">()</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="ow">and</span> <span class="n">tool_name</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="n">p</span><span class="p">)]</span>
-    <span class="k">if</span> <span class="n">matched</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">tool_name</span><span class="p">[</span><span class="nb">len</span><span class="p">(</span><span class="nb">max</span><span class="p">(</span><span class="n">matched</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="nb">len</span><span class="p">))</span> <span class="p">:]</span>
-    <span class="n">parts</span> <span class="o">=</span> <span class="n">tool_name</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">&quot;__&quot;</span><span class="p">)</span>
-    <span class="k">if</span> <span class="n">tool_name</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">&quot;mcp__&quot;</span><span class="p">)</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">parts</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">2</span><span class="p">:</span>
-        <span class="k">return</span> <span class="s2">&quot;__&quot;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">parts</span><span class="p">[</span><span class="mi">2</span><span class="p">:])</span>
-    <span class="k">return</span> <span class="n">tool_name</span>
+    <span class="n">framework</span> <span class="o">=</span> <span class="p">[</span>
+        <span class="n">p</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">_entries</span><span class="p">(</span><span class="n">hook_config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">_FRAMEWORK_PREFIXES_KEY</span><span class="p">))</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span>
+    <span class="p">]</span>
+    <span class="n">matched</span> <span class="o">=</span> <span class="p">[</span>
+        <span class="n">p</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="p">(</span><span class="o">*</span><span class="n">framework</span><span class="p">,</span> <span class="o">*</span><span class="n">_hook_prefixes</span><span class="p">(</span><span class="n">hook_config</span><span class="p">))</span> <span class="k">if</span> <span class="n">p</span> <span class="ow">and</span> <span class="n">tool_name</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="n">p</span><span class="p">)</span>
+    <span class="p">]</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">matched</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="n">prefix</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">matched</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="nb">len</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">prefix</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">framework</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="k">return</span> <span class="n">tool_name</span><span class="p">[</span><span class="nb">len</span><span class="p">(</span><span class="n">prefix</span><span class="p">)</span> <span class="p">:]</span> <span class="ow">or</span> <span class="kc">None</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_hook_prefixes</span><span class="p">(</span><span class="n">hook_config</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
@@ -703,7 +715,6 @@
     <span class="n">tool_input</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">hook_config</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
-    <span class="n">short_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">record_path</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">stamped</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">|</span> <span class="n">Unresolved</span><span class="p">:</span>
@@ -714,7 +725,7 @@
 <span class="sd">      readonly execution.</span>
 <span class="sd">    * The session&#39;s target for an application tool (``app_approvals``).</span>
 <span class="sd">    * ``live`` for a facility write tool the deployment declared.</span>
-<span class="sd">    * The lane&#39;s target for a lane-addressed tool.</span>
+<span class="sd">    * The lane&#39;s target for a lane-addressed framework tool.</span>
 <span class="sd">    * The session&#39;s target for every other framework write tool.</span>
 
 <span class="sd">    :data:`UNRESOLVED` wherever a write cannot be placed, including any failure</span>
@@ -726,8 +737,6 @@
 <span class="sd">        tool_input: The call&#39;s arguments.</span>
 <span class="sd">        hook_config: The render&#39;s ``.claude/hooks/hook_config.json`` mapping;</span>
 <span class="sd">            ``None`` or ``{}`` reads as an empty one.</span>
-<span class="sd">        short_name: *tool_name* without its server prefix; ``None`` resolves it</span>
-<span class="sd">            from *hook_config*&#39;s prefix lists.</span>
 <span class="sd">        record_path: The control-context record to read; ``None`` reads this</span>
 <span class="sd">            process&#39;s own (:func:`osprey_connectors.control_context.record_path`).</span>
 <span class="sd">        stamped: Whether the agent-data root of the process that will run the</span>
@@ -738,16 +747,15 @@
         <span class="n">write_tools</span> <span class="o">=</span> <span class="n">hooks</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;write_tools&quot;</span><span class="p">,</span> <span class="n">_FALLBACK_WRITE_TOOLS</span><span class="p">)</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">_is_write_tool</span><span class="p">(</span><span class="n">tool_name</span><span class="p">,</span> <span class="n">write_tools</span><span class="p">):</span>
             <span class="k">return</span> <span class="kc">None</span>
-        <span class="k">if</span> <span class="n">short_name</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="n">short_name</span> <span class="o">=</span> <span class="n">_short_tool_name</span><span class="p">(</span><span class="n">tool_name</span><span class="p">,</span> <span class="n">_hook_prefixes</span><span class="p">(</span><span class="n">hooks</span><span class="p">))</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="n">_is_write_call</span><span class="p">(</span><span class="n">tool_input</span><span class="p">,</span> <span class="n">short_name</span><span class="p">):</span>
+        <span class="n">builtin</span> <span class="o">=</span> <span class="n">_builtin_tool_name</span><span class="p">(</span><span class="n">tool_name</span><span class="p">,</span> <span class="n">hooks</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">_is_write_call</span><span class="p">(</span><span class="n">tool_input</span><span class="p">,</span> <span class="n">builtin</span><span class="p">):</span>
             <span class="k">return</span> <span class="kc">None</span>
         <span class="n">apps</span> <span class="o">=</span> <span class="n">hooks</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">_APP_APPROVALS_KEY</span><span class="p">)</span>
         <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">apps</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">)</span> <span class="ow">and</span> <span class="n">tool_name</span> <span class="ow">in</span> <span class="n">apps</span><span class="p">:</span>
             <span class="k">return</span> <span class="n">_session_machine</span><span class="p">(</span><span class="n">config</span><span class="p">,</span> <span class="n">record_path</span><span class="p">,</span> <span class="n">stamped</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">_is_facility_tool</span><span class="p">(</span><span class="n">tool_name</span><span class="p">,</span> <span class="n">hooks</span><span class="p">):</span>
             <span class="k">return</span> <span class="n">TARGET_LIVE</span>
-        <span class="k">if</span> <span class="n">short_name</span> <span class="ow">in</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">_entries</span><span class="p">(</span><span class="n">hooks</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">_LANE_ADDRESSED_KEY</span><span class="p">))):</span>
+        <span class="k">if</span> <span class="n">builtin</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">builtin</span> <span class="ow">in</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">_entries</span><span class="p">(</span><span class="n">hooks</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">_LANE_ADDRESSED_KEY</span><span class="p">))):</span>
             <span class="k">return</span> <span class="n">_lane_machine</span><span class="p">(</span><span class="n">config</span><span class="p">,</span> <span class="n">tool_input</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">_session_machine</span><span class="p">(</span><span class="n">config</span><span class="p">,</span> <span class="n">record_path</span><span class="p">,</span> <span class="n">stamped</span><span class="p">)</span>
     <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
