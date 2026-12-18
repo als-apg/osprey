@@ -221,7 +221,7 @@ _BLOCK_KEY_NOTES: dict[str, tuple[type, dict[str, str]]] = {
             "recorder_poll_sec": "how often the recorder re-reads config.yml",
             "waveform_max_elements": "largest waveform archived as it is, in elements",
             "waveform_oversize": "a larger one: " + " | ".join(WAVEFORM_OVERSIZE_MODES),
-            "waveform_reduce_images": "an image is reduced whatever its size",
+            "waveform_reduce_images": "true: an image is reduced whatever its size",
             "database": "database holding the history",
             "collection": "collection the samples go to",
             "compression": " | ".join(COMPRESSORS),
