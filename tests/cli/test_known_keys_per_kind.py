@@ -48,6 +48,9 @@ _DEPLOYMENT_KEYS = frozenset(
         "exclude",
         "agent_record",
         "watchdogs",
+        # App selection has one home: the app's line in profile.yml. A tier
+        # file's `apps:` is refused with a pointer to it.
+        "apps",
     }
 )
 
@@ -120,7 +123,9 @@ def test_a_deployment_key_in_a_tier_is_refused_naming_the_tier_keys(key: str) ->
     assert "tiers/ro.yml" in message
     assert f"{key!r} (legal only in the deployment's profile.yml)" in message
     assert "valid keys in a tier are:" in message
-    listed = message.split("valid keys in a tier are:", 1)[1]
+    # The key list is the first line; a key with a replacement spelling (`apps`)
+    # adds a pointer on the lines after it.
+    listed = message.split("valid keys in a tier are:", 1)[1].split("\n", 1)[0]
     for legal in ("extra_mounts", "seed_base", "image", "skills", "config"):
         assert legal in listed
     assert f" {key}," not in listed and not listed.rstrip(".").endswith(f" {key}")

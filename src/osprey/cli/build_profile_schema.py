@@ -332,33 +332,33 @@ class AppServiceAxes:
 
 @dataclass
 class AppEntry:
-    """One application in a profile's ``apps:`` block.
+    """One application in the deployment's ``apps:`` block.
 
     Listing an application turns it on; there is no ``enabled`` key. Its tool
     server is projected by the build from its manifest, so no tool-server key
-    is written here. A login file spells only ``shown``, ``access`` and ``panel_hidden``;
-    ``config`` and ``services`` are the deployment's.
+    is written here. The entry is the application's one line: who sees it
+    (``shown``), whose panel stays off the sidebar (``panel_hidden``) and who
+    opens it (``access``), each keyed by members — ``host``, ``tier:<t>``,
+    ``user:<id>``, ``roster`` or a card name. Only ``profile.yml`` spells it; a
+    login file carries no ``apps:``.
     """
 
     config: dict[str, Any] = field(default_factory=dict)
     """Free-form settings, handed to the application as a rendered file."""
     services: dict[str, AppServiceAxes] = field(default_factory=dict)
     """Per-container axes, keyed by the manifest's container keys."""
-    shown: bool | None = None
-    """Whether the card shows the application; ``None`` takes the default its
-    ``lists:`` mode gives (shown under ``add``, hidden under ``own``)."""
-    access: list[str] | str | None = None
-    """Who on the login sees and opens the application's panel, authored in the
-    words a shared roster card's ``access`` uses; ``None`` is every user of the
-    login. The tier alone decides writes."""
-    panel_hidden: bool | None = None
-    """Whether a card that shows the application keeps its panel off the
-    sidebar until someone adds it (the ``web.panels.<id>.hidden`` of a panel the
-    build projects); ``None`` gives the panel its sidebar row."""
-
-
-#: The keys a login may spell inside ``apps.<name>``.
-LOGIN_APP_ENTRY_KEYS = frozenset({"shown", "access", "panel_hidden"})
+    shown: tuple[str, ...] | None = None
+    """The members the application is shown to, as written; ``()`` is nobody.
+    ``None`` (no line) keeps the default: shown on the host render and on each
+    tier as its ``lists:`` mode gives (shown under ``add``, hidden under ``own``)."""
+    access: Mapping[str, list[str] | str] | None = None
+    """Who opens the application's panel, per member: each value is an access
+    set in the words a shared roster card's ``access`` uses. ``None`` is every
+    user of each render that shows it. The tier alone decides writes."""
+    panel_hidden: Mapping[str, bool] = field(default_factory=dict)
+    """Per member, whether a card that shows the application keeps its panel
+    off the sidebar until someone adds it (the ``web.panels.<id>.hidden`` of a
+    panel the build projects); a member not named gives the panel its row."""
 
 
 @dataclass

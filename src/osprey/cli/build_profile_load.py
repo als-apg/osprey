@@ -66,9 +66,11 @@ from .build_profile_archiver import _expand_dotted, parse_va_archiver_block
 from .build_profile_deploy import _limits_block_leaf, _rendered_leaf_paths, parse_deploy_block
 from .build_profile_document import (
     RENDER_KEYS,
+    RETIRED_APP_LINE_FIX,
     _normalize_empty_collections,
     _read_profile_document,
     drop_retired_default_panel,
+    retired_app_line_spellings,
 )
 from .build_profile_merge import (
     ResolvedProfileDocument,
@@ -84,7 +86,6 @@ from .build_profile_presets import (
 from .build_profile_schema import (
     DEFAULT_LISTS_MODE,
     LISTS_MODES,
-    LOGIN_APP_ENTRY_KEYS,
     AppEntry,
     AppServiceAxes,
     BlueskyConfig,
@@ -309,6 +310,9 @@ ROOT_ONLY_KEYS = frozenset(
         # What judges the deployment's sessions. A tier may not spell it: the
         # access level being watched does not get to choose its own watchdog.
         "watchdogs",
+        # The deployment's applications and, on each one's line, who sees it:
+        # one line per application, never a per-login selection.
+        "apps",
     }
 )
 
@@ -361,7 +365,6 @@ TIER_KIND_KEYS = (
             "mcp_servers",
             "config",
             "provenance",
-            "apps",
             "lists",
         }
     )
@@ -414,67 +417,121 @@ _APP_ENTRY_KEYS = frozenset(f.name for f in fields(AppEntry))
 _APP_SERVICE_AXIS_KEYS = frozenset(f.name for f in fields(AppServiceAxes))
 
 
-def _app_entry_key_problem(name: str, key: str, *, login: bool) -> str | None:
-    """Why ``apps.<name>.<key>`` may not be spelled here, or ``None`` when it may.
+def _app_entry_key_problem(name: str, key: str) -> str | None:
+    """Why ``apps.<name>.<key>`` may not be spelled, or ``None`` when it may.
 
     Args:
         name: The application's name.
         key: The key spelled inside its entry.
-        login: Whether the entry sits in a login file, which spells only
-            :data:`LOGIN_APP_ENTRY_KEYS`.
     """
     spelled = f"apps.{name}.{key}"
-    legal = LOGIN_APP_ENTRY_KEYS if login else _APP_ENTRY_KEYS
-    if key in legal:
+    if key in _APP_ENTRY_KEYS:
         return None
-    if key == "enabled" and login:
-        return (
-            f"{spelled} is not a key: an application is on when the deployment's "
-            f"{PROFILE_FILENAME} lists it and off when it does not; remove the entry "
-            f"from {PROFILE_FILENAME} to turn {name} off, or set apps.{name}.shown here."
-        )
     if key == "enabled":
         return (
             f"{spelled} is not a key: an application is on when it is listed and off "
-            f"when it is not; remove the entry to turn {name} off."
+            f"when it is not; remove the entry to turn {name} off, or write "
+            f"apps.{name}.shown: [] to show it to nobody."
         )
     if key == "arm_writes":
         return (
             f"{spelled} is not a key: an application's writes are armed by the login's "
             "control_system.writes tier; set `control_system.writes: allowed` there instead."
         )
-    if key in _APP_ENTRY_KEYS:
-        return (
-            f"{spelled} is legal only in the deployment's {PROFILE_FILENAME}: a login "
-            f"selects an application and sets only apps.{name}.shown, apps.{name}.access "
-            f"and apps.{name}.panel_hidden."
-        )
     if key in _KNOWN_MCP_SERVER_KEYS:
         return (
             f"{spelled} is a tool-server key: the build projects mcp_servers.{name} "
             f"from apps/{name}/app.yml; remove it."
         )
-    return f"{spelled} is not a key; valid keys are: {', '.join(sorted(legal))}."
+    return f"{spelled} is not a key; valid keys are: {', '.join(sorted(_APP_ENTRY_KEYS))}."
 
 
-def _app_block_problems(raw: Mapping[Any, Any], *, login: bool) -> list[str]:
+def _lists_problems(raw: Mapping[Any, Any]) -> list[str]:
+    """Why the document's ``lists:`` value cannot be read, or nothing."""
+    lists = raw.get("lists")
+    if lists is not None and lists not in LISTS_MODES:
+        return [f"lists must be one of {', '.join(LISTS_MODES)} (got {lists!r})."]
+    return []
+
+
+def _member_problems(name: str, key: str, members: Any) -> list[str]:
+    """Why the members keying ``apps.<name>.<key>`` cannot be read, or nothing.
+
+    Every member is parsed by the roster's one app-line parser, roster-free:
+    whether a named card exists is decided where the roster is read.
+    """
+    from osprey.deployment.web_terminals.roster import parse_shown_member
+
+    problems: list[str] = []
+    for member in members:
+        try:
+            parse_shown_member(member, f"apps.{name}.{key}")
+        except ValueError as exc:
+            problems.append(f"{exc}.")
+    return problems
+
+
+def _app_line_problems(name: str, entry: Mapping[Any, Any]) -> list[str]:
+    """Every problem with the ``shown``, ``panel_hidden`` and ``access`` keys of one line.
+
+    A retired spelling (a boolean or a single value for every render) is named
+    with its replacement; anything else is checked as a member list or a
+    mapping keyed by members. The access sets themselves are
+    :meth:`BuildProfile.validate`'s.
+    """
+    retired = retired_app_line_spellings({"apps": {name: dict(entry)}})
+    problems = [
+        f"{spelling.problem}. Run `osprey init --revalidate` to {RETIRED_APP_LINE_FIX}."
+        for spelling in retired
+    ]
+    shown = entry.get("shown")
+    if shown is not None and not isinstance(shown, bool):
+        from osprey.deployment.web_terminals.roster import resolve_shown_members
+
+        try:
+            resolve_shown_members(shown, f"apps.{name}.shown")
+        except ValueError as exc:
+            problems.append(f"{exc}.")
+    panel_hidden = entry.get("panel_hidden")
+    if panel_hidden is not None and not isinstance(panel_hidden, bool):
+        if not isinstance(panel_hidden, dict):
+            problems.append(
+                f"apps.{name}.panel_hidden must be a mapping from member to true or false "
+                f"(got {panel_hidden!r})."
+            )
+        else:
+            problems.extend(_member_problems(name, "panel_hidden", panel_hidden))
+            problems.extend(
+                f"apps.{name}.panel_hidden[{member!r}] must be true or false (got {value!r})."
+                for member, value in panel_hidden.items()
+                if not isinstance(value, bool)
+            )
+    access = entry.get("access")
+    if access is not None and not isinstance(access, list | str):
+        if not isinstance(access, dict):
+            problems.append(
+                f"apps.{name}.access must be a mapping from member to its access set "
+                f"(got {access!r})."
+            )
+        else:
+            problems.extend(_member_problems(name, "access", access))
+    return problems
+
+
+def _app_block_problems(raw: Mapping[Any, Any]) -> list[str]:
     """Every problem with the ``apps:`` and ``lists:`` keys of one document.
 
-    Shapes only: whether a listed name is an application, and whether its
-    services are that application's containers, is decided against the
-    manifests by :meth:`BuildProfile.validate`.
+    Shapes only: whether a listed name is an application, whether its
+    services are that application's containers, and whether each access set
+    reads, is decided against the manifests by :meth:`BuildProfile.validate`.
 
     Args:
-        raw: The document — a login file as read, or a resolved profile.
-        login: Whether *raw* is a login file.
+        raw: The resolved profile.
 
     Returns:
         Human-readable problems; empty when both keys are well-formed.
     """
-    problems: list[str] = []
-    lists = raw.get("lists")
-    if lists is not None and lists not in LISTS_MODES:
-        problems.append(f"lists must be one of {', '.join(LISTS_MODES)} (got {lists!r}).")
+    problems = _lists_problems(raw)
     apps = raw.get("apps")
     if apps is None:
         return problems
@@ -490,19 +547,10 @@ def _app_block_problems(raw: Mapping[Any, Any], *, login: bool) -> list[str]:
             problems.append(f"apps.{name} must be a mapping (got {type(entry).__name__}).")
             continue
         for key in entry:
-            problem = _app_entry_key_problem(name, str(key), login=login)
+            problem = _app_entry_key_problem(name, str(key))
             if problem:
                 problems.append(problem)
-        shown = entry.get("shown")
-        if shown is not None and not isinstance(shown, bool):
-            problems.append(f"apps.{name}.shown must be true or false (got {shown!r}).")
-        panel_hidden = entry.get("panel_hidden")
-        if panel_hidden is not None and not isinstance(panel_hidden, bool):
-            problems.append(
-                f"apps.{name}.panel_hidden must be true or false (got {panel_hidden!r})."
-            )
-        if login:
-            continue
+        problems.extend(_app_line_problems(name, entry))
         config = entry.get("config")
         if config is not None and not isinstance(config, dict):
             problems.append(f"apps.{name}.config must be a mapping (got {type(config).__name__}).")
@@ -531,13 +579,33 @@ def _app_block_problems(raw: Mapping[Any, Any], *, login: bool) -> list[str]:
     return problems
 
 
-def _raise_app_block_problems(raw: Mapping[Any, Any], where: str, *, login: bool) -> None:
+def _raise_app_block_problems(raw: Mapping[Any, Any], where: str) -> None:
     """Refuse the document's ``apps:``/``lists:`` keys, naming every problem at once."""
-    problems = _app_block_problems(raw, login=login)
+    problems = _app_block_problems(raw)
     if problems:
         raise BuildProfileError(
             f"Invalid application keys in {where}:\n" + "\n".join(f"  - {p}" for p in problems)
         )
+
+
+def _tier_apps_refusal(raw: Mapping[Any, Any], where: str) -> str | None:
+    """Why a login file's ``apps:`` block is refused, or ``None`` when it spells none.
+
+    Who sees an application is its line in the deployment's ``profile.yml``,
+    one line per application naming every render that shows it; a login file
+    selects nothing.
+    """
+    if "apps" not in raw:
+        return None
+    apps = raw.get("apps")
+    names = sorted(str(name) for name in apps) if isinstance(apps, dict) else []
+    spelled = ", ".join(f"apps.{name}" for name in names) or "apps"
+    return (
+        f"{where} spells {spelled}, and a login file no longer selects applications: "
+        f"who sees an application is its line in the deployment's {PROFILE_FILENAME}, "
+        f"e.g. `apps.<app>.shown: [host, tier:<tier>]`. Move the choice there and delete "
+        f"apps: from {where}, or run `osprey init --revalidate` to move it."
+    )
 
 
 def _parse_apps(raw: Mapping[str, Any]) -> dict[str, AppEntry]:
@@ -555,9 +623,9 @@ def _parse_apps(raw: Mapping[str, Any]) -> dict[str, AppEntry]:
                 )
                 for key, axes in (entry.get("services") or {}).items()
             },
-            shown=entry.get("shown"),
-            access=entry.get("access"),
-            panel_hidden=entry.get("panel_hidden"),
+            shown=None if entry.get("shown") is None else tuple(entry["shown"]),
+            access=None if entry.get("access") is None else dict(entry["access"]),
+            panel_hidden=dict(entry.get("panel_hidden") or {}),
         )
     return parsed
 
@@ -1255,7 +1323,8 @@ def reject_unknown_kind_keys(raw: Mapping[Any, Any], kind: ProfileKind, where: s
 
     legal = known_profile_keys(kind)
     offenders = sorted({key for key in raw if isinstance(key, str)} - legal)
-    app_problems = _app_block_problems(raw, login=True) if kind is ProfileKind.TIER else []
+    app_problems = _lists_problems(raw) if kind is ProfileKind.TIER else []
+    apps_refusal = _tier_apps_refusal(raw, where) if kind is ProfileKind.TIER else None
     if not offenders and not app_problems:
         return
 
@@ -1274,6 +1343,8 @@ def reject_unknown_kind_keys(raw: Mapping[Any, Any], kind: ProfileKind, where: s
             f"Remove or correct them — valid keys in a {kind.value} are: "
             f"{', '.join(known)}."
         )
+    if apps_refusal:
+        message += "\n" + apps_refusal
     if app_problems:
         message += (
             ("\n" if message else "")
@@ -1966,7 +2037,7 @@ def _parse_profile(raw: dict[str, Any]) -> BuildProfile:
     """
     _normalize_empty_collections(raw)
     _reject_unknown_keys(raw)
-    _raise_app_block_problems(raw, "the profile", login=False)
+    _raise_app_block_problems(raw, "the profile")
     drop_retired_default_panel(raw)
     _check_simulation_periods(raw)
     _check_default_scenarios(raw)

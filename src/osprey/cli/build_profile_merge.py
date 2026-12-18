@@ -67,8 +67,13 @@ def _merge_lists(base: list, child: list) -> list:
     return list(base) + list(child)
 
 
-def _deep_merge(base: dict, child: dict) -> dict:
-    """Deep-merge two raw YAML profile dicts (child wins on conflict)."""
+def _merge_mappings(base: dict, child: dict) -> dict:
+    """Deep-merge two raw YAML mappings (child wins on conflict).
+
+    Mappings merge key by key, string lists union (:func:`_merge_lists`), and
+    anything else the child spells replaces the base's. No key is special, so
+    a nested key that happens to be named ``apps`` merges like any other.
+    """
     merged = dict(base)
     for key, child_val in child.items():
         if key not in base:
@@ -76,11 +81,69 @@ def _deep_merge(base: dict, child: dict) -> dict:
         else:
             base_val = base[key]
             if isinstance(base_val, dict) and isinstance(child_val, dict):
-                merged[key] = _deep_merge(base_val, child_val)
+                merged[key] = _merge_mappings(base_val, child_val)
             elif isinstance(base_val, list) and isinstance(child_val, list):
                 merged[key] = _merge_lists(base_val, child_val)
             else:
                 merged[key] = child_val
+    return merged
+
+
+#: The keys of an application's line that are keyed by members: a layer's key
+#: replaces that member's value and leaves the other members'.
+_APP_MEMBER_MAPPINGS = ("panel_hidden", "access")
+
+
+def _merge_app_entry(base: dict, child: dict) -> dict:
+    """Merge one application's entry of a layer over the base's.
+
+    ``shown`` replaces: a line names everyone it is shown to, so a layer
+    narrowing it (or writing ``[]`` for nobody) is never widened by a union.
+    ``panel_hidden`` and ``access`` merge per member, each member's value
+    replacing the base's for that member. ``config`` and ``services``
+    deep-merge as any mapping does.
+    """
+    merged = dict(base)
+    for key, child_val in child.items():
+        base_val = base.get(key)
+        both_mappings = isinstance(base_val, dict) and isinstance(child_val, dict)
+        if key in _APP_MEMBER_MAPPINGS and both_mappings:
+            merged[key] = {**base_val, **child_val}
+        elif key != "shown" and both_mappings:
+            merged[key] = _merge_mappings(base_val, child_val)
+        else:
+            merged[key] = child_val
+    return merged
+
+
+def _merge_app_lines(base: dict, child: dict) -> dict:
+    """Merge a layer's root ``apps:`` block over the base's, application by application.
+
+    The rule every layer of one document follows (``extends:`` bases, variant
+    overlays): see :func:`_merge_app_entry`. A ``--set`` pair never merges; it
+    replaces the value at the key it names.
+    """
+    merged = dict(base)
+    for name, child_entry in child.items():
+        base_entry = base.get(name)
+        if isinstance(base_entry, dict) and isinstance(child_entry, dict):
+            merged[name] = _merge_app_entry(base_entry, child_entry)
+        else:
+            merged[name] = child_entry
+    return merged
+
+
+def _deep_merge(base: dict, child: dict) -> dict:
+    """Deep-merge two raw YAML profile documents (child wins on conflict).
+
+    As :func:`_merge_mappings`, except the root ``apps:`` block, whose lines
+    merge by :func:`_merge_app_lines`: a line's ``shown`` and each member's
+    ``access`` replace rather than union.
+    """
+    merged = _merge_mappings(base, child)
+    base_apps, child_apps = base.get("apps"), child.get("apps")
+    if isinstance(base_apps, dict) and isinstance(child_apps, dict):
+        merged["apps"] = _merge_app_lines(base_apps, child_apps)
     return merged
 
 
@@ -1149,7 +1212,7 @@ def compose_own_render(
     for :func:`seal_login_render` to pin; a non-shared narrow login keeps the
     host's. The login's ``mcp_servers`` are added to the host's. A ``model:``
     the login names replaces the host's, served by the host's provider. The
-    login's other keys — ``lists``, its ``apps:`` selection, ``panel_presets``
+    login's other keys — ``lists`` and ``panel_presets``
     — lay over the host's as any login's do. Every other top-level key,
     ``provider``, ``provenance`` and ``data`` among them, is the host's
     verbatim, which is what keeps the services and the data
@@ -1182,14 +1245,14 @@ def compose_own_render(
             render[key] = login[key]
     if login.get(_MODEL_KEY) is not None:
         render[_MODEL_KEY] = login[_MODEL_KEY]
-    # The login's own selection keys (`lists`, its `apps:` choices, panel
-    # presets) lay over the host's as any login's do.
+    # The login's own selection keys (`lists`, panel presets) lay over the
+    # host's as any login's do.
     for key, value in login.items():
         if key in _COMPOSED_KEYS or key in RENDER_KEYS:
             continue
         base = host.get(key)
         render[key] = (
-            _deep_merge(base, value)
+            _merge_mappings(base, value)
             if isinstance(base, dict) and isinstance(value, dict)
             else value
         )
@@ -1197,7 +1260,7 @@ def compose_own_render(
     login_servers = login.get("mcp_servers")
     if isinstance(login_servers, dict) and login_servers:
         host_servers = host.get("mcp_servers")
-        render["mcp_servers"] = _deep_merge(
+        render["mcp_servers"] = _merge_mappings(
             host_servers if isinstance(host_servers, dict) else {}, login_servers
         )
 
@@ -1213,7 +1276,7 @@ def compose_own_render(
             or (shared and (_is_write_switch(path) or _is_edit_door_switch(path)))
         ),
     )
-    render["config"] = _deep_merge(
+    render["config"] = _merge_mappings(
         _without_host_hook_wiring(_flatten_section(host_facts, _CLAUDE_CODE_SECTION)),
         _flatten_section(login_config, _CLAUDE_CODE_SECTION),
     )
@@ -1338,29 +1401,6 @@ def _refuse_root_lists(resolved: dict[str, Any], where: str) -> None:
         )
 
 
-def _refuse_unlisted_selection(
-    host_resolved: dict[str, Any], layer: dict[str, Any], layer_rel: str
-) -> None:
-    """Refuse a login selecting an application the deployment does not list.
-
-    An application is on when the deployment's profile lists it; a login
-    selects from that list and never adds to it.
-    """
-    selected = layer.get("apps")
-    if not isinstance(selected, dict):
-        return
-    listed = host_resolved.get("apps")
-    listed_names = {str(name) for name in listed} if isinstance(listed, dict) else set()
-    unlisted = sorted({str(name) for name in selected} - listed_names)
-    if unlisted:
-        names = ", ".join(f"apps.{name}" for name in unlisted)
-        raise BuildProfileError(
-            f"{layer_rel} selects {names}, which the deployment's {PROFILE_FILENAME} "
-            f"does not list. A login selects only applications the deployment runs; "
-            f"list them under apps: in {PROFILE_FILENAME} or remove them from {layer_rel}."
-        )
-
-
 def _refuse_login_image_platform(layer: dict[str, Any], layer_rel: str) -> None:
     """Refuse a login naming ``images.platform``.
 
@@ -1420,12 +1460,10 @@ def render_document(
     Raises:
         BuildProfileError: If a shared login spells ``control_system.writes:
             allowed`` or its sealed render could still write or edit the
-            deployment, or if a login selects an application the deployment
-            does not list.
+            deployment.
     """
     seal = RenderSeal.of(host_resolved, layer_rel)
     shared = seal.shared
-    _refuse_unlisted_selection(host_resolved, layer, layer_rel)
     _refuse_login_image_platform(layer, layer_rel)
     if layer.get(LISTS_KEY) == LISTS_OWN:
         rendered = compose_own_render(host_resolved, layer, shared=shared)
