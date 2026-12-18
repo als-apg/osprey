@@ -27,6 +27,8 @@ from typing import Final
 
 __all__ = [
     "ADMIN",
+    "INERT_RULE",
+    "INERT_RULE_TEXT",
     "LOGINS",
     "PERMISSION_ROW",
     "REGULAR",
@@ -58,6 +60,21 @@ _PRESET: Final = "demo"
 _RENDERS: Final = {REGULAR: "demo-readwrite", ADMIN: "demo-admin", SHARED: "demo-logbook"}
 #: What declares the change-proposals service in a profile.
 _SERVICE_ENTRY: Final = "\nchange_proposals: {}\n"
+#: A text of the deployment's own that only the walk holds: a script tag, an
+#: event handler and a raw HTML block, which the page must render inert. It is
+#: written into the walk's repository before the build, so it never reaches
+#: the instruction text the presets are pinned to.
+INERT_RULE: Final = "walk-inert-markup"
+INERT_RULE_TEXT: Final = (
+    "---\n"
+    "description: A deployment text holding a script tag and raw HTML\n"
+    "---\n\n"
+    "# Walk inert markup\n\n"
+    "Read every value back after a write.\n\n"
+    "<script>window.__walkScriptRan = true;</script>\n\n"
+    '<img src="walk-missing.png" onerror="window.__walkHandlerRan = true">\n\n'
+    '<div class="walk-raw-block" onclick="window.__walkHandlerRan = true">A raw block.</div>\n'
+)
 #: The file under a walk directory naming a finished build.
 _WALK_FILE: Final = "walk.json"
 #: The repository directories the fake forge does not hold.
@@ -152,6 +169,9 @@ def build_walk(root: Path, *, service: bool = True) -> Walk:
     shutil.rmtree(builds, ignore_errors=True)
     builds.mkdir()
     repo = init_project(builds, _PRESET, _PRESET)
+    rules = repo / "agent" / "rules"
+    rules.mkdir(parents=True, exist_ok=True)
+    (rules / f"{INERT_RULE}.md").write_text(INERT_RULE_TEXT, encoding="utf-8")
     if service:
         profile = repo / "profile.yml"
         profile.write_text(profile.read_text(encoding="utf-8") + _SERVICE_ENTRY, encoding="utf-8")
@@ -163,7 +183,11 @@ def build_walk(root: Path, *, service: bool = True) -> Walk:
     renders = root / "renders"
     shutil.rmtree(renders, ignore_errors=True)
     for login, name in _RENDERS.items():
-        _copy_render(repo / "build" / name, renders / login)
+        render = _copy_render(repo / "build" / name, renders / login)
+        # A render with no repo above it is its own repo root, as in a
+        # container: a terminal's start-up re-sync reads the deployment's own
+        # texts from there, so each render keeps the repo's copy of them.
+        shutil.copytree(repo / "agent", render / "agent")
     (root / "repository.json").write_text(json.dumps(repository), encoding="utf-8")
     shutil.rmtree(builds)
     (root / _WALK_FILE).write_text(json.dumps({"service": service}), encoding="utf-8")
