@@ -104,7 +104,7 @@ class AMSCMAGProviderAdapter(LiteLLMEmbeddingDelegatingProvider):
             The suffix if it is in :data:`MAG_VENDORS`, else ``None`` (no
             suffix, or one MAG does not know).
         """
-        _, sep, vendor = model_id.rpartition("@")
+        base, sep, vendor = model_id.rpartition("@")
         if not sep:
             return None
         if vendor in MAG_VENDORS:
@@ -112,7 +112,7 @@ class AMSCMAGProviderAdapter(LiteLLMEmbeddingDelegatingProvider):
         normalised = vendor.strip().lower()
         if normalised in MAG_VENDORS and model_id not in _warned_suffixes:
             _warned_suffixes.add(model_id)
-            fixed = f"{model_id.rpartition('@')[0]}@{normalised}"
+            fixed = f"{base}@{normalised}"
             logger.warning(
                 "amsc-mag model id %r has a miswritten vendor suffix; MAG ids are "
                 "lowercase, so it is sent as written with no %s header. Use %r.",

@@ -191,9 +191,17 @@ def _request_headers(provider: str, model_id: str) -> dict[str, str]:
     from osprey.models.provider_registry import get_provider_registry
 
     provider_class = get_provider_registry().get_provider(provider)
-    if provider_class is None:
-        return {}
-    return dict(provider_class.request_headers(model_id))
+    return provider_class.request_headers(model_id) if provider_class is not None else {}
+
+
+def _add_request_headers(kwargs: dict, provider: str, model_id: str) -> None:
+    """Merge *provider*'s request headers for *model_id* into ``kwargs["extra_headers"]``.
+
+    Merged last, so they override any header of the same name already set.
+    """
+    headers = _request_headers(provider, model_id)
+    if headers:
+        kwargs["extra_headers"] = {**kwargs.get("extra_headers", {}), **headers}
 
 
 def execute_litellm_completion(
@@ -274,14 +282,8 @@ def execute_litellm_completion(
         completion_kwargs["user"] = acting_identity()
         completion_kwargs["extra_headers"] = {TAGS_HEADER: attribution_tags()}
 
-    # Provider-specific headers (e.g. AmSC MAG's vendor header). Merged last so
-    # they override any header of the same name set above.
-    routing_headers = _request_headers(provider, model_id)
-    if routing_headers:
-        completion_kwargs["extra_headers"] = {
-            **completion_kwargs.get("extra_headers", {}),
-            **routing_headers,
-        }
+    # Provider-specific headers (e.g. AmSC MAG's vendor header).
+    _add_request_headers(completion_kwargs, provider, model_id)
 
     # Handle extended thinking
     enable_thinking = kwargs.get("enable_thinking", False)
@@ -924,9 +926,7 @@ def check_litellm_health(
         if base_url:
             completion_kwargs["api_base"] = base_url
 
-        routing_headers = _request_headers(provider, model_id)
-        if routing_headers:
-            completion_kwargs["extra_headers"] = routing_headers
+        _add_request_headers(completion_kwargs, provider, model_id)
 
         _ = litellm.completion(**completion_kwargs)
         return True, "API accessible and authenticated"
@@ -999,9 +999,7 @@ def execute_litellm_embedding(
     if _provider_gateway(provider) == LITELLM_GATEWAY:
         embed_kwargs["user"] = acting_identity()
         embed_kwargs["extra_headers"] = {TAGS_HEADER: attribution_tags()}
-    routing_headers = _request_headers(provider, model_id)
-    if routing_headers:
-        embed_kwargs["extra_headers"] = {**embed_kwargs.get("extra_headers", {}), **routing_headers}
+    _add_request_headers(embed_kwargs, provider, model_id)
 
     try:
         response = litellm.embedding(**embed_kwargs)
