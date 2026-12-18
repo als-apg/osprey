@@ -1547,6 +1547,45 @@ def _transcript_volume_sources(config):
     return {"terminals": terminals, "workers": _dispatch_workspaces(config)}
 
 
+#: PostgreSQL's stock ``max_connections``: headroom for the shared services
+#: (ARIEL sync, the qmd export, CLI runs) and the floor for a deployment with
+#: no agents.
+POSTGRES_BASE_CONNECTIONS = 100
+
+#: Connections one agent can hold on the ARIEL store: its search pool and its
+#: read-only pool, both full.
+POSTGRES_CONNECTIONS_PER_AGENT = 13
+
+
+def _resolve_postgres_render_context(config):
+    """Build the ``osprey_postgres`` render context for the ARIEL store template.
+
+    Every web-terminal user and every dispatch worker runs its own ARIEL
+    service with its own pools, so the store's ``max_connections`` grows with
+    the roster: the stock 100 left a 48-user deployment refusing logbook
+    searches. Derived from the same roster and worker inputs the web and
+    dispatch templates render from.
+
+    :param config: Configuration dictionary
+    :type config: dict
+    :return: ``max_connections``
+    :rtype: dict
+    """
+    from osprey.deployment.web_terminals.roster import roster_entries
+
+    config = config or {}
+    web_terminals = (config.get("modules") or {}).get("web_terminals")
+    # People and shared logins alike: every card is a container with an agent.
+    cards = (
+        roster_entries(web_terminals, strict=False)
+        if isinstance(web_terminals, dict) and web_terminals.get("enabled")
+        else []
+    )
+    workers = sum(len(workspace["services"]) for workspace in _dispatch_workspaces(config))
+    agents = len(cards) + workers
+    return {"max_connections": POSTGRES_BASE_CONNECTIONS + POSTGRES_CONNECTIONS_PER_AGENT * agents}
+
+
 def _resolve_archive_render_context(config):
     """Build the ``osprey_archive`` render context for the archive service template.
 
@@ -2825,7 +2864,7 @@ def _connector_block(control_system, connector_type):
 
 
 def _ca_name_servers(config):
-    """The ``<host>:<port>`` a bridge container reaches the baseline target's Channel Access at.
+    """The ``<host>:<port>`` a bridge container reaches the default target's Channel Access at.
 
     A simulator or stand-in baseline is a container this deployment runs, named
     by its compose service on the port its block states; only the first instance,
@@ -2844,11 +2883,11 @@ def _ca_name_servers(config):
         DEFAULT_VA_PORT,
         TARGET_STANDIN,
         TARGET_VA,
-        baseline_target,
+        default_target,
     )
 
     section = config.get("control_system")
-    target = baseline_target(section)
+    target = default_target(section)
     instance = {TARGET_VA: "virtual_accelerator", TARGET_STANDIN: "live_standin"}.get(target)
     if instance is not None:
         if instance not in (config.get("deployed_services") or []):
@@ -3329,6 +3368,8 @@ def _inject_project_metadata(config):
     # same roster, worker and lane inputs their owner templates render from —
     # and its two binds. Injected unconditionally, like every derived key here.
     config_with_labels["osprey_archive"] = _resolve_archive_render_context(config)
+    # The ARIEL store's connection limit, sized to the agents that reach it.
+    config_with_labels["osprey_postgres"] = _resolve_postgres_render_context(config)
     # agent-record's transcript roots, its spool and record binds, its
     # credential files and its loopback port. Every deployment renders it.
     config_with_labels["osprey_agent_record"] = _resolve_agent_record_render_context(config)
@@ -4679,6 +4720,34 @@ def shared_corpus_gid(path):
         return Path(path).expanduser().stat().st_gid
     except (OSError, AttributeError):
         return None
+
+
+def shared_corpus_group_add(path, config=None):
+    """The gid a service lists under ``group_add:`` to share *path*, or ``None``.
+
+    :func:`shared_corpus_gid`, except under rootless podman, where nothing is
+    listed. A rootless container's user namespace maps the deploy user's own
+    group to gid 0 and every other container gid into the user's subordinate
+    range, so the directory's host gid names an unrelated group inside the
+    container, and one outside that range stops the container at
+    ``setgroups``. The web-terminal entrypoint joins the mounted directory's
+    group as the container sees it, which is the grant that holds there.
+
+    The runtime is asked only when there is a gid to list.
+
+    :param path: The corpus directory, or ``None``
+    :type path: str | pathlib.Path | None
+    :param config: The deployment config, for the container runtime it names
+    :type config: dict | None
+    :return: The gid to list, or ``None``
+    :rtype: int | None
+    """
+    from osprey.deployment import runtime_helper
+
+    gid = shared_corpus_gid(path)
+    if gid is None or runtime_helper.runtime_is_rootless(config):
+        return None
+    return gid
 
 
 def _display_path(target, relative_to):

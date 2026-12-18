@@ -145,7 +145,7 @@ from osprey_connectors.errors import (
 )
 from osprey_connectors.posture_store import CONTROL_OWNER_ENV_VAR, WriteVerdict
 from osprey_connectors.refusals import refusal_text
-from osprey_connectors.types import baseline_target
+from osprey_connectors.types import default_target
 from osprey_connectors.workspace import load_osprey_config
 
 logger = logging.getLogger("osprey.mcp_server.tools.channel_write")
@@ -627,7 +627,7 @@ def _write_target(record: control_context.ControlContext | None, section: Any) -
     if record is not None:
         return record.target
     try:
-        return baseline_target(section)
+        return default_target(section)
     except Exception:  # an unnameable target is refused by the verdict, never granted
         logger.warning("Could not name the write's control target", exc_info=True)
         return None

@@ -20,8 +20,9 @@ written to avoid:
 
 Waveform channels take their own path. A trace is not one number, so it is read
 apart from the scalar channels and written into the waveform collection, one
-document per channel per instant, and only on the tail grid: a trace is hundreds
-of samples, and the tail cadence is the density the seeder stores them at.
+document per channel per instant, and only on the waveform grid: a trace is
+hundreds of samples or an image, and ``waveform_cadence_sec`` (the tail cadence
+where it is not stated) is the density the seeder stores them at.
 """
 
 from __future__ import annotations
@@ -34,6 +35,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+import numpy.typing as npt
 
 from osprey_connectors.simulator import VIRTUAL_ACCELERATOR_PORT_KEY
 from osprey_connectors.types import TARGET_VA
@@ -95,9 +97,11 @@ class Recorder:
         if isinstance(addresses, ChannelSet):
             self._addresses = list(addresses.scalars)
             self._waveforms = list(addresses.waveforms)
+            self._stored = dict(addresses.stored)
         else:
             self._addresses = list(addresses)
             self._waveforms = []
+            self._stored = {}
         self._writer = writer
         self._config_path = Path(config_path)
         self._reader = reader if reader is not None else channel_access_reader(settings)
@@ -149,7 +153,7 @@ class Recorder:
                     len(self._addresses),
                     self._settings.cadence_sec,
                     len(self._waveforms),
-                    self._settings.tail_cadence_sec,
+                    self._settings.waveform_grid_s,
                     self._settings.database,
                     self._settings.collection,
                     RECORDED_TARGET,
@@ -225,15 +229,16 @@ class Recorder:
         return True
 
     async def _record_waveforms(self, slot: int) -> bool:
-        """Record the waveform channels, when ``slot`` is a tail-grid instant.
+        """Record the waveform channels, when ``slot`` is an instant of the waveform grid.
 
-        Only the tail grid's own instants are recorded — the ones the seeder
-        stores traces at — so a slot the loop missed is a gap rather than a
-        trace stamped with an instant it was not read at.
+        Only the grid's own instants are recorded — the ones the seeder
+        stores traces at, every ``waveform_cadence_sec`` or, where that is
+        not stated, every tail cadence — so a slot the loop missed is a gap
+        rather than a trace stamped with an instant it was not read at.
         """
         if (
             not self._waveforms
-            or slot % self._settings.tail_cadence_sec != 0
+            or slot % self._settings.waveform_grid_s != 0
             or slot == self._last_waveform_slot
         ):
             return False
@@ -248,7 +253,12 @@ class Recorder:
             )
             return False
         try:
-            await asyncio.to_thread(self._writer.write_waveforms, timestamp, traces)
+            if self._stored:
+                await asyncio.to_thread(
+                    self._writer.write_waveforms, timestamp, traces, self._stored
+                )
+            else:
+                await asyncio.to_thread(self._writer.write_waveforms, timestamp, traces)
         except Exception as exc:  # the same reasoning as a failed sample write
             logger.warning("Failed to store the traces at %s: %s", timestamp.isoformat(), exc)
             return False
@@ -302,12 +312,19 @@ class Recorder:
                     )
         return values
 
-    async def _read_waveforms(self) -> dict[str, list[float]]:
+    async def _read_waveforms(self) -> dict[str, npt.NDArray[Any]]:
+        """The traces that answered, each flat and in the type it was read in.
+
+        No float64 copy and no list is made here: the store reduces a large
+        trace first and lists only what it keeps.
+        """
         raw = await self._reader(self._waveforms)
-        traces: dict[str, list[float]] = {}
+        traces: dict[str, npt.NDArray[Any]] = {}
         for address, value in raw.items():
             try:
-                trace = np.asarray(value, dtype=np.float64).ravel()
+                trace = np.asarray(value).ravel()
+                if trace.dtype.kind not in "biuf":
+                    trace = np.asarray(value, dtype=np.float64).ravel()
             except (TypeError, ValueError):
                 trace = None
             if trace is None or trace.size == 0:
@@ -321,7 +338,7 @@ class Recorder:
                         value,
                     )
                 continue
-            traces[address] = trace.tolist()
+            traces[address] = trace
         return traces
 
 

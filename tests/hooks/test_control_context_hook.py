@@ -64,7 +64,7 @@ WITH_STANDIN = {
 
 REAL = f'"{KIND_BANNERS["real"]}"'
 REHEARSAL = f'"{KIND_BANNERS["rehearsal"]}"'
-SIMULATOR = f'"{KIND_BANNERS["simulator"]}"'
+SIMULATOR = f'"{KIND_BANNERS["virtual"]}"'
 
 #: The same two-machine deployment whose login tier caps writes at asked.
 TIER_ASKED = {

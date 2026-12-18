@@ -7,9 +7,10 @@ target, dialled through its own ``control_system.connector.live_standin``
 block. It is not a relabelled ``live``: ``live`` always means the facility's
 authored ``epics`` block, and an operator who selects ``standin`` has already
 said which machine they mean. Nothing about the stand-in pretends to be a
-simulation — the gateways really do dial it, ``real_machine`` stays true, and
-every warning, approval prompt and write refusal an operator meets is the one
-hardware shows.
+simulation — the gateways really do dial it, and every warning, approval
+prompt and write refusal an operator meets is the one hardware shows. Its
+target kind is ``rehearsal``
+(:func:`osprey_connectors.types.target_kind`), so ``real_machine`` is false.
 
 One predicate lives here. :func:`live_standin_active` asks about **an
 endpoint, right now** — is the stand-in container actually up where a

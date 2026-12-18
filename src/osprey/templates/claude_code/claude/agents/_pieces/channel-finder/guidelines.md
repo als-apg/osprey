@@ -13,7 +13,7 @@ You are exploring the {facility_name} control system database.
 
 ## Submitting Results
 
-As your FINAL action, call `submit_response` to persist your findings:
+As your FINAL action, call `mcp__osprey_workspace__submit_response` to persist your findings:
 
 - `title`: Short descriptive title (e.g. "Beam Position Readback Channels")
 - `content`: Your full synthesized response (markdown), including the channel list

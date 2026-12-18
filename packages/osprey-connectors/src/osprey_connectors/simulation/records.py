@@ -24,6 +24,7 @@ from typing import Literal, NotRequired, Required, TypedDict
 
 __all__ = [
     "AddressesDocument",
+    "AlarmLimitsRecord",
     "ArchiverEvent",
     "ChannelRecord",
     "CouplingTerm",
@@ -131,6 +132,13 @@ class MomentaryRecord(TypedDict):
     for_s: float
 
 
+class AlarmLimitsRecord(TypedDict, total=False):
+    """An ``alarm_limits`` seed: the ``[low, high]`` of each band, a null side open."""
+
+    warning: Sequence[float | None]
+    alarm: Sequence[float | None]
+
+
 class SeedRecord(TypedDict, total=False):
     """One channel's seed in ``seeds.json``.
 
@@ -143,6 +151,7 @@ class SeedRecord(TypedDict, total=False):
     noise: NoiseRecord
     drift: _WanderRecord
     clamp: Sequence[float | None]
+    alarm_limits: AlarmLimitsRecord
     linear: Mapping[str, float | LinearTerm]
     gate: GateRecord
     pulse: PulseRecord

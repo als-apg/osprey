@@ -316,7 +316,7 @@ def built(scaffold: ModuleType, monkeypatch: pytest.MonkeyPatch) -> list[dict[st
     ("target", "kind", "gateways"),
     [("standin", "live_standin", False), ("live", "epics", True)],
 )
-def test_in_a_container_only_the_baseline_target_drops_its_gateways(
+def test_in_a_container_only_the_default_target_drops_its_gateways(
     monkeypatch: pytest.MonkeyPatch,
     built: list[dict[str, Any]],
     target: str,

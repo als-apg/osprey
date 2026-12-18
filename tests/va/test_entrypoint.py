@@ -249,7 +249,7 @@ class TestTheInstance:
         with pytest.raises(SystemExit, match="VA_INSTANCE"):
             entrypoint.main()
 
-    @pytest.mark.parametrize("value", ["", "inprocess", "virtual-accelerator", "sandbox"])
+    @pytest.mark.parametrize("value", ["", "in_process", "virtual-accelerator", "sandbox"])
     @pytest.mark.usefixtures("served", "recorded")
     def test_an_unknown_instance_is_refused(
         self, monkeypatch: pytest.MonkeyPatch, value: str
@@ -262,7 +262,7 @@ class TestTheInstance:
     def test_the_instances_are_the_composites_served_ones(self) -> None:
         from osprey_connectors.simulation.composite import _INSTANCES
 
-        assert set(entrypoint.VA_INSTANCES) == set(_INSTANCES) - {"inprocess"}
+        assert set(entrypoint.VA_INSTANCES) == set(_INSTANCES) - {"in_process"}
 
 
 class TestTheTick:

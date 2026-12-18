@@ -72,7 +72,8 @@ PANELS_PACKAGE = REPO / "packages" / "osprey-panels"
 SOURCES = (REPO / "src", FACILITY_PACKAGE / "src", PANELS_PACKAGE / "src")
 
 #: Third-party import roots the description may use (ruling 3), each with its
-#: distribution. The mml import layer additionally gets :data:`MML_DEPENDENCIES`.
+#: distribution. The mml import layer additionally gets :data:`MML_DEPENDENCIES`, the
+#: pyaml import layer :data:`PYAML_DEPENDENCIES`.
 DESCRIPTION_DEPENDENCIES: Mapping[str, str] = {
     "pydantic": "pydantic (ruling 3)",
     "yaml": "PyYAML (ruling 3)",
@@ -88,6 +89,15 @@ MML_DEPENDENCIES: Mapping[str, str] = {
 
 #: The description modules the ``mml`` extra serves.
 MML_PREFIX = "osprey_facility.layers.mml"
+
+#: The ``pyaml`` extra of the description (ruling 3), for ``osprey_facility.layers.pyaml``.
+PYAML_DEPENDENCIES: Mapping[str, str] = {
+    "pyaml": "accelerator-middle-layer-apg (ruling 3, pyaml extra)",
+    "at": "accelerator-toolbox (ruling 3, pyaml extra)",
+}
+
+#: The description modules the ``pyaml`` extra serves.
+PYAML_PREFIX = "osprey_facility.layers.pyaml"
 
 #: Third-party import roots the panel engine may use besides the standard library: the
 #: validator of its vendored Screen-IR schema (ruling 8), the dependency ``osprey-panels``
@@ -426,6 +436,8 @@ def allowed_third_party(module: str) -> Mapping[str, str]:
     """The third-party import roots ``module``'s package allows besides the stdlib."""
     if module == MML_PREFIX or module.startswith(MML_PREFIX + "."):
         return {**DESCRIPTION_DEPENDENCIES, **MML_DEPENDENCIES}
+    if module == PYAML_PREFIX or module.startswith(PYAML_PREFIX + "."):
+        return {**DESCRIPTION_DEPENDENCIES, **PYAML_DEPENDENCIES}
     return DESCRIPTION_DEPENDENCIES
 
 
@@ -527,6 +539,10 @@ def test_the_description_sets_are_what_osprey_facility_declares() -> None:
     extra = {_distribution(r) for r in project["optional-dependencies"]["mml"]}
     assert extra == _distributions(MML_DEPENDENCIES), (
         "osprey-facility's mml extra and MML_DEPENDENCIES differ"
+    )
+    extra = {_distribution(r) for r in project["optional-dependencies"]["pyaml"]}
+    assert extra == _distributions(PYAML_DEPENDENCIES), (
+        "osprey-facility's pyaml extra and PYAML_DEPENDENCIES differ"
     )
 
 

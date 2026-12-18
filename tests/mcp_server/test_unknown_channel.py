@@ -33,7 +33,7 @@ from tests.mcp_server.conftest import (
 
 UNKNOWN = "NO:SUCH:CHANNEL"
 
-ACTIVE_TARGET = {"name": "va", "label": KIND_BANNERS["simulator"]}
+ACTIVE_TARGET = {"name": "va", "label": KIND_BANNERS["virtual"]}
 
 SUGGESTIONS = [
     "Nothing was read from or written to this address.",

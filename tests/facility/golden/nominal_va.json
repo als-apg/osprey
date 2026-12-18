@@ -10431,7 +10431,7 @@
       "nominal": "TRUE"
     },
     "SR:VAC:GAUGE:SR03:PRESSURE:RB": {
-      "nominal": 2.722e-10
+      "nominal": 4e-09
     },
     "SR:VAC:GAUGE:SR03:RESET:SP": {
       "nominal": "FALSE"

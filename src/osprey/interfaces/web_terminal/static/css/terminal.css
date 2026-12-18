@@ -673,7 +673,7 @@ html:not([data-control-target="off"]) .sidebar-target {
   border-style: dashed;
 }
 
-.sidebar-target .control-target-chip[data-target-kind="simulator"] {
+.sidebar-target .control-target-chip[data-target-kind="virtual"] {
   border-style: dotted;
 }
 
@@ -1098,7 +1098,7 @@ html[data-sidebar="collapsed"] .sidebar-target :is(
    banner; the state it carries is what makes it worth looking at.
 
    Everything is keyed off four data attributes the chip module sets —
-   `data-target-kind` (real | rehearsal | simulator, GET's `machine_kind`),
+   `data-target-kind` (real | rehearsal | virtual, GET's `machine_kind`),
    `data-state` (off | asked | allowed | locked), `data-enforceable`,
    `data-pending` — so no colour name and no state word lives in the JS.
 
@@ -1610,7 +1610,7 @@ html[data-sidebar="collapsed"] .sidebar-target :is(
 
 /* A simulator is the unremarkable case: it drops to the secondary weight so
    the eye skips it. */
-.ctc-row[data-target-kind="simulator"] .ctc-name {
+.ctc-row[data-target-kind="virtual"] .ctc-name {
   color: var(--text-secondary);
   font-weight: var(--weight-regular);
 }
@@ -1628,7 +1628,7 @@ html[data-sidebar="collapsed"] .sidebar-target :is(
   --machine-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10' stroke-dasharray='3.2 3'/%3E%3Cpath d='M22 12h-4M6 12H2M12 6V2M12 22v-4'/%3E%3C/svg%3E"); /* hygiene-allow-color: mask alpha only, never painted */
 }
 
-[data-target-kind="simulator"] {
+[data-target-kind="virtual"] {
   --machine-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 12c2.5-7 5-7 7.5 0s5 7 7.5 0 3.5-5 5-3'/%3E%3C/svg%3E"); /* hygiene-allow-color: mask alpha only, never painted */
 }
 

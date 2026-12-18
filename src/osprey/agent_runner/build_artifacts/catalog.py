@@ -2536,7 +2536,7 @@ _HELPER_PIECES: tuple[InstructionPiece, ...] = (
         "helper-logbook-attachments-hand-back",
         LOGBOOK_HELPERS,
         f"{_HELPER_DIR}/logbook-attachments/view-hand-back.md",
-        "The logbook helpers' reply names every picture they viewed.",
+        "A logbook helper answers the operator's whole question, and its reply names every picture it viewed.",
         condition="logbook-attachment-view",
         continues="helper-logbook-attachments",
     ),

@@ -133,6 +133,9 @@ class BaseProvider(ABC):  # noqa: B024 - every endpoint has a "not served" defau
             ``dimensions`` by truncating each returned vector and
             L2-renormalising it. Callers send ``dimensions`` only to a provider
             that declares this. False by default.
+        usage_per_chunk: Whether the OpenAI-protocol route reports token usage
+            on every stream chunk when asked; the translation proxy then asks,
+            so a streamed reply starts with the prompt size. False by default.
 
     Embedding Attributes:
         default_embedding_model_id: Default embedding model for templates.
@@ -200,6 +203,10 @@ class BaseProvider(ABC):  # noqa: B024 - every endpoint has a "not served" defau
     # max_tokens to each route's own parameter for the models it recognises; an
     # endpoint that refuses max_tokens outright declares the parameter it takes.
     max_tokens_param: str = "max_tokens"
+    # Whether the OpenAI route reports token usage on every stream chunk when
+    # asked (vLLM's ``stream_options.continuous_usage_stats``). The translation
+    # proxy asks for it so a streamed reply starts with the prompt size.
+    usage_per_chunk: bool = False
 
     # Provider facts. Every built-in adapter states each one in its own class body.
     api_key_env_var: str | None = None

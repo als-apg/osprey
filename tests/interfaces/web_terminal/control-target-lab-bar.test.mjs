@@ -153,7 +153,7 @@ const rowOf = (o) => ({
 const STANDIN = {
   target: 'standin',
   label: 'Rehearsal — nothing moves',
-  short_label: 'STAND-IN',
+  short_label: 'REHEARSAL',
   machine_kind: 'rehearsal',
   endpoint: 'standin-gw:5064',
   real_machine: true,

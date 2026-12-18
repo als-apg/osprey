@@ -1479,7 +1479,7 @@ def _stage_the_queue_tools(
 
 
 def _switch_on_for_this_login() -> None:
-    """Turn this login's switch on for the baseline target, in the record the tools read.
+    """Turn this login's switch on for the default target, in the record the tools read.
 
     The tier above allows writes; the switch is the other half of the verdict
     the queue tools ask before they relay a start. Written through the
@@ -1488,9 +1488,9 @@ def _switch_on_for_this_login() -> None:
     :func:`_stage_the_queue_tools` bound for this test alone.
     """
     from osprey_connectors import control_context
-    from osprey_connectors.types import baseline_target
+    from osprey_connectors.types import default_target
 
-    target = baseline_target({"writes": "allowed"})
+    target = default_target({"writes": "allowed"})
     control_context.invalidate_cache()
     path = control_context.record_path()
     assert path is not None, "the control-context record path did not resolve"

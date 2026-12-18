@@ -132,8 +132,8 @@ _PHRASES: dict[str, str] = {
 #: The words a machine kind adds to a phrase.
 KIND_WORDS: dict[str, str] = {
     "real": "the live machine",
-    "rehearsal": "the rehearsal machine",
-    "simulator": "the simulator",
+    "rehearsal": "the stand-in",
+    "virtual": "the virtual accelerator",
 }
 
 #: Path spellings of the posture store: the state directory part and the record file.

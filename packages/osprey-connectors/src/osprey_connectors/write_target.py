@@ -33,7 +33,7 @@ from osprey_connectors import control_context, posture_store
 from osprey_connectors.types import (
     CONTROL_TARGETS,
     TARGET_LIVE,
-    baseline_target,
+    default_target,
     published_machine_kind,
 )
 
@@ -51,7 +51,7 @@ logger = logging.getLogger(__name__)
 KIND_BANNERS: dict[str, str] = {
     "real": "Live — writes move hardware",
     "rehearsal": "Rehearsal — nothing moves",
-    "simulator": "Simulator — nothing moves",
+    "virtual": "Virtual — nothing moves",
 }
 
 #: The write list a deployment with no rendered ``write_tools`` falls back to.
@@ -215,7 +215,7 @@ def _lane_block(config: object, lane_key: str) -> Mapping[str, object]:
 
 def _rendered_lanes(config: object) -> list[tuple[str, str]]:
     """``[(lane key, the target it serves)]`` in render order; lane one always present."""
-    baseline = baseline_target(_section(config))
+    baseline = default_target(_section(config))
     lanes: list[tuple[str, str]] = []
     for key in _LANE_KEYS:
         block = _lane_block(config, key)
@@ -259,7 +259,7 @@ def _session_machine(
         stamped = posture_store.stamped_agent_data_root() is not None
     if status != "missing" or not stamped:
         return UNRESOLVED
-    return baseline_target(_section(config))
+    return default_target(_section(config))
 
 
 def write_target_for_tool(
@@ -328,8 +328,8 @@ def frame_target(
     """C-FRAME's ``target``: ``{key, machine_kind, kind_words}``, or ``None``.
 
     ``None`` for a call that writes nothing and for one that cannot be placed.
-    The kind is the published one (C-KIND), so a ``standin`` the controls
-    server has not vouched for reads as the real machine.
+    The kind is the published one (C-KIND), or the configuration's where no
+    controls server runs.
 
     Args:
         target: An answer of :func:`write_target_for_tool`.
@@ -337,7 +337,7 @@ def frame_target(
     """
     if not isinstance(target, str):
         return None
-    kind: Literal["real", "rehearsal", "simulator"] = published_machine_kind(
+    kind: Literal["real", "rehearsal", "virtual"] = published_machine_kind(
         target, state_dir=state_dir
     )
     return {"key": target, "machine_kind": kind, "kind_words": KIND_BANNERS[kind]}

@@ -1,0 +1,39 @@
+<div class="osprey-diagram">
+<svg viewBox="0 0 960 300" role="img" aria-labelledby="deployment-sizing-title deployment-sizing-desc">
+  <title id="deployment-sizing-title">What a deployment needs</title>
+  <desc id="deployment-sizing-desc">A deployment's hardware is three parts: the shared services, which cost a fixed amount; one container per user, which costs about 1 GiB while the user is signed in and about 2 to 2.4 GiB while they chat; and the model host, which is either a hosted API or GPUs on site.</desc>
+  <defs>
+    <marker id="deployment-sizing-arr" viewBox="0 0 8 6" refX="7" refY="3" markerWidth="8" markerHeight="6" orient="auto-start-reverse">
+      <polygon points="0,0 8,3 0,6" fill="context-stroke"/>
+    </marker>
+  </defs>
+
+  <!-- the OSPREY host -->
+  <rect class="nb-in" x="16" y="16" width="600" height="268" rx="8"/>
+  <text class="ta" x="32" y="40">OSPREY host: CPU, RAM, disk</text>
+
+  <!-- shared services -->
+  <rect class="nb" x="40" y="64" width="240" height="180" rx="6"/>
+  <text class="tn" x="160" y="104" text-anchor="middle">Shared services</text>
+  <text class="ts" x="160" y="128" text-anchor="middle">fixed, whatever the user count</text>
+  <text class="ts" x="160" y="168" text-anchor="middle">minimal: under 1 GiB</text>
+  <text class="ts" x="160" y="188" text-anchor="middle">full: 5–12 GiB</text>
+
+  <!-- per-user containers -->
+  <rect class="nb" x="336" y="88" width="240" height="156" rx="6"/>
+  <rect class="nb" x="328" y="76" width="240" height="156" rx="6"/>
+  <rect class="nb-foc" x="320" y="64" width="240" height="156" rx="6"/>
+  <text class="tn" x="440" y="104" text-anchor="middle">One container per user</text>
+  <text class="ts" x="440" y="128" text-anchor="middle">× number of users</text>
+  <text class="ts" x="440" y="168" text-anchor="middle">signed in: about 1 GiB</text>
+  <text class="ts" x="440" y="188" text-anchor="middle">chatting: about 2–2.4 GiB</text>
+
+  <!-- model host -->
+  <line class="e" x1="576" y1="150" x2="688" y2="150" marker-end="url(#deployment-sizing-arr)"/>
+  <rect class="nb" x="696" y="64" width="248" height="180" rx="6"/>
+  <text class="tn" x="820" y="104" text-anchor="middle">Model host</text>
+  <text class="ts" x="820" y="128" text-anchor="middle">sized separately</text>
+  <text class="ts" x="820" y="168" text-anchor="middle">hosted API: nothing on site</text>
+  <text class="ts" x="820" y="188" text-anchor="middle">open model: GPUs on site</text>
+</svg>
+</div>

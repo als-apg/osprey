@@ -75,6 +75,8 @@ class VLLMProviderAdapter(BaseProvider):
     supports_native_structured_output = (
         True  # vLLM enforces response_format json_schema via constrained decoding
     )
+    # vLLM reports usage on every stream chunk under stream_options.continuous_usage_stats.
+    usage_per_chunk = True
 
     def execute_completion(
         self,

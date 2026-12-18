@@ -41,13 +41,19 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 MML_TREE = REPO_ROOT / "tests" / "fixtures" / "mml" / "synthetic"
 MAPPING = "imported/mml/mapping.yaml"
 
-#: A phase's duration as the reporter prints it, e.g. ``(0.1s)`` or ``(12ms)``.
-_DURATION = re.compile(r"\(\d+(\.\d+)?(ms|s|m)\)")
+#: A phase's duration as the reporter prints it, e.g. ``(0.1s)``, ``(12ms)`` or,
+#: past a minute, ``(1m19s)``.
+_DURATION = re.compile(r"\((\d+m\d{2}s|\d+(\.\d+)?(ms|s|m))\)")
 
 
 def _normalised(text: str) -> str:
     """*text* with every phase duration masked to ``(<t>)``."""
     return _DURATION.sub("(<t>)", text)
+
+
+@pytest.mark.parametrize("duration", ["(12ms)", "(0.1s)", "(43.6s)", "(1m19s)", "(12m05s)"])
+def test_every_duration_the_reporter_prints_is_masked(duration: str) -> None:
+    assert _normalised(f"  · compose files {duration}\n") == "  · compose files (<t>)\n"
 
 
 #: What every build of the demo prints on stdout before its facility is built.

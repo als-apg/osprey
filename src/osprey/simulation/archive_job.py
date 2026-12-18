@@ -273,6 +273,35 @@ def execute(
     return operation(request, Path(project_dir), config, store, emit or (lambda event: None))
 
 
+def _knobs_this_seed_takes(stated: Mapping[str, Any], knobs_type: type) -> dict[str, Any]:
+    """The request's knobs, without one this image's seed does not have.
+
+    The host states every knob it knows. An image whose osprey-connectors is
+    older than a knob cannot honour it: left at its default, the knob asks for
+    what that seed does anyway and is dropped; moved, the seed is refused.
+
+    Raises:
+        ValueError: The request moves a knob this image's seed does not have.
+    """
+    import dataclasses
+
+    from osprey.cli.build_profile_archiver import VAArchiverConfig
+
+    known = {field.name for field in dataclasses.fields(knobs_type)}
+    moved = sorted(
+        name
+        for name, value in stated.items()
+        if name not in known and value != getattr(VAArchiverConfig, name, None)
+    )
+    if moved:
+        raise ValueError(
+            f"The profile sets va_archiver.{', va_archiver.'.join(moved)}, and the "
+            "osprey-connectors in the simulator's image is from before that key. "
+            "Rebuild the image with `osprey build`."
+        )
+    return {name: value for name, value in stated.items() if name in known}
+
+
 def _seed_base(
     request: Mapping[str, Any],
     project_dir: Path,
@@ -290,7 +319,7 @@ def _seed_base(
         waveform_collection,
     )
 
-    knobs = SeedKnobs(**request["knobs"])
+    knobs = SeedKnobs(**_knobs_this_seed_takes(request["knobs"], SeedKnobs))
     knobs.validate()
     last = [float("-inf")]
 

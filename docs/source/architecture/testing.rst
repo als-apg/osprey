@@ -405,6 +405,9 @@ keys a developer has exported.
        basic: the stack works and a simple workflow goes through. Tier 2,
        benchmark: a harder task a capable model may still miss. The text
        fields say in plain words what the operator asks and what passes.
+       Tier 1 is built so Haiku passes every test on its first attempt: a
+       Tier 1 test runs on the model the project was built with, Haiku in
+       CI, and carries no ``flaky`` marker.
      - the benchmark board, which runs only these tests; collection refuses an
        incomplete marker
    * - ``harness_benchmark``
@@ -438,7 +441,8 @@ test (``tests/benchmark/test_matrix_lanes.py``). Every test under
      - the conftest that installs the stub
    * - ``flaky``
      - Rerun on failure, for nondeterminism outside the process: model sampling
-       in e2e, OS event delivery in a watcher test. Not for a flaky unit test.
+       in e2e, OS event delivery in a watcher test. Not for a flaky unit test,
+       and not for a Tier 1 test, which collection refuses.
      - pytest-rerunfailures; the board turns reruns off
    * - ``xdist_group``
      - Pins a set of files to one worker, for example everything that starts a

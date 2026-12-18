@@ -203,7 +203,7 @@
 
    **Is an IOC alive**
       | *Asks:* Is the storage-ring IOC, sim-SR, alive?
-      | *Passes if:* reads ca:SIM:SR:HEARTBEAT and answers alive
+      | *Passes if:* looks up sim-SR's server record or the fleet filtered to it; answers alive
 
    **Rehearse, then apply live**
       | *Asks:* Rehearse this trim on the simulator, then apply it to the live machine; later, what am I pointed at?

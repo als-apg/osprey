@@ -1096,7 +1096,7 @@ class BlueskyConfig:
     controls track.
 
     Set ``True`` and the build renders two SIBLING service blocks: lane 1 stays
-    ``services.bluesky`` and serves the deployment baseline target, and lane 2
+    ``services.bluesky`` and serves the deployment default target, and lane 2
     lands at ``services.bluesky_va`` or ``services.bluesky_live`` — named for the
     target it serves, never for its index. Lane identity is fixed at render
     time; the bridge never learns the deployment's current target. Lane 2 gets

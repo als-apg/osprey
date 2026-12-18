@@ -1,6 +1,6 @@
 ## Handing Back
 
-`submit_response` files your answer as an artifact and returns its `artifact_id`.
+`mcp__osprey_workspace__submit_response` files your answer as an artifact and returns its `artifact_id`.
 The artifact is the deliverable. Your reply to the parent is a pointer to it, not
 a copy of it: the parent shows it to the user by focusing it in the gallery, and
 reads it with `artifact_read` only when the next step needs the detail. Your

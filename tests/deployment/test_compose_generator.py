@@ -2748,9 +2748,10 @@ def test_find_service_config_resolves_flat_names_only() -> None:
 # `ariel-postgres` resolvable via an explicit network alias, or every in-network
 # DSN consumer breaks with "could not translate host name".
 # ---------------------------------------------------------------------------
-def _render_postgres_template(project_name: str) -> str:
+def _render_postgres_template(project_name: str, max_connections: int = 100) -> str:
     template = _packaged_compose_template("services/postgresql/docker-compose.yml.j2")
     return template.render(
+        osprey_postgres={"max_connections": max_connections},
         services={"postgresql": {"port_host": 5432}},
         deployment={},
         system={"timezone": "UTC"},
@@ -2815,6 +2816,7 @@ def test_postgres_image_follows_env_config_default_chain() -> None:
         system={"timezone": "UTC"},
         osprey_labels={"project_name": "p", "project_root": "/r/p"},
         osprey_ports=_layout_ports_for(),
+        osprey_postgres={"max_connections": 100},
         upstream_images=resolve_upstream_images({}),
         osprey_version="",
     )
@@ -7306,7 +7308,7 @@ def test_limits_mount_absent_for_an_unchecked_armed_deployment_whose_file_is_abs
 def test_limits_mount_refuses_when_only_the_armed_target_checks_limits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The baseline target checks limits while another configured target does not.
+    """The default target checks limits while another configured target does not.
 
     The tier is target-blind, so an ``allowed`` render can write to the VA,
     which checks limits; the lane that opens the database is the VA's, so the

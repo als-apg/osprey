@@ -1713,7 +1713,10 @@ async def _open_readonly_pool(
         be opened (``None`` too when there is no login to open).
     """
     from osprey.services.ariel_search.config import READONLY_URI_KEY
-    from osprey.services.ariel_search.database.connection import create_connection_pool
+    from osprey.services.ariel_search.database.connection import (
+        READ_ONLY_POOL_MAX_SIZE,
+        create_connection_pool,
+    )
     from osprey.services.ariel_search.exceptions import StoreSilentError
 
     readonly_uri = config.database.readonly_uri
@@ -1725,7 +1728,10 @@ async def _open_readonly_pool(
         return None, None
     try:
         pool = await create_connection_pool(
-            config.database, uri=readonly_uri, max_size=3, deadline_s=store_deadline_s
+            config.database,
+            uri=readonly_uri,
+            max_size=READ_ONLY_POOL_MAX_SIZE,
+            deadline_s=store_deadline_s,
         )
         return pool, None
     except StoreSilentError:

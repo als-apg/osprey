@@ -191,6 +191,32 @@ class TestArchiverDownsampleAggregates:
         assert result["time_range"]["end"] == "2026-02-19T12:40:00Z"
 
     @pytest.mark.asyncio
+    async def test_a_reduced_waveform_s_dataset_states_its_reduction(self, art_store):
+        """The traces of a waveform the archive stores as block means have the
+        stored shape, and the dataset says so beside them."""
+        reduction = {"shape": [3, 5], "stored_shape": [2, 3], "factors": [2, 2], "values": "mean"}
+        stamps = [f"2026-02-19T12:{i:02d}:00Z" for i in range(3)]
+        data = _make_new_format_series_data(
+            {"CAM:image": (stamps, [[1.0] * 6] * 3), "PV:CH0": (stamps, [1.0, 2.0, 3.0])}
+        )
+        data["series"]["CAM:image"]["reduction"] = reduction
+        entry = art_store.save_data(
+            tool="archiver_read",
+            data=data,
+            title="A reduced image",
+            description="A reduced image",
+            summary={},
+            access_details={},
+            category="archiver_data",
+        )
+
+        result = json.loads(await _get_archiver_downsample()(artifact_id=entry.id))
+
+        by_channel = {dataset["channel"]: dataset for dataset in result["datasets"]}
+        assert by_channel["CAM:image"]["reduction"] == reduction
+        assert "reduction" not in by_channel["PV:CH0"]
+
+    @pytest.mark.asyncio
     async def test_totals_are_summed_over_every_channel(self, staggered_entry):
         fn = _get_archiver_downsample()
         result = json.loads(await fn(artifact_id=staggered_entry.id))

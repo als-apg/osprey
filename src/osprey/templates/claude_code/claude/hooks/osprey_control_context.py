@@ -45,7 +45,7 @@ something the agent's own context does not already hold:
 target: va  gen: 2
 writes: live=off va=asked
 positions: off="the next write is refused until the chip moves the switch" asked="a person approves the next write" allowed="the login's switch position approves the next write; limits still apply"
-machines: live="Live — writes move hardware" va="Simulator — nothing moves"
+machines: live="Live — writes move hardware" va="Virtual — nothing moves"
 ```
 
 At a session start (``startup``, ``resume``, ``clear`` and ``compact`` alike:
@@ -59,7 +59,7 @@ a machine's words moved since the last emission for this session, marked
 target: live  gen: 3  (was va)
 writes: live=allowed (was off) va=asked
 positions: off="the next write is refused until the chip moves the switch" asked="a person approves the next write" allowed="the login's switch position approves the next write; limits still apply"
-machines: live="Live — writes move hardware" va="Simulator — nothing moves"
+machines: live="Live — writes move hardware" va="Virtual — nothing moves"
 ```
 
 An unchanged prompt injects nothing. Nothing in the block asks the agent to do
@@ -101,7 +101,7 @@ file at all stays silent: there is nothing to describe.
 
 ``machines`` names each target by the words the operator sees for it, keyed by
 the same raw key: ``"Live — writes move hardware"``, ``"Rehearsal —
-nothing moves"`` or ``"Simulator — nothing moves"``. The kind comes from the
+nothing moves"`` or ``"Virtual — nothing moves"``. The kind comes from the
 controls server's published report (``osprey_target_state.published_machine_kind``), so the
 stand-in reads ``Rehearsal — nothing moves`` only while this deployment has it
 stood up; a ``standin`` that is not reads as the real machine.
@@ -191,7 +191,7 @@ _RECORD_UNAVAILABLE = "record_unavailable"
 MACHINE_WORDS = {
     "real": "Live — writes move hardware",
     "rehearsal": "Rehearsal — nothing moves",
-    "simulator": "Simulator — nothing moves",
+    "virtual": "Virtual — nothing moves",
 }
 
 #: What the target line says when the record exists but cannot be read.
@@ -274,7 +274,9 @@ def current_state(hook_input):
     writes = {}
     machines = {}
     for target in sorted(_target_state.session_types(section)):
-        verdict = _target_state.write_verdict(section, target, owner=login, hook_input=hook_input)
+        verdict = _target_state.write_verdict(
+            section, target, owner=login, hook_input=hook_input, config=config
+        )
         if record is None and verdict.reason == _SWITCH_OFF_REASON:
             # A record the reader rejected is not a record with the switch off.
             writes[target] = f"{WRITES_REFUSED}:{_RECORD_UNAVAILABLE}"

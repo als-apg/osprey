@@ -87,7 +87,7 @@ describe('the rows of the summary', () => {
       'Evaluations',
       'At the end',
     ]);
-    expect(value(table, 'machine')).toBe('Simulator');
+    expect(value(table, 'machine')).toBe('Virtual');
     expect(value(table, 'environment')).toBe('Injector');
     expect(value(table, 'objective')).toBe('Maximise Charge');
     const knobs = [...table.querySelectorAll('dd[data-row="knob"]')];

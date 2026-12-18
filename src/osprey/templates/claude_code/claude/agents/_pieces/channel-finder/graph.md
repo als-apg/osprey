@@ -137,7 +137,7 @@ satisfy the question — all of them, and nothing besides.
 ## Report Format
 
 Close every report with the definitive list — the same addresses you pass to
-`submit_response` as `entry_ids`:
+`mcp__osprey_workspace__submit_response` as `entry_ids`:
 
 **Channels found**:
 - one fullPv per line

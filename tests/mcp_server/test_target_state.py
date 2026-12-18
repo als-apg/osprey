@@ -269,7 +269,7 @@ class TestMachineKindRoundTrip:
     def test_each_published_kind_is_kept_exactly(self):
         meta = {
             name: {**TARGETS_META[name], "machine_kind": kind}
-            for name, kind in (("live", "real"), ("va", "simulator"), ("standin", "rehearsal"))
+            for name, kind in (("live", "real"), ("va", "virtual"), ("standin", "rehearsal"))
         }
         target_state.write_server_record(meta, server_pid=1234)
 
@@ -656,7 +656,7 @@ class TestDisplayOnlyReport:
                             "allowed": True,
                             "position": "allowed",
                             "reason": None,
-                            "kind": "simulator",
+                            "kind": "virtual",
                         },
                     },
                 }
@@ -845,13 +845,13 @@ class TestServerStartClaimsTheRecord:
         self, control_context_root, write_control_context
     ):
         """An unswitched record follows a deployment baselined on the simulator in process."""
-        from osprey_connectors.types import baseline_target
+        from osprey_connectors.types import default_target
 
         section = {"connector": {"epics": {"gateways": {"read_only": {"address": "gw"}}}}}
         write_control_context(control_context_root, target="live", generation=0, owned_by=None)
 
         claimed = server_context.claim_control_context(
-            baseline=baseline_target(section), targets=CONTROL_TARGETS
+            baseline=default_target(section), targets=CONTROL_TARGETS
         )
 
         assert claimed is not None
@@ -873,13 +873,13 @@ class TestServerStartClaimsTheRecord:
         self, control_context_root, write_control_context
     ):
         """The record outlives a rebuild; the target it was switched to may not."""
-        from osprey_connectors.types import baseline_target, configured_targets
+        from osprey_connectors.types import configured_targets, default_target
 
         section: dict = {}  # the simulator in process, and no other target
         write_control_context(control_context_root, target="standin", generation=2, owned_by=None)
 
         claimed = server_context.claim_control_context(
-            baseline=baseline_target(section), targets=configured_targets(section)
+            baseline=default_target(section), targets=configured_targets(section)
         )
 
         assert claimed is not None

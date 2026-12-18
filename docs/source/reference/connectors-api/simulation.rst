@@ -34,6 +34,8 @@ neither numpy nor lume; the heavier modules are imported by their own names.
 
 .. automodule:: osprey_connectors.simulation.topoff
 
+.. automodule:: osprey_connectors.simulation.alarms
+
 .. automodule:: osprey_connectors.simulation.texture
 
 .. automodule:: osprey_connectors.simulation.composite

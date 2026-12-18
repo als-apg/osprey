@@ -16,5 +16,5 @@ va_archiver:
   host: localhost
 
 config:
-  control_system.connector.virtual_accelerator.serving: served
+  control_system.connector.virtual_accelerator.serving: container
   archiver.type: mongodb_archiver

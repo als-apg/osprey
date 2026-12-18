@@ -1,4 +1,5 @@
 - View a picture with `attachment_view` (only one whose summary says `viewable: true`) when the question asks what a plot or screenshot shows, or when `matched_attachment_ids` names it or `matched_via` contains `image`.
+- A picture is part of its entry, as its text is: viewing it is reading the source, not interpreting it.
 - When an entry matches the question but its text does not give the answer, and it has a viewable picture with no caption, view that picture once before you report the answer missing: a value the text leaves out is often only in a plot's title, labels or legend.
 - View at most 3 pictures per search round and 8 per task unless the user asks for more.
 - If any attachment_view result says `[image not sent`, this route cannot show you pictures: do not call attachment_view again in this task; use caption and visible_text from the summaries, and say which pictures you could not see.

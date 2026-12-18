@@ -317,12 +317,12 @@ def test_the_write_tier_is_a_generated_sentence_and_the_machines_an_authored_saf
     text = _text(["target-roster", "target-roster-machines"], ctx)
     assert text.startswith(
         "This login's tier is `asked`: the switch goes no further than asked, so a person "
-        "approves every write.\n\n## Which Machine You Are Talking To\n"
+        "approves every write.\n\n## Which Control Target You Are Talking To\n"
     )
     off = _text(
         ["target-roster", "target-roster-machines"], {**ctx, "target_switch_enabled": False}
     )
-    assert "Which Machine" not in off and off.endswith("approves every write.\n\n")
+    assert "Which Control Target" not in off and off.endswith("approves every write.\n\n")
 
 
 def test_an_unknown_write_tier_still_stops_the_build() -> None:
@@ -373,7 +373,7 @@ def test_the_helper_roster_is_prose_then_a_generated_list() -> None:
     }
     text = _text(["helper-roster", "helper-roster-list"], ctx)
     assert text.endswith(
-        "do not attempt their work with your own tools.\n\n"
+        "cannot tell you when it finds the answer to the question itself.\n\n"
         "- **channel-finder** — finds things\n  for channel-finder\n"
     )
     assert "logbook-search" not in text

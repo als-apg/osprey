@@ -183,7 +183,7 @@ _SERVICE_PORT_REMEDY_KEYS = {
 #
 # A Bluesky lane names two slots because the second lane's bridge is derived
 # from the first lane's port, and which of the two lanes a given compose service
-# is depends on the deployment's baseline target.
+# is depends on the deployment's default target.
 _SERVICE_LAYOUT_SLOTS = {
     "postgresql": ("postgres",),
     "mongodb": ("mongo",),

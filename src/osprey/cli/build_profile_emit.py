@@ -42,7 +42,7 @@ from osprey.profiles.providers import compute_providers_hash, packaged_catalog_p
 from osprey.utils.workspace import LAYER_DIR_KINDS, TIERS_DIRNAME
 from osprey_connectors.errors import BuildProfileError
 
-from .build_profile_archiver import COMPRESSORS, VAArchiverConfig
+from .build_profile_archiver import COMPRESSORS, WAVEFORM_OVERSIZE_MODES, VAArchiverConfig
 from .build_profile_load import _PROFILE_SCHEMA_MIN_OSPREY
 from .build_profile_merge import _deep_merge, _resolve_extends, compute_preset_hash
 from .build_profile_presets import (
@@ -214,6 +214,8 @@ _BLOCK_KEY_NOTES: dict[str, tuple[type, dict[str, str]]] = {
             "recorder_cadence_sec": "how often the recorder samples the machine",
             "recorder_tail_cadence_sec": "how often a recorded sample is kept for the full span",
             "recorder_poll_sec": "how often the recorder re-reads config.yml",
+            "waveform_max_elements": "largest waveform archived as it is, in elements",
+            "waveform_oversize": "a larger one: " + " | ".join(WAVEFORM_OVERSIZE_MODES),
             "database": "database holding the history",
             "collection": "collection the samples go to",
             "compression": " | ".join(COMPRESSORS),
@@ -248,7 +250,8 @@ def _block_default(block: str, key: str) -> Any:
 def _example_line(key: str, value: object, note: str | None = None) -> str:
     """One commented example line, its note aligned with the others in the block."""
     line = f"#   {key}: {value}"
-    return f"{line:<32}# {note}" if note else line
+    # A line that fills the column still keeps a space before its note.
+    return f"{line:<31} # {note}" if note else line
 
 
 # The `va_archiver:` example a profile without the block carries. Each value
@@ -283,6 +286,21 @@ _VA_ARCHIVER_EXAMPLE = "\n".join(
             "recorder_poll_sec",
             VAArchiverConfig.recorder_poll_sec,
             "how often the recorder re-reads config.yml",
+        ),
+        _example_line(
+            "waveform_max_elements",
+            VAArchiverConfig.waveform_max_elements,
+            "largest waveform archived as it is, in elements",
+        ),
+        _example_line(
+            "waveform_oversize",
+            VAArchiverConfig.waveform_oversize,
+            "a larger one: " + " | ".join(WAVEFORM_OVERSIZE_MODES),
+        ),
+        _example_line(
+            "waveform_cadence_sec",
+            VAArchiverConfig.tail_cadence_sec,
+            "seconds between archived waveforms",
         ),
         _example_line("port_host", "<host port>"),
         _example_line("database", VAArchiverConfig.database),

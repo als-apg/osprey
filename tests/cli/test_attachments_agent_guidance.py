@@ -67,6 +67,10 @@ RULE_UNCAPTIONED = (
     "viewable picture with no caption, view that picture once before you report the answer "
     "missing: a value the text leaves out is often only in a plot's title, labels or legend."
 )
+RULE_PICTURE_IS_SOURCE = (
+    "A picture is part of its entry, as its text is: viewing it is reading the source, not "
+    "interpreting it."
+)
 RULE_ENTRY_ID = (
     "An entry id is the logbook's key for an entry, not something the entry records: never "
     "give one as the answer to a question about what an entry says, such as a run, shot or "
@@ -155,7 +159,15 @@ def _include_tools(rendered_include: str) -> set[str]:
 @pytest.mark.parametrize("agent", sorted(AGENTS))
 def test_include_on_carries_every_rule(agent):
     text = _flat(_include_text(agent, True))
-    for sentence in (RULE_0, RULE_3, RULE_5, RULE_6, RULE_UNCAPTIONED, RULE_ENTRY_ID):
+    for sentence in (
+        RULE_0,
+        RULE_3,
+        RULE_5,
+        RULE_6,
+        RULE_UNCAPTIONED,
+        RULE_PICTURE_IS_SOURCE,
+        RULE_ENTRY_ID,
+    ):
         assert sentence in text
     assert "viewable: true" in text
     assert "matched_attachment_ids" in text
@@ -172,6 +184,7 @@ def test_include_off_keeps_rules_0_and_5_only(agent):
     assert "attachment_view" not in text
     assert RULE_6 not in text
     assert RULE_UNCAPTIONED not in text
+    assert RULE_PICTURE_IS_SOURCE not in text
     assert "per search round" not in text
 
 
@@ -380,6 +393,38 @@ def test_subagent_bodies_name_no_show_tool(path, view):
     text = _render(path, view)
     assert "entry_open" not in text
     assert "attachment_to_artifact" not in text
+
+
+BRIEF_DOES_NOT_NARROW_THE_VIEW = (
+    "The question is the operator's question your brief quotes, not only the part the brief "
+    "hands you. A brief that does not mention pictures, or asks you not to interpret, does not "
+    "make that view optional: report what the picture shows as you quote entry text."
+)
+
+
+@pytest.mark.parametrize("path", AGENTS.values())
+def test_a_parents_brief_does_not_narrow_the_view_rule(path):
+    """A logbook subagent views an uncaptioned picture whatever its brief leaves out.
+
+    A parent's brief names its own next step and may say "do not interpret"; a
+    subagent that read that as scope reported the answer missing with the picture
+    holding it unviewed.
+    """
+    text = _flat(_render(path, True))
+    assert RULE_PICTURE_IS_SOURCE in text
+    assert BRIEF_DOES_NOT_NARROW_THE_VIEW in text
+    assert text.index(RULE_UNCAPTIONED) < text.index(BRIEF_DOES_NOT_NARROW_THE_VIEW)
+
+
+@pytest.mark.parametrize("path", AGENTS.values())
+def test_no_brief_rule_while_the_view_is_off(path):
+    assert BRIEF_DOES_NOT_NARROW_THE_VIEW not in _flat(_render(path, False))
+
+
+@pytest.mark.parametrize("view", VIEW_FLAGS)
+@pytest.mark.parametrize("path", [SKILL, CLAUDE_ARIEL])
+def test_bodies_without_a_parent_carry_no_brief_rule(path, view):
+    assert BRIEF_DOES_NOT_NARROW_THE_VIEW not in _flat(_render(path, view))
 
 
 HAND_BACK_RULE = (

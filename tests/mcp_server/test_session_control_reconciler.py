@@ -263,7 +263,7 @@ def allow_every_target(monkeypatch):
     """Stub eligibility open, so the gate's third rung is not the subject."""
     from osprey.mcp_server.control_system.target_eligibility import TargetAvailability
 
-    def available(config, target, control_target, baseline_target, **kwargs):  # noqa: ARG001 - target_availability fixes this stand-in's signature
+    def available(config, target, control_target, default_target, **kwargs):  # noqa: ARG001 - target_availability fixes this stand-in's signature
         return TargetAvailability(
             target=target,
             eligible=True,

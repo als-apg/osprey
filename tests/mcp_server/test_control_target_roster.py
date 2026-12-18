@@ -54,7 +54,7 @@ REHEARSAL_LABEL = "Rehearsal — nothing moves"
 REAL_LABEL = "Live — writes move hardware"
 
 #: The published label of the simulator (C-WORDS, D4): its one name.
-SIM_LABEL = "Simulator — nothing moves"
+SIM_LABEL = "Virtual — nothing moves"
 
 #: The words only a real stand-in may carry, anywhere in its label.
 NOTHING_MOVES = "nothing moves"
@@ -242,9 +242,9 @@ def standin_config(
 def split_gateway_config(**kwargs):
     """A stand-in whose read and write gateways sit on different ports.
 
-    The stand-in container is the *write* row's port, so the ceiling
-    derivation — the one identity is read from — still recognises the endpoint
-    as this deployment's own stand-in when the deployment arms writes. A
+    The stand-in container is the *write* row's port and the read row dials
+    another, so the config does not show the block to be this deployment's own
+    stand-in: its target kind is ``real``, whichever row a session selects. A
     session that has given up writes selects the read row on the other port,
     which is the only thing a posture is allowed to move.
     """
@@ -698,7 +698,7 @@ class TestThreeTargetRoster:
 
         assert set(rows) == {"live", "va", "standin"}
         assert payload["summary"]["target"] == "standin"
-        assert payload["summary"]["baseline_target"] == "standin"
+        assert payload["summary"]["default_target"] == "standin"
 
         # The stand-in is where the session is, so it is unavailable for the one
         # truthful reason — not because anything about it is misconfigured.
@@ -708,7 +708,7 @@ class TestThreeTargetRoster:
         assert rows["standin"]["reason"] == REASON_ALREADY_ACTIVE
         assert rows["standin"]["eligible"] is True
         assert rows["standin"]["label"] == REHEARSAL_LABEL
-        assert rows["standin"]["real_machine"] is True
+        assert rows["standin"]["real_machine"] is False
         assert rows["standin"]["connector_type"] == "live_standin"
         assert rows["standin"]["probe_channel"] == STANDIN_PROBE
 
@@ -891,7 +891,7 @@ class TestLiveStandinLabel:
         metadata = target_display_metadata(standin_config())
 
         assert metadata["standin"]["label"] == REHEARSAL_LABEL
-        assert metadata["standin"]["real_machine"] is True
+        assert metadata["standin"]["real_machine"] is False
         assert metadata["standin"]["endpoint"] == f"localhost:{STANDIN_PORT}"
         assert metadata["standin"]["probe_channel"] == STANDIN_PROBE
 
@@ -970,7 +970,7 @@ class TestLiveStandinLabel:
         metadata = target_display_metadata(raw)
 
         assert metadata["standin"]["label"] == REHEARSAL_LABEL
-        assert metadata["standin"]["real_machine"] is True
+        assert metadata["standin"]["real_machine"] is False
 
     def test_an_armed_deployment_names_the_standin_through_its_write_gateway(
         self, monkeypatch, state_root
@@ -988,7 +988,7 @@ class TestLiveStandinLabel:
 
         metadata = target_display_metadata(split_gateway_config())
 
-        assert metadata["standin"]["label"] == REHEARSAL_LABEL
+        assert metadata["standin"]["label"] == REAL_LABEL
         assert metadata["standin"]["real_machine"] is True
         assert metadata["standin"]["endpoint"] == f"localhost:{STANDIN_WRITE_PORT}"
         assert metadata["standin"]["selected_role"] == "write_access"
@@ -1049,17 +1049,16 @@ class TestLiveStandinLabel:
             assert metadata["va"]["real_machine"] is False
             assert metadata["va"]["probe_channel"] == VA_PROBE
 
-    def test_real_machine_marks_both_hardware_postures(self):
-        """A stand-in is a real-machine posture: only the simulator is not.
+    def test_real_machine_follows_the_target_kind(self):
+        """``real_machine`` is the target kind read once: the deployment's own stand-in is not real.
 
-        ``real_machine`` is what every strict limit, approval prompt and banner
-        keys off, so an operator on the stand-in meets the ritual hardware
-        gets.
+        No write rule reads it: limits and approval prompts are one set for
+        every target, so the stand-in still meets the ritual hardware gets.
         """
         metadata = target_display_metadata(standin_config())
 
         assert metadata["live"]["real_machine"] is True
-        assert metadata["standin"]["real_machine"] is True
+        assert metadata["standin"]["real_machine"] is False
         assert metadata["va"]["real_machine"] is False
 
 
@@ -1081,7 +1080,7 @@ class TestDisplayName:
 
         assert metadata["live"]["display_name"] == "Live"
         assert metadata["standin"]["display_name"] == "Rehearsal"
-        assert metadata["va"]["display_name"] == "Simulator"
+        assert metadata["va"]["display_name"] == "Virtual"
 
     def test_an_underivable_live_target_is_still_the_real_machine(self):
         """The "not set up" nuance is the reader's to render, not the name's."""
@@ -1119,7 +1118,7 @@ class TestDisplayName:
 
         assert metadata["live"]["display_name"] == "Live"
         assert metadata["standin"]["display_name"] == "Rehearsal"
-        assert metadata["va"]["display_name"] == "Simulator"
+        assert metadata["va"]["display_name"] == "Virtual"
 
     def test_an_override_never_touches_the_label(self):
         """The identity line is the safety surface; the name is cosmetic."""
@@ -1130,7 +1129,7 @@ class TestDisplayName:
 
         assert metadata["standin"]["display_name"] == "Shadow ring"
         assert metadata["standin"]["label"] == REHEARSAL_LABEL
-        assert metadata["standin"]["real_machine"] is True
+        assert metadata["standin"]["real_machine"] is False
 
 
 # ------------------------------------------------- display: the endpoint
@@ -1168,8 +1167,8 @@ class TestEndpointFollowsThePosture:
 
         metadata = target_display_metadata(split_gateway_config())
 
-        assert metadata["standin"]["label"] == REHEARSAL_LABEL
-        assert metadata["standin"]["display_name"] == "Rehearsal"
+        assert metadata["standin"]["label"] == REAL_LABEL
+        assert metadata["standin"]["display_name"] == "Live"
         assert metadata["standin"]["real_machine"] is True
         assert metadata["standin"]["probe_channel"] == STANDIN_PROBE
 
@@ -1234,8 +1233,8 @@ class TestEndpointFollowsThePosture:
         from_store = target_display_metadata(config)
         injected = target_display_metadata(config, write_allowed={"standin": True})
 
-        assert from_store["standin"]["label"] == REHEARSAL_LABEL
-        assert injected["standin"]["label"] == REHEARSAL_LABEL
+        assert from_store["standin"]["label"] == REAL_LABEL
+        assert injected["standin"]["label"] == REAL_LABEL
         assert from_store["standin"]["endpoint"] != injected["standin"]["endpoint"]
 
     @pytest.mark.usefixtures("posture_root")

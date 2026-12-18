@@ -672,6 +672,9 @@ def test_the_base_menu_and_the_shortcuts_work_inside_a_panel(hub, page):
     _boot_hermetic(page, hub)
     expect(page.locator(_ARTIFACTS_FRAME)).to_be_visible(timeout=_TIMEOUT_MS)
     panel = page.frame_locator(_ARTIFACTS_FRAME)
+    # The frame holds an empty about:blank until the hub has framed the panel; a
+    # click bound to that body would wait on it after the panel's page replaced it.
+    wait_for_page_ready(panel)
     body = panel.locator("body")
     box = body.bounding_box()
     corner = {"x": box["width"] - 12, "y": box["height"] - 12}

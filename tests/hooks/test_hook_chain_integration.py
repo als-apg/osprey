@@ -174,7 +174,7 @@ def test_switch_off_blocks_before_limits(tmp_path, hook_runner, _stamped_agent_d
     assert blocked_by == "osprey_writes_check.py"
     assert result["hookSpecificOutput"]["permissionDecision"] == "deny"
     assert (
-        refusal_phrase("switch_off", "simulator")
+        refusal_phrase("switch_off", "virtual")
         in result["hookSpecificOutput"]["permissionDecisionReason"]
     )
 

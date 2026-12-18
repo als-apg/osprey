@@ -271,7 +271,7 @@ def _profile() -> dict[str, Any]:
         "machine": f"{MOUNT}/facility",
         "virtual_accelerator": {"port": VA_PORT},
         "config": {
-            "control_system.connector.virtual_accelerator.serving": "served",
+            "control_system.connector.virtual_accelerator.serving": "container",
             "archiver.type": "epics_archiver",
             "archiver.settings.url": f"http://localhost:{ARCHIVER_PORT}",
         },

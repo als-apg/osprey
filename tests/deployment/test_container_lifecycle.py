@@ -3626,7 +3626,14 @@ def test_the_seed_is_requested_of_the_archive_job_with_what_the_start_resolved(
     (job,) = staged_archiver["jobs"]
     (request,) = job.requests
     assert request["op"] == "seed-base"
-    assert request["knobs"] == ARCHIVER_CONFIG["va_archiver"]
+    # The size rule of the archive's waveforms travels with the grid's knobs,
+    # at its defaults where the config states none.
+    assert request["knobs"] == {
+        **ARCHIVER_CONFIG["va_archiver"],
+        "waveform_max_elements": 500_000,
+        "waveform_oversize": "omit",
+        "waveform_cadence_sec": None,
+    }
     assert request["compression"] == "zstd"
     assert (request["names"], request["anchor_s"]) == ([], None)
     assert before <= request["t0_s"] <= datetime.now(UTC).timestamp()

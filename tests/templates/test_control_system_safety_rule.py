@@ -619,7 +619,10 @@ def test_the_stand_in_is_described_in_the_owner_facing_machine_words():
     ``standin`` that is not reads as the real machine."""
     content = _render_switch_section()
 
-    assert "**Rehearsal — nothing moves** only while this deployment has actually stood" in content
+    assert (
+        "**Rehearsal — nothing moves** (kind `rehearsal`) only while this deployment has "
+        "actually stood" in content
+    )
     assert "shows as **Live — writes move hardware**" in content
 
 
@@ -680,11 +683,14 @@ def test_the_roster_renders_the_tier_and_the_machines_only_when_asked():
     assert not _piece_text("target-roster").strip()
     tiered = " ".join(_piece_text("target-roster", writes_tier="never").split())
     assert "This login's tier is `never`" in tiered
-    assert "## Which Machine You Are Talking To" not in tiered
+    assert "## Which Control Target You Are Talking To" not in tiered
     roster = " ".join(_piece_text("target-roster-machines").split())
     assert "`control_target` reports the roster" in roster
-    assert "Only `control_target_set`, approval-gated, switches machines" in roster
-    assert "A denied channel stays denied on every machine; switching never unlocks it" in roster
+    assert "Only `control_target_set`, approval-gated, switches control targets" in roster
+    assert (
+        "A denied channel stays denied on every control target; switching never unlocks it"
+        in roster
+    )
     assert "a session may already be switched" in roster
     assert (
         "never infer either from config, an earlier endpoint or a channel that answered" in roster

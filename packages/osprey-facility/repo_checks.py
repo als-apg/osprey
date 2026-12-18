@@ -236,7 +236,6 @@ UNNARROWED: frozenset[str] = frozenset(
         "osprey_facility.layers.mml.seed.CLASSES_FILE",
         "osprey_facility.layers.mml.seed.READOUT_FILE",
         "osprey_facility.layers.mml.seed.Seeded",
-        "osprey_facility.layers.mml.seed.TUNING",
         "osprey_facility.layers.mml.seed.band",
         "osprey_facility.layers.relations.LAYER_FILES",
         "osprey_facility.layers.relations.RECORD_FILES",

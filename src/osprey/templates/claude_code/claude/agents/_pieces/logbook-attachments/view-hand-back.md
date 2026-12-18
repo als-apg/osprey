@@ -1,1 +1,2 @@
+- The question is the operator's question your brief quotes, not only the part the brief hands you. A brief that does not mention pictures, or asks you not to interpret, does not make that view optional: report what the picture shows as you quote entry text.
 - Your reply to the parent lists, among its identifier lines, the entry id and `attachment_id` of every picture you viewed, as `<entry_id> <attachment_id>`, even when the question did not ask for identifiers: the parent sees only that reply, and needs both ids to show the operator that picture.

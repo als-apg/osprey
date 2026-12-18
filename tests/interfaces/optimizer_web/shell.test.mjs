@@ -298,7 +298,7 @@ describe('createShell', () => {
       { type: 'environments', list: [{ name: 'injector', display_name: 'Injector' }], error: null },
       ...DRAFT,
     ]);
-    expect($('#target-slot').textContent).toBe('Simulator');
+    expect($('#target-slot').textContent).toBe('Virtual');
     expect($('#env-text').textContent).toBe('Injector');
     show([
       ...DRAFT,

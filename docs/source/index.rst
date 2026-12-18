@@ -10,8 +10,9 @@ machine. Osprey runs Claude Code as its agent and wraps it in an
 operator-facing safety policy, a hook-based approval chain, and an MCP-server
 multiplexer (MCP, the Model Context Protocol, is how the agent calls tools).
 
-The model behind the agent is a configuration choice, and the code specific to
-Claude Code sits in :ref:`one adapter package <extending-agent-harness>`. The
+The model behind the agent is a configuration choice: Claude, or an
+:doc:`open model you host yourself </how-to/llm-providers/run-open-models>`. The
+code specific to Claude Code sits in :ref:`one adapter package <extending-agent-harness>`. The
 current reference implementation is a browser-based operator workstation;
 other surfaces (control-room consoles, chat clients, headless services) are
 possible.

@@ -135,8 +135,8 @@ from osprey_connectors.dotenv import parse_dotenv_file
 from osprey_connectors.types import (
     TARGET_LIVE,
     WRITES_KEY,
-    baseline_target,
     configured_targets,
+    default_target,
     resolve_target,
     speaks_channel_access,
     tier_allows,
@@ -2782,7 +2782,7 @@ def _live_writes_type(section: Any, *, tier_allows_writes: bool) -> str | None:
         live_type = resolve_target(section, TARGET_LIVE)
     except ValueError:
         return None
-    if baseline_target(section) == TARGET_LIVE:
+    if default_target(section) == TARGET_LIVE:
         return live_type
     connector = section.get("connector") if isinstance(section, dict) else None
     block = connector.get(live_type) if isinstance(connector, dict) else None

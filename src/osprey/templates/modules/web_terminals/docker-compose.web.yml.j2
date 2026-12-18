@@ -245,8 +245,9 @@
       supplementary groups from that file and discards the runtime grant; the
       runtime half is what carries access when that join never runs (a container
       started with `--user`, or an image with no OSPREY entrypoint). Reasoning at
-      the `group_add:` line itself. `""` (directory not provisioned yet, or a
-      platform with no gids) emits no `group_add` rather than a guess.
+      the `group_add:` line itself. `""` (directory not provisioned yet, a
+      platform with no gids, or rootless podman, where a host gid names another
+      group inside the container) emits no `group_add` rather than a guess.
 
     nginx_port: int, required
       Host port nginx publishes for the landing page + per-user redirects.

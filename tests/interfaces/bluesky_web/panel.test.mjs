@@ -1157,7 +1157,7 @@ describe('classifyQueueRefusal', () => {
       'This deployment serves the simulator in process, which speaks no Channel Access, ' +
       'so plans can be composed and validated but not executed. To execute plans, ' +
       'serve it from its container ' +
-      '(`osprey set config.control_system.connector.virtual_accelerator.serving=served`) ' +
+      '(`osprey set config.control_system.connector.virtual_accelerator.serving=container`) ' +
       'and redeploy.';
     const refusal = classifyQueueRefusal(409, {
       detail: {

@@ -423,7 +423,7 @@ async def run_health_suite(
         results = fold_shared(results)
 
     # The banner leads the report while the deployment is switched away from its
-    # own baseline: every row below it describes the baseline target, and
+    # own baseline: every row below it describes the default target, and
     # a reader has to know that before reading the first one. It is emitted
     # regardless of ``categories`` selection — which slice was run does not
     # change which target the suite reported on — and is absent entirely on the

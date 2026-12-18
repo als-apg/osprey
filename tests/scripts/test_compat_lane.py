@@ -426,3 +426,12 @@ def test_the_connectors_lane_runs_from_the_command_line(tmp_path: Path) -> None:
     assert result.returncode == 1
     assert "::error::not a release version: 'HEAD'" in result.stderr
     assert not (tmp_path / "v").exists()
+
+
+def test_the_suites_deselect_the_retired_contract_tests_too() -> None:
+    matrix = lane._matrix()
+    retired = matrix.retired_contract_tests(matrix.CONNECTORS)
+    assert retired
+    assert lane.deselected(lane.CONNECTORS) == lane.source_text_tests(lane.CONNECTORS) + list(
+        retired
+    )

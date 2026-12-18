@@ -51,7 +51,7 @@ def main() -> int:
     config_path = Path(os.environ.get("CONFIG_FILE", DEFAULT_CONFIG_FILE))
     try:
         settings = load_settings(config_path)
-        addresses = resolve_channel_addresses()
+        addresses = resolve_channel_addresses(config_path=config_path)
     except RecorderConfigError as exc:
         logger.error("FATAL: %s", exc)
         return 1

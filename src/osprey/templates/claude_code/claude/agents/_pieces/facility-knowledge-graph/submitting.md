@@ -1,6 +1,6 @@
 ## Submitting Results
 
-As your FINAL action, call `submit_response` to persist your findings:
+As your FINAL action, call `mcp__osprey_workspace__submit_response` to persist your findings:
 
 - `title`: Short descriptive title (e.g. "Dipole Inventory")
 - `content`: Your full synthesized answer (markdown), including the facts and

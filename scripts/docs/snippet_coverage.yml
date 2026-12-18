@@ -386,7 +386,7 @@ tested:
     pages: [how-to/control-systems/use-virtual-accelerator.rst, how-to/bluesky/queue.rst]
     languages: [text]
     kind: pins
-    what: the retired-mock refusal and the queue routes equal the code's
+    what: the retired-mock refusal, the large-waveform note and the queue routes equal the code's
   - test: tests/docs/test_howto_quoted_facts.py
     pages: [how-to/control-systems/use-connectors.rst]
     languages: [literal]

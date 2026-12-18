@@ -251,7 +251,7 @@ dependencies = [
     # and stays backward-compatible, so a floor and no ceiling, as for
     # osprey-connectors: the floor names a stable release already on PyPI whose
     # tag is reachable from main.
-    "osprey-facility>=2026.12.3",
+    "osprey-facility>=2026.12.4",
     # pyAML control-system backend over the connector; versions with this repo's
     # own calendar stream (same v-tags, same describe), so the floor is the last
     # stable framework release tag, which any same-checkout build satisfies.
@@ -451,7 +451,7 @@ screen-capture-linux = [
 # requires pcaspy with no marker of its own: unmarked, this entry would send a
 # developer's Mac into a pcaspy source build that needs EPICS Base plus the
 # PCAS module, and fail. Verified, not assumed -- resolving
-# `lume-pva-apg[ca,pva]==0.2.0` for macOS at 3.13 selects pcaspy 0.8.1, whose
+# `lume-pva-apg[ca,pva]==0.2.1` for macOS at 3.13 selects pcaspy 0.8.1, whose
 # only artifact at that interpreter and platform is the sdist. Marked, those
 # hosts get the honest skip and run the live suites in the container venue
 # under scripts/va/live_ca/ instead. A linux aarch64 host installing this extra
@@ -463,7 +463,7 @@ screen-capture-linux = [
 # else is installed, and the suites that reach it already treat all three server
 # roots the same way.
 virtual-accelerator = [
-    "lume-pva-apg[ca,pva]==0.2.0; sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')",
+    "lume-pva-apg[ca,pva]==0.2.1; sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')",
     # Recorder-side (see the note above); deliberately UNMARKED, unlike the
     # serving entry. That marker is not a house style to copy — it exists
     # because pcaspy loads only on linux x86_64 and aarch64. These two load
@@ -1026,6 +1026,10 @@ name = "The connector package's top-level modules, in layers"
 # posture grammar from `posture_store`; `workspace` loads config through
 # `config`'s singleton, and `config` resolves paths through `workspace`.
 #
+# `run_lock` resolves the lock directory through `workspace` and the target
+# through `types`, and nothing in the package imports it, so it sits beside
+# `logger`, just above the config loader.
+#
 # `command` fires a command through any control-system connector and compares
 # its status by the control-system contract's own rule, so it sits above them.
 #
@@ -1051,7 +1055,7 @@ layers = [
     "osprey_connectors.errors | osprey_connectors.write_target",
     "osprey_connectors.write_authorization",
     "osprey_connectors.control_context : osprey_connectors.posture_store",
-    "osprey_connectors.logger",
+    "osprey_connectors.logger | osprey_connectors.run_lock",
     "osprey_connectors.config : osprey_connectors.workspace",
     "osprey_connectors.archive_targets",
     "osprey_connectors.simulator",
@@ -1076,6 +1080,13 @@ ignore_imports = [
     # read from the controls server's report beside the control-context record.
     "osprey_connectors.types -> osprey_connectors.control_context",
     "osprey_connectors.types -> osprey_connectors.posture_store",
+    # Where no server's report names the stand-in, its published kind is the
+    # one the configuration gives: one function-local import of the loader.
+    "osprey_connectors.types -> osprey_connectors.config",
+    # The target kind asks the stand-in's one predicate whether the stand-in
+    # block dials this deployment's own stand-in: one function-local import of
+    # a leaf beside it.
+    "osprey_connectors.types -> osprey_connectors.standin",
     # A stop is one gesture: the switch's one writer marks the program
     # authorizations on the stopped machines revoked inside its record lock,
     # through one function-local import of the grant format's own writer.
@@ -1378,6 +1389,7 @@ name = "The framework reaches the facility description only through its public m
 #   `osprey_facility.layers.mml.response_check` | framework job: `osprey.cli.facility_cmd`
 #   `osprey_facility.layers.mml.seed` | framework job: `osprey.cli.facility_cmd`
 #   `osprey_facility.layers.mml.state` | fork/tool
+#   `osprey_facility.layers.pyaml.importer` | framework job: `osprey.cli.facility_cmd`
 #   `osprey_facility.layers.relations` | framework job: `osprey.cli.facility_cmd`
 #   `osprey_facility.measurement_groups` | framework job: `osprey.facility.views`
 #   `osprey_facility.pairing` | framework job: `osprey.facility.views`
@@ -1426,6 +1438,10 @@ protected_modules = [
     "osprey_facility.layers.mml.rows",
     "osprey_facility.layers.mml.systems",
     "osprey_facility.layers.mml.wiring",
+    "osprey_facility.layers.pyaml",
+    "osprey_facility.layers.pyaml.mapping",
+    "osprey_facility.layers.pyaml.reading",
+    "osprey_facility.layers.pyaml.seed",
     "osprey_facility.layers.relations.*",
     "osprey_facility.schema._generate",
     "osprey_facility.schema._generated",

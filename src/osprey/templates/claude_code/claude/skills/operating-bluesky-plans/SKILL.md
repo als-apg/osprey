@@ -224,7 +224,9 @@ it waits for a start. Tell the human which.
 **A revision is consumable exactly once.** Queuing the same plan again — a
 repeat plan, a retry — needs a `set_draft` edit to mint a new revision first;
 re-adding a spent one is refused with `draft_revision_already_launched`, by
-design, so a duplicated call cannot silently double-queue a plan.
+design, so a duplicated call cannot silently double-queue a plan. After
+`stop_run` aborted a revision's run, that revision can be added once more
+unchanged, after the aborted copy is removed from the queue.
 
 **Step 2 — `queue_start()`, only while the queue is stopped.** This ARMS the
 queue: it runs **the queue as it stands — every pending item, in order**, not
@@ -366,8 +368,10 @@ on the code and relay the bridge's sentence to the operator as written.
   pinned it. Re-read it with `get_draft` (or re-stage the full configuration
   with `set_draft`), then add the **current** revision.
 - **`draft_revision_already_launched`** — that revision is already queued. To
-  run it again, with or without tweaks, call `set_draft` to mint a **new**
-  revision, then add that one.
+  run a changed plan, call `set_draft` to mint a **new** revision, then add
+  that one. After `stop_run` aborted that revision's run, add the same
+  revision again with no edit; if `details.item_uid` is set, the aborted copy
+  is still queued or running, so remove it first.
 - **`interrupted_item_in_queue`** — the start was refused because the queue
   still holds a plan that already ran and was interrupted: aborted, halted, or
   failed on its own. The queue server puts an interrupted item back at the
@@ -377,9 +381,9 @@ on the code and relay the bridge's sentence to the operator as written.
   it: call `queue_remove(uid=<details.item_uid>)`, which is approval-gated, so
   the human decides at that prompt (the queue panel's remove control is the
   same operation done by hand). Only once it is gone can the plan be run
-  again, and running it again means staging it through the draft and adding it
-  afresh: a second, deliberate step after the removal, never an alternative to
-  it. Never offer "just start again" here — the gate re-reads the queue on
+  again, and running it again means adding the draft again (the aborted
+  revision is accepted once more unchanged) and starting the queue: a second,
+  deliberate step after the removal, never an alternative to it. Never offer "just start again" here — the gate re-reads the queue on
   every start and will refuse every one of them.
 - **`session_plan_unvalidated` / `session_plan_not_in_namespace`** — a session
   plan has no current passing validation, or its validated bytes are not in

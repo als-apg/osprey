@@ -154,7 +154,7 @@ def deny_text(reason, kind=None):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(("target", "kind"), [("live", "real"), ("va", "simulator")])
+@pytest.mark.parametrize(("target", "kind"), [("live", "real"), ("va", "virtual")])
 def test_a_framework_tool_is_refused_while_its_target_is_off(
     tmp_path, hook_runner, make_config, target, kind
 ):

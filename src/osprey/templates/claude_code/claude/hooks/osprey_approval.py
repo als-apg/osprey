@@ -800,7 +800,7 @@ _TARGET_BASELINE_LINE = "Target: deployment baseline (state unavailable)"
 _KIND_WORDS = {
     "real": "Live — writes move hardware",
     "rehearsal": "Rehearsal — nothing moves",
-    "simulator": "Simulator — nothing moves",
+    "virtual": "Virtual — nothing moves",
 }
 
 #: The warning a switch toward the real machine carries, in the real machine's
@@ -817,9 +817,10 @@ def _target_kind(target, hook_input=None):
     Never the ``real_machine`` claim and never the label string: a label is
     display text a writer minted, and a claim is a second source that can
     disagree with the one every other surface reads. The reader answers
-    ``rehearsal`` only while a live controls server publishes *target* as this
-    deployment's stand-in; every other answer — no live report, a ``standin``
-    pointing anywhere else, a name the reader does not know — is ``real``, so
+    ``rehearsal`` only for this deployment's own stand-in, as a live controls
+    server publishes it or, with no report naming it, as the configuration
+    shows it; every other answer — a ``standin`` pointing anywhere else, no
+    readable configuration, a name the reader does not know — is ``real``, so
     the one direction a wrong answer can go is towards the louder words.
     """
     kind = _target_state.published_machine_kind(target, hook_input=hook_input)
@@ -1388,7 +1389,7 @@ def _target_identity_phrase(record: dict | None, target: str, hook_input=None) -
         return None
     kind = _target_kind(target, hook_input)
     label = _KIND_WORDS[kind]
-    if kind == "simulator":
+    if kind == "virtual":
         return label
     # The endpoint is the role the writer selected, republished whenever it
     # changes, and rendered verbatim: picking a role here would be a second
@@ -2265,16 +2266,16 @@ _TARGET_STANDIN = "standin"
 
 #: The target each self-standing machine's type is the baseline of. A type
 #: absent from this table describes the facility's own machine, hence ``live``.
-_BASELINE_TARGETS = {
+_DEFAULT_TARGETS = {
     _VIRTUAL_ACCELERATOR_TYPE: _TARGET_VA,
     _LIVE_STANDIN_TYPE: _TARGET_STANDIN,
 }
 
 
-def _baseline_target(config: dict) -> str:
+def _default_target(config: dict) -> str:
     """The target this deployment's config declares as its baseline.
 
-    The stdlib restatement of ``target_banner.resolve_baseline_target``, and the
+    The stdlib restatement of ``target_banner.resolve_default_target``, and the
     fallback a lane with no declared ``target`` takes — the same substitution
     ``lanes.discover_lanes`` makes host-side and ``queue_backend`` makes
     bridge-side, so all three answer "which target does this lane serve"
@@ -2296,7 +2297,7 @@ def _baseline_target(config: dict) -> str:
     cs_type = section.get("type") if isinstance(section, dict) else None
     if not isinstance(cs_type, str):
         return _TARGET_LIVE
-    return _BASELINE_TARGETS.get(cs_type, _TARGET_LIVE)
+    return _DEFAULT_TARGETS.get(cs_type, _TARGET_LIVE)
 
 
 def _lane_block(config: dict, lane_key: str) -> dict:
@@ -2313,13 +2314,13 @@ def _rendered_lanes(config: dict) -> list[tuple[str, str]]:
     and carries a ``target`` key only on a two-lane deploy — the single-lane
     block has never needed one, which is what keeps a single-lane prompt
     byte-for-byte what it always was. A lane without one therefore serves the
-    deployment BASELINE (:func:`_baseline_target`), which is the substitution
+    deployment BASELINE (:func:`_default_target`), which is the substitution
     both the host and the bridge make for the same block.
 
     Lane 1 is reported whether or not the config names it, because a config this
     hook could not read must not be able to make the default lane disappear.
     """
-    baseline = _baseline_target(config)
+    baseline = _default_target(config)
     lanes = [
         (key, _declared_lane_target(config, key) or baseline)
         for key in _LANE_KEYS
@@ -3537,7 +3538,9 @@ def _call_write_posture(config, tool_name, short_name, tool_input, hook_input):
             # does not carry, a lane serving no known target) keeps its prompt.
             return _unanswerable_posture(short_name)
         section = config.get("control_system") if isinstance(config, dict) else None
-        return _target_state.write_verdict(section, placed, hook_input=hook_input).allowed
+        return _target_state.write_verdict(
+            section, placed, hook_input=hook_input, config=config
+        ).allowed
     except Exception:
         return _unanswerable_posture(short_name)
 
@@ -3558,7 +3561,7 @@ def _governed_position(config, tool_name, short_name, tool_input, hook_input):
         if placed is None or placed is _target_state.UNRESOLVED:
             return None
         section = config.get("control_system") if isinstance(config, dict) else None
-        verdict = _target_state.write_verdict(section, placed, hook_input=hook_input)
+        verdict = _target_state.write_verdict(section, placed, hook_input=hook_input, config=config)
         return verdict.position if verdict.allowed else None
     except Exception:
         return None
@@ -3884,12 +3887,12 @@ def _guarded_run_target(hook_input, read_record) -> str:
     """The control target a guarded run of this call is on.
 
     The recorded target, from the same read the prompt's ``Target:`` line is
-    rendered from; with no usable record, the deployment's baseline target.
+    rendered from; with no usable record, the deployment's default target.
     """
     record = read_record()
     target = _target_state.selected_target(record) if _target_state is not None else None
     if not isinstance(target, str):
-        return _baseline_target(load_osprey_config(hook_input))
+        return _default_target(load_osprey_config(hook_input))
     return target
 
 

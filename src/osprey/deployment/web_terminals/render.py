@@ -1082,7 +1082,8 @@ def render_web_terminals(
             any user.
         facility_bundle_gid: Group id of the bundle directory on the host,
             resolved from disk by
-            :func:`osprey.deployment.compose_generator.shared_corpus_gid` and
+            :func:`osprey.deployment.compose_generator.shared_corpus_group_add`
+            (which answers ``None`` under rootless podman) and
             emitted as ``group_add:`` on every entitled service. Setgid decides
             which group new files are OWNED by, not which groups a process
             belongs to, so membership has to be granted separately, and this

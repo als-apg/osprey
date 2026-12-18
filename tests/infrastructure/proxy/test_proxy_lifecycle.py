@@ -237,6 +237,7 @@ class TestStartStop:
             accepts_temperature=None,
             forward_headers=frozenset(),
             supports_images=False,
+            usage_per_chunk=False,
         )
 
     @pytest.mark.usefixtures("clean_proxy_state")
@@ -262,6 +263,7 @@ class TestStartStop:
             accepts_temperature=OpenAIProviderAdapter.accepts_temperature,
             forward_headers=frozenset(),
             supports_images=True,
+            usage_per_chunk=False,
         )
 
     @pytest.mark.usefixtures("clean_proxy_state")
@@ -284,6 +286,7 @@ class TestStartStop:
             accepts_temperature=None,
             forward_headers=frozenset(),
             supports_images=False,
+            usage_per_chunk=False,
         )
 
     @pytest.mark.parametrize(("declared", "provider"), [(True, "ollama"), (False, "openai")])
@@ -314,6 +317,22 @@ class TestStartStop:
         )
 
         assert app_factory.call_args.kwargs["supports_images"] is False
+
+    @pytest.mark.usefixtures("clean_proxy_state")
+    def test_a_vllm_upstream_is_asked_for_usage_on_every_chunk(self, monkeypatch):
+        """vLLM reports the prompt size per chunk when asked, so a streamed reply
+        starts with it; the agent sizes its compaction on that number."""
+        app_factory = _install_fake_uvicorn(monkeypatch)
+
+        lifecycle.start_proxy(
+            "http://localhost:8000/v1",
+            upstream_api_key="k",
+            provider="vllm",
+            forward_headers=(),
+            supports_images=None,
+        )
+
+        assert app_factory.call_args.kwargs["usage_per_chunk"] is True
 
     @pytest.mark.usefixtures("clean_proxy_state")
     def test_start_proxy_requires_the_image_declaration(self, monkeypatch):

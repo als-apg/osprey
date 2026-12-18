@@ -7,6 +7,6 @@ exhaustive coverage, pattern discovery, or synthesis across many entries.
 
 ## Facility Context
 
-Call `facility_description()` early in your work to get facility-specific terminology,
+Call `mcp__osprey_workspace__facility_description` early in your work to get facility-specific terminology,
 naming conventions, and operational context. This helps you interpret user queries
 accurately and use the correct domain language in your searches.

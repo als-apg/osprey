@@ -16,10 +16,9 @@ Prompt design: operator-style questions only — no concept IDs, PV patterns,
 or "if any" hedges are inlined.  The agent must discover what the bundle
 contains and navigate to the answer on its own.
 
-Budget: max_turns=6 / max_turns=20 (status-flags test),
+Budget: max_turns=20,
 max_budget_usd=0.25 / 1.0.
-Marked ``@pytest.mark.flaky(reruns=2)`` per the agentic-e2e convention for
-rare LLM stochastic misses.
+Tier 1: no rerun marker, scored on the first attempt.
 """
 
 from __future__ import annotations
@@ -78,7 +77,6 @@ def _to_workflow_result(query: str, sdk_result: SDKWorkflowResult) -> WorkflowRe
     passes_if="the steps come from the facility knowledge and match the procedure",
 )
 @pytest.mark.asyncio
-@pytest.mark.flaky(reruns=2)
 async def test_facility_knowledge_pss_reset(tmp_path: Path) -> None:
     """Agent answers a PSS-reset question by reading the facility knowledge bundle.
 
@@ -97,7 +95,7 @@ async def test_facility_knowledge_pss_reset(tmp_path: Path) -> None:
         "search, and restore beam permits."
     )
 
-    result = await run_sdk_query(repo, query, max_turns=6, max_budget_usd=0.25)
+    result = await run_sdk_query(repo, query, max_turns=20, max_budget_usd=0.25)
 
     fk_calls = [t for t in result.tool_traces if t.name.startswith(_FK_TOOL_PREFIX)]
     assert fk_calls, (
@@ -128,7 +126,6 @@ async def test_facility_knowledge_pss_reset(tmp_path: Path) -> None:
     passes_if="the stages and their durations match the facility knowledge",
 )
 @pytest.mark.asyncio
-@pytest.mark.flaky(reruns=2)
 async def test_facility_knowledge_vacuum_recovery(tmp_path: Path) -> None:
     """Agent answers a vacuum-recovery question from the facility knowledge bundle.
 
@@ -145,7 +142,7 @@ async def test_facility_knowledge_vacuum_recovery(tmp_path: Path) -> None:
         "conditions, and roughly how long should each stage take?"
     )
 
-    result = await run_sdk_query(repo, query, max_turns=6, max_budget_usd=0.25)
+    result = await run_sdk_query(repo, query, max_turns=20, max_budget_usd=0.25)
 
     fk_calls = [t for t in result.tool_traces if t.name.startswith(_FK_TOOL_PREFIX)]
     assert fk_calls, (
@@ -175,7 +172,6 @@ async def test_facility_knowledge_vacuum_recovery(tmp_path: Path) -> None:
     passes_if="the answer is retrieved from the facility knowledge and matches it",
 )
 @pytest.mark.asyncio
-@pytest.mark.flaky(reruns=2)
 async def test_facility_knowledge_bpm_status_flags(tmp_path: Path) -> None:
     """The agent answers a facility-knowledge question from the bundle.
 

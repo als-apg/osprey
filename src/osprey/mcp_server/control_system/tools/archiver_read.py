@@ -44,6 +44,18 @@ WAVEFORM_NOTE = (
     "summary.bin_size applies to scalar channels only."
 )
 
+#: The note added when a waveform channel was read back reduced.
+REDUCED_WAVEFORM_NOTE = (
+    "The archive stores these waveform channels reduced, not whole: every returned "
+    "trace has the elements of per_channel.<channel>.reduction.stored_shape (row-major), "
+    "each the mean of a block of the live channel's elements, reduction.factors per axis. "
+    "reduction.shape is the live channel's shape. Do not read a trace as the live shape."
+)
+
+#: Key of the archiver frame's ``attrs`` under which a connector names the
+#: waveform channels it returned reduced, each with its reduction.
+_REDUCTIONS_ATTR = "waveform_reductions"
+
 #: ``target_source`` when the session has selected a target of its own — the
 #: state file named it, and it differs from the deployment baseline.
 TARGET_SOURCE_SESSION = "session_switch"
@@ -440,7 +452,11 @@ async def archiver_read(
         A waveform channel's entry in ``summary.per_channel`` counts its traces
         as ``points`` and their summed length as ``elements``, and lists every
         trace's own stats (timestamp, points, min, max, mean) under
-        ``traces``. One read may return at most ``WAVEFORM_ELEMENT_BUDGET``
+        ``traces``. A waveform the archive stores reduced (block means of a
+        large waveform) also carries ``reduction`` there and in its series
+        entry: the live channel's ``shape``, the ``stored_shape`` of every
+        returned trace, the ``factors`` per axis and ``values: mean``; and
+        ``summary.waveforms.reduced`` names those channels. One read may return at most ``WAVEFORM_ELEMENT_BUDGET``
         (32 000) waveform points over all its waveform channels; a larger
         read is refused, naming the budget, and a shorter time range fits.
     """
@@ -595,6 +611,10 @@ async def archiver_read(
             )
             for chans, mode in requests
         ]
+        # Read before the frames are joined: a concatenation keeps no attrs.
+        reductions: dict[str, Any] = {}
+        for frame in frames:
+            reductions.update(frame.attrs.get(_REDUCTIONS_ATTR) or {})
         df = frames[0] if len(frames) == 1 else pd.concat(frames, ignore_index=True)
 
         series: dict[str, dict[str, list[Any]]] = {}
@@ -643,6 +663,8 @@ async def archiver_read(
                     _trace_stats(v) if _is_trace(v) else {"points": 0} for v in sub["value"]
                 ]
                 series[ch] = {"timestamps": timestamps, "values": traces, "stats": trace_stats}
+                if ch in reductions:
+                    series[ch]["reduction"] = reductions[ch]
                 points = len(sub)
                 total_points += points
                 waveform_entry: dict[str, Any] = {
@@ -653,6 +675,8 @@ async def archiver_read(
                 cadence = _cadence_seconds(sub["timestamp"])
                 if cadence is not None:
                     waveform_entry["cadence_s"] = cadence
+                if ch in reductions:
+                    waveform_entry["reduction"] = reductions[ch]
                 waveform_entry["traces"] = [
                     {"timestamp": ts, **st} for ts, st in zip(timestamps, trace_stats, strict=True)
                 ]
@@ -731,6 +755,10 @@ async def archiver_read(
                 "element_budget": WAVEFORM_ELEMENT_BUDGET,
                 "note": WAVEFORM_NOTE,
             }
+            reduced = [ch for ch in waveform_channels if ch in reductions]
+            if reduced:
+                waveforms["reduced"] = reduced
+                waveforms["reduced_note"] = REDUCED_WAVEFORM_NOTE
             data_payload["query"]["waveforms"] = waveforms
 
         summary = {
