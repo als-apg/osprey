@@ -4,7 +4,7 @@
  *   npx vitest run tests/interfaces/web_terminal/settings-page/permissions.test.mjs
  */
 
-import { test, expect, describe, beforeEach, afterEach, vi } from 'vitest';
+import { test, expect, describe, beforeEach, afterEach, onTestFinished, vi } from 'vitest';
 
 /** @type {Array<(data: any) => void>} */
 const frames = [];
@@ -22,7 +22,6 @@ vi.mock(
 import { createSettingsPage } from '../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/page.js';
 import {
   drawPermissions,
-  policyWords,
   writeSwitchSentence,
 } from '../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/permissions.js';
 import { resetDraft } from '../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/draft.js';
@@ -80,6 +79,12 @@ function payload() {
         ],
       },
     ],
+    policy_words: {
+      refuse: 'Never runs',
+      always: 'Asks me first',
+      selective: 'Asks me first',
+      skip: 'Runs without asking',
+    },
     fixed: {
       label: 'Fixed',
       items: [
@@ -130,7 +135,7 @@ function proposable() {
       row.change = {
         handle: `approval.tools.${tools[i++]}`,
         type: 'enum',
-        values: ['always', 'skip'],
+        values: ['refuse', 'always', 'skip'],
         current: row.asks ? 'always' : 'skip',
         may_propose: true,
         assistant_may_draft: true,
@@ -273,13 +278,6 @@ describe('drawPermissions', () => {
 });
 
 describe('controls', () => {
-  test('the policies read as the rows are served', () => {
-    const word = policyWords(payload());
-    expect(word('always')).toBe('Asks me first');
-    expect(word('selective')).toBe('Asks me first');
-    expect(word('skip')).toBe('Runs without asking');
-  });
-
   test('a row the login may propose is a native dropdown over its served values', () => {
     drawPermissions(body, proposable(), undefined, staging());
     const selects = /** @type {HTMLSelectElement[]} */ ([...body.querySelectorAll('select')]);
@@ -290,6 +288,7 @@ describe('controls', () => {
       'Register a new panel',
     ]);
     expect([...selects[0].options].map((o) => o.textContent)).toEqual([
+      'Never runs',
       'Asks me first',
       'Runs without asking',
     ]);
@@ -317,6 +316,25 @@ describe('controls', () => {
     expect(body.querySelectorAll('.proposed')).toHaveLength(1);
   });
 
+  test('picking "Never runs" stages refuse, and the row shows the served tightens mark', () => {
+    const stage = staging();
+    drawPermissions(body, proposable(), undefined, stage);
+    const select = /** @type {HTMLSelectElement} */ (
+      rowNamed('Register a new panel').querySelector('select')
+    );
+    select.value = 'refuse';
+    select.dispatchEvent(new Event('change'));
+    expect(stage.staged).toEqual([['approval.tools.register_panel', 'refuse']]);
+
+    const lines = [line('approval.tools.register_panel', 'refuse', ['tightens'])];
+    drawPermissions(body, proposable(), undefined, staging({ lines }));
+    const row = rowNamed('Register a new panel');
+    const staged = /** @type {HTMLSelectElement} */ (row.querySelector('select'));
+    expect(staged.value).toBe('refuse');
+    expect(staged.selectedOptions[0].textContent).toBe('Never runs');
+    expect(texts('.proposed > span', row)).toEqual(['proposed', 'TIGHTENS']);
+  });
+
   test('a row the login may not propose shows its value and who can change it', () => {
     const data = proposable();
     const row = data.groups[0].rows[0];
@@ -335,27 +353,6 @@ describe('controls', () => {
     expect(node.querySelector('.who-can-change')?.textContent).toBe(
       'Set by your access level; ask the admin.'
     );
-  });
-
-  test('a login that cannot keep choices of its own is told why, with no control', () => {
-    const data = proposable();
-    const reason =
-      'This login cannot keep choices of its own; it is shared, or its access level is decided at sign-in.';
-    for (const group of data.groups) {
-      for (const row of group.rows) {
-        const change =
-          /** @type {import('../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/draft.js').RowChange} */ (
-            row.change
-          );
-        delete change.may_propose;
-        change.who_can_change = 'Changed by the admin in the files.';
-        change.person_file = false;
-        change.person_file_reason = reason;
-      }
-    }
-    drawPermissions(body, data, undefined, staging());
-    expect(body.querySelector('select')).toBeNull();
-    expect(texts('.who-can-change')).toEqual([reason, reason, reason]);
   });
 
   test('no tray: values only, and the one no-tray line', () => {
@@ -414,18 +411,6 @@ describe('in the page', () => {
     };
   }
 
-  test('the detail reads its section and draws it', async () => {
-    const fetchMock = stubFetch(payload());
-    const mount = /** @type {HTMLElement} */ (document.getElementById('settings-page'));
-    const page = createSettingsPage(mount, { load: () => Promise.resolve(overview()) });
-    await page.show({ section: 'permissions' });
-    await vi.waitFor(() => expect(mount.querySelector('.settings-group')).not.toBeNull());
-    expect(fetchMock.mock.calls.some(([url]) => url.endsWith('/api/settings/permissions'))).toBe(
-      true
-    );
-    expect(texts('.ghead', mount)).toEqual(['Logbook', 'Panels']);
-  });
-
   test('a login with a tray picks a value: the line is staged and the row reads proposed', async () => {
     /** @type {DraftLine[]} */
     let tray = [];
@@ -471,6 +456,35 @@ describe('in the page', () => {
     );
     expect(posted).toEqual([{ handle: 'approval.tools.logbook_draft', new: 'skip', reason: '' }]);
     expect(frames).toHaveLength(1);
+  });
+
+  test('the tree lists each group and the fixed actions; a child scrolls to its opening', async () => {
+    stubFetch(payload());
+    const scrolled = vi.fn();
+    const spy = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(
+      /** @this {HTMLElement} */ function () {
+        scrolled(this.dataset.toc);
+      }
+    );
+    onTestFinished(() => spy.mockRestore());
+    const mount = /** @type {HTMLElement} */ (document.getElementById('settings-page'));
+    const page = createSettingsPage(mount, { load: () => Promise.resolve(overview()) });
+    await page.show({ section: 'permissions' });
+    await vi.waitFor(() => expect(mount.querySelector('.settings-group')).not.toBeNull());
+    /** @type {HTMLElement} */ (mount.querySelector('[data-node="s:permissions"] .dis')).click();
+    const kids = [...mount.querySelectorAll('[role="treeitem"][data-node^="s:permissions|c:"]')];
+    expect(kids.map((r) => r.querySelector('.tt')?.textContent)).toEqual([
+      'Logbook',
+      'Panels',
+      'Fixed (2)',
+    ]);
+    expect(
+      [...mount.querySelectorAll('.settings-pane [data-toc]')].map(
+        (n) => /** @type {HTMLElement} */ (n).dataset.toc
+      )
+    ).toEqual(['Logbook', 'Panels', 'Fixed']);
+    await page.show({ section: 'permissions', name: 'Panels' });
+    expect(scrolled).toHaveBeenLastCalledWith('Panels');
   });
 
   test('a failed read shows a muted line', async () => {

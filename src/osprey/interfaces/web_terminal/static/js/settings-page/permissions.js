@@ -8,19 +8,29 @@
  * this login only carries the mark the server spells.
  *
  * A row the login may propose is a native dropdown over the values its
- * `change` object serves (asks me first, runs without asking); picking one
+ * `change` object serves (never runs, asks me first, runs without asking); picking one
  * stages a line in the tray (draft.js), and the row then reads "proposed"
  * with the marks the server returned. A row the login may not propose shows
  * its value and why; a login with no tray sees values only and the one
  * no-tray line. Every word comes from GET /api/settings/permissions and the
  * settings-changes copy of GET /api/settings.
+ *
+ * Each group, and the fixed actions, is a child of the section's tree row:
+ * its opening carries `data-toc` equal to the child's name, so selecting the
+ * child scrolls the detail there.
  */
 
 import { fetchJSON } from '../api.js';
 import { el } from '/design-system/js/dom.js';
 import { icon } from '/design-system/js/icons.js';
 import { renderState } from '/design-system/js/panel-state.js';
-import { helpTitle, infoTip, registerSettingsDetail, textEl } from './page.js';
+import {
+  helpTitle,
+  infoTip,
+  registerSettingsDetail,
+  registerSettingsTreeChildren,
+  textEl,
+} from './page.js';
 import {
   NO_STAGING,
   changesOf,
@@ -56,6 +66,7 @@ import {
  *   approval_off: string | null,
  *   write_switch: { actions: string[], follows: string | null },
  *   groups: Array<{ name: string, help?: string | null, rows: PermissionRow[] }>,
+ *   policy_words?: Record<string, string>,
  *   fixed: { label: string, help?: string | null, items: string[] },
  * }} PermissionsPayload
  */
@@ -76,25 +87,14 @@ export function writeSwitchSentence(writeSwitch) {
   return `${list} ${writeSwitch.follows}`;
 }
 
-/** The approval policy that skips asking; every other policy asks. */
-const SKIP = 'skip';
-
 /**
- * How each approval policy reads: the words the rows themselves are served
- * with, by whether they ask.
+ * How each approval policy reads: the words the server serves for it.
  * @param {PermissionsPayload} data
  * @returns {(value: any) => string}
  */
-export function policyWords(data) {
-  /** @type {{ asks?: string, runs?: string }} */
-  const words = {};
-  for (const group of data.groups ?? []) {
-    for (const row of group.rows) {
-      if (row.asks) words.asks ??= row.value;
-      else words.runs ??= row.value;
-    }
-  }
-  return (value) => (value === SKIP ? words.runs : words.asks) ?? String(value);
+function policyWords(data) {
+  const words = data.policy_words ?? {};
+  return (value) => words[String(value)] ?? String(value);
 }
 
 /**
@@ -131,6 +131,7 @@ function permissionRow(row, staging, word) {
 /** @param {{ label: string, help?: string | null, items: string[] }} fixed */
 function fixedSection(fixed) {
   const wrap = el('div', 'settings-fixed');
+  wrap.dataset.toc = fixed.label;
   const toggle = /** @type {HTMLButtonElement} */ (el('button', 'osprey-nav-row row fixed-toggle'));
   toggle.type = 'button';
   toggle.setAttribute('aria-expanded', 'false');
@@ -175,6 +176,7 @@ export function drawPermissions(body, data, name, staging = NO_STAGING) {
   for (const group of data.groups ?? []) {
     const block = el('div', 'settings-group');
     block.dataset.group = group.name;
+    block.dataset.toc = group.name;
     block.appendChild(helpTitle(group.name, group.help));
     for (const row of group.rows) block.append(...permissionRow(row, staging, word));
     parts.push(el('div', 'rule'), block);
@@ -218,4 +220,20 @@ async function loadPermissions(body, context) {
   followDraft(body, changes, () => drawPermissions(body, data, undefined, staging));
 }
 
+/**
+ * The section's tree children: each group, then the fixed actions.
+ * @param {PermissionsPayload} data
+ * @returns {Array<import('./tree.js').TreeChild>}
+ */
+function permissionChildren(data) {
+  const kids = (data.groups ?? []).map((group) => ({ name: group.name, label: group.name }));
+  const fixed = data.fixed;
+  if (fixed?.items?.length)
+    kids.push({ name: fixed.label, label: `${fixed.label} (${fixed.items.length})` });
+  return kids;
+}
+
 registerSettingsDetail('permissions', renderPermissions);
+registerSettingsTreeChildren('permissions', async () =>
+  permissionChildren(await fetchJSON('/api/settings/permissions'))
+);
