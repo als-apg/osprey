@@ -50,6 +50,7 @@ def workspace_tools() -> dict:
 
     optional = FastMCP("optional-workspace-tools")
     settings_draft.register(optional)
+    prior_answer.register(optional)
     return {t.name: t for server in (mcp, optional) for t in asyncio.run(server.list_tools())}
 
 
