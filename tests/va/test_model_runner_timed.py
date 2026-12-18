@@ -387,6 +387,15 @@ def test_a_tick_pass_leaves_an_unchanged_stream_to_its_own_posts(posts: list[Any
     assert posts == [({}, frozenset())]
 
 
+class _Packed(dict[str, Any]):
+    """A packed value: as the wire's value type, it takes no field it was not built with."""
+
+    def __setitem__(self, key: str, value: Any) -> None:
+        if key not in self:
+            raise KeyError(key)
+        super().__setitem__(key, value)
+
+
 def test_a_packed_stream_carries_its_posts_as_the_unique_id() -> None:
     _, module = _serving()
     model = _Model()
@@ -395,7 +404,7 @@ def test_a_packed_stream_carries_its_posts_as_the_unique_id() -> None:
     stamp = {"secondsPastEpoch": 1_700_000_000, "nanoseconds": 250_000_000}
     packed = {"uniqueId": 0, "timeStamp": dict(stamp), "dataTimeStamp": {}}
     other = {"uniqueId": 0, "timeStamp": dict(stamp), "dataTimeStamp": {}}
-    scalar = {"timeStamp": dict(stamp)}
+    scalar = _Packed(timeStamp=dict(stamp))
 
     runner._number_post(EVENT, packed)
     runner._number_post(FAST, other)
