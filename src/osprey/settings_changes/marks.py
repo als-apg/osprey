@@ -36,6 +36,7 @@ from osprey.settings_registry import (
 __all__ = [
     "ACTS_OUTSIDE",
     "LOOSENS",
+    "NEVER_RUNS",
     "TIGHTENS",
     "MarkContext",
     "handle_fields",
@@ -44,6 +45,11 @@ __all__ = [
 ]
 
 LOOSENS, TIGHTENS, ACTS_OUTSIDE = CHANGE_MARKS
+
+#: The approval policy under which an action never runs: on a row whose values
+#: offer it (an approval policy), a move to it reaches nothing outside OSPREY,
+#: so it is never marked ``acts_outside``. No other row's values carry it.
+NEVER_RUNS = "refuse"
 
 #: The limits entry fields a change is marked on, and the value an entry that
 #: leaves one out holds (the limits loader's own defaults).
@@ -116,8 +122,10 @@ def mark_of(fields: ChangeFields | None, old: Any, new: Any, ctx: MarkContext) -
     A change that leaves the value as it is carries no mark. Otherwise the
     setting's direction gives ``loosens`` or ``tightens`` (a ``members`` change
     that drops one safe member and adds another gets both), and a setting whose
-    action reaches beyond OSPREY adds ``acts_outside``. A setting with no change
-    fields, or no direction, is marked only for acting outside.
+    action reaches beyond OSPREY adds ``acts_outside`` — except on a move to
+    :data:`NEVER_RUNS` on a ``strict-first`` row whose values offer it, under
+    which the action reaches nothing. A setting with no change fields, or no
+    direction, is marked only for acting outside.
 
     Raises:
         ValueError: A ``strict-first`` value that is not one of ``ctx.values``.
@@ -125,9 +133,19 @@ def mark_of(fields: ChangeFields | None, old: Any, new: Any, ctx: MarkContext) -
     if fields is None or old == new:
         return set()
     marks = set() if fields.direction is None else _direction_marks(fields.direction, old, new, ctx)
-    if fields.acts_outside:
+    if fields.acts_outside and not _never_runs(fields, new, ctx):
         marks.add(ACTS_OUTSIDE)
     return marks
+
+
+def _never_runs(fields: ChangeFields, new: Any, ctx: MarkContext) -> bool:
+    """Whether ``new`` is :data:`NEVER_RUNS` on an approval-policy row that offers it."""
+    return (
+        new == NEVER_RUNS
+        and fields.direction is not None
+        and fields.direction.kind == DirectionKind.STRICT_FIRST
+        and NEVER_RUNS in ctx.values
+    )
 
 
 def handle_fields(handle: Handle, name: str) -> ChangeFields:

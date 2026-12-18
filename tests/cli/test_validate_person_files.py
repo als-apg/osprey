@@ -31,7 +31,7 @@ TIMEZONE_REFUSAL = (
     "users/alice.yml:2: `system.timezone` is set once for the whole deployment, in "
     "profile.yml, not for one person. Remove it from person file `users/alice.yml`; "
     "a person file sets only per-action approval choices "
-    "(approval.tools.<tool>: always | skip) and skills."
+    "(approval.tools.<tool>: refuse | always | skip) and skills."
 )
 
 

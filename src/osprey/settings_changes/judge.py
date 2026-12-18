@@ -102,8 +102,9 @@ _LOOSENS: Final = CHANGE_MARKS[0]
 #: The manifest block holding the page's words for each fault, under ``faults``.
 COPY_BLOCK: Final = "change_copy"
 
-#: The two approval choices a person may make: ask first, or run without asking.
-PERSON_CHOICES: Final[tuple[str, ...]] = ("always", "skip")
+#: The approval choices a person may make, strictest first: never run, ask
+#: first, or run without asking.
+PERSON_CHOICES: Final[tuple[str, ...]] = ("refuse", "always", "skip")
 
 #: The limits mode row: not proposable where a per-connector key sets the mode.
 LIMITS_MODE: Final = "control_system.limits_checking.mode"
@@ -383,7 +384,7 @@ def person_choice_registry_fault(reg: SettingsRegistry, dotted: str, value: Any)
 
     A safety setting is refused whatever the registry says; a setting whose
     scope is not one login is refused as not per login; a per-login setting is
-    only ``approval.tools.<tool>`` set to ``always`` or ``skip``.
+    only ``approval.tools.<tool>`` set to one of :data:`PERSON_CHOICES`.
     """
     segments = _segments(dotted)
     for key, fault in SAFETY_FAULTS.items():
@@ -705,11 +706,12 @@ def judge_line_registry(reg: SettingsRegistry, line: Any) -> Refusal | None:
     """The refusal of ``line`` that the registry and the line alone decide, if any.
 
     Checks, in order: a retired spelling, a forbidden value, the per-login
-    rules (a per-login line is an approval choice of ``always`` or ``skip``, or
-    an OSPREY library skill turned on), a row that is not proposable, a value
-    outside the setting's domain (for a text line: a piece that is generated or
-    a person's own, and a body that is empty, too long, carries template
-    markers or frontmatter), and a value equal to the one the person saw.
+    rules (a per-login line is an approval choice of ``refuse``, ``always`` or
+    ``skip``, or an OSPREY library skill turned on), a row that is not
+    proposable, a value outside the setting's domain (for a text line: a piece
+    that is generated or a person's own, and a body that is empty, too long,
+    carries template markers or frontmatter), and a value equal to the one the
+    person saw.
     The rules are the same for every login.
     """
     found = handle_of(line.handle)

@@ -1,7 +1,7 @@
 """What one person file may lay over that person's access level, judged before any render.
 
 A person file ``users/<p>.yml`` sets per-action approval choices
-(``approval.tools.<tool>: always | skip``) and turns on skills the access level
+(``approval.tools.<tool>: refuse | always | skip``) and turns on skills the access level
 lacks. Nothing else: everything a person file may not set is refused here by
 name, with its line and the fix, rather than dropped. The build and ``osprey
 validate`` both judge the deployment's person files through
@@ -526,7 +526,7 @@ def _level_words(card: Any) -> str:
 #: The close of every refusal of a setting no person file may hold.
 _ONLY = (
     "a person file sets only per-action approval choices "
-    "(approval.tools.<tool>: always | skip) and skills."
+    "(approval.tools.<tool>: refuse | always | skip) and skills."
 )
 
 

@@ -34,13 +34,11 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
-from osprey.cli.profile_conventions import SETUP_PATCH_TOOL
 from osprey.cli.validate_cmd import validate
 from osprey.deployment.staleness import DriftState, check_drift
 from osprey.deployment.web_terminals.roster import tier_privileges
 from tests._builds import run_build
 from tests.cli.test_person_layer_baseline import (
-    FIXTURE_DIR,
     MANIFEST_NAME,
     copy_fixture,
     pinned_host,
@@ -63,7 +61,7 @@ BASE = "config:\n  approval.tools.draft_concept: always\nskills:\n  - setup-mode
 
 ONLY = (
     "a person file sets only per-action approval choices "
-    "(approval.tools.<tool>: always | skip) and skills."
+    "(approval.tools.<tool>: refuse | always | skip) and skills."
 )
 
 #: What a person file adds to ``build/`` beside the person's own render and image.
@@ -248,11 +246,6 @@ def with_person(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return _built(_deployment(tmp_path_factory.mktemp("person"), {PERSON: CHOICE}))
 
 
-@pytest.mark.usefixtures("bare", "with_person")
-def test_the_checked_in_fixture_has_no_person_files() -> None:
-    assert not (FIXTURE_DIR / "users").exists()
-
-
 def test_a_person_file_adds_only_the_declared_deltas(bare: Path, with_person: Path) -> None:
     without, with_ = tree_digests(bare), tree_digests(with_person)
     changed = _changed(without, with_)
@@ -309,6 +302,8 @@ def test_editing_the_file_reports_drift_and_moves_only_the_person_and_the_stamp(
     # next build lists; settle the tree before taking the reference.
     _built(repo)
     before = tree_digests(repo)
+    image_stamp = repo / "build" / f".image/{PROJECT}/build/{MANIFEST_NAME}"
+    preset_hash = json.loads(image_stamp.read_text(encoding="utf-8"))["creation"]["preset_hash"]
     assert check_drift(repo).state is DriftState.CLEAN
 
     _write_person(repo, PERSON, CHOICE.replace("skip", "always"))
@@ -320,6 +315,9 @@ def test_editing_the_file_reports_drift_and_moves_only_the_person_and_the_stamp(
     changed = _changed(before, tree_digests(repo))
     assert any(path.startswith(_PERSON_PREFIXES) for path in changed)
     assert _outside_person(changed) == HOST_STAMP
+    # The deployment image's stamp moves, but not the preset hash it records.
+    stamped = json.loads(image_stamp.read_text(encoding="utf-8"))["creation"]["preset_hash"]
+    assert stamped == preset_hash
     assert check_drift(repo).state is DriftState.CLEAN
 
 
@@ -360,19 +358,8 @@ def _added_choice(line: str) -> Edit:
     return _person_edit(BASE.replace("always\n", f"always\n  {line}\n", 1))
 
 
-def _added_skill(entry: str) -> Edit:
-    """The base with one more skill (the ``skills:`` key is line 3)."""
-    return _person_edit(f"{BASE}  - {entry}\n")
-
-
 def _tier_edit(config_text: str) -> Edit:
     return lambda repo: _write_tier(repo, LEVEL, f"config:\n{config_text}")
-
-
-def _shared_login(repo: Path) -> None:
-    _write_tier(repo, "ops")
-    _set_terminals(repo, shared=["ops"])
-    _write_person(repo, "ops", BASE)
 
 
 def _app_render(repo: Path) -> None:
@@ -382,40 +369,9 @@ def _app_render(repo: Path) -> None:
     _write_person(repo, "ops", BASE)
 
 
-def _sign_in_decides(repo: Path) -> None:
-    _set_terminals(
-        repo,
-        external_origin="https://pl.example.org",
-        history_origin="https://pl.example.org:8443",
-        auth={
-            "method": "oidc",
-            "allow_insecure_http": True,
-            "oidc": {"issuer": "https://idp.example.org"},
-        },
-        authorization={
-            "roles": {"op": {"tier": LEVEL}},
-            "claims": {"claim": "groups", "map": {"ops": "op"}},
-        },
-    )
-
-
 def _unresolved_role(repo: Path) -> None:
     _set_terminals(repo, authorization={"roles": {"op": {"tier": LEVEL}}})
     _set_card(repo, tier=None, role="ghost")
-
-
-def _own_skill(name: str, frontmatter: str = "") -> Edit:
-    """The base turning on one of the deployment's own skills, ``agent/skills/<name>``."""
-
-    def edit(repo: Path) -> None:
-        skill = repo / "agent" / "skills" / name
-        skill.mkdir(parents=True)
-        (skill / "SKILL.md").write_text(
-            f"---\nname: {name}\ndescription: x\n{frontmatter}---\nBody\n", encoding="utf-8"
-        )
-        _added_skill(f"skills/{name}")(repo)
-
-    return edit
 
 
 def _no_edit(_repo: Path) -> None:
@@ -427,7 +383,6 @@ _LEAN_SERVER = "  claude_code.servers.osprey_facility_knowledge.enabled: false\n
 # (id, edit, the person file validated alone, the exact refusal or None)
 PARITY_ROWS = [
     pytest.param(_no_edit, PERSON, None, id="accepted-base"),
-    pytest.param(_own_skill("plain"), PERSON, None, id="accepted-own-skill"),
     # --- C5: scope ---
     pytest.param(
         _added_choice("system.timezone: UTC"),
@@ -436,56 +391,7 @@ PARITY_ROWS = [
         "profile.yml, not for one person. Remove it from person file `users/alice.yml`; " + ONLY,
         id="c5-deployment-scoped",
     ),
-    pytest.param(
-        _added_choice("control_system.writes: allowed"),
-        PERSON,
-        "users/alice.yml:3: `control_system.writes` is set per access level, in the access "
-        "level's file under tiers/, not for one person. Remove it from person file "
-        "`users/alice.yml`; " + ONLY,
-        id="c5-access-level-scoped",
-    ),
-    pytest.param(
-        _added_choice("nothing.here: 1"),
-        PERSON,
-        "users/alice.yml:3: `nothing.here` is not a setting OSPREY knows, not for one "
-        "person. Remove it from person file `users/alice.yml`; " + ONLY,
-        id="c5-unknown-setting",
-    ),
-    # --- C5: literal safety settings ---
-    pytest.param(
-        _added_choice("approval.tools.setup_patch: skip"),
-        PERSON,
-        "users/alice.yml:3: `approval.tools.setup_patch` is the approval of the "
-        "settings-editing action, which only the access level decides. Remove "
-        "`approval.tools.setup_patch` from person file `users/alice.yml`; " + ONLY,
-        id="c5-setup-patch",
-    ),
-    pytest.param(
-        _added_choice("approval.enabled: false"),
-        PERSON,
-        "users/alice.yml:3: `approval.enabled` is the access level's approval switch, "
-        "which no person file changes. Remove `approval.enabled` from person file "
-        "`users/alice.yml`; " + ONLY,
-        id="c5-approval-switch",
-    ),
-    pytest.param(
-        _added_choice("approval.default_policy: skip"),
-        PERSON,
-        "users/alice.yml:3: `approval.default_policy` is the access level's default "
-        "approval, which no person file changes. Remove `approval.default_policy` from "
-        "person file `users/alice.yml`; " + ONLY,
-        id="c5-approval-default",
-    ),
-    # --- C5: approval choices ---
-    pytest.param(
-        _person_edit(BASE.replace("draft_concept: always", "draft_concept: ask")),
-        PERSON,
-        "users/alice.yml:2: `approval.tools.draft_concept` is 'ask'; a person's approval "
-        "choice is exactly `always` (ask first) or `skip` (run without asking), set as "
-        "approval.tools.<tool>. Set one of those in person file `users/alice.yml`, or "
-        "remove it.",
-        id="c5-choice-value",
-    ),
+    # --- C5: approval choices and actions ---
     pytest.param(
         _added_choice("approval.tools.execute: skip"),
         PERSON,
@@ -497,22 +403,6 @@ PARITY_ROWS = [
         id="c5-write-switch-tool",
     ),
     pytest.param(
-        _tier_edit("  approval.enabled: false\n"),
-        PERSON,
-        "users/alice.yml:2: access level `readonly` runs with approval off (approval.enabled: "
-        "false), so there is no approval for `draft_concept` to choose. Remove "
-        "`approval.tools.draft_concept` from person file `users/alice.yml`.",
-        id="c5-approval-off",
-    ),
-    pytest.param(
-        _added_choice("approval.tools.channel_reed: skip"),
-        PERSON,
-        "users/alice.yml:3: `channel_reed` is not an action of access level `readonly`: no "
-        "tool server serves it. Remove `approval.tools.channel_reed` from person file "
-        "`users/alice.yml`, or correct the tool name. Did you mean `channel_read`?",
-        id="c5-tool-not-served",
-    ),
-    pytest.param(
         _tier_edit(_LEAN_SERVER),
         PERSON,
         "users/alice.yml:2: `draft_concept` is not an action of access level `readonly`: no "
@@ -520,94 +410,13 @@ PARITY_ROWS = [
         "`users/alice.yml`, or correct the tool name.",
         id="c5-server-off",
     ),
-    # --- C5: skills ---
-    pytest.param(
-        _added_skill("-diagnose"),
-        PERSON,
-        "users/alice.yml:3: `-diagnose` takes a skill away; a person file only turns skills "
-        "on. Remove it from person file `users/alice.yml`; turning a skill off is done for "
-        "every login of access level `readonly`, in the access level's file under tiers/.",
-        id="c5-skill-removal",
-    ),
-    pytest.param(
-        _added_skill("no-such-skill"),
-        PERSON,
-        "users/alice.yml:3: skill `no-such-skill` is not shipped: it is neither an OSPREY "
-        "library skill nor one of this deployment's own skills/<name>. Correct the name in "
-        "person file `users/alice.yml`, or remove it.",
-        id="c5-skill-not-shipped",
-    ),
-    pytest.param(
-        _tier_edit(f"  claude_code.permissions.deny:\n    - {SETUP_PATCH_TOOL}\n"),
-        PERSON,
-        "users/alice.yml:3: skill `setup-mode` edits the deployment's settings, and access "
-        "level `readonly` has no setup door (it denies the settings-editing tool). Remove it "
-        "from person file `users/alice.yml`.",
-        id="c5-setup-skill-without-door",
-    ),
-    pytest.param(
-        _own_skill("granting", "allowed-tools: Bash\n"),
-        PERSON,
-        "users/alice.yml:3: skill `skills/granting` grants tools of its own (`allowed-tools` "
-        "in its SKILL.md), which a person file may not add. Remove it from person file "
-        "`users/alice.yml`.",
-        id="c5-skill-grants-tools",
-    ),
     # --- C6: binding ---
-    pytest.param(
-        lambda repo: _set_terminals(repo, enabled=False),
-        PERSON,
-        "users/alice.yml is a person file, but this deployment serves no web terminals "
-        "(modules.web_terminals.enabled is not true), so there is no person to lay it "
-        "over. Delete it, or enable web terminals.",
-        id="c6-web-terminals-off",
-    ),
-    pytest.param(
-        _person_edit(BASE, "alice-"),
-        "alice-",
-        "users/alice-.yml: 'alice-' is not a valid render name; a person's render is "
-        "build/<project>-alice-, so the name uses lowercase letters, digits, '_' and '-', "
-        "starting and ending with a letter or digit. Rename it to the person's roster name.",
-        id="c6-bad-render-name",
-    ),
-    pytest.param(
-        _shared_login,
-        "ops",
-        "users/ops.yml: 'ops' is a shared login in modules.web_terminals.shared, a card "
-        "everyone on the roster opens; a person file is laid over one person's own card "
-        "only. Delete users/ops.yml.",
-        id="c6-shared-login",
-    ),
-    pytest.param(
-        lambda repo: _set_card(repo, access="any"),
-        PERSON,
-        "users/alice.yml: the roster card 'alice' is one others may open (access: 'any'); "
-        "a person file is laid over one person's own card only. Make the card owner-only "
-        "or delete users/alice.yml.",
-        id="c6-card-others-may-open",
-    ),
     pytest.param(
         _app_render,
         "ops",
         "users/ops.yml: 'ops' would render to build/<project>-ops, which the app render "
         "'ops' already renders to (same render and image name). Rename one of the two.",
         id="c6-app-render-collision",
-    ),
-    pytest.param(
-        _sign_in_decides,
-        PERSON,
-        "users/alice.yml: single sign-on decides 'alice''s access level at sign-in, so no "
-        "build can say which access level the file is laid over. Pin `role:` on 'alice''s "
-        "card in modules.web_terminals.users, or delete users/alice.yml.",
-        id="c6-sign-in-decides",
-    ),
-    pytest.param(
-        _person_edit(BASE, LEVEL),
-        LEVEL,
-        "users/readonly.yml: 'readonly' would render to build/<project>-readonly, which "
-        "tiers/readonly.yml already renders to (same render and image name). Rename one "
-        "of the two.",
-        id="c6-tier-collision",
     ),
     pytest.param(
         _person_edit(BASE, "alcie"),

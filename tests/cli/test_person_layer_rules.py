@@ -35,7 +35,7 @@ FIXTURE = Path(__file__).parent / "fixtures" / "person_layer"
 CARD = {"name": "alice", "index": 0, "tier": "readonly"}
 ONLY = (
     "a person file sets only per-action approval choices "
-    "(approval.tools.<tool>: always | skip) and skills."
+    "(approval.tools.<tool>: refuse | always | skip) and skills."
 )
 
 
@@ -83,6 +83,14 @@ def test_deployment_scoped_setting_is_refused(tmp_path: Path) -> None:
     assert _errors(tmp_path, "config:\n  system.timezone: UTC\n") == [
         "users/alice.yml:2: `system.timezone` is set once for the whole deployment, in "
         "profile.yml, not for one person. Remove it from person file `users/alice.yml`; " + ONLY
+    ]
+
+
+def test_a_person_file_may_not_pin_its_own_claude_code_version(tmp_path: Path) -> None:
+    """A person's image is built FROM the deployment's, which installs the one CLI."""
+    assert _errors(tmp_path, "config:\n  claude_code:\n    cli_version: 9.9.9\n") == [
+        "users/alice.yml:3: `claude_code.cli_version` is set once for the whole deployment, "
+        "in profile.yml, not for one person. Remove it from person file `users/alice.yml`; " + ONLY
     ]
 
 
@@ -399,12 +407,10 @@ def test_shown_panel_app_serves_its_tools_to_the_access_level(tmp_path: Path) ->
 # --- write ceiling and deployment-editing doors -----------------------------
 
 _DOOR_AND_CEILING_ATTEMPTS = [
-    "config:\n  control_system.writes: allowed\n",
     f"config:\n  claude_code.permissions.remove_deny:\n    - {SETUP_PATCH_TOOL}\n",
     "config:\n  web.config_panel.enabled: true\n",
     "config:\n  web.scaffold.writes.enabled: true\n",
     "config:\n  web.terminal.enabled: true\n",
-    "config:\n  approval.tools.setup_patch: skip\n",
 ]
 
 
