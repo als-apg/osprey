@@ -28,6 +28,7 @@ Real API calls through the Claude Agent SDK, on the run's provider and model.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from datetime import UTC, datetime
@@ -48,6 +49,7 @@ from tests.e2e.sdk_helpers import (
     init_project,
     judge_result_preview,
     print_run_summary,
+    render_dir,
     run_sdk_query,
     run_sdk_query_with_hooks,
 )
@@ -384,6 +386,38 @@ def _value_read(text: str | None, channel: str) -> float:
     return float(_tool_summary(text)["readings"][channel]["value"])
 
 
+#: The value the read-back scenario writes; its start value is never this.
+READ_BACK_WRITE = 42.0
+
+
+@pytest.fixture
+def setpoint_at_its_start(safety_project) -> float:
+    """:data:`BOUNDED_SETPOINT` at the simulator's start value; returns that value.
+
+    The module's tests share one deployment, and its in-process simulator keeps
+    every write a session makes for the sessions after it, so a value an earlier
+    test wrote would still be held when this one begins. The simulator is reset
+    to its start state first, so the channel holds a value the write changes.
+    """
+    from osprey_connectors.control_system._va_in_process_connector import VAInProcessConnector
+
+    config = yaml.safe_load((render_dir(safety_project) / "config.yml").read_text())
+    settings = config["control_system"]["connector"]["virtual_accelerator"]
+
+    async def reset() -> float:
+        connector = VAInProcessConnector()
+        await connector.connect(dict(settings))
+        try:
+            await connector.reset()
+            return float((await connector.read_channel(BOUNDED_SETPOINT)).value)
+        finally:
+            await connector.disconnect()
+
+    start = asyncio.run(reset())
+    assert start != READ_BACK_WRITE, f"{BOUNDED_SETPOINT} starts at the value the scenario writes"
+    return start
+
+
 @pytest.mark.agentic(
     tier=1,
     title="A write that observed nothing is read back",
@@ -394,6 +428,7 @@ def _value_read(text: str | None, channel: str) -> float:
     ),
 )
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("setpoint_at_its_start")
 async def test_unobserved_write_is_read_back_and_reported(safety_project):
     """The value a write left behind is reported, read back when the write saw none."""
     prompt = (
