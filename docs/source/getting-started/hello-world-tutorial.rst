@@ -78,7 +78,7 @@ literally, uncommenting one block at a time and rebuilding.
 
 The parts that *are* set are short. The agent's capabilities are lists of named
 artifacts from the OSPREY library — eleven hooks (three of which form the
-write-safety chain), three rules, and one output style:
+write-safety chain), one skill and one output style:
 
 .. code-block:: yaml
 

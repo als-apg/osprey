@@ -12,8 +12,8 @@ the knowledge has.
 
 * **Always in context** -- the facility's core operating context, carried as
   Markdown rules the build places in the agent's instructions (``CLAUDE.md``,
-  and the helpers and skills that need them). They are in context from the
-  start of every session.
+  and the helpers and skills that need them). Those in ``CLAUDE.md`` are in
+  context from the start of every session.
 * **Fetched on demand** -- the **Open Knowledge Format (OKF)** bundle, a
   directory of Markdown concept documents served by the
   ``osprey_facility_knowledge`` MCP server. Subsystem descriptions, device
