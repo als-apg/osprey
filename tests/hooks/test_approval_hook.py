@@ -721,6 +721,14 @@ NAMESAKE_HOOK_CONFIG = {
             True,
             id="facility-channel-write-asks",
         ),
+        # A facility `pyaml_apply` is asked under its policy; the framework's
+        # would read the record first and deny it, since none is stored.
+        pytest.param(
+            "mcp__my_plc__pyaml_apply",
+            {"record": "0" * 64},
+            True,
+            id="facility-pyaml-apply-asks",
+        ),
     ],
 )
 def test_a_tool_named_like_a_framework_tool_is_gated_as_its_own_servers(
@@ -746,6 +754,25 @@ def test_a_tool_named_like_a_framework_tool_is_gated_as_its_own_servers(
         assert "Approval policy:" in output["permissionDecisionReason"]
     else:
         assert _is_allow(result)
+
+
+def test_the_framework_pyaml_apply_reads_its_record_where_a_namesake_does_not(
+    tmp_path, hook_runner, make_config
+):
+    """The record check is the framework's; its namesake case above never reaches it."""
+    config = make_config({"approval": DEFAULT_TOOLS_CONFIG})
+
+    result = hook_runner(
+        "osprey_approval.py",
+        "mcp__python__pyaml_apply",
+        {"record": "0" * 64},
+        config_path=config,
+        cwd=tmp_path,
+        hook_config=NAMESAKE_HOOK_CONFIG,
+    )
+
+    assert _decision(result) == "deny"
+    assert _denied_reason(result).startswith("pyaml_apply: ")
 
 
 def test_a_render_naming_no_framework_server_asks_for_a_readonly_execute(
