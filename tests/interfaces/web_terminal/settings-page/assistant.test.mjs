@@ -110,11 +110,22 @@ function texts(selector) {
   return [...body.querySelectorAll(selector)].map((n) => n.textContent);
 }
 
+/** The overview's frame words the Assistant screens read. */
+const FRAME = {
+  show_the_text: 'Show the text',
+  formatted: 'Formatted',
+  markdown: 'Markdown',
+  read_its_text: 'Read its text',
+};
+
 /**
  * @param {AssistantPayload} data
- * @param {{ name?: string, kind?: string, admin?: boolean }} [opts]
+ * @param {{ name?: string, kind?: string, part?: string, admin?: boolean, frame?: boolean,
+ *   open?: (target: any) => void }} [opts]
  */
 function render(data, opts = {}) {
+  const seen = overview(opts.admin ?? false);
+  if (opts.frame) seen.frame = /** @type {any} */ (FRAME);
   return renderAssistant(
     body,
     {
@@ -122,11 +133,71 @@ function render(data, opts = {}) {
       label: 'Assistant',
       ...(opts.name ? { name: opts.name } : {}),
       ...(opts.kind ? { kind: opts.kind } : {}),
-      overview: overview(opts.admin ?? false),
+      ...(opts.part ? { part: opts.part } : {}),
+      overview: seen,
       back: () => {},
     },
-    () => Promise.resolve(data)
+    () => Promise.resolve(data),
+    opts.open ?? (() => {})
   );
+}
+
+/**
+ * The payload with its whole texts: the Instructions holding both pieces, the
+ * channel-finder helper's text and the diagnose skill's text.
+ * @param {AssistantPayload} data
+ * @returns {AssistantPayload}
+ */
+function withTexts(data) {
+  /** @param {string} name */
+  const part = (name) => ({
+    name,
+    title: null,
+    shown: 'text',
+    caption: {
+      origin: null,
+      only_with: null,
+      absent: null,
+      settings: [],
+      fills: [],
+      also_read_by: [],
+    },
+    mark: null,
+    change: null,
+    outline: [],
+  });
+  /** @param {string} kind @param {string} name @param {string[]} parts */
+  const text = (kind, name, parts) => ({
+    kind,
+    name,
+    title: name,
+    kind_word: kind,
+    path: ['Assistant'],
+    header: {
+      does: `What ${name} does.`,
+      who: `Read by the readers of ${name} at the start; about 10 words.`,
+    },
+    words: 10,
+    parts: parts.map(part),
+  });
+  data.instructions.items.push({
+    name: 'finder-rules',
+    description: 'helper rules',
+    body: 'Find.',
+  });
+  return {
+    ...data,
+    captions: {
+      also_read_by: 'also read by',
+      not_here: 'not here, because',
+      fills: 'filled in from',
+    },
+    texts: [
+      text('instructions', 'Instructions', ['facility', 'safety']),
+      text('helper', 'channel-finder', ['finder-rules']),
+      text('skill', 'diagnose', []),
+    ],
+  };
 }
 
 /** The tabs whose panel is shown. */
@@ -145,29 +216,20 @@ function item(name) {
   return found;
 }
 
+/** A skill the build leaves out, as the server serves it. @param {string} name */
+function leftOut(name) {
+  return {
+    name,
+    gap: {
+      label: name,
+      count: 1,
+      reasons: ['this build does not include it'],
+      line: `${name}: not here for this login.`,
+    },
+  };
+}
+
 describe('reachesLine', () => {
-  test('server phrases, then no machine writes', () => {
-    expect(
-      reachesLine(
-        helper({
-          reaches: ['the channel database', 'channel reads'],
-          no_machine_writes: 'No machine writes',
-        })
-      )
-    ).toBe('Reaches: the channel database, channel reads. No machine writes.');
-  });
-
-  test('write-switch actions carry the follows phrase', () => {
-    expect(
-      reachesLine(
-        helper({
-          write_switch: ['Python runs'],
-          follows_write_switch: 'which follow the write switch',
-        })
-      )
-    ).toBe('Reaches: Python runs, which follow the write switch.');
-  });
-
   test('reads and writes together, writes last', () => {
     expect(
       reachesLine(
@@ -193,42 +255,26 @@ describe('renderAssistant', () => {
     expect(texts('.ghead > .t')).toEqual(['Instructions, read every session', 'Helpers', 'Skills']);
   });
 
-  test('instruction pieces show name and audience line, body quoted only when opened', async () => {
+  test('instruction pieces show name and audience line, and their text is not quoted in place', async () => {
     await render(payload());
     const facility = item('facility');
     expect(facility.querySelector('.lbl')?.textContent).toBe('facility');
     expect(facility.querySelector('.val')?.textContent).toBe('every login');
-    const panel = /** @type {HTMLElement} */ (facility.querySelector('.settings-open'));
-    expect(panel.hidden).toBe(true);
-    /** @type {HTMLElement} */ (facility.querySelector('button.row')).click();
-    expect(panel.hidden).toBe(false);
-    const pre = /** @type {HTMLElement} */ (panel.querySelector('pre.mono'));
-    expect(pre.textContent).toBe('Times in local time.\nCurrents in A.');
-    expect(facility.querySelector('button.row')?.getAttribute('aria-expanded')).toBe('true');
-    /** @type {HTMLElement} */ (facility.querySelector('button.row')).click();
-    expect(panel.hidden).toBe(true);
+    expect(body.querySelector('pre, .settings-open, [aria-expanded]')).toBeNull();
+    expect(body.textContent).not.toContain('Times in local time.');
   });
 
-  test('bodies are quoted as text, never parsed as markup', async () => {
-    await render(payload());
-    const pre = /** @type {HTMLElement} */ (item('safety').querySelector('pre'));
-    expect(pre.textContent).toBe('Read back after <b>every</b> write.');
-    expect(pre.querySelector('b')).toBeNull();
-  });
-
-  test('helpers show description, Reaches line and On when opened', async () => {
+  test('helpers show description, Reaches line and On', async () => {
     await render(payload());
     const finder = item('channel-finder');
     expect(finder.querySelector('.val')?.textContent).toBe(
       'Finds channels by name, device or signal'
     );
-    expect(finder.querySelector('.reaches')?.textContent).toBe(
-      'Reaches: the channel database, channel reads and archived history. No machine writes.'
-    );
-    expect(finder.querySelector('.settings-open .state')?.textContent).toBe('On');
-    expect(item('pyat-specialist').querySelector('.reaches')?.textContent).toBe(
-      'Reaches: Python runs, which follow the write switch.'
-    );
+    expect(finder.querySelector('.state')?.textContent).toBe('On');
+    expect(texts('.reaches')).toEqual([
+      'Reaches: the channel database, channel reads and archived history. No machine writes.',
+      'Reaches: Python runs, which follow the write switch.',
+    ]);
   });
 
   test('skills read On, and a skill this login turned on is marked', async () => {
@@ -249,32 +295,37 @@ describe('renderAssistant', () => {
     expect(body.querySelector('[data-name="setup-mode"]')).not.toBeNull();
   });
 
-  test('there are no edit affordances: no inputs, toggles or other buttons than the openers', async () => {
-    await render(payload());
+  test('a skill the build leaves out is a greyed row after the skills, with the served reason', async () => {
+    const data = /** @type {any} */ (payload());
+    data.captions = { not_here: 'not here for this login, because' };
+    data.skills_left_out = [leftOut('setup-mode')];
+    await render(data);
+    const row = item('setup-mode');
+    expect(row.classList.contains('left-out')).toBe(true);
+    expect(row.querySelector('.lbl')?.textContent).toBe('setup-mode');
+    expect(row.querySelector('.val')?.textContent).toBe(
+      'not here for this login, because this build does not include it'
+    );
+    expect(row.querySelector('input, button, .state')).toBeNull();
+    const names = texts('[data-tab="skills"] .settings-item .lbl');
+    expect(names[names.length - 1]).toBe('setup-mode');
+  });
+
+  test('there are no edit affordances: no inputs, toggles or other buttons than Read its text', async () => {
+    await render(withTexts(payload()), { frame: true });
     expect(body.querySelectorAll('input, select, textarea').length).toBe(0);
     const buttons = [...body.querySelectorAll('button')].filter(
       (b) => !b.closest('.osprey-seg') && !b.classList.contains('osprey-info')
     );
-    expect(
-      buttons.every((b) => b.classList.contains('row') && b.hasAttribute('aria-expanded'))
-    ).toBe(true);
+    expect(buttons.length).toBeGreaterThan(0);
+    expect(buttons.every((b) => b.classList.contains('read-text'))).toBe(true);
     expect(body.textContent).not.toMatch(/Edit|Add|Remove|proposed/);
   });
 
-  test('a named helper is opened and brought into view', async () => {
+  test('a named helper with no text of its own is brought into view in its tab', async () => {
     await render(payload(), { name: 'pyat-specialist' });
     expect(shownTabs()).toEqual(['helpers']);
-    expect(
-      /** @type {HTMLElement} */ (item('pyat-specialist').querySelector('.settings-open')).hidden
-    ).toBe(false);
-    expect(
-      /** @type {HTMLElement} */ (item('channel-finder').querySelector('.settings-open')).hidden
-    ).toBe(true);
-  });
-
-  test('a named skill does not throw and the page still draws', async () => {
-    await render(payload(), { name: 'diagnose' });
-    expect(item('diagnose')).toBeTruthy();
+    expect(item('pyat-specialist')).toBeTruthy();
   });
 
   test('empty groups are omitted', async () => {
@@ -412,6 +463,79 @@ describe('renderAssistant', () => {
   });
 });
 
+describe('the screen a target selects', () => {
+  test('Helpers alone shows the helpers list, without tabs', async () => {
+    await render(withTexts(payload()), { kind: 'helper', frame: true });
+    expect(body.querySelector('[role="tablist"]')).toBeNull();
+    expect(texts('.ghead > .t')).toEqual(['Helpers']);
+    expect(texts('.settings-item .lbl')).toEqual(['channel-finder', 'pyat-specialist']);
+  });
+
+  test('Skills alone shows the skills list, without tabs', async () => {
+    await render(withTexts(payload()), { kind: 'skill', frame: true });
+    expect(body.querySelector('[role="tablist"]')).toBeNull();
+    expect(texts('.settings-item .lbl')).toEqual(['diagnose', 'session-report']);
+  });
+
+  test('the Instructions open in the text pane, whole', async () => {
+    await render(withTexts(payload()), { kind: 'instructions', frame: true });
+    const pane = /** @type {HTMLElement} */ (body.querySelector('.settings-text'));
+    expect(pane.dataset.text).toBe('instructions:Instructions');
+    expect(body.querySelector('[role="tablist"]')).toBeNull();
+    expect(
+      [...pane.querySelectorAll('.text-part')].map(
+        (p) => /** @type {HTMLElement} */ (p).dataset.part
+      )
+    ).toEqual(['facility', 'safety']);
+  });
+
+  test('a helper by name opens its text', async () => {
+    await render(withTexts(payload()), { kind: 'helper', name: 'channel-finder', frame: true });
+    expect(/** @type {HTMLElement} */ (body.querySelector('.settings-text')).dataset.text).toBe(
+      'helper:channel-finder'
+    );
+  });
+
+  test('a helper’s text names itself in the title row over the pane', async () => {
+    const head = document.createElement('div');
+    head.className = 'vhead';
+    head.innerHTML = '<div class="settings-path"><button class="back">Settings</button></div>';
+    body.before(head);
+    await render(withTexts(payload()), { kind: 'helper', name: 'channel-finder', frame: true });
+    expect(head.querySelector('.text-name')?.textContent).toBe('channel-finder');
+    expect(head.querySelector('.text-kind')?.textContent).toBe('helper');
+    expect(head.querySelector('.text-view')).not.toBeNull();
+  });
+
+  test('a part with no name finds the text holding it', async () => {
+    await render(withTexts(payload()), { kind: 'helper', part: 'finder-rules', frame: true });
+    expect(/** @type {HTMLElement} */ (body.querySelector('.settings-text')).dataset.text).toBe(
+      'helper:channel-finder'
+    );
+  });
+
+  test('each row with a text reads "Read its text", which selects that text', async () => {
+    /** @type {any[]} */
+    const opened = [];
+    await render(withTexts(payload()), { frame: true, open: (t) => opened.push(t) });
+    /** @param {string} name */
+    const read = (name) =>
+      /** @type {HTMLButtonElement | null} */ (item(name).querySelector('button.read-text'));
+    for (const name of ['facility', 'finder-rules', 'channel-finder', 'diagnose']) {
+      expect(read(name)?.textContent).toBe('Read its text');
+      read(name)?.click();
+    }
+    expect(read('pyat-specialist')).toBeNull();
+    expect(read('session-report')).toBeNull();
+    expect(opened).toEqual([
+      { section: 'assistant', kind: 'instructions', part: 'facility' },
+      { section: 'assistant', kind: 'helper', name: 'channel-finder', part: 'finder-rules' },
+      { section: 'assistant', kind: 'helper', name: 'channel-finder' },
+      { section: 'assistant', kind: 'skill', name: 'diagnose' },
+    ]);
+  });
+});
+
 /** @typedef {import('../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/draft.js').Staging} Staging */
 /** @typedef {import('../../../../src/osprey/interfaces/web_terminal/static/js/settings-page/draft.js').DraftLine} DraftLine */
 
@@ -476,6 +600,19 @@ describe('skill switches', () => {
     ];
     return data;
   }
+
+  test('a left-out skill offered to turn on is listed as that, never also greyed', () => {
+    const data = /** @type {any} */ (regular());
+    data.skills_left_out = [leftOut('logbook-entry'), leftOut('setup-mode')];
+    drawAssistant(body, data, staging());
+    const rows = [...body.querySelectorAll('[data-name="logbook-entry"]')];
+    expect(rows).toHaveLength(1);
+    expect(rows[0].classList.contains('left-out')).toBe(false);
+    expect(item('setup-mode').classList.contains('left-out')).toBe(true);
+    // Without a tray nothing is offered, so the skill reads greyed.
+    drawAssistant(body, data, staging({ can_stage: false }));
+    expect(item('logbook-entry').classList.contains('left-out')).toBe(true);
+  });
 
   test('a regular login turns on a library skill for this login only', () => {
     const stage = staging();
