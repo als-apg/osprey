@@ -80,6 +80,8 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         "osprey_connectors.simulation.records.SeedRecord.counts",
         "osprey_connectors.simulation.records.SeedRecord.stream",
         "osprey_connectors.simulation.records.StreamRecord",
+        "osprey_connectors.simulation.records.StreamRecord.enable",
+        "osprey_connectors.simulation.records.StreamRecord.rate_hz",
         # The element type of a waveform channel, as the view states it.
         "osprey_connectors.simulation.records.ChannelRecord.element_type",
         "osprey_connectors.simulation.view.Channel.element_type",
