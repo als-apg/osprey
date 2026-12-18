@@ -684,7 +684,17 @@ Logins
 says who sees it. Each login's tier says whether it may write with the apps it
 shows.
 
-``apps.<name>.shown`` lists the members the app is shown to:
+``apps.<name>.shown`` lists who the app is shown to:
+
+.. code-block:: yaml
+
+   # profile.yml
+   apps:
+     corrector-trim:
+       shown: [host, tier:readwrite, alice]
+
+The host, every readwrite card and alice's card show the app; no other card
+does. A line names any of:
 
 .. list-table::
    :header-rows: 1
@@ -706,31 +716,18 @@ shows.
    * - ``user:<id>``
      - The person card whose identity is ``<id>``.
 
-.. code-block:: yaml
+With no ``shown`` line the app is shown on the host and on every login whose
+file says ``lists: add`` (the default), and hidden under ``lists: own``
+(:doc:`/how-to/build-profiles`). A written line is the whole list: without
+``host`` the app is off the host render, and ``shown: []`` shows it to nobody.
+With web terminals off, card names and ``user:`` members select nothing, and
+lint lists them. A login file carries no ``apps:``; ``osprey init
+--revalidate`` moves an older one onto the app's line.
 
-   # profile.yml
-   apps:
-     corrector-trim:
-       shown: [host, tier:readwrite, alice]
-
-The host, every readwrite card and alice's card show the app; no other card
-does.
-
-- With no ``shown`` line the app is shown on the host and on every login whose
-  file says ``lists: add`` (the default), and hidden under ``lists: own``
-  (:doc:`/how-to/build-profiles`). ``host`` matters only once a line is
-  written: a line without it keeps the app off the host render.
-- ``shown: []`` shows the app to nobody.
-- With web terminals off, card names and ``user:`` members select nothing;
-  lint reports them.
-- A login file carries no ``apps:``. The build refuses one, and
-  ``osprey init --revalidate`` moves it onto the app's line.
-
-A card whose apps differ from the rest of its tier gets a render of its own,
-named after the tier and the app: if alice runs ``readonly``, hers is
-``readonly-corrector-trim``. It is built and imaged like any login, and
-``osprey profile renders`` lists it. A tier with no card named on any line
-keeps its render and its name.
+A card whose apps differ from the rest of its tier gets a render and an image
+of its own, named after the tier and the app: if alice runs ``readonly``, hers
+is ``readonly-corrector-trim``. The tier's other cards keep its render and its
+name. ``osprey profile renders`` lists every render a build makes.
 
 A login **arms** an app when it shows it and its tier is ``asked`` or
 ``allowed``. On an armed login the agent gets the write routes and the panel's
@@ -739,17 +736,6 @@ terminal refuses the panel's write requests. A **shared** login
 (``logbook``, ``knowledge``, ``channel-finder`` in the preset) arms nothing.
 
 ``panel_hidden`` and ``access`` are keyed by the same members:
-
-- ``panel_hidden: true`` keeps the panel off the sidebar: the agent has the
-  tools and the skill, and the panel is one "+ Add panel" away rather than a
-  tab at login.
-- ``access`` says who opens the panel on the cards that member selects, in the
-  words a shared card's ``access`` uses (:ref:`multi-user-shared-card`);
-  without it, every user of the card does. A user it does not admit does not
-  see the panel in the list and is answered as for an unpublished one, and the
-  build refuses a set no browser user can match. The agent is judged by the
-  login alone, so the login keeps the app's tools and skill. The key never
-  decides a write.
 
 .. code-block:: yaml
 
@@ -760,17 +746,25 @@ terminal refuses the panel's write requests. A **shared** login
        panel_hidden: {tier:readonly: true}
        access: {controls: [tier:admin]}
 
-Here every person card and the shared ``controls`` card show the app, readonly
+Every person card and the shared ``controls`` card show the app, readonly
 cards keep its panel off the sidebar, and on ``controls`` only the admins see
-the panel. Where several members select one card, the most specific wins: a
-card name or ``user:``, then ``tier:``, then ``roster``. Two members of the
-same rank with different values are refused, and so is a key whose member
-selects no card the line shows.
+the panel.
 
-``shown`` and each ``access`` value replace what a layer below says (an
-``extends:`` base, a variant overlay, ``--set``); they never add up, so
-``shown: []`` in an overlay shows the app to nobody. ``panel_hidden`` and
-``access`` merge member by member.
+- ``panel_hidden: true`` keeps the panel off the sidebar: the agent has the
+  tools and the skill, and the panel is one "+ Add panel" away rather than a
+  tab at login.
+- ``access`` says who opens the panel, in the words a shared card's ``access``
+  uses (:ref:`multi-user-shared-card`); without it, every user of the card
+  does. A user it does not admit does not see the panel in the list and is
+  answered as for an unpublished one, and the build refuses a set no browser
+  user can match. The agent is judged by the login alone, so the login keeps
+  the app's tools and skill. The key never decides a write.
+
+Where several members select one card, the most specific wins: a card name or
+``user:``, then ``tier:``, then ``roster``; two of the same rank must agree.
+An ``extends:`` base or a variant overlay replaces the ``shown`` line below it
+rather than adding to it, and merges ``panel_hidden`` and ``access`` member by
+member.
 
 Per-deployment container settings
 =================================

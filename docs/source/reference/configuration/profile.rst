@@ -243,8 +243,7 @@ Profile YAML reference
        card name, ``user:<id>``; ``[]`` is nobody, and with no line it is
        shown on the host and under ``lists: add``. ``panel_hidden`` and
        ``access`` map members to ``true``/``false`` and to an access set.
-       ``shown`` and each ``access`` value replace across layers. Root
-       profile only; a login file carries no ``apps:``
+       Root profile only; a login file carries no ``apps:``
        (:ref:`how-to-apps-logins`). The tier alone decides writes.
    * - ``lists``
      - string

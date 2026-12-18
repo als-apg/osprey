@@ -394,9 +394,8 @@ source a deployment is built from — see :doc:`/how-to/build-profiles`.
 
 ``osprey profile panels [--json] [--html FILE] [--repo DIRECTORY]``
    Print which render shows which panel: one row per panel, one column for the
-   host render and for every render a build makes from ``tiers/``, each tier's
-   own and each one an application's ``shown`` line gives single cards, with
-   the cards each column stands for. A cell is
+   host render and for every render a build makes from ``tiers/`` (a card's
+   own render included), with the cards each column stands for. A cell is
    ``DEFAULT`` (the tab the login opens on), ``tab``, ``menu`` (selected but
    hidden, so reachable from the panel menu only), ``door`` (an application's
    ``door_only`` panel, which is served to the application and has no tab) or ``-``. It reads each
@@ -409,8 +408,8 @@ source a deployment is built from — see :doc:`/how-to/build-profiles`.
    last build.
 
 ``osprey profile renders [--json] [--repo DIRECTORY]``
-   List every render a build makes: the host, each tier's render, each render
-   an application's ``shown`` line gives single cards, and each shared login.
+   List every render a build makes: the host, each tier's render, each card's
+   own render (:ref:`how-to-apps-logins`), and each shared login.
    A row names the render, its kind (``host``, ``base``, ``derived``,
    ``shared``), tier, cards, project, render directory, and the local and
    registry image it runs. It reads the repository; nothing is built, so a

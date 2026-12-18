@@ -430,8 +430,8 @@ Pull the terminal images from a registry
 
 With ``image_source: registry`` (the value whenever the key is unset),
 ``osprey up`` builds no terminal image. It pulls one image per render (each
-login the roster or ``shared:`` uses, and each render a ``shown`` line gives
-single cards), under names it derives itself.
+login the roster or ``shared:`` uses, and each card's own render), under names
+it derives itself.
 
 .. list-table::
    :header-rows: 1
@@ -440,16 +440,15 @@ single cards), under names it derives itself.
      - Image
    * - The ``default_tier``
      - ``<registry.url>/web-terminal:<tag>``
-   * - Every other render, shared logins and per-card renders included
+   * - Every other render, shared logins and cards' own renders included
      - ``<registry.url>/web-terminal-<render>:<tag>``
    * - The auth sidecar, when login is on
      - ``<registry.url>/<project_name>-auth:<tag>``
 
 ``<render>`` is the login's file name (``tiers/<name>.yml``), not its
-``project``. A render a ``shown`` line gives single cards is named after the
-tier and the application, such as ``readonly-corrector-trim``
-(:ref:`how-to-apps-logins`); on the ``default_tier`` too it takes the
-suffixed image. The build derives the ``project`` as
+``project``. A card's own render is named after the tier and the
+application, such as ``readonly-corrector-trim`` (:ref:`how-to-apps-logins`),
+and takes the suffixed image even on the ``default_tier``. The build derives the ``project`` as
 ``<project_name>-<render>`` from the profile's ``project_name:``.
 A login whose image is built elsewhere states its ``project``, the
 project the image was built from, in its own file (and may state its

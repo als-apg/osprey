@@ -239,10 +239,7 @@ application's ``shown`` line in ``profile.yml`` names single cards, the cards
 whose applications differ from the rest of their tier get a render of their
 own, named after the tier and the application (``readonly-corrector-trim``);
 the other cards keep the tier's render and its name. ``osprey profile renders``
-lists every render a build makes. ``tier:<tier>`` matches a card by the tier
-the build gives it, from its ``tier:``, its ``role:`` or ``default_tier``, and
-a card named on a line gets a render on that same tier. A role single sign-on
-asserts at login does not change which render the card opens.
+lists every render a build makes.
 
 Any number of roster entries can share a tier, so ten operators who need the
 same setup point at one file. OSPREY enforces the two switches with some care;

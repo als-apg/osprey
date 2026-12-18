@@ -691,22 +691,9 @@ the ``writes-check`` hook, whatever its file says; no ``--set`` edit unseals
 it.
 
 A login file carries no ``apps:``. Which logins show an application is the
-application's own line in ``profile.yml``, ``apps.<name>.shown``, naming the
-members it is shown to:
-
-.. code-block:: yaml
-
-   # profile.yml
-   apps:
-     corrector-trim:
-       shown: [host, tier:readwrite, alice]
-
-``host`` is the host render, ``build/``; a line that leaves it out keeps the
-application off the host. In a deployment without web terminals the host
-render is the only one, so a card name or ``user:`` member selects nothing
-there. With no ``shown`` line an application is shown on the host and under
-``lists: add``, and hidden under ``lists: own``. The members, ``panel_hidden``
-and ``access`` are in :ref:`Logins <how-to-apps-logins>`. A shown application
+application's own ``shown`` line in ``profile.yml``
+(:ref:`Logins <how-to-apps-logins>`); with no line, it is shown under
+``lists: add`` and hidden under ``lists: own``. A shown application
 writes only where the login's tier arms it — ``asked`` or ``allowed``, never
 ``never`` — and then only on a machine whose switch the operator has turned
 on; whether a write still asks for approval is decided per write at run time.
@@ -1165,14 +1152,12 @@ repository last took them, and only where you kept the preset's old value. Your
 own edits are left alone, and anything you deleted stays deleted. When a preset
 has gained a bundled application, revalidate adds its entry to ``profile.yml``
 and copies the application into ``apps/``. If you already have a directory of
-that name, revalidate keeps yours and tells you so. An ``apps:`` block in a
-login file, and an application line in a retired spelling (a ``true`` or
-``false`` for ``shown`` or ``panel_hidden``, one ``access`` list for every
-login), become the application's line in
-``profile.yml``, written so every render keeps the applications it showed; a
-line it cannot write is left in place and listed under "left for you". A change you
+that name, revalidate keeps yours and tells you so. A change you
 drop from the diff before committing is not offered again; to take it later,
-copy it from the preset by hand.
+copy it from the preset by hand. An ``apps:`` block in a login file becomes the
+application's ``shown`` line in ``profile.yml``, written so every login keeps
+the applications it showed; what it cannot carry over is listed under "left
+for you".
 
 .. _profile-root-migration:
 
