@@ -35,6 +35,7 @@ asyncua = "2026-12-03T00:00:00Z"
 [manifest]
 members = [
     "osprey-connectors",
+    "osprey-dt4acc",
     "osprey-facility",
     "osprey-framework",
     "osprey-optimizer",
@@ -1792,6 +1793,20 @@ wheels = [
 ]
 
 [[package]]
+name = "dt4acc-lib"
+version = "2.0.0a1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "accelerator-toolbox" },
+    { name = "jsons" },
+    { name = "transitions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/22/c6/cf18dc938328b56da13aaa062d7de765b9925ea36f2586083928645a3366/dt4acc_lib-2.0.0a1.tar.gz", hash = "sha256:df69ee1c0d2d0440721c526b15ec4669d1e788fd14fd9cae850a23533aa0e844", size = 63912, upload-time = "2026-12-01T16:36:06.402Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/61/23/18743eb25466246c018d918a85f281dcc5d4053956a4fed8dda07764e7fe/dt4acc_lib-2.0.0a1-py3-none-any.whl", hash = "sha256:cc1cdfd540bce8ef6f6057e02e142a7366588f7a2b0543fa1e8281ed28260b6c", size = 68699, upload-time = "2026-12-01T16:36:05.211Z" },
+]
+
+[[package]]
 name = "duckdb"
 version = "1.5.4"
 source = { registry = "https://pypi.org/simple" }
@@ -3524,6 +3539,18 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/aa/0d/c1f3277e90ccdb50d33ed5ba1ec5b3f0a242ed8c1b1a85d3afeb68464dca/jsonref-1.1.0.tar.gz", hash = "sha256:32fe8e1d85af0fdefbebce950af85590b22b60f9e95443176adbde4e1ecea552", size = 8814, upload-time = "2023-01-16T16:10:04.455Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/0c/ec/e1db9922bceb168197a558a2b8c03a7963f1afe93517ddd3cf99f202f996/jsonref-1.1.0-py3-none-any.whl", hash = "sha256:590dc7773df6c21cbf948b5dac07a72a251db28b0238ceecce0a2abfa8ec30a9", size = 9425, upload-time = "2023-01-16T16:10:02.255Z" },
+]
+
+[[package]]
+name = "jsons"
+version = "1.6.3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "typish" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/ef/38/c1c4e06725568c21b2cdab96f95450caa257b73aac90f8041af18756f3bf/jsons-1.6.3.tar.gz", hash = "sha256:cd5815c7c6790ae11c70ad9978e0aa850d0d08a643a5105cc604eac8b29a30d7", size = 39884, upload-time = "2022-06-09T19:52:01.861Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/9a/22/e18585ccbf9f8c42f8c26435df0e551a924aae33488227eb686876d0bffd/jsons-1.6.3-py3-none-any.whl", hash = "sha256:f07f8919316f72a3843c7ca6cc6c900513089f10092626934d1bfe4b5cf15401", size = 60701, upload-time = "2022-06-09T19:51:59.266Z" },
 ]
 
 [[package]]
@@ -5510,6 +5537,42 @@ dev = [
 ]
 
 [[package]]
+name = "osprey-dt4acc"
+source = { editable = "packages/osprey-dt4acc" }
+dependencies = [
+    { name = "accelerator-toolbox" },
+    { name = "numpy" },
+    { name = "osprey-connectors" },
+    { name = "osprey-facility" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+    { name = "pytest-timeout" },
+    { name = "pytest-xdist" },
+]
+lib = [
+    { name = "dt4acc-lib" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "accelerator-toolbox", specifier = ">=0.8.0" },
+    { name = "numpy" },
+    { name = "osprey-connectors", editable = "packages/osprey-connectors" },
+    { name = "osprey-facility", editable = "packages/osprey-facility" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "pytest" },
+    { name = "pytest-timeout" },
+    { name = "pytest-xdist" },
+]
+lib = [{ name = "dt4acc-lib", specifier = "==2.0.0a1" }]
+
+[[package]]
 name = "osprey-facility"
 source = { editable = "packages/osprey-facility" }
 dependencies = [
@@ -5775,6 +5838,7 @@ virtual-accelerator = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "osprey-dt4acc" },
     { name = "osprey-panels" },
     { name = "osprey-pyorbit" },
 ]
@@ -5967,6 +6031,7 @@ provides-extras = ["alarm-state", "all", "ariel", "ariel-proxy", "dev", "docs", 
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "osprey-dt4acc", editable = "packages/osprey-dt4acc" },
     { name = "osprey-panels", editable = "packages/osprey-panels" },
     { name = "osprey-pyorbit", editable = "packages/osprey-pyorbit" },
 ]
@@ -9383,6 +9448,18 @@ wheels = [
 ]
 
 [[package]]
+name = "transitions"
+version = "0.9.3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/4f/83/9e90f3494057d73c9e6bd8de8488af7c9fa714666ccc2db30fe07d147818/transitions-0.9.3.tar.gz", hash = "sha256:881fb75bb1654ed55d86060bb067f2c716f8e155f57bb73fd444e53713aafec8", size = 1191029, upload-time = "2025-07-02T10:49:03.153Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f4/05/fea3020e90aa378941ff10de8860fb3b1288313c27efd10fa0c476498f7e/transitions-0.9.3-py2.py3-none-any.whl", hash = "sha256:02463248f2b668d86f66636b1e3c9e8de84d93e22915247f4e1aa9ee1cae28aa", size = 112792, upload-time = "2025-07-02T10:49:01.415Z" },
+]
+
+[[package]]
 name = "truststore"
 version = "0.10.4"
 source = { registry = "https://pypi.org/simple" }
@@ -9477,6 +9554,14 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/55/e3/70399cb7dd41c10ac53367ae42139cf4b1ca5f36bb3dc6c9d33acdb43655/typing_inspection-0.4.2.tar.gz", hash = "sha256:ba561c48a67c5958007083d386c3295464928b01faa735ab8547c5692e87f464", size = 75949, upload-time = "2025-10-01T02:14:41.687Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/dc/9b/47798a6c91d8bdb567fe2698fe81e0c6b7cb7ef4d13da4114b41d239f65d/typing_inspection-0.4.2-py3-none-any.whl", hash = "sha256:4ed1cacbdc298c220f1bd249ed5287caa16f34d44ef4e9c3d0cbad5b521545e7", size = 14611, upload-time = "2025-10-01T02:14:40.154Z" },
+]
+
+[[package]]
+name = "typish"
+version = "1.9.3"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/9d/d6/3f56c9c0c12adf61dfcf4ed5c8ffd2c431db8dd85592067a57e8e1968565/typish-1.9.3-py3-none-any.whl", hash = "sha256:03cfee5e6eb856dbf90244e18f4e4c41044c8790d5779f4e775f63f982e2f896", size = 45063, upload-time = "2021-08-05T20:36:28.702Z" },
 ]
 
 [[package]]

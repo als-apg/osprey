@@ -169,6 +169,7 @@ def test_the_write_switch_sentence_names_each_governed_phrase_once(facts, reg) -
         "Channel writes",
         "Python runs",
         "PyAML measurements",
+        "PyAML corrections",
         "Queueing or starting a plan",
     ]
     assert switch["follows"] == copy["follows_write_switch"]

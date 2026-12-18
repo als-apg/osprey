@@ -176,7 +176,7 @@ def test_a_texture_only_render_carries_no_pyaml_view_tool_skill_or_prompt_sectio
     assert served == {
         "view": True,
         "present": True,
-        "tools": {"pyaml_measure", "model_response_matrix"},
+        "tools": {"pyaml_measure", "pyaml_correct", "pyaml_apply", "model_response_matrix"},
         "skill": True,
         "prompt": True,
     }

@@ -4,8 +4,8 @@ A pyAML tuning tool (a response-matrix measurement, a tune or orbit correction)
 writes many setpoints in sequence. :func:`run_tool` calls it inside the
 process's pyAML run, under the run lock the process already holds; it never
 takes the lock itself, and with none held the tool is not called. The tool's
-writes are accepted only when that lock was admitted for ``pyaml_measure``
-(:mod:`pyaml_cs_osprey._run`); under any other hold, ``execute`` included, each
+writes are accepted only when that lock was admitted for ``pyaml_measure`` or
+``pyaml_apply`` (:mod:`pyaml_cs_osprey._run`); under any other hold, ``execute`` included, each
 write is refused. Before the first write of each address its value
 is read once and listed in memory, in the order the writes were made; the
 address is taken off only when the runtime showed its write never went out (no
@@ -217,7 +217,7 @@ def run_tool(
 
     The call runs under the run lock the process already holds, from this
     thread or another, and never takes it. Its writes are accepted only when
-    that lock's context was admitted for ``pyaml_measure``. A method that
+    that lock's context was admitted for ``pyaml_measure`` or ``pyaml_apply``. A method that
     takes a ``callback`` always gets one, which returns ``False``
     once a Ctrl-C asked the run to stop and otherwise passes the caller's
     callback's result through.
@@ -237,7 +237,7 @@ def run_tool(
         osprey.runtime.guarded_run.OspreyWriteRefused: The process holds no
             run lock with a context; the method was not called. Raised from a
             write, carrying ``moved_setpoints``, when the lock was not
-            admitted for ``pyaml_measure``.
+            admitted for ``pyaml_measure`` or ``pyaml_apply``.
         KeyboardInterrupt: The run got a ``SIGINT``, or the method was
             interrupted without a callback asking it to stop; carries
             ``moved_setpoints``.

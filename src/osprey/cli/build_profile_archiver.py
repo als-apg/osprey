@@ -26,7 +26,9 @@ step that injects the two archiver services wants exactly one import.
 The build-time half of the honesty rule lives here too
 (:func:`va_mock_archiver_errors`): declining to declare a store is a legal
 choice for most deployments, but not for one serving a simulated machine, and
-the profile is the earliest place that pairing can be caught.
+the profile is the earliest place that pairing can be caught. Such a profile
+that wants no store says so with ``archiver.type: no_archiver``, which invents
+nothing and is accepted.
 """
 
 from __future__ import annotations
@@ -40,7 +42,16 @@ from osprey.port_layout import default_port, layout_port_field
 from osprey_connectors.connection import ENV_NAME_RE
 from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.honesty import VA_MOCK_ARCHIVER_WHY, invents_history, pairing_in_profile
-from osprey_connectors.types import MONGODB_ARCHIVER, resolve_control_system_type
+from osprey_connectors.types import (
+    MONGODB_ARCHIVER,
+    resolve_archiver_type,
+    resolve_control_system_type,
+)
+
+#: ``osprey_connectors.types.NO_ARCHIVER``, the archiver type of a deployment
+#: that keeps no history. The released connectors floor does not carry the name
+#: yet; import it from there once the floor does.
+NO_ARCHIVER = "no_archiver"
 
 #: Block compressors ``mongod`` accepts for a WiredTiger collection. The value
 #: reaches the container as a command flag and the collection inherits it at
@@ -595,7 +606,26 @@ def va_archiver_errors(
 
     errors.extend(_duplicate_derived_key_errors(config))
     errors.extend(_duplicate_freshness_check_errors(config, cfg))
+    errors.extend(_store_beside_no_archiver_errors(config))
     return errors
+
+
+def _store_beside_no_archiver_errors(config: Any) -> list[str]:
+    """Refuse a profile that declares a store and states it keeps no history.
+
+    The block deploys a store, seeds it and records into it; ``archiver.type:
+    no_archiver`` says the deployment has no archive. Built together, the store
+    would fill and no reader would ever be shown it.
+    """
+    if resolve_archiver_type(_expand_dotted(config).get("archiver")) != NO_ARCHIVER:
+        return []
+    return [
+        f"a `va_archiver:` block is present while `config:` sets archiver.type to "
+        f"{NO_ARCHIVER!r} — the block deploys a store, seeds it and records into it, "
+        f"and {NO_ARCHIVER!r} states that this deployment keeps no history. Keep one: "
+        f"remove the `va_archiver:` block to deploy no archive, or set archiver.type "
+        f"to {MONGODB_ARCHIVER!r} to read the store the block deploys."
+    ]
 
 
 def va_mock_archiver_errors(config: Any) -> list[str]:
@@ -638,7 +668,9 @@ def va_mock_archiver_errors(config: Any) -> list[str]:
         f"and set "
         f"`config: {{archiver.type: {MONGODB_ARCHIVER}}}`. If the archive lives in a "
         f"store you run yourself, set archiver.type to that connector and give it "
-        f"its connection keys — anything but the mock is accepted here."
+        f"its connection keys. If this deployment is meant to keep no history at all, "
+        f"say so: `config: {{archiver.type: {NO_ARCHIVER}}}` deploys no store and "
+        f"tells every reader there is none. Anything but the mock is accepted here."
     ]
 
 

@@ -194,7 +194,7 @@ def _get_default_artifacts() -> list[BuildArtifact]:
             canonical_name="rules/measurements",
             template_path="claude/rules/measurements.md",
             output_path=".claude/rules/measurements.md",
-            description="Measure only through pyaml_measure, and open the pyaml-tools skill first (rendered only with a pyAML view)",
+            description="Measure only through pyaml_measure, and open the pyaml-tools skill first; correct through pyaml_correct, then pyaml_apply (rendered only with a pyAML view)",
             requires=("skills/pyaml-tools",),
         ),
         BuildArtifact(
@@ -569,7 +569,7 @@ def _get_default_artifacts() -> list[BuildArtifact]:
             canonical_name="skills/pyaml-tools",
             template_path="claude/skills/pyaml-tools/SKILL.md.j2",
             output_path=".claude/skills/pyaml-tools/SKILL.md",
-            description="Measure through pyaml_measure, read the model through model_response_matrix, read through pyAML; renders only when the build wrote a pyAML view and the Python server is on",
+            description="Measure through pyaml_measure, correct through pyaml_correct and pyaml_apply, read the model through model_response_matrix, read through pyAML; renders only when the build wrote a pyAML view and the Python server is on",
         ),
         # ── Output Styles ────────────────────────────────────────────
         BuildArtifact(
@@ -3739,6 +3739,12 @@ _SKILL_PIECES: tuple[InstructionPiece, ...] = (
         f"{_SKILL_DIR}/pyaml-tools/measure-through-pyaml-measure-tail.md",
         "Step sizes, group steps, modulation and the result.",
         continues="skill-pyaml-tools-measure-through-pyaml-measure",
+    ),
+    _skill_piece(
+        "skill-pyaml-tools-correct-through-pyaml-correct",
+        "pyaml-tools",
+        f"{_SKILL_DIR}/pyaml-tools/correct-through-pyaml-correct.md",
+        "The pyaml-tools skill: Correct through `pyaml_correct` and `pyaml_apply`.",
     ),
     _skill_piece(
         "skill-pyaml-tools-read-the-model-through",

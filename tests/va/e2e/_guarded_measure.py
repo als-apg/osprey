@@ -34,6 +34,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import select
 import socket
 import subprocess
 import sys
@@ -443,6 +444,87 @@ def ca_read(port: int, addresses: Sequence[str], *, timeout: float = 10.0) -> di
     return report
 
 
+class CAReader:
+    """One Channel Access child that answers reads, its channels kept connected.
+
+    :func:`ca_read` starts a child and connects its channels per read, which
+    takes from a fifth of a second to several seconds on a loaded host, longer
+    than a measurement's settle time. A wait that polls the machine through one
+    reader sees a change within about :data:`POLL_S` of it landing.
+    """
+
+    _CODE = (
+        "import asyncio, json, os, sys, aioca\n"
+        "def plain(v):\n"
+        "    if isinstance(v, aioca.CANothing): return None\n"
+        "    try: return float(v)\n"
+        "    except TypeError: return [float(x) for x in v]\n"
+        "async def serve():\n"
+        "    loop = asyncio.get_running_loop()\n"
+        "    while True:\n"
+        "        line = await loop.run_in_executor(None, sys.stdin.readline)\n"
+        "        if not line: return\n"
+        "        names, timeout = json.loads(line)\n"
+        "        values = await aioca.caget(names, timeout=timeout, throw=False)\n"
+        "        out = {n: plain(v) for n, v in zip(names, values)}\n"
+        "        sys.stdout.write('\\n' + MARK + json.dumps(out) + '\\n')\n"
+        "        sys.stdout.flush()\n"
+        "asyncio.run(serve())\n"
+        "os._exit(0)\n"
+    )
+
+    def __init__(self, port: int) -> None:
+        self._child = subprocess.Popen(
+            [sys.executable, "-c", f"MARK = {REPORT_MARK!r}\n" + self._CODE],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            bufsize=0,
+            env=e2e_conftest.ca_client_environment(port),
+        )
+        self._pending = b""
+
+    def read(self, addresses: Sequence[str], *, timeout: float = 10.0) -> dict[str, Any]:
+        """Each address's value, as :func:`ca_read` reports it."""
+        assert self._child.stdin is not None and self._child.stdout is not None
+        request = json.dumps([list(addresses), timeout]) + "\n"
+        self._child.stdin.write(request.encode())
+        deadline = time.monotonic() + CA_CHILD_TIMEOUT_S
+        mark = REPORT_MARK.encode()
+        while True:
+            while b"\n" in self._pending:
+                line, self._pending = self._pending.split(b"\n", 1)
+                if line.startswith(mark):
+                    report: dict[str, Any] = json.loads(line[len(mark) :])
+                    return report
+            remaining = deadline - time.monotonic()
+            ready, _, _ = select.select([self._child.stdout], [], [], max(remaining, 0))
+            assert ready, f"the Channel Access reader answered nothing within {CA_CHILD_TIMEOUT_S}s"
+            chunk = os.read(self._child.stdout.fileno(), 65536)
+            assert chunk, "the Channel Access reader exited"
+            self._pending += chunk
+
+    def close(self) -> None:
+        """End the child."""
+        if self._child.stdin is not None:
+            self._child.stdin.close()
+        try:
+            self._child.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            self._child.kill()
+            self._child.wait()
+
+
+@contextmanager
+def ca_reader(port: int) -> Iterator[CAReader]:
+    """A :class:`CAReader` on ``port``, ended on the way out."""
+    reader = CAReader(port)
+    try:
+        yield reader
+    finally:
+        reader.close()
+
+
 # ---------------------------------------------------------------------------
 # A session's environment
 # ---------------------------------------------------------------------------
@@ -625,6 +707,14 @@ def _tool(name: str) -> Any:
         from osprey.mcp_server.python_executor.tools.pyaml_measure import pyaml_measure
 
         return pyaml_measure
+    if name == "pyaml_correct":
+        from osprey.mcp_server.python_executor.tools.pyaml_correct import pyaml_correct
+
+        return pyaml_correct
+    if name == "pyaml_apply":
+        from osprey.mcp_server.python_executor.tools.pyaml_apply import pyaml_apply
+
+        return pyaml_apply
     from osprey.mcp_server.python_executor.tools import python_execute
     from tests.mcp_server.conftest import get_tool_fn
 
@@ -670,7 +760,8 @@ async def decided(
         f"the hook answered {asked.decision}, not {expect}: {asked.reason}"
     )
     if expect == "allow":
-        bound = MEASURE_BOUND_FIELDS if tool == "pyaml_measure" else MEASURE_BOUND_FIELDS[:1]
+        viewed = tool in ("pyaml_measure", "pyaml_apply")
+        bound = MEASURE_BOUND_FIELDS if viewed else MEASURE_BOUND_FIELDS[:1]
         missing = [field for field in bound if not asked.updated_input.get(field)]
         assert not missing, f"the hook let the call through unbound ({missing}): {asked}"
         stamp = approval_ask_stamp(asked.tool_use_id)
@@ -743,9 +834,11 @@ async def signalled_after_first_write(
     says the step has begun; readings that hold still say every write of the
     step has landed and the measurement is in its settle time
     (:data:`SETTLE_S`), so the signal lands after the first step and before
-    the next. A put the sandbox sent before the signal is still applied by the
-    server, so the run loop is drained (:func:`drain_run_loop`) before the
-    setpoints are read.
+    the next. The setpoints are read through one :class:`CAReader`, whose
+    channels stay connected, so a reading is not delayed past the settle time
+    by starting a Channel Access client. A put the sandbox sent before the
+    signal is still applied by the server, so the run loop is drained
+    (:func:`drain_run_loop`) before the setpoints are read.
 
     Returns:
         What the call answered, and the watched setpoints' readings once every
@@ -754,28 +847,29 @@ async def signalled_after_first_write(
     from osprey.audit.call import call_scope
 
     assert holder(deployment) is None, "the target is held before the run starts"
-    home = ca_read(deployment.port, list(watched))
-    with call_scope(tool_use_id, None):
-        task = asyncio.ensure_future(_answer(_tool(tool)(**dict(arguments))))
-    deadline = time.monotonic() + FIRST_WRITE_TIMEOUT_S
-    held: dict[str, Any] | None = None
-    displaced: dict[str, Any] = {}
-    previous: dict[str, Any] | None = None
-    while time.monotonic() < deadline and not task.done():
-        held = holder(deployment)
-        if held is not None:
-            readings = ca_read(deployment.port, list(watched))
-            displaced = {a: v for a, v in readings.items() if v != home[a]}
-            if displaced and readings == previous:
-                break
-            previous = readings if displaced else None
-        await asyncio.sleep(POLL_S)
-    assert not task.done(), f"the run ended before its first write: {(await task).text}"
-    assert held is not None and displaced, f"no setpoint moved within {FIRST_WRITE_TIMEOUT_S}s"
-    os.kill(int(held["pid"]), signum)
-    answer = await task
-    drain_run_loop(deployment)
-    return answer, ca_read(deployment.port, list(watched))
+    with ca_reader(deployment.port) as reader:
+        home = reader.read(watched)
+        with call_scope(tool_use_id, None):
+            task = asyncio.ensure_future(_answer(_tool(tool)(**dict(arguments))))
+        deadline = time.monotonic() + FIRST_WRITE_TIMEOUT_S
+        held: dict[str, Any] | None = None
+        displaced: dict[str, Any] = {}
+        previous: dict[str, Any] | None = None
+        while time.monotonic() < deadline and not task.done():
+            held = holder(deployment)
+            if held is not None:
+                readings = reader.read(watched)
+                displaced = {a: v for a, v in readings.items() if v != home[a]}
+                if displaced and readings == previous:
+                    break
+                previous = readings if displaced else None
+            await asyncio.sleep(POLL_S)
+        assert not task.done(), f"the run ended before its first write: {(await task).text}"
+        assert held is not None and displaced, f"no setpoint moved within {FIRST_WRITE_TIMEOUT_S}s"
+        os.kill(int(held["pid"]), signum)
+        answer = await task
+        drain_run_loop(deployment)
+        return answer, reader.read(watched)
 
 
 def _status(pva_port: int) -> dict[str, Any]:

@@ -106,6 +106,7 @@ __all__ = [
     "read_channels",
     "write_channels",
     "settle",
+    "settle_bounds",
     "channel_limits",
     "record_writes",
     "values_match",
@@ -1117,6 +1118,33 @@ def settle(demands: "Mapping[str, float]", *, timeout_s: float | None = None) ->
     if landings:
         wait = SETTLE_TIMEOUT_S if timeout_s is None else timeout_s
         _run_async(_settle_async(landings, wait))
+
+
+def settle_bounds(demands: "Mapping[str, float]") -> dict[str, float]:
+    """How close each setpoint must read to its value to count as holding it.
+
+    Synchronous function - no 'await' needed. The bound is the one
+    :func:`settle` waits for: the setpoint's ``tolerance`` in the render's
+    facility file, else on the simulator its readback's motion band. A
+    setpoint with neither is left out.
+
+    Args:
+        demands: Setpoint address to a value in the channel's unit.
+
+    Returns:
+        Each setpoint that has a bound, mapped to it.
+
+    Raises:
+        FileNotFoundError: No deployment config is found, or the render has no
+            facility file.
+        ValueError: An address is no setpoint in the facility file, or the
+            facility file cannot be read.
+
+    Examples:
+        >>> from osprey.runtime import settle_bounds
+        >>> bounds = settle_bounds({"MAGNET:H01": 5.0})
+    """
+    return {landing.setpoint: landing.bound for landing in _landings(demands)}
 
 
 async def _settle_async(landings: "list[Landing]", timeout_s: float) -> None:

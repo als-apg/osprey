@@ -566,6 +566,7 @@ deployment, keep them in a :doc:`machine repository <machine-repository>`;
    :hidden:
 
    machine-repository
+   engine-packages
 
 A pyAT lattice
 --------------
@@ -1685,7 +1686,9 @@ the package that carries it. The engine runs inside the virtual accelerator's
 image, both when ``osprey build`` checks the facility tree and while the
 container serves; OSPREY never installs it into the Python ``osprey`` itself
 runs in. The shipped ``osprey.simulation.engines.pyat`` is the reference
-implementation of the contract.
+implementation of the contract. The OSPREY repository carries two engine
+packages a machine can declare this way, a PyORBIT engine for a linac and a
+dt4acc engine for a storage ring: :doc:`engine-packages`.
 
 1. Write the engine module to the contract
    ``osprey_connectors.simulation.engines.EnginePlugin`` states;
@@ -2135,7 +2138,8 @@ The pairing is refused at every point it can be created:
    * - ``osprey build``
      - The build refuses the profile, and names the profile keys to change: add
        a ``va_archiver:`` block (which is what makes the store exist) and set
-       ``config: {archiver.type: mongodb_archiver}``.
+       ``config: {archiver.type: mongodb_archiver}``, or, for a deployment that
+       is meant to keep no history, set ``config: {archiver.type: no_archiver}``.
    * - ``osprey up`` / ``restart``
      - The deploy aborts before starting anything, and names the ``config.yml``
        edit: set ``type:`` under ``archiver:`` to a connector reading a store
@@ -2157,6 +2161,51 @@ either:
   can have, and nothing is claimed to be real.
 - **EPICS + mock archiver** is a real machine that simply has no archive
   attached yet.
+
+A served simulator with no archive
+----------------------------------
+
+A deployment may also decide to keep no history at all, for example one whose
+facility serves so many channels that recording them all is not worth the
+store. It says so in its profile, and drops the ``va_archiver:`` block:
+
+.. code-block:: yaml
+
+   config:
+     archiver.type: no_archiver
+
+Nothing is invented and nothing is stored, so the build accepts the type beside
+a served simulator and beside a live stand-in. The build renders no archive
+store, no recorder and no seed job. What reads the archive answers that there
+is none:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 34 66
+
+   * - Reader
+     - What it does
+   * - ``archiver_read``
+     - Answers ``no_archive`` on every target, saying that the deployment
+       keeps no history. No connector is opened.
+   * - The optimizer's knob history
+     - Reports the history as not available; the panel draws without it.
+   * - Trends on the screens
+     - No trend reader is configured, for any target.
+   * - The channel directory
+     - Lists no archive among its services, and reports each target as having
+       no archive.
+   * - The ``archiver_freshness`` health probe
+     - Skips: a store that is not meant to exist is not a failure.
+
+The type has to be stated. A profile with no ``archiver.type`` still resolves
+to the mock archiver, and is still refused beside a served simulator. The build
+also refuses ``no_archiver`` together with a ``va_archiver:`` block, which
+would deploy a store that nothing reads.
+
+A ``mongodb`` service the profile declares for another database
+(``services: {mongodb: {template: osprey.mongodb}}``) is kept: it starts with
+the stack, and the deploy neither seeds it nor renders an archive job for it.
 
 .. warning::
 

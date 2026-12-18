@@ -4,7 +4,8 @@ A pyAML write is an ordinary checked connector write
 (``osprey.runtime.write_channel`` / ``write_channels``). :func:`write` is the
 one place it is admitted: only while a run is open in this process and the
 process holds its target's run lock under a context the executor admitted for
-``pyaml_measure`` (:data:`MEASURE_TOOL`). Anywhere else, ``execute`` included,
+one of :data:`ADMITTED_TOOLS`, ``pyaml_measure`` or ``pyaml_apply``. Anywhere
+else, ``execute`` included,
 it is refused as :data:`OUTSIDE_A_RUN` and nothing is read or written. The
 executor writes the admitted tool into the sandbox wrapper; the script does not
 choose it. Code in the sandbox shares this process, so the check keeps pyAML
@@ -39,11 +40,17 @@ import osprey.runtime
 from osprey.runtime.guarded_run import held_context
 from pyaml_cs_osprey.errors import OspreyWriteRefused
 
-#: Why a device write outside a ``pyaml_measure`` run is refused.
-OUTSIDE_A_RUN = "pyAML writes run only inside pyaml_measure"
+#: Why a device write outside a ``pyaml_measure`` or ``pyaml_apply`` run is refused.
+OUTSIDE_A_RUN = "pyAML writes run only inside pyaml_measure or pyaml_apply"
 
-#: The executor tool whose run lock context admits a pyAML write.
+#: The executor tool that steps setpoints for a measurement.
 MEASURE_TOOL = "pyaml_measure"
+
+#: The executor tool that writes a computed correction.
+APPLY_TOOL = "pyaml_apply"
+
+#: The executor tools whose run lock context admits a pyAML write.
+ADMITTED_TOOLS: frozenset[str] = frozenset({MEASURE_TOOL, APPLY_TOOL})
 
 #: Held across one write's read, write and record, and over every change of
 #: :data:`_RUN`. Nothing taken under it takes it again.
@@ -142,7 +149,7 @@ def write(
     map_read: Callable[[Exception, list[str]], Exception],
     confirm: bool | None,
 ) -> None:
-    """Write ``addresses`` inside a ``pyaml_measure`` run only, recording what moved.
+    """Write ``addresses`` inside an admitted run only, recording what moved.
 
     The addresses not yet listed are read in one ``read_channels`` call before
     the write and listed with that value before the write is called. Once the
@@ -166,8 +173,8 @@ def write(
 
     Raises:
         OspreyWriteRefused: No run is open, or the process's run lock is not
-            held under a context admitted for :data:`MEASURE_TOOL` on the
-            run's target (:data:`OUTSIDE_A_RUN`, naming the first address);
+            held under a context admitted for one of :data:`ADMITTED_TOOLS`
+            on the run's target (:data:`OUTSIDE_A_RUN`, naming the first address);
             nothing was read or written.
         Exception: ``map_read``'s mapping of a read failure, with nothing
             written, or ``map_write``'s mapping of a write failure.
@@ -178,7 +185,7 @@ def write(
         if (
             run is None
             or context is None
-            or context.tool != MEASURE_TOOL
+            or context.tool not in ADMITTED_TOOLS
             or context.target != run.target
         ):
             raise OspreyWriteRefused(OUTSIDE_A_RUN, addresses[0] if addresses else None)

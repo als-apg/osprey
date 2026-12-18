@@ -275,7 +275,7 @@ class TestEffectivePolicy:
     """A tool's own entry, else the deployment's default."""
 
     def test_the_guarded_tools(self) -> None:
-        assert GUARDED_TOOLS == ("execute", "execute_file", "pyaml_measure")
+        assert GUARDED_TOOLS == ("execute", "execute_file", "pyaml_measure", "pyaml_apply")
 
     def test_the_stage1_tools(self) -> None:
         assert STAGE1_TOOLS == ("channel_write", "queue_start", "queue_add", "phoebus_drive")
@@ -427,7 +427,11 @@ class TestApprovalHookSelected:
         """A ``skip`` policy on a governed tool is no way out either."""
         rendered = _rendered(
             approval=_approval(
-                channel_write="skip", execute="skip", execute_file="skip", pyaml_measure="skip"
+                channel_write="skip",
+                execute="skip",
+                execute_file="skip",
+                pyaml_measure="skip",
+                pyaml_apply="skip",
             )
         )
         with pytest.raises(FacilityBuildError):

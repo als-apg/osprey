@@ -1746,8 +1746,11 @@ store and then reads something else beside it.
    whose history is synthesized at read time reports a past that never
    happened, and nothing can catch it. The error names the fix — declare this
    block and select ``mongodb_archiver``, or point the archiver at a store you
-   run yourself. A project meant to be honestly storeless serves the simulator
-   in process instead
+   run yourself. A project meant to keep no history states it,
+   ``config: {archiver.type: no_archiver}``: the build then renders no store,
+   recorder or seed job, every archive reader answers that there is none, and
+   the build refuses this block beside that type. A project may also serve the
+   simulator in process
    (``control_system.connector.virtual_accelerator.serving: in_process``), which
    has no recorder and so may keep the mock archiver. See
    :doc:`/how-to/control-systems/use-virtual-accelerator`.

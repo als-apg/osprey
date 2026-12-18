@@ -71,6 +71,7 @@ The directory is the control system's own list of every channel and the server s
 - To show a channel or server, call `open_panel` with the result's `links.panel`. It opens the page in a new split tile, or focuses it when it is already on screen.
 
 Measure an orbit, dispersion, tune or chromaticity response, or the chromaticity, only with `mcp__python__pyaml_measure`, never by stepping setpoints through `mcp__python__execute`; open the `pyaml-tools` skill first.
+Correct the tune or the chromaticity with `mcp__python__pyaml_correct`, which computes read-only; show the operator the numbers, then write them with `mcp__python__pyaml_apply`, which holds the run lock.
 
 `BTS`, `LTB`: what a served single-pass model serves — its beam energy, beam sizes, BPM positions, a BPM's phase (its phase advance, the quantity bpm_phase_advance) — is answered by reading those channels, listed in `data/facility_facts.md`; do not compute it on the model yourself, and do not delegate it to **pyat-specialist**.
 

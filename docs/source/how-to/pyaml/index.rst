@@ -15,16 +15,19 @@ channel limits, verified and recorded. ``osprey build`` writes the pyAML
 configuration of each measured model from the facility description, and the
 agent measures through it.
 
-This page shows how to take a measurement on the control target through the
-agent, and what happens to the machine while it runs. It also says when the
-tools appear and what a measurement asks for. Every parameter and every result
+This page shows how to take a measurement or correct the tune or chromaticity
+on the control target through the agent, and what happens to the machine while
+it runs. It also says when the tools appear and what a measurement asks for. Every parameter and every result
 field is in :ref:`executor-measurement-tools`.
 
-A deployment whose build writes a pyAML view gives the agent two tools on the
+A deployment whose build writes a pyAML view gives the agent four tools on the
 ``python`` server:
 
 - ``pyaml_measure`` measures a response matrix or the chromaticity on the
   control target.
+- ``pyaml_correct`` computes a tune or chromaticity correction and writes
+  nothing.
+- ``pyaml_apply`` writes a computed correction to the control target.
 - ``model_response_matrix`` solves a served model's orbit response on its deck.
 
 When the tools are there
@@ -35,7 +38,7 @@ model that names a deck and has a measurement file under
 ``facility/simulation/measurement/`` (see :doc:`/how-to/describe-your-facility`). This file
 is the model's *pyAML view*.
 
-A render with at least one such view registers three things: both tools, the
+A render with at least one such view registers three things: the tools, the
 ``pyaml-tools`` skill, and the prompt section that teaches them. A render with
 no view registers none of the three.
 
@@ -130,7 +133,7 @@ Every write of one measurement runs under the control target's run lock:
 - A measurement that reaches the execution timeout is killed like any other
   run, with no early stop. Its failure lists only the channels it attempted.
 - A pyAML write from ``execute`` is refused; measurements go through
-  ``pyaml_measure``.
+  ``pyaml_measure`` and corrections through ``pyaml_apply``.
 
 :ref:`reference-guarded-run` has the lock and what a stopped run leaves.
 
@@ -152,6 +155,31 @@ strength. ``crm`` by group is sized from the view's ``crm.json``. The build
 writes ``crm.json`` only when every member of the ``sext`` role's array has a
 modelled column. If a member has no modelled column, the view has no
 ``crm.json`` and refuses ``crm`` by group.
+
+Correct the tune or the chromaticity
+====================================
+
+A correction is computed first and written second, so the operator sees every
+number before a setpoint moves, and the approval covers exactly those numbers:
+
+#. Ask the agent for the correction, for example "Correct the tune to 0.25,
+   0.20." For the chromaticity, the agent first measures it with
+   ``pyaml_measure``, since pyAML reads the chromaticity by stepping the RF.
+#. The agent calls ``pyaml_correct``. It only reads and asks for nothing.
+   It answers with the present, target and predicted values and every
+   setpoint's value before and after, stored as a correction record.
+#. The agent calls ``pyaml_apply`` with the record. The approval prompt shows
+   the same numbers and the pyAML view's digest.
+#. Approve the call. Every setpoint is written as one batch under the control
+   target's run lock, and each readback settles.
+
+``pyaml_apply`` refuses a record computed on another view, one whose shown
+values are not what its magnet strengths write, or one whose starting
+setpoints the machine no longer holds within their settle bounds; compute anew.
+
+A view has the tune correction when the measurement file lists ``trm``, the
+chromaticity correction when it lists ``crm``, and only when the design-optics
+response matrix has rank 2, to move both planes. Otherwise the build notes why.
 
 The model's answer
 ==================

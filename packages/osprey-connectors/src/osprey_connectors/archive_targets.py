@@ -19,6 +19,8 @@ Every archiver belongs to one of two classes, and the class decides:
   and serves ``live`` and ``standin`` when its block names an address, nothing
   when it does not.
 * The mock, or no block at all, serves nothing.
+* ``no_archiver`` is the deployment stating that it keeps no history. It serves
+  nothing, whatever else its block holds, and every target is told so.
 
 **The facility's archive belongs to the facility's machine, and the stand-in
 rehearses that machine.** It is not something a deployment stands up for its
@@ -65,6 +67,7 @@ from osprey_connectors.types import (
     MOCK_ARCHIVER,
     MONGODB_ARCHIVER,
     MYA_ARCHIVER,
+    NO_ARCHIVER,
     TARGET_LIVE,
     TARGET_STANDIN,
     TARGET_VA,
@@ -129,7 +132,7 @@ def archive_targets(config: object) -> frozenset[str]:
         return _NO_TARGETS
     section = config.get(_ARCHIVER_SECTION_KEY)
     archiver_type = resolve_archiver_type(section)
-    if archiver_type == MOCK_ARCHIVER:
+    if archiver_type in (MOCK_ARCHIVER, NO_ARCHIVER):
         return _NO_TARGETS
 
     try:
@@ -150,7 +153,8 @@ def archive_withheld(config: object, target: str) -> bool:
     The agent's reader of the one ``archiver:`` block asks this before it
     opens the connector, and the answer is the table's: an attributed block
     whose targets do not include *target* is another machine's past, and is
-    withheld. The mock is not withheld here; whether it is an honest pairing is
+    withheld. A deployment that states it keeps no history (``no_archiver``)
+    serves no target, so every session is told so. The mock is not withheld here; whether it is an honest pairing is
     the archiver pairing's question, asked at build and at the target switch.
 
     Args:
