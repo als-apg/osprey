@@ -541,6 +541,15 @@ def admin_state(admin_image, ro_image, preset_repo: Path, rendered_config: dict)
         before = _exec(cid, "cat", settings)
         assert before.returncode == 0, before.stderr
 
+        # The spool test below needs the identity's spool directory to exist.
+        # The server creates it with its first record, and the web-auth gate
+        # files every 401/403 it answers: one state-changing request without a
+        # credential is the smallest thing that makes the server spool.
+        refused = urllib.request.Request(f"{base_url}/api/settings", data=b"{}", method="POST")
+        with pytest.raises(urllib.error.HTTPError) as gate_answer:
+            urllib.request.urlopen(refused, timeout=15)
+        assert gate_answer.value.code in (401, 403), gate_answer.value.code
+
         # The framework's own config writer, as the agent's user: refused,
         # because the image leaves config.yml root-owned for this tier too.
         write_script = (
