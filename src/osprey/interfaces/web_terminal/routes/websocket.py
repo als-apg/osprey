@@ -31,6 +31,7 @@ from osprey.interfaces.common_middleware import (
     HTTP_MUTATION_SURFACE,
     read_cookie_candidates,
     session_cookie_name,
+    session_cookie_path,
 )
 from osprey.interfaces.web_auth import get_web_credentials
 from osprey.interfaces.web_terminal import session_handoff
@@ -3253,7 +3254,7 @@ async def logout_terminal(request: Request, response: Response):
     # No ``Secure``: a delete must be able to land on the plain-http shape too.
     response.headers.append(
         "set-cookie",
-        f"{cookie_name}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax",
+        f"{cookie_name}=; Max-Age=0; Path={session_cookie_path()}; HttpOnly; SameSite=Lax",
     )
 
     pty_registry = request.app.state.pty_registry

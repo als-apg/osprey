@@ -29,6 +29,7 @@ the spawn and posture emitters in
 spawn/posture surfaces, and nothing websocket-shaped in between.
 """
 
+import hashlib
 import html
 import json
 import logging
@@ -120,6 +121,7 @@ __all__ = [
     "WebAuthMiddleware",
     "apply_url_prefix",
     "compute_url_prefix",
+    "explicit_url_prefix",
     "forwarded_identity",
     "is_exempt_path",
     "is_panel_asset_path",
@@ -128,6 +130,7 @@ __all__ = [
     "read_cookies",
     "resolve_storage_scope",
     "session_cookie_name",
+    "session_cookie_path",
     "url_mount_prefix",
 ]
 
@@ -696,13 +699,18 @@ def _normalize_origin(origin: str) -> str:
     return value
 
 
-def session_cookie_name(port: int | str | None = None) -> str:
+def session_cookie_name(port: int | str | None = None, *, prefix: str | None = None) -> str:
     """Return the browser session cookie's name for a given server port.
 
     Args:
         port: The settled port. ``None`` reads :data:`WEB_PORT_ENV`, which is
             how both this middleware and the token-exchange route reach the same
             name without being told it.
+        prefix: The explicit URL prefix (:data:`URL_PREFIX_ENV`) the app is
+            served under. ``None`` reads it, as :func:`explicit_url_prefix`
+            does; ``""`` is a caller stating there is none, which is what a
+            render for another host's container passes, since this process's
+            environment says nothing about that container.
 
     Returns:
         ``osprey_terminal_session_<port>``, or the bare
@@ -711,13 +719,45 @@ def session_cookie_name(port: int | str | None = None) -> str:
         is a token, and a stray value from the environment could otherwise
         produce a name no browser will store, leaving the exchange silently
         unable to hand out sessions.
+
+        Under an explicit prefix the name gains ``_<12 hex digits>`` of the
+        prefix's SHA-256. That front door is a shared origin — a JupyterHub
+        serves every user's server from one host, each with the same choice of
+        port — so a name keyed by the port alone would be one name for two
+        users' terminals, each overwriting the other's session in a browser
+        that holds both. The digest is a token whatever the prefix spells. The
+        ``/u/<user>`` shape needs no suffix: its render allocates every user a
+        port of their own, and nginx forwards the cookie by the name the render
+        derived.
     """
     if port is None:
         port = os.environ.get(WEB_PORT_ENV, "")
+    if prefix is None:
+        prefix = explicit_url_prefix()
     text = str(port).strip()
-    if not text.isdigit():
-        return SESSION_COOKIE_BASE
-    return f"{SESSION_COOKIE_BASE}_{text}"
+    name = f"{SESSION_COOKIE_BASE}_{text}" if text.isdigit() else SESSION_COOKIE_BASE
+    if prefix:
+        name = f"{name}_{hashlib.sha256(prefix.encode('utf-8')).hexdigest()[:12]}"
+    return name
+
+
+def session_cookie_path() -> str:
+    """The ``Path`` every ``Set-Cookie`` for the session cookie carries.
+
+    ``<prefix>/`` under an explicit prefix (:data:`URL_PREFIX_ENV`), so the
+    browser sends the session to this app's own mount and to nothing else on a
+    shared origin — not the hub, not another user's server. Everything the
+    browser asks this app for is under that mount: pages, ``/api``, the
+    websockets and ``/panel`` all go through the prefix. ``/`` otherwise,
+    unchanged: the ``/u/<user>`` shape's nginx forwards the cookie by name and
+    its auth sidecar shares the root, and a single-origin server has no mount.
+
+    The exchange that sets the cookie and the logout that expires it both take
+    the path from here; a delete on another path would leave the cookie in
+    place.
+    """
+    prefix = explicit_url_prefix()
+    return f"{prefix}/" if prefix else "/"
 
 
 def compute_url_prefix() -> str:
@@ -766,9 +806,9 @@ def compute_url_prefix() -> str:
             message names the variable, the value and the rule, because the
             operator who set it is the only one who can change it.
     """
-    explicit = os.environ.get(URL_PREFIX_ENV, "").strip()
+    explicit = explicit_url_prefix()
     if explicit:
-        return _explicit_url_prefix(explicit)
+        return explicit
     user = os.environ.get(TERMINAL_USER_ENV, "").strip()
     if not user:
         return ""
@@ -782,6 +822,20 @@ def compute_url_prefix() -> str:
             "at the root."
         )
     return url_mount_prefix(user)
+
+
+def explicit_url_prefix() -> str:
+    """The :data:`URL_PREFIX_ENV` prefix, normalised, or ``""`` when it is unset or blank.
+
+    Only the explicitly stated prefix, never the ``/u/<user>`` one: the session
+    cookie's path and name are scoped by this (see :func:`session_cookie_path`),
+    and the multi-user shape keeps its cookie exactly as nginx expects it.
+
+    Raises:
+        ValueError: On a value :func:`_explicit_url_prefix` refuses.
+    """
+    value = os.environ.get(URL_PREFIX_ENV, "").strip()
+    return _explicit_url_prefix(value) if value else ""
 
 
 def _explicit_url_prefix(value: str) -> str:
@@ -2115,7 +2169,8 @@ class WebAuthMiddleware:
           before proxying, so the path this app sees is bare and a relative
           ``Location`` built from it would send the browser to the front door's
           root. See :func:`compute_url_prefix`.
-        * **``HttpOnly``, ``SameSite=Lax``, ``Path=/``.** ``Lax`` rather than
+        * **``HttpOnly``, ``SameSite=Lax``, ``Path=/``** (``<prefix>/`` under
+          an explicit prefix, :func:`session_cookie_path`). ``Lax`` rather than
           ``Strict`` because the login link is a top-level cross-site
           navigation and ``Strict`` would withhold the cookie that was just
           set; the Origin check, not ``SameSite``, is what refuses forged
@@ -2173,7 +2228,7 @@ class WebAuthMiddleware:
         name = self._cookie_name or session_cookie_name()
         attributes = [
             f"{name}={session_id}",
-            "Path=/",
+            f"Path={session_cookie_path()}",
             "HttpOnly",
             "SameSite=Lax",
             f"Max-Age={max_age}",
