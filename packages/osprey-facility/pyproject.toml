@@ -81,6 +81,10 @@ raw-options = { root = "../..", version_scheme = "post-release", scm = { git = {
 [tool.osprey-facility.compat]
 frameworks = []
 retired = []
+# The framework at HEAD uses what no facility release carries yet, so it cannot
+# run on its floor; the framework-at-facility-floor lane stands down until the
+# next release raises the floor and ends this (R4 in scripts/ci/compat_matrix.py).
+floor-pending = "the demo facility states seed alarm limits, which the framework's facility floor 2026.12.4 does not carry"
 # Framework tests that read the facility source tree as text rather than drive
 # the package, deselected where the installed package is not HEAD's (as the
 # connectors list is). Node ids at HEAD; none yet.
