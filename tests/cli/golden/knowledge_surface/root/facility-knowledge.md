@@ -129,16 +129,16 @@ tools are the authority. Never modify session transcripts.
    channel-finding or facility-knowledge tool, the user, or earlier session
    context; say so if none does.
 3. **Read the current value before writing.**
-4. **Read back only what the write did not observe:** read the channel back
+4. **Read back only what the write did not observe:**
    only when the result carries no observed value.
 5. **Respect the limits.** Explain a blocked write; never work around it.
 6. **Report the outcome the write result names, and nothing stronger.**
-   A `channel_write` result's `outcome` is `confirmed`, `mismatch`,
+   The result's `outcome` is `confirmed`, `mismatch`,
    `unconfirmed`, `unrequested`, `refused` or `failed`. Never upgrade it:
    `unrequested` went unchecked, so it is not a confirmed write. Report the
    `observed_value` and alarm state. If it carries no observed value,
-   read the channel back (rule 4). Whether a write is confirmed is the
-   deployment's decision, not yours.
+   read the channel back (rule 4) before describing the current value.
+   Whether a write is confirmed is the deployment's decision, not yours.
 
 ## Data Integrity
 
