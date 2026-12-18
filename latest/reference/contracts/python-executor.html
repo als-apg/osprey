@@ -573,8 +573,8 @@ no value, and the run fails; a lost connector raises its own error.</p>
 <section id="measurement-tools">
 <span id="executor-measurement-tools"></span><h2>Measurement Tools<a class="headerlink" href="#measurement-tools" title="Link to this heading">#</a></h2>
 <p>A render that carries a pyAML view (<code class="docutils literal notranslate"><span class="pre">data/pyaml/&lt;model&gt;/configuration.yaml</span></code>,
-written by the build for each served model with a measurement file) adds two
-tools to the <code class="docutils literal notranslate"><span class="pre">python</span></code> server. A render without one registers neither.</p>
+written by the build for each served model with a measurement file) adds four
+tools to the <code class="docutils literal notranslate"><span class="pre">python</span></code> server. A render without one registers none of them.</p>
 <section id="pyaml-measure">
 <h3><code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code><a class="headerlink" href="#pyaml-measure" title="Link to this heading">#</a></h3>
 <p>Steps setpoints on the control target through pyAML. pyAML puts each stepped
@@ -674,13 +674,147 @@ refusal means no setpoint moved; a completed run whose result cannot be read
 answers <code class="docutils literal notranslate"><span class="pre">execution_error</span></code> with the saved measurement named in
 <code class="docutils literal notranslate"><span class="pre">details.data_file</span></code>, never a refusal.</p>
 </section>
+<section id="pyaml-correct">
+<h3><code class="docutils literal notranslate"><span class="pre">pyaml_correct</span></code><a class="headerlink" href="#pyaml-correct" title="Link to this heading">#</a></h3>
+<p>Computes one pyAML correction and stores it as a correction record. It runs
+read-only, so it holds no run lock and the sandbox’s connector refuses every
+write, and asks for no approval.</p>
+<div class="pst-scrollable-table-container"><table class="table" id="id3">
+<caption><span class="caption-text"><code class="docutils literal notranslate"><span class="pre">pyaml_correct</span></code> parameters</span><a class="headerlink" href="#id3" title="Link to this table">#</a></caption>
+<colgroup>
+<col style="width: 20.0%" />
+<col style="width: 15.0%" />
+<col style="width: 65.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Parameter</p></th>
+<th class="head"><p>Default</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tool</span></code></p></td>
+<td><p><em>(required)</em></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">&quot;tune&quot;</span></code> moves the tune quadrupoles through the view’s <code class="docutils literal notranslate"><span class="pre">trm.json</span></code>;
+<code class="docutils literal notranslate"><span class="pre">&quot;chromaticity&quot;</span></code> the chromaticity sextupoles through <code class="docutils literal notranslate"><span class="pre">crm.json</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">target</span></code></p></td>
+<td><p><em>(required)</em></p></td>
+<td><p>The horizontal and vertical values to correct to.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">model</span></code></p></td>
+<td><p>the one model</p></td>
+<td><p>The model corrected; may be omitted only when exactly one model has a
+pyAML view.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">measured</span></code></p></td>
+<td><p>none</p></td>
+<td><p>The present chromaticity, <code class="docutils literal notranslate"><span class="pre">[x,</span> <span class="pre">y]</span></code>, from a <code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code>
+<code class="docutils literal notranslate"><span class="pre">chromaticity</span></code> result. Required for <code class="docutils literal notranslate"><span class="pre">&quot;chromaticity&quot;</span></code>, since pyAML
+reads the chromaticity by stepping the RF; refused for <code class="docutils literal notranslate"><span class="pre">&quot;tune&quot;</span></code>.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>A view has a correction only when the model’s measurement file lists <code class="docutils literal notranslate"><span class="pre">trm</span></code>
+(tune) or <code class="docutils literal notranslate"><span class="pre">crm</span></code> (chromaticity) and the design-optics response matrix has rank
+2; without one, the build notes why and the call is refused. The result is the
+record and its name, <code class="docutils literal notranslate"><span class="pre">record</span></code>. <code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code> checks a record for what it
+would write, not for who wrote it:</p>
+<div class="pst-scrollable-table-container"><table class="table" id="id4">
+<caption><span class="caption-text">Correction record</span><a class="headerlink" href="#id4" title="Link to this table">#</a></caption>
+<colgroup>
+<col style="width: 25.0%" />
+<col style="width: 75.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tool</span></code>, <code class="docutils literal notranslate"><span class="pre">model</span></code></p></td>
+<td><p>The correction and the model.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">view_sha256</span></code></p></td>
+<td><p>The digest of the pyAML view the correction was computed on.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">array</span></code>, <code class="docutils literal notranslate"><span class="pre">strength_unit</span></code></p></td>
+<td><p>The pyAML magnet array the correction writes, and its strength unit.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">present</span></code>, <code class="docutils literal notranslate"><span class="pre">target</span></code>, <code class="docutils literal notranslate"><span class="pre">predicted</span></code></p></td>
+<td><p>Horizontal and vertical values before, asked for, and predicted by the
+view’s response matrix after.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">present_from</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">&quot;tune</span> <span class="pre">monitor&quot;</span></code> or <code class="docutils literal notranslate"><span class="pre">&quot;measured&quot;</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">setpoints</span></code></p></td>
+<td><p>One entry per magnet, in array order: <code class="docutils literal notranslate"><span class="pre">magnet</span></code>, <code class="docutils literal notranslate"><span class="pre">address</span></code>,
+<code class="docutils literal notranslate"><span class="pre">before</span></code> and <code class="docutils literal notranslate"><span class="pre">after</span></code> in the channel’s unit, <code class="docutils literal notranslate"><span class="pre">strength_before</span></code> and
+<code class="docutils literal notranslate"><span class="pre">strength_after</span></code> in <code class="docutils literal notranslate"><span class="pre">strength_unit</span></code>.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="pyaml-apply">
+<h3><code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code><a class="headerlink" href="#pyaml-apply" title="Link to this heading">#</a></h3>
+<p>Writes a stored correction record to the control target as one batch under the
+target’s run lock, then waits for each readback to settle. It is governed like
+<code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code>: every call asks for approval at the switch’s <em>asked</em>
+position, and with writes off it is denied. The prompt shows the present,
+target and predicted values and every setpoint with its value before and after;
+a record writing more than 500 setpoints is refused without asking.</p>
+<div class="pst-scrollable-table-container"><table class="table" id="id5">
+<caption><span class="caption-text"><code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code> parameters</span><a class="headerlink" href="#id5" title="Link to this table">#</a></caption>
+<colgroup>
+<col style="width: 20.0%" />
+<col style="width: 15.0%" />
+<col style="width: 65.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Parameter</p></th>
+<th class="head"><p>Default</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">record</span></code></p></td>
+<td><p><em>(required)</em></p></td>
+<td><p>The name of a stored correction record, as <code class="docutils literal notranslate"><span class="pre">pyaml_correct</span></code> returns it.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">approved_target</span></code></p></td>
+<td><p>set by the hook</p></td>
+<td><p>The control target the approval hook admitted the call on.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">approved_view_sha256</span></code></p></td>
+<td><p>set by the hook</p></td>
+<td><p>The <code class="docutils literal notranslate"><span class="pre">sha256</span></code> of the pyAML view the approval names; the record must
+have been computed on it.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Before any write, the run refuses a view that differs from the one the build
+recorded, the approval named or the record was computed on; a record with a
+setpoint whose address is not its magnet’s setpoint address, or whose
+<code class="docutils literal notranslate"><span class="pre">strength_after</span></code> writes a value other than its <code class="docutils literal notranslate"><span class="pre">after</span></code> within the
+setpoint’s bound; and a record whose starting setpoints the machine no longer
+holds. A setpoint holds its starting
+value when it reads within its settle bound of it (its <code class="docutils literal notranslate"><span class="pre">tolerance</span></code>, else on
+the simulator its readback’s motion band); a setpoint with neither must match
+by the connector’s comparison rule. The refusal names every setpoint that
+moved. The result carries <code class="docutils literal notranslate"><span class="pre">completed</span></code> and <code class="docutils literal notranslate"><span class="pre">moved</span></code>, each setpoint the call
+wrote as <code class="docutils literal notranslate"><span class="pre">{address,</span> <span class="pre">before}</span></code>; a run that did not complete adds <code class="docutils literal notranslate"><span class="pre">error</span></code>.</p>
+</section>
 <section id="model-response-matrix">
 <h3><code class="docutils literal notranslate"><span class="pre">model_response_matrix</span></code><a class="headerlink" href="#model-response-matrix" title="Link to this heading">#</a></h3>
 <p>Solves a served model’s response on the model’s own deck, in a sandbox
 child stopped at the executor’s timeout. It writes nothing and asks for no
 approval.</p>
-<div class="pst-scrollable-table-container"><table class="table" id="id3">
-<caption><span class="caption-text"><code class="docutils literal notranslate"><span class="pre">model_response_matrix</span></code> parameters</span><a class="headerlink" href="#id3" title="Link to this table">#</a></caption>
+<div class="pst-scrollable-table-container"><table class="table" id="id6">
+<caption><span class="caption-text"><code class="docutils literal notranslate"><span class="pre">model_response_matrix</span></code> parameters</span><a class="headerlink" href="#id6" title="Link to this table">#</a></caption>
 <colgroup>
 <col style="width: 20.0%" />
 <col style="width: 15.0%" />
@@ -791,6 +925,8 @@ rebuild. When the whole request has no solve, the call fails as an
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#mcp-tool-interface">MCP Tool Interface</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#measurement-tools">Measurement Tools</a><ul class="visible nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#pyaml-measure"><code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#pyaml-correct"><code class="docutils literal notranslate"><span class="pre">pyaml_correct</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#pyaml-apply"><code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#model-response-matrix"><code class="docutils literal notranslate"><span class="pre">model_response_matrix</span></code></a></li>
 </ul>
 </li>

@@ -296,7 +296,7 @@ running. Moving it to off is never refused. A position past the tier acts as
 the tier, and arms again when the tier is restored.
 
 **The governed set** is the tools the position decides for: ``channel_write``,
-write-mode ``execute`` and ``execute_file``, ``pyaml_measure``, ``queue_add``,
+write-mode ``execute`` and ``execute_file``, ``pyaml_measure``, ``pyaml_apply``, ``queue_add``,
 ``queue_start``, and every declared facility write tool wired to both the
 writes check and the approval hook. ``approval.*`` keys have no say over them;
 every other tool keeps its ``approval.tools.<tool>`` policy.

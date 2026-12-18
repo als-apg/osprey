@@ -493,7 +493,7 @@
   <section id="guarded-run-contract">
 <span id="reference-guarded-run"></span><h1>Guarded Run Contract<a class="headerlink" href="#guarded-run-contract" title="Link to this heading">#</a></h1>
 <p>A guarded run is the lock a read-write <code class="docutils literal notranslate"><span class="pre">execute</span></code> or <code class="docutils literal notranslate"><span class="pre">execute_file</span></code> run, a
-<code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code> run and a Bluesky plan that writes hold on their control
+<code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code> or <code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code> run and a Bluesky plan that writes hold on their control
 target, so two runs never drive one machine at once. A run, which owns its
 target for a stretch of many writes, takes the lock; a single write does not.
 A channel write, a panel write, a notebook cell and an optimizer run take no
@@ -569,7 +569,7 @@ on the same target, of any kind, is refused (see
 <td><p>Takes it before its code starts and releases it after its record is
 saved.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code>, <code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code></p></td>
 <td><p>Runs its script through the same sandbox, so it takes the lock the
 same way.</p></td>
 </tr>
@@ -610,7 +610,7 @@ posture is complete and states <code class="docutils literal notranslate"><span 
 limits block is not off. A record that says otherwise is refused before
 anything is opened.</p>
 <ul class="simple">
-<li><p>A read-write <code class="docutils literal notranslate"><span class="pre">execute</span></code>, <code class="docutils literal notranslate"><span class="pre">execute_file</span></code> or <code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code> run fills
+<li><p>A read-write <code class="docutils literal notranslate"><span class="pre">execute</span></code>, <code class="docutils literal notranslate"><span class="pre">execute_file</span></code>, <code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code> or <code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code> run fills
 the record once, as its sandbox starts: the stamped target, the account the
 write path names (nobody when it names none), that same target as the
 admitted one, which the executor checked before it started the sandbox, the
@@ -622,12 +622,12 @@ the queue item carries (nobody when it carries none), that same target as
 the admitted one, the target’s limits posture, and the tool
 <code class="docutils literal notranslate"><span class="pre">bluesky_plan</span></code>.</p></li>
 <li><p>A pyAML write is accepted only under a record whose tool is
-<code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code>. Under any other record, <code class="docutils literal notranslate"><span class="pre">execute</span></code> included, or with no
-lock held, it is refused before anything is read or written:
-<code class="docutils literal notranslate"><span class="pre">OSPREY</span> <span class="pre">refused</span> <span class="pre">the</span> <span class="pre">write</span> <span class="pre">to</span> <span class="pre">'&lt;address&gt;':</span> <span class="pre">pyAML</span> <span class="pre">writes</span> <span class="pre">run</span> <span class="pre">only</span> <span class="pre">inside</span>
-<span class="pre">pyaml_measure</span></code>. Code in the sandbox runs in the same process as this check,
-so the check keeps pyAML writes on the measurement path; it does not stop
-code written to get around it.</p></li>
+<code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code> or <code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code>. Under any other record, <code class="docutils literal notranslate"><span class="pre">execute</span></code>
+included, or with no lock held, it is refused before anything is read or
+written: <code class="docutils literal notranslate"><span class="pre">OSPREY</span> <span class="pre">refused</span> <span class="pre">the</span> <span class="pre">write</span> <span class="pre">to</span> <span class="pre">'&lt;address&gt;':</span> <span class="pre">pyAML</span> <span class="pre">writes</span> <span class="pre">run</span> <span class="pre">only</span>
+<span class="pre">inside</span> <span class="pre">pyaml_measure</span> <span class="pre">or</span> <span class="pre">pyaml_apply</span></code>. Code in the sandbox runs in the same
+process as this check, so the check keeps pyAML writes on those two paths;
+it does not stop code written to get around it.</p></li>
 </ul>
 </section>
 <section id="command-write">
@@ -719,7 +719,7 @@ object with these keys. The record is emptied on release.</p>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">tool</span></code></p></td>
 <td><p>The tool the run was admitted for: <code class="docutils literal notranslate"><span class="pre">execute</span></code>, <code class="docutils literal notranslate"><span class="pre">execute_file</span></code>,
-<code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code> or <code class="docutils literal notranslate"><span class="pre">bluesky_plan</span></code></p></td>
+<code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code>, <code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code> or <code class="docutils literal notranslate"><span class="pre">bluesky_plan</span></code></p></td>
 <td><p>The lock was taken without a record</p></td>
 </tr>
 </tbody>
@@ -728,7 +728,7 @@ object with these keys. The record is emptied on release.</p>
 <p>A refusal of a held target names each key the holder’s record names, one
 line each; a key the record does not name has no line. The tool is named in
 the operator’s words: a script (<code class="docutils literal notranslate"><span class="pre">execute</span></code>, <code class="docutils literal notranslate"><span class="pre">execute_file</span></code>), a pyAML measurement, a
-Bluesky plan, or another guarded run when the record names no tool.</p>
+pyAML correction, a Bluesky plan, or another guarded run when the record names no tool.</p>
 <p><code class="docutils literal notranslate"><span class="pre">run.lock</span></code> is a regular file with one name, opened inside the target’s
 directory without following a link at <code class="docutils literal notranslate"><span class="pre">guarded_run</span></code>, at the target’s
 directory or at the file. A link, a hard link, a FIFO or anything else that is
@@ -821,9 +821,10 @@ them with their old values.</p>
 <li><p>The lock records and restores nothing.</p></li>
 <li><p>A run that is killed, fails or is interrupted leaves every setpoint where it
 stopped, as the MATLAB Middle Layer and pyAML do.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code> lists in its result every setpoint whose write may have
-gone out, a write whose outcome is unknown included, with its value before
-the call (<code class="docutils literal notranslate"><span class="pre">moved</span></code>), whether the run completed, stopped or failed.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code> and <code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code> list in their result every setpoint
+whose write may have gone out, a write whose outcome is unknown included,
+with its value before the call (<code class="docutils literal notranslate"><span class="pre">moved</span></code>), whether the run completed,
+stopped or failed.</p></li>
 <li><p>A run killed outright cannot list values, and its failure names the channels
 it attempted. That includes a run that reaches the execution timeout:
 nothing stops a tool early to leave time for a report, so it is killed like

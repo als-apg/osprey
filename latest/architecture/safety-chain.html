@@ -1186,8 +1186,10 @@ more setpoints than a prompt can list is refused without asking. The tool then r
 same sandbox as the agent’s Python, under the same guards, and each setpoint it moves is an
 ordinary write through the connector — under the target’s run lock; the result lists each
 setpoint the call moved with its value before the call
-(<a class="reference internal" href="#architecture-safety-chain-guarded-run"><span class="std std-ref">Guarded Runs</span></a>). A pyAML write anywhere else,
-<code class="docutils literal notranslate"><span class="pre">execute</span></code> included, is refused. See <a class="reference internal" href="../how-to/pyaml/index.html"><span class="doc">Python Accelerator Middle Layer (pyAML)</span></a>.</p>
+(<a class="reference internal" href="#architecture-safety-chain-guarded-run"><span class="std std-ref">Guarded Runs</span></a>). <code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code> writes the tune or
+chromaticity correction a record holds; it passes the same verdict, prompt and lock, and its
+prompt lists every setpoint with the value before and the value it writes.
+A pyAML write anywhere else, <code class="docutils literal notranslate"><span class="pre">execute</span></code> included, is refused. See <a class="reference internal" href="../how-to/pyaml/index.html"><span class="doc">Python Accelerator Middle Layer (pyAML)</span></a>.</p>
 </section>
 <section id="a-bluesky-plan">
 <h2>A Bluesky plan<a class="headerlink" href="#a-bluesky-plan" title="Link to this heading">#</a></h2>

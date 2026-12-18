@@ -775,7 +775,7 @@ run unprompted). It is read on every write, so a move reaches a session already
 running. Moving it to off is never refused. A position past the tier acts as
 the tier, and arms again when the tier is restored.</p>
 <p><strong>The governed set</strong> is the tools the position decides for: <code class="docutils literal notranslate"><span class="pre">channel_write</span></code>,
-write-mode <code class="docutils literal notranslate"><span class="pre">execute</span></code> and <code class="docutils literal notranslate"><span class="pre">execute_file</span></code>, <code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code>, <code class="docutils literal notranslate"><span class="pre">queue_add</span></code>,
+write-mode <code class="docutils literal notranslate"><span class="pre">execute</span></code> and <code class="docutils literal notranslate"><span class="pre">execute_file</span></code>, <code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code>, <code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code>, <code class="docutils literal notranslate"><span class="pre">queue_add</span></code>,
 <code class="docutils literal notranslate"><span class="pre">queue_start</span></code>, and every declared facility write tool wired to both the
 writes check and the approval hook. <code class="docutils literal notranslate"><span class="pre">approval.*</span></code> keys have no say over them;
 every other tool keeps its <code class="docutils literal notranslate"><span class="pre">approval.tools.&lt;tool&gt;</span></code> policy.</p>

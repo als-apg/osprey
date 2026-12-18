@@ -563,15 +563,18 @@ backends. A pyAML write is therefore an ordinary write: checked against the
 channel limits, verified and recorded. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> writes the pyAML
 configuration of each measured model from the facility description, and the
 agent measures through it.</p>
-<p>This page shows how to take a measurement on the control target through the
-agent, and what happens to the machine while it runs. It also says when the
-tools appear and what a measurement asks for. Every parameter and every result
+<p>This page shows how to take a measurement or correct the tune or chromaticity
+on the control target through the agent, and what happens to the machine while
+it runs. It also says when the tools appear and what a measurement asks for. Every parameter and every result
 field is in <a class="reference internal" href="../../reference/contracts/python-executor.html#executor-measurement-tools"><span class="std std-ref">Measurement Tools</span></a>.</p>
-<p>A deployment whose build writes a pyAML view gives the agent two tools on the
+<p>A deployment whose build writes a pyAML view gives the agent four tools on the
 <code class="docutils literal notranslate"><span class="pre">python</span></code> server:</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code> measures a response matrix or the chromaticity on the
 control target.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">pyaml_correct</span></code> computes a tune or chromaticity correction and writes
+nothing.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code> writes a computed correction to the control target.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">model_response_matrix</span></code> solves a served model’s orbit response on its deck.</p></li>
 </ul>
 <section id="when-the-tools-are-there">
@@ -580,7 +583,7 @@ control target.</p></li>
 model that names a deck and has a measurement file under
 <code class="docutils literal notranslate"><span class="pre">facility/simulation/measurement/</span></code> (see <a class="reference internal" href="../describe-your-facility.html"><span class="doc">Describe your facility</span></a>). This file
 is the model’s <em>pyAML view</em>.</p>
-<p>A render with at least one such view registers three things: both tools, the
+<p>A render with at least one such view registers three things: the tools, the
 <code class="docutils literal notranslate"><span class="pre">pyaml-tools</span></code> skill, and the prompt section that teaches them. A render with
 no view registers none of the three.</p>
 <p>The measurement file decides which kinds a model takes. OSPREY ships these,
@@ -682,7 +685,7 @@ operator.</p></li>
 <li><p>A measurement that reaches the execution timeout is killed like any other
 run, with no early stop. Its failure lists only the channels it attempted.</p></li>
 <li><p>A pyAML write from <code class="docutils literal notranslate"><span class="pre">execute</span></code> is refused; measurements go through
-<code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code>.</p></li>
+<code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code> and corrections through <code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code>.</p></li>
 </ul>
 <p><a class="reference internal" href="../../reference/contracts/guarded-run.html#reference-guarded-run"><span class="std std-ref">Guarded Run Contract</span></a> has the lock and what a stopped run leaves.</p>
 </section>
@@ -702,6 +705,29 @@ strength. <code class="docutils literal notranslate"><span class="pre">crm</span
 writes <code class="docutils literal notranslate"><span class="pre">crm.json</span></code> only when every member of the <code class="docutils literal notranslate"><span class="pre">sext</span></code> role’s array has a
 modelled column. If a member has no modelled column, the view has no
 <code class="docutils literal notranslate"><span class="pre">crm.json</span></code> and refuses <code class="docutils literal notranslate"><span class="pre">crm</span></code> by group.</p>
+</section>
+<section id="correct-the-tune-or-the-chromaticity">
+<h2>Correct the tune or the chromaticity<a class="headerlink" href="#correct-the-tune-or-the-chromaticity" title="Link to this heading">#</a></h2>
+<p>A correction is computed first and written second, so the operator sees every
+number before a setpoint moves, and the approval covers exactly those numbers:</p>
+<ol class="arabic simple">
+<li><p>Ask the agent for the correction, for example “Correct the tune to 0.25,
+0.20.” For the chromaticity, the agent first measures it with
+<code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code>, since pyAML reads the chromaticity by stepping the RF.</p></li>
+<li><p>The agent calls <code class="docutils literal notranslate"><span class="pre">pyaml_correct</span></code>. It only reads and asks for nothing.
+It answers with the present, target and predicted values and every
+setpoint’s value before and after, stored as a correction record.</p></li>
+<li><p>The agent calls <code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code> with the record. The approval prompt shows
+the same numbers and the pyAML view’s digest.</p></li>
+<li><p>Approve the call. Every setpoint is written as one batch under the control
+target’s run lock, and each readback settles.</p></li>
+</ol>
+<p><code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code> refuses a record computed on another view, one whose shown
+values are not what its magnet strengths write, or one whose starting
+setpoints the machine no longer holds within their settle bounds; compute anew.</p>
+<p>A view has the tune correction when the measurement file lists <code class="docutils literal notranslate"><span class="pre">trm</span></code>, the
+chromaticity correction when it lists <code class="docutils literal notranslate"><span class="pre">crm</span></code>, and only when the design-optics
+response matrix has rank 2, to move both planes. Otherwise the build notes why.</p>
 </section>
 <section id="the-model-s-answer">
 <h2>The model’s answer<a class="headerlink" href="#the-model-s-answer" title="Link to this heading">#</a></h2>
@@ -786,6 +812,7 @@ accelerator middle layer”, <em>Proc. IPAC’25</em>, Taipei, MOPB088 (2025) ·
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-a-measurement-asks">What a measurement asks</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-happens-to-the-machine">What happens to the machine</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-result">The result</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#correct-the-tune-or-the-chromaticity">Correct the tune or the chromaticity</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-model-s-answer">The model’s answer</a></li>
 </ul>
   </nav></div>
