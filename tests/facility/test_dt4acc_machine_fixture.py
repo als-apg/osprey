@@ -19,6 +19,7 @@ still between writes.
 from __future__ import annotations
 
 import importlib
+import json
 import math
 import os
 import shutil
@@ -101,8 +102,24 @@ def _wiring() -> list[dict[str, Any]]:
 def test_the_committed_deck_is_the_harness_ring(tmp_path: Path) -> None:
     fresh = save_deck(synthetic_ring(), tmp_path / "ring.json")
 
-    # The committed file ends in a newline, which pyAT does not write.
-    assert DECK.read_bytes() == fresh.read_bytes() + b"\n"
+    # The same file but for the last digits of a computed number (the RF
+    # frequency), which differ between platforms.
+    _assert_same_deck(json.loads(DECK.read_text()), json.loads(fresh.read_text()), "deck")
+
+
+def _assert_same_deck(committed: object, fresh: object, where: str) -> None:
+    if isinstance(fresh, dict):
+        assert isinstance(committed, dict) and list(committed) == list(fresh), where
+        for key in fresh:
+            _assert_same_deck(committed[key], fresh[key], f"{where}.{key}")
+    elif isinstance(fresh, list):
+        assert isinstance(committed, list) and len(committed) == len(fresh), where
+        for index, (ours, theirs) in enumerate(zip(committed, fresh, strict=True)):
+            _assert_same_deck(ours, theirs, f"{where}[{index}]")
+    elif isinstance(fresh, float):
+        assert isinstance(committed, float) and committed == pytest.approx(fresh, rel=1e-12), where
+    else:
+        assert type(committed) is type(fresh) and committed == fresh, where
 
 
 def test_the_declaration_names_the_engine_wheel_and_the_library_pin(tmp_path: Path) -> None:
