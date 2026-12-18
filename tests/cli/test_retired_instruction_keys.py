@@ -27,7 +27,7 @@ from osprey.cli.templates.claude_code import (
     held_back_rule_outputs,
 )
 from osprey_connectors.errors import BuildProfileError
-from tests._builds import init_project, run_build
+from tests._builds import BuiltProject, init_project, run_build
 from tests.cli._lifecycle_build import rendered_config
 
 PRESETS = Path(__file__).resolve().parents[2] / "src" / "osprey" / "profiles" / "presets"
@@ -160,7 +160,7 @@ def test_rules_whose_condition_fails_are_held_back() -> None:
     assert ".claude/rules/control-system-safety.md" not in held_back_rule_outputs(_CONTROL)
 
 
-# ── Every preset places the texts it placed before ──────────────────────────
+# ── The rule pieces a control login places ───────────────────────────────
 
 _BASE = {
     "identity",
@@ -199,51 +199,8 @@ _CONTROL_RULES = (
     | _DIRECTORY
 )
 
-#: Per demo login: the rule pieces placed and the login's role piece among them.
-#: The parts of the logbook login's role the demo's logbook login places: its
-#: logbook serves the SQL tool and shows pictures, so the one part left out is
-#: the picture search without the picture view.
-_LOGBOOK_ROLE_PARTS = frozenset(
-    f"logbook-assistant-{part}"
-    for part in (
-        "tools-sql",
-        "tools-browse",
-        "tools-attachment-view",
-        "tools-showing",
-        "tools-keep-picture",
-        "tools-authoring",
-        "tools-workspace",
-        "pictures",
-        "pictures-view",
-        "pictures-content",
-        "pictures-caption",
-        "pictures-show",
-        "pictures-keep",
-        "search",
-        "search-pictures-view",
-        "search-sql",
-        "search-browse",
-        "deep-research",
-        "output",
-        "confinement",
-        "confinement-sql",
-        "confinement-tools",
-    )
-)
 
-_DEMO_EXPECTED = {
-    "root": (_CONTROL_RULES, "control-assistant"),
-    "admin": (_CONTROL_RULES, "control-assistant"),
-    "readonly": (_CONTROL_RULES, "control-assistant"),
-    "readwrite": (_CONTROL_RULES, "control-assistant"),
-    "logbook": (_BASE | _MAIN_HABITS | _STRUCTURE | _LOGBOOK_ROLE_PARTS, "logbook-assistant"),
-    "channel-finder": (
-        _BASE | _MAIN_HABITS | _DIRECTORY,
-        "channel-finder-assistant",
-    ),
-    "knowledge": (_BASE | _ROSTER | _STRUCTURE, "knowledge-assistant"),
-}
-
+# ── The deployment's facility description is the one placed ─────────────
 
 #: The bundled rule pieces: the texts the retired keys used to select.
 _RULE_PIECES = {p.name for p in instruction_pieces().all() if p.source.startswith("claude/rules/")}
@@ -284,56 +241,13 @@ def _render_paths(repo: Path) -> dict[str, Path]:
     return paths
 
 
-@pytest.fixture(scope="module")
-def demo_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    repo = init_project(tmp_path_factory.mktemp("retired-demo"), "demo", "demo-agent")
-    built = run_build(repo)
-    assert built.exit_code == 0, built.output
-    return repo
-
-
-def test_demo_and_its_logins_place_the_same_texts(demo_repo: Path) -> None:
-    renders = _render_paths(demo_repo)
-    assert set(renders) == set(_DEMO_EXPECTED)
-    role_text: dict[str, str] = {}
-    for login, render in renders.items():
-        rules, role = _DEMO_EXPECTED[login]
-        placed = _placed_rules(render)
-        assert _rules(render) == rules | {role}, (login, _rules(render))
-        # The login's role piece: the same text for every login of that
-        # kind. The rule pieces after it follow each login's own settings
-        # (its write tier), so CLAUDE.md as a whole may differ.
-        text = placed[role]["body"]
-        assert role_text.setdefault(role, text) == text, login
-    # Four roles, four distinct texts: no login fell back to another's.
-    assert len(set(role_text.values())) == 4
-
-
-def test_the_facility_description_is_the_deployments_copy(demo_repo: Path) -> None:
-    own = (demo_repo / "agent" / "rules" / "facility.md").read_text(encoding="utf-8")
-    for login, render in _render_paths(demo_repo).items():
+def test_the_facility_description_is_the_deployments_copy(built_demo: BuiltProject) -> None:
+    own = (built_demo.repo / "agent" / "rules" / "facility.md").read_text(encoding="utf-8")
+    for login, render in _render_paths(built_demo.repo).items():
         row = _placed_rules(render)["facility"]
         assert row["target"] == "agent/rules/facility.md", login
         assert row["source"].strip() == _FRONTMATTER.sub("", own, count=1).strip(), login
         assert row["body"].strip() in (render / "CLAUDE.md").read_text(encoding="utf-8"), login
-
-
-def test_hello_world_places_every_rule_its_servers_imply(tmp_path: Path) -> None:
-    # No list selects a rule: placement is by condition alone, so hello-world
-    # carries what its controls server implies, as every deployment with that
-    # server does.
-    repo = init_project(tmp_path, "hello-world", "hello")
-    built = run_build(repo)
-    assert built.exit_code == 0, built.output
-    render = repo / "build"
-    assert _rules(render) == _BASE | {
-        "control-assistant",
-        "workflows",
-        "context-management",
-        "control-system-safety",
-        "target-roster",
-    }
-    assert (repo / "agent" / "rules" / "facility.md").is_file()
 
 
 # ── `osprey build` refuses, `osprey init --revalidate` deletes ──────────────

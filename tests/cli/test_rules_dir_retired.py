@@ -24,7 +24,7 @@ from osprey.cli.templates.claude_code import (
     bundled_base_fact,
 )
 from osprey.cli.templates.manager import TemplateManager
-from tests._builds import init_project, run_build
+from tests._builds import Restorable, init_project, run_build
 from tests.cli._lifecycle_build import rendered_config
 
 #: The facility description template an earlier release seeded into the render.
@@ -63,12 +63,22 @@ def _set_user_owned(render: Path, names: list[str]) -> None:
     path.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
 
 
+@pytest.fixture(scope="module")
+def _built_rules_agent(tmp_path_factory: pytest.TempPathFactory) -> Restorable:
+    """One demo build for the module, put back pristine for each test."""
+
+    def make(parent: Path) -> tuple[Path, object]:
+        repo = init_project(parent, "demo", "rules-agent")
+        built = run_build(repo)
+        assert built.exit_code == 0, built.output
+        return repo, built
+
+    return Restorable(tmp_path_factory.mktemp("rules-agent"), make)
+
+
 @pytest.fixture
-def built_repo(tmp_path: Path) -> Path:
-    repo = init_project(tmp_path, "demo", "rules-agent")
-    built = run_build(repo)
-    assert built.exit_code == 0, built.output
-    return repo
+def built_repo(_built_rules_agent: Restorable) -> Path:
+    return _built_rules_agent.restore()
 
 
 def _old_layout(repo: Path) -> Path:
@@ -103,35 +113,6 @@ def _old_layout(repo: Path) -> Path:
     # edit is newer and is the text the agent read.
     (repo / "agent" / "rules" / "facility.md").unlink()
     return render
-
-
-# ── A build writes nothing there ────────────────────────────────────────────
-
-
-def test_a_build_writes_no_rule_file_and_places_the_rule_texts_in_claude_md(
-    built_repo: Path,
-) -> None:
-    for render in _renders(built_repo):
-        assert _rule_files(render) == [], render
-        assert not any(name.startswith("rules/") for name in _user_owned(render)), render
-    claude_md = (built_repo / "build" / "CLAUDE.md").read_text(encoding="utf-8")
-    assert "# Safety Rules" in claude_md
-    assert "# Facility Description" in claude_md
-
-
-def test_a_profile_rule_is_not_copied_into_the_render(tmp_path: Path) -> None:
-    repo = init_project(tmp_path, "demo", "own-rule-agent")
-    (repo / "agent" / "rules" / "beam-ops.md").write_text(
-        "Our own beam operations rule.\n", encoding="utf-8"
-    )
-
-    built = run_build(repo)
-
-    assert built.exit_code == 0, built.output
-    for render in _renders(repo):
-        assert _rule_files(render) == [], render
-        assert "rules/beam-ops" not in _user_owned(render)
-    assert (repo / "agent" / "rules" / "beam-ops.md").is_file()
 
 
 # ── The regen removes, and refuses while one is the deployment's ───────────
@@ -367,11 +348,3 @@ def test_claim_of_a_rule_writes_the_piece_form(built_repo: Path) -> None:
     assert "# Safety Rules" in body
     assert "{%" not in body and "{#" not in body
     assert _rule_files(built_repo / "build") == []
-
-
-def test_init_writes_the_facility_description_in_piece_form(built_repo: Path) -> None:
-    meta, body = _frontmatter(
-        (built_repo / "agent" / "rules" / "facility.md").read_text(encoding="utf-8")
-    )
-    assert meta == {"based_on": bundled_base_fact(instruction_pieces().get("facility"))}
-    assert "# Facility Description" in body

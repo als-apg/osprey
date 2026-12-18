@@ -38,7 +38,6 @@ import yaml
 
 from osprey.settings_sources import SETTINGS_SOURCES_FILENAME, WATCHDOGS_OFF_SECTION
 from tests._preset_data import bundle_source_root
-from tests.cli.test_watchdogs_off_fact import _strip_the_section
 
 ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE_HOOKS = "src/osprey/templates/claude_code/claude/hooks"
@@ -266,6 +265,39 @@ def baseline(repo: Path) -> Iterator[tuple[dict[str, str], Path]]:
         subprocess.run(
             ["git", "worktree", "remove", "--force", str(worktree)], cwd=ROOT, capture_output=True
         )
+
+
+def _strip_the_section(build: Path) -> set[str]:
+    """Rewrite every sources file without its section, as the build wrote it before.
+
+    Each manifest that checksums a rewritten file is given the new checksum, so a
+    manifest's digest moves only by what the section moved. Returns the
+    ``build/``-relative paths of the sources files that held a section.
+    """
+    renamed: dict[str, str] = {}
+    held = set()
+    for path in sorted(build.rglob(SETTINGS_SOURCES_FILENAME)):
+        before = path.read_bytes()
+        document = json.loads(before)
+        if WATCHDOGS_OFF_SECTION not in document:
+            continue
+        del document[WATCHDOGS_OFF_SECTION]
+        after = (json.dumps(document, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        path.write_bytes(after)
+        renamed[f"sha256:{hashlib.sha256(before).hexdigest()}"] = (
+            f"sha256:{hashlib.sha256(after).hexdigest()}"
+        )
+        held.add(path.relative_to(build).as_posix())
+    for manifest in build.rglob(MANIFEST_NAME):
+        document = json.loads(manifest.read_text(encoding="utf-8"))
+        checksums = document.get("file_checksums")
+        if not isinstance(checksums, dict):
+            continue
+        moved = {name: renamed[value] for name, value in checksums.items() if value in renamed}
+        if moved:
+            checksums.update(moved)
+            manifest.write_text(json.dumps(document, indent=2), encoding="utf-8")
+    return held
 
 
 def test_a_disabled_block_renders_what_no_block_renders(

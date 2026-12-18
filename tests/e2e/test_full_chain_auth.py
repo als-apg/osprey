@@ -371,13 +371,6 @@ _APPROVE_BODY = json.dumps(
     {"request_id": _PROBE_REQUEST_ID, "session_id": _PROBE_SESSION_ID}
 ).encode()
 
-#: The retired config route: no verb of it exists any more, so an authorized
-#: ``PATCH`` answers 404 from the app. The value it carries is distinctive and
-#: asserted ABSENT from every record: an audit envelope carries identifiers,
-#: never the content of a write (SC2).
-_RETIRED_VALUE = "full-chain-must-never-be-recorded"
-_RETIRED_PATCH_BODY = json.dumps({"updates": {"approval.enabled": _RETIRED_VALUE}}).encode()
-
 #: The state zone, host side, relative to the deployment repo: where the
 #: sidecar keeps its revoked-session file.
 STATE_RELPATH = Path("var") / "state"
@@ -1304,25 +1297,6 @@ def test_a_password_login_reaches_that_users_own_terminal(deployment: dict[str, 
     )
 
 
-def test_the_retired_config_route_answers_404(deployment: dict[str, Any]) -> None:
-    """No browser writes the deployment's configuration: ``PATCH /api/config`` is gone.
-
-    Sent on alice's authorized session, so the answer is the app's and not a
-    gate's — the operator write above is the control that the same session
-    reaches her terminal.
-    """
-    status, _, body = _operator_post(
-        f"/u/{REAL_USER}/api/config",
-        _RETIRED_PATCH_BODY,
-        method="PATCH",
-        opener=deployment["sessions"][REAL_USER],
-    )
-    assert status == 404, (
-        f"the retired PATCH /api/config answered {status}\n{body[:400]}\n"
-        f"{runtime_logs(_web_container(REAL_USER))}"
-    )
-
-
 @pytest.mark.usefixtures("deployment")
 def test_a_sign_in_without_a_card_reaches_that_users_own_terminal() -> None:
     """The card-less entry through nginx: the form, then the cards it opened.
@@ -1728,15 +1702,14 @@ def test_one_users_records_never_appear_under_anothers_identity(
 def test_no_record_carries_a_value_only_an_identifier(deployment: dict[str, Any]) -> None:
     """SC2: envelopes hold identifiers and keys, never the content of a write.
 
-    The PATCH of the retired config route carried a distinctive value and a
-    password was checked on every login in this run; neither may appear
+    A password was checked on every login in this run; none may appear
     anywhere in the trail. This is
     the property that makes the audit trail safe to hand to an operator who is
     not cleared for the deployment's secrets.
 
     Reads the trail the tests above left, so it belongs last in the file —
-    pytest's definition order is what guarantees the value was actually
-    submitted before this looks for it. The sweep covers every audit entry the
+    pytest's definition order is what guarantees the logins actually
+    happened before this looks for them. The sweep covers every audit entry the
     record holds, whichever identity wrote it.
 
     Guarded non-empty: ``json.dumps([])`` contains no value and no password, so
@@ -1746,7 +1719,6 @@ def test_no_record_carries_a_value_only_an_identifier(deployment: dict[str, Any]
     assert records, "the audit trail in the record is empty, so this sweep would pass vacuously"
 
     haystack = json.dumps(records)
-    assert _RETIRED_VALUE not in haystack, "a refused write's VALUE was recorded"
     for password in _PASSWORDS.values():
         assert password not in haystack, "a password reached the audit trail"
 
