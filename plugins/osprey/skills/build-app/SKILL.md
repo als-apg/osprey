@@ -147,7 +147,10 @@ osprey app check          # the scaffold passes as copied
 
 `new` copies the scaffold to `apps/<name>/` (its `app.yml` already declares
 the current contract number), renames the app and its Python package, lists it under `apps:` in `profile.yml` (listing turns it on) and
-git-ignores fetched panel files. A name an installed package already gives an
+git-ignores fetched panel files. Who sees it is the entry's `shown` line in
+`profile.yml` (members such as `host`, `roster`, `tier:<tier>`, a card name);
+with none, the host and every login under `lists: add` show it. A login file
+under `tiers/` holds no `apps:`. A name an installed package already gives an
 application is refused. A repo that still holds a path of the retired
 layout is refused by both commands with the script that moves it; run that
 script first. Read the copied files before changing them:
@@ -307,8 +310,8 @@ Hold to these, and take their exact rule names from the summary:
   state-field names only.
 - A write tool that binds fetched state cannot run in a dispatch job. Set
   `deny_in_jobs: true` when no tool of the app should.
-- A login arms the app when it shows it and its tier is `asked` or `allowed`;
-  write routes and the launch token exist only there.
+- A login arms the app when its `shown` line selects it and its tier is
+  `asked` or `allowed`; write routes and the launch token exist only there.
 
 ## Actions outside the control system
 
