@@ -91,9 +91,6 @@ class AMSCMAGProviderAdapter(LiteLLMEmbeddingDelegatingProvider):
     def vendor_for(cls, model_id: str) -> str | None:
         """Return the vendor named by *model_id*'s ``@<vendor>`` suffix.
 
-        Args:
-            model_id: A MAG model id, with or without a suffix.
-
         The suffix must match a vendor exactly. The model id is sent upstream
         as written, so normalising the suffix here would put a header beside an
         id that names something else. A suffix that matches only after
