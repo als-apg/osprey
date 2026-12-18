@@ -107,8 +107,8 @@ permissions, because permissions are a property of a project's ``config.yml``
      - Yes, and only here: the ``setup-mode`` skill, the ``setup_patch``
        tool and the raw terminal
      - Operator chat, with the EVENTS and BLUESKY panels, plus the raw
-       terminal, and the live switches and the incoming change requests on
-       the settings page
+       terminal, and the switches under **Checks** and the incoming change
+       requests on the settings page
 
 .. _multi-user-tiers-posture:
 
@@ -319,8 +319,8 @@ person with a file runs in a render and an image of their own,
      - logbook-deep-research
 
 - ``config:`` sets per-action approval choices,
-  ``approval.tools.<tool>: always`` (ask first) or ``skip`` (run without
-  asking), for an action the person's tier serves.
+  ``approval.tools.<tool>: always`` (ask first), ``skip`` (run without
+  asking) or ``refuse`` (never run), for an action the person's tier serves.
 - ``skills:`` turns on a skill the tier lacks — one from OSPREY's library,
   named bare, or one of the deployment's own, listed as ``skills/<name>`` and
   kept at ``agent/skills/<name>/SKILL.md`` in the deployment's repository. It
@@ -464,23 +464,20 @@ next build renders it away.
 *that container's own* subdirectory — never another user's, which no container can reach. A view across the whole
 deployment is the deploy host's shell, not a tier.
 
-**It is the tier that can move a safety switch.** On the settings page the
-admin can turn code review or the safety watchdog off for their own login,
-open-ended or for some hours, with an optional reason
-(:ref:`web-terminal-live-switches`). A switch reaches that admin's login only;
-no login can turn a check off for another, and nothing turns the channel
-limits check off. A deployment whose roster has an admin access level runs the
-``live-switches`` service, which keeps the switches where no terminal, and so
-no agent, can write them (:ref:`profile-live-switches`). The move is admitted
-only from the admin's own browser: a request made on the agent's panel
-credential is refused.
+**It is the tier that can move a live switch.** Under **Settings** ›
+**Checks** the admin can turn code review or the watchdogs off for their own
+login, and for no other, while that check runs in this build
+(:ref:`web-terminal-live-switches`). The channel limits check has
+no switch. The move is admitted only from the admin's own browser: a request
+made on the agent's panel credential is refused, and the ``live-switches``
+service keeps the switches outside every terminal
+(:ref:`profile-live-switches`).
 
 So the admin tier's real distinction is not a wider set of live knobs. It is
 having the deployment-editing surfaces at all — ``setup-mode``, ``setup_patch``
-on a host and the raw terminal — turning a check off for its own login with
-a live switch, deciding the
-change requests other logins send, and being the login that drives the
-rebuild and restart that make an edit real.
+on a host and the raw terminal — turning a check off for its own login,
+deciding the change requests other logins send, and being the login that
+drives the rebuild and restart that make an edit real.
 
 Checked, not merely conventional
 ================================

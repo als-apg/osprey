@@ -55,8 +55,9 @@ drive meet the first and the last:
 3. **Does a human approve?** (``osprey_approval``) --- for a governed write the switch's
    position decides: at *asked* the operator answers a prompt at the terminal, at *allowed*
    the write runs unprompted on a record naming the switch. Every other tool keeps its own
-   policy: ``always``, ``selective``, or ``skip``. One person's file
-   (``users/<name>.yml``) may set that policy to ``always`` or ``skip`` for their own login,
+   policy: ``always``, ``selective``, ``skip``, or ``refuse``, which denies every call, in a
+   dispatch run as well. One person's file
+   (``users/<name>.yml``) may set that policy to ``always``, ``skip`` or ``refuse`` for their own login,
    for a tool their tier serves other than a governed write or ``setup_patch``. When a Python run
    needs approval, the exact code is saved as an **Approval preview** notebook in the
    artifact gallery and linked from the prompt, so the operator can read what is about to run.
