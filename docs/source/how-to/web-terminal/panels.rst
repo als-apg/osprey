@@ -447,6 +447,18 @@ covers what those controls do.
 **Results** shows the selected run's record and its live figure, with the raw
 data table collapsed underneath and a one-click CSV export.
 
+The Optimizer panel
+-------------------
+
+**OPTIMIZER** (``/optimizer/``) is the tab where you review, start and follow
+an optimizer run. The ``optimizer-web`` sidecar serves it. The tab shows the
+list of runs on the left, the selected draft or run in the middle and its
+details on the right. The OSPREY agent drafts a run, and only a person starts
+one. :doc:`/how-to/optimizer/optimizer-tab` describes each screen.
+
+The panel needs an ``optimizer:`` section and an ``optimizer_web:`` section
+in the profile. :ref:`optimizer-turn-on` gives the steps.
+
 Channel suggestions in plan forms
 ---------------------------------
 
