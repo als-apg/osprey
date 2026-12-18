@@ -17,7 +17,8 @@ the alarm its value is in, on both transports, from the composite's one rule
 value is packed, on Channel Access as the driver is given it. An undefined
 condition and a refused put's alarm are stated after and stand above it.
 
-**Timed passes.** A view holding a ``fast`` or ``event`` channel gets one
+**Timed passes.** A view holding a ``fast`` or ``event`` channel, or a
+waveform posted at a rate, gets one
 scheduler thread beside the base class's ticker. It queues a timed pass at
 the earlier of the next fast period and the composite's next deadline, never
 more than one at a time, as a jobs-only queue item: the run loop runs the job
@@ -28,6 +29,14 @@ Access event (:mod:`~osprey.services.virtual_accelerator.serving.publication`).
 Every other pass posts the two classes changed-only, except the names it
 drained as emitted, so a step is published once, by whichever pass advanced
 over it.
+
+**Streams.** A waveform whose seed states ``stream`` is posted at its rate
+at an unchanged value: the composite emits it when a post is due, the pass
+that drains it posts it with a forced Channel Access event, and its next post
+is the composite's deadline. Such a view gets the scheduler thread too. The
+array PVAccess carries is numbered: its ``uniqueId`` is the stream's posts
+since the last reset, the number a channel counting the stream reads, and its
+``dataTimeStamp`` the post's time.
 
 **Periodic passes.** The run loop runs one item at a time, and a pass over
 a large view takes longer than a client should wait for its put. So a
@@ -171,6 +180,7 @@ from osprey.services.virtual_accelerator.serving.runner_config import (
     pass_readback,
     periodic_addresses,
     server_health_addresses,
+    stream_addresses,
     write_records,
 )
 from osprey.services.virtual_accelerator.serving.step_clock import StepClock
@@ -254,6 +264,8 @@ class ModelRunner(Runner):
     _slicing: bool = False
     #: The addresses withheld because their simulated IOC is stopped.
     _stopped: frozenset[str] = frozenset()
+    #: The waveforms the view's seeds post at a rate.
+    _streams: frozenset[str] = frozenset()
     #: What ties the put record to the driver's writes; ``None`` records nothing.
     _put_recorder: PutRecorder | None = None
     #: Whether a periodic pass is queued or under way; held under ``_tick_lock``.
@@ -389,7 +401,8 @@ class ModelRunner(Runner):
         self._passes_run = 0
         self._first_pass_error: str | None = None
         self._fast = fast_addresses(view)
-        self._timed_names = self._fast | event_addresses(view)
+        self._streams, counters = stream_addresses(view)
+        self._timed_names = self._fast | event_addresses(view) | self._streams | counters
         self._needs_timed = bool(self._timed_names)
         self._forced: frozenset[str] = frozenset()
         self._last_ok: bool | None = None
@@ -1066,7 +1079,8 @@ class ModelRunner(Runner):
 
         The ticker calls :meth:`_tick` a tick after its last call returned.
 
-        A view with neither a ``fast`` nor an ``event`` channel starts no
+        A view with no ``fast`` channel, no ``event`` channel and no waveform
+        posted at a rate starts no
         scheduler. The stop event is held in the thread's closure, as the
         ticker's is, so a restart cannot leave an old thread waiting on an
         event nobody will set.
@@ -1226,6 +1240,8 @@ class ModelRunner(Runner):
         back inside them no longer names the limit it left.
         """
         packed = super()._pack_value(pv, value, ts)
+        if pv in self._streams:
+            self._number_post(pv, packed)
         alarm = self._limit_alarm(pv, value)
         if alarm is None:
             return packed
@@ -1235,6 +1251,26 @@ class ModelRunner(Runner):
             packed["alarm"]["severity"] = severity
             packed["alarm"]["status"] = status
         return packed
+
+    def _number_post(self, name: str, packed: Value) -> None:
+        """Write the number of the post into the packed array of the stream ``name``.
+
+        ``uniqueId`` is the stream's posts since the last reset, the number a
+        channel that counts it reads, and ``dataTimeStamp`` the post's time.
+        A model that counts no posts leaves both as the handler packed them.
+        """
+        stream_posts = getattr(self.model, "stream_posts", None)
+        posts = stream_posts([name]).get(name) if callable(stream_posts) else None
+        if posts is None:
+            return
+        stamp = packed["timeStamp"]
+        try:
+            packed["uniqueId"] = int(posts)
+            packed["dataTimeStamp"]["secondsPastEpoch"] = stamp["secondsPastEpoch"]
+            packed["dataTimeStamp"]["nanoseconds"] = stamp["nanoseconds"]
+        except KeyError:
+            # Not the array type: the handler packed a type without the fields.
+            return
 
     def _ca_native_type(self, reason: str) -> dict[str, Any] | None:
         """The type and element count the Channel Access record ``reason`` is served with."""

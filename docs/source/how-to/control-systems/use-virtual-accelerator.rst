@@ -808,6 +808,11 @@ outcome:
 A deployment whose sessions span processes serves the simulator from its
 container.
 
+A waveform whose seed states ``stream`` is posted at its rate by the container
+alone. In process, with or without ``evolve``, it holds its value, a
+subscription to it fires when the value changes, and a channel that ``counts``
+it reads 0.
+
 .. _va-state-ladder:
 
 A device state its commands set

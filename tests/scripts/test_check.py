@@ -1106,6 +1106,7 @@ SWEEP_IGNORES = [
     "--ignore=tests/va/test_server_fleet_live.py",
     "--ignore=tests/va/test_put_kinds_live.py",
     "--ignore=tests/va/test_put_record_live.py",
+    "--ignore=tests/va/test_waveform_stream_live.py",
     "--ignore=tests/integration/test_build_boot.py",
     "--ignore=tests/integration/test_preset_static.py",
     "--ignore=tests/integration/test_preset_build.py",

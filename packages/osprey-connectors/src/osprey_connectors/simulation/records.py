@@ -42,6 +42,7 @@ __all__ = [
     "SeedRecord",
     "SeedsDocument",
     "ServedModelsDocument",
+    "StreamRecord",
     "TopoffRecord",
     "VariablesDocument",
     "WiringRecord",
@@ -105,6 +106,13 @@ class PulseRecord(TypedDict):
     enable: str
 
 
+class StreamRecord(TypedDict):
+    """A ``stream`` seed: the posts per second of a waveform, and the channel that switches them."""
+
+    rate_hz: float
+    enable: NotRequired[str]
+
+
 class LinearTerm(TypedDict):
     """One input of a ``linear`` seed stated as a record."""
 
@@ -144,6 +152,8 @@ class SeedRecord(TypedDict, total=False):
 
     A waveform's start value is ``nominal``, a list, or ``nominal_array``, the
     path under the view of a NumPy array file; a seed states at most one.
+    ``stream`` is on a waveform that is posted at a rate, and ``counts`` on the
+    int channel that counts the posts of the waveform it names.
     """
 
     nominal: object
@@ -155,6 +165,8 @@ class SeedRecord(TypedDict, total=False):
     linear: Mapping[str, float | LinearTerm]
     gate: GateRecord
     pulse: PulseRecord
+    stream: StreamRecord
+    counts: str
     topoff: TopoffRecord
     topoff_lifetime: _LifetimeRecord
     responds: RespondsRecord

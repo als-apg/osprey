@@ -19,6 +19,7 @@ import time
 from types import SimpleNamespace
 from typing import Any
 
+import numpy as np
 import pytest
 
 from osprey.services.virtual_accelerator.serving.step_clock import StepClock
@@ -361,6 +362,59 @@ def test_a_timed_pass_takes_the_next_deadline_and_wakes_the_scheduler() -> None:
 
     assert runner._deadline == 123.0
     assert runner._rearm.is_set()
+
+
+def test_a_stream_post_is_read_posted_and_forced_with_its_counter(posts: list[Any]) -> None:
+    _, module = _serving()
+    model = _Model(emitted=(EVENT, PASSED))
+    runner = _runner(module, model, fast=(), event=(EVENT, PASSED))
+
+    runner._timed_pass(fast_due=False)
+
+    assert posts == [({EVENT: 2.0, PASSED: 3.0}, frozenset({EVENT, PASSED}))]
+
+
+def test_a_tick_pass_leaves_an_unchanged_stream_to_its_own_posts(posts: list[Any]) -> None:
+    _, module = _serving()
+    frame = np.arange(24, dtype=np.uint16)
+    model = _Model()
+    model.values[EVENT] = frame.reshape(4, 6)
+    runner = _runner(module, model, fast=(), event=(EVENT,))
+    runner._served[EVENT] = frame.reshape(4, 6)
+
+    runner._publish(dict(model.values), 0.0, written=None, periodic=True)
+
+    assert posts == [({}, frozenset())]
+
+
+def test_a_packed_stream_carries_its_posts_as_the_unique_id() -> None:
+    _, module = _serving()
+    model = _Model()
+    model.stream_posts = lambda names: {name: 7 for name in names if name == EVENT}  # type: ignore[attr-defined]
+    runner = _runner(module, model)
+    stamp = {"secondsPastEpoch": 1_700_000_000, "nanoseconds": 250_000_000}
+    packed = {"uniqueId": 0, "timeStamp": dict(stamp), "dataTimeStamp": {}}
+    other = {"uniqueId": 0, "timeStamp": dict(stamp), "dataTimeStamp": {}}
+    scalar = {"timeStamp": dict(stamp)}
+
+    runner._number_post(EVENT, packed)
+    runner._number_post(FAST, other)
+    runner._number_post(EVENT, scalar)
+
+    assert packed["uniqueId"] == 7
+    assert packed["dataTimeStamp"] == stamp
+    assert other == {"uniqueId": 0, "timeStamp": stamp, "dataTimeStamp": {}}
+    assert scalar == {"timeStamp": stamp}
+
+
+def test_a_model_that_counts_no_posts_leaves_the_packed_array_as_it_is() -> None:
+    _, module = _serving()
+    runner = _runner(module, _Model())
+    packed = {"uniqueId": 0, "timeStamp": {}, "dataTimeStamp": {}}
+
+    runner._number_post(EVENT, packed)
+
+    assert packed == {"uniqueId": 0, "timeStamp": {}, "dataTimeStamp": {}}
 
 
 def test_a_view_with_neither_class_starts_no_scheduler_thread(

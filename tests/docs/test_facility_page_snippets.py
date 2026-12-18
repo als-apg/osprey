@@ -227,6 +227,8 @@ PASTED: dict[str, tuple[str, Callable[[Path, Any], None]]] = {
     "ES1:MOT:STAGE:01:STOP:SP:": (source_path("seeds"), _update),
     "- id: ES1:DET:MCA:01:SPECTRUM:WAVEFORM": ("records/channels.yaml", _by("id")),
     "# the same channel, seeded from an array file": (source_path("seeds"), _update),
+    "- id: ES1:DET:MCA:01:FRAMES:RB": ("records/channels.yaml", _by("id")),
+    "ES1:DET:MCA:01:FRAMES:RB:": (source_path("seeds"), _update),
     "- id: SR:MAG:QF:01:VOLTAGE:RB": ("records/channels.yaml", _by("id")),
     "- address: SR:MAG:QF:01:VOLTAGE:RB": (source_path("models"), _wired_in("SR")),
     "- address: BR:MAG:DIPOLE-RAMP:01:CURRENT:SP": (

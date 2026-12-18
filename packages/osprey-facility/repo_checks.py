@@ -173,6 +173,12 @@ EXTENSION_POINTS: Mapping[str, str] = {
     "osprey_facility.schema.published_schema": (
         "a fork or tool reads the published JSON Schema from the installed package"
     ),
+    "osprey_facility.validate.STREAM_LARGE_ELEMENTS": (
+        "a fork or tool reads the element count above which a stream's rate is capped"
+    ),
+    "osprey_facility.validate.STREAM_LARGE_MAX_RATE_HZ": (
+        "a fork or tool reads the rate a stream of a large waveform is capped at"
+    ),
 }
 
 
