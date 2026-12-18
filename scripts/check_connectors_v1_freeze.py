@@ -200,6 +200,11 @@ ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
         "'Live — writes move hardware', 'rehearsal': 'Rehearsal — nothing moves', "
         "'virtual': 'Virtual — nothing moves'}",
     ),
+    # A framework tool is known by its full name against the render's
+    # framework_prefixes, so a short name handed in can no longer decide it.
+    "osprey_connectors.write_target.write_target_for_tool": (
+        "Parameter was removed: [keyword-only] short_name: str | None = None -> None",
+    ),
 }
 
 #: Changes accepted into V1 after the tag that the guard does not report: a value

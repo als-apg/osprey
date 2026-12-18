@@ -1103,6 +1103,7 @@ class TestOtherHookDenies:
             json.dumps(
                 {
                     "server_prefixes": ["mcp__controls__", "mcp__python__"],
+                    "framework_prefixes": ["mcp__controls__", "mcp__python__"],
                     "approval_prefixes": ["mcp__controls__", "mcp__python__"],
                 }
             )
@@ -1142,6 +1143,7 @@ class TestOtherHookDenies:
             json.dumps(
                 {
                     "server_prefixes": ["mcp__controls__", "mcp__python__"],
+                    "framework_prefixes": ["mcp__controls__", "mcp__python__"],
                     "approval_prefixes": ["mcp__controls__", "mcp__python__"],
                 }
             )

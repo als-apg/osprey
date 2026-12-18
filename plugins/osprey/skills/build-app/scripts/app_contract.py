@@ -95,11 +95,6 @@ WATCHED: tuple[tuple[str, str, str], ...] = (
         "step 6 (panel); step 8 (verify)",
     ),
     (
-        "bluesky_tool_names.py",
-        "the queue tool names an application's tools may not take",
-        "Contract snapshot; Writes and approvals",
-    ),
-    (
         "interfaces/design_system/static/css/primitives.css",
         "the design-system primitive classes a panel may use",
         "step 6 (panel)",
@@ -569,8 +564,8 @@ def summarize_rules(package: Path) -> None:
             print(_wrap(f"{rule}: {message}" if message else rule, "    ")[:330])
     tree = _parse(package / "apps" / "rules.py")
     if tree is not None:
-        print("  names an application may not take (apps/rules.py):")
-        names = ("HOOK_DISPATCHED_TOOLS", "QUEUE_TOOL_PREFIX", "APPROVED_PREFIX", "APPROVED_TARGET")
+        print("  the bound-field names (apps/rules.py):")
+        names = ("APPROVED_PREFIX", "APPROVED_TARGET")
         for line in _constants(tree, names):
             print("  " + line)
 

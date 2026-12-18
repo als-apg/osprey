@@ -43,6 +43,12 @@ DEFAULT_APPROVAL_CONFIG = {
         "mcp__osprey_workspace__",
         "mcp__ariel__",
     ],
+    "framework_prefixes": [
+        "mcp__controls__",
+        "mcp__python__",
+        "mcp__osprey_workspace__",
+        "mcp__ariel__",
+    ],
     "approval_prefixes": [
         "mcp__controls__",
         "mcp__python__",
@@ -665,6 +671,7 @@ def test_custom_server_prefix_triggers_approval(tmp_path, hook_runner, make_conf
 
     custom_config = {
         "server_prefixes": ["mcp__controls__", "mcp__my_plc__"],
+        "framework_prefixes": ["mcp__controls__"],
         "approval_prefixes": ["mcp__controls__", "mcp__my_plc__"],
     }
 
@@ -681,6 +688,84 @@ def test_custom_server_prefix_triggers_approval(tmp_path, hook_runner, make_conf
     output = result["hookSpecificOutput"]
     assert output["permissionDecision"] == "ask"
     assert "set_output" in output["permissionDecisionReason"]
+
+
+#: A facility server whose tools are spelled like the framework's.
+NAMESAKE_HOOK_CONFIG = {
+    "server_prefixes": ["mcp__python__", "mcp__controls__", "mcp__my_plc__"],
+    "framework_prefixes": ["mcp__python__", "mcp__controls__"],
+    "approval_prefixes": ["mcp__python__", "mcp__controls__", "mcp__my_plc__"],
+}
+
+
+@pytest.mark.parametrize(
+    ("tool_name", "tool_input", "asks"),
+    [
+        # The framework's readonly execute keeps its selective allow...
+        pytest.param(
+            "mcp__python__execute",
+            {"code": "print(42)", "execution_mode": "readonly"},
+            False,
+            id="framework-execute-allows",
+        ),
+        # ...a facility tool named `execute` is asked, whatever mode it names.
+        pytest.param(
+            "mcp__my_plc__execute",
+            {"code": "print(42)", "execution_mode": "readonly"},
+            True,
+            id="facility-execute-asks",
+        ),
+        pytest.param(
+            "mcp__my_plc__channel_write",
+            {"operations": [{"channel": "TEST:PV", "value": 1.0}]},
+            True,
+            id="facility-channel-write-asks",
+        ),
+    ],
+)
+def test_a_tool_named_like_a_framework_tool_is_gated_as_its_own_servers(
+    tmp_path, hook_runner, make_config, tool_name, tool_input, asks
+):
+    """The hook knows a framework tool by its full name, never the short one."""
+    config = make_config({"approval": DEFAULT_TOOLS_CONFIG})
+
+    result = hook_runner(
+        "osprey_approval.py",
+        tool_name,
+        tool_input,
+        config_path=config,
+        cwd=tmp_path,
+        hook_config=NAMESAKE_HOOK_CONFIG,
+    )
+
+    if asks:
+        assert result is not None
+        output = result["hookSpecificOutput"]
+        assert output["permissionDecision"] == "ask"
+        # Asked under the policy path, not the framework's describers.
+        assert "Approval policy:" in output["permissionDecisionReason"]
+    else:
+        assert _is_allow(result)
+
+
+def test_a_render_naming_no_framework_server_asks_for_a_readonly_execute(
+    tmp_path, hook_runner, make_config
+):
+    """A hook_config without ``framework_prefixes`` reads no tool as the framework's."""
+    config = make_config({"approval": DEFAULT_TOOLS_CONFIG})
+    hook_config = {k: v for k, v in NAMESAKE_HOOK_CONFIG.items() if k != "framework_prefixes"}
+
+    result = hook_runner(
+        "osprey_approval.py",
+        "mcp__python__execute",
+        {"code": "print(42)", "execution_mode": "readonly"},
+        config_path=config,
+        cwd=tmp_path,
+        hook_config=hook_config,
+    )
+
+    assert result is not None
+    assert result["hookSpecificOutput"]["permissionDecision"] == "ask"
 
 
 # ============================================================================
@@ -789,6 +874,7 @@ def test_clone_approval_gated_tools_still_ask(tmp_path, hook_runner, make_config
         cwd=tmp_path,
         hook_config={
             "server_prefixes": ["mcp__ring__"],
+            "framework_prefixes": ["mcp__ring__"],
             "approval_prefixes": ["mcp__ring__"],
         },
     )
@@ -1014,6 +1100,7 @@ def test_selective_readwrite_asks_whatever_the_detector_sees(
 #: does, with the queue tools a plan lane addresses.
 POSTURE_HOOK_CONFIG = {
     "server_prefixes": ["mcp__controls__", "mcp__python__", "mcp__bluesky__"],
+    "framework_prefixes": ["mcp__controls__", "mcp__python__", "mcp__bluesky__"],
     "approval_prefixes": ["mcp__controls__", "mcp__python__", "mcp__bluesky__"],
     "write_tools": [
         "mcp__controls__channel_write",
@@ -2480,6 +2567,7 @@ GOVERNED_PREFIXES = ["mcp__controls__", "mcp__python__", "mcp__bluesky__", "mcp_
 #: A render whose governed set is the framework's; `phoebus_drive` keeps its policy.
 GOVERNED_HOOK_CONFIG = {
     "server_prefixes": GOVERNED_PREFIXES,
+    "framework_prefixes": GOVERNED_PREFIXES,
     "approval_prefixes": GOVERNED_PREFIXES,
     "write_tools": [
         "mcp__controls__channel_write",
@@ -2792,6 +2880,7 @@ def test_an_ungoverned_render_keeps_the_policy_path(governed):
 #: A render's hook config with the plan-mode list, in the shape the build writes.
 PLAN_MODE_HOOK_CONFIG = {
     "server_prefixes": ["mcp__controls__", "mcp__bluesky__"],
+    "framework_prefixes": ["mcp__controls__", "mcp__bluesky__"],
     "approval_prefixes": ["mcp__controls__", "mcp__bluesky__"],
     "write_tools": ["mcp__controls__channel_write", "mcp__bluesky__queue_add"],
     "plan_mode_denied_tools": ["mcp__controls__channel_write", "mcp__bluesky__queue_add"],
@@ -3128,6 +3217,7 @@ def test_both_execute_prompts_thread_the_payload_session(
 
 _SESSION_HOOK_CONFIG = {
     "server_prefixes": ["mcp__screens__"],
+    "framework_prefixes": [],
     "approval_prefixes": ["mcp__screens__"],
     "session_ask_groups": [{"label": "draft edits", "tools": ["mcp__screens__add_node"]}],
 }

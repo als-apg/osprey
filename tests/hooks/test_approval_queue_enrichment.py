@@ -55,6 +55,7 @@ from tests.hooks.conftest import ask_reason
 
 SCAN_HOOK_CONFIG = {
     "server_prefixes": ["mcp__bluesky__"],
+    "framework_prefixes": ["mcp__bluesky__"],
     "approval_prefixes": ["mcp__bluesky__"],
 }
 

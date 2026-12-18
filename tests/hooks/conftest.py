@@ -345,6 +345,27 @@ def fake_bridge(approval, bridge_calls, monkeypatch):
     return _install
 
 
+#: A render naming the framework servers a hook test calls, and nothing else.
+#: The hooks know a framework tool only under these prefixes; a render with no
+#: ``framework_prefixes`` reads none, and every gate takes its stricter branch.
+FRAMEWORK_PREFIXES = ["mcp__controls__", "mcp__python__", "mcp__bluesky__", "mcp__phoebus__"]
+FRAMEWORK_HOOK_CONFIG = {
+    "server_prefixes": FRAMEWORK_PREFIXES,
+    "approval_prefixes": FRAMEWORK_PREFIXES,
+    "framework_prefixes": FRAMEWORK_PREFIXES,
+}
+
+
+@pytest.fixture
+def framework_render(tmp_path, monkeypatch):
+    """Point an in-process hook at :data:`FRAMEWORK_HOOK_CONFIG`."""
+    path = tmp_path / "hook_config_framework.json"
+    path.write_text(json.dumps(FRAMEWORK_HOOK_CONFIG))
+    monkeypatch.setenv("OSPREY_HOOK_CONFIG", str(path))
+    _reset_hook_log_caches()
+    return FRAMEWORK_HOOK_CONFIG
+
+
 #: Module-level memos in ``osprey_hook_log``, all of them ``None`` when cold.
 _HOOK_LOG_CACHES = ("_hook_config_cache", "_osprey_config_cache", "_debug_from_config")
 

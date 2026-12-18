@@ -181,6 +181,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from osprey_hook_log import (
     agent_data_root_at,
+    builtin_tool_name,
     get_repo_root,
     is_write_call,
     is_write_tool,
@@ -2024,7 +2025,8 @@ class _Unresolved:
 #: The answer for a write whose machine cannot be placed. See :class:`_Unresolved`.
 UNRESOLVED = _Unresolved()
 
-#: The hook_config key naming the tools a plan lane addresses, as short names.
+#: The hook_config key naming the tools a plan lane addresses, as the short names
+#: of framework tools (:func:`osprey_hook_log.builtin_tool_name`).
 _LANE_ADDRESSED_KEY = "lane_addressed_tools"
 
 #: The hook_config key naming the ``control_system.write_tools`` entries the
@@ -2145,7 +2147,7 @@ def _session_machine(config, hook_input):
     return _default_target(section)
 
 
-def hook_write_target(config, tool_name, short_name, hook_input):
+def hook_write_target(config, tool_name, hook_input):
     """The machine a hooked call writes to. Never raises.
 
     * ``None`` for a call that writes nothing: a tool outside the render's
@@ -2156,7 +2158,7 @@ def hook_write_target(config, tool_name, short_name, hook_input):
       the deployment declared it, and only the real machine's switch covers it.
       A declaring server's other tools are in no write list, so they are
       reads, and answer while ``live`` is off.
-    * The lane's target for a lane-addressed tool (:func:`_lane_machine`).
+    * The lane's target for a lane-addressed framework tool (:func:`_lane_machine`).
     * The session's target for every other framework write tool
       (:func:`_session_machine`).
 
@@ -2166,7 +2168,6 @@ def hook_write_target(config, tool_name, short_name, hook_input):
     Args:
         config: The loaded ``config.yml``, for the lane map and the baseline.
         tool_name: The full tool name from the hook payload.
-        short_name: *tool_name* without its server prefix.
         hook_input: The hook's stdin payload: the call's ``tool_input`` and
             the repo root for the record.
     """
@@ -2174,14 +2175,15 @@ def hook_write_target(config, tool_name, short_name, hook_input):
         tool_input = hook_input.get("tool_input") if isinstance(hook_input, dict) else None
         if not is_write_tool(tool_name, write_tools()):
             return None
-        if not is_write_call(tool_name, tool_input, short_name):
+        if not is_write_call(tool_name, tool_input):
             return None
         hook_config = load_hook_config()
         if _is_app_tool(tool_name, hook_config):
             return _session_machine(config, hook_input)
         if _is_facility_tool(tool_name, hook_config):
             return TARGET_LIVE
-        if short_name in tuple(hook_config.get(_LANE_ADDRESSED_KEY) or ()):
+        builtin = builtin_tool_name(tool_name, hook_config)
+        if builtin is not None and builtin in tuple(hook_config.get(_LANE_ADDRESSED_KEY) or ()):
             return _lane_machine(config, tool_input)
         return _session_machine(config, hook_input)
     except Exception:
