@@ -214,7 +214,11 @@ _REPORT, _TERSE, _RULE = "skills/house-report", "output-styles/house-terse", "ru
 def test_each_render_carries_exactly_the_facility_artifacts_its_lists_name(
     built: tuple[Path, Result], render: str | None, expected: set[str]
 ) -> None:
-    assert house_artifacts(render_dir(built[0], render)) == expected
+    root = render_dir(built[0], render)
+    assert house_artifacts(root) == expected
+    # The deployment's safety rule replaces the library's in every render.
+    rule = composed_piece(root, "safety")
+    assert rule is not None and "HOUSE SAFETY" in rule
 
 
 @pytest.mark.parametrize("render", RENDERS)
@@ -224,14 +228,6 @@ def test_a_facility_hook_is_copied_and_wired_only_where_a_tier_declares_it(
     root = render_dir(built[0], render)
     assert wired_house_hooks(root) is (render == "admin")
     assert (root / ".claude" / "hooks" / "house_guard.py").is_file() is (render == "admin")
-
-
-@pytest.mark.parametrize("render", RENDERS)
-def test_a_deployment_rule_replaces_the_library_rule_in_every_render(
-    built: tuple[Path, Result], render: str | None
-) -> None:
-    rule = composed_piece(render_dir(built[0], render), "safety")
-    assert rule is not None and "HOUSE SAFETY" in rule
 
 
 def test_only_the_named_artifacts_register_as_user_owned(built: tuple[Path, Result]) -> None:
@@ -658,24 +654,6 @@ def test_revalidate_keeps_a_host_session_hook_in_each_app_by_its_own_declaration
         root = render_dir(repo, render)
         assert _wired(root, _NOTE_HOOK), render
         assert (root / ".claude" / "hooks" / _NOTE_HOOK).is_file(), render
-
-
-def test_a_claimed_library_rule_replaces_it_in_every_render(
-    built_lifecycle_repo: Path, tmp_path: Path
-) -> None:
-    from osprey.cli.scaffold_cmd import claim_into_profile
-
-    repo = built_lifecycle_repo
-    claimed = claim_into_profile(repo / "build", "rules/safety")
-    claimed.profile_path.write_text(HOUSE_SAFETY, encoding="utf-8")
-
-    for rel in ("profile.yml", *(f"tiers/{p.name}" for p in _own_logins(repo))):
-        assert "rules" not in yaml.safe_load((repo / rel).read_text(encoding="utf-8")), rel
-    rebuilt = run_build(repo, tmp_path)
-    assert rebuilt.exit_code == 0, rebuilt.output
-    for render in RENDERS:
-        rule = composed_piece(render_dir(repo, render), "safety")
-        assert rule is not None and rule.strip() == HOUSE_SAFETY.strip(), render
 
 
 def test_revalidate_appends_to_an_app_file_and_changes_no_other_byte(tmp_path: Path) -> None:

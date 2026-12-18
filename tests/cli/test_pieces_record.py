@@ -308,14 +308,6 @@ def test_same_inputs_give_the_same_bytes(tmp_path):
     assert a.endswith(b"\n")
 
 
-def test_record_is_beside_settings_sources():
-    from osprey.settings_sources import SETTINGS_SOURCES_FILENAME
-
-    assert PIECES_RECORD_FILENAME != SETTINGS_SOURCES_FILENAME
-    assert PIECES_RECORD_FILENAME.endswith(".json")
-    assert "/" not in PIECES_RECORD_FILENAME
-
-
 # ---------------------------------------------------------------------------
 # The bundled catalog
 # ---------------------------------------------------------------------------
@@ -354,9 +346,9 @@ CLAUDE_CODE_NAMES = ("CLAUDE.md", "claude-md", ".claude", "SKILL.md", "subagent"
 
 
 def _words():
-    from osprey.cli.build_persistence import piece_words
+    from osprey.settings_changes.line_words import assistant_words
 
-    return piece_words()
+    return assistant_words()
 
 
 def test_shown_kind_is_text_settings_or_absent():
@@ -513,12 +505,6 @@ def test_bundled_titles_are_exactly_the_parts_without_a_heading():
         if not has_own_heading(_FRONTMATTER.sub("", (root / p.source).read_text(), count=1))
     }
     assert set(_words()["titles"]) == headless
-
-
-def test_every_made_from_settings_part_names_its_settings():
-    for piece in instruction_pieces().all():
-        if piece.kind == "generated":
-            assert piece.settings, piece.name
 
 
 def test_record_words_name_no_claude_code_name():

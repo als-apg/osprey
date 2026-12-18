@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 
 import pytest
+import yaml
 from click.testing import CliRunner
 
 from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
@@ -125,6 +126,12 @@ def test_new_pieces_reach_claude_md_and_their_own_skill(repo):
     names = [row["name"] for row in record["pieces"]]
     assert "beam-notes" in names and "orbit-howto" in names
     assert "other-login-only" not in names
+
+    # A profile rule is composed, never copied into the render's rules directory.
+    assert not (build / ".claude" / "rules").exists()
+    config = yaml.safe_load((build / "config.yml").read_text(encoding="utf-8")) or {}
+    user_owned = (config.get("scaffold") or {}).get("user_owned") or []
+    assert not [name for name in user_owned if name.startswith("rules/")], user_owned
 
 
 def test_a_regen_outside_the_build_keeps_the_deployment_text(repo):

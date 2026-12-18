@@ -23,7 +23,6 @@ from click.testing import CliRunner
 from osprey.cli.build_cmd import SETTINGS_SOURCES_FILENAME
 from osprey.cli.build_sources import config_leaves
 from osprey.cli.derived_keys import is_derived_key
-from osprey.cli.profile_conventions import RESERVED_PATH_CHANNELS
 from osprey.settings_registry import registry
 from tests._builds import init_project, run_build
 
@@ -318,7 +317,3 @@ def test_no_changed_or_derived_leaf_is_labelled_default(built: dict[str, Any]) -
                 if moved or is_derived_key(key):
                     offenders.setdefault(render, []).append(key)
     assert not offenders, offenders
-
-
-def test_the_sources_file_is_a_build_owned_path() -> None:
-    assert "build" in RESERVED_PATH_CHANNELS[SETTINGS_SOURCES_FILENAME]

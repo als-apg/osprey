@@ -49,6 +49,14 @@ _CLAIMS = {
 }
 
 
+#: The refusal of any person file in a deployment that serves no web terminals.
+_NO_WEB_TERMINALS = (
+    "users/alice.yml is a person file, but this deployment serves no web terminals "
+    "(modules.web_terminals.enabled is not true), so there is no person to lay it over. "
+    "Delete it, or enable web terminals."
+)
+
+
 # --- binding routes ---------------------------------------------------------
 
 
@@ -100,14 +108,12 @@ def test_any_person_file_is_refused_without_web_terminals(enabled: Any) -> None:
         del wt["enabled"]
     else:
         wt["enabled"] = enabled
-    (message,) = _errors(("alice",), wt)
-    assert "users/alice.yml" in message
-    assert "serves no web terminals" in message
+    assert _errors(("alice",), wt) == [_NO_WEB_TERMINALS]
 
 
 def test_a_missing_web_terminals_block_refuses_person_files() -> None:
-    (message,) = person_binding_errors(_files("alice"), None, tier_stems=_TIERS, app_renders=())
-    assert "serves no web terminals" in message
+    errors = person_binding_errors(_files("alice"), None, tier_stems=_TIERS, app_renders=())
+    assert errors == [_NO_WEB_TERMINALS]
 
 
 def test_a_name_not_on_the_roster_names_the_nearest_and_the_fix() -> None:
@@ -132,17 +138,21 @@ def test_a_name_with_no_near_roster_name_is_told_to_delete_it() -> None:
 
 def test_a_shared_login_is_refused() -> None:
     wt = _terminals(["alice"], shared=["logbook"])
-    (message,) = _errors(("logbook",), wt)
-    assert "users/logbook.yml" in message
-    assert "shared login" in message
+    assert _errors(("logbook",), wt) == [
+        "users/logbook.yml: 'logbook' is a shared login in modules.web_terminals.shared, a "
+        "card everyone on the roster opens; a person file is laid over one person's own "
+        "card only. Delete users/logbook.yml."
+    ]
 
 
 @pytest.mark.parametrize("access", ["any", ["self", "user:bob"], ["domain:example.org"]])
 def test_a_card_others_may_open_is_refused(access: Any) -> None:
     wt = _terminals([{"name": "alice", "access": access}])
-    (message,) = _errors(("alice",), wt)
-    assert "users/alice.yml" in message
-    assert "others may open" in message
+    assert _errors(("alice",), wt) == [
+        f"users/alice.yml: the roster card 'alice' is one others may open (access: {access!r}); "
+        "a person file is laid over one person's own card only. Make the card owner-only "
+        "or delete users/alice.yml."
+    ]
 
 
 @pytest.mark.parametrize("access", ["own", ["self"]])
@@ -158,30 +168,33 @@ def test_an_unreadable_access_value_is_refused() -> None:
 @pytest.mark.parametrize("pin", [{}, {"tier": "operator"}])
 def test_a_card_whose_tier_sign_in_decides_is_refused(pin: dict[str, Any]) -> None:
     wt = _terminals([{"name": "alice", **pin}], auth=_OIDC, authorization=_CLAIMS)
-    (message,) = _errors(("alice",), wt)
-    assert "users/alice.yml" in message
-    assert "sign-in" in message
-    assert "role:" in message
+    assert _errors(("alice",), wt) == [
+        "users/alice.yml: single sign-on decides 'alice''s access level at sign-in, so no "
+        "build can say which access level the file is laid over. Pin `role:` on 'alice''s "
+        "card in modules.web_terminals.users, or delete users/alice.yml."
+    ]
 
 
 @pytest.mark.parametrize("name", ["Alice", "a.b", "alice-", "_x"])
 def test_a_name_that_is_not_a_render_name_is_refused(name: str) -> None:
-    (message,) = _errors((name,), _terminals([name]))
-    assert f"users/{name}.yml" in message
-    assert "render name" in message
+    assert _errors((name,), _terminals([name])) == [
+        f"users/{name}.yml: '{name}' is not a valid render name; a person's render is "
+        f"build/<project>-{name}, so the name uses lowercase letters, digits, '_' and '-', "
+        "starting and ending with a letter or digit. Rename it to the person's roster name."
+    ]
 
 
 @pytest.mark.parametrize(
     ("name", "app_renders", "word"),
-    [("operator", (), "tiers/operator.yml"), ("viewer", ("viewer",), "app render")],
+    [("operator", (), "tiers/operator.yml"), ("viewer", ("viewer",), "the app render 'viewer'")],
 )
 def test_a_render_name_collision_is_refused(
     name: str, app_renders: tuple[str, ...], word: str
 ) -> None:
-    (message,) = _errors((name,), _terminals([name]), app_renders=app_renders)
-    assert f"users/{name}.yml" in message
-    assert word in message
-    assert f"build/<project>-{name}" in message
+    assert _errors((name,), _terminals([name]), app_renders=app_renders) == [
+        f"users/{name}.yml: '{name}' would render to build/<project>-{name}, which {word} "
+        "already renders to (same render and image name). Rename one of the two."
+    ]
 
 
 def test_an_unresolved_role_is_refused() -> None:

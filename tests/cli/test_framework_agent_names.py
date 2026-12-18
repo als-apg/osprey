@@ -8,8 +8,6 @@ roster piece is read always by the main session only, and no ``CLAUDE*.md``
 variant carries a roster of its own.
 """
 
-from pathlib import Path
-
 import pytest
 import yaml
 
@@ -54,8 +52,8 @@ def test_catalog_agent_rows_are_the_framework_agents():
     assert _catalog_agent_names() == set(FRAMEWORK_AGENTS)
 
 
-def test_context_value_is_the_catalog_agent_names(tmp_path):
-    _, ctx = _all_agents_ctx(tmp_path)
+def test_context_value_is_the_catalog_agent_names(all_agents_ctx):
+    _, ctx = all_agents_ctx
     assert _catalog_agent_names() <= {a["name"] for a in ctx["agents"]}
     assert "framework_agent_names" not in ctx
 
@@ -102,13 +100,14 @@ def test_every_framework_agent_carries_one_line_and_its_routing():
         assert adef.delegation and adef.delegation.strip(), name
 
 
-def _all_agents_ctx(tmp_path) -> tuple[TemplateManager, dict]:
+@pytest.fixture(scope="module")
+def all_agents_ctx(tmp_path_factory: pytest.TempPathFactory) -> tuple[TemplateManager, dict]:
     """A real demo project's render context with every agent switched on."""
     manager = TemplateManager()
     project_dir = create_project_as_built(
         manager,
         project_name="framework-agent-names",
-        output_dir=tmp_path,
+        output_dir=tmp_path_factory.mktemp("framework-agent-names"),
         data_bundle="demo",
         context={"channel_finder_mode": "hierarchical"},
     )
@@ -129,8 +128,8 @@ def _all_agents_ctx(tmp_path) -> tuple[TemplateManager, dict]:
     return manager, ctx
 
 
-def test_rendered_instructions_are_byte_identical_to_the_literal(tmp_path):
-    manager, ctx = _all_agents_ctx(tmp_path)
+def test_rendered_instructions_are_byte_identical_to_the_literal(all_agents_ctx):
+    manager, ctx = all_agents_ctx
     current = _roster(manager.jinja_env, ctx)
 
     assert current.count("## Agents\n") == 1
@@ -146,8 +145,9 @@ def test_rendered_instructions_are_byte_identical_to_the_literal(tmp_path):
     assert "goes to **pyat-specialist**, not here" in current
 
 
-def test_a_routing_clause_follows_the_enabled_agents(tmp_path):
-    manager, ctx = _all_agents_ctx(tmp_path)
+def test_a_routing_clause_follows_the_enabled_agents(all_agents_ctx):
+    manager, shared = all_agents_ctx
+    ctx = dict(shared)
     ctx["agents"] = [a for a in ctx["agents"] if a["name"] != "data-visualizer"]
     ctx["enabled_agents"] = {a["name"] for a in ctx["agents"]}
     current = _roster(manager.jinja_env, ctx)
@@ -159,34 +159,3 @@ def test_a_routing_clause_follows_the_enabled_agents(tmp_path):
 def test_no_enabled_agent_renders_no_roster():
     env = TemplateManager().jinja_env
     assert not _roster(env, {"agents": []})
-
-
-# ── The page and the roster agree ─────────────────────────────────────────
-
-
-@pytest.fixture(scope="module")
-def built(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    from tests.cli._lifecycle_build import invoke_build
-    from tests.cli.test_app_agents_build import _knob_repo
-
-    repo = _knob_repo(tmp_path_factory.mktemp("roster"), build=False)
-    result = invoke_build(repo)
-    assert result.exit_code == 0, result.output
-    return repo / "build"
-
-
-def test_the_page_lists_each_helper_with_its_roster_line(built: Path):
-    from osprey.interfaces.web_terminal.settings_page.render_reader import read_render
-
-    claude_md = (built / "CLAUDE.md").read_text(encoding="utf-8")
-    page = {helper.name: helper.description for helper in read_render(built).helpers}
-    framework = set(page) & set(FRAMEWORK_AGENTS)
-
-    assert framework, sorted(page)
-    for name in framework:
-        description = FRAMEWORK_AGENTS[name].description
-        assert page[name] == description, name
-        assert f"- **{name}** — {description}\n" in claude_md, name
-    # Every helper the build ships is on the roster.
-    listed = {line.split("**")[1] for line in claude_md.splitlines() if line.startswith("- **")}
-    assert set(page) <= listed

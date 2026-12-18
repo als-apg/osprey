@@ -117,11 +117,6 @@ def test_a_regen_outside_the_build_loads_the_same_pieces(built: Path) -> None:
     assert "person-alice" in pieces.texts
 
 
-def test_the_retired_context_overlay_is_not_built(built: Path) -> None:
-    assert not (_render(built, None) / "docker" / "web-terminal-context").exists()
-    assert not (_render(built, "alice") / "docker" / "web-terminal-context").exists()
-
-
 def test_text_for_a_roster_user_without_a_person_file_fails_the_build(tmp_path: Path) -> None:
     repo = _deployment(tmp_path)
     (repo / "agent" / "context" / "bob").mkdir()

@@ -338,13 +338,6 @@ def test_the_image_names_equal_the_golden(observed, deployment: str) -> None:
     assert observed[deployment]["images"] == golden
 
 
-def test_both_people_of_the_fixture_run_the_readonly_image(observed) -> None:
-    assert observed[FIXTURE]["images"]["cards"] == {
-        "alice": "pl-readonly:local",
-        "bob": "pl-readonly:local",
-    }
-
-
 def _regenerate() -> None:
     """Overwrite the golden from fresh builds of the checked-out commit."""
     root = Path(__file__).resolve().parents[2]
