@@ -60,6 +60,10 @@ SESSION_B = "kernel:9f3c1a2b"
 # ---------------------------------------------------------------------------
 
 
+#: Every hook here renders against the framework's servers, as a build writes them.
+pytestmark = pytest.mark.usefixtures("framework_render")
+
+
 @pytest.fixture
 def root(tmp_path, monkeypatch):
     """A deployment's agent-data root, stamped so every reader resolves to it.

@@ -1200,6 +1200,36 @@ def framework_write_tools() -> list[str]:
     ]
 
 
+def framework_server_prefixes(servers: list[dict]) -> list[str]:
+    """The ``mcp__<server>__`` prefix of every framework server one render enables.
+
+    The one producer of the set the hooks read to tell a framework tool from an
+    application's or a facility's: a tool is the framework's ``execute``,
+    ``channel_write`` or ``queue_start`` only under one of these prefixes, so an
+    application or facility tool of the same name is never handled as the
+    framework's. A :data:`FRAMEWORK_SERVERS` entry and every ``extends`` clone of
+    one count, under the name the render serves it by; application and custom
+    servers do not.
+
+    Args:
+        servers: Output of :func:`resolve_servers`. Disabled servers are skipped:
+            a server that does not render serves no tools.
+
+    Returns:
+        In resolved-server order, each once.
+    """
+    prefixes: list[str] = []
+    for server in servers:
+        if not server.get("enabled"):
+            continue
+        if (server.get("extends_of") or server["name"]) not in FRAMEWORK_SERVERS:
+            continue
+        prefix = f"mcp__{server['name']}__"
+        if prefix not in prefixes:
+            prefixes.append(prefix)
+    return prefixes
+
+
 def mixed_read_write_tools(servers: list[dict]) -> list[str]:
     """The mixed read/write tools of one render, fully qualified.
 
@@ -2295,9 +2325,6 @@ def _custom_server_from_spec(name: str, spec: dict) -> ServerDefinition | None:
     # answers well inside it.
     approval = _APPROVAL_PREFLIGHT if app else _APPROVAL
     if writes is not None:
-        refusal = reserved_write_tool_refusal(name, writes, perms)
-        if refusal is not None:
-            raise ValueError(refusal)
         hooks_pre.extend(
             HookRule(matcher=f"mcp__{name}__{tool}", hooks=[_WRITES_CHECK, approval])
             for tool in _declared_write_rule_tools(name, writes, spec.get("permissions", {}))
@@ -2407,7 +2434,7 @@ def _spec_confirms(name: str, spec: dict, writes: tuple[str, ...] | None) -> tup
     ``apps.<app>.confirm.<tool>`` declaration is what makes each call a
     person's to answer, and a server that names no application has none. A
     tool is a write or a confirm tool, never both, and takes no name the
-    framework reserves or the permission lists already hold.
+    permission lists already hold.
 
     Raises:
         ValueError: The list is malformed, sits on a server that names no
@@ -2433,15 +2460,7 @@ def _spec_confirms(name: str, spec: dict, writes: tuple[str, ...] | None) -> tup
         for key in ("allow", "ask")
         for entry in perms.get(key) or []
     }
-    from osprey.apps.rules import reserved_tool_name
-
     for tool in confirms:
-        taken = reserved_tool_name(tool)
-        if taken is not None:
-            raise ValueError(
-                f"MCP server '{name}' confirms entry {tool!r} takes a name the framework "
-                f"reserves: {taken[1]}. Rename the tool on the server."
-            )
         if tool in (writes or ()) or tool in listed:
             raise ValueError(
                 f"MCP server '{name}' names {tool!r} in `confirms:` and in another list; a "
@@ -2460,29 +2479,6 @@ def _declared_write_rule_tools(name: str, writes: tuple[str, ...], perms: dict) 
     does not depend on it.
     """
     return [*writes, *(tool for tool, _asked in undeclared_write_tools(name, writes, perms))]
-
-
-def reserved_write_tool_refusal(name: str, writes: tuple[str, ...], perms: dict) -> str | None:
-    """Why a declaring server's write tools cannot be gated, or ``None`` when they can.
-
-    A write tool, declared or undeclared but write-looking, may not take a name the
-    framework reserves for its own tools (:func:`osprey.apps.rules.reserved_tool_name`),
-    the rule applications follow. The registry and the profile loader both
-    refuse with this text.
-    """
-    # Imported lazily: the application rules load the application manifest
-    # model, which only a server that declares writes needs here.
-    from osprey.apps.rules import reserved_tool_name
-
-    for tool in _declared_write_rule_tools(name, writes, perms):
-        taken = reserved_tool_name(tool)
-        if taken is not None:
-            entry = "writes entry" if tool in writes else "permissions entry"
-            return (
-                f"MCP server '{name}' {entry} {tool!r} takes a name the framework "
-                f"reserves: {taken[1]}. Rename the tool on the server."
-            )
-    return None
 
 
 #: Characters that make a permission entry a pattern rather than one tool name.

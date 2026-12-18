@@ -759,6 +759,8 @@ def test_hook_config_with_no_enabled_servers(tmp_path):
         # The tools the write switch's position decides for; with every server
         # off there is none.
         "governed_tools": [],
+        # No framework server runs, so the hooks read no tool as the framework's.
+        "framework_prefixes": [],
         "mixed_read_write_tools": [],
         # Not a per-server list: it names the tools the writes-check hook leaves
         # to their own lane gate, and renders whether or not any server is on.

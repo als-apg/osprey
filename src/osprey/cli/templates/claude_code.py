@@ -500,9 +500,10 @@ def config_derived_context(config: dict, project_dir: Path) -> dict[str, Any]:
         # Write tools the kill switch stops short of gating on the session's
         # control target: a queue operation binds to a plan lane, not to the
         # target this session points at, so the writes-check hook leaves it to
-        # the tool's own lane gate. SHORT names — an `extends` clone renames
-        # only the server prefix, and the hook compares the short name so the
-        # clone keeps the same carve-out. Sourced from the registry rather than
+        # the tool's own lane gate. SHORT names, read only for a tool served
+        # under one of `framework_prefixes`: an `extends` clone renames only the
+        # server prefix and keeps the carve-out, and an application or facility
+        # tool of the same name never takes it. Sourced from the registry rather than
         # spelled in the hook, so renaming a tool never touches that standalone
         # hook source.
         "lane_addressed_tools": list(QUEUE_CONTROL_TOOLS),
@@ -622,6 +623,9 @@ def config_derived_context(config: dict, project_dir: Path) -> dict[str, Any]:
         # shape and same reason as the two above: the real list needs resolved
         # servers, this default only keeps the key from ever being absent.
         "governed_tools": [],
+        # The server prefixes of the framework's own servers, extends clones
+        # included. Same shape and same reason as the lists above.
+        "framework_prefixes": [],
         # The session-approvable tool groups, fully qualified. Needs resolved
         # servers and the approval policies, like the three above.
         "session_ask_groups": [],
@@ -1291,6 +1295,7 @@ def build_claude_code_context(
 
     from osprey.registry.mcp import (
         facility_write_tools,
+        framework_server_prefixes,
         governed_write_tools,
         mixed_read_write_tools,
         plan_mode_denied_tools,
@@ -1328,6 +1333,11 @@ def build_claude_code_context(
     # The governed set, from its one producer, unconditionally: the hooks read
     # it under every posture, and it is a property of the tool, not of the tier.
     ctx["governed_tools"] = governed_write_tools(ctx["servers"])
+    # The framework's own server prefixes, from their one producer: the hooks
+    # recognise a framework tool (`execute`, `channel_write`, a queue tool) only
+    # under one of them, so an application or facility tool of the same name
+    # is governed as its own server's tool.
+    ctx["framework_prefixes"] = framework_server_prefixes(ctx["servers"])
 
     # Build-time index of the Bluesky plan catalog, for the bundled plans skill.
     #

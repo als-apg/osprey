@@ -725,10 +725,8 @@ Each entry under ``mcp_servers:`` takes these keys:
        in ``permissions.ask``, or in ``permissions.allow`` with a destructive
        marker in its name, fails the build until it is listed. ``[]`` declares
        that no tool writes; absent leaves gating to the server's ``hooks`` and
-       ``permissions``. A write tool named like a framework tool the write
-       hooks recognise by name (``execute``, ``execute_file``, ``pyaml_measure``,
-       ``channel_write``, ``queue_*``) is refused. The build never asks the
-       server for its tool list, so a name it does not serve is not caught.
+       ``permissions``. The build never asks the server for its tool list, so
+       a name it does not serve is not caught.
    * - ``condition``
      - absent
      - A render-context key that must be truthy for the server to render. A

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-import re
 from pathlib import Path
 from typing import Any
 
@@ -14,8 +13,6 @@ from osprey.apps.errors import AppManifestError
 from osprey.apps.manifest import AppManifest, launch_token_env, parse_manifest
 from osprey.apps.origin import AppOrigin
 from osprey.apps.rules import (
-    HOOK_DISPATCHED_TOOLS,
-    QUEUE_TOOL_PREFIX,
     AppSelection,
     LoginSelection,
     Reserved,
@@ -30,8 +27,6 @@ from osprey.apps.rules import (
 )
 
 from ._contract import CONTRACT, with_contract
-
-HOOKS = Path(__file__).resolve().parents[2] / "src/osprey/templates/claude_code/claude/hooks"
 
 KNOB: dict[str, Any] = with_contract(
     {
@@ -321,23 +316,26 @@ def test_an_app_name_appears_once() -> None:
 # --- tool names -------------------------------------------------------------------------
 
 
-def test_hook_dispatched_names_are_the_hooks_own() -> None:
-    text = (HOOKS / "osprey_approval.py").read_text(encoding="utf-8")
-    for name in HOOK_DISPATCHED_TOOLS:
-        assert re.search(rf'short_name (==|in) [^\n]*"{name}"', text), name
+#: Names the framework's own tools carry. An application owns its tool names, so
+#: each is free to it: the hooks recognise a framework tool by its full name.
+FRAMEWORK_TOOL_NAMES = (
+    "execute",
+    "execute_file",
+    "pyaml_measure",
+    "channel_write",
+    *bluesky_tool_names.QUEUE_CONTROL_TOOLS,
+    "queue_anything",
+)
 
 
-def test_the_queue_prefix_is_the_hooks_own() -> None:
-    text = (HOOKS / "osprey_approval.py").read_text(encoding="utf-8")
-    assert re.search(rf'^_QUEUE_TOOL_PREFIX = "{QUEUE_TOOL_PREFIX}"$', text, re.MULTILINE)
-    assert all(n.startswith(QUEUE_TOOL_PREFIX) for n in bluesky_tool_names.QUEUE_TOOLS)
+@pytest.mark.parametrize("name", FRAMEWORK_TOOL_NAMES)
+def test_an_app_approval_tool_may_take_a_framework_tool_name(name: str) -> None:
+    validate([_manifest(tools__approval__0__tool=name)], logins={}, reserved=EMPTY)
 
 
-@pytest.mark.parametrize("name", HOOK_DISPATCHED_TOOLS)
-def test_an_app_tool_may_not_take_a_hook_dispatched_name(name: str) -> None:
-    err = _refused([_manifest(tools__approval__0__tool=name)])
-    assert _rules(err) == ["builtin_tool_name"]
-    assert err.field == "tools.approval.0.tool" and name in err.message
+@pytest.mark.parametrize("name", FRAMEWORK_TOOL_NAMES)
+def test_an_app_read_tool_may_take_a_framework_tool_name(name: str) -> None:
+    validate([_manifest(tools__read=[name])], logins={}, reserved=EMPTY)
 
 
 @pytest.mark.parametrize(
@@ -351,13 +349,6 @@ def test_a_tool_module_in_a_taken_package_is_refused(module: str) -> None:
 
 def test_a_tool_module_in_a_package_of_its_own_passes() -> None:
     validate([_manifest(tools__module="corrector_trim.tools")], logins={}, reserved=EMPTY)
-
-
-@pytest.mark.parametrize("name", [*bluesky_tool_names.QUEUE_CONTROL_TOOLS, "queue_anything"])
-def test_an_app_tool_may_not_take_a_queue_name(name: str) -> None:
-    err = _refused([_manifest(tools__read=[name])])
-    assert _rules(err) == ["queue_tool_name"]
-    assert err.field == "tools.read.0"
 
 
 # --- approval entries ----------------------------------------------------------------------

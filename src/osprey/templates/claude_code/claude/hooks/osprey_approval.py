@@ -228,6 +228,7 @@ from osprey_hook_log import (
     AUDIT_DECISION_ASK,
     AUDIT_DECISION_DENIED,
     AUDIT_DECISION_REFUSED,
+    builtin_tool_name,
     emit_audit,
     get_hook_input,
     get_project_dir,
@@ -1066,7 +1067,7 @@ def _stamp_write_approval(hook_input, record) -> None:
         if _target_state is None or not isinstance(hook_input, dict):
             return
         tool_name = str(hook_input.get("tool_name") or "")
-        if tool_name.rsplit("__", 1)[-1] != _CHANNEL_WRITE_TOOL:
+        if builtin_tool_name(tool_name) != _CHANNEL_WRITE_TOOL:
             return
         key = write_approval_key(hook_input.get("tool_input"))
         if key is None:
@@ -3281,9 +3282,9 @@ def _script_text(tool_input, hook_input):
     return text if text.strip() else None
 
 
-def _reviewed_code(short_name, tool_input, hook_input):
+def _reviewed_code(builtin, tool_input, hook_input):
     """``(code, script arguments)`` this ask would have reviewed, or ``None``."""
-    if short_name == "execute":
+    if builtin == "execute":
         code = tool_input.get("code")
         return (code, ()) if isinstance(code, str) and code.strip() else None
     text = _script_text(tool_input, hook_input)
@@ -3372,7 +3373,8 @@ def _review_before_ask(hook_input, tool_name, short_name, tool_input):
     reviews nothing here and leaves it to the executor.
     """
     nothing: tuple[list, dict, None] = [], {}, None
-    if short_name not in _REVIEWED_TOOLS:
+    builtin = builtin_tool_name(tool_name)
+    if builtin not in _REVIEWED_TOOLS:
         return nothing
     try:
         from osprey.services.code_review.settings import (
@@ -3388,7 +3390,7 @@ def _review_before_ask(hook_input, tool_name, short_name, tool_input):
     mode = tool_input.get("execution_mode") or _DEFAULT_EXECUTION_MODE
     if mode not in settings.modes:
         return nothing
-    reviewed = _reviewed_code(short_name, tool_input, hook_input)
+    reviewed = _reviewed_code(builtin, tool_input, hook_input)
     if reviewed is None:
         return nothing
     code, script_args = reviewed
@@ -3480,7 +3482,7 @@ _QUEUE_TOOL_PREFIX = "queue_"
 _LANE_ADDRESSED_TOOL = "queue_start"
 
 
-def _unanswerable_posture(short_name):
+def _unanswerable_posture(builtin):
     """The posture to assume when the question could not be answered at all.
 
     Refused (a defer) wherever `osprey_writes_check` is guaranteed to deny, so
@@ -3489,10 +3491,10 @@ def _unanswerable_posture(short_name):
     lane-addressed tool, and the tool's own gate cannot fire on a lane nobody
     placed, so a defer there would be an allow with no prompt at all.
     """
-    return None if short_name == _LANE_ADDRESSED_TOOL else False
+    return None if builtin == _LANE_ADDRESSED_TOOL else False
 
 
-def _call_write_posture(config, tool_name, short_name, tool_input, hook_input):
+def _call_write_posture(config, tool_name, tool_input, hook_input):
     """Whether the write verdict allows what this call writes to. Never raises.
 
     ``True`` allowed, ``False`` refused (``main`` defers), and ``None`` for every
@@ -3505,22 +3507,31 @@ def _call_write_posture(config, tool_name, short_name, tool_input, hook_input):
     :func:`_unanswerable_posture` describes rather than propagating: an uncaught
     exception here would exit non-zero with no JSON and let the call through
     with neither a prompt nor a decision.
+
+    The queue carve-outs are the framework's queue tools only
+    (:func:`builtin_tool_name`); an application or facility tool of the same
+    name is a write like any other.
     """
+    builtin = builtin_tool_name(tool_name)
     try:
         if not is_write_tool(tool_name, write_tools()):
             return None
-        if not is_write_call(tool_name, tool_input, short_name):
+        if not is_write_call(tool_name, tool_input):
             return None
-        if short_name.startswith(_QUEUE_TOOL_PREFIX) and short_name != _LANE_ADDRESSED_TOOL:
+        if (
+            builtin is not None
+            and builtin.startswith(_QUEUE_TOOL_PREFIX)
+            and builtin != _LANE_ADDRESSED_TOOL
+        ):
             return None
 
         if _target_state is None:
             # The twin holds the classifier and the verdict, so a render
             # without it cannot answer. It is rendered beside this file by the
             # same build, so this is theoretical rather than an upgrade path.
-            return _unanswerable_posture(short_name)
+            return _unanswerable_posture(builtin)
 
-        placed = _target_state.hook_write_target(config, tool_name, short_name, hook_input)
+        placed = _target_state.hook_write_target(config, tool_name, hook_input)
         if placed is None:
             return None
         if placed is _target_state.UNRESOLVED:
@@ -3530,16 +3541,16 @@ def _call_write_posture(config, tool_name, short_name, tool_input, hook_input):
             # to approve a call the next hook refuses. A start whose lane cannot
             # be placed (no lane named on a multi-lane render, a lane the render
             # does not carry, a lane serving no known target) keeps its prompt.
-            return _unanswerable_posture(short_name)
+            return _unanswerable_posture(builtin)
         section = config.get("control_system") if isinstance(config, dict) else None
         return _target_state.write_verdict(
             section, placed, hook_input=hook_input, config=config
         ).allowed
     except Exception:
-        return _unanswerable_posture(short_name)
+        return _unanswerable_posture(builtin)
 
 
-def _governed_position(config, tool_name, short_name, tool_input, hook_input):
+def _governed_position(config, tool_name, tool_input, hook_input):
     """The switch position deciding a governed write, or ``None``. Never raises.
 
     ``"asked"`` or ``"allowed"`` for a write the verdict allows. Places
@@ -3549,9 +3560,9 @@ def _governed_position(config, tool_name, short_name, tool_input, hook_input):
     for any failure: ``main`` puts those to a person.
     """
     try:
-        if _target_state is None or not is_write_call(tool_name, tool_input, short_name):
+        if _target_state is None or not is_write_call(tool_name, tool_input):
             return None
-        placed = _target_state.hook_write_target(config, tool_name, short_name, hook_input)
+        placed = _target_state.hook_write_target(config, tool_name, hook_input)
         if placed is None or placed is _target_state.UNRESOLVED:
             return None
         section = config.get("control_system") if isinstance(config, dict) else None
@@ -4227,7 +4238,7 @@ def _app_approval(hook_input, tool_name, short_name, tool_input, config, entry):
             )
 
     # A write the hook cannot place keeps its prompt, as any governed write does.
-    position = _governed_position(config, tool_name, short_name, tool_input, hook_input)
+    position = _governed_position(config, tool_name, tool_input, hook_input)
     if position != _POSITION_ALLOWED:
         position = _POSITION_ASKED
     try:
@@ -4528,7 +4539,7 @@ def _measure_call(hook_input, tool_name, tool_input, read_record):
     return lines, _bound_input(tool_input, binding), binding
 
 
-def _bind_call(hook_input, tool_name, short_name, tool_input, read_record):
+def _bind_call(hook_input, tool_name, tool_input, read_record):
     """What approving this call rewrites, the same whichever position approves it.
 
     Returns ``(measure lines, updated input, binding)``, the last two ``None`` for
@@ -4536,10 +4547,11 @@ def _bind_call(hook_input, tool_name, short_name, tool_input, read_record):
     map. A measurement refused here is denied and does not return: a list too long
     to show is too long to run unseen.
     """
-    if short_name in ("execute", "execute_file"):
+    builtin = builtin_tool_name(tool_name)
+    if builtin in ("execute", "execute_file"):
         updated_input, binding = _guarded_call(hook_input, tool_input, read_record)
         return [], updated_input, binding
-    if short_name == "pyaml_measure":
+    if builtin == "pyaml_measure":
         return _measure_call(hook_input, tool_name, tool_input, read_record)
     return [], None, None
 
@@ -4556,9 +4568,12 @@ def _describe_ask(hook_input, tool_name, short_name, tool_input, config, read_re
 
     Whatever a describer learns about the recorded control target comes from
     *read_record*, so one prompt describes one read. A run's code is reviewed here,
-    so every ask carries the verdict, and a block exits with the deny.
+    so every ask carries the verdict, and a block exits with the deny. The
+    framework's describers answer for the framework's tools alone
+    (:func:`builtin_tool_name`); *short_name* only names the tool.
     """
-    bound = _bind_call(hook_input, tool_name, short_name, tool_input, read_record)
+    builtin = builtin_tool_name(tool_name)
+    bound = _bind_call(hook_input, tool_name, tool_input, read_record)
     if bound is None:
         _allow_unmapped_measure(hook_input)
     lines, updated_input, binding = bound
@@ -4568,7 +4583,7 @@ def _describe_ask(hook_input, tool_name, short_name, tool_input, config, read_re
         hook_input, tool_name, short_name, tool_input
     )
     lines.extend(review_lines)
-    if short_name == "execute":
+    if builtin == "execute":
         code = tool_input.get("code")
         exec_mode = tool_input.get("execution_mode", "")
         if isinstance(code, str) and code.strip():
@@ -4582,17 +4597,15 @@ def _describe_ask(hook_input, tool_name, short_name, tool_input, config, read_re
             )
             if gallery_link:
                 lines.append(f"\nApproval preview: {gallery_link}")
-    elif short_name == "channel_write":
+    elif builtin == "channel_write":
         channel_list = _channel_write_summary(tool_input)
         if channel_list:
             lines.append(f"Channels: {channel_list}")
     else:
         for describers in (_QUEUE_DESCRIBERS, _TARGET_DESCRIBERS, _CALL_DESCRIBERS):
-            if short_name in describers:
+            if builtin in describers:
                 with contextlib.suppress(Exception):
-                    lines.extend(
-                        describers[short_name](tool_input, config, hook_input, read_record)
-                    )
+                    lines.extend(describers[builtin](tool_input, config, hook_input, read_record))
                 break
     return lines, updated_input, binding, review_id, review_stamp
 
@@ -4601,7 +4614,7 @@ def _ask_governed(hook_input, tool_name, short_name, tool_input, config, *, stor
     """Put a governed call to a person, whatever the approval policy says. Does not return."""
     read_record = _record_reader(hook_input)
     reason_parts = [f"Tool: {short_name}", f"Write switch: {_POSITION_ASKED}"]
-    if short_name == "execute":
+    if builtin_tool_name(tool_name) == "execute":
         code = tool_input.get("code")
         reason_parts.append(
             f"Python execution (mode: {tool_input.get('execution_mode') or 'unspecified'})"
@@ -4636,7 +4649,7 @@ def _allow_governed(hook_input, tool_name, short_name, tool_input):
     worker's backstop.
     """
     read_record = _record_reader(hook_input)
-    bound = _bind_call(hook_input, tool_name, short_name, tool_input, read_record)
+    bound = _bind_call(hook_input, tool_name, tool_input, read_record)
     if bound is None:
         _allow_unmapped_measure(hook_input)
     _lines, updated_input, binding = bound
@@ -4650,7 +4663,7 @@ def _allow_switch(hook_input, tool_name, short_name, record, updated_input, bind
     the tool and the position, an application's is its prompt.
     """
     _stamp_write_approval(hook_input, record)
-    if short_name == _LANE_ADDRESSED_TOOL:
+    if builtin_tool_name(tool_name) == _LANE_ADDRESSED_TOOL:
         _null_queue_start_stamps(hook_input)
     approver = _stamp_approver(_POSITION_ALLOWED)
     # the audit trail must never cost the call
@@ -4682,23 +4695,24 @@ def _governed_main(config, tool_name, short_name, tool_input, hook_input):
 
     A write the verdict refuses has already deferred.
     """
-    if short_name in _STORE_PATH_TOOLS and _names_store(tool_input.get("code")):
+    builtin = builtin_tool_name(tool_name)
+    if builtin in _STORE_PATH_TOOLS and _names_store(tool_input.get("code")):
         if os.environ.get("OSPREY_DISPATCH_RUN") == "1":
             _deny_store_path(hook_input, tool_name)
         _ask_governed(hook_input, tool_name, short_name, tool_input, config, store_naming=True)
-    if short_name in ("execute", "execute_file"):
+    if builtin in ("execute", "execute_file"):
         # `execute_file` carries a path, so it has no code to read here.
         code = tool_input.get("code")
         read_only = tool_input.get("execution_mode", "readonly") == "readonly" and not (
             isinstance(code, str) and has_write_patterns(code, config)
         )
     else:
-        read_only = not is_write_call(tool_name, tool_input, short_name)
+        read_only = not is_write_call(tool_name, tool_input)
     if read_only:
         log_hook("approval", hook_input, status="allow", detail=f"read_only tool={short_name}")
         json.dump(build_allow_output(), sys.stdout)
         sys.exit(0)
-    position = _governed_position(config, tool_name, short_name, tool_input, hook_input)
+    position = _governed_position(config, tool_name, tool_input, hook_input)
     if position == _POSITION_ALLOWED:
         _allow_governed(hook_input, tool_name, short_name, tool_input)
     _ask_governed(hook_input, tool_name, short_name, tool_input, config, store_naming=False)
@@ -4742,7 +4756,12 @@ def main():
         sys.exit(0)
 
     tool_input = hook_input.get("tool_input", {})
+    # `short_name` names the tool in prompts and logs and keys `approval.tools`;
+    # `builtin` is what dispatch reads. Only a framework server's tool has one,
+    # so an application or facility tool spelled like a framework tool is never
+    # handled as it.
     short_name = short_tool_name(tool_name, _prefixes)
+    builtin = builtin_tool_name(tool_name)
 
     # Plan mode: the plan-mode rule denies this call, and an ask here would win over its deny.
     if _plan_mode is not None and _plan_mode.plan_mode_denies(hook_input):
@@ -4791,7 +4810,7 @@ def main():
     # writes answer `False` and defer; silence is never an allow. Only `False`
     # defers, and only where a refusal is guaranteed — see
     # `_call_write_posture`, which answers every part of that question.
-    if _call_write_posture(config, tool_name, short_name, tool_input, hook_input) is False:
+    if _call_write_posture(config, tool_name, tool_input, hook_input) is False:
         log_hook(
             "approval",
             hook_input,
@@ -4805,7 +4824,7 @@ def main():
     # it anyway. Placed ahead of the `enabled` and `skip` checks so neither
     # turns a certain refusal into a silent allow. `execute_file` carries a
     # path, not code, so it keeps its ask and relies on the runtime block.
-    if short_name == "execute" and tool_input.get("execution_mode") == "readwrite":
+    if builtin == "execute" and tool_input.get("execution_mode") == "readwrite":
         spelling = _raw_client_write_spelling(tool_input.get("code"))
         if spelling is not None:
             _deny_raw_client_write(hook_input, tool_name, spelling)
@@ -4842,7 +4861,7 @@ def main():
     # approved: both are denied. Where the policy asks, the call is forced into
     # the ordinary ask below, whose stamp the executor reads back before it
     # spawns. `execute_file` carries a path; the executor checks the file.
-    store_naming = short_name in _STORE_PATH_TOOLS and _names_store(tool_input.get("code"))
+    store_naming = builtin in _STORE_PATH_TOOLS and _names_store(tool_input.get("code"))
     if store_naming:
         store_policy = approval_config.get("tools", {}).get(
             short_name, approval_config.get("default_policy", "always")
@@ -4888,7 +4907,7 @@ def main():
 
     # Selective policy — content-aware analysis
     if policy == "selective":
-        if short_name == "execute":
+        if builtin == "execute":
             exec_mode = tool_input.get("execution_mode", "")
             code = tool_input.get("code", "")
 
@@ -4937,7 +4956,7 @@ def main():
             sys.exit(0)
 
         # For channel_write under selective, treat as always (conservative)
-        if short_name == "channel_write":
+        if builtin == "channel_write":
             channel_list = _channel_write_summary(tool_input)
             reason = f"Channel write: {channel_list or 'unknown'}"
             log_hook("approval", hook_input, status="ask", detail="channel_write_selective")
