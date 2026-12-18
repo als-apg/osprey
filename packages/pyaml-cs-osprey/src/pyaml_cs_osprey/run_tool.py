@@ -234,7 +234,7 @@ def run_tool(
         gone out, with its value before its first write.
 
     Raises:
-        osprey.runtime.guarded_run.OspreyWriteRefused: The process holds no
+        osprey_connectors.run_lock.OspreyWriteRefused: The process holds no
             run lock with a context; the method was not called. Raised from a
             write, carrying ``moved_setpoints``, when the lock was not
             admitted for ``pyaml_measure`` or ``pyaml_apply``.

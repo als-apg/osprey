@@ -1,0 +1,1 @@
+The run lock is imported from `osprey_connectors.run_lock` alone: `osprey.runtime.guarded_run` keeps only `command_write`, and `osprey.runtime` no longer exports `guarded_run_dir`, `GUARDED_RUN_DIR` or `LOCK_FILE_NAME`.

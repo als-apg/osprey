@@ -33,7 +33,7 @@ from pyaml.tuning_tools.measurement_tool import MeasurementTool
 from pyaml_test_lattice import lattices
 
 import osprey.runtime
-import osprey.runtime._run_state as _run_state
+import osprey_connectors.run_lock as run_lock
 import pyaml_cs_osprey.run_tool as run_tool_mod
 from pyaml_cs_osprey import _run
 from pyaml_cs_osprey.errors import OspreyWriteRefused
@@ -138,11 +138,11 @@ def test_the_pyaml_package_reaches_no_private_runtime_name() -> None:
     "source",
     [
         "from osprey.runtime import _register_write_observer",
-        "from osprey.runtime._run_state import STATE",
-        "import osprey.runtime._run_state",
+        "from osprey.runtime.guarded_run import _admit",
+        "import osprey.runtime._hidden",
         "import osprey.runtime\nosprey.runtime._register_write_observer(print)",
         "import osprey.runtime as rt\nrt._notify_write('A', 'sent')",
-        "import osprey.runtime\nosprey.runtime.guarded_run._READONLY_REASON",
+        "import osprey.runtime\nosprey.runtime.guarded_run._OUTCOME_UNKNOWN",
         "from osprey import runtime\nruntime._write_observers.clear()",
     ],
 )
@@ -153,10 +153,10 @@ def test_the_private_name_check_catches_every_spelling(source: str) -> None:
 def test_the_private_name_check_passes_public_names() -> None:
     source = (
         "import osprey.runtime\n"
-        "from osprey.runtime.guarded_run import lock\n"
+        "from osprey.runtime.guarded_run import command_write\n"
         "osprey.runtime.write_channels({})\n"
         "osprey.runtime.record_writes()\n"
-        "osprey.runtime.guarded_run.lock\n"
+        "osprey.runtime.guarded_run.command_write\n"
     )
     assert _private_runtime_names(source) == []
 
@@ -191,7 +191,7 @@ class TestRunLock:
         assert info.value.reason == _run.OUTSIDE_A_RUN
         assert called == []
         assert unheld_machine.writes == []
-        assert _run_state.STATE.hold is None, "no lock was taken"
+        assert run_lock._STATE.hold is None, "no lock was taken"
 
     def test_under_a_hold_admitted_for_execute_every_write_is_refused(
         self, unheld_machine: _Machine
@@ -211,7 +211,7 @@ class TestRunLock:
         outcomes: list[Any] = []
 
         def tool() -> None:
-            holds.append(_run_state.STATE.hold)
+            holds.append(run_lock._STATE.hold)
             machine.set("A", 5.0)
 
         def failing() -> None:
@@ -227,13 +227,13 @@ class TestRunLock:
 
             return run
 
-        hold = _run_state.STATE.hold
+        hold = run_lock._STATE.hold
         for method in (tool, failing):
             thread = threading.Thread(target=worker(method))
             thread.start()
             thread.join(CHILD_TIMEOUT_S)
             assert not thread.is_alive()
-        assert _run_state.STATE.hold is hold, "the threads released nothing"
+        assert run_lock._STATE.hold is hold, "the threads released nothing"
 
         assert holds == [hold]
         completed, failed = outcomes
@@ -639,7 +639,7 @@ _SIGINT_CHILD = textwrap.dedent(
     import json, os, sys, threading, time
 
     import osprey.runtime
-    from osprey.runtime.guarded_run import ActionContext, lock, target_limits_off
+    from osprey_connectors.run_lock import ActionContext, lock, target_limits_off
     from pyaml_cs_osprey import _run
     from pyaml_cs_osprey.run_tool import run_tool
 

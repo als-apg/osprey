@@ -17,9 +17,10 @@ from pathlib import Path
 
 import pytest
 
-import osprey.runtime.guarded_run as guarded_run
+import osprey_connectors.run_lock as run_lock
 from osprey.runtime import ENV_CONTROL_TARGET
-from osprey.runtime.guarded_run import (
+from osprey.utils.workspace import STATE_DIR_NAME
+from osprey_connectors.run_lock import (
     _FILE_MODE,
     ENV_CONTROL_IDENTITY,
     GUARDED_RUN_DIR,
@@ -29,7 +30,6 @@ from osprey.runtime.guarded_run import (
     OspreyRunBusy,
     lock,
 )
-from osprey.utils.workspace import STATE_DIR_NAME
 from osprey_connectors.types import CONTROL_TARGETS
 from osprey_connectors.workspace import reset_config_cache
 from tests._guarded_run import (
@@ -228,12 +228,17 @@ def _replaced(monkeypatch: pytest.MonkeyPatch) -> None:
         st = real_fstat(fd)
         return os.stat_result((*st[:3], 0, *st[4:10]))
 
-    monkeypatch.setattr(guarded_run.os, "fstat", nameless)
+    monkeypatch.setattr(run_lock.os, "fstat", nameless)
     _enter()
 
 
 def _unknown_target(_: pytest.MonkeyPatch) -> None:
     _enter("nowhere")
+
+
+def _relative_lock_dir(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(run_lock.LOCK_DIR_ENV_VAR, "locks")
+    _enter()
 
 
 def _no_repo_root(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -342,14 +347,25 @@ TRIGGERS: list[tuple[str, str, Trigger, Callable[[], list[str | None]]]] = [
         _unknown_target,
         lambda: ["'nowhere'"],
     ),
+    (
+        "Relative lock directory",
+        "relative-lock-dir",
+        _relative_lock_dir,
+        lambda: [run_lock.LOCK_DIR_ENV_VAR, "locks"],
+    ),
     ("No deployment repo root", "no-repo-root", _no_repo_root, lambda: [None]),
     (
         "Directory cannot be created",
         "uncreatable",
         _uncreatable,
-        lambda: [_target_dir(), None],
+        lambda: [f"{STATE_DIR_NAME}/{GUARDED_RUN_DIR}", _target_dir(), None],
     ),
-    ("Directory not writable", "unwritable", _unwritable, lambda: [_target_dir()]),
+    (
+        "Directory not writable",
+        "unwritable",
+        _unwritable,
+        lambda: [f"{STATE_DIR_NAME}/{GUARDED_RUN_DIR}", _target_dir()],
+    ),
 ]
 
 

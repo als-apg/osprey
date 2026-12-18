@@ -37,7 +37,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import osprey.runtime
-from osprey.runtime.guarded_run import held_context
+from osprey_connectors.run_lock import held_context
 from pyaml_cs_osprey.errors import OspreyWriteRefused
 
 #: Why a device write outside a ``pyaml_measure`` or ``pyaml_apply`` run is refused.

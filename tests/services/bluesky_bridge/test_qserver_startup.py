@@ -1955,12 +1955,12 @@ def test_preview_of_a_writing_plan_never_takes_the_run_lock(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The lock is the RunEngine's preprocessor; the preview walks the plan function alone."""
-    from osprey.runtime import guarded_run
+    from osprey_connectors import run_lock
 
     def no_lock(*_args: Any, **_kwargs: Any) -> Any:
         raise AssertionError("a preview took the run lock")
 
-    monkeypatch.setattr(guarded_run, "lock", no_lock)
+    monkeypatch.setattr(run_lock, "lock", no_lock)
     namespace, _connector = _trajectory_namespace(tmp_path, monkeypatch)
 
     preview = qserver_startup.preview_plan_in_namespace(
