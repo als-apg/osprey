@@ -161,7 +161,7 @@ def _render_images(
     web_terminals: Mapping[str, Any],
     registry_cfg: dict[str, Any],
     source: str,
-    project_name: str,
+    project_name: str | None,
 ) -> dict[str, str]:
     """Render name → the image :func:`resolve_cards` gives its cards under *source*."""
     from osprey.deployment.web_terminals.roster import resolve_cards

@@ -309,21 +309,21 @@ def render_projection(
             )
     projection: dict[str, dict[str, Any]] = {}
     for group in groups:
-        path = files.get(group.tier_file)
+        layer = files.get(group.tier_file)
         project, project_path = render_project(project_name, group.name)
         entry: dict[str, Any] = {
             "kind": RENDER_KIND_TIER if group.base else RENDER_KIND_GROUP,
             "tier": group.tier_file,
             "cards": list(group.cards),
             "build_profile": (
-                path.relative_to(repo_root).as_posix()
-                if path is not None
+                layer.relative_to(repo_root).as_posix()
+                if layer is not None
                 else f"{TIERS_DIRNAME}/{group.tier_file}.yml"
             ),
             "project": project,
             "project_path": project_path,
         }
-        top = _layer_top_level(path) if path is not None else {}
+        top = _layer_top_level(layer) if layer is not None else {}
         for knob in RENDER_FILE_KNOBS:
             if knob in top:
                 entry[knob] = copy.deepcopy(top[knob])

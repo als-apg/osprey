@@ -4875,7 +4875,7 @@ def _carry_app_lines(
     for rel in order:
         doc = all_docs[rel]
         merged = merged_root(chains[rel])
-        root_apps = merged.get("apps") if isinstance(merged.get("apps"), dict) else {}
+        root_apps = apps if isinstance(apps := merged.get("apps"), dict) else {}
         config = merged.get("config")
         web = effective_web_terminals(config if isinstance(config, dict) else {})
         shared = shared_login_names(merged) if web.get("enabled") else frozenset()

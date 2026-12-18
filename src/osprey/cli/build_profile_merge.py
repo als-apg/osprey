@@ -106,10 +106,11 @@ def _merge_app_entry(base: dict, child: dict) -> dict:
     merged = dict(base)
     for key, child_val in child.items():
         base_val = base.get(key)
-        both_mappings = isinstance(base_val, dict) and isinstance(child_val, dict)
-        if key in _APP_MEMBER_MAPPINGS and both_mappings:
+        if not (isinstance(base_val, dict) and isinstance(child_val, dict)):
+            merged[key] = child_val
+        elif key in _APP_MEMBER_MAPPINGS:
             merged[key] = {**base_val, **child_val}
-        elif key != "shown" and both_mappings:
+        elif key != "shown":
             merged[key] = _merge_mappings(base_val, child_val)
         else:
             merged[key] = child_val

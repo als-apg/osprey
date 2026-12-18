@@ -1588,11 +1588,11 @@ def _check_app_lines(
                 if not hits:
                     continue
                 top = hits[0][0]
-                message = _conflict_problem(name, key, subject, mapping, tops)
-                if message is not None:
-                    if message not in reported:
-                        reported.add(message)
-                        error("app_access_conflict", message)
+                conflict = _conflict_problem(name, key, subject, mapping, tops)
+                if conflict is not None:
+                    if conflict not in reported:
+                        reported.add(conflict)
+                        error("app_access_conflict", conflict)
                     continue
                 if key != "access":
                     continue
