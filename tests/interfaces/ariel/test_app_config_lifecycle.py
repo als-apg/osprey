@@ -491,10 +491,18 @@ def test_a_silent_store_ends_start_up_with_its_name_and_the_deadline(
 ):
     """A store that takes the connection and never answers is not served
     around: start-up raises the store's name and the deadline, so the process
-    ends on that line instead of waiting for its health check."""
+    ends on that line instead of waiting for its health check.
+
+    The clock starts where the store's deadline starts, when the open asks the
+    store. What start-up does before that (reading the config, building the
+    registry, importing the store client) is start-up work, not waiting on
+    the store, and on a fresh interpreter its first imports alone can outlast
+    the margin.
+    """
     import time
 
     from osprey.interfaces.ariel import create_app
+    from osprey.services.ariel_search.database import connection
     from osprey.services.ariel_search.exceptions import StoreSilentError
     from tests.services.ariel_search._silent_store import (
         MARGIN_S,
@@ -503,17 +511,28 @@ def test_a_silent_store_ends_start_up_with_its_name_and_the_deadline(
         silent_uri,
     )
 
+    asked: list[float] = []
+
+    class _AskedAt(connection._Opening):
+        """The open itself, noting when its deadline starts."""
+
+        def __init__(self, deadline_s: float | None) -> None:
+            asked.append(time.monotonic())
+            super().__init__(deadline_s)
+
+    monkeypatch.setattr(connection, "_Opening", _AskedAt)
     monkeypatch.setattr("osprey.interfaces.ariel.app._STORE_DEADLINE_S", SHORT_DEADLINE_S)
     caplog.set_level(logging.INFO, logger="ariel")
     with silent_store() as port:
         app = create_app(_write_config(tmp_path, {"database": {"uri": silent_uri(port)}}))
-        started = time.monotonic()
         with pytest.raises(StoreSilentError) as raised, TestClient(app):
             pytest.fail("the app served a request against a silent store")
-        elapsed = time.monotonic() - started
+        ended = time.monotonic()
 
     said = f"the ARIEL store at 127.0.0.1:{port}/ariel did not answer within {SHORT_DEADLINE_S:g} s"
     assert str(raised.value) == said
+    assert len(asked) == 1
+    elapsed = ended - asked[0]
     assert SHORT_DEADLINE_S <= elapsed < SHORT_DEADLINE_S + MARGIN_S
     assert [r.getMessage() for r in caplog.records].count(said) == 1
     _assert_no_banner(caplog, "DATABASE NOT AVAILABLE")
