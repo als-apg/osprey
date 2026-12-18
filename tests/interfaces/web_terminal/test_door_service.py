@@ -17,7 +17,6 @@ from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.testclient import TestClient
 
-from osprey.interfaces.common_middleware import PANEL_ADMISSION_STATE_KEY
 from osprey.interfaces.web_auth import WebCredentials
 from osprey.interfaces.web_terminal.door_service import (
     Answer,
@@ -27,24 +26,12 @@ from osprey.interfaces.web_terminal.door_service import (
     call_door_service,
 )
 from osprey.interfaces.web_terminal.routes.proxy import TERMINAL_SECRET_HEADER
-from tests.interfaces.web_terminal.conftest import bare_route_app
+from tests.interfaces.web_terminal.conftest import PanelAdmission, bare_route_app
 
 SERVICE = "stub-door"
 SECRET = "terminal-secret-" + "s" * 32
 LOOPBACK_URL = "http://127.0.0.1:8299"
 REMOTE_URL = "http://door.example.org:8299"
-
-
-class _PanelAdmission:
-    """Stamps the gate's panel-token admission mark on requests carrying ``x-panel``."""
-
-    def __init__(self, app: Any) -> None:
-        self.app = app
-
-    async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
-        if scope["type"] == "http" and (b"x-panel", b"1") in scope.get("headers", []):
-            scope.setdefault("state", {})[PANEL_ADMISSION_STATE_KEY] = True
-        await self.app(scope, receive, send)
 
 
 def stub_service() -> tuple[FastAPI, list[dict[str, Any]]]:
@@ -111,7 +98,7 @@ def terminal(
     if transport is not None:
         state["proxy_client"] = httpx.AsyncClient(transport=transport, trust_env=False)
     app = bare_route_app(_caller(), **state)
-    app.add_middleware(_PanelAdmission)
+    app.add_middleware(PanelAdmission)
     return TestClient(app)
 
 

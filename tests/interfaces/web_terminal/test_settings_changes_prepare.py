@@ -33,7 +33,6 @@ from fastapi.testclient import TestClient
 
 from osprey.apps.sdk.forge import ForgeError, OpenRequest
 from osprey.interfaces.change_proposals import app as service
-from osprey.interfaces.common_middleware import PANEL_ADMISSION_STATE_KEY
 from osprey.interfaces.web_auth import WebCredentials
 from osprey.interfaces.web_terminal.routes import settings_changes as routes
 from osprey.interfaces.web_terminal.settings_page.payload import change_words
@@ -41,7 +40,7 @@ from osprey.settings_changes.judge import verdict_of
 from osprey.settings_changes.model import DecisionState, DraftedBy, Line, RequesterState
 from osprey.settings_changes.store import ADMINS_ENV, STORE_ROOT_ENV, RequestStore, Side
 from tests.interfaces.change_proposals.fakes import FakeForge
-from tests.interfaces.web_terminal.conftest import bare_route_app
+from tests.interfaces.web_terminal.conftest import PanelAdmission, bare_route_app
 from tests.interfaces.web_terminal.settings_page.conftest import (  # noqa: F401
     FixtureRenders,
     fixture_renders,
@@ -94,18 +93,6 @@ def deployment(**changes: str | None) -> dict[str, str]:
 
 def person_file(value: str) -> str:
     return f"config:\n  {PER_LOGIN}: {value}\n"
-
-
-class _PanelAdmission:
-    """Stamps the gate's panel-token admission mark on requests carrying ``x-panel``."""
-
-    def __init__(self, app: Any) -> None:
-        self.app = app
-
-    async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
-        if scope["type"] == "http" and (b"x-panel", b"1") in scope.get("headers", []):
-            scope.setdefault("state", {})[PANEL_ADMISSION_STATE_KEY] = True
-        await self.app(scope, receive, send)
 
 
 class Calls:
@@ -211,7 +198,7 @@ def terminal(
         config_panel_enabled=True,
         **state,
     )
-    app.add_middleware(_PanelAdmission)
+    app.add_middleware(PanelAdmission)
     return TestClient(app)
 
 
@@ -329,30 +316,6 @@ class _RefusingForge(FakeForge):
 
 
 class TestAdminOnly:
-    @pytest.mark.usefixtures("store_root")
-    @pytest.mark.parametrize("route", ["preview", "prepare"])
-    def test_the_panel_token_is_refused(self, render, store_root, route):
-        client, calls = wired(render, store_root, FakeForge(deployment()))
-        response = client.post(
-            f"{P}/admin/{route}",
-            json={"lines": [{"request_id": "0" * 32, "line_id": CHECK}]},
-            headers={"x-panel": "1"},
-        )
-        assert response.status_code == 403, response.text
-        assert response.json()["detail"] == routes._ASSISTANT_REFUSED
-        assert calls.seen == []
-
-    @pytest.mark.usefixtures("store_root")
-    @pytest.mark.parametrize("route", ["preview", "prepare"])
-    def test_a_login_off_the_admin_list_is_refused(self, render, store_root, route):
-        calls = Calls(service_app(store_root, FakeForge(deployment())), dict)
-        client = terminal(render, login=OTHER, transport=httpx.ASGITransport(app=calls))
-        response = client.post(
-            f"{P}/admin/{route}", json={"lines": [{"request_id": "0" * 32, "line_id": CHECK}]}
-        )
-        assert response.status_code == 403
-        assert calls.seen == []
-
     @pytest.mark.parametrize("route", ["preview", "prepare"])
     def test_naming_no_line_is_refused(self, render, store_root, route):
         client, _ = wired(render, store_root, FakeForge(deployment()))

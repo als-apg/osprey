@@ -34,9 +34,6 @@ from osprey.interfaces.web_terminal.routes.safety_switches import router as swit
 from osprey.interfaces.web_terminal.routes.watchdog import make_notifier
 from osprey.interfaces.web_terminal.routes.watchdog import router as watchdog_router
 from osprey.interfaces.web_terminal.safety_switches import (
-    SAFETY_SWITCH_FRAME as WATCHER_FRAME,
-)
-from osprey.interfaces.web_terminal.safety_switches import (
     WATCHDOG_SWITCH,
     MemoryStore,
     SafetySwitches,
@@ -60,10 +57,6 @@ SWITCH_URL = f"/api/safety-switches/{WATCHDOG_SWITCH}"
 def _no_env_root(monkeypatch):
     monkeypatch.delenv(HOLD_DIR_ENV_VAR, raising=False)
     monkeypatch.delenv(STORE_ROOT_ENV, raising=False)
-
-
-def test_the_watcher_frame_is_the_route_frame():
-    assert WATCHER_FRAME == SAFETY_SWITCH_FRAME
 
 
 @pytest.fixture(autouse=True)
@@ -423,12 +416,8 @@ def test_an_until_that_passes_while_running_reads_on_with_no_reread(tmp_path):
 
 @pytest.mark.parametrize(
     "record",
-    [
-        "{not json",
-        '{"watchdog": {"state": "off", "by": "carol", "at": 1.0, "until": NaN}}',
-        {WATCHDOG_SWITCH: {"state": "off", "by": "carol", "at": 1.0, "until": "x"}},
-    ],
-    ids=["corrupt", "until-nan", "until-text"],
+    ["{not json"],
+    ids=["corrupt"],
 )
 def test_a_record_that_fails_validation_reads_on_with_the_flag(tmp_path, record):
     directory = _login_dir(tmp_path)

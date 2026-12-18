@@ -82,12 +82,6 @@ def _client(project_dir, *, config_panel_enabled):
 
 
 @pytest.fixture
-def disabled_client(project_dir):
-    with _client(project_dir, config_panel_enabled=False) as client:
-        yield client
-
-
-@pytest.fixture
 def enabled_client(project_dir):
     with _client(project_dir, config_panel_enabled=True) as client:
         yield client
