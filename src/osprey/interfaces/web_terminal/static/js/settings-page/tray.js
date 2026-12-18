@@ -37,18 +37,13 @@ import {
   valueWord,
   loadRowLabels,
 } from './draft.js';
-import { fadeOutOverlay, mountOverlay } from '../modal-overlay.js';
+import { fadeOutOverlay } from '../modal-overlay.js';
+import { mountSettingsDialog } from './dialog.js';
 import { registerSettingsFooter, registerSettingsView, textEl } from './page.js';
 import { el } from '/design-system/js/dom.js';
+import { hasDiff, lineLabel, textLineParts } from './diff.js';
 
-/**
- * A staged line with its values in the words its row shows (`null` where the
- * row has no word for one).
- * @typedef {import('./draft.js').DraftLine & {
- *   old_word?: string | null,
- *   new_word?: string | null,
- * }} DraftLine
- */
+/** @typedef {import('./draft.js').DraftLine} DraftLine */
 /** @typedef {import('./draft.js').ChangesOverview} ChangesOverview */
 /** @typedef {import('./page.js').SettingsOverview} SettingsOverview */
 
@@ -76,7 +71,8 @@ import { el } from '/design-system/js/dom.js';
  *     back: string,
  *     send_request: string,
  *   },
- *   incoming: { type_name: string },
+ *   incoming: { type_name: string, confirm_again: string },
+ *   pull_request?: { entry?: { read_by?: string } },
  *   drafted: string,
  *   marks: Record<string, string>,
  * }} TrayCopy
@@ -89,6 +85,16 @@ function wordsOf(changes) {
 
 /** The id the tray's view opens under. */
 export const TRAY_VIEW = 'tray';
+
+/**
+ * The section a line sits in: the one the server gave the line, else the
+ * section its handle's row sits in.
+ * @param {DraftLine} line
+ * @returns {string}
+ */
+function lineSection(line) {
+  return typeof line.section === 'string' && line.section ? line.section : sectionOf(line.handle);
+}
 
 /**
  * The section a handle's row sits in. Config keys under `approval.` are
@@ -112,6 +118,7 @@ export function sectionOf(handle) {
  * @returns {string}
  */
 export function reachOf(line, changes) {
+  if (typeof line.reach === 'string' && line.reach) return line.reach;
   const words = wordsOf(changes).tray;
   if (line.file_kind !== 'person') return words.every_login;
   const login = typeof changes.login === 'string' && changes.login ? changes.login : null;
@@ -208,12 +215,12 @@ export function renderTray(body, { title, overview, back }) {
     /** @type {Map<string, DraftLine[]>} */
     const groups = new Map();
     const sorted = [...lines].sort((a, b) => {
-      const ia = order.indexOf(sectionOf(a.handle));
-      const ib = order.indexOf(sectionOf(b.handle));
+      const ia = order.indexOf(lineSection(a));
+      const ib = order.indexOf(lineSection(b));
       return (ia < 0 ? order.length : ia) - (ib < 0 ? order.length : ib);
     });
     for (const line of sorted) {
-      const key = `${sectionOf(line.handle)}\n${reachOf(line, /** @type {ChangesOverview} */ (changes))}`;
+      const key = `${lineSection(line)}\n${reachOf(line, /** @type {ChangesOverview} */ (changes))}`;
       const group = groups.get(key) ?? [];
       group.push(line);
       groups.set(key, group);
@@ -237,12 +244,17 @@ export function renderTray(body, { title, overview, back }) {
     const state = admin.get(line.id) ?? {};
 
     const top = el('div', 'top');
-    top.appendChild(textEl(labels.get(line.handle) ?? line.handle, 'lbl', 'span'));
-    const vals = el('span', 'vals mono');
-    const next = line.new === null ? CONTROL_WORDS.removed : (line.new_word ?? valueWord(line.new));
-    vals.textContent = `${line.old_word ?? valueWord(line.old)} → ${next}`;
-    top.appendChild(vals);
+    top.appendChild(textEl(lineLabel(line, labels), 'lbl', 'span'));
+    if (!hasDiff(line)) {
+      const vals = el('span', 'vals mono');
+      const next =
+        line.new === null ? CONTROL_WORDS.removed : (line.new_word ?? valueWord(line.new));
+      vals.textContent = `${line.old_word ?? valueWord(line.old)} → ${next}`;
+      top.appendChild(vals);
+    }
+    if (line.unknown) top.appendChild(textEl(line.unknown, 'flag unknown', 'span'));
     row.appendChild(top);
+    row.append(...textLineParts(line, copy.pull_request?.entry?.read_by));
 
     const sub = el('div', 'sub');
     const marks = state.moved ? state.moved.marks : (line.marks ?? []);
@@ -257,7 +269,7 @@ export function renderTray(body, { title, overview, back }) {
       if (reason.value === (line.reason ?? '')) return;
       void stageLine(line.handle, line.new, reason.value).catch(() => {});
     });
-    sub.appendChild(reason);
+    if (!hasDiff(line)) sub.appendChild(reason);
     const undo = /** @type {HTMLButtonElement} */ (el('button', 'osprey-btn sm ghost undo'));
     undo.type = 'button';
     undo.textContent = copy.tray.undo;
@@ -300,7 +312,8 @@ export function renderTray(body, { title, overview, back }) {
         el('button', 'osprey-btn sm primary accept')
       );
       accept.type = 'button';
-      accept.textContent = copy.tray.add_to_pull_request;
+      const moved = lines.some((line) => admin.get(line.id)?.moved);
+      accept.textContent = moved ? copy.incoming.confirm_again : copy.tray.add_to_pull_request;
       accept.disabled = !lines.length || busy;
       accept.addEventListener('click', () => void acceptAll(lines));
       bar.appendChild(accept);
@@ -439,7 +452,7 @@ export function renderTray(body, { title, overview, back }) {
       await loadDraft().catch(() => {});
       back();
     });
-    mountOverlay(overlay);
+    mountSettingsDialog(overlay);
     sendButton.focus();
   }
 

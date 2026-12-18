@@ -65,7 +65,8 @@ const COPY = {
     back: 'Back',
     send_request: 'Send change request',
   },
-  incoming: { type_name: 'Type the name to accept.' },
+  incoming: { type_name: 'Type the name to accept.', confirm_again: 'Confirm again' },
+  pull_request: { entry: { read_by: 'read by' } },
   drafted: 'drafted by the assistant',
   marks: { loosens: 'LOOSENS', tightens: 'TIGHTENS', acts_outside: 'acts outside OSPREY' },
 };
@@ -231,6 +232,9 @@ function allowedAtoms() {
   for (const l of lines) {
     atoms.push(String(l.old), String(l.new), l.reason, l.handle);
     atoms.push(l.old_word ?? '', l.new_word ?? '');
+    atoms.push(l.label ?? '', l.reach ?? '', l.unknown ?? '', l.diff?.summary ?? '');
+    for (const r of l.readers ?? []) atoms.push(r.name ?? '', r.audience ?? '', r.read ?? '');
+    for (const d of l.diff?.lines ?? []) for (const sp of d.spans ?? []) atoms.push(sp.text);
   }
   return atoms.filter(Boolean).sort((a, b) => b.length - a.length);
 }
@@ -336,6 +340,75 @@ describe('tray view', () => {
     return /** @type {HTMLElement} */ (mount.querySelector('.settings-detail'));
   }
 
+  test('a text line draws its diff under its served label, readers and section', async () => {
+    lines = [
+      line('text:operators', null, null, {
+        file_kind: 'agent',
+        label: 'Operator notes',
+        readers: [{ name: null, audience: 'every operator', read: 'at each start' }],
+        section: 'assistant',
+        reach: 'applies to every login',
+        diff: {
+          lines: [
+            {
+              kind: 'removed',
+              old_number: 3,
+              new_number: null,
+              spans: [{ text: 'Old rule', changed: true }],
+            },
+            {
+              kind: 'added',
+              old_number: null,
+              new_number: 3,
+              spans: [{ text: 'New rule', changed: true }],
+            },
+            { kind: 'gap' },
+          ],
+          summary: '1 line added, 1 removed · 2 → 2 words',
+        },
+      }),
+      line('approval.tools.channel_write', 'ask', 'skip'),
+    ];
+    const body = await openTray();
+    const heads = [...body.querySelectorAll('.tray-group')].map((n) => n.textContent);
+    expect(heads).toEqual([
+      'Assistant, applies to every login',
+      'Permissions, applies to every login',
+    ]);
+    const row = /** @type {HTMLElement} */ (
+      body.querySelector('.sl[data-handle="text:operators"]')
+    );
+    expect(row.querySelector('.lbl')?.textContent).toBe('Operator notes');
+    expect(row.querySelector('.vals')).toBeNull();
+    expect(row.textContent).not.toContain('→ removed');
+    expect(row.textContent).not.toContain('text:operators');
+    expect(row.querySelector('.readers')?.textContent).toBe('read by every operator at each start');
+    expect([...row.querySelectorAll('.settings-diff .diff-row')].map((r) => r.className)).toEqual([
+      'diff-row diff-del',
+      'diff-row diff-add',
+      'diff-row diff-gap',
+    ]);
+    const other = /** @type {HTMLElement} */ (
+      body.querySelector('.sl[data-handle="approval.tools.channel_write"]')
+    );
+    expect(other.querySelector('.vals')?.textContent).toBe('ask → skip');
+    expectOnlyServedWords(/** @type {Element} */ (body.parentElement));
+  });
+
+  test('a line without a label never shows its handle', async () => {
+    lines = [line('approval.unlisted', 'ask', 'skip')];
+    const body = await openTray();
+    expect(body.querySelector('.sl .lbl')?.textContent).toBe('');
+  });
+
+  test('a limits line for an unknown channel shows its served flag', async () => {
+    lines = [
+      line('limits:XX:NEW', null, { min: 0 }, { file_kind: 'limits', unknown: 'unknown channel' }),
+    ];
+    const body = await openTray();
+    expect(body.querySelector('.sl .flag.unknown')?.textContent).toBe('unknown channel');
+  });
+
   test('groups lines by section in page order, with whom they apply to', async () => {
     const body = await openTray();
     const heads = [...body.querySelectorAll('.tray-group')].map((n) => n.textContent);
@@ -393,10 +466,6 @@ describe('tray view', () => {
       body.querySelector('[data-handle="person-skill:plotting"] input.reason')
     );
     expect(plotting.value).toBe('for plots');
-  });
-
-  test('every word drawn is a served word', async () => {
-    const body = await openTray();
     expectOnlyServedWords(/** @type {Element} */ (body.parentElement));
   });
 
@@ -473,6 +542,14 @@ describe('tray view', () => {
     // Sent: the tray is empty and the page is back on its first screen.
     expect(mount.querySelector('.settings-detail')).toBeNull();
     expect(footer().hidden).toBe(true);
+  });
+
+  test('the review dialog opens over the settings panel, not over the window', async () => {
+    const body = await openTray();
+    button('Send to carol', body).click();
+    const overlay = /** @type {HTMLElement} */ (document.querySelector('.settings-review-overlay'));
+    expect(overlay.parentElement).toBe(drawer);
+    expect(overlay.querySelector('.settings-review-dialog')).not.toBeNull();
   });
 
   test('a refused send keeps the dialog open with the server sentence', async () => {
@@ -570,7 +647,10 @@ describe("the admin's own tray", () => {
     expect(row.querySelector('.moved')?.textContent).toBe(MOVED);
     expect([...row.querySelectorAll('.mark')].map((n) => n.textContent)).toEqual(['LOOSENS']);
     expectOnlyServedWords(/** @type {Element} */ (body.parentElement));
-    button('Add to pull request', body).click();
+    expect([...body.querySelectorAll('button')].map((b) => b.textContent)).not.toContain(
+      'Add to pull request'
+    );
+    button('Confirm again', body).click();
     await settle();
     const posts = calls.filter((c) => c.url.endsWith('/admin/send-and-accept'));
     expect(posts).toHaveLength(2);
