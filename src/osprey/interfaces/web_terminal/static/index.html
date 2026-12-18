@@ -428,21 +428,23 @@
   <!-- Drawer Backdrop -->
   <div class="drawer-backdrop" id="drawer-backdrop"></div>
 
-  <!-- Unified Settings Drawer -->
-  <osprey-drawer resizable class="drawer" id="settings-drawer">
+  <!-- The Settings panel: two panes over the dimmed terminal. It remembers
+       its own width (width-key), never another drawer's; settings-frame.css
+       sets its width, bounds and narrow-window rules. -->
+  <osprey-drawer resizable width-key="osprey-settings-width" class="drawer" id="settings-drawer">
     <div class="drawer-resize-handle osprey-splitter" role="separator"
          aria-orientation="vertical" aria-label="Resize settings drawer"
          tabindex="0"></div>
     <div class="drawer-header">
       <div class="drawer-header-left">
         <span class="drawer-icon">&#9881;</span>
-        <span class="drawer-title">Settings</span>
+        <button type="button" class="drawer-title settings-home">Settings</button>
       </div>
       <button class="drawer-close-btn">&times;</button>
     </div>
 
-    <!-- The settings page: the first screen and each section's detail,
-         drawn by settings-page/page.js. -->
+    <!-- The tree and the selection, drawn by settings-page/page.js; the
+         word Settings above returns to the overview. -->
     <div class="settings-page" id="settings-page"></div>
   </osprey-drawer>
 

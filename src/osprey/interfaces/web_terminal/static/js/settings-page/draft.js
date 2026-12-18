@@ -137,6 +137,14 @@ export const CONTROL_WORDS = Object.freeze({
  *   file_kind?: string,
  *   source_fact?: any,
  *   send_verdict?: any,
+ *   old_word?: string | null,
+ *   new_word?: string | null,
+ *   diff?: import('./diff.js').TextDiff | null,
+ *   label?: string | null,
+ *   readers?: import('./diff.js').LineReader[] | null,
+ *   section?: string | null,
+ *   reach?: string | null,
+ *   unknown?: string | null,
  * }} DraftLine
  */
 
@@ -196,12 +204,23 @@ export const CONTROL_WORDS = Object.freeze({
 const lines = new Map();
 /** @type {Map<string, string>} */
 const errors = new Map();
+/**
+ * The value this page last staged for a row, kept while its line stands: a
+ * text line comes back from the server as a diff, without its new text.
+ * @type {Map<string, any>}
+ */
+const stagedValues = new Map();
 /** @type {Set<() => void>} */
 const subscribers = new Set();
 /** @type {{ stop: () => void } | null} */
 let events = null;
 /** @type {Promise<DraftLine[]> | null} */
 let reading = null;
+/**
+ * Whether the tray changed after the read in flight was sent: its answer may
+ * predate the change, so it is read again before anything is shown.
+ */
+let readAgain = false;
 let loaded = false;
 
 function notify() {
@@ -212,6 +231,9 @@ function notify() {
 function replaceLines(list) {
   lines.clear();
   for (const line of list) lines.set(line.handle, line);
+  for (const handle of [...stagedValues.keys()]) {
+    if (!lines.has(handle)) stagedValues.delete(handle);
+  }
   loaded = true;
 }
 
@@ -225,28 +247,55 @@ export function draftLine(handle) {
   return lines.get(handle) ?? null;
 }
 
-/** The last refusal staging `handle` met, until it is staged again. @param {string} handle */
+/**
+ * The value a row's staged line sets: the line's own new value, else, for a
+ * line served without one (a text line), the value this page staged.
+ * @param {string} handle
+ * @returns {any}  undefined when no line is staged or its value is not known
+ */
+export function stagedValue(handle) {
+  const line = lines.get(handle);
+  if (!line) return undefined;
+  if (line.new !== null && line.new !== undefined) return line.new;
+  return stagedValues.get(handle);
+}
+
+/** The last refusal staging or removing `handle` met, until it is staged again. @param {string} handle */
 export function stageError(handle) {
   return errors.get(handle) ?? null;
 }
 
 /**
- * Read the lines from the server and tell every subscriber.
+ * Read the lines from the server and tell every subscriber. One read is in
+ * flight at a time; a call during it, or a line staged or removed during it,
+ * reads again once it is answered, and only the last answer is shown.
  * @returns {Promise<DraftLine[]>}
  */
 export function loadDraft() {
-  if (!reading) {
-    reading = fetchJSON(`${BASE}/draft`)
-      .then((data) => {
-        replaceLines(Array.isArray(data?.lines) ? data.lines : []);
-        notify();
-        return draftLines();
-      })
-      .finally(() => {
-        reading = null;
-      });
+  if (reading) {
+    readAgain = true;
+    return reading;
   }
+  reading = (async () => {
+    /** @type {any} */
+    let data;
+    do {
+      readAgain = false;
+      data = await fetchJSON(`${BASE}/draft`);
+    } while (readAgain);
+    replaceLines(Array.isArray(data?.lines) ? data.lines : []);
+    notify();
+    return draftLines();
+  })().finally(() => {
+    reading = null;
+    readAgain = false;
+  });
   return reading;
+}
+
+/** A line changed on the server: a read already in flight may not show it. */
+function changedDuringRead() {
+  if (reading) readAgain = true;
 }
 
 /**
@@ -306,30 +355,48 @@ export async function stageLine(handle, value, reason = '') {
     notify();
     throw err;
   }
-  if (answer?.line) lines.set(handle, answer.line);
-  else lines.delete(handle);
+  changedDuringRead();
+  if (answer?.line) {
+    lines.set(handle, answer.line);
+    stagedValues.set(handle, value);
+  } else {
+    lines.delete(handle);
+    stagedValues.delete(handle);
+  }
   notify();
   return answer?.line ?? null;
 }
 
 /**
- * Drop one line from the tray.
+ * Drop one line from the tray. A refusal is kept as the row's error (the
+ * server's sentence) and thrown; the line stays.
  * @param {string} lineId
  * @returns {Promise<void>}
  */
 export async function removeLine(lineId) {
-  await apiRequest(`${BASE}/draft/${encodeURIComponent(lineId)}`, {
-    method: 'DELETE',
-    errorPrefix: 'Not removed',
-  });
-  for (const [handle, line] of lines) {
-    if (line.id === lineId) lines.delete(handle);
+  const handles = [...lines].filter(([, line]) => line.id === lineId).map(([handle]) => handle);
+  try {
+    await apiRequest(`${BASE}/draft/${encodeURIComponent(lineId)}`, {
+      method: 'DELETE',
+      errorPrefix: 'Not removed',
+    });
+  } catch (err) {
+    for (const handle of handles)
+      errors.set(handle, err instanceof Error ? err.message : String(err));
+    notify();
+    throw err;
+  }
+  changedDuringRead();
+  for (const handle of handles) {
+    lines.delete(handle);
+    stagedValues.delete(handle);
+    errors.delete(handle);
   }
   notify();
 }
 
 /** @param {any} data */
-export function isRefreshFrame(data) {
+function isRefreshFrame(data) {
   return Boolean(data) && typeof data === 'object' && data.type === REFRESH_FRAME;
 }
 
@@ -361,10 +428,12 @@ export function subscribeDraft(fn) {
 export function resetDraft() {
   lines.clear();
   errors.clear();
+  stagedValues.clear();
   subscribers.clear();
   events?.stop();
   events = null;
   reading = null;
+  readAgain = false;
   loaded = false;
 }
 
@@ -533,9 +602,12 @@ export function selectControl(staging, change, label, word) {
     const option = /** @type {HTMLOptionElement} */ (el('option'));
     option.value = String(value);
     option.textContent = word(value);
-    option.selected = value === shown;
     select.appendChild(option);
   }
+  // Selected once every option is in, so the shown value wins over the option
+  // a DOM selects on insertion.
+  const at = values.indexOf(shown);
+  if (at >= 0) select.selectedIndex = at;
   select.addEventListener('change', () => {
     const picked = values.find((value) => String(value) === select.value);
     staging.stage(change.handle, picked);

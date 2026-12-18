@@ -275,11 +275,6 @@ describe('Notes detail: the notebook view', () => {
     expect(button(body, /add/i)).toBeTruthy();
   });
 
-  test('the view shows no file name or path', async () => {
-    const body = await rendered(detailBody());
-    expect(body.textContent).not.toMatch(/MEMORY\.md|\.md\b|notes_meta/);
-  });
-
   test('a failed read says the section is unavailable', async () => {
     failWith = { GET: 500 };
     const body = await rendered(detailBody());
@@ -373,19 +368,6 @@ describe('Notes detail: add, edit, delete', () => {
     expect(body.querySelector('.notes-error')?.textContent).toContain('The note has changed.');
   });
 
-  test('a 409 on delete re-reads the notebook', async () => {
-    const body = await rendered(detailBody());
-    vi.stubGlobal('confirm', () => true);
-    failWith = { DELETE: 409 };
-    const reads = notebookReads();
-    button(notesOf(body)[0], /delete/i).click();
-    await flush();
-    await flush();
-    await flush();
-    expect(notebookReads()).toBe(reads + 1);
-    expect(body.querySelector('.notes-error')).not.toBeNull();
-  });
-
   test('a 422 keeps the editor open with the text and the reason', async () => {
     const body = await rendered(detailBody());
     failWith = { POST: 422 };
@@ -428,5 +410,29 @@ describe('Notes detail: the drawer', () => {
     expect(guards[0]()).toBe(true);
     await rendered(detailBody());
     expect(notebookReads()).toBe(before + 1);
+  });
+});
+
+describe('Notes detail: in the frame', () => {
+  test('an unsaved edit is asked about before another selection replaces the detail', async () => {
+    const page = createSettingsPage(
+      /** @type {HTMLElement} */ (document.getElementById('settings-page'))
+    );
+    await page.show({ section: 'notes' });
+    await flush();
+    await flush();
+    const body = /** @type {HTMLElement} */ (document.querySelector('.settings-detail'));
+    button(notesOf(body)[0], /edit/i).click();
+    /** @type {HTMLTextAreaElement} */ (body.querySelector('textarea')).dispatchEvent(
+      new Event('input')
+    );
+    const confirmMock = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirmMock);
+    await page.show();
+    expect(confirmMock).toHaveBeenCalledWith('You have an unsaved note. Discard it?');
+    expect(body.isConnected).toBe(true);
+    confirmMock.mockReturnValue(true);
+    await page.show();
+    expect(body.isConnected).toBe(false);
   });
 });

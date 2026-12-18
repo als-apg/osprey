@@ -17,14 +17,21 @@
  * editor open with its text and the reason.
  *
  * The settings drawer around the detail is bound once: an unsaved edit asks
- * before the drawer closes, and closing it drops the open edit.
+ * before the drawer closes, and closing it drops the open edit. The same
+ * question is asked before another selection replaces the detail.
  */
 
 import { fetchJSON, withPrefix } from '../api.js';
 import { el } from '/design-system/js/dom.js';
 import { createLatestRequest } from '/design-system/js/latest-request.js';
 import { renderState } from '/design-system/js/panel-state.js';
-import { registerSettingsDetail, textEl, timeWords } from './page.js';
+import {
+  drawerBinder,
+  registerSettingsDetail,
+  registerSettingsGuard,
+  textEl,
+  timeWords,
+} from './page.js';
 
 /**
  * One note as `GET /api/settings/notes` serves it.
@@ -53,12 +60,6 @@ import { registerSettingsDetail, textEl, timeWords } from './page.js';
  * }} NotesPayload
  */
 
-/**
- * The settings drawer host, augmented at runtime with an unsaved-changes
- * guard registrar.
- * @typedef {HTMLElement & { registerUnsavedGuard?: (guard: () => boolean) => void }} Drawer
- */
-
 const NOTES_URL = '/api/settings/notes';
 const NOTE_ROUTE = '/api/claude-memory';
 
@@ -70,28 +71,16 @@ const NOTE_ROUTE = '/api/claude-memory';
  */
 let current = null;
 
-/** Drawers whose close and unsaved-changes guard already serve `current`. */
-/** @type {WeakSet<HTMLElement>} */
-const boundDrawers = new WeakSet();
-
-/**
- * Bind the drawer around `body` once.
- * @param {HTMLElement} body
- */
-function bindDrawer(body) {
-  const drawer = /** @type {Drawer | null} */ (
-    body.closest('#settings-drawer') ?? document.getElementById('settings-drawer')
-  );
-  if (!drawer || boundDrawers.has(drawer)) return;
-  boundDrawers.add(drawer);
-  drawer.addEventListener('drawer:close', () => {
-    current = null;
-  });
-  drawer.registerUnsavedGuard?.(() => {
-    if (!current?.dirty || !current.body.isConnected) return true;
-    return confirm('You have an unsaved note. Discard it?');
-  });
+/** Whether the shown view may go: no unsaved edit, or the person discards it. */
+function mayLeave() {
+  if (!current?.dirty || !current.body.isConnected) return true;
+  return confirm('You have an unsaved note. Discard it?');
 }
+
+/** Bind the drawer around a body once; its close and guard serve `current`. */
+const bindDrawer = drawerBinder(() => {
+  current = null;
+}, mayLeave);
 
 /**
  * Send a change to a note; resolves with the answer's status and the
@@ -313,3 +302,4 @@ export function renderNotes(body, context = {}) {
 }
 
 registerSettingsDetail('notes', (body, context) => renderNotes(body, context));
+registerSettingsGuard(mayLeave);

@@ -732,10 +732,10 @@ function panelIdForMessageSource(source) {
 /* ---- Keyboard Shortcuts ---- */
 
 /**
- * Cmd+, (macOS) / Ctrl+, opens or closes the settings page the way the More
- * menu's Settings row does: through openSettings()'s warning gate when it
- * opens, never through it when it closes. Cmd/Ctrl+\ (the sidebar's width)
- * and Cmd/Ctrl+K (the palette) are bound by their own modules.
+ * Cmd+, (macOS) / Ctrl+, opens or closes the settings panel the way the More
+ * menu's Settings row does: it opens on the overview, through openSettings().
+ * Cmd/Ctrl+\ (the sidebar's width) and Cmd/Ctrl+K (the palette) are bound by
+ * their own modules.
  */
 function initKeyboardShortcuts() {
   document.addEventListener('keydown', (e) => {
