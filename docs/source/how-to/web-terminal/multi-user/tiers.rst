@@ -94,21 +94,21 @@ permissions, because permissions are a property of a project's ``config.yml``
      - ``never``. Every write surface refuses
      - No. The ``setup_patch`` tool is denied, and the raw terminal and the
        admin switches are off
-     - Operator chat, without the EVENTS and BLUESKY panels
+     - Operator chat, without the EVENTS, BLUESKY and OPTIMIZER panels
    * - **readwrite** (alice)
      - ``asked``. Alice writes to a target once she moves its write switch to
        *asked* from the chip, and nowhere else. A channel write still passes the
        writes-check hook, the per-channel limits, and a human approval prompt
        before it executes
      - No — the same floor as readonly
-     - Operator chat, with the EVENTS and BLUESKY panels
+     - Operator chat, with the EVENTS, BLUESKY and OPTIMIZER panels
    * - **admin** (carol)
      - ``allowed``: as above, and the switch may also go to *allowed*
      - Yes, and only here: the ``setup-mode`` skill, the ``setup_patch``
        tool and the raw terminal
-     - Operator chat, with the EVENTS and BLUESKY panels, plus the raw
-       terminal, and the switches under **Checks** and the incoming change
-       requests on the settings page
+     - Operator chat, with the EVENTS, BLUESKY and OPTIMIZER panels, plus
+       the raw terminal, and the switches under **Checks** and the incoming
+       change requests on the settings page
 
 .. _multi-user-tiers-posture:
 
@@ -118,11 +118,12 @@ person holding it: which teammates get a write-capable login is your roster's
 call, and the point is that the framework provisions genuinely different
 postures out of one deployment.
 
-Only the read-only login is built without the EVENTS and BLUESKY panels. The
-base profile declares neither, and the two write-capable deltas,
-``tiers/readwrite.yml`` and ``tiers/admin.yml``, each add both:
-queueing a plan and watching its results belong on a card that can arm a
-write. The admin card is the read-write operator desk plus deployment editing.
+Only the read-only login is built without the EVENTS, BLUESKY and OPTIMIZER
+panels. The base profile declares none of them, and the two write-capable
+deltas, ``tiers/readwrite.yml`` and ``tiers/admin.yml``, each add all three:
+queueing a plan, starting an optimizer run and watching the results belong on a
+card that can arm a write. The admin card is the read-write operator desk plus
+deployment editing.
 
 **The default stays on the safe side.** ``default_tier`` is ``readonly``,
 so a roster entry added in a hurry with no ``tier`` of its own gets the
@@ -429,8 +430,8 @@ Both agents carry the *same* tool surface — the readonly tier is not a
 stripped-down agent that never heard of writing. It is the same agent whose
 write path is switched off in its own project, which is exactly what you want
 to demonstrate to a control room: the boundary holds at the enforcement layer,
-not at the menu. (The readonly terminal's leaner look — no EVENTS/BLUESKY
-tabs, chat-first layout — is presentation for the viewer tier, not the
+not at the menu. (The readonly terminal's leaner look — no EVENTS, BLUESKY or
+OPTIMIZER tabs, chat-first layout — is presentation for the viewer tier, not the
 boundary itself: the refusal above fires with or without it.)
 
 What the admin tier really buys

@@ -1177,11 +1177,13 @@ keys:
   services.bluesky_web: {evidence: 'hostenv\.passthrough\(services\.bluesky_web\)', default: null}
   services.bluesky_web.path: {evidence: 'service_config\["path"\]', default: no-fallback, default_note: "the compose generator indexes service_config['path'] and raises when absent; the bluesky-web injector writes ./services/bluesky_web", path: protect}
   services.bluesky_web.port: {evidence: '"bluesky-web": "services\.bluesky_web\.port"', default: derived, default_note: the layout's bluesky_web slot at this deployment's port base}
-  services.optimizer.port: {rendered: false, evidence: '"optimizer": "services\.optimizer\.port"', default: derived, default_note: the layout's optimizer slot at this deployment's port base}
-  services.optimizer.environments_dir: {rendered: false, evidence: 'svc\.environments_dir \}\}:/app/environments:ro', default: null, path: protect}
-  services.optimizer_web: {rendered: false, evidence: 'hostenv\.passthrough\(services\.optimizer_web\)', default: null}
-  services.optimizer_web.path: {rendered: false, evidence: 'service_config\["path"\]', default: no-fallback, default_note: "the compose generator indexes service_config['path'] and raises when absent; the optimizer-web injector writes ./services/optimizer_web", path: protect}
-  services.optimizer_web.port: {rendered: false, evidence: '"optimizer-web": "services\.optimizer_web\.port"', default: derived, default_note: the layout's optimizer_web slot at this deployment's port base}
+  services.optimizer: {evidence: 'set svc = services\.optimizer -%', default: null}
+  services.optimizer.path: {evidence: 'service_config\["path"\]', default: no-fallback, default_note: "the compose generator indexes service_config['path'] and raises when absent; the optimizer injector writes ./services/optimizer", path: protect}
+  services.optimizer.port: {evidence: '"optimizer": "services\.optimizer\.port"', default: derived, default_note: the layout's optimizer slot at this deployment's port base}
+  services.optimizer.environments_dir: {evidence: 'svc\.environments_dir \}\}:/app/environments:ro', default: null, path: protect}
+  services.optimizer_web: {evidence: 'hostenv\.passthrough\(services\.optimizer_web\)', default: null}
+  services.optimizer_web.path: {evidence: 'service_config\["path"\]', default: no-fallback, default_note: "the compose generator indexes service_config['path'] and raises when absent; the optimizer-web injector writes ./services/optimizer_web", path: protect}
+  services.optimizer_web.port: {evidence: '"optimizer-web": "services\.optimizer_web\.port"', default: derived, default_note: the layout's optimizer_web slot at this deployment's port base}
   services.change_proposals: {rendered: false, evidence: 'hostenv\.passthrough\(services\.change_proposals\)', default: null}
   services.change_proposals.path: {rendered: false, evidence: 'service_config\["path"\]', default: no-fallback, default_note: "the compose generator indexes service_config['path'] and raises when absent; the change-proposals injector writes ./services/change_proposals", path: protect}
   services.change_proposals.port: {rendered: false, evidence: '"change-proposals": "services\.change_proposals\.port"', default: derived, default_note: the layout's change_proposals slot at this deployment's port base}
@@ -1319,11 +1321,11 @@ keys:
   web.panels.bluesky.url: {covered-by: web.panels.events.url, default: derived, default_note: "the bluesky-web sidecar's loopback URL, written by the bluesky-web injector"}
   web.panels.bluesky.path: {covered-by: web.panels.events.path, default: /bluesky/, path: {exempt: 'not-a-path (URL path)'}}
   web.panels.bluesky.label: {covered-by: web.panels.events.label, default: Bluesky}
-  web.panels.optimizer: {rendered: false, covered-by: web.panels, default: n/a}
-  web.panels.optimizer.url: {rendered: false, covered-by: web.panels.events.url, default: derived, default_note: "the optimizer-web sidecar's loopback URL, written by the optimizer-web injector"}
-  web.panels.optimizer.path: {rendered: false, covered-by: web.panels.events.path, default: /optimizer/, path: {exempt: 'not-a-path (URL path)'}}
-  web.panels.optimizer.label: {rendered: false, covered-by: web.panels.events.label, default: Optimizer}
-  web.panels.optimizer.read_timeout_s: {rendered: false, covered-by: web.panels.<app-panel>.read_timeout_s, default: derived, default_note: "the optimizer client's 80 s budget plus a 10 s margin (OPTIMIZER_PANEL_READ_TIMEOUT_S), written by the optimizer-web injector; the host's setting, projected into attached renders (an explicit null included), which may not set their own"}
+  web.panels.optimizer: {covered-by: web.panels, default: n/a}
+  web.panels.optimizer.url: {covered-by: web.panels.events.url, default: derived, default_note: "the optimizer-web sidecar's loopback URL, written by the optimizer-web injector"}
+  web.panels.optimizer.path: {covered-by: web.panels.events.path, default: /optimizer/, path: {exempt: 'not-a-path (URL path)'}}
+  web.panels.optimizer.label: {covered-by: web.panels.events.label, default: Optimizer}
+  web.panels.optimizer.read_timeout_s: {covered-by: web.panels.<app-panel>.read_timeout_s, default: derived, default_note: "the optimizer client's 80 s budget plus a 10 s margin (OPTIMIZER_PANEL_READ_TIMEOUT_S), written by the optimizer-web injector; the host's setting, projected into attached renders (an explicit null included), which may not set their own"}
   web.panels.change-proposals: {rendered: false, covered-by: web.panels, default: n/a}
   web.panels.change-proposals.url: {rendered: false, covered-by: web.panels.events.url, default: derived, default_note: "the change-proposals service's loopback URL, written by the change-proposals injector"}
   web.panels.change-proposals.door_only: {rendered: false, evidence: '"door_only": True', default: derived, default_note: "always true: the entry is proxied for the admin terminal and listed on no rail, settings row or panel list"}
@@ -2844,6 +2846,8 @@ keys:
   claude_code.servers.osprey_facility_knowledge.enabled: {covered-by: claude_code.servers.osprey_facility_knowledge, default: derived, default_note: "the osprey_facility_knowledge server's FRAMEWORK_SERVERS default_enabled"}
   claude_code.servers.bluesky: {covered-by: claude_code.servers, default: n/a}
   claude_code.servers.bluesky.enabled: {covered-by: claude_code.servers.bluesky, default: derived, default_note: the bluesky server's FRAMEWORK_SERVERS default_enabled}
+  claude_code.servers.optimizer: {covered-by: claude_code.servers, default: n/a}
+  claude_code.servers.optimizer.enabled: {covered-by: claude_code.servers.optimizer, default: derived, default_note: the optimizer server's FRAMEWORK_SERVERS default_enabled}
   claude_code.servers.health: {covered-by: claude_code.servers, default: n/a}
   claude_code.servers.health.enabled: {covered-by: claude_code.servers.health, default: derived, default_note: the health server's FRAMEWORK_SERVERS default_enabled}
   claude_code.servers.graph: {covered-by: claude_code.servers, default: n/a}
@@ -5653,7 +5657,7 @@ render_contexts:
       claude_code.servers: <server>
       apps: <app>
       apps.<app>.approval: <tool>
-  expected_union_size: 447
+  expected_union_size: 460
   note_union_size: >-
     An assertion: the guard derives the union on every run and fails when this
     figure disagrees with it, or when it is missing. It moves whenever the
@@ -5728,7 +5732,9 @@ governed_sets:
       add_panel_to_rail, remove_panel_from_rail and register_panel joined every
       set when the workspace server gave the panel-rail verbs the same approval
       hook: the rail is what the next operator sees, so changing it asks first.
-    demo: [add_panel_to_rail, archiver_read, channel_read, channel_write, control_target_set, draft_concept, entry_create, entry_publish, execute, execute_file, pyaml_apply, pyaml_measure, queue_add, queue_remove, queue_start, queue_stop, register_panel, remove_panel_from_rail, setup_patch, stop_run, validate_plan, write_plan]
+      pause_job and cancel_job joined demo's set when the preset enabled the
+      optimizer server, whose two stops carry the approval hook.
+    demo: [add_panel_to_rail, archiver_read, cancel_job, channel_read, channel_write, control_target_set, draft_concept, entry_create, entry_publish, execute, execute_file, pause_job, pyaml_apply, pyaml_measure, queue_add, queue_remove, queue_start, queue_stop, register_panel, remove_panel_from_rail, setup_patch, stop_run, validate_plan, write_plan]
     hello-world: [add_panel_to_rail, archiver_read, channel_read, channel_write, control_target_set, draft_concept, execute, execute_file, pyaml_apply, pyaml_measure, register_panel, remove_panel_from_rail, setup_patch]
   draft_concept_note: >-
     draft_concept is approval-governed in demo and hello-world

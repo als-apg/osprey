@@ -78,6 +78,11 @@ VIRTUAL_ACCELERATOR_SERVICE = "virtual_accelerator"
 #: The live-switches service, injected for a roster deployment with an admin.
 LIVE_SWITCHES_SERVICE = "live_switches"
 
+#: The optimizer's services, which postdate the baseline: their injectors run
+#: right after the bluesky-web one.
+OPTIMIZER_SERVICES = ("optimizer", "optimizer_web")
+OPTIMIZER_FOLLOWS = "bluesky_web"
+
 #: The external graph store the attached-profile cell names. Unroutable on
 #: purpose: nothing in a build dials it.
 EXTERNAL_GRAPH_URI = "bolt://graph.example.invalid:7687"
@@ -113,23 +118,27 @@ def _expected_deployed_services() -> list[str]:
 
     The frozen baseline's list, then the server fleet: the demo preset's
     ``channel_directory.fleet`` block postdates the baseline, and its injector
-    runs last. The baseline is frozen with no application, so the container of
-    the one the preset lists joins it where the build projects applications:
-    after the profile's own services, before the first injected one. The
-    live-switches service postdates the baseline too: the demo is a roster
-    deployment with an admin access level, and its injector runs just before
-    the virtual accelerator's.
+    runs last. The optimizer's two services postdate it too, and join it after
+    the bluesky-web sidecar, where their injectors run. The baseline is frozen
+    with no application, so the container of the one the preset lists joins it
+    where the build projects applications: after the profile's own services,
+    before the first injected one. The live-switches service postdates the
+    baseline too: the demo is a roster deployment with an admin access level,
+    and its injector runs just before the virtual accelerator's.
 
     Returns:
         The ordered list the deploying render must carry.
     """
     baseline = list(_baseline_root().get("deployed_services") or [])
     declared = baseline.index(FIRST_INJECTED_SERVICE)
+    optimizer = baseline.index(OPTIMIZER_FOLLOWS) + 1
     accelerator = baseline.index(VIRTUAL_ACCELERATOR_SERVICE)
     return [
         *baseline[:declared],
         *PRESET_APP_CONTAINERS,
-        *baseline[declared:accelerator],
+        *baseline[declared:optimizer],
+        *OPTIMIZER_SERVICES,
+        *baseline[optimizer:accelerator],
         LIVE_SWITCHES_SERVICE,
         *baseline[accelerator:],
         SERVER_FLEET_SERVICE,

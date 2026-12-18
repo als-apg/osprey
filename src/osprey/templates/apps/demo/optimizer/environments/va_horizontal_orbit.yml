@@ -1,0 +1,39 @@
+# One optimizer environment: the knobs a run may set (`variables`), what it
+# measures (`observables`) and named setups to start a run from (`presets`).
+# The optimizer loads every .yml file in this directory. Each range stays
+# inside the channel's limits in facility/limits.yaml, and readback_tolerance
+# is the setpoint/readback tolerance the facility's records give the pair.
+# The OPTIMIZER tab shows each `display_name` and `description` in place of
+# the raw name.
+name: va_horizontal_orbit
+display_name: Horizontal orbit
+description: Horizontal orbit correction in the storage ring with one corrector
+variables:
+  SR:MAG:HCM:01:CURRENT:SP:
+    description: Horizontal corrector 01
+    readback: SR:MAG:HCM:01:CURRENT:RB
+    min: -12.0
+    max: 12.0
+    step_size: 0.01
+    readback_tolerance: 0.02
+    units: A
+observables:
+  orbit_rms_x:
+    display_name: Horizontal orbit RMS
+    reduce: rms
+    channels: ["SR:DIAG:BPM:{01..72}:POSITION:X"]
+    direction: MINIMIZE
+    units: mm
+default_objective: orbit_rms_x
+# Wait this long after each write, once the readback agrees, before the orbit
+# is read. The simulator answers at once; the wait gives a run on it the pace
+# of a run on a machine, so there is time to watch it and to pause it.
+settle_seconds: 1.0
+presets:
+  gentle:
+    description: Corrector 01 only, within 1 A of where it is
+    variables: ["SR:MAG:HCM:01:CURRENT:SP"]
+    variable_overrides:
+      SR:MAG:HCM:01:CURRENT:SP: {window_abs: 1.0}
+    algorithm: upper_confidence_bound
+    n_iterations: 15
