@@ -45,6 +45,7 @@ BUILTIN_ARCHIVERS = {
     "mongodb_archiver",
     "doocs_archiver",
     "mya_archiver",
+    "no_archiver",
 }
 
 

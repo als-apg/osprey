@@ -2162,7 +2162,9 @@ keys:
     default: required
     default_note: >-
       The shipped archivers are `mock_archiver`, `epics_archiver`,
-      `mongodb_archiver`, `doocs_archiver` and `mya_archiver`.
+      `mongodb_archiver`, `doocs_archiver` and `mya_archiver`. `no_archiver`
+      states that the deployment keeps no history: nothing is deployed for it
+      and every reader answers that there is no archive.
   # Point budget behind archiver_read's span-derived default bin (issue #117).
   archiver.auto_bin_points: {evidence: 'archiver\.auto_bin_points', default: 10000}
   archiver.settings:

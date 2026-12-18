@@ -43,6 +43,7 @@ A connector is built by `ConnectorFactory` from its registered type name, after
 | archiver | `doocs_archiver` | DOOCS local history (needs `doocs4py`) |
 | archiver | `mya_archiver` | JLab's MYA, over the myquery HTTP service (needs `jlab-archiver-client`) |
 | archiver | `mock_archiver` | The simulated machine's history (needs a facility built by `osprey build`) |
+| archiver | `no_archiver` | No history at all: every read is empty, and no control target has an archive |
 | directory | `channelfinder` | A ChannelFinder directory service |
 | alarm_state | `phoebus_alarm_server` | A Phoebus alarm server's Kafka topic (needs `osprey-connectors[alarm-state]`) |
 | alarm_state | `osprey_alarm_relay` | The same state over HTTP, from `python -m osprey_connectors.alarm_state.relay` run beside the broker |
