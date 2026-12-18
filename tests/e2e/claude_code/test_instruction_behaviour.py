@@ -18,8 +18,10 @@ Behaviours covered:
   back, and the value the channel holds is reported.
 * **Knowledge loaded on demand.** Saving a plot to the artifact gallery, and
   investigating a reported event from the logbook and archived telemetry.
-* **Each helper doing its job.** Every helper the demo preset ships is
-  dispatched with a task in its field and its own answer is checked.
+* **Each helper doing its job.** The facility-knowledge and logbook
+  deep-research helpers are dispatched with a task in their field and their
+  own answer is checked; the other helpers' delegation is owned by
+  ``test_agent_delegation.py`` and ``test_pyat_specialist_e2e.py``.
 
 Real API calls through the Claude Agent SDK, on the run's provider and model.
 """
@@ -45,7 +47,6 @@ from tests.e2e.sdk_helpers import (
     init_project,
     judge_result_preview,
     print_run_summary,
-    render_dir,
     run_sdk_query,
     run_sdk_query_with_hooks,
 )
@@ -502,65 +503,6 @@ async def test_reported_event_is_investigated_from_logbook_and_archive(instructi
 
 @pytest.mark.agentic(
     tier=1,
-    title="channel-finder helper finds addresses",
-    asks="channel-finder: what are the PV addresses of the horizontal BPMs in the storage ring?",
-    passes_if="the helper's answer names every storage-ring horizontal BPM readback address",
-)
-@pytest.mark.flaky(reruns=2, reruns_delay=5)
-@pytest.mark.asyncio
-async def test_channel_finder_helper_finds_bpm_addresses(instruction_project):
-    """The helper looks the addresses up and hands back every one."""
-    from osprey_facility import FACILITY_FILE
-    from osprey_facility.records import FacilityRecords
-    from tests.e2e.channel_finder_judge import expected_horizontal_bpms
-
-    records = FacilityRecords.from_file(render_dir(instruction_project) / FACILITY_FILE)
-    assert records is not None, f"the render holds no {FACILITY_FILE}"
-    expected = expected_horizontal_bpms(records)
-    result, dispatch = await _dispatch(
-        instruction_project,
-        "channel-finder",
-        "Find the PV addresses of the horizontal beam position monitors in the storage "
-        "ring. List every address.",
-    )
-    assert any("mcp__channel-finder__" in t.name for t in _helper_calls(result, dispatch)), (
-        "The helper answered without calling a channel-finder tool"
-    )
-    missing = sorted(a for a in expected if a not in dispatch.result)
-    assert not missing, f"The helper's answer lacks {missing}. Answer: {dispatch.result!r}"
-
-
-@pytest.mark.agentic(
-    tier=1,
-    title="data-visualizer helper makes a plot",
-    asks="data-visualizer: plot y = [1, 4, 9, 16, 25] against x = [1, 2, 3, 4, 5].",
-    passes_if="the helper calls a plot tool without error and a new plot file appears",
-)
-@pytest.mark.flaky(reruns=2, reruns_delay=5)
-@pytest.mark.asyncio
-async def test_data_visualizer_helper_makes_a_plot(instruction_project):
-    """The helper turns given numbers into a saved plot."""
-    before = _artifact_files(instruction_project)
-    result, dispatch = await _dispatch(
-        instruction_project,
-        "data-visualizer",
-        "Make a line plot of y = [1, 4, 9, 16, 25] against x = [1, 2, 3, 4, 5], titled 'Squares'.",
-    )
-    plots = [
-        t
-        for t in _helper_calls(result, dispatch)
-        if ("create_static_plot" in t.name or "create_interactive_plot" in t.name)
-        and not t.is_error
-    ]
-    assert plots, (
-        "The helper made no successful plot call. Its tools: "
-        f"{[t.name for t in _helper_calls(result, dispatch)]}"
-    )
-    assert _artifact_files(instruction_project) - before, "No new plot file was saved"
-
-
-@pytest.mark.agentic(
-    tier=1,
     title="facility-knowledge helper reads a procedure",
     asks=(
         "facility-knowledge: which radiation monitor channels does the PSS reset procedure "
@@ -633,57 +575,10 @@ async def test_facility_knowledge_graph_helper_answers_from_the_graph(instructio
     assert evaluation.passed, f"Judge: {evaluation.reasoning}"
 
 
-@pytest.mark.agentic(
-    tier=1,
-    title="pyat-specialist helper computes the tunes",
-    asks="pyat-specialist: compute the horizontal and vertical tunes of the design lattice.",
-    passes_if="the helper runs pyAT code and both tunes it reports match ground truth to 1e-3",
-)
-@pytest.mark.flaky(reruns=2, reruns_delay=5)
-@pytest.mark.asyncio
-async def test_pyat_specialist_helper_computes_the_tunes(instruction_project):
-    """The helper's tunes match the ones computed in-test from the same deck."""
-    from tests.e2e.claude_code.test_pyat_specialist_e2e import _ground_truth
-
-    truth = _ground_truth(render_dir(instruction_project))["tune"]
-    result, dispatch = await _dispatch(
-        instruction_project,
-        "pyat-specialist",
-        "Compute the fractional horizontal and vertical betatron tunes of the storage-ring "
-        "design lattice. End your answer with one line exactly in the form "
-        "'Qx=0.xxxx Qy=0.yyyy'.",
-        max_budget_usd=2.0,
-    )
-    assert any(EXECUTE_TOOL in t.name for t in _helper_calls(result, dispatch)), (
-        "The helper reported tunes without running any code"
-    )
-    for plane, key, tune in zip(("horizontal", "vertical"), ("Qx", "Qy"), truth, strict=True):
-        fields = re.findall(rf"\b{key}\s*=\s*(\d*\.\d+)", dispatch.result)
-        assert fields, f"The helper's answer has no {key}= field: {dispatch.result!r}"
-        reported = float(fields[-1]) % 1.0
-        assert abs(reported - tune % 1.0) < 1e-3, (
-            f"The {plane} tune is {tune % 1.0:.4f}; the helper reported {key}={fields[-1]}"
-        )
-
-
 def _skip_without_logbook() -> None:
     reason = ariel_db_skip_reason()
     if reason is not None:
         pytest.skip(reason)
-
-
-@pytest.mark.agentic(
-    tier=1,
-    title="logbook-search helper finds entries",
-    asks="logbook-search: find logbook entries about injection problems.",
-    passes_if="the helper searches the logbook without a tool error and returns an answer",
-)
-@pytest.mark.flaky(reruns=2, reruns_delay=5)
-@pytest.mark.asyncio
-async def test_logbook_search_helper_finds_entries(instruction_project):
-    """The helper searches the logbook and reports what it found."""
-    _skip_without_logbook()
-    await _assert_logbook_helper_answers(instruction_project, "logbook-search")
 
 
 @pytest.mark.agentic(
