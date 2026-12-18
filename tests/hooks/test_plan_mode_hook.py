@@ -31,6 +31,7 @@ PLAN_MODE_LIST = [
 def _hook_config(denied=PLAN_MODE_LIST):
     config = {
         "server_prefixes": ["mcp__controls__", "mcp__bluesky__", "mcp__sitectl__"],
+        "framework_prefixes": ["mcp__controls__", "mcp__bluesky__"],
         "approval_prefixes": ["mcp__controls__", "mcp__bluesky__", "mcp__sitectl__"],
     }
     if denied is not None:

@@ -32,6 +32,12 @@ DEFAULT_CHAIN_CONFIG = {
         "mcp__osprey_workspace__",
         "mcp__ariel__",
     ],
+    "framework_prefixes": [
+        "mcp__controls__",
+        "mcp__python__",
+        "mcp__osprey_workspace__",
+        "mcp__ariel__",
+    ],
     "approval_prefixes": [
         "mcp__controls__",
         "mcp__python__",
@@ -43,6 +49,13 @@ DEFAULT_CHAIN_CONFIG = {
 # Default hook_config for error guidance tests
 DEFAULT_ERROR_CONFIG = {
     "server_prefixes": [
+        "mcp__controls__",
+        "mcp__python__",
+        "mcp__osprey_workspace__",
+        "mcp__ariel__",
+        "mcp__channel-finder__",
+    ],
+    "framework_prefixes": [
         "mcp__controls__",
         "mcp__python__",
         "mcp__osprey_workspace__",

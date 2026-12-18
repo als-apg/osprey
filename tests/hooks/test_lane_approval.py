@@ -74,6 +74,7 @@ START_HEADLINE = (
 
 HOOK_CONFIG = {
     "server_prefixes": ["mcp__bluesky__"],
+    "framework_prefixes": ["mcp__bluesky__"],
     "approval_prefixes": ["mcp__bluesky__"],
 }
 

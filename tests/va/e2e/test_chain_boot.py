@@ -242,6 +242,7 @@ def _measuring(served: Any) -> gm.Deployment:
         json.dumps(
             {
                 "server_prefixes": ["mcp__python__"],
+                "framework_prefixes": ["mcp__python__"],
                 "approval_prefixes": ["mcp__python__"],
                 "measurement": hook_measurement(facts, render),
             }

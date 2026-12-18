@@ -19,6 +19,14 @@
   read by the approval hook through `is_governed`, which honours the same
   trailing wildcard as `is_write_tool`.
 
+  `framework_prefixes` is the `mcp__<server>__` prefix of every framework
+  server the render enables, `extends` clones included, as
+  osprey.registry.mcp.framework_server_prefixes computed it. The hooks read a
+  tool as a framework tool (`execute`, `channel_write`, a queue tool) only under
+  one of them (`builtin_tool_name`), so an application or facility tool of the
+  same name is its own server's tool. Absent, no tool is the framework's, and
+  every gate takes its stricter branch.
+
   `control_system_write_tools` is the subset of the project's
   `control_system.write_tools` that this render actually APPENDED to
   `write_tools` — an extra naming a matcher a server already contributed is
@@ -90,6 +98,7 @@
   "control_system_write_tools": {{ appended_extras | tojson }},
   "facility_write_tools": {{ facility_write_tools | default([], true) | tojson }},
   "governed_tools": {{ governed_tools | default([], true) | tojson }},
+  "framework_prefixes": {{ framework_prefixes | default([], true) | tojson }},
   "mixed_read_write_tools": {{ mixed_read_write_tools | default([], true) | tojson }},
   "lane_addressed_tools": {{ lane_addressed_tools | default([], true) | tojson }},
   "measurement": {{ measurement | default({}, true) | tojson }},

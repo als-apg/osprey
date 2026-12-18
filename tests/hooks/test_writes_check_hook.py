@@ -275,10 +275,52 @@ def test_a_cloned_python_server_keeps_its_readonly_executions(tmp_path, hook_run
         {"code": "print(caget('RING:BEAM:CURRENT'))", "execution_mode": "readonly"},
         config_path=config,
         cwd=tmp_path,
-        hook_config={"write_tools": ["mcp__pyva__execute"], "server_prefixes": ["mcp__pyva__"]},
+        hook_config={
+            "write_tools": ["mcp__pyva__execute"],
+            "server_prefixes": ["mcp__pyva__"],
+            "framework_prefixes": ["mcp__pyva__"],
+        },
     )
 
     assert result is None
+
+
+@pytest.mark.parametrize(
+    ("tool", "hook_config"),
+    [
+        # A facility server's own `execute`: the carve-out is the framework's.
+        (
+            "mcp__plc__execute",
+            {
+                "write_tools": ["mcp__plc__execute"],
+                "server_prefixes": ["mcp__python__", "mcp__plc__"],
+                "framework_prefixes": ["mcp__python__"],
+            },
+        ),
+        # A render that names no framework server: nothing is read as one.
+        (
+            "mcp__python__execute",
+            {"write_tools": ["mcp__python__execute"], "server_prefixes": ["mcp__python__"]},
+        ),
+    ],
+    ids=["facility-execute", "no-framework-prefixes"],
+)
+def test_an_execute_the_render_does_not_name_a_framework_tool_is_a_write(
+    tmp_path, hook_runner, make_config, tool, hook_config
+):
+    """The readonly carve-out reads the full name; an unknown server is gated."""
+    config = make_config({"control_system": NEVER})
+
+    result = hook_runner(
+        "osprey_writes_check.py",
+        tool,
+        {"code": "print(1)", "execution_mode": "readonly"},
+        config_path=config,
+        cwd=tmp_path,
+        hook_config=hook_config,
+    )
+
+    _reason(result)
 
 
 def test_the_fallback_write_tools_gate_channel_write(tmp_path, hook_runner, make_config):
@@ -356,6 +398,7 @@ def test_a_readonly_run_denies_a_queue_tool(
         hook_config={
             "write_tools": ["mcp__bluesky__queue_add"],
             "server_prefixes": ["mcp__bluesky__"],
+            "framework_prefixes": ["mcp__bluesky__"],
             "lane_addressed_tools": ["queue_add"],
         },
     )
@@ -416,6 +459,7 @@ def test_queue_start_skips_stage_two(tmp_path, hook_runner, make_config, stamped
         hook_config={
             "write_tools": ["mcp__bluesky__queue_start"],
             "server_prefixes": ["mcp__bluesky__"],
+            "framework_prefixes": ["mcp__bluesky__"],
             "lane_addressed_tools": ["queue_start"],
         },
     )
@@ -439,6 +483,7 @@ def test_a_tool_not_listed_as_lane_addressed_is_gated_by_stage_two(
         hook_config={
             "write_tools": ["mcp__bluesky__queue_start"],
             "server_prefixes": ["mcp__bluesky__"],
+            "framework_prefixes": ["mcp__bluesky__"],
         },
     )
 

@@ -12,6 +12,7 @@ from osprey.registry.mcp import (
     HOOK_PRESETS,
     MIXED_READ_WRITE_TEMPLATES,
     framework_mixed_read_write_tools,
+    framework_server_prefixes,
     governed_write_tools,
     mixed_read_write_tools,
     resolve_agents,
@@ -1839,6 +1840,33 @@ class TestMixedReadWriteTools:
             "mcp__python2__execute",
             "mcp__python2__execute_file",
         ]
+
+
+class TestFrameworkServerPrefixes:
+    """The prefixes under which the hooks read a tool as the framework's own."""
+
+    def test_enabled_framework_servers_and_their_clones_are_named(self):
+        servers = resolve_servers(
+            {
+                "servers": {
+                    "python2": {"extends": "python", "enabled": True},
+                    "my-plc": {"command": "my-plc", "writes": ["execute", "channel_write"]},
+                }
+            },
+            _base_ctx(),
+        )
+        prefixes = framework_server_prefixes(servers)
+        assert "mcp__python__" in prefixes
+        assert "mcp__python2__" in prefixes
+        assert "mcp__my-plc__" not in prefixes
+        for prefix in prefixes:
+            name = prefix.removeprefix("mcp__").removesuffix("__")
+            entry = next(s for s in servers if s["name"] == name)
+            assert (entry.get("extends_of") or name) in FRAMEWORK_SERVERS
+
+    def test_a_disabled_framework_server_is_not_named(self):
+        servers = resolve_servers({"servers": {"python": {"enabled": False}}}, _base_ctx())
+        assert "mcp__python__" not in framework_server_prefixes(servers)
 
 
 # ---------------------------------------------------------------------------
