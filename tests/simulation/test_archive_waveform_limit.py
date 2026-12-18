@@ -577,27 +577,152 @@ def test_the_waveform_store_s_name_is_unchanged():
 
 
 # ---------------------------------------------------------------------------
-# The waveform cadence
+# The size of a reduced waveform
+# ---------------------------------------------------------------------------
+
+
+def _reduced(limit: int, target: int, **rule: Any) -> SeedKnobs:
+    return _knobs(
+        waveform_max_elements=limit,
+        waveform_oversize="downsample",
+        waveform_reduced_elements=target,
+        **rule,
+    )
+
+
+def test_a_reduced_waveform_is_as_large_as_the_limit_allows_unless_the_block_says_otherwise():
+    from osprey.cli.build_profile_archiver import VAArchiverConfig
+
+    assert VAArchiverConfig().waveform_reduced_elements is None
+    assert SeedKnobs().waveform_reduced_elements is None
+    unstated = SeedKnobs(waveform_oversize="downsample")
+    stated = SeedKnobs(waveform_oversize="downsample", waveform_reduced_elements=500_000)
+
+    assert unstated.stored_waveform(IMAGE, FRAME_SHAPE).stored_shape == (519, 695)
+    assert stated.stored_waveform(IMAGE, FRAME_SHAPE) == unstated.stored_waveform(
+        IMAGE, FRAME_SHAPE
+    )
+
+
+@pytest.mark.parametrize(
+    ("shape", "stored_shape"),
+    [
+        # Above the limit: block means of at most 16,000 elements.
+        ([1038, 1390], (104, 139)),
+        ([1250, 1880], (97, 145)),
+        ([1_000_000], (15_874,)),
+        # At the limit or below: whole, however far above the reduced size.
+        ([500_000], (500_000,)),
+        ([342, 1300], (342, 1300)),
+        ([131_072], (131_072,)),
+        ([26_240], (26_240,)),
+        ([1024], (1024,)),
+    ],
+)
+def test_the_limit_says_which_waveform_is_reduced_and_the_reduced_size_to_what(shape, stored_shape):
+    knobs = SeedKnobs(waveform_oversize="downsample", waveform_reduced_elements=16_000)
+
+    stored = knobs.stored_waveform(IMAGE, shape)
+
+    assert stored.stored_shape == stored_shape
+    assert stored.reduced == (np.prod(shape) > 500_000)
+    assert not stored.reduced or np.prod(stored.stored_shape) <= 16_000
+
+
+def test_the_reduced_size_changes_nothing_of_a_waveform_left_out():
+    knobs = _knobs(waveform_max_elements=6, waveform_reduced_elements=2)
+
+    assert knobs.stored_waveform(IMAGE, [3, 5]) is None
+    assert knobs.stored_waveform(LINE, [4]) == StoredWaveform((4,), (1,))
+    assert knobs.waveform_note(IMAGE, [3, 5]) == _knobs(waveform_max_elements=6).waveform_note(
+        IMAGE, [3, 5]
+    )
+
+
+def test_the_reduced_size_is_read_from_a_rendered_config_where_it_is_stated():
+    stated = SeedKnobs.from_config({"va_archiver": {**SMALL, "waveform_reduced_elements": 16_000}})
+    unstated = SeedKnobs.from_config({"va_archiver": {**SMALL, "waveform_reduced_elements": None}})
+
+    assert stated.waveform_reduced_elements == 16_000
+    assert unstated == SeedKnobs.from_config({"va_archiver": SMALL}) == _knobs()
+    with pytest.raises(ValueError, match="waveform_reduced_elements must be an integer"):
+        SeedKnobs.from_config({"va_archiver": {**SMALL, "waveform_reduced_elements": "small"}})
+
+
+@pytest.mark.parametrize("target", [0, -4, 25, 1_000_000])
+def test_a_reduced_size_below_one_or_above_the_limit_is_refused(target):
+    with pytest.raises(
+        ValueError,
+        match=r"waveform_reduced_elements.*between 1 and waveform_max_elements \(24\)",
+    ):
+        _knobs(waveform_max_elements=24, waveform_reduced_elements=target).validate()
+    _knobs(waveform_max_elements=24, waveform_reduced_elements=24).validate()
+    _knobs(waveform_max_elements=24, waveform_reduced_elements=1).validate()
+
+
+def test_the_note_names_the_reduced_size_where_the_block_states_it():
+    assert _reduced(6, 2).waveform_note(IMAGE, [3, 5]) == (
+        f"waveform {IMAGE} (15 elements, shape [3, 5]) is above "
+        "va_archiver.waveform_max_elements (6) and is archived as block means: "
+        "factors [3, 3], stored shape [1, 2], 2 elements "
+        "(va_archiver.waveform_oversize: downsample, va_archiver.waveform_reduced_elements: 2)"
+    )
+    assert _reduced(6, 2).waveform_note(LINE, [4]) is None
+
+
+def test_the_seed_reduces_to_the_reduced_size_and_stores_the_rest_whole(small_archive):
+    _, _, waveforms = _seed(small_archive, _reduced(6, 2))
+
+    images = [doc for doc in waveforms.documents if field_name(IMAGE) in doc]
+    lines = [doc for doc in waveforms.documents if field_name(LINE) in doc]
+    assert len(images) == len(lines) == INSTANTS
+    # Blocks of three columns and all three rows, the last block two columns.
+    assert images[0][field_name(IMAGE)] == [6.0, 8.5]
+    assert images[0][REDUCTION_FIELD]["stored_shape"] == [1, 2]
+    assert lines[0][field_name(LINE)] == [1.0, 2.0, 3.0, 4.0]
+    assert REDUCTION_FIELD not in lines[0]
+
+
+def test_the_fingerprint_counts_the_reduced_size_only_away_from_the_limit():
+    default = seed_fingerprint(_downsample(6), [IMAGE], compression="zstd")
+    same = seed_fingerprint(_reduced(6, 6), [IMAGE], compression="zstd")
+    smaller = seed_fingerprint(_reduced(6, 2), [IMAGE], compression="zstd")
+
+    assert default == same
+    assert default["waveform_reduced_elements"] is None
+    assert smaller["waveform_reduced_elements"] == 2
+
+    collection = StubCollection()
+    older = {key: value for key, value in default.items() if "reduced" not in key}
+    _write_manifest(collection, older, seeded_at=T0)
+    assert compare_fingerprint(collection, default).state is SeedState.MATCH
+    assert compare_fingerprint(collection, smaller).state is SeedState.MISMATCH
+
+
+# ---------------------------------------------------------------------------
+# The cadence of a reduced waveform
 # ---------------------------------------------------------------------------
 
 
 def _hourly(**rule: Any) -> SeedKnobs:
-    return _knobs(waveform_cadence_sec=3600, **rule)
+    return _knobs(waveform_reduced_cadence_sec=3600, **rule)
 
 
 def test_a_waveform_is_archived_at_the_tail_cadence_unless_the_block_says_otherwise():
     from osprey.cli.build_profile_archiver import VAArchiverConfig
 
-    assert VAArchiverConfig().waveform_cadence_sec is None
-    assert SeedKnobs().waveform_cadence_sec is None
+    assert VAArchiverConfig().waveform_reduced_cadence_sec is None
+    assert SeedKnobs().waveform_reduced_cadence_sec is None
     assert SeedKnobs().waveform_grid_s == SeedKnobs().tail_cadence_sec == 60
     assert SeedKnobs(tail_cadence_sec=120, hot_cadence_sec=10).waveform_grid_s == 120
     assert _hourly().waveform_grid_s == 3600
 
 
 def test_the_cadence_is_read_from_a_rendered_config_where_it_is_stated():
-    stated = SeedKnobs.from_config({"va_archiver": {**SMALL, "waveform_cadence_sec": 1800}})
-    unstated = SeedKnobs.from_config({"va_archiver": {**SMALL, "waveform_cadence_sec": None}})
+    stated = SeedKnobs.from_config({"va_archiver": {**SMALL, "waveform_reduced_cadence_sec": 1800}})
+    unstated = SeedKnobs.from_config(
+        {"va_archiver": {**SMALL, "waveform_reduced_cadence_sec": None}}
+    )
 
     assert stated.waveform_grid_s == 1800
     assert unstated == SeedKnobs.from_config({"va_archiver": SMALL}) == _knobs()
@@ -605,45 +730,76 @@ def test_the_cadence_is_read_from_a_rendered_config_where_it_is_stated():
 
 @pytest.mark.parametrize("cadence", [0, -600, 900, 300])
 def test_a_cadence_off_the_tail_grid_is_refused(cadence):
-    with pytest.raises(ValueError, match=r"waveform_cadence_sec.*whole multiple of tail_cadence"):
-        _knobs(waveform_cadence_sec=cadence).validate()
+    with pytest.raises(
+        ValueError, match=r"waveform_reduced_cadence_sec.*whole multiple of tail_cadence"
+    ):
+        _knobs(waveform_reduced_cadence_sec=cadence).validate()
 
 
-def test_the_seed_stores_every_waveform_at_the_waveform_cadence(small_archive):
-    """Reduced or whole alike, on instants that also hold a scalar snapshot,
-    each kept for the retention span; the scalars stay on their own grid."""
+def test_the_key_that_slowed_every_waveform_is_refused_by_its_new_name():
+    """A config that states the earlier key is not read as if it stated nothing."""
+    with pytest.raises(ValueError) as refusal:
+        SeedKnobs.from_config({"va_archiver": {**SMALL, "waveform_cadence_sec": 3600}})
+
+    message = str(refusal.value)
+    assert "va_archiver.waveform_cadence_sec is now va_archiver.waveform_reduced_cadence_sec" in (
+        message
+    )
+    assert "stored whole" in message
+    assert SeedKnobs.from_config({"va_archiver": {**SMALL, "waveform_cadence_sec": None}}) == (
+        _knobs()
+    )
+
+
+def test_the_seed_slows_the_reduced_waveform_and_no_other(small_archive):
+    """The reduced image is stored on the hour; the line, stored whole, at the
+    tail cadence as without the key. Each trace sits on an instant that also
+    holds a scalar snapshot and is kept for the retention span."""
     knobs = _hourly(waveform_max_elements=6, waveform_oversize="downsample")
 
     _, scalars, waveforms = _seed(small_archive, knobs)
 
     snapshots = {doc[DATE_FIELD] for doc in scalars.documents}
     assert len(snapshots) == INSTANTS
-    for channel in (IMAGE, LINE):
+    stored_every = {IMAGE: 3600, LINE: 600}
+    for channel, cadence in stored_every.items():
         traces = [doc for doc in waveforms.documents if field_name(channel) in doc]
-        assert len(traces) == 24
+        assert len(traces) == 86_400 // cadence
         for doc in traces:
             # An encoded document answers its dates without a zone; they are UTC.
             date = doc[DATE_FIELD].replace(tzinfo=UTC)
-            assert date.timestamp() % 3600 == 0
+            assert date.timestamp() % cadence == 0
             assert date in snapshots
             assert (doc[EXPIRE_FIELD] - doc[DATE_FIELD]).total_seconds() == knobs.retention_s
 
 
+def test_the_cadence_changes_nothing_where_no_waveform_is_reduced(small_archive):
+    """Every waveform is at the limit or below, or the larger one is left out:
+    what is stored is stored whole, at the tail cadence."""
+    for rule in ({}, {"waveform_max_elements": 6}):
+        _, _, default = _seed(small_archive, _knobs(**rule))
+        _, _, hourly = _seed(small_archive, _hourly(**rule))
+
+        assert [doc.raw for doc in hourly.documents] == [doc.raw for doc in default.documents]
+        assert len(default.documents) % INSTANTS == 0
+
+
 def test_a_cadence_equal_to_the_tail_changes_nothing(small_archive):
-    _, _, default = _seed(small_archive, _knobs())
-    _, _, stated = _seed(small_archive, _knobs(waveform_cadence_sec=600))
+    rule = {"waveform_max_elements": 6, "waveform_oversize": "downsample"}
+    _, _, default = _seed(small_archive, _knobs(**rule))
+    _, _, stated = _seed(small_archive, _knobs(waveform_reduced_cadence_sec=600, **rule))
 
     assert [doc.raw for doc in stated.documents] == [doc.raw for doc in default.documents]
 
 
 def test_the_fingerprint_counts_the_cadence_only_away_from_the_tail():
     default = seed_fingerprint(_knobs(), [IMAGE], compression="zstd")
-    same = seed_fingerprint(_knobs(waveform_cadence_sec=600), [IMAGE], compression="zstd")
+    same = seed_fingerprint(_knobs(waveform_reduced_cadence_sec=600), [IMAGE], compression="zstd")
     hourly = seed_fingerprint(_hourly(), [IMAGE], compression="zstd")
 
     assert default == same
-    assert default["waveform_cadence_sec"] is None
-    assert hourly["waveform_cadence_sec"] == 3600
+    assert default["waveform_reduced_cadence_sec"] is None
+    assert hourly["waveform_reduced_cadence_sec"] == 3600
 
     collection = StubCollection()
     older = {key: value for key, value in default.items() if not key.startswith("waveform")}
@@ -652,18 +808,66 @@ def test_the_fingerprint_counts_the_cadence_only_away_from_the_tail():
     assert compare_fingerprint(collection, hourly).state is SeedState.MISMATCH
 
 
-def test_the_cost_note_states_the_cadence_the_documents_and_the_size():
+def test_a_store_seeded_while_the_cadence_slowed_every_waveform_is_seeded_again():
+    """Its manifest states the cadence under the earlier key, and its whole
+    waveforms are on that grid: the same number under the key of today does
+    not describe it."""
+    collection = StubCollection()
+    hourly = seed_fingerprint(_hourly(), [IMAGE], compression="zstd")
+    earlier = {key: value for key, value in hourly.items() if "reduced" not in key}
+    _write_manifest(collection, earlier | {"waveform_cadence_sec": 3600}, seeded_at=T0)
+
+    comparison = compare_fingerprint(collection, hourly)
+
+    assert comparison.state is SeedState.MISMATCH
+    assert comparison.differences == (("waveform_reduced_cadence_sec", None, 3600),)
+
+
+# ---------------------------------------------------------------------------
+# What the archived waveforms cost
+# ---------------------------------------------------------------------------
+
+
+def test_the_cost_note_states_each_cadence_the_documents_and_the_size():
     knobs = SeedKnobs(
-        waveform_max_elements=16_000, waveform_oversize="downsample", waveform_cadence_sec=3600
+        waveform_oversize="downsample",
+        waveform_reduced_elements=16_000,
+        waveform_reduced_cadence_sec=3600,
     )
 
-    lines = knobs.waveform_cost_notes({IMAGE: FRAME_SHAPE, LINE: [4]})
+    lines = knobs.waveform_cost_notes({IMAGE: FRAME_SHAPE, LINE: [1024], "dev/trace": [131_072]})
 
     assert lines == [
-        "a waveform is archived every 3,600 s (va_archiver.waveform_cadence_sec) over "
-        "30 days: 720 documents a channel",
+        "a waveform stored as block means is archived every 3,600 s "
+        "(va_archiver.waveform_reduced_cadence_sec) over 30 days: 720 documents a channel",
         f"waveform {IMAGE}: 720 documents of [104, 139] block means, about 148.2 MB",
-        "2 archived waveforms: about 148.3 MB before the store compresses it",
+        "2 waveforms stored whole are archived every 60 s (va_archiver.tail_cadence_sec): "
+        "43,200 documents a channel, about 86.4 GB",
+        "3 archived waveforms: about 86.5 GB before the store compresses it",
+    ]
+
+
+def test_the_cost_note_of_one_cadence_is_one_line_for_every_waveform():
+    """Unstated, or stated as the tail cadence, or with no waveform reduced."""
+    shapes = {IMAGE: FRAME_SHAPE, LINE: [4]}
+    first = (
+        "a waveform is archived every 60 s (va_archiver.tail_cadence_sec) over "
+        "30 days: 43,200 documents a channel"
+    )
+    reduced = SeedKnobs(waveform_oversize="downsample", waveform_reduced_elements=16_000)
+    same = SeedKnobs(
+        waveform_oversize="downsample",
+        waveform_reduced_elements=16_000,
+        waveform_reduced_cadence_sec=60,
+    )
+    whole = SeedKnobs(waveform_max_elements=1_000_000 - 1, waveform_reduced_cadence_sec=3600)
+    whole_lines = whole.waveform_cost_notes({LINE: [4]})
+
+    assert reduced.waveform_cost_notes(shapes) == same.waveform_cost_notes(shapes)
+    assert reduced.waveform_cost_notes(shapes)[0] == first
+    assert whole_lines == [
+        first,
+        "1 archived waveform: about 6.2 MB before the store compresses it",
     ]
 
 
@@ -683,8 +887,9 @@ def test_the_cost_note_warns_of_a_store_above_a_hundred_gigabytes():
     assert lines[0].startswith("a waveform is archived every 60 s (va_archiver.tail_cadence_sec)")
     assert "43,200 documents of [519, 695] block means, about 244.5 GB" in lines[1]
     assert lines[-1].startswith("warning: the waveform archive is above 100.0 GB; raise ")
-    assert "va_archiver.waveform_cadence_sec" in lines[-1]
-    hourly = SeedKnobs(waveform_oversize="downsample", waveform_cadence_sec=3600)
+    assert "va_archiver.waveform_reduced_cadence_sec" in lines[-1]
+    assert "va_archiver.waveform_reduced_elements" in lines[-1]
+    hourly = SeedKnobs(waveform_oversize="downsample", waveform_reduced_cadence_sec=3600)
     assert not any("warning" in line for line in hourly.waveform_cost_notes({IMAGE: FRAME_SHAPE}))
 
 
@@ -699,5 +904,7 @@ def test_the_seed_logs_the_cost(small_archive, caplog):
     with caplog.at_level(logging.INFO):
         _seed(small_archive, knobs)
 
-    for line in knobs.waveform_cost_notes({IMAGE: [3, 5], LINE: [4]}):
+    lines = knobs.waveform_cost_notes({IMAGE: [3, 5], LINE: [4]})
+    assert len(lines) == 4
+    for line in lines:
         assert line in caplog.text

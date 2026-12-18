@@ -1554,12 +1554,19 @@ presence is the decision, not its contents.
        leaves the channel out of the archive. ``downsample`` stores it as block
        means over its ``shape``, and every read reports the stored shape and the
        reduction (see :ref:`va-archive-waveform-size`).
-   * - ``waveform_cadence_sec``
+   * - ``waveform_reduced_elements``
+     - ``waveform_max_elements``
+     - The most elements the block means of a waveform above
+       ``waveform_max_elements`` may have, at most that limit. The limit says
+       which waveform is reduced, this key to what: a waveform at the limit or
+       below is archived whole (see :ref:`va-archive-waveform-size`).
+   * - ``waveform_reduced_cadence_sec``
      - ``tail_cadence_sec``
-     - Seconds between the archived traces of a waveform channel, reduced or
-       not. A whole multiple of ``tail_cadence_sec``. The seed and the recorder
-       both follow it, every trace is kept for ``retention_days``, and the
-       build states what the archived waveforms cost at it (see
+     - Seconds between the archived traces of a waveform stored as block means.
+       A whole multiple of ``tail_cadence_sec``. A waveform archived whole keeps
+       one trace every ``tail_cadence_sec``. The seed and the recorder both
+       follow it, every trace is kept for ``retention_days``, and the build
+       states what the archived waveforms cost (see
        :ref:`va-archive-waveform-cadence`).
    * - ``freshness_channel``
      - derived

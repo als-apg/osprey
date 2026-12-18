@@ -217,6 +217,21 @@ class FingerprintComparison:
 #: The knobs that shape the archive's time grid.
 _GRID_KNOBS = ("retention_days", "hot_span_hours", "hot_cadence_sec", "tail_cadence_sec")
 
+#: The knobs of a waveform stored as block means: its size and its cadence.
+_REDUCED_KNOBS = ("waveform_reduced_elements", "waveform_reduced_cadence_sec")
+
+#: The key that set one cadence for every archived waveform. Its successor
+#: sets the cadence of the reduced ones alone, so a config that still states
+#: it is refused: read as unstated, it would archive every image at the tail
+#: cadence; read as its successor, every small waveform too.
+_RETIRED_CADENCE_KNOB = "waveform_cadence_sec"
+_RETIRED_CADENCE_MESSAGE = (
+    "va_archiver.waveform_cadence_sec is now va_archiver.waveform_reduced_cadence_sec: "
+    "it is the cadence of a waveform stored as block means, and a waveform stored whole "
+    "is archived at tail_cadence_sec. Rename the key in the build profile and rebuild "
+    "the project with `osprey build`."
+)
+
 
 @dataclass(frozen=True)
 class StoredWaveform:
@@ -329,11 +344,15 @@ class SeedKnobs:
     waveform_max_elements: int = 500_000
     #: What happens to a larger one: ``omit`` leaves the channel out of the
     #: archive, ``downsample`` stores it as block means of at most
-    #: ``waveform_max_elements`` elements (:class:`StoredWaveform`).
+    #: ``waveform_reduced_elements`` elements (:class:`StoredWaveform`).
     waveform_oversize: str = "omit"
-    #: Seconds between the stored traces of a waveform, a whole multiple of
-    #: ``tail_cadence_sec``. ``None`` is the tail cadence itself.
-    waveform_cadence_sec: int | None = None
+    #: The most elements the block means of a larger one may have, at most
+    #: ``waveform_max_elements``. ``None`` is ``waveform_max_elements`` itself.
+    waveform_reduced_elements: int | None = None
+    #: Seconds between the stored traces of a waveform stored as block means,
+    #: a whole multiple of ``tail_cadence_sec``. ``None`` is the tail cadence
+    #: itself, at which a waveform stored whole is always archived.
+    waveform_reduced_cadence_sec: int | None = None
 
     @classmethod
     def from_config(cls, config: Mapping[str, object]) -> SeedKnobs:
@@ -355,8 +374,11 @@ class SeedKnobs:
         if not isinstance(block, Mapping):
             raise ValueError(f"config 'va_archiver' must be a mapping (got {type(block).__name__})")
 
+        if block.get(_RETIRED_CADENCE_KNOB) is not None:
+            raise ValueError(_RETIRED_CADENCE_MESSAGE)
+
         values: dict[str, int] = {}
-        for name in (*_GRID_KNOBS, "waveform_max_elements", "waveform_cadence_sec"):
+        for name in (*_GRID_KNOBS, "waveform_max_elements", *_REDUCED_KNOBS):
             if block.get(name) is not None:
                 raw = block[name]
                 if isinstance(raw, bool) or not isinstance(raw, int):
@@ -376,7 +398,8 @@ class SeedKnobs:
             tail_cadence_sec=knob("tail_cadence_sec"),
             waveform_max_elements=knob("waveform_max_elements"),
             waveform_oversize=str(block.get("waveform_oversize", shipped.waveform_oversize)),
-            waveform_cadence_sec=values.get("waveform_cadence_sec"),
+            waveform_reduced_elements=values.get("waveform_reduced_elements"),
+            waveform_reduced_cadence_sec=values.get("waveform_reduced_cadence_sec"),
         )
         knobs.validate()
         return knobs
@@ -389,7 +412,8 @@ class SeedKnobs:
                 retention, or the coarse cadence is not a whole multiple of the
                 dense one — that last is what makes the coarse grid a subset of
                 the dense one rather than a second grid interleaved with it. The
-                waveform cadence is held to the coarse one in the same way.
+                cadence of reduced waveforms is held to the coarse one in the
+                same way, and their size to ``waveform_max_elements``.
         """
         for name in (*_GRID_KNOBS, "waveform_max_elements"):
             value = getattr(self, name)
@@ -415,11 +439,17 @@ class SeedKnobs:
                 f"va_archiver.tail_cadence_sec ({self.tail_cadence_sec}) must be a whole "
                 f"multiple of hot_cadence_sec ({self.hot_cadence_sec})"
             )
-        if self.waveform_cadence_sec is not None and (
-            self.waveform_cadence_sec < 1 or self.waveform_cadence_sec % self.tail_cadence_sec
+        if self.waveform_reduced_elements is not None and not (
+            1 <= self.waveform_reduced_elements <= self.waveform_max_elements
         ):
             raise ValueError(
-                f"va_archiver.waveform_cadence_sec ({self.waveform_cadence_sec}) must be a "
+                f"va_archiver.waveform_reduced_elements ({self.waveform_reduced_elements}) "
+                f"must be between 1 and waveform_max_elements ({self.waveform_max_elements})"
+            )
+        cadence = self.waveform_reduced_cadence_sec
+        if cadence is not None and (cadence < 1 or cadence % self.tail_cadence_sec):
+            raise ValueError(
+                f"va_archiver.waveform_reduced_cadence_sec ({cadence}) must be a "
                 f"whole multiple of tail_cadence_sec ({self.tail_cadence_sec})"
             )
 
@@ -429,7 +459,8 @@ class SeedKnobs:
         A waveform of at most ``waveform_max_elements`` elements is stored
         whole. A larger one is left out under ``waveform_oversize: omit`` and
         stored as block means under ``downsample``, at the smallest factor
-        that brings it to the limit or below.
+        that brings it to ``waveform_reduced_elements`` or below (to
+        ``waveform_max_elements`` where that is not stated).
 
         Args:
             channel: The channel's address, for the error.
@@ -449,7 +480,7 @@ class SeedKnobs:
         elif self.waveform_oversize == "omit":
             return None
         else:
-            factor = _reduction_factor(lengths, self.waveform_max_elements)
+            factor = _reduction_factor(lengths, self._reduced_limit)
             stored = StoredWaveform(lengths, tuple(min(factor, n) for n in lengths))
         kept = math.prod(stored.stored_shape)
         if kept > _MAX_STORED_ELEMENTS:
@@ -459,6 +490,17 @@ class SeedKnobs:
                 "va_archiver.waveform_max_elements"
             )
         return stored
+
+    @property
+    def _reduced_limit(self) -> int:
+        """The most elements a trace stored as block means has.
+
+        ``waveform_reduced_elements``, or ``waveform_max_elements`` where it
+        is not stated.
+        """
+        if self.waveform_reduced_elements is None:
+            return self.waveform_max_elements
+        return self.waveform_reduced_elements
 
     def waveform_note(self, channel: str, shape: Sequence[int]) -> str | None:
         """One line naming what the size rule does to ``channel``; ``None`` when nothing.
@@ -480,26 +522,32 @@ class SeedKnobs:
             )
         if not stored.reduced:
             return None
+        target = (
+            ""
+            if self.waveform_reduced_elements is None
+            else f", va_archiver.waveform_reduced_elements: {self.waveform_reduced_elements:,}"
+        )
         return (
             f"waveform {channel} ({size}) is above {limit} and is archived as block means: "
             f"factors {list(stored.factors)}, stored shape {list(stored.stored_shape)}, "
             f"{math.prod(stored.stored_shape):,} elements "
-            "(va_archiver.waveform_oversize: downsample)"
+            f"(va_archiver.waveform_oversize: downsample{target})"
         )
 
     @property
     def waveform_grid_s(self) -> int:
-        """Seconds between the stored traces of a waveform.
+        """Seconds between the stored traces of a waveform stored as block means.
 
-        ``waveform_cadence_sec``, or the tail cadence where it is not stated.
-        Either way a whole multiple of the tail cadence: a stored trace sits on
-        an instant that also holds a snapshot of the scalars, and it lives out
-        the retention span as that snapshot does. The dense tier holds no
-        traces.
+        ``waveform_reduced_cadence_sec``, or the tail cadence where it is not
+        stated. A waveform stored whole is archived at the tail cadence
+        whatever this says. Either way a whole multiple of the tail cadence: a
+        stored trace sits on an instant that also holds a snapshot of the
+        scalars, and it lives out the retention span as that snapshot does.
+        The dense tier holds no traces.
         """
-        if self.waveform_cadence_sec is None:
+        if self.waveform_reduced_cadence_sec is None:
             return self.tail_cadence_sec
-        return self.waveform_cadence_sec
+        return self.waveform_reduced_cadence_sec
 
     def waveform_cost_notes(self, shapes: Mapping[str, Sequence[int]]) -> list[str]:
         """What the archive of these waveform channels costs, as lines for a person.
@@ -507,9 +555,12 @@ class SeedKnobs:
         The first line states the cadence in force and the documents it makes
         of one channel over the retention span. One line follows per channel
         stored as block means, with its documents and their size, and one for
-        all archived waveforms together. Sizes are of the documents as the
-        store receives them, before it compresses them. The last line is a
-        warning when the total is above 100 GB.
+        all archived waveforms together. Where the reduced waveforms have a
+        cadence of their own, the first line is theirs, and a line after
+        theirs states the tail cadence, the documents and the size of the
+        waveforms stored whole. Sizes are of the documents as the store
+        receives them, before it compresses them. The last line is a warning
+        when the total is above 100 GB.
 
         Args:
             shapes: The shape of each waveform channel of the archive.
@@ -521,41 +572,61 @@ class SeedKnobs:
             ValueError: As :meth:`stored_waveform`.
         """
         self.validate()
-        instants = self.retention_s // self.waveform_grid_s
-        total = 0
-        archived = 0
+        tail_instants = self.retention_s // self.tail_cadence_sec
+        whole = 0
+        whole_size = 0
+        reduced_size = 0
         reduced: list[str] = []
         for channel in sorted(shapes):
             stored = self.stored_waveform(channel, shapes[channel])
             if stored is None:
                 continue
-            archived += 1
+            instants = self.retention_s // _trace_grid_s(self, stored)
             size = instants * _trace_bytes(math.prod(stored.stored_shape))
-            total += size
             if stored.reduced:
+                reduced_size += size
                 reduced.append(
                     f"waveform {channel}: {instants:,} documents of "
                     f"{list(stored.stored_shape)} block means, about {_readable_bytes(size)}"
                 )
+            else:
+                whole += 1
+                whole_size += size
+        archived = whole + len(reduced)
         if not archived:
             return []
-        stated = (
-            "va_archiver.tail_cadence_sec"
-            if self.waveform_cadence_sec is None
-            else "va_archiver.waveform_cadence_sec"
-        )
-        lines = [
-            f"a waveform is archived every {self.waveform_grid_s:,} s ({stated}) over "
-            f"{self.retention_days} days: {instants:,} documents a channel",
-            *reduced,
+        span = f"over {self.retention_days} days"
+        tail = f"every {self.tail_cadence_sec:,} s (va_archiver.tail_cadence_sec)"
+        if reduced and self.waveform_grid_s != self.tail_cadence_sec:
+            lines = [
+                f"a waveform stored as block means is archived every {self.waveform_grid_s:,} s "
+                f"(va_archiver.waveform_reduced_cadence_sec) {span}: "
+                f"{self.retention_s // self.waveform_grid_s:,} documents a channel",
+                *reduced,
+            ]
+            if whole:
+                lines.append(
+                    f"{whole} waveform{'s' if whole != 1 else ''} stored whole "
+                    f"{'are' if whole != 1 else 'is'} archived {tail}: "
+                    f"{tail_instants:,} documents a channel, about {_readable_bytes(whole_size)}"
+                )
+        else:
+            lines = [
+                f"a waveform is archived {tail} {span}: {tail_instants:,} documents a channel",
+                *reduced,
+            ]
+        total = whole_size + reduced_size
+        lines.append(
             f"{archived} archived waveform{'s' if archived != 1 else ''}: about "
-            f"{_readable_bytes(total)} before the store compresses it",
-        ]
+            f"{_readable_bytes(total)} before the store compresses it"
+        )
         if total > _WAVEFORM_WARN_BYTES:
             lines.append(
                 f"warning: the waveform archive is above {_readable_bytes(_WAVEFORM_WARN_BYTES)}"
-                "; raise va_archiver.waveform_cadence_sec, lower "
-                "va_archiver.waveform_max_elements or shorten va_archiver.retention_days"
+                "; raise va_archiver.waveform_reduced_cadence_sec or lower "
+                "va_archiver.waveform_reduced_elements for the waveforms stored as block "
+                "means, lower va_archiver.waveform_max_elements so that more are, or "
+                "shorten va_archiver.retention_days"
             )
         return lines
 
@@ -568,6 +639,15 @@ class SeedKnobs:
     def hot_span_s(self) -> int:
         """Dense-tier span in seconds."""
         return self.hot_span_hours * 3600
+
+
+def _trace_grid_s(knobs: SeedKnobs, stored: StoredWaveform) -> int:
+    """Seconds between the stored traces of a waveform stored as ``stored``.
+
+    The tail cadence for a waveform stored whole;
+    :attr:`SeedKnobs.waveform_grid_s` for one stored as block means.
+    """
+    return knobs.waveform_grid_s if stored.reduced else knobs.tail_cadence_sec
 
 
 def _trace_bytes(elements: int) -> int:
@@ -1218,10 +1298,10 @@ def seed_fingerprint(
     (:data:`~osprey_connectors.simulation.topoff.SHAPE_VERSION`). Nothing here is an instant or a count — those move
     on every deploy and would make the comparison a coin flip.
 
-    The waveform knobs are ``None`` at their defaults (the waveform cadence
-    while it is the tail cadence), which is also what a manifest written
-    before they existed answers for them: a store seeded without them still
-    matches until a profile moves one of them.
+    The waveform knobs are ``None`` at their defaults (the reduced size while
+    it is the limit, the reduced cadence while it is the tail cadence), which
+    is also what a manifest written before they existed answers for them: a
+    store seeded without them still matches until a profile moves one of them.
 
     Args:
         knobs: The archive's shape.
@@ -1242,7 +1322,10 @@ def seed_fingerprint(
         "tail_cadence_sec": knobs.tail_cadence_sec,
         "waveform_max_elements": _unless_default(knobs, "waveform_max_elements"),
         "waveform_oversize": _unless_default(knobs, "waveform_oversize"),
-        "waveform_cadence_sec": (
+        "waveform_reduced_elements": (
+            None if knobs._reduced_limit == knobs.waveform_max_elements else knobs._reduced_limit
+        ),
+        "waveform_reduced_cadence_sec": (
             None if knobs.waveform_grid_s == knobs.tail_cadence_sec else knobs.waveform_grid_s
         ),
         "compression": compression,
@@ -1463,13 +1546,14 @@ def seed_base(
     stays bounded at a few chunks rather than the whole window.
 
     A ``waveform`` channel's traces go to the :func:`waveform_collection` beside
-    ``collection``, one document per channel per instant of the waveform
-    cadence (:attr:`SeedKnobs.waveform_grid_s`) over the whole retention
-    window (:func:`waveform_document`), written in the same
-    chunk loop and so also before the manifest. Each is stored as
+    ``collection``, one document per channel per instant of its cadence over
+    the whole retention window (:func:`waveform_document`), written in the
+    same chunk loop and so also before the manifest. Each is stored as
     :meth:`SeedKnobs.stored_waveform` says: a channel above
     ``waveform_max_elements`` is left out or stored as block means, and the
-    log names it. A waveform without a ``pulse`` seed holds one trace over the
+    log names it. A waveform stored whole has a trace at every instant of the
+    tail cadence, one stored as block means at every instant of
+    :attr:`SeedKnobs.waveform_grid_s`. A waveform without a ``pulse`` seed holds one trace over the
     whole window, so its stored trace is computed and encoded once, and each
     of its documents is that encoding between a date and an expiry.
 
@@ -1517,6 +1601,10 @@ def seed_base(
         report.end = datetime.fromtimestamp(float(times[-1]), UTC)
 
     traced = sorted(plan)
+    # The waveforms of one cadence are written together, in the plan's order.
+    by_grid: dict[int, dict[str, StoredWaveform]] = {}
+    for address, stored in plan.items():
+        by_grid.setdefault(_trace_grid_s(knobs, stored), {})[address] = stored
     unchanging: dict[str, _EncodedTrace | list[float]] = {}
     if traced and waveforms is None:
         waveforms = collection.database[waveform_collection(collection.name)]
@@ -1531,11 +1619,16 @@ def seed_base(
 
             pending = _submit_bounded(pool, pending, collection, documents, workers)
             if traced and waveforms is not None:
-                traced_at = np.mod(chunk_times, knobs.waveform_grid_s) == 0
-                for traces in _waveform_batches(
-                    archive, plan, unchanging, chunk_times[traced_at], chunk_expiry[traced_at]
-                ):
-                    pending = _submit_bounded(pool, pending, waveforms, traces, workers)
+                for grid_s, at_grid in by_grid.items():
+                    traced_at = np.mod(chunk_times, grid_s) == 0
+                    for traces in _waveform_batches(
+                        archive,
+                        at_grid,
+                        unchanging,
+                        chunk_times[traced_at],
+                        chunk_expiry[traced_at],
+                    ):
+                        pending = _submit_bounded(pool, pending, waveforms, traces, workers)
 
             report.documents += len(documents)
             report.chunks += 1

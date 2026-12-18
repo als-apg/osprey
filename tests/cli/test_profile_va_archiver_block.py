@@ -1019,35 +1019,105 @@ def test_validate_refuses_a_rule_the_store_cannot_honour(runner: CliRunner, tmp_
 def test_the_waveform_cadence_is_the_tail_cadence_unless_stated(tmp_path: Path) -> None:
     default = load_profile(_write_profile(tmp_path, {})).va_archiver
     asked = parse_va_archiver_block(
-        {"name": "Facility", "va_archiver": {"waveform_cadence_sec": 3600}}
+        {"name": "Facility", "va_archiver": {"waveform_reduced_cadence_sec": 3600}}
     )
     null = parse_va_archiver_block(
-        {"name": "Facility", "va_archiver": {"waveform_cadence_sec": None}}
+        {"name": "Facility", "va_archiver": {"waveform_reduced_cadence_sec": None}}
     )
 
     assert default is not None and asked is not None and null is not None
-    assert default.waveform_cadence_sec is None and null.waveform_cadence_sec is None
-    assert asked.waveform_cadence_sec == 3600
-    assert _errors(waveform_cadence_sec=3600) == []
+    assert (
+        default.waveform_reduced_cadence_sec is None and null.waveform_reduced_cadence_sec is None
+    )
+    assert asked.waveform_reduced_cadence_sec == 3600
+    assert _errors(waveform_reduced_cadence_sec=3600) == []
 
 
 def test_the_waveform_cadence_reaches_the_rendered_config_only_where_stated() -> None:
-    key = f"{KNOBS_CONFIG_PREFIX}.waveform_cadence_sec"
+    key = f"{KNOBS_CONFIG_PREFIX}.waveform_reduced_cadence_sec"
 
     assert key not in va_archiver_config_overrides(VAArchiverConfig())
-    assert va_archiver_config_overrides(VAArchiverConfig(waveform_cadence_sec=3600))[key] == 3600
+    assert (
+        va_archiver_config_overrides(VAArchiverConfig(waveform_reduced_cadence_sec=3600))[key]
+        == 3600
+    )
 
 
 @pytest.mark.parametrize("cadence", [90, 30, 3601])
 def test_a_waveform_cadence_off_the_tail_grid_is_refused(cadence: int) -> None:
-    (error,) = _errors(waveform_cadence_sec=cadence)
+    (error,) = _errors(waveform_reduced_cadence_sec=cadence)
 
-    assert f"va_archiver.waveform_cadence_sec ({cadence}) must be a whole multiple of" in error
+    assert (
+        f"va_archiver.waveform_reduced_cadence_sec ({cadence}) must be a whole multiple of" in error
+    )
     assert "tail_cadence_sec (60)" in error
 
 
 def test_a_waveform_cadence_that_is_no_positive_integer_is_refused() -> None:
-    assert _errors(waveform_cadence_sec=0) == [
-        "va_archiver.waveform_cadence_sec must be >= 1 (got 0)"
+    assert _errors(waveform_reduced_cadence_sec=0) == [
+        "va_archiver.waveform_reduced_cadence_sec must be >= 1 (got 0)"
     ]
-    assert "waveform_cadence_sec" in _parse_refusal({"waveform_cadence_sec": "hourly"})
+    assert "waveform_reduced_cadence_sec" in _parse_refusal(
+        {"waveform_reduced_cadence_sec": "hourly"}
+    )
+
+
+def test_the_key_that_slowed_every_waveform_is_refused_by_its_new_name() -> None:
+    refusal = _parse_refusal({"waveform_cadence_sec": 3600})
+
+    assert "'waveform_cadence_sec' is now 'waveform_reduced_cadence_sec'" in refusal
+    assert "a waveform stored whole is archived at tail_cadence_sec" in refusal
+    assert "unknown key" not in refusal
+
+
+# ---------------------------------------------------------------------------
+# The size of a reduced waveform
+# ---------------------------------------------------------------------------
+
+
+def test_a_reduced_waveform_is_as_large_as_the_limit_unless_stated(tmp_path: Path) -> None:
+    default = load_profile(_write_profile(tmp_path, {})).va_archiver
+    asked = parse_va_archiver_block(
+        {"name": "Facility", "va_archiver": {"waveform_reduced_elements": 16_000}}
+    )
+    null = parse_va_archiver_block(
+        {"name": "Facility", "va_archiver": {"waveform_reduced_elements": None}}
+    )
+
+    assert default is not None and asked is not None and null is not None
+    assert default.waveform_reduced_elements is None and null.waveform_reduced_elements is None
+    assert asked.waveform_reduced_elements == 16_000
+    assert _errors(waveform_reduced_elements=16_000) == []
+    assert _errors(waveform_reduced_elements=500_000) == []
+
+
+def test_the_reduced_size_reaches_the_rendered_config_only_where_stated() -> None:
+    key = f"{KNOBS_CONFIG_PREFIX}.waveform_reduced_elements"
+    stated = VAArchiverConfig(waveform_reduced_elements=16_000)
+
+    assert key not in va_archiver_config_overrides(VAArchiverConfig())
+    assert va_archiver_config_overrides(stated)[key] == 16_000
+
+
+def test_a_reduced_size_above_the_limit_or_below_one_is_refused() -> None:
+    (above,) = _errors(waveform_max_elements=100_000, waveform_reduced_elements=100_001)
+
+    assert "va_archiver.waveform_reduced_elements (100001) must be at most" in above
+    assert "waveform_max_elements (100000)" in above
+    assert _errors(waveform_reduced_elements=0) == [
+        "va_archiver.waveform_reduced_elements must be >= 1 (got 0)"
+    ]
+    assert "waveform_reduced_elements" in _parse_refusal({"waveform_reduced_elements": "small"})
+
+
+def test_the_block_and_the_seed_refuse_the_same_reduced_sizes() -> None:
+    from osprey_connectors.simulation.archive import SeedKnobs
+
+    for limit, reduced in ((24, 25), (24, 0), (24, 24), (24, 1), (500_000, 16_000)):
+        refused = bool(_errors(waveform_max_elements=limit, waveform_reduced_elements=reduced))
+        try:
+            SeedKnobs(waveform_max_elements=limit, waveform_reduced_elements=reduced).validate()
+            seed_refused = False
+        except ValueError:
+            seed_refused = True
+        assert refused == seed_refused, (limit, reduced)

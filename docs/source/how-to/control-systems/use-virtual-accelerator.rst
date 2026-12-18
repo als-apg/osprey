@@ -1872,8 +1872,8 @@ current pulse — is archived beside the scalars, not among them:
   the hot span holds no denser waveform history than the rest of the window. The
   build requires the recorder's tail cadence (``recorder_tail_cadence_sec``)
   to equal the seed's, so both write one history on one grid.
-  ``waveform_cadence_sec`` archives waveforms less often than that; see
-  :ref:`va-archive-waveform-cadence`.
+  ``waveform_reduced_cadence_sec`` archives a waveform stored as block means
+  less often than that; see :ref:`va-archive-waveform-cadence`.
 - **raw reads only.** The archiver connector returns a waveform channel's value
   as ``list[float]``, every stored trace in range, unbinned. Raw is the only
   processing defined for a waveform; asking for an average, a min/max or any
@@ -1896,8 +1896,9 @@ Large waveforms
 ~~~~~~~~~~~~~~~
 
 The store holds a trace as one document, and one document holds at most
-1,000,000 elements. Two keys of the ``va_archiver:`` block say what the
-archive does with a large waveform, an image for example:
+1,000,000 elements. Three keys of the ``va_archiver:`` block say what the
+archive does with a large waveform, an image for example. The first two say
+which waveform is large and whether it is archived:
 
 .. code-block:: yaml
 
@@ -1923,11 +1924,29 @@ size, the limit and, for a reduced one, the factors:
 
    waveform CAM:image (1,442,820 elements, shape [1038, 1390]) is above va_archiver.waveform_max_elements (500,000) and is archived as block means: factors [2, 2], stored shape [519, 695], 360,705 elements (va_archiver.waveform_oversize: downsample)
 
+**How small a reduced waveform is.** The third key states it:
+
+.. code-block:: yaml
+
+   va_archiver:
+     waveform_oversize: downsample
+     waveform_reduced_elements: 16000   # block means of at most this many elements
+
+``waveform_reduced_elements`` is the most elements the block means of a
+waveform above ``waveform_max_elements`` may have. Left out, it is
+``waveform_max_elements`` itself: a reduced waveform is then as large as a
+whole one may be. It takes no value above ``waveform_max_elements``. The limit
+says which waveform is reduced, and this key says to what; a waveform at the
+limit or below is archived whole whatever this key says. At the default limit
+and 16,000 here, an image of 1038 x 1390 pixels is archived as 104 x 139 block
+means, and a trace of 131,072 elements is archived as it is. Under ``omit``
+the key changes nothing.
+
 **How a waveform is reduced.** The channel's ``shape`` is cut into blocks of
 the same length along every axis, and each block is stored as the mean of its
-elements. The block length is the smallest that brings the result to the limit
-or below, so the stored trace is the largest one of the channel's proportions
-that fits. Where the length of an axis is not a multiple of the block length,
+elements. The block length is the smallest that brings the result to
+``waveform_reduced_elements`` or below, so the stored trace is the largest one
+of the channel's proportions that fits. Where the length of an axis is not a multiple of the block length,
 the last block of that axis is shorter and its mean is taken over the elements
 it has: nothing is dropped and nothing is counted twice. An axis shorter than
 the block length becomes one block. A one-dimensional waveform is reduced the
@@ -1951,32 +1970,36 @@ file, and names the reduced channels in ``summary.waveforms.reduced``.
 ``archiver_downsample`` and the gallery's chart data carry the same
 ``reduction``. A waveform archived whole states no reduction.
 
-Changing either key changes what the archive holds, so the next ``osprey up``
-reseeds it.
+Changing any of the three keys changes what the archive holds, so the next
+``osprey up`` reseeds it.
 
 .. _va-archive-waveform-cadence:
 
-How often a waveform is archived
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+How often a reduced waveform is archived
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 A trace is a document of its own for each channel and instant, so the size of
 an archive of images is set by how often a trace is stored. One key of the
-``va_archiver:`` block states it, apart from the cadence of the scalars:
+``va_archiver:`` block states it for the waveforms stored as block means,
+apart from the cadence of everything else:
 
 .. code-block:: yaml
 
    va_archiver:
      waveform_oversize: downsample
-     waveform_max_elements: 16000
-     waveform_cadence_sec: 3600     # one trace an hour
+     waveform_reduced_elements: 16000
+     waveform_reduced_cadence_sec: 3600     # one reduced trace an hour
 
-``waveform_cadence_sec`` is the seconds between the archived traces of every
-waveform channel, reduced or whole, pulsed or held. Left out, it is
-``tail_cadence_sec``, which is what the archive did before the key existed. It
-must be a whole multiple of ``tail_cadence_sec``: every trace then sits on an
-instant that also holds a sample of each scalar, so a read of a waveform beside
-a scalar finds both at the trace's instant. The scalars keep their own two
-cadences.
+``waveform_reduced_cadence_sec`` is the seconds between the archived traces of
+a waveform stored as block means, pulsed or held. Left out, it is
+``tail_cadence_sec``. A waveform archived whole is not slowed by it: it keeps
+one trace every ``tail_cadence_sec``. So the block above reads: a waveform
+above the limit is archived as block means of at most 16,000 elements once an
+hour, and every other waveform as it was without the two keys. The key must be
+a whole multiple of ``tail_cadence_sec``: every trace then sits on an instant
+that also holds a sample of each scalar, so a read of a waveform beside a
+scalar finds both at the trace's instant. The scalars keep their own two
+cadences. Under ``omit`` no waveform is reduced and the key changes nothing.
 
 The seed and the recorder follow the key alike. Every trace is kept for
 ``retention_days``; the hot span holds no denser traces, as before. Changing
@@ -1984,13 +2007,17 @@ the key changes what the archive holds, so the next ``osprey up`` reseeds it.
 
 Where a waveform is stored as block means, ``osprey build`` states the cadence
 in force, the documents it makes of one channel over the retention window and
-their size as the store receives them, before it compresses them:
+their size as the store receives them, before it compresses them. Where the
+reduced waveforms have a cadence of their own, one more line states the
+cadence, the documents and the size of the waveforms archived whole; here, an
+image and a trace of 1,024 elements:
 
 .. code-block:: text
 
-   a waveform is archived every 3,600 s (va_archiver.waveform_cadence_sec) over 30 days: 720 documents a channel
+   a waveform stored as block means is archived every 3,600 s (va_archiver.waveform_reduced_cadence_sec) over 30 days: 720 documents a channel
    waveform CAM:image: 720 documents of [104, 139] block means, about 148.2 MB
-   1 archived waveform: about 148.2 MB before the store compresses it
+   1 waveform stored whole is archived every 60 s (va_archiver.tail_cadence_sec): 43,200 documents a channel, about 575.7 MB
+   2 archived waveforms: about 723.9 MB before the store compresses it
 
 The build warns, and goes on, where the archived waveforms together are above
 100 GB before compression. The store compresses an image to between a sixth and
@@ -2004,8 +2031,14 @@ volume should be given on purpose. The seed job logs the same lines.
    Forty-six cameras of 1038 x 1390 16-bit pixels reduced to the default limit
    are then about 1.8 TB on disk; reduced to 16,000 elements they are still
    about 130 GB. Before turning ``downsample`` on for images, set
-   ``waveform_cadence_sec``, lower ``waveform_max_elements`` or shorten
-   ``retention_days``, and give the store's volume the room.
+   ``waveform_reduced_cadence_sec``, lower ``waveform_reduced_elements`` or
+   shorten ``retention_days``, and give the store's volume the room.
+
+   A waveform archived whole costs a document a minute as well, whatever the
+   two keys say: a trace of 131,072 elements is about 2 MB a document as the
+   store receives it, 86 GB over the same 30 days. The build's last line counts
+   those too. Lower ``waveform_max_elements`` below such a trace to have it
+   reduced and slowed with the images.
 
 What the archive will not claim
 -------------------------------

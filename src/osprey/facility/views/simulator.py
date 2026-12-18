@@ -798,8 +798,9 @@ def _report_archived_waveforms(inputs: ViewInputs, channels: Iterable[Mapping[st
 
     Where a waveform is stored as block means, or the archived waveforms
     together are above the size the cost note warns at, the build also states
-    the waveform cadence in force, the documents it makes of a channel and
-    their size.
+    the cadence in force (that of the reduced waveforms and, where it is
+    another, that of the waveforms stored whole), the documents it makes of a
+    channel and their size.
     """
     from osprey.facility.views import report_note
     from osprey_connectors.simulation.archive import SeedKnobs

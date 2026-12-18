@@ -303,9 +303,14 @@ _VA_ARCHIVER_EXAMPLE = "\n".join(
             "a larger one: " + " | ".join(WAVEFORM_OVERSIZE_MODES),
         ),
         _example_line(
-            "waveform_cadence_sec",
+            "waveform_reduced_elements",
+            VAArchiverConfig.waveform_max_elements,
+            "most elements a downsampled one is stored with",
+        ),
+        _example_line(
+            "waveform_reduced_cadence_sec",
             VAArchiverConfig.tail_cadence_sec,
-            "seconds between archived waveforms",
+            "seconds between its archived traces",
         ),
         _example_line("port_host", "<host port>"),
         _example_line("database", VAArchiverConfig.database),

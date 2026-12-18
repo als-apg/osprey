@@ -723,12 +723,17 @@ def test_a_knob_the_image_s_seed_lacks_is_dropped_at_its_default_and_refused_whe
         "retention_days": 7,
         "waveform_max_elements": 500_000,
         "waveform_oversize": "omit",
-        "waveform_cadence_sec": None,
+        "waveform_reduced_elements": None,
+        "waveform_reduced_cadence_sec": None,
     }
 
     assert _knobs_this_seed_takes(stated, Older) == {"retention_days": 7}
     assert _knobs_this_seed_takes(stated, SeedKnobs) == stated
     with pytest.raises(ValueError, match=r"va_archiver\.waveform_oversize.*osprey build"):
         _knobs_this_seed_takes({**stated, "waveform_oversize": "downsample"}, Older)
-    with pytest.raises(ValueError, match=r"va_archiver\.waveform_cadence_sec.*osprey build"):
-        _knobs_this_seed_takes({**stated, "waveform_cadence_sec": 3600}, Older)
+    with pytest.raises(
+        ValueError, match=r"va_archiver\.waveform_reduced_cadence_sec.*osprey build"
+    ):
+        _knobs_this_seed_takes({**stated, "waveform_reduced_cadence_sec": 3600}, Older)
+    with pytest.raises(ValueError, match=r"va_archiver\.waveform_reduced_elements.*osprey build"):
+        _knobs_this_seed_takes({**stated, "waveform_reduced_elements": 16_000}, Older)

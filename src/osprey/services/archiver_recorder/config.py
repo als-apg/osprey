@@ -120,16 +120,37 @@ class RecorderSettings:
     retention_days: int
     #: A CA file to trust for the store (``tls.ca_bundle``); ``None`` keeps TLS off.
     ca_bundle: str | None = None
-    #: Seconds between recorded traces of a waveform (``waveform_cadence_sec``);
-    #: ``None`` is the tail cadence, as the seed reads it.
-    waveform_cadence_sec: int | None = None
+    #: Seconds between recorded traces of a waveform stored as block means
+    #: (``waveform_reduced_cadence_sec``); ``None`` is the tail cadence, as the
+    #: seed reads it.
+    waveform_reduced_cadence_sec: int | None = None
 
     @property
     def waveform_grid_s(self) -> int:
-        """Seconds between recorded traces: the waveform cadence, or the tail cadence."""
-        if self.waveform_cadence_sec is None:
+        """Seconds between recorded traces of a waveform stored as block means.
+
+        The reduced cadence, or the tail cadence where it is not stated. A
+        waveform stored whole is recorded at the tail cadence either way
+        (:meth:`trace_grid_s`).
+        """
+        if self.waveform_reduced_cadence_sec is None:
             return self.tail_cadence_sec
-        return self.waveform_cadence_sec
+        return self.waveform_reduced_cadence_sec
+
+    def trace_grid_s(self, stored: Any = None) -> int:
+        """Seconds between recorded traces of a waveform stored as ``stored``.
+
+        The seed's rule: the tail cadence for a waveform stored whole,
+        :attr:`waveform_grid_s` for one stored as block means.
+
+        Args:
+            stored: What ``SeedKnobs.stored_waveform`` answers for the
+                channel; ``None`` where no size rule was applied, and the
+                waveform is then recorded whole.
+        """
+        if stored is not None and stored.reduced:
+            return self.waveform_grid_s
+        return self.tail_cadence_sec
 
 
 def load_settings(config_path: Path) -> RecorderSettings:
@@ -185,24 +206,33 @@ def load_settings(config_path: Path) -> RecorderSettings:
         poll_sec=_int_key(knobs, "recorder_poll_sec", _KNOBS_PREFIX, config_path),
         hot_span_hours=_int_key(knobs, "hot_span_hours", _KNOBS_PREFIX, config_path),
         retention_days=_int_key(knobs, "retention_days", _KNOBS_PREFIX, config_path),
-        waveform_cadence_sec=_waveform_cadence(knobs, config_path),
+        waveform_reduced_cadence_sec=_waveform_reduced_cadence(knobs, config_path),
     )
 
 
-def _waveform_cadence(knobs: dict[str, Any], config_path: Path) -> int | None:
-    """``waveform_cadence_sec`` where the config states it, held to the tail grid.
+def _waveform_reduced_cadence(knobs: dict[str, Any], config_path: Path) -> int | None:
+    """``waveform_reduced_cadence_sec`` where the config states it, held to the tail grid.
 
     Raises:
         RecorderConfigError: It is not a whole multiple of the tail cadence, so a
-            trace would be recorded at an instant the seed stores none at.
+            trace would be recorded at an instant the seed stores none at. Also
+            when the config states ``waveform_cadence_sec``, the key that set
+            one cadence for every waveform: the seed refuses it too.
     """
-    if knobs.get("waveform_cadence_sec") is None:
+    if knobs.get("waveform_cadence_sec") is not None:
+        raise RecorderConfigError(
+            f"cannot record: {config_path}: {_KNOBS_PREFIX}.waveform_cadence_sec is now "
+            "waveform_reduced_cadence_sec, the cadence of a waveform stored as block means. "
+            "Rename the key in the build profile's `va_archiver` block and rebuild the "
+            "project with `osprey build`."
+        )
+    if knobs.get("waveform_reduced_cadence_sec") is None:
         return None
-    cadence = _int_key(knobs, "waveform_cadence_sec", _KNOBS_PREFIX, config_path)
+    cadence = _int_key(knobs, "waveform_reduced_cadence_sec", _KNOBS_PREFIX, config_path)
     tail = _int_key(knobs, "recorder_tail_cadence_sec", _KNOBS_PREFIX, config_path)
     if cadence < 1 or cadence % tail:
         raise RecorderConfigError(
-            f"{config_path}: {_KNOBS_PREFIX}.waveform_cadence_sec ({cadence}) must be a "
+            f"{config_path}: {_KNOBS_PREFIX}.waveform_reduced_cadence_sec ({cadence}) must be a "
             f"whole multiple of recorder_tail_cadence_sec ({tail})"
         )
     return cadence
@@ -274,8 +304,9 @@ class ChannelSet(Sequence[str]):
     and goes into the waveform collection beside them, one document per
     channel per instant. Neither is ever written into the other's documents.
 
-    The archive's size rule (``va_archiver.waveform_max_elements`` and
-    ``waveform_oversize``) decides how a waveform is stored. ``stored`` holds
+    The archive's size rule (``va_archiver.waveform_max_elements``,
+    ``waveform_oversize`` and ``waveform_reduced_elements``) decides how a
+    waveform is stored. ``stored`` holds
     its answer per waveform channel, and a waveform channel it leaves out is
     in ``left_out`` and in neither partition: it is not recorded.
     """

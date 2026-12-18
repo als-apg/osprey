@@ -324,7 +324,8 @@ VIEWS: tuple[View, ...] = (
             # waveforms cost.
             "va_archiver.waveform_max_elements",
             "va_archiver.waveform_oversize",
-            "va_archiver.waveform_cadence_sec",
+            "va_archiver.waveform_reduced_elements",
+            "va_archiver.waveform_reduced_cadence_sec",
             "va_archiver.retention_days",
             "va_archiver.hot_span_hours",
             "va_archiver.hot_cadence_sec",
