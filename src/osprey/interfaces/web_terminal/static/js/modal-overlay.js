@@ -16,9 +16,10 @@ const FADE_FALLBACK_MS = 300;
  * the transition has nothing to animate from and the dialog snaps in.
  *
  * @param {HTMLElement} overlay Fully built overlay node, not yet in the document.
+ * @param {HTMLElement} [host] The element the overlay covers; the page by default.
  */
-export function mountOverlay(overlay) {
-  document.body.appendChild(overlay);
+export function mountOverlay(overlay, host = document.body) {
+  host.appendChild(overlay);
   requestAnimationFrame(() => overlay.classList.add('visible'));
 }
 

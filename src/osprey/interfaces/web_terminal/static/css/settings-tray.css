@@ -87,16 +87,20 @@
   margin-right: auto;
 }
 
-/* ---- The review dialog ---- */
+/* ---- Every Settings dialog ----
+ * As the approved sketch draws it: the dialog opens over the settings panel,
+ * its overlay the panel's own child, dimming the panel only and centring the
+ * dialog on it. Every Settings dialog holds a list or a form, so each takes
+ * the sketch's wide dialog. */
 
 .settings-review-overlay {
-  position: fixed;
+  position: absolute;
   inset: 0;
   z-index: var(--z-modal, 1000);
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--overlay-black-40);
+  background: var(--overlay-black-70);
   opacity: 0;
   transition: opacity var(--duration-fast) ease;
 }
@@ -106,13 +110,19 @@
 }
 
 .settings-review-dialog {
-  max-width: 28rem;
+  box-sizing: border-box;
+  width: calc(100% - 24px);
+  max-width: 440px;
+  max-height: calc(100% - 40px);
+  overflow-y: auto;
   padding: var(--space-4);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-accent);
+  border-radius: var(--radius-lg);
   background: var(--bg-secondary);
+  box-shadow: var(--shadow-dialog);
   font-family: var(--font-display);
   font-size: var(--text-md);
+  text-align: left;
   color: var(--text-primary);
 }
 
