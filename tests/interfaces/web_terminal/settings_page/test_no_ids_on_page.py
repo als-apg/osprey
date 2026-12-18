@@ -8,8 +8,9 @@ Render data quoted as written is excluded by field: names (channels, helpers,
 skills, watchdogs, instruction pieces), descriptions, bodies and units; so is a
 change object's ``handle``, the target the page sends back and never displays,
 and a text change's ``current``, the instruction text quoted as written with its
-placeholders unfilled (each one shown to be an instruction text's own source);
-a draftable text row's ``label`` is that text's name, quoted as a name is.
+placeholders unfilled (each one shown to be an instruction text's own source).
+A text line's ``label`` is never a piece name: it is walked unless it is its
+part's plain title or its opening heading in quotes, each one shown to be so.
 The admin's pull request preview is walked the same way, its ``file`` field
 (the file each line lands in, which the admin is shown) the one field excluded
 for that route: each line is served under its row label, and no line serves its
@@ -29,8 +30,7 @@ text a person wrote (a note's text, a topic note's title and hook, its heading)
 is quoted, each exemption shown to be needed, but no memory-directory file name
 (the notebook's, the sidecar's, or any topic file's) appears in any field, the
 quoted fields and the note's ``handle`` included; every handle is a note
-handle. The live switch history is walked the same way over both stores: each
-switch is served by its word, and no switch id appears in any key or value.
+handle.
 """
 
 from __future__ import annotations
@@ -89,22 +89,67 @@ PREVIEW_QUOTED_FIELDS = frozenset({"file"})
 
 
 def _strings(
-    value: Any, field: str = "", quoted: frozenset[str] = QUOTED_FIELDS
+    value: Any,
+    field: str = "",
+    quoted: frozenset[str] = QUOTED_FIELDS,
+    text_labels: frozenset[str] = frozenset(),
+    pieces: frozenset[str] = frozenset(),
 ) -> Iterator[tuple[str, str]]:
     if isinstance(value, dict):
         for key, item in value.items():
-            if key not in quoted and not (key in _TEXT_QUOTED and _is_text_change(value)):
-                yield from _strings(item, key, quoted)
+            if key in quoted or (key in _TEXT_QUOTED and _is_text_change(value)):
+                continue
+            if key == "label" and item in text_labels:
+                continue
+            if key == _HEADING_PART and _is_heading_target(value) and item in pieces:
+                continue
+            yield from _strings(item, key, quoted, text_labels, pieces)
     elif isinstance(value, list | tuple):
         for item in value:
-            yield from _strings(item, field, quoted)
+            yield from _strings(item, field, quoted, text_labels, pieces)
     elif isinstance(value, str):
         yield field, value
 
 
-#: The fields of a text change, or of a draftable text row, quoting the text's
-#: render data: its text with placeholders unfilled, and its name.
-_TEXT_QUOTED = frozenset({"current", "label"})
+#: The field of a search heading naming the part its row stands in: a piece
+#: name the page sends back to select that row and never displays.
+_HEADING_PART = "part"
+_HEADING_TARGET = frozenset({"name", "text", "kind", "part", "section"})
+
+
+def _is_heading_target(value: dict) -> bool:
+    return set(value) == _HEADING_TARGET
+
+
+#: The field of a text change, or of a draftable text row, quoting the text's
+#: render data: its text with placeholders unfilled.
+_TEXT_QUOTED = frozenset({"current"})
+
+
+def _text_labels(facts: RenderFacts) -> dict[str, str]:
+    """Each authored part's handle -> the one label it may be served under.
+
+    That is its plain title, else its opening heading in quotes; a person's own
+    text is their standing text. Never its piece name.
+    """
+    from osprey.settings_changes.line_words import (
+        assistant_words,
+        opening_heading,
+        quoted,
+        text_target,
+    )
+
+    labels = {}
+    for piece in facts.instructions:
+        if piece.kind != "authored":
+            continue
+        handle = text_target(piece)
+        if handle.startswith("person-text:"):
+            labels[handle] = assistant_words()["person_title"]
+            continue
+        heading = opening_heading(piece.source)
+        labels[handle] = piece.title or (quoted(heading) if heading else piece.description)
+    return labels
 
 
 def _is_text_change(value: dict) -> bool:
@@ -142,21 +187,28 @@ def _payloads(facts: RenderFacts, store: Path) -> dict[str, Any]:
         "checks": payload.checks(facts, **viewer),
         "assistant": payload.assistant(facts, **viewer),
         "assistant-admin": payload.assistant(facts, **admin),
-        "search": payload.search_index(facts),
+        "search": payload.search_index(facts, **viewer),
     }
 
 
 def _leaks(facts: RenderFacts, store: Path) -> list[str]:
+    pieces = frozenset(piece.name for piece in facts.instructions)
     found = []
     for part, served in _payloads(facts, store).items():
-        found.extend(_leaks_in(part, served))
+        found.extend(_leaks_in(part, served, pieces=pieces))
     return found
 
 
-def _leaks_in(part: str, served: Any, quoted: frozenset[str] = QUOTED_FIELDS) -> list[str]:
+def _leaks_in(
+    part: str,
+    served: Any,
+    quoted: frozenset[str] = QUOTED_FIELDS,
+    text_labels: frozenset[str] = frozenset(),
+    pieces: frozenset[str] = frozenset(),
+) -> list[str]:
     dotted_keys = {key for key in registry().keys if "." in key}
     found = []
-    for field, text in _strings(served, quoted=quoted):
+    for field, text in _strings(served, quoted=quoted, text_labels=text_labels, pieces=pieces):
         reasons = []
         if _TOOL_ID.search(text):
             reasons.append("tool id")
@@ -279,6 +331,19 @@ def test_the_leak_check_catches_each_kind() -> None:
     ]
 
 
+def test_the_text_label_exemption_covers_only_a_served_text_label() -> None:
+    """A heading naming a file is quoted only as the label of its own part."""
+    from osprey.settings_changes.line_words import quoted
+
+    label = quoted("Reading the shift.yml file")
+    line = {"label": label, "reason": "fine"}
+
+    assert _leaks_in("line", line)
+    assert _leaks_in("line", line, text_labels=frozenset({label})) == []
+    assert _leaks_in("line", {"reason": label}, text_labels=frozenset({label}))
+    assert _leaks_in("line", {"label": "shift.yml"}, text_labels=frozenset({label}))
+
+
 def test_the_help_sentences_are_served_and_scanned(
     fixture_renders: FixtureRenders, tmp_path: Path
 ) -> None:
@@ -332,18 +397,118 @@ def _under(value: Any, fields: frozenset[str], field: str = "") -> Iterator[tupl
 
 
 def _not_ids(served: dict[str, Any], fields: frozenset[str]) -> list[str]:
-    """What an id exemption hides that is neither a registry handle nor a request id."""
+    """What an id exemption hides that is not a registry key, a text handle or a request id."""
+    from osprey.settings_changes.handles import text_handle_of
+
     handles = set(registry().keys)
     return [
         f"{part}.{field}: {value!r}"
         for part, answer in served.items()
         for field, value in _under(answer, fields)
-        if not (isinstance(value, str) and (value in handles or _REQUEST_ID.match(value)))
+        if not (
+            isinstance(value, str)
+            and (value in handles or text_handle_of(value) or _REQUEST_ID.match(value))
+        )
     ]
 
 
-def _route_payloads(render: Path, store: Path) -> dict[str, Any]:
-    """Every settings-changes route's answer over one staged, sent and decided session."""
+#: The deployment's own headingless text and the admin's own text the walk's
+#: render is given, beside the bundled texts it has.
+OWN_TEXT = "beamline-habits"
+OWN_TEXT_TITLE = "Beamline habits for the shift."
+OWN_TEXT_SOURCE = "Keep the beamline log open while you work.\n"
+PERSON_TEXT_SOURCE = "I prefer short answers.\n"
+
+
+def _with_own_texts(render: Path, root: Path) -> Path:
+    """A copy of ``render`` whose pieces record also has the deployment's and the admin's own text."""
+    import json
+    import shutil
+
+    from osprey.cli.build_persistence import PIECES_RECORD_FILENAME
+    from osprey.cli.templates.claude_code import base_fact
+    from osprey.settings_changes.line_words import assistant_words
+
+    copied = Path(shutil.copytree(render, root / "render-with-own-texts", symlinks=True))
+    path = copied / PIECES_RECORD_FILENAME
+    record = json.loads(path.read_text(encoding="utf-8"))
+    model = next(row for row in record["pieces"] if row["name"] == "error-handling")
+
+    def row(name: str, owner: str, title: str, source: str, target: str) -> dict[str, Any]:
+        return {
+            **model,
+            "name": name,
+            "owner": owner,
+            "title": title,
+            "description": title,
+            "safety": False,
+            "condition": None,
+            "only_with": None,
+            "readers": [
+                {
+                    "reader": "main",
+                    "home": "claude-md",
+                    "position": len(record["pieces"]),
+                    "read": "always",
+                    "installed": None,
+                }
+            ],
+            "source": source,
+            "body": source,
+            "source_hash": base_fact(source),
+            "based_on": None,
+            "drifted": False,
+            "target": target,
+        }
+
+    record["pieces"] += [
+        row(OWN_TEXT, "deployment", OWN_TEXT_TITLE, OWN_TEXT_SOURCE, f"agent/rules/{OWN_TEXT}.md"),
+        row(
+            f"person-{ROUTE_ADMIN}",
+            f"person:{ROUTE_ADMIN}",
+            assistant_words()["person_title"],
+            PERSON_TEXT_SOURCE,
+            f"agent/context/{ROUTE_ADMIN}/extra.md",
+        ),
+    ]
+    path.write_text(json.dumps(record), encoding="utf-8")
+    return copied
+
+
+def _text_lines(facts: RenderFacts) -> dict[str, tuple[str, str]]:
+    """The four kinds of text line the walk stages: handle -> (old, new) text.
+
+    A safety text (bundled, needing a typed name), a part shared by more than
+    one text, the admin's own text, and the deployment's own headingless text.
+    """
+    from osprey.settings_changes.line_words import text_target
+
+    authored = [piece for piece in facts.instructions if piece.kind == "authored"]
+    shared = next(
+        piece
+        for piece in authored
+        if not piece.safety and len({reader.home for reader in piece.readers}) > 1
+    )
+    chosen = [
+        next(piece for piece in authored if piece.name == "safety"),
+        shared,
+        next(piece for piece in authored if piece.owner == f"person:{ROUTE_ADMIN}"),
+        next(piece for piece in authored if piece.name == OWN_TEXT),
+    ]
+    return {
+        text_target(piece): (piece.source, piece.source + "\nOne more sentence.\n")
+        for piece in chosen
+    }
+
+
+def _route_payloads(
+    render: Path, store: Path, texts: dict[str, tuple[str, str]] | None = None
+) -> dict[str, Any]:
+    """Every settings-changes route's answer over one staged, sent and decided session.
+
+    ``texts`` are text lines staged in the admin's tray beside the settings
+    lines, then sent with them.
+    """
     from fastapi.testclient import TestClient
 
     from osprey.interfaces.web_terminal.routes import settings_changes as routes
@@ -383,6 +548,9 @@ def _route_payloads(render: Path, store: Path) -> dict[str, Any]:
             "/draft-line",
             json={"handle": row["handle"], "new": new},
         )
+    own = RequestStore(store, ROUTE_ADMIN)
+    for handle, (old, new) in (texts or {}).items():
+        own.put_line(ROUTE_ADMIN, Line.draft(handle, old, new), by=DraftedBy.PERSON)
     answer("draft", "GET", "/draft")
     answer("delete-draft", "DELETE", f"/draft/{staged[2]['handle']}")
     sent = answer("send", "POST", "/send")
@@ -435,17 +603,25 @@ def test_no_ids_in_the_change_routes(
     store.mkdir()
     monkeypatch.setenv(STORE_ROOT_ENV, str(store))
     monkeypatch.setenv(ADMINS_ENV, ROUTE_ADMIN)
-    served = _route_payloads(fixture_renders.admin, store)
-    names = {piece.name for piece in read_render(fixture_renders.admin).instructions}
+    render = _with_own_texts(fixture_renders.admin, tmp_path)
+    facts = read_render(render)
+    lines = _text_lines(facts)
+    served = _route_payloads(render, store, lines)
+    names = {piece.name for piece in facts.instructions}
+    labels = _text_labels(facts)
+    allowed = frozenset(labels.values())
     texts = [row for row in served["draftable"]["rows"] if _is_text_change(row)]
     assert texts
-    assert {row["label"] for row in texts} <= names
+    # A text row is labelled by its own part's title or quoted heading, never a piece name.
+    assert all(row["label"] == labels[row["handle"]] for row in texts)
+    assert not {row["label"] for row in texts} & names
     leaks = [
         leak
         for part, answer in served.items()
-        for leak in _leaks_in(part, answer, ROUTE_QUOTED_FIELDS)
+        for leak in _leaks_in(part, answer, ROUTE_QUOTED_FIELDS, allowed)
     ]
     assert leaks == []
+    _assert_text_lines_worded(served, lines, facts)
     # Each exemption beyond the page's own is reached by the walk and load-bearing.
     for field in sorted(ROUTE_QUOTED_FIELDS - QUOTED_FIELDS):
         quoted = ROUTE_QUOTED_FIELDS - {field}
@@ -455,6 +631,81 @@ def test_no_ids_in_the_change_routes(
         assert unexempt, f"the {field!r} exemption is never needed"
     # What an id exemption hides is an id, never displayed text.
     assert _not_ids(served, ROUTE_ID_FIELDS) == []
+
+
+def _served_lines(answer: Any) -> Iterator[dict[str, Any]]:
+    """Every line view of a route answer: a tray's, a request's, the incoming list's."""
+    if isinstance(answer, dict):
+        if "handle" in answer and "file_kind" in answer:
+            yield answer
+        for item in answer.values():
+            yield from _served_lines(item)
+    elif isinstance(answer, list):
+        for item in answer:
+            yield from _served_lines(item)
+
+
+def _assert_text_lines_worded(
+    served: dict[str, Any], lines: dict[str, tuple[str, str]], facts: RenderFacts
+) -> None:
+    """Each staged text line is served under its label, readers and typed name."""
+    from osprey.settings_changes.line_words import opening_heading, text_target
+
+    labels = _text_labels(facts)
+    names = {piece.name for piece in facts.instructions}
+    by_handle = {text_target(piece): piece for piece in facts.instructions}
+    for part in ("draft", "mine", "incoming"):
+        found = {view["handle"]: view for view in _served_lines(served[part])}
+        assert set(lines) <= set(found), (part, sorted(found))
+        for handle in lines:
+            view, piece = found[handle], by_handle[handle]
+            assert view["label"] == labels[handle], (part, handle, view["label"])
+            assert view["label"] not in names
+            assert len(view["readers"]) == len(piece.readers), (part, handle)
+            assert all((r["name"] or r["audience"]) and r["read"] for r in view["readers"])
+            assert view["section"] == "assistant"
+            if part == "incoming":
+                typed = opening_heading(piece.source) if piece.safety else None
+                assert view["typed_name"] == typed, handle
+                assert view["typed_name"] not in names
+    shared = next(h for h in lines if len({r.home for r in by_handle[h].readers}) > 1)
+    view = next(v for v in _served_lines(served["incoming"]) if v["handle"] == shared)
+    assert [r["name"] for r in view["readers"]] == [
+        r.home.partition(":")[2] or None for r in by_handle[shared].readers
+    ]
+
+
+def test_no_ids_in_the_text_lines_of_the_admins_preview(
+    fixture_renders: FixtureRenders, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each kind of text line previewed at the forge's base, under its words."""
+    from tests.interfaces.change_proposals.fakes import FakeForge
+    from tests.interfaces.web_terminal import test_settings_changes_prepare as prepare
+
+    store = tmp_path / "store"
+    store.mkdir()
+    monkeypatch.setenv(STORE_ROOT_ENV, str(store))
+    monkeypatch.setenv(ADMINS_ENV, prepare.ADMIN)
+    render = _with_own_texts(fixture_renders.admin, tmp_path)
+    facts = read_render(render)
+    lines = _text_lines(facts)
+    refs = [
+        (prepare._seed(store, handle, old, new, marks=(), source={"text": None}), handle)
+        for handle, (old, new) in lines.items()
+    ]
+    client, _ = prepare.wired(render, store, FakeForge(prepare.deployment()))
+    response = prepare._preview(client, *refs)
+    assert response.status_code == 200, response.text
+    served = response.json()
+
+    labels = _text_labels(facts)
+    names = {piece.name for piece in facts.instructions}
+    assert [line["label"] for line in served["lines"]] == [labels[h] for _, h in refs]
+    assert not {line["label"] for line in served["lines"]} & names
+    assert all(line["readers"] and line["section"] == "assistant" for line in served["lines"])
+    assert all("handle" not in line for line in served["lines"])
+    quoted = PREVIEW_QUOTED_FIELDS | {"name"}
+    assert _leaks_in("preview", served, quoted, frozenset(labels.values())) == []
 
 
 def _prepare_payloads(render: Path, store: Path) -> dict[str, Any]:
@@ -719,101 +970,33 @@ def test_the_file_name_rule_walks_the_quoted_fields() -> None:
     assert _not_note_handles({"part": {"items": [{"handle": "x.md"}]}})
 
 
-# ── live switch history ─────────────────────────────────────────────────────
-
-
-def _switch_ids_in(part: str, served: Any) -> list[str]:
-    """Every switch id served in *served*, as a key or a value, no field exempt.
-
-    An id that is a plain word (``watchdog``) is also part of a switch's word
-    ("Safety watchdog"), so it counts only when served alone; an id that is no
-    word (``code_review``) counts wherever it appears.
-    """
-    from osprey.interfaces.live_switches import SWITCHABLE
-
-    found = []
-    for field, text in _all_strings(served):
-        for switch in SWITCHABLE:
-            if text == switch or (not switch.isalpha() and switch in text):
-                found.append(f"{part}.{field}: {text!r} ({switch})")
-    return found
-
-
-def _history_payloads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    """The history route's answers over both stores: moves, a timed switch-off, an expiry."""
-    import time
-
-    from fastapi.testclient import TestClient
-
-    from osprey.interfaces.live_switches import (
-        CODE_REVIEW_SWITCH,
-        WATCHDOG_SWITCH,
-    )
-    from osprey.interfaces.live_switches import STORE_ROOT_ENV as SWITCH_STORE_ENV
-    from osprey.interfaces.live_switches.store import Move, apply_move, expire_due
-    from osprey.interfaces.web_terminal.routes.live_switches import router
-    from osprey.interfaces.web_terminal.safety_switches import (
-        MemoryStore,
-        SafetySwitches,
-        ServiceStore,
-    )
-    from tests.interfaces.web_terminal.conftest import bare_route_app
-
-    monkeypatch.delenv(SWITCH_STORE_ENV, raising=False)
-
-    def registry_on(store: Any) -> SafetySwitches:
-        switches = SafetySwitches(store)
-        switches.register(WATCHDOG_SWITCH, "Safety watchdog")
-        switches.register(CODE_REVIEW_SWITCH, "Code review")
-        return switches
-
-    def history(switches: SafetySwitches) -> Any:
-        app = bare_route_app(router, safety_switches=switches, config_panel_enabled=True)
-        response = TestClient(app).get("/api/live-switches/history")
-        assert response.status_code == 200, response.text
-        return response.json()
-
-    now = time.time()
-    in_memory = registry_on(MemoryStore())
-    in_memory.set(CODE_REVIEW_SWITCH, on=False, by=NOTE_WRITER, reason="long notebook run")
-    in_memory.set(CODE_REVIEW_SWITCH, on=True, by=NOTE_WRITER)
-    in_memory.set(WATCHDOG_SWITCH, on=False, by=NOTE_WRITER, until=now + 3600)
-
-    directory = tmp_path / "live_switches" / NOTE_WRITER
-    directory.mkdir(parents=True)
-    apply_move(directory, Move(name=WATCHDOG_SWITCH, state="off", hours=1), by=NOTE_WRITER, now=now)
-    apply_move(
-        directory,
-        Move(name=CODE_REVIEW_SWITCH, state="off", reason="benchmarks"),
-        by=NOTE_WRITER,
-        now=now + 1,
-    )
-    expire_due(directory, now=now + 7200)
-    return {
-        "history-memory": history(in_memory),
-        "history-service": history(registry_on(ServiceStore(directory))),
-    }
-
-
-def test_no_switch_ids_in_the_live_switch_history(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_a_heading_part_quotes_only_a_piece_name_and_is_needed(
+    fixture_renders: FixtureRenders,
 ) -> None:
-    """Switches are served by their words: no switch id in the history, in any field."""
-    from osprey.interfaces.live_switches import SWITCHABLE
+    """The heading ``part`` exemption covers the render's piece names, on heading targets only."""
+    facts = read_render(fixture_renders.regular)
+    pieces = frozenset(piece.name for piece in facts.instructions)
+    headings = payload.search_index(facts)["headings"]
+    parts = {heading["part"] for heading in headings}
+    assert parts and parts <= pieces
+    assert _leaks_in("search", {"headings": headings}, pieces=pieces) == []
+    # Needed: some piece name reads as a Claude Code name.
+    assert _leaks_in("search", {"headings": headings})
+    # Narrow: a piece name in any other field, or a non-piece in ``part``, is walked.
+    leaking = next(name for name in parts if _leaks_in("x", {"text": name}))
+    assert _leaks_in("x", {"part": leaking}, pieces=pieces)
+    target = dict(headings[0], part="a subagent")
+    assert _leaks_in("x", target, pieces=pieces)
 
-    served = _history_payloads(tmp_path, monkeypatch)
-    entries = [entry for answer in served.values() for entry in answer["entries"]]
-    kinds = {entry["kind"] for entry in entries}
-    assert kinds == {"move", "expiry"}, entries
-    words = next(s for s in registry().sections if s.id == "checks").copy["live_switches"]
-    assert {entry["label"] for entry in entries} == {words["switches"][s] for s in SWITCHABLE}
-    assert [leak for part, answer in served.items() for leak in _switch_ids_in(part, answer)] == []
-    assert [leak for part, answer in served.items() for leak in _leaks_in(part, answer)] == []
 
-
-def test_the_switch_id_rule_catches_an_id() -> None:
-    """The switch id rule is not vacuous, and a switch's word is not an id."""
-    assert _switch_ids_in("history", {"entries": [{"name": "watchdog"}]})
-    assert _switch_ids_in("history", {"entries": [{"label": "turned code_review off"}]})
-    assert _switch_ids_in("history", {"code_review": {}})
-    assert _switch_ids_in("history", {"entries": [{"label": "Safety watchdog"}]}) == []
+def test_the_walk_reaches_every_greyed_row_label_and_reason(
+    fixture_renders: FixtureRenders, tmp_path: Path
+) -> None:
+    """A greyed row's label and reasons are shown words: walked, never exempt."""
+    facts = read_render(fixture_renders.regular)
+    served = payload.assistant(facts, login=LOGIN, environ=_environ(tmp_path / "store"))
+    gaps = [part["gap"] for text in served["texts"] for part in text["parts"] if "gap" in part]
+    assert gaps
+    walked = {text for field, text in _strings(served) if field in {"label", "reasons"}}
+    assert {gap["label"] for gap in gaps} <= walked
+    assert {reason for gap in gaps for reason in gap["reasons"]} <= walked

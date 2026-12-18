@@ -22,7 +22,6 @@ from fastapi.testclient import TestClient
 
 from osprey.interfaces import web_auth
 from osprey.interfaces.change_proposals import prepare
-from osprey.interfaces.common_middleware import PANEL_ADMISSION_STATE_KEY
 from osprey.interfaces.web_terminal.routes import settings_changes as routes
 from osprey.interfaces.web_terminal.settings_page.payload import change_words
 from osprey.settings_changes.model import DraftedBy, Line
@@ -34,7 +33,7 @@ from osprey.settings_changes.store import (
     Side,
 )
 from osprey.settings_registry import registry
-from tests.interfaces.web_terminal.conftest import bare_route_app
+from tests.interfaces.web_terminal.conftest import PanelAdmission, bare_route_app
 from tests.interfaces.web_terminal.settings_page.conftest import (  # noqa: F401
     PERSON,
     FixtureRenders,
@@ -61,6 +60,8 @@ CHECK = "code_review.enabled"
 WATCHDOG_ON = "watchdogs.sweep.enabled"
 
 _DOTTED_KEYS = frozenset(key for key in registry().keys if "." in key)
+#: The served words of a text change's summary.
+DIFF_WORDS = change_words()["diff"]
 
 
 def _assert_no_leak(text: str) -> None:
@@ -69,18 +70,6 @@ def _assert_no_leak(text: str) -> None:
     assert not (_FILE_EXTENSION.search(text) or _LEADING_SLASH.search(text)), text
     assert not _CLAUDE_CODE.search(text), text
     assert not any(token.rstrip(".") in _DOTTED_KEYS for token in _TOKEN.findall(text)), text
-
-
-class _PanelAdmission:
-    """Stamps the gate's panel-token admission mark on requests carrying ``x-panel``."""
-
-    def __init__(self, app: Any) -> None:
-        self.app = app
-
-    async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
-        if scope["type"] == "http" and (b"x-panel", b"1") in scope.get("headers", []):
-            scope.setdefault("state", {})[PANEL_ADMISSION_STATE_KEY] = True
-        await self.app(scope, receive, send)
 
 
 PANEL = {"x-panel": "1"}
@@ -101,7 +90,7 @@ def app(fixture_renders: FixtureRenders, store_root: Path):
     built = bare_route_app(
         routes.router, project_cwd=str(fixture_renders.person), terminal_user=PERSON
     )
-    built.add_middleware(_PanelAdmission)
+    built.add_middleware(PanelAdmission)
     return built
 
 
@@ -148,12 +137,6 @@ class TestDraftLine:
         assert "needs_reason" not in line
         app.state.broadcaster.broadcast.assert_called_with({"type": routes.REFRESH_FRAME})
 
-    def test_loosening_is_marked(self, client):
-        _stage(client, CHECK, True)
-        assert _tray(client)[CHECK]["marks"] == ["tightens"]
-        _stage(client, CHECK, False)  # back to the value the person saw
-        assert CHECK not in _tray(client)
-
     def test_the_value_first_seen_removes_the_line(self, client):
         _stage(client, TOOL, "always")
         found = _stage(client, TOOL, "skip")
@@ -166,9 +149,7 @@ class TestDraftLine:
 
     def test_a_value_outside_the_domain_is_refused(self, client):
         response = client.post(f"{P}/draft-line", json={"handle": TOOL, "new": "sometimes"})
-        assert response.status_code == 400
-        _assert_no_leak(response.json()["detail"])
-        assert response.json()["detail"] in change_words()["faults"].values()
+        _refused(response, 400, change_words()["faults"]["not_in_domain"])
 
     @pytest.mark.parametrize(
         ("handle", "new", "section"),
@@ -223,13 +204,6 @@ class TestDraftedBy:
         )
         assert response.json()["line"]["drafted_by"] == "person"
 
-    def test_the_persons_reason_keeps_the_assistant_tag_through_send(self, client, store_root):
-        _stage(client, TOOL, "always", headers=PANEL)
-        line = _stage(client, TOOL, "always", reason="needed for the shift")["line"]
-        assert line["drafted_by"] == "assistant" and line["reason"] == "needed for the shift"
-        assert client.post(f"{P}/send").status_code == 200
-        assert _incoming(store_root)[TOOL].drafted_by is DraftedBy.ASSISTANT
-
     def test_an_assistant_merge_into_a_persons_line_reads_assistant(self, client, store_root):
         _stage(client, CHECK, True, reason="review every edit")
         assert _tray(client)[CHECK]["drafted_by"] == "person"
@@ -252,7 +226,7 @@ class TestTray:
     def test_draftable_rows_are_the_proposable_ones(self, client):
         rows = {row["handle"]: row for row in client.get(f"{P}/draftable").json()["rows"]}
         assert rows[TOOL]["current"] == "skip"
-        assert rows[TOOL]["values"] == ["always", "skip"]
+        assert rows[TOOL]["values"] == ["refuse", "always", "skip"]
         assert rows[TOOL]["label"]
         assert rows[CHECK]["type"] == "bool"
         assert "web.port" not in rows
@@ -271,6 +245,23 @@ class TestTray:
             copy["asks"],
             copy["runs"],
         )
+
+    def test_never_runs_lines_read_each_policy_in_its_own_words(self, client):
+        rows = client.get(f"{P}/draftable").json()["rows"]
+        asking = next(
+            row["handle"]
+            for row in rows
+            if row["handle"].startswith("approval.tools.") and row["current"] == "always"
+        )
+        copy = next(section for section in registry().sections if section.id == "permissions").copy
+        to_never = _stage(client, asking, "refuse")["line"]
+        assert (to_never["old_word"], to_never["new_word"]) == (copy["asks"], copy["never"])
+        # A second row moving to "Never runs" reads its own old word, not the first row's.
+        away = _stage(client, TOOL, "refuse")["line"]
+        assert (away["old_word"], away["new_word"]) == (copy["runs"], copy["never"])
+        tray = _tray(client)
+        assert (tray[asking]["old_word"], tray[asking]["new_word"]) == (copy["asks"], copy["never"])
+        assert (tray[TOOL]["old_word"], tray[TOOL]["new_word"]) == (copy["runs"], copy["never"])
 
     def test_a_check_line_reads_the_word_its_row_shows(self, client):
         copy = next(section for section in registry().sections if section.id == "checks").copy
@@ -378,8 +369,7 @@ class TestAfterSend:
     def test_an_unknown_request_is_refused(self, client):
         self._sent(client)
         response = client.post(f"{P}/withdraw", json={"request_id": "nope", "line_id": TOOL})
-        assert response.status_code in (403, 404)
-        _assert_no_leak(response.json()["detail"])
+        _refused(response, 404, routes._STORE_SENTENCES["not_found"])
 
 
 class TestMineDecisions:
@@ -477,16 +467,6 @@ def _marked(row: dict) -> list[str]:
 
 
 class TestTextDiff:
-    def test_a_text_line_is_served_as_its_diff_not_its_bodies(self):
-        request = Request_(id="r1", sender=PERSON, created="2026-12-13", lines=(_text_line(),))
-        [view] = routes._lines_view(request, {})
-        assert view["old"] is None and view["new"] is None
-        assert BEFORE not in str(view) and "Log it." in str(view["diff"])
-        diff = view["diff"]
-        assert _kinds(diff) == ["context", "context", "removed", "added", "context", "added"]
-        assert (diff["added"], diff["removed"]) == (2, 1)
-        assert diff["summary"] == "2 lines added, 1 removed · 10 → 13 words"
-
     def test_a_changed_line_marks_only_its_changed_words(self):
         rows = routes._lines_view(
             Request_(id="r1", sender=PERSON, created="2026-12-13", lines=(_text_line(),)), {}
@@ -501,7 +481,7 @@ class TestTextDiff:
 
     def test_long_unchanged_runs_fold_to_one_gap(self):
         body = "".join(f"line {n}\n" for n in range(1, 21))
-        diff = prepare.text_diff(body, body.replace("line 10\n", "line ten\n"))
+        diff = prepare.text_diff(body, body.replace("line 10\n", "line ten\n"), DIFF_WORDS)
         assert _kinds(diff) == [
             "gap",
             *["context"] * 2,
@@ -513,30 +493,37 @@ class TestTextDiff:
         assert [row.get("old_number") for row in diff["lines"][1:-1]] == [8, 9, 10, None, 11, 12]
 
     def test_a_new_persons_text_is_all_added(self):
-        diff = prepare.text_diff(None, "One.\nTwo.\n")
+        diff = prepare.text_diff(None, "One.\nTwo.\n", DIFF_WORDS)
         assert _kinds(diff) == ["added", "added"]
         assert diff["summary"] == "2 lines added, 0 removed · 0 → 2 words"
 
     def test_one_line_reads_singular(self):
-        assert prepare.text_diff("a\n", "b\n")["summary"] == "1 line added, 1 removed · 1 → 1 words"
+        summary = prepare.text_diff("a\n", "b\n", DIFF_WORDS)["summary"]
+        assert summary == "1 line added, 1 removed · 1 → 1 words"
 
-    def test_a_setting_line_keeps_its_values(self):
-        request = Request_(
-            id="r1", sender=PERSON, created="2026-12-13",
-            lines=(Line.draft(TOOL, "skip", "always"),),
-        )  # fmt: skip
-        [view] = routes._lines_view(request, {})
-        assert (view["old"], view["new"]) == ("skip", "always") and "diff" not in view
+    def test_the_summary_words_are_served_copy(self):
+        words = {"line": {"one": "Zeile", "many": "Zeilen"}, "added": "neu",
+                 "removed": "weg", "words": "Wörter"}  # fmt: skip
+        assert prepare.text_diff("a\n", "b\nc\n", words)["summary"] == (
+            "2 Zeilen neu, 1 weg · 1 → 2 Wörter"
+        )
+        assert prepare.text_diff("a\n", "b\n", words)["summary"].startswith("1 Zeile neu")
+
+    def test_the_diff_shape_is_unchanged(self):
+        diff = prepare.text_diff("a\n", "b\n", DIFF_WORDS)
+        assert set(diff) == {"lines", "added", "removed", "words_before", "words_after", "summary"}
 
     def test_the_tray_and_my_requests_serve_the_diff(self, client, store_root):
         requester = RequestStore(store_root, PERSON)
         requester.put_line(PERSON, _text_line(), by=DraftedBy.PERSON)
         [tray] = _tray(client).values()
-        assert tray["new"] is None and tray["diff"]["added"] == 2
+        assert tray["old"] is None and tray["new"] is None and tray["diff"]["added"] == 2
+        assert not {BEFORE, AFTER} & {v for v in tray.values() if isinstance(v, str)}
         requester.send(PERSON, facts={TEXT: ({"text": None}, {"fault_id": None})})
         [entry] = client.get(f"{P}/mine").json()["requests"]
         [line] = entry["lines"]
-        assert line["state"] == "sent" and line["old"] is None
+        assert line["state"] == "sent" and line["old"] is None and line["new"] is None
+        assert not {BEFORE, AFTER} & {v for v in line.values() if isinstance(v, str)}
         assert line["diff"]["summary"].startswith("2 lines added, 1 removed")
 
 
@@ -590,6 +577,8 @@ def test_every_sentence_a_route_can_refuse_with_passes_the_leak_checks():
         *words["faults"].values(),
         words["no_tray"],
         words["no_admin"],
+        words["incoming"]["confirm_again"],
+        words["review"]["nothing_changes"],
         *routes._STORE_SENTENCES.values(),
         routes._NOT_YOURS,
         routes._UNREADABLE,

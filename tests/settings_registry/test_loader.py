@@ -633,9 +633,10 @@ def test_notes_have_a_live_family(packaged) -> None:
 
 def test_the_live_switch_words(packaged) -> None:
     live = _section_copy(packaged, "checks")["live_switches"]
-    assert live["label"] == "Live switches"
-    assert set(live["switches"]) == {"code_review", "watchdog"}
-    assert set(live["meanwhile"]) == set(live["switches"])
+    assert live["live"] == "live"
+    assert live["for_my_login"] == "Off for my login"
+    assert set(live["meanwhile"]) == {"code_review", "watchdog"}
+    assert {"turn_off", "turn_on"} <= set(live)
     dialog = live["dialog"]
     assert dialog["optional"] == "(optional)"
     assert {"reason", "hours", "turn_off", "cancel"} <= set(dialog)
@@ -646,7 +647,6 @@ def test_the_live_switch_words(packaged) -> None:
         "unreachable": "The live switches could not be reached, so nothing was changed.",
         "unreadable": "The live switches could not be read, so nothing was changed.",
     }
-    assert live["history"]["came_back"] == "came back on by itself"
 
 
 def test_the_notes_words(packaged) -> None:

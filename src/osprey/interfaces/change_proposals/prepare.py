@@ -47,9 +47,11 @@ from osprey.repo_layout import display_path
 from osprey.settings_changes.handles import (
     LIMITS,
     SKILLS,
+    TEXT,
     WATCHDOG,
     FileKind,
     handle_of,
+    text_handle_of,
 )
 from osprey.settings_changes.judge import (
     Fault,
@@ -58,6 +60,7 @@ from osprey.settings_changes.judge import (
     key_type,
     verdict_of,
 )
+from osprey.settings_changes.line_words import LineWords, base_row, line_words
 from osprey.settings_changes.marks import MarkContext, handle_fields, mark_of, mark_of_limit
 from osprey.settings_changes.model import (
     Decision,
@@ -273,6 +276,33 @@ def _recorded(located: Located) -> Any:
     return located.line.source_fact
 
 
+#: The limits fields the build fills in where a record leaves them out:
+#: ``writable`` from the bounds and the channel, ``confirm`` from the channel.
+_BUILT_LIMIT_FIELDS = ("writable", "confirm")
+
+
+def _comparable(line: Line, recorded: Any, tree: BaseTree) -> Any:
+    """``recorded`` with only what the base's limits record states left to compare.
+
+    A render records a limits line's base as its table serves the entry: each
+    field the record leaves out is the value the build gave it, and ``confirm``
+    is not served at all. Such a field says nothing the record can be held to,
+    so it is taken from the base record; a field both state is compared.
+    """
+    found = handle_of(line.handle)
+    if found is None or found[0] is not LIMITS or not isinstance(recorded, Mapping):
+        return recorded
+    entry = recorded.get("entry")
+    record = limits_entries(tree).get(found[1])
+    if not isinstance(entry, Mapping) or not isinstance(record, Mapping):
+        return recorded
+    kept = dict(entry)
+    for name in _BUILT_LIMIT_FIELDS:
+        if record.get(name) is None or name not in entry:
+            kept[name] = record.get(name)
+    return {**recorded, "entry": kept}
+
+
 def judged(reg: SettingsRegistry, located: Located, tree: BaseTree) -> dict[str, Any]:
     """One line as the preview answers it."""
     line = located.line
@@ -286,7 +316,7 @@ def judged(reg: SettingsRegistry, located: Located, tree: BaseTree) -> dict[str,
         "file": relative,
         "change": "replaced" if tree.exists(relative) else "added",
         "base": fact,
-        "moved": moved(line, _recorded(located), fact, located.sender),
+        "moved": moved(line, _comparable(line, _recorded(located), tree), fact, located.sender),
         "marks": recomputed_marks(reg, line, fact, tree),
         "refusal": None if refusal is None else verdict_of(refusal),
     }
@@ -365,11 +395,7 @@ def _diff_row(kind: str, text: str, old: int | None, new: int | None) -> dict[st
     }
 
 
-def _plural(count: int, noun: str) -> str:
-    return f"{count} {noun}{'' if count == 1 else 's'}"
-
-
-def text_diff(old: str | None, new: str | None) -> dict[str, Any]:
+def text_diff(old: str | None, new: str | None, words: Mapping[str, Any]) -> dict[str, Any]:
     """An instruction text's change as one column, line by line.
 
     ``lines`` is the unified diff of ``old`` to ``new`` in reading order: each
@@ -381,7 +407,8 @@ def text_diff(old: str | None, new: str | None) -> dict[str, Any]:
     lines more than :data:`_DIFF_CONTEXT` away from a change fold into one
     ``gap`` row. ``added`` and ``removed`` count lines, ``words_before`` and
     ``words_after`` count words, and ``summary`` says the change in a few
-    words. A missing text is an empty one.
+    of ``words`` (``change_copy.diff``: ``line`` by number, ``added``,
+    ``removed`` and ``words``). A missing text is an empty one.
     """
     a, b = (old or "").splitlines(), (new or "").splitlines()
     rows: list[dict[str, Any]] = []
@@ -416,8 +443,9 @@ def text_diff(old: str | None, new: str | None) -> dict[str, Any]:
         "words_before": before,
         "words_after": after,
         "summary": (
-            f"{_plural(added_count, 'line')} added, {removed_count} removed"
-            f" · {before} → {after} words"
+            f"{added_count} {words['line']['one' if added_count == 1 else 'many']}"
+            f" {words['added']}, {removed_count} {words['removed']}"
+            f" · {before} → {after} {words['words']}"
         ),
     }
 
@@ -445,11 +473,41 @@ def _value(value: Any) -> str:
     return code(yaml.safe_dump(thaw(value), default_flow_style=True).strip().removesuffix("..."))
 
 
+def text_words(located: Sequence[Located], tree: BaseTree) -> dict[str, LineWords]:
+    """The words of every text line in ``located``, from the base before it changes.
+
+    A text is read from its deployment file when the base has one, else from
+    OSPREY's installed source; a deployment's own piece is loaded from the
+    base as the build loads it. Call before the lines are written into ``tree``.
+    """
+    found: dict[str, LineWords] = {}
+    for item in located:
+        handle = item.line.handle
+        text = text_handle_of(handle)
+        if text is None or handle in found:
+            continue
+        relative = target_file(item.line, item.sender)
+        own = tree.text(relative) if tree.exists(relative) else None
+        row = base_row(text[1], own, tree.root) if text[0] is TEXT else None
+        words = line_words(handle, row)
+        if words is not None:
+            found[handle] = words
+    return found
+
+
+def _text_entry(words: LineWords, change: str, read_by: str) -> list[str]:
+    """A text line's first entry parts: its label and change, then who reads it."""
+    label = clean_line(words.label, _TEXT_LIMIT)
+    readers = "; ".join(clean_line(phrase, _TEXT_LIMIT) for phrase in words.reader_words())
+    return [f"**{label}**: {change}", *([f"{read_by} {readers}"] if readers else [])]
+
+
 def pull_request_text(
     reg: SettingsRegistry,
     located: Sequence[Located],
     files: Mapping[str, str],
     place: Place,
+    texts: Mapping[str, LineWords] | None = None,
 ) -> tuple[str, str]:
     """The pull request's title and description.
 
@@ -458,9 +516,12 @@ def pull_request_text(
     setting, old and new value (for an instruction text, the size of its
     change only: its words are the pull request's file diff), marks, sender, whether the assistant drafted
     it, the accepting admin and, when the line has one, its reason as inert
-    quoted text; a line without a reason has nothing under it. Every word
-    around them is the manifest's copy.
+    quoted text; a line without a reason has nothing under it. An instruction
+    text is named by its words in *texts* (:func:`text_words`): its plain
+    title or quoted heading, then every reader. Every word around them is the
+    manifest's copy.
     """
+    texts = texts or {}
     copy = _copy()
     words = copy["pull_request"]
     mark_words = copy["marks"]
@@ -479,11 +540,16 @@ def pull_request_text(
             marked = [mark_words[mark] for mark in CHANGE_MARKS if mark in marks]
             if FileKind(line.file_kind) is FileKind.AGENT:
                 # A text is named with the size of its change; the words are the file diff's.
-                change = text_diff(line.old, line.new)["summary"]
+                change = text_diff(line.old, line.new, copy["diff"])["summary"]
             else:
                 change = f"{_value(line.old)} → {_value(line.new)}"
+            words_of_text = texts.get(line.handle)
             parts = [
-                f"**{_label(reg, line.handle)}**: {change}",
+                *(
+                    _text_entry(words_of_text, change, words["entry"]["read_by"])
+                    if words_of_text is not None
+                    else [f"**{_label(reg, line.handle)}**: {change}"]
+                ),
                 *marked,
                 f"{words['entry']['sent_by']} {code(item.sender, 64)}",
             ]
@@ -674,13 +740,14 @@ def prepare(
     refused = [result for result in results if result["refusal"] is not None]
     if refused:
         raise Refused(422, "refused", "a line is refused; nothing was opened", refused)
+    texts = text_words(located, tree)
     changed = _apply(located, tree)
     errors = _bounded_checks(tree, changed)
     if errors:
         raise Refused(
             422, "build_refused", "the build refuses the change: " + " ".join(errors), lines
         )
-    title, description = pull_request_text(reg, located, changed, place)
+    title, description = pull_request_text(reg, located, changed, place, texts)
     files = {place.repo_path(relative): (tree.root / relative).read_bytes() for relative in changed}
     if budget.spent:
         raise Refused(504, "timed_out", "preparing timed out; nothing was opened", lines)

@@ -127,6 +127,7 @@ from osprey.settings_changes.handles import (
     FileKind,
     base_source_of,
     handle_of,
+    text_handle_of,
 )
 from osprey.settings_changes.judge import (
     ChangeFacts,
@@ -138,6 +139,12 @@ from osprey.settings_changes.judge import (
     needs_typed_name,
     refusal_of_verdict,
     verdict_of,
+)
+from osprey.settings_changes.line_words import (
+    LineWords,
+    line_words,
+    text_target,
+    typed_matches,
 )
 from osprey.settings_changes.marks import (
     MarkContext,
@@ -380,17 +387,24 @@ def _sections(
 
 def _draftable(facts: RenderFacts, login: str) -> dict[str, dict[str, Any]]:
     """Handle -> the row this login may propose, as the page builds it."""
-    return _draftable_in(_sections(facts, login))
+    return _draftable_in(_sections(facts, login), _text_words(facts))
 
 
-def _draftable_in(sections: Mapping[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    """Handle -> the row this login may propose, in the sections given."""
+def _draftable_in(
+    sections: Mapping[str, dict[str, Any]], texts: TextWords | None = None
+) -> dict[str, dict[str, Any]]:
+    """Handle -> the row this login may propose, in the sections given.
+
+    With ``texts``, a text row is served under its line words (label,
+    readers, section and reach), never under its piece name.
+    """
     rows: dict[str, dict[str, Any]] = {}
     for section in sections.values():
         for label, row in _changes_in(section):
             change = row["change"]
             handle = change.get("handle")
             if change.get("may_propose") is True and isinstance(handle, str):
+                words = texts(handle) if texts is not None else None
                 rows.setdefault(
                     handle,
                     {
@@ -399,13 +413,55 @@ def _draftable_in(sections: Mapping[str, dict[str, Any]]) -> dict[str, dict[str,
                         "type": change.get("type"),
                         "values": change.get("values") or [],
                         "current": change.get("current"),
+                        **(words.view() if words is not None else {}),
                     },
                 )
     return rows
 
 
-#: The approval policy that runs an action without asking; every other policy asks.
-_SKIP_POLICY: Final = "skip"
+#: The line words of a handle, ``None`` for a handle that names no text.
+TextWords = Callable[[str], LineWords | None]
+
+
+def _text_words(facts: RenderFacts | None) -> TextWords:
+    """The line words of each text handle, from the render's pieces record.
+
+    A handle the record has no row for (another login's own text, a piece this
+    render does not place) is worded from OSPREY's catalog.
+    """
+    rows = (
+        {}
+        if facts is None
+        else {text_target(piece): piece for piece in facts.instructions if piece.kind == "authored"}
+    )
+    found: dict[str, LineWords | None] = {}
+
+    def of(handle: str) -> LineWords | None:
+        if text_handle_of(handle) is None:
+            return None
+        if handle not in found:
+            found[handle] = line_words(handle, rows.get(handle))
+        return found[handle]
+
+    return of
+
+
+def _readable_facts(request: Request) -> RenderFacts | None:
+    """This terminal's render facts; ``None`` when the render cannot be read.
+
+    Its readers only decorate lines (their words, their flags); a line still
+    prints without them.
+    """
+    try:
+        return _facts(request)
+    except Exception:  # a lost decoration never fails the read
+        logger.warning("settings-changes render unavailable for line decorations", exc_info=True)
+        return None
+
+
+def _texts_for(request: Request) -> TextWords:
+    """This terminal's line words; catalog words alone when the render cannot be read."""
+    return _text_words(_readable_facts(request))
 
 
 def _value_words_in(
@@ -413,20 +469,15 @@ def _value_words_in(
 ) -> dict[str, Callable[[Any], str | None]]:
     """Handle -> the words its row shows for a value, in the sections given.
 
-    A permission row reads its policy in the words every permission row is
-    served with (asks or runs, by whether the policy skips asking); any other
-    row has only the word it shows for its current value. A value no row has
-    a word for reads ``None``.
+    A permission row reads its policy in the words the permissions section
+    serves for each policy value; any other row has only the word it shows for
+    its current value. A value no row has a word for reads ``None``.
     """
     permissions = sections.get("permissions") or {}
-    asks: dict[bool, str] = {}
-    for group in permissions.get("groups") or ():
-        for row in group.get("rows") or ():
-            if isinstance(row.get("value"), str):
-                asks.setdefault(row.get("asks") is True, row["value"])
+    served: Mapping[str, str] = permissions.get("policy_words") or {}
 
     def policy(value: Any) -> str | None:
-        return asks.get(value != _SKIP_POLICY) if isinstance(value, str) else None
+        return served.get(value) if isinstance(value, str) else None
 
     words: dict[str, Callable[[Any], str | None]] = {}
     for _label, found in _changes_in(permissions):
@@ -465,19 +516,41 @@ def _words_for(request: Request, login: str) -> dict[str, Callable[[Any], str | 
 def _row(
     facts: RenderFacts, login: str, handle: str, sections: Mapping[str, dict[str, Any]]
 ) -> dict[str, Any] | None:
-    """The draftable row of ``handle`` in ``sections``; a channel the limits table lacks is paged for."""
+    """The draftable row of ``handle`` in ``sections``.
+
+    A channel the limits table lacks is looked up by its exact name: a database
+    channel, or one single name the database does not have, is a new limits
+    entry; a name that makes several channels is no row.
+    """
     found = _draftable_in(sections).get(handle)
     if found is not None:
         return found
     target = handle_of(handle)
     if target is None or target[0] is not LIMITS:
         return None
-    page = payload.not_listed(facts, query=target[1], offset=0, login=login, environ=os.environ)
-    for label, row in _changes_in(page):
-        change = row["change"]
-        if change.get("handle") == handle and change.get("may_propose") is True:
-            return {"handle": handle, "label": label, "current": change.get("current")}
-    return None
+    row = payload.unlisted_channel(facts, target[1], login=login, environ=os.environ)
+    change = (row or {}).get("change") or {}
+    if row is None or change.get("handle") != handle or change.get("may_propose") is not True:
+        return None
+    return {"handle": handle, "label": row["name"], "current": change.get("current")}
+
+
+#: The unknown-channel flag of a handle, ``None`` for any handle but a limits
+#: entry of a channel neither the limits table nor the channel database has.
+ChannelFlags = Callable[[str], str | None]
+
+
+def _channel_flags(facts: RenderFacts | None) -> ChannelFlags:
+    """Each limits handle's unknown-channel flag over ``facts``; none without a render."""
+
+    def flag(handle: str) -> str | None:
+        found = handle_of(handle)
+        if facts is None or found is None or found[0] is not LIMITS:
+            return None
+        row = payload.unlisted_channel(facts, found[1])
+        return None if row is None else row["unknown"]
+
+    return flag
 
 
 # -- marks and facts ------------------------------------------------------------
@@ -520,6 +593,8 @@ def _lines_view(
     request: Request_,
     words: Mapping[str, Callable[[Any], str | None]],
     states: Mapping[str, str] | None = None,
+    texts: TextWords | None = None,
+    flags: ChannelFlags | None = None,
 ) -> list[dict[str, Any]]:
     """The request's lines as JSON, each with its state when ``states`` is given.
 
@@ -527,22 +602,43 @@ def _lines_view(
     the page's row shows, ``None`` where the row has no word for one. An
     instruction text's line carries ``diff`` in place of its ``old`` and
     ``new`` (both ``None``; the bodies stay in the store): the one-column,
-    line-by-line change of :func:`~osprey.interfaces.change_proposals.prepare.text_diff`.
+    line-by-line change of :func:`~osprey.interfaces.change_proposals.prepare.text_diff`
+    summed up in the served ``diff`` words;
+    and its line words (``label``, ``readers``, ``section``, ``reach``).
+    With ``flags``, a limits line carries ``unknown``: the unknown-channel
+    flag of a channel neither the table nor the channel database has, else
+    ``None``.
     """
+    texts = texts or _text_words(None)
+    diff_words = _words()["diff"]
     views = []
     for view, line in zip(dump_request(request)["lines"], request.lines, strict=True):
         if FileKind(line.file_kind) is FileKind.AGENT:
-            view["diff"] = text_diff(line.old, line.new)
+            view["diff"] = text_diff(line.old, line.new, diff_words)
             view["old"] = view["new"] = None
+            text = texts(line.handle)
+            if text is not None:
+                view.update(text.view())
         word = words.get(line.handle)
         view["old_word"] = word(view["old"]) if word is not None else None
         view["new_word"] = (
             word(view["new"]) if word is not None and view["new"] is not None else None
         )
+        if flags is not None and FileKind(line.file_kind) is FileKind.LIMITS:
+            view["unknown"] = flags(line.handle)
         if states is not None:
             view["state"] = states[line.id]
         views.append(view)
     return views
+
+
+def _request_view(request: Request_, texts: TextWords) -> dict[str, Any]:
+    """A request as JSON; its lines as :func:`_lines_view` serves them.
+
+    An instruction text's bodies stay in the store: its line serves its diff
+    and its line words.
+    """
+    return {**dump_request(request), "lines": _lines_view(request, {}, texts=texts)}
 
 
 # -- routes ---------------------------------------------------------------------
@@ -614,7 +710,11 @@ async def post_draft_line(body: DraftLineBody, request: Request) -> dict[str, An
     tray = store.draft(login)
     assert tray is not None
     words = _value_words_in(sections)
-    view = next(v for v in _lines_view(tray, words) if v["id"] == written.id)
+    view = next(
+        v
+        for v in _lines_view(tray, words, texts=_text_words(facts), flags=_channel_flags(facts))
+        if v["id"] == written.id
+    )
     return {"line": view, "removed": False}
 
 
@@ -624,7 +724,17 @@ async def get_draft(request: Request) -> dict[str, Any]:
     store, login = _store(request)
     with _store_errors():
         staged = store.draft(login)
-    return {"lines": _lines_view(staged, _words_for(request, login)) if staged is not None else []}
+    if staged is None:
+        return {"lines": []}
+    facts = _readable_facts(request)
+    return {
+        "lines": _lines_view(
+            staged,
+            _words_for(request, login),
+            texts=_text_words(facts),
+            flags=_channel_flags(facts),
+        )
+    }
 
 
 @router.delete(f"{PREFIX}/draft/{{line_id:path}}")
@@ -665,7 +775,7 @@ async def post_send(request: Request) -> dict[str, Any]:
     with _store_errors():
         sent = store.send(login, facts=recorded)
     _broadcast(request)
-    return {"request": dump_request(sent)}
+    return {"request": _request_view(sent, _text_words(facts))}
 
 
 @router.post(f"{PREFIX}/withdraw")
@@ -682,11 +792,12 @@ def _filed_lines(
     entry: Filed,
     words: Mapping[str, Callable[[Any], str | None]],
     decorate: Callable[[Filed, Line, dict[str, Any]], dict[str, Any]],
+    texts: TextWords | None = None,
 ) -> list[dict[str, Any]]:
     """Each line of a filed request as served, with its state, then *decorate*'s fields."""
     lines = entry.request.lines
     views = _lines_view(
-        entry.request, words, {line.id: entry.state(line.id).value for line in lines}
+        entry.request, words, {line.id: entry.state(line.id).value for line in lines}, texts
     )
     return [decorate(entry, line, view) for line, view in zip(lines, views, strict=True)]
 
@@ -707,12 +818,13 @@ async def get_mine(request: Request) -> dict[str, Any]:
     with _store_errors():
         filed = store.mine(login)
     words = _words_for(request, login)
+    texts = _texts_for(request)
     return {
         "requests": [
             {
                 "id": entry.request.id,
                 "created": entry.request.created,
-                "lines": _filed_lines(entry, words, _mine_line),
+                "lines": _filed_lines(entry, words, _mine_line, texts),
             }
             for entry in filed
         ]
@@ -783,8 +895,15 @@ def _incoming(store: RequestStore) -> tuple[Filed, ...]:
         return store.incoming()
 
 
-def _name_of(handle: str) -> str:
-    """The name the admin types to accept a strict line on ``handle``."""
+def _name_of(handle: str, texts: TextWords | None = None) -> str:
+    """The name the admin types to accept a strict line on ``handle``.
+
+    A text line's name is its line words' typed name: the part's plain title
+    or opening heading, never its piece name.
+    """
+    text = (texts or _text_words(None))(handle)
+    if text is not None:
+        return text.typed_name or text.label
     row = registry().keys.get(handle)
     if row is not None and row.label:
         return row.label
@@ -794,10 +913,13 @@ def _name_of(handle: str) -> str:
     return handle.rsplit(".", 1)[-1]
 
 
-def _typed(line: Line, typed: str) -> bool:
+def _typed(line: Line, typed: str, texts: TextWords | None = None) -> bool:
     if not needs_typed_name(registry(), line):
         return True
-    return typed.strip().casefold() == _name_of(line.handle).casefold()
+    name = _name_of(line.handle, texts)
+    if text_handle_of(line.handle) is not None:
+        return typed_matches(typed, name)
+    return typed.strip().casefold() == name.casefold()
 
 
 def _holding(filed: tuple[Filed, ...]) -> set[tuple[str, str]]:
@@ -870,11 +992,16 @@ def _confirmed(base: _Base, confirmed: Any) -> bool:
 
 
 def _accept_refusal(
-    line: Line, sender: str, base: _Base, held: set[tuple[str, str]], typed: str
+    line: Line,
+    sender: str,
+    base: _Base,
+    held: set[tuple[str, str]],
+    typed: str,
+    texts: TextWords | None = None,
 ) -> HTTPException | None:
     """Why ``line``, re-marked by ``base``, may not be accepted now, if it may not."""
     remarked = dataclasses.replace(line, marks=base.marks)
-    if not _typed(remarked, typed):
+    if not _typed(remarked, typed, texts):
         return _refuse(409, _TYPE_NAME)
     if conflict_key(line, sender) in held:
         return _refuse(409, _CONFLICT)
@@ -1017,10 +1144,16 @@ async def _accept_base(
     return _seen_base(previewed)
 
 
-def _label_of(handle: Any) -> str:
-    """The row label a line on ``handle`` is shown under, never the handle itself."""
+def _label_of(handle: Any, texts: TextWords | None = None) -> str:
+    """The row label a line on ``handle`` is shown under, never the handle itself.
+
+    A text line is shown under its line words' label, never its piece name.
+    """
     if not isinstance(handle, str):
         return ""
+    text = (texts or _text_words(None))(handle)
+    if text is not None:
+        return text.label
     row = registry().keys.get(handle)
     if row is not None and row.label:
         return row.label
@@ -1031,15 +1164,22 @@ def _label_of(handle: Any) -> str:
     return payload.humanize(handle.rsplit(".", 1)[-1])
 
 
-def _preview_view(seen: Mapping[str, Any]) -> dict[str, Any]:
-    """One previewed line as the admin's page reads it, under its row label."""
+def _preview_view(seen: Mapping[str, Any], texts: TextWords | None = None) -> dict[str, Any]:
+    """One previewed line as the admin's page reads it, under its row label.
+
+    A text line carries its line words (``label``, ``readers``, ``section``,
+    ``reach``).
+    """
     refusal = refusal_of_verdict(seen.get("refusal"))
     found_marks = seen.get("marks")
     marks = found_marks if isinstance(found_marks, list) else []
+    # A line's id is its handle.
+    handle = seen.get("line")
+    text = (texts or _text_words(None))(handle) if isinstance(handle, str) else None
     return {
+        **(text.view() if text is not None else {}),
         "request_id": seen.get("request_id"),
-        # A line's id is its handle.
-        "label": _label_of(seen.get("line")),
+        "label": _label_of(handle, texts),
         "sender": seen.get("sender"),
         "state": seen.get("state"),
         "file": seen.get("file"),
@@ -1217,10 +1357,12 @@ async def _propose(request: Request, store: RequestStore, login: str, group: _Gr
     return _Outcome("moved", moved=tuple(moved))
 
 
-def _incoming_line(entry: Filed, line: Line, view: dict[str, Any]) -> dict[str, Any]:
+def _incoming_line(
+    entry: Filed, line: Line, view: dict[str, Any], texts: TextWords | None = None
+) -> dict[str, Any]:
     reg = registry()
     refusal = judge_at_accept(reg, line)
-    view["typed_name"] = _name_of(line.handle) if needs_typed_name(reg, line) else None
+    view["typed_name"] = _name_of(line.handle, texts) if needs_typed_name(reg, line) else None
     view["accept_all_skips"] = left_by_accept_all(reg, line)
     view["refusal"] = _words()["faults"][refusal.fault_id.value] if refusal else None
     decision = entry.decision(line.id)
@@ -1233,13 +1375,18 @@ async def get_incoming(request: Request) -> dict[str, Any]:
     """Every login's sent requests, oldest first, each line as the admin decides it."""
     store, login = _admin(request)
     words = _words_for(request, login)
+    texts = _texts_for(request)
+
+    def decorate(entry: Filed, line: Line, view: dict[str, Any]) -> dict[str, Any]:
+        return _incoming_line(entry, line, view, texts)
+
     return {
         "requests": [
             {
                 "id": entry.request.id,
                 "sender": entry.request.sender,
                 "created": entry.request.created,
-                "lines": _filed_lines(entry, words, _incoming_line),
+                "lines": _filed_lines(entry, words, decorate, texts),
             }
             for entry in _incoming(store)
         ]
@@ -1260,7 +1407,9 @@ async def post_accept(body: AcceptBody, request: Request) -> Any:
     base = await _accept_base(request, entry.request.id, login, line, line.source_fact)
     if not _confirmed(base, body.base_fact):
         return _moved(base)
-    refused = _accept_refusal(line, entry.request.sender, base, _holding(filed), body.typed_name)
+    refused = _accept_refusal(
+        line, entry.request.sender, base, _holding(filed), body.typed_name, _texts_for(request)
+    )
     if refused is not None:
         raise refused
     _decide(
@@ -1374,7 +1523,9 @@ async def post_send_and_accept(body: SendAcceptBody, request: Request) -> Any:
     base = await _accept_base(request, staged.id, login, line, drafted_on, facts)
     if not _confirmed(base, body.base_fact):
         return _moved(base)
-    refused = _accept_refusal(line, login, base, _holding(_incoming(store)), body.typed_name)
+    refused = _accept_refusal(
+        line, login, base, _holding(_incoming(store)), body.typed_name, _text_words(facts)
+    )
     if refused is not None:
         raise refused
     source_fact = drafted_on if base.fact == UNCHECKED else base.fact
@@ -1390,7 +1541,7 @@ async def post_send_and_accept(body: SendAcceptBody, request: Request) -> Any:
             marks=base.marks,
         )
     _broadcast(request)
-    return {"request": dump_request(sent), "accepted": decision.line}
+    return {"request": _request_view(sent, _text_words(facts)), "accepted": decision.line}
 
 
 class LineRef(BaseModel):
@@ -1421,7 +1572,8 @@ async def post_preview(body: LinesBody, request: Request) -> dict[str, Any]:
     seen = await _preview(request, refs)
     if seen is None:
         raise _refuse(409, _words()["no_forge"])
-    return {"lines": [_preview_view(seen[ref]) for ref in refs]}
+    texts = _texts_for(request)
+    return {"lines": [_preview_view(seen[ref], texts) for ref in refs]}
 
 
 @router.post(f"{PREFIX}/admin/prepare")

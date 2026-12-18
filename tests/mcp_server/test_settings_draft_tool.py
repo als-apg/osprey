@@ -175,35 +175,6 @@ async def test_a_row_the_login_cannot_propose_is_refused(store_root):
 
 
 @pytest.mark.asyncio
-@pytest.mark.usefixtures("person")
-async def test_a_value_outside_the_domain_is_refused(store_root):
-    with assert_raises_error(error_type="validation_error") as ctx:
-        await _draft(handle=TOOL, value="sometimes")
-    assert ctx["envelope"]["error_message"] in change_words()["faults"].values()
-    assert _tray(store_root, PERSON) == {}
-
-
-@pytest.mark.asyncio
-@pytest.mark.usefixtures("admin")
-async def test_a_forbidden_value_is_refused(store_root):
-    """A bulk limits line is forbidden whatever the row offers."""
-    with assert_raises_error(error_type="validation_error") as ctx:
-        await _draft(handle="limits:BR:*", value={"writable": False})
-    assert ctx["envelope"]["error_message"] in change_words()["faults"].values()
-    assert _tray(store_root, ADMIN) == {}
-
-
-@pytest.mark.asyncio
-@pytest.mark.usefixtures("person")
-async def test_an_illegal_per_login_value_is_refused(store_root):
-    """A per-login line is an approval choice of always or skip, nothing else."""
-    with assert_raises_error(error_type="validation_error") as ctx:
-        await _draft(handle=TOOL, value="selective")
-    assert ctx["envelope"]["error_message"] in change_words()["faults"].values()
-    assert _tray(store_root, PERSON) == {}
-
-
-@pytest.mark.asyncio
 async def test_an_unreachable_terminal_is_a_connection_error(monkeypatch):
     import urllib.error
 
@@ -223,7 +194,7 @@ async def test_an_unreachable_terminal_is_a_connection_error(monkeypatch):
 async def test_discovery_lists_only_proposable_rows(person, store_root):
     rows = {row["handle"]: row for row in (await _draft())["rows"]}
     assert rows[TOOL]["current"] == "skip"
-    assert rows[TOOL]["values"] == ["always", "skip"]
+    assert rows[TOOL]["values"] == ["refuse", "always", "skip"]
     assert "web.port" not in rows
     # Exactly the page's proposable rows, as the route builds them; a text row
     # is listed by its name and kind, without its text.

@@ -573,3 +573,57 @@ def test_preview_answers_the_owners_own_draft_and_refuses_another_logins(store: 
         project, store, {"request_id": alice.draft("alice").id, "line": "code_review.enabled"}
     )
     assert other.status_code == 404
+
+
+#: A limits record that leaves ``writable`` and ``confirm`` to the build, and one
+#: that states ``confirm`` itself.
+DERIVED_LIMITS = """\
+records:
+  - address: SR:RF:01
+    min_value: 0
+    max_value: 10
+  - address: SR:RF:02
+    min_value: 0
+    max_value: 10
+    confirm: false
+"""
+
+
+def _served(**over: Any) -> dict[str, Any]:
+    """A limits row as a render's table serves it: the build's writable, no confirm."""
+    return {"min_value": 0, "max_value": 10, "max_step": None, "writable": True, **over}
+
+
+def _limit_preview(store: Path, address: str, served: Mapping[str, Any], limits: str) -> Any:
+    project = FakeForge(deployment(**{"facility/limits.yaml": limits}))
+    line = Line.draft(f"limits:{address}", served, {**served, "max_value": 5}, marks={"tightens"})
+    request_id = _send(store, "alice", line, {"entry": dict(served)})
+    answer = _preview(project, store, {"request_id": request_id, "line": line.id})
+    assert answer.status_code == 200, answer.text
+    [previewed] = answer.json()["lines"]
+    return previewed
+
+
+def test_a_listed_channel_whose_record_leaves_writable_to_the_build_has_not_moved(
+    store: Path,
+) -> None:
+    previewed = _limit_preview(store, "SR:RF:01", _served(), DERIVED_LIMITS)
+    assert previewed["moved"] is False, previewed
+    assert previewed["marks"] == ["tightens"]
+
+
+def test_a_record_stating_confirm_the_render_does_not_show_has_not_moved(store: Path) -> None:
+    previewed = _limit_preview(store, "SR:RF:02", _served(), DERIVED_LIMITS)
+    assert previewed["moved"] is False, previewed
+
+
+def test_a_listed_channel_whose_bound_changed_has_moved(store: Path) -> None:
+    moved_on = DERIVED_LIMITS.replace("max_value: 10\n", "max_value: 8\n", 1)
+    previewed = _limit_preview(store, "SR:RF:01", _served(), moved_on)
+    assert previewed["moved"] is True, previewed
+
+
+def test_a_record_stating_writable_other_than_the_render_saw_has_moved(store: Path) -> None:
+    stated = DERIVED_LIMITS.replace("max_value: 10\n", "max_value: 10\n    writable: false\n", 1)
+    previewed = _limit_preview(store, "SR:RF:01", _served(), stated)
+    assert previewed["moved"] is True, previewed

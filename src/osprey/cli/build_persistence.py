@@ -15,7 +15,6 @@ wrong (the repo is the git boundary).
 
 from __future__ import annotations
 
-import re
 import shutil
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
@@ -27,6 +26,11 @@ if TYPE_CHECKING:
     from .profile_conventions import ConventionCopy
 
 from osprey import repo_layout
+from osprey.settings_changes.line_words import (
+    assistant_words,
+    has_own_heading,
+    piece_title,
+)
 from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.logger import get_logger
 
@@ -117,8 +121,6 @@ def ensure_profile_facility_rule(profile_dir: Path) -> str | None:
 PIECES_RECORD_FILENAME = "instruction-pieces.json"
 #: The record's shape version; a reader refuses any other.
 PIECES_RECORD_SCHEMA = 3
-#: The settings-page section whose copy holds the record's plain words.
-ASSISTANT_SECTION = "assistant"
 
 
 @dataclass(frozen=True)
@@ -133,32 +135,6 @@ class PieceText:
 
     text: str
     target: str
-
-
-def piece_words() -> Mapping[str, Any]:
-    """The plain words the pieces record carries: the Assistant page section's copy.
-
-    The page and the record read one set of words, in the config-key manifest:
-    each condition's ``only_with`` line and ``absent`` reason, each setting in
-    plain words, the title of each bundled text with no heading of its own,
-    ``no_text`` for a text the build gives nothing here, and ``person_title``.
-    """
-    from osprey.settings_registry import registry
-
-    (section,) = (s for s in registry().sections if s.id == ASSISTANT_SECTION)
-    return section.copy
-
-
-#: Leading template statements and comments, which are not text a reader sees.
-_LEADING_TEMPLATE_TAGS = re.compile(r"\A(?:\s*\{[%#].*?[%#]\})+", re.DOTALL)
-
-
-def has_own_heading(text: str) -> bool:
-    """Whether *text* opens with a Markdown heading of its own.
-
-    Blank lines and template statements before the first line are skipped.
-    """
-    return _LEADING_TEMPLATE_TAGS.sub("", text, count=1).lstrip().startswith("#")
 
 
 def pieces_record(
@@ -190,8 +166,8 @@ def pieces_record(
     - ``drifted``: ``based_on`` is set and differs from the bundled source's
       base fact;
 
-    and, so a screen derives nothing, in the plain words of
-    :func:`piece_words`:
+    and, so a screen derives nothing, in the plain words the page reads too
+    (:func:`~osprey.settings_changes.line_words.assistant_words`):
 
     - ``shown``: ``"text"`` for a present authored piece, ``"settings"`` for a
       present generated piece (made from settings, no editor), ``"absent"``
@@ -247,7 +223,7 @@ def pieces_record(
     from .templates.claude_code import _FRONTMATTER, base_fact, render_piece
 
     catalog = catalog or instruction_pieces()
-    words = piece_words()
+    words = assistant_words()
     installed = None if skills is None else frozenset(skills)
     texts = dict(texts or {})
     extras = tuple(extra_pieces)
@@ -313,14 +289,7 @@ def pieces_record(
         else:
             shown = "settings" if piece.kind == "generated" else "text"
             reason = None
-        title = None
-        if not headed:
-            if bundled:
-                title = words["titles"].get(piece.name) or piece.description
-            elif (piece.owner or "").startswith("person:"):
-                title = words["person_title"]
-            else:
-                title = piece.description or None
+        title = piece_title(piece, headed=headed, bundled=bundled, words=words)
         owner = piece.owner
         if piece.name == WEB_TERMINAL_BASE_PIECE and own is not None:
             owner = "deployment"
