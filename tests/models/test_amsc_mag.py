@@ -4,8 +4,9 @@ A model id with a vendor suffix (``<model>@<vendor>``) sends that vendor in
 ``X-AmSC-MAG-Provider``; a bare id sends no header and MAG picks the vendor.
 These tests check that mapping, that every call path (LiteLLM completion,
 health check, translation proxy) sends the header, that the retired
-``amsc-i2`` name is refused with a pointer to ``amsc-mag``, and that a suffixed
-Claude id still displays as its model. Nothing here touches the network.
+``amsc-i2`` name is refused with a pointer to ``amsc-mag`` (chat, health check,
+embedding modules, agent launch), and that a suffixed Claude id still displays
+as its model. Nothing here touches the network.
 """
 
 from __future__ import annotations
@@ -234,6 +235,35 @@ class TestTheRetiredName:
 
         with pytest.raises(ValueError, match="amsc-mag"):
             get_chat_completion("hi", provider="amsc-i2", model_id="claude-haiku")
+
+    async def test_the_health_canary_reports_the_notice(self):
+        from osprey.health.models import Status
+        from osprey.health.probes import ProbeContext
+        from osprey.health.probes.provider_canary import run
+        from osprey.health.runtime import HealthRuntime
+
+        # An api.providers block left by an old build must not turn it into a skip.
+        config = {"api": {"providers": {"amsc-i2": {"base_url": "https://i2.example/v1"}}}}
+        ctx = ProbeContext(runtime=HealthRuntime({}), config=config)
+        result = await run({"name": "amsc-i2"}, ctx)
+
+        assert result.status is Status.WARNING
+        assert result.message == retired_provider_notice("amsc-i2")
+
+    def test_an_embedding_module_naming_it_is_refused_with_the_notice(self):
+        from osprey.services.ariel_search.enhancement.provider_resolver import resolve_provider
+        from osprey.services.ariel_search.exceptions import ModuleConfigError
+
+        key = "ariel.enhancement_modules.text_embedding.provider"
+        with pytest.raises(ModuleConfigError, match="amsc-mag"):
+            resolve_provider("amsc-i2", provider_key=key, default=None)
+
+    def test_the_agent_launch_is_refused_with_the_notice(self):
+        from osprey.agent_runner.provider_env import ClaudeCodeModelResolver
+
+        api_providers = {"amsc-i2": {"base_url": "https://i2.example/v1"}}
+        with pytest.raises(ValueError, match="amsc-mag"):
+            ClaudeCodeModelResolver.resolve({"provider": "amsc-i2"}, api_providers)
 
 
 class TestDisplayAndAliases:
