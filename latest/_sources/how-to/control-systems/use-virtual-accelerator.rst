@@ -566,6 +566,7 @@ deployment, keep them in a :doc:`machine repository <machine-repository>`;
    :hidden:
 
    machine-repository
+   engine-packages
 
 A pyAT lattice
 --------------
@@ -1685,7 +1686,9 @@ the package that carries it. The engine runs inside the virtual accelerator's
 image, both when ``osprey build`` checks the facility tree and while the
 container serves; OSPREY never installs it into the Python ``osprey`` itself
 runs in. The shipped ``osprey.simulation.engines.pyat`` is the reference
-implementation of the contract.
+implementation of the contract. The OSPREY repository carries two engine
+packages a machine can declare this way, a PyORBIT engine for a linac and a
+dt4acc engine for a storage ring: :doc:`engine-packages`.
 
 1. Write the engine module to the contract
    ``osprey_connectors.simulation.engines.EnginePlugin`` states;

@@ -438,6 +438,7 @@
 <li class="toctree-l2"><a class="reference internal" href="use-connectors-standalone.html">Use the Connectors Without the Framework</a></li>
 <li class="toctree-l2 current active has-children"><a class="current reference internal" href="#">Use the Virtual Accelerator</a><details open="open"><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
 <li class="toctree-l3"><a class="reference internal" href="machine-repository.html">Serve the Virtual Accelerator from a Machine Repository</a></li>
+<li class="toctree-l3"><a class="reference internal" href="engine-packages.html">Use an Engine Package</a></li>
 </ul>
 </details></li>
 <li class="toctree-l2"><a class="reference internal" href="switch-control-target.html">Switch the Control Target at Run Time</a></li>
@@ -2275,7 +2276,9 @@ the package that carries it. The engine runs inside the virtual accelerator’s
 image, both when <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> checks the facility tree and while the
 container serves; OSPREY never installs it into the Python <code class="docutils literal notranslate"><span class="pre">osprey</span></code> itself
 runs in. The shipped <code class="docutils literal notranslate"><span class="pre">osprey.simulation.engines.pyat</span></code> is the reference
-implementation of the contract.</p>
+implementation of the contract. The OSPREY repository carries two engine
+packages a machine can declare this way, a PyORBIT engine for a linac and a
+dt4acc engine for a storage ring: <a class="reference internal" href="engine-packages.html"><span class="doc">Use an Engine Package</span></a>.</p>
 <ol class="arabic">
 <li><p>Write the engine module to the contract
 <code class="docutils literal notranslate"><span class="pre">osprey_connectors.simulation.engines.EnginePlugin</span></code> states;
