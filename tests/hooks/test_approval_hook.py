@@ -721,6 +721,14 @@ NAMESAKE_HOOK_CONFIG = {
             True,
             id="facility-channel-write-asks",
         ),
+        # A facility `pyaml_apply` is asked under its policy; the framework's
+        # would read the record first and deny it, since none is stored.
+        pytest.param(
+            "mcp__my_plc__pyaml_apply",
+            {"record": "0" * 64},
+            True,
+            id="facility-pyaml-apply-asks",
+        ),
     ],
 )
 def test_a_tool_named_like_a_framework_tool_is_gated_as_its_own_servers(
@@ -746,6 +754,25 @@ def test_a_tool_named_like_a_framework_tool_is_gated_as_its_own_servers(
         assert "Approval policy:" in output["permissionDecisionReason"]
     else:
         assert _is_allow(result)
+
+
+def test_the_framework_pyaml_apply_reads_its_record_where_a_namesake_does_not(
+    tmp_path, hook_runner, make_config
+):
+    """The record check is the framework's; its namesake case above never reaches it."""
+    config = make_config({"approval": DEFAULT_TOOLS_CONFIG})
+
+    result = hook_runner(
+        "osprey_approval.py",
+        "mcp__python__pyaml_apply",
+        {"record": "0" * 64},
+        config_path=config,
+        cwd=tmp_path,
+        hook_config=NAMESAKE_HOOK_CONFIG,
+    )
+
+    assert _decision(result) == "deny"
+    assert _denied_reason(result).startswith("pyaml_apply: ")
 
 
 def test_a_render_naming_no_framework_server_asks_for_a_readonly_execute(
@@ -2341,6 +2368,122 @@ def test_prompt_text_renders_each_setpoint_as_one_printable_line(
     assert first == f"  {json.dumps(hostile[0])}"
     assert second == f"  {json.dumps(hostile[1])}"
     assert first != second
+
+
+# ---------------------------------------------------------------------------
+# pyaml_apply: the record, the view and the binding
+# ---------------------------------------------------------------------------
+
+
+def _store_correction(stamp_dir, **changes):
+    """Store a correction record as ``pyaml_correct`` stores it; its name."""
+    from osprey.mcp_server.python_executor.tools._pyaml_correction import CORRECTIONS_DIR
+
+    record = {
+        "tool": "tune",
+        "model": "SR",
+        "view_sha256": hashlib.sha256(_VIEW_BYTES).hexdigest(),
+        "array": "SR_QF",
+        "present": [0.262, 0.214],
+        "present_from": "tune monitor",
+        "target": [0.25, 0.2],
+        "predicted": [0.25, 0.2],
+        "setpoints": [
+            {
+                "magnet": a,
+                "address": a,
+                "before": 50.0,
+                "after": 51.5,
+                "strength_before": 0.5,
+                "strength_after": 0.515,
+            }
+            for a in _QUADS
+        ],
+        "strength_unit": "1/m",
+    } | changes
+    data = (json.dumps(record, sort_keys=True, indent=2) + "\n").encode()
+    name = hashlib.sha256(data).hexdigest()
+    folder = stamp_dir / CORRECTIONS_DIR
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{name}.json").write_bytes(data)
+    return name
+
+
+def _apply(hook_runner, make_config, tmp_path, name):
+    hook_config = {**DEFAULT_APPROVAL_CONFIG, "measurement": {"SR": _measurement_block()}}
+    return hook_runner(
+        "osprey_approval.py",
+        "mcp__python__pyaml_apply",
+        {"record": name, "approved_view_sha256": "ab" * 32},
+        config_path=make_config(GUARDED_ALWAYS_CONFIG),
+        cwd=tmp_path,
+        hook_config=hook_config,
+    )
+
+
+def test_the_hook_restates_the_correction_record_directory(hook_module):
+    from osprey.mcp_server.python_executor.tools._pyaml_correction import CORRECTIONS_DIR
+
+    assert hook_module("osprey_approval")._PYAML_CORRECTIONS_DIR == CORRECTIONS_DIR
+
+
+def test_the_correction_prompt_shows_every_setpoint_and_binds_the_view(
+    tmp_path, hook_runner, make_config, stamp_dir
+):
+    _plant_view(tmp_path)
+    name = _store_correction(stamp_dir)
+
+    result = _apply(hook_runner, make_config, tmp_path, name)
+
+    assert _decision(result) == "ask"
+    reason = _reason(result)
+    digest = hashlib.sha256(_VIEW_BYTES).hexdigest()
+    assert 'Model: SR\nCorrection: "tune"\n' in reason
+    assert 'Present: [0.262, 0.214] ("tune monitor")\nTarget: [0.25, 0.2]\n' in reason
+    assert f"Record: {name}\npyAML view: {_VIEW_RELATIVE}\n  sha256 {digest}\n" in reason
+    listed = "".join(f'\n  "{address}": 50.0 -> 51.5' for address in _QUADS)
+    assert f"Setpoints written: 2{listed}" in reason
+    assert _updated(result)["approved_view_sha256"] == digest
+
+
+def test_a_correction_record_whose_bytes_changed_is_denied(
+    tmp_path, hook_runner, make_config, stamp_dir
+):
+    from osprey.mcp_server.python_executor.tools._pyaml_correction import CORRECTIONS_DIR
+
+    _plant_view(tmp_path)
+    name = _store_correction(stamp_dir)
+    path = stamp_dir / CORRECTIONS_DIR / f"{name}.json"
+    path.write_bytes(path.read_bytes().replace(b"51.5", b"81.5"))
+
+    result = _apply(hook_runner, make_config, tmp_path, name)
+
+    assert _denied_reason(result) == (
+        f"pyaml_apply: correction record {name} differs from the one pyaml_correct stored"
+    )
+
+
+def test_a_correction_computed_on_another_view_is_denied(
+    tmp_path, hook_runner, make_config, stamp_dir
+):
+    _plant_view(tmp_path)
+    name = _store_correction(stamp_dir, view_sha256="cd" * 32)
+
+    result = _apply(hook_runner, make_config, tmp_path, name)
+
+    assert "was computed on another pyAML view of SR" in _denied_reason(result)
+
+
+@pytest.mark.usefixtures("stamp_dir")
+@pytest.mark.parametrize("name", ["ab" * 32, "../../etc/passwd", None])
+def test_a_correction_name_with_no_stored_record_is_denied(
+    tmp_path, hook_runner, make_config, name
+):
+    _plant_view(tmp_path)
+
+    result = _apply(hook_runner, make_config, tmp_path, name)
+
+    assert _denied_reason(result).startswith("pyaml_apply: ")
 
 
 def test_a_view_whose_bytes_differ_from_the_record_is_denied(tmp_path, hook_runner, make_config):

@@ -151,7 +151,13 @@ class TestTheGovernedRecord:
     """A governed tool needs the record whatever ``approval.*`` says."""
 
     def test_the_default_render_governs_the_write_tools(self) -> None:
-        assert set(_GOVERNED) == {"channel_write", "execute", "execute_file", "pyaml_measure"}
+        assert set(_GOVERNED) == {
+            "channel_write",
+            "execute",
+            "execute_file",
+            "pyaml_measure",
+            "pyaml_apply",
+        }
 
     @pytest.mark.parametrize("tool", _GOVERNED)
     @pytest.mark.parametrize("config", list(_ASKS_NOBODY.values()), ids=list(_ASKS_NOBODY))

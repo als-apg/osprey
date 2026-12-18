@@ -506,7 +506,7 @@ def _get_default_artifacts() -> list[BuildArtifact]:
             canonical_name="skills/pyaml-tools",
             template_path="claude/skills/pyaml-tools/SKILL.md.j2",
             output_path=".claude/skills/pyaml-tools/SKILL.md",
-            description="Measure through pyaml_measure, read the model through model_response_matrix, read through pyAML; renders only when the build wrote a pyAML view",
+            description="Measure through pyaml_measure, correct through pyaml_correct and pyaml_apply, read the model through model_response_matrix, read through pyAML; renders only when the build wrote a pyAML view",
         ),
         # ── Output Styles ────────────────────────────────────────────
         BuildArtifact(

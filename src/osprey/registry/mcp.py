@@ -407,20 +407,23 @@ _SPELLED_SERVERS: dict[str, ServerDefinition] = {
         # SDK's disallow engine match tool names exactly, so a regex would gate
         # nothing there.
         #
-        # pyaml_measure steps setpoints through pyAML, so
-        # it is a pure-write tool: approval on every call and a hard deny when
+        # pyaml_measure steps setpoints through pyAML and pyaml_apply writes a
+        # correction through it, so each is a pure-write tool: approval on every call and a hard deny when
         # writes are off, never the read/write-mixed exception execute is. Its
         # ask row and hook rule render whether or not the render carries a
         # pyAML view; the view gates only whether the server registers the
         # tool. A row that followed the view would make the write floor, the
         # deny list and the approval set depend on it, and a server that
         # registers the tool while the render left its row out would serve an
-        # ungated write. model_response_matrix only reads the model, so its
-        # allow row follows the view like its registration.
-        permissions_allow=["model_response_matrix"],
-        permissions_ask=["execute", "execute_file", "pyaml_measure"],
+        # ungated write. model_response_matrix only reads the model and
+        # pyaml_correct runs read-only, so their allow rows follow the view
+        # like their registration.
+        permissions_allow=["model_response_matrix", "pyaml_correct"],
+        permissions_ask=["execute", "execute_file", "pyaml_measure", "pyaml_apply"],
         optional_tools={
             "pyaml_measure": OptionalTool("pyaml_view_present"),
+            "pyaml_apply": OptionalTool("pyaml_view_present"),
+            "pyaml_correct": OptionalTool("pyaml_view_present"),
             "model_response_matrix": OptionalTool("pyaml_view_present"),
         },
         hooks_pre=[
@@ -434,6 +437,10 @@ _SPELLED_SERVERS: dict[str, ServerDefinition] = {
             ),
             HookRule(
                 matcher="mcp__python__pyaml_measure",
+                hooks=[_WRITES_CHECK, _APPROVAL],
+            ),
+            HookRule(
+                matcher="mcp__python__pyaml_apply",
                 hooks=[_WRITES_CHECK, _APPROVAL],
             ),
         ],
@@ -1067,7 +1074,7 @@ del _unregistered_pipelines
 #: and write-access kernels, so a readonly posture must keep them reachable and
 #: let the writes-check hook (and, server-side, the audit middleware) decide
 #: per call. Every other ``_WRITES_CHECK``-gated tool — ``python``'s
-#: ``pyaml_measure`` included — is pure-write and denied outright when writes
+#: ``pyaml_measure`` and ``pyaml_apply`` included — is pure-write and denied outright when writes
 #: are off.
 #:
 #: It lives in the registry rather than in a renderer because the registry is

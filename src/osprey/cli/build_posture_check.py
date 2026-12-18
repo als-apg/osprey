@@ -41,7 +41,7 @@ same way an operator's own line is. Each refusal names the dotted key and the
 file to add it to.
 
 Beside the floor sits one check on who asks. The guarded tools — ``execute``,
-``execute_file`` and ``pyaml_measure`` — each run a read-write call under the
+``execute_file``, ``pyaml_measure`` and ``pyaml_apply`` — each run a read-write call under the
 target's run lock, and the executor refuses such a call before it is spawned
 unless the approval hook recorded it whenever the tool asks.
 :func:`effective_policy` and :func:`ask_capable` are the one reading that the
@@ -102,7 +102,7 @@ CODE_REVIEW_HOOKS: tuple[str, ...] = ("code-review", "memory-guard")
 
 #: The tools whose read-write call runs under the target's run lock and the
 #: executor's approved-call check.
-GUARDED_TOOLS: tuple[str, ...] = ("execute", "execute_file", "pyaml_measure")
+GUARDED_TOOLS: tuple[str, ...] = ("execute", "execute_file", "pyaml_measure", "pyaml_apply")
 
 #: The tools that run only on the approval prompt's record when their policy
 #: asks (:func:`osprey.mcp_server.approval_record.require_approval_record`),

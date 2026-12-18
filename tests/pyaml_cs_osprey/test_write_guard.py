@@ -1,4 +1,4 @@
-"""pyAML writes only inside a ``pyaml_measure`` run; everywhere else they are refused.
+"""pyAML writes only inside a ``pyaml_measure`` or ``pyaml_apply`` run; elsewhere they are refused.
 
 A run lock held as ``execute`` holds it admits no pyAML write: a set, a set inside
 ``run_tool`` and a set inside a run the script opens itself are each refused
@@ -127,7 +127,7 @@ class TestExecuteIsReadOnly:
         with measure_hold("live", tool="execute"), pytest.raises(OspreyWriteRefused) as info:
             _strength(sr).set(1.5)
 
-        assert info.value.reason == "pyAML writes run only inside pyaml_measure"
+        assert info.value.reason == "pyAML writes run only inside pyaml_measure or pyaml_apply"
         assert info.value.channel_address == SETPOINT
         assert connector.puts == []
         assert connector.reads == []
@@ -268,6 +268,21 @@ class TestPyamlMeasureWrites:
         from osprey.mcp_server.python_executor.tools.pyaml_measure import TOOL_NAME
 
         assert _run.MEASURE_TOOL == TOOL_NAME
+
+    def test_a_wrapped_pyaml_apply_run_moves_the_setpoint(self, tmp_path: Path) -> None:
+        sandbox = _Sandbox(tmp_path / "repo", {SETPOINT: 1.0, READBACK: 1.0})
+
+        metadata = sandbox.run({}, _EXECUTE_CALLS_RUN_TOOL, tool=_run.APPLY_TOOL)
+
+        assert "_results" in metadata, metadata.get("traceback")
+        assert metadata["_results"] == {"completed": True}
+        assert _machine(sandbox)[SETPOINT] == 1.5
+
+    def test_the_apply_tool_is_the_executors_tool_name(self) -> None:
+        from osprey.mcp_server.python_executor.tools.pyaml_apply import TOOL_NAME
+
+        assert _run.APPLY_TOOL == TOOL_NAME
+        assert _run.ADMITTED_TOOLS == {_run.MEASURE_TOOL, _run.APPLY_TOOL}
 
 
 class TestRunToolWrites:

@@ -5,7 +5,7 @@ name: Human Approval Gate
 description: Requires human approval for dangerous operations based on per-tool policy
 summary: Requires human approval for dangerous operations
 event: PreToolUse, PostToolUse, PostToolUseFailure, Stop, StopFailure
-tools: channel_write, control_target_set, channel_read, archiver_read, phoebus_drive, execute, execute_file, pyaml_measure, setup_patch, add_panel_to_rail, remove_panel_from_rail, register_panel, entry_create, entry_publish, draft_concept, queue_add, queue_start, queue_stop, queue_remove, stop_run, write_plan, validate_plan, manual_fire, pause_job, cancel_job, mcp__canopy__new_screen, mcp__canopy__patch_node, mcp__canopy__add_node, mcp__canopy__remove_node, mcp__canopy__convert_legacy, mcp__canopy__delete_draft, mcp__canopy__request_push
+tools: channel_write, control_target_set, channel_read, archiver_read, phoebus_drive, execute, execute_file, pyaml_measure, pyaml_apply, setup_patch, add_panel_to_rail, remove_panel_from_rail, register_panel, entry_create, entry_publish, draft_concept, queue_add, queue_start, queue_stop, queue_remove, stop_run, write_plan, validate_plan, manual_fire, pause_job, cancel_job, mcp__canopy__new_screen, mcp__canopy__patch_node, mcp__canopy__add_node, mcp__canopy__remove_node, mcp__canopy__convert_legacy, mcp__canopy__delete_draft, mcp__canopy__request_push
 safety_layer: 2
 ---
 
@@ -3809,9 +3809,9 @@ def _deny_approval_config_invalid(hook_input, tool_name, reason):
 # ---------------------------------------------------------------------------
 # Guarded runs: the target's run lock
 # ---------------------------------------------------------------------------
-# A readwrite `execute` / `execute_file` and every `pyaml_measure` run under the
-# control target's run lock. The prompt binds the call to its target
-# (`approved_target`); the run alone refuses a held target.
+# A readwrite `execute` / `execute_file` and every `pyaml_measure` and
+# `pyaml_apply` run under the control target's run lock. The prompt binds the
+# call to its target (`approved_target`); the run alone refuses a held target.
 
 #: The tool argument that carries the approved target.
 _APPROVED_TARGET_KEY = "approved_target"
@@ -4427,6 +4427,35 @@ def _pyaml_view_path(hook_input, model) -> tuple[str, str]:
     return relative, os.path.join(get_project_dir(hook_input), *relative.split("/"))
 
 
+def _checked_view(hook_input, tool, model, block) -> tuple[str, str]:
+    """``(relative path, digest)`` of *model*'s pyAML view, equal to the build's record.
+
+    Raises:
+        _MeasureRefused: The view cannot be read or its bytes differ from the
+            digest the build recorded.
+    """
+    relative, path = _pyaml_view_path(hook_input, model)
+    root = os.path.realpath(os.path.join(get_project_dir(hook_input), *_PYAML_VIEW_ROOT))
+    recorded = block.get("view_sha256")
+    try:
+        if os.path.commonpath([os.path.realpath(path), root]) != root:
+            raise ValueError(f"{path} is outside {root}")
+        with open(path, "rb") as handle:
+            digest = hashlib.sha256(handle.read()).hexdigest()
+    except (OSError, ValueError):
+        raise _MeasureRefused(
+            f"{tool}: the pyAML view of {model} cannot be read: {relative}",
+            _PYAML_VIEW_AUDIT_REASON,
+        ) from None
+    if not isinstance(recorded, str) or digest != recorded:
+        raise _MeasureRefused(
+            f"{tool}: the pyAML view of {model} differs from the one the build "
+            f"recorded: {relative}",
+            _PYAML_VIEW_AUDIT_REASON,
+        )
+    return relative, digest
+
+
 def _pyaml_measure_lines(tool_input, hook_input) -> tuple[list[str], str] | None:
     """The prompt lines of a measurement and the view digest its call is bound to.
 
@@ -4451,26 +4480,7 @@ def _pyaml_measure_lines(tool_input, hook_input) -> tuple[list[str], str] | None
     stepped = (block.get("kinds") or {}).get(kind) if isinstance(kind, str) else None
     if not isinstance(stepped, dict):
         return None
-    relative, path = _pyaml_view_path(hook_input, model)
-    root = os.path.realpath(os.path.join(get_project_dir(hook_input), *_PYAML_VIEW_ROOT))
-    recorded = block.get("view_sha256")
-    try:
-        if os.path.commonpath([os.path.realpath(path), root]) != root:
-            raise ValueError(f"{path} is outside {root}")
-        with open(path, "rb") as handle:
-            digest = hashlib.sha256(handle.read()).hexdigest()
-    except (OSError, ValueError):
-        raise _MeasureRefused(
-            f"pyaml_measure: the pyAML view of {model} cannot be read: {relative}",
-            _PYAML_VIEW_AUDIT_REASON,
-        ) from None
-    if not isinstance(recorded, str) or digest != recorded:
-        raise _MeasureRefused(
-            f"pyaml_measure: the pyAML view of {model} differs from the one the build "
-            f"recorded: {relative}",
-            _PYAML_VIEW_AUDIT_REASON,
-        )
-
+    relative, digest = _checked_view(hook_input, "pyaml_measure", model, block)
     groups = block.get("groups") or {}
     corrector_roles = (block.get("corrector_roles") or {}).get(kind) or []
     correctors = tool_input.get("correctors")
@@ -4539,6 +4549,127 @@ def _measure_call(hook_input, tool_name, tool_input, read_record):
     return lines, _bound_input(tool_input, binding), binding
 
 
+#: The directory of the state directory ``pyaml_correct`` stores correction
+#: records in, named by the sha256 of their bytes. Restates
+#: ``osprey.mcp_server.python_executor.tools._pyaml_correction.CORRECTIONS_DIR``.
+_PYAML_CORRECTIONS_DIR = "pyaml_corrections"
+
+#: Audit reason of a correction refused for its record.
+_PYAML_RECORD_AUDIT_REASON = "pyaml_record_refused"
+
+#: A correction record's name: the sha256 of its bytes, in lowercase hex.
+_PYAML_RECORD_NAME = re.compile(r"[0-9a-f]{64}")
+
+
+def _correction_record(hook_input, name) -> dict:
+    """The correction record stored under *name*, its bytes hashing to it.
+
+    Raises:
+        _MeasureRefused: *name* is no record name, or no record whose bytes hash
+            to it is stored.
+    """
+
+    def refused(why):
+        return _MeasureRefused(f"pyaml_apply: {why}", _PYAML_RECORD_AUDIT_REASON)
+
+    if not isinstance(name, str) or not _PYAML_RECORD_NAME.fullmatch(name):
+        raise refused(f"record {_prompt_text(name)} is not a correction record's name")
+    directory = _approval_state_dir(hook_input)
+    if not directory:
+        raise refused("no state directory holds correction records")
+    try:
+        with open(os.path.join(str(directory), _PYAML_CORRECTIONS_DIR, f"{name}.json"), "rb") as f:
+            data = f.read()
+    except OSError:
+        raise refused(f"no correction record {name} is stored") from None
+    if hashlib.sha256(data).hexdigest() != name:
+        raise refused(f"correction record {name} differs from the one pyaml_correct stored")
+    try:
+        record = json.loads(data)
+    except ValueError:
+        raise refused(f"correction record {name} is not JSON") from None
+    if not isinstance(record, dict) or not isinstance(record.get("setpoints"), list):
+        raise refused(f"correction record {name} is not a correction record")
+    return record
+
+
+def _pyaml_apply_lines(tool_input, hook_input) -> tuple[list[str], str]:
+    """The prompt lines of a correction and the view digest its call is bound to.
+
+    Raises:
+        _MeasureRefused: The record cannot be read, names a model the block does
+            not map, was computed on another view than the build's, or writes
+            more setpoints than a prompt lists.
+    """
+    name = tool_input.get("record")
+    record = _correction_record(hook_input, name)
+    model = record.get("model")
+    block = (
+        (load_hook_config().get("measurement") or {}).get(model) if isinstance(model, str) else None
+    )
+    if not isinstance(block, dict):
+        raise _MeasureRefused(
+            f"pyaml_apply: correction record {name} names model {_prompt_text(model)}, "
+            "which has no pyAML view",
+            _PYAML_RECORD_AUDIT_REASON,
+        )
+    relative, digest = _checked_view(hook_input, "pyaml_apply", model, block)
+    if record.get("view_sha256") != digest:
+        raise _MeasureRefused(
+            f"pyaml_apply: correction record {name} was computed on another pyAML view of "
+            f"{model} than the one the build recorded",
+            _PYAML_VIEW_AUDIT_REASON,
+        )
+    rows = [row for row in record["setpoints"] if isinstance(row, dict)]
+    if len(rows) != len(record["setpoints"]) or not rows:
+        raise _MeasureRefused(
+            f"pyaml_apply: correction record {name} is not a correction record",
+            _PYAML_RECORD_AUDIT_REASON,
+        )
+    if len(rows) > _PROMPT_MAX_LISTED:
+        raise _MeasureRefused(
+            f"pyaml_apply: correction record {name} writes {len(rows)} setpoints, "
+            "more than an approval prompt lists",
+            _PYAML_RECORD_AUDIT_REASON,
+        )
+
+    def pair(key):
+        return _prompt_text(record.get(key))
+
+    lines = [
+        f"Model: {model}",
+        f"Correction: {_prompt_text(record.get('tool'))}",
+        f"Present: {pair('present')} ({_prompt_text(record.get('present_from'))})",
+        f"Target: {pair('target')}",
+        f"Predicted: {pair('predicted')}",
+        f"Record: {name}",
+        f"pyAML view: {relative}",
+        f"  sha256 {digest}",
+        f"Setpoints written: {len(rows)}",
+    ]
+    lines.extend(
+        f"  {_prompt_text(row.get('address'))}: "
+        f"{_prompt_text(row.get('before'))} -> {_prompt_text(row.get('after'))}"
+        for row in rows
+    )
+    return lines, digest
+
+
+def _apply_call(hook_input, tool_name, tool_input, read_record):
+    """The prompt lines, rewritten input and binding of a correction, or a deny.
+
+    A correction always runs under the target's run lock: its binding is
+    ``approved_target`` plus ``approved_view_sha256``, each set over any value
+    the agent supplied.
+    """
+    try:
+        lines, digest = _pyaml_apply_lines(tool_input, hook_input)
+    except _MeasureRefused as refusal:
+        _deny_measure(hook_input, tool_name, refusal)
+    binding = {**_guarded_run_binding(hook_input, read_record), _APPROVED_VIEW_KEY: digest}
+    return lines, _bound_input(tool_input, binding), binding
+
+
 def _bind_call(hook_input, tool_name, tool_input, read_record):
     """What approving this call rewrites, the same whichever position approves it.
 
@@ -4553,6 +4684,8 @@ def _bind_call(hook_input, tool_name, tool_input, read_record):
         return [], updated_input, binding
     if builtin == "pyaml_measure":
         return _measure_call(hook_input, tool_name, tool_input, read_record)
+    if builtin == "pyaml_apply":
+        return _apply_call(hook_input, tool_name, tool_input, read_record)
     return [], None, None
 
 

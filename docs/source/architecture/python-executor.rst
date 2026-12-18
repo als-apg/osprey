@@ -36,18 +36,22 @@ artifact gallery. The ``artifact_type`` parameter overrides automatic type
 detection (for example ``"figure"``, ``"dataframe"``); ``category`` is a free-form
 grouping label used by the gallery UI.
 
-A render that carries a pyAML view adds two tools to the same server. A render
-without one registers neither (see :doc:`/how-to/pyaml/index`):
+A render that carries a pyAML view adds four tools to the same server. A render
+without one registers none of them (see :doc:`/how-to/pyaml/index`):
 
 - ``pyaml_measure`` measures a response matrix or the chromaticity on the
   control target through a generated script. Every write of one measurement
   is made under the control target's run lock.
+- ``pyaml_correct`` computes a tune or chromaticity correction in a read-only
+  run and stores it as a correction record.
+- ``pyaml_apply`` writes a stored correction as one batch under the control
+  target's run lock.
 - ``model_response_matrix`` solves a served model's orbit response on its deck
   in a sandbox child.
 
-The ``execute``, ``execute_file``, ``pyaml_measure`` and
-``model_response_matrix`` tool parameters and the JSON they return are
-documented in :doc:`/reference/contracts/python-executor`.
+The ``execute``, ``execute_file``, ``pyaml_measure``, ``pyaml_correct``,
+``pyaml_apply`` and ``model_response_matrix`` tool parameters and the JSON they
+return are documented in :doc:`/reference/contracts/python-executor`.
 
 A deployment can also turn on code review. A second AI agent then reads the code
 before the operator is asked to approve it. The reviewer follows instructions the
@@ -140,10 +144,10 @@ Ten safety layers are applied in sequence:
 
 5. **Approved-call check** (``_check_approved_call``)---the executor reads an
    approval record before it spawns a ``readwrite`` run of a governed tool
-   (``execute``, ``execute_file``, ``pyaml_measure``). The record is the one
+   (``execute``, ``execute_file``, ``pyaml_measure``, ``pyaml_apply``). The record is the one
    the approval hook left for this tool call, a person's or the switch's. The call's
    ``approved_target`` must equal what the prompt recorded and name the
-   run's own control target; for ``pyaml_measure`` the call's ``approved_view_sha256``
+   run's own control target; for ``pyaml_measure`` and ``pyaml_apply`` the call's ``approved_view_sha256``
    must equal the recorded view digest as well. Without a record,
    or with a field that differs, nothing is spawned and the result carries
    ``failure_kind: approval_missing``. A stated ``approval.enabled`` that is
@@ -500,7 +504,8 @@ What executed code may not change
 
 Refusing control-system writes is one boundary; this is a different one. It
 applies to code run through the python-executor tools (``execute``,
-``execute_file``, ``pyaml_measure`` and ``model_response_matrix``). Whatever
+``execute_file``, ``pyaml_measure``, ``pyaml_correct``, ``pyaml_apply`` and
+``model_response_matrix``). Whatever
 mode a run is submitted in, it may not rewrite the deployment that runs it.
 
 Two lists make up what it may not change: a fixed list of names at the

@@ -25,7 +25,7 @@ that names a deck and has a ``simulation/measurement/<model>.yaml``::
                          for a periodic model whose group has a finite column
                          for every member; the correction tool that loads one
                          is added only when the matrix can drive a two-plane
-                         correction (rank two)
+                         correction (rank two); without it the build notes why
 
 A model whose path does not close (the built ``periodic`` is false) has no
 design simulator (``simulators: []``): pyAML's design simulator solves a
@@ -540,11 +540,11 @@ def _response_matrix(
     }
 
 
-def _drives_a_correction(matrix: Mapping[str, Any]) -> bool:
-    """Whether the matrix can drive a two-plane correction: rank two."""
+def _matrix_rank(matrix: Mapping[str, Any]) -> int:
+    """The rank of a response matrix; a two-plane correction needs rank two."""
     import numpy as np
 
-    return int(np.linalg.matrix_rank(np.asarray(matrix["matrix"], dtype=float))) >= 2
+    return int(np.linalg.matrix_rank(np.asarray(matrix["matrix"], dtype=float)))
 
 
 def _tuning_matrix(
@@ -632,17 +632,18 @@ def _measurement_value(measurement: Mapping[str, Any], key: str) -> float | int:
 
 def _configuration(
     inputs: ViewInputs, model: str
-) -> tuple[dict[str, Any], dict[str, str], list[str], list[str]]:
+) -> tuple[dict[str, Any], dict[str, str], list[str], list[str], list[str]]:
     """One model's pyAML configuration, the extra files it references and what it leaves out.
 
     A setpoint whose calibration pyAML cannot represent has no magnet and is in
     no array.
 
     Returns:
-        ``(configuration, files, unmodelled, mixed)``: the configuration as a
-        mapping, each file beside it by name with its text, the setpoints left
-        out for want of a pyAML magnet model and those left out because their
-        slices mix zero-length and thick elements, each in group order.
+        ``(configuration, files, unmodelled, mixed, notes)``: the configuration
+        as a mapping, each file beside it by name with its text, the setpoints
+        left out for want of a pyAML magnet model and those left out because
+        their slices mix zero-length and thick elements, each in group order,
+        and why a kind's writer left a device out.
     """
     from osprey_facility.validate import limit_records
     from pyaml_cs_osprey.names import (
@@ -786,12 +787,12 @@ def _configuration(
             else None
         ),
     )
-    tools, extras, kind_files = _kind_sections(kinds, context, measurement)
+    tools, extras, kind_files, notes = _kind_sections(kinds, context, measurement)
     devices.extend(tools)
     devices.extend(extras)
     files.update(kind_files)
     configuration["devices"] = devices
-    return configuration, files, unmodelled, mixed
+    return configuration, files, unmodelled, mixed, notes
 
 
 def _view_context(
@@ -834,14 +835,16 @@ def _view_context(
         present=present,
         alphac=optics.alphac if optics is not None else None,
         tuning_matrix=tuning_matrix,
-        matrix_drives_a_correction=_drives_a_correction,
+        matrix_rank=_matrix_rank,
     )
 
 
 def _kind_sections(
     kinds: Sequence[str], context: ViewContext, measurement: Mapping[str, Any]
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, str]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, str], list[str]]:
     """Each listed kind's tool section, the devices its writer adds after every tool, its files.
+
+    The fourth item is every note a writer left on a device it left out.
 
     A kind with no tool writes no tool section. Each tool section is ``type``
     and ``name``, the writer's keys, then the kind's ``tool_keys`` the
@@ -854,6 +857,7 @@ def _kind_sections(
     tools: list[dict[str, Any]] = []
     extras: list[dict[str, Any]] = []
     files: dict[str, str] = {}
+    notes: list[str] = []
     for kind in kinds:
         if kind not in declared:
             continue
@@ -870,11 +874,12 @@ def _kind_sections(
                     section[key] = _measurement_value(measurement, key)
             tools.append(section)
             extras.extend(dict(device) for device in written.devices)
+            notes.extend(str(note) for note in written.notes)
         for name, writer in declaration.view_files.items():
             text = writer(context)
             if text is not None:
                 files[name] = text
-    return tools, extras, files
+    return tools, extras, files, notes
 
 
 def kind_records(
@@ -1062,7 +1067,9 @@ def write_pyaml_view(root: Path, inputs: ViewInputs) -> list[Path]:
         report_note(inputs, _omitted_note(model, reason))
     written: list[Path] = []
     for model in written_models:
-        configuration, files, unmodelled, mixed = _configuration(inputs, model)
+        configuration, files, unmodelled, mixed, notes = _configuration(inputs, model)
+        for note in notes:
+            report_note(inputs, f"view pyaml: {model} has {note}")
         if unmodelled:
             report_note(
                 inputs,
