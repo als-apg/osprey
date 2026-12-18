@@ -366,6 +366,7 @@ va_archiver:
   recorder_poll_sec: 30              # how often the recorder re-reads config.yml
   waveform_max_elements: 500000      # largest waveform archived as it is, in elements
   waveform_oversize: omit            # a larger one: omit | downsample
+  waveform_reduce_images: false      # true: an image is reduced whatever its size
   database: osprey_archiver          # database holding the history
   collection: pv_history             # collection the samples go to
   compression: zstd                  # zstd | snappy | zlib | none

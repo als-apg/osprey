@@ -3633,7 +3633,9 @@ def test_the_seed_is_requested_of_the_archive_job_with_what_the_start_resolved(
         **ARCHIVER_CONFIG["va_archiver"],
         "waveform_max_elements": 500_000,
         "waveform_oversize": "omit",
-        "waveform_cadence_sec": None,
+        "waveform_reduced_elements": None,
+        "waveform_reduced_cadence_sec": None,
+        "waveform_reduce_images": False,
     }
     assert request["compression"] == "zstd"
     assert (request["names"], request["anchor_s"]) == ([], None)

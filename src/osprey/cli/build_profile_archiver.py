@@ -200,15 +200,33 @@ class VAArchiverConfig:
     """What the archive does with a waveform above :attr:`waveform_max_elements`.
     ``omit`` leaves the channel out of the archive. ``downsample`` stores it as
     block means over its ``shape``, at the smallest factor that brings it to
-    the limit or below; each stored trace states the reduction, and a read
-    reports it. Either way the build names the channel."""
+    :attr:`waveform_reduced_elements` or below; each stored trace states the
+    reduction, and a read reports it. Either way the build names the channel."""
 
-    waveform_cadence_sec: int | None = None
-    """Seconds between the archived traces of a waveform channel, reduced or
-    not. A whole multiple of :attr:`tail_cadence_sec`; unstated, it is the
-    tail cadence. A trace is a document of its own for each channel and
-    instant, so this is what sets the size of an archive of images. The seed
-    and the recorder both follow it, and every trace is kept for
+    waveform_reduced_elements: int | None = None
+    """The most elements the block means of a waveform above
+    :attr:`waveform_max_elements` may have. At most that limit; unstated, it
+    is the limit, so a reduced waveform is as large as a whole one may be.
+    Stated lower, an image is archived as a thumbnail while every waveform at
+    the limit or below is still archived whole."""
+
+    waveform_reduce_images: bool = False
+    """Whether an image, a waveform of two or more axes longer than one, is
+    archived by its dimensions and not by its size: as block means of at most
+    :attr:`waveform_reduced_elements` elements, each axis cut by the same
+    factor (whole where it has no more elements than that), at
+    :attr:`waveform_reduced_cadence_sec`, whatever
+    :attr:`waveform_max_elements` and :attr:`waveform_oversize` say. It needs
+    :attr:`waveform_reduced_elements`. A waveform of one axis keeps the rule
+    of its size."""
+
+    waveform_reduced_cadence_sec: int | None = None
+    """Seconds between the archived traces of a waveform stored as block
+    means. A whole multiple of :attr:`tail_cadence_sec`; unstated, it is the
+    tail cadence, at which a waveform stored whole is archived whatever this
+    says. A trace is a document of its own for each channel and instant, so
+    this is what sets the size of an archive of images. The seed and the
+    recorder both follow it, and every trace is kept for
     :attr:`retention_days`: the hot span holds no denser traces."""
 
     port_host: int = layout_port_field("mongo")
@@ -291,6 +309,25 @@ _POSITIVE_INT_KEYS: tuple[str, ...] = (
     "waveform_max_elements",
 )
 
+#: Integers the block may leave unstated: each is ``None`` then, and the seed
+#: and the recorder take what it stands for from another key.
+_OPTIONAL_INT_KEYS: tuple[str, ...] = (
+    "waveform_reduced_elements",
+    "waveform_reduced_cadence_sec",
+)
+
+#: Keys the block no longer takes, and what a profile that still states one
+#: is told. ``waveform_cadence_sec`` set one cadence for every archived
+#: waveform; it is refused rather than read as its successor, which slows the
+#: reduced waveforms alone.
+_RETIRED_KEYS: dict[str, str] = {
+    "waveform_cadence_sec": (
+        "'waveform_cadence_sec' is now 'waveform_reduced_cadence_sec': it is the cadence "
+        "of a waveform stored as block means, and a waveform stored whole is archived at "
+        "tail_cadence_sec."
+    ),
+}
+
 _STRING_KEYS: tuple[str, ...] = (
     "database",
     "collection",
@@ -349,10 +386,17 @@ def parse_va_archiver_block(
     for key in _STRING_KEYS:
         if key in block:
             values[key] = _parse_str(block[key], key, problems)
-    if block.get("waveform_cadence_sec") is not None:
-        values["waveform_cadence_sec"] = _parse_int(
-            block["waveform_cadence_sec"], "waveform_cadence_sec", problems
-        )
+    for key in _OPTIONAL_INT_KEYS:
+        if block.get(key) is not None:
+            values[key] = _parse_int(block[key], key, problems)
+    if "waveform_reduce_images" in block:
+        if isinstance(block["waveform_reduce_images"], bool):
+            values["waveform_reduce_images"] = block["waveform_reduce_images"]
+        else:
+            problems.append(
+                f"'waveform_reduce_images' must be true or false "
+                f"(got {block['waveform_reduce_images']!r})"
+            )
     if "memory" in block:
         values["memory"] = _parse_memory_value(block["memory"], problems)
     for optional in ("host", "freshness_channel"):
@@ -449,16 +493,34 @@ def va_archiver_errors(
             f"{', '.join(WAVEFORM_OVERSIZE_MODES)} (got {cfg.waveform_oversize!r})"
         )
 
+    # A waveform at the limit or below is archived whole, so the block means
+    # of a larger one are never larger than the limit.
+    reduced = cfg.waveform_reduced_elements
+    if reduced is not None:
+        if reduced < 1:
+            errors.append(f"va_archiver.waveform_reduced_elements must be >= 1 (got {reduced})")
+        elif reduced > cfg.waveform_max_elements:
+            errors.append(
+                f"va_archiver.waveform_reduced_elements ({reduced}) must be at most "
+                f"waveform_max_elements ({cfg.waveform_max_elements}): a waveform is "
+                f"reduced only above that limit, and never to more elements than it"
+            )
+
+    if cfg.waveform_reduce_images and reduced is None:
+        errors.append(
+            "va_archiver.waveform_reduce_images needs waveform_reduced_elements: the most "
+            "elements an image is archived with"
+        )
+
     # A trace sits on an instant of the tail grid, beside a snapshot of the
     # scalars, and lives as long as that snapshot does.
-    if cfg.waveform_cadence_sec is not None:
-        if cfg.waveform_cadence_sec < 1:
+    cadence = cfg.waveform_reduced_cadence_sec
+    if cadence is not None:
+        if cadence < 1:
+            errors.append(f"va_archiver.waveform_reduced_cadence_sec must be >= 1 (got {cadence})")
+        elif cfg.tail_cadence_sec >= 1 and cadence % cfg.tail_cadence_sec:
             errors.append(
-                f"va_archiver.waveform_cadence_sec must be >= 1 (got {cfg.waveform_cadence_sec})"
-            )
-        elif cfg.tail_cadence_sec >= 1 and cfg.waveform_cadence_sec % cfg.tail_cadence_sec:
-            errors.append(
-                f"va_archiver.waveform_cadence_sec ({cfg.waveform_cadence_sec}) must be a "
+                f"va_archiver.waveform_reduced_cadence_sec ({cadence}) must be a "
                 f"whole multiple of tail_cadence_sec ({cfg.tail_cadence_sec}), so every "
                 f"archived trace has a scalar sample at its instant"
             )
@@ -666,10 +728,14 @@ def va_archiver_config_overrides(va_archiver: VAArchiverConfig | None) -> dict[s
     overrides.update(
         {f"{KNOBS_CONFIG_PREFIX}.{knob}": getattr(cfg, knob) for knob in _KNOB_CONFIG_KEYS}
     )
-    # Stated only where the profile states it: without it the seed and the
-    # recorder archive waveforms at the tail cadence.
-    if cfg.waveform_cadence_sec is not None:
-        overrides[f"{KNOBS_CONFIG_PREFIX}.waveform_cadence_sec"] = cfg.waveform_cadence_sec
+    # Stated only where the profile states them: without them the seed and
+    # the recorder reduce a waveform to the limit and archive it at the tail
+    # cadence.
+    for knob in _OPTIONAL_INT_KEYS:
+        if getattr(cfg, knob) is not None:
+            overrides[f"{KNOBS_CONFIG_PREFIX}.{knob}"] = getattr(cfg, knob)
+    if cfg.waveform_reduce_images:
+        overrides[f"{KNOBS_CONFIG_PREFIX}.waveform_reduce_images"] = True
     return overrides
 
 
@@ -864,6 +930,9 @@ def _reject_unknown_keys(block: dict[str, Any], problems: list[str]) -> None:
         return
     known = sorted(_KNOWN_VA_ARCHIVER_KEYS)
     for key in unknown:
+        if key in _RETIRED_KEYS:
+            problems.append(_RETIRED_KEYS[key])
+            continue
         close = difflib.get_close_matches(str(key), known, n=1)
         suggestion = f" (did you mean '{close[0]}'?)" if close else ""
         problems.append(

@@ -20,9 +20,10 @@ written to avoid:
 
 Waveform channels take their own path. A trace is not one number, so it is read
 apart from the scalar channels and written into the waveform collection, one
-document per channel per instant, and only on the waveform grid: a trace is
-hundreds of samples or an image, and ``waveform_cadence_sec`` (the tail cadence
-where it is not stated) is the density the seeder stores them at.
+document per channel per instant, and only on the channel's grid, the density
+the seeder stores its traces at: the tail cadence for a waveform stored whole,
+``waveform_reduced_cadence_sec`` (the tail cadence where it is not stated) for
+one stored as block means.
 """
 
 from __future__ import annotations
@@ -98,10 +99,12 @@ class Recorder:
             self._addresses = list(addresses.scalars)
             self._waveforms = list(addresses.waveforms)
             self._stored = dict(addresses.stored)
+            self._slowed = frozenset(addresses.on_reduced_grid)
         else:
             self._addresses = list(addresses)
             self._waveforms = []
             self._stored = {}
+            self._slowed = frozenset()
         self._writer = writer
         self._config_path = Path(config_path)
         self._reader = reader if reader is not None else channel_access_reader(settings)
@@ -147,12 +150,15 @@ class Recorder:
         if should_record != self._recording or not self._announced:
             if should_record:
                 logger.info(
-                    "Recording %d channels every %ds and %d waveforms every %ds into %s.%s: "
+                    "Recording %d channels every %ds, %d waveforms every %ds and %d reduced "
+                    "waveforms or images every %ds into %s.%s: "
                     "the `%s` target is this deployment's own virtual accelerator "
                     "(control_system.type=%s).",
                     len(self._addresses),
                     self._settings.cadence_sec,
-                    len(self._waveforms),
+                    len(self._waveforms) - len(self._slowed),
+                    self._settings.tail_cadence_sec,
+                    len(self._slowed),
                     self._settings.waveform_grid_s,
                     self._settings.database,
                     self._settings.collection,
@@ -229,22 +235,31 @@ class Recorder:
         return True
 
     async def _record_waveforms(self, slot: int) -> bool:
-        """Record the waveform channels, when ``slot`` is an instant of the waveform grid.
+        """Record the waveform channels that have ``slot`` as an instant of their grid.
 
-        Only the grid's own instants are recorded — the ones the seeder
-        stores traces at, every ``waveform_cadence_sec`` or, where that is
-        not stated, every tail cadence — so a slot the loop missed is a gap
-        rather than a trace stamped with an instant it was not read at.
+        Only a grid's own instants are recorded — the ones the seeder stores
+        traces at: every tail cadence for a waveform stored whole, every
+        ``waveform_reduced_cadence_sec`` (or, where that is not stated, every
+        tail cadence) for one stored as block means — so a slot the loop
+        missed is a gap rather than a trace stamped with an instant it was
+        not read at. Every grid is a whole multiple of the tail cadence.
         """
         if (
             not self._waveforms
-            or slot % self._settings.waveform_grid_s != 0
+            or slot % self._settings.tail_cadence_sec != 0
             or slot == self._last_waveform_slot
         ):
             return False
         self._last_waveform_slot = slot
 
-        traces = await self._read_waveforms()
+        due = [
+            address
+            for address in self._waveforms
+            if slot % self._settings.trace_grid_s(address in self._slowed) == 0
+        ]
+        if not due:
+            return False
+        traces = await self._read_waveforms(due)
         timestamp = datetime.fromtimestamp(slot, tz=UTC)
         if not traces:
             logger.warning(
@@ -312,13 +327,13 @@ class Recorder:
                     )
         return values
 
-    async def _read_waveforms(self) -> dict[str, npt.NDArray[Any]]:
-        """The traces that answered, each flat and in the type it was read in.
+    async def _read_waveforms(self, addresses: Sequence[str]) -> dict[str, npt.NDArray[Any]]:
+        """The traces of ``addresses`` that answered, each flat and in the type it was read in.
 
         No float64 copy and no list is made here: the store reduces a large
         trace first and lists only what it keeps.
         """
-        raw = await self._reader(self._waveforms)
+        raw = await self._reader(addresses)
         traces: dict[str, npt.NDArray[Any]] = {}
         for address, value in raw.items():
             try:
