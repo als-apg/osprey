@@ -110,6 +110,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
         RespondsRecord,
         SeedRecord,
         SeedsDocument,
+        StreamRecord,
         VariablesDocument,
     )
 
@@ -351,6 +352,32 @@ class TextureModel(LUMEModel):
                 self._momentary[address] = float(momentary["for_s"])
         self._pressed: dict[str, float] = {}
 
+        #: Each waveform posted at a rate: its posts per second and the channel
+        #: that switches them, ``None`` for one that is always posted.
+        self._streams: dict[str, tuple[float, str | None]] = {}
+        for address in owned:
+            stream: StreamRecord | None = (self._seeds.get(address) or {}).get("stream")
+            if stream and values.is_waveform(channel_value_type(self._channels[address])):
+                enable = stream.get("enable")
+                self._streams[address] = (
+                    float(stream["rate_hz"]),
+                    None if enable is None else str(enable),
+                )
+        #: Each counter's stream, and each stream's counters.
+        self._counts: dict[str, str] = {}
+        self._counters: dict[str, list[str]] = {}
+        for address in owned:
+            counted = (self._seeds.get(address) or {}).get("counts")
+            if counted is not None and str(counted) in self._streams:
+                self._counts[address] = str(counted)
+                self._counters.setdefault(str(counted), []).append(address)
+        #: Each stream's posts since the last reset, the epoch second its next
+        #: post is due (absent while it is off or not yet on its grid), and the
+        #: streams posted since the last drain.
+        self._posts: dict[str, int] = dict.fromkeys(self._streams, 0)
+        self._stream_due: dict[str, float] = {}
+        self._stream_pending: set[str] = set()
+
         #: Each array file a typed waveform's seed names, loaded once and held read-only.
         self._seed_arrays: dict[str, _typed_arrays.StoredArray] = {}
         self._nominals: dict[str, values.StoredValue] = {
@@ -494,12 +521,16 @@ class TextureModel(LUMEModel):
     def reset(self) -> None:
         """Return every texture-owned channel to its nominal, then apply the active writes.
 
-        Every running response ends, and every momentary command's time.
+        Every running response ends, and every momentary command's time. Every
+        stream's count returns to zero, and a post not yet drained is dropped.
         """
         self._fired = {}
         self._pressed = {}
         self._held = {address: self._nominals[address] for address in self._variables}
         self.write(self._active, at=None)
+        self._posts = dict.fromkeys(self._streams, 0)
+        self._stream_due = {}
+        self._stream_pending = set()
 
     def set_active(self, writes: Mapping[str, object]) -> None:
         """Make the active scenarios' writes the start state, and reset to it.
@@ -581,7 +612,13 @@ class TextureModel(LUMEModel):
         return self._derived(address, self._held)
 
     def _derived(self, address: str, held: Mapping[str, values.StoredValue]) -> values.StoredValue:
-        """A channel's value from ``held``: its weighted sum, then its response, then its gate."""
+        """A channel's value from ``held``: its weighted sum, then its response, then its gate.
+
+        A channel that counts a stream reads the stream's posts instead.
+        """
+        counted = self._counts.get(address)
+        if counted is not None:
+            return self._posts[counted]
         return self._gated(
             address, self._responding(address, self._weighted_sum(address, held)), held
         )
@@ -815,6 +852,64 @@ class TextureModel(LUMEModel):
             labels = values.channel_labels(self._channels[enable_address])
             enable = self._held_value(enable_address) == labels[-1]
         return pulse.trace(address, t_s, driver, enable)
+
+    # -- waveforms posted at a rate -------------------------------------------
+    #
+    # A stream posts on the grid of its rate, counted from the epoch: the n-th
+    # grid point is ``n / rate_hz``. Which point an instant falls after is a
+    # function of the instant alone, so a later model that shows another frame
+    # at each post can take the frame's index from it.
+
+    def _stream_on(self, address: str) -> bool:
+        """Whether the stream at ``address`` is switched on; one with no switch always is."""
+        enable = self._streams[address][1]
+        if enable is None:
+            return True
+        if enable not in self._held:
+            return False
+        return bool(self._held_value(enable) == values.channel_labels(self._channels[enable])[-1])
+
+    def _advance_streams(self, t_s: float, *, post: bool = True) -> None:
+        """Post every stream whose next post is due by ``t_s``.
+
+        A stream that is on and has no post due yet joins its grid: its first
+        post is the next grid point after ``t_s``. One that is due is posted
+        once, however many grid points have passed, and counted unless its
+        last post is not drained yet. One that is off leaves its grid. With
+        ``post`` unset the streams join and leave their grids and none is
+        posted, so one that is due stays due.
+        """
+        for address, (rate_hz, _) in self._streams.items():
+            if not self._stream_on(address):
+                self._stream_due.pop(address, None)
+                continue
+            due = self._stream_due.get(address)
+            if due is None:
+                self._stream_due[address] = (math.floor(t_s * rate_hz) + 1) / rate_hz
+                continue
+            if not post or t_s < due:
+                continue
+            if address not in self._stream_pending:
+                self._stream_pending.add(address)
+                self._posts[address] += 1
+            # The grid point after ``t_s``; never the one just posted, whatever
+            # the rounding of ``t_s * rate_hz`` at a grid point.
+            point = max(math.floor(t_s * rate_hz), round(due * rate_hz))
+            self._stream_due[address] = (point + 1) / rate_hz
+
+    def _stream_deadline(self) -> float | None:
+        """The earliest epoch second a stream's post is due, ``None`` when none is."""
+        return min(self._stream_due.values(), default=None)
+
+    def _drain_streams(self) -> set[str]:
+        """The streams posted since the last call and the channels that count them, drained."""
+        posted = self._stream_pending
+        self._stream_pending = set()
+        return posted.union(*(self._counters.get(address, ()) for address in posted))
+
+    def _stream_posts(self, names: Sequence[str]) -> dict[str, int]:
+        """The posts since the last reset of each of ``names`` that is a stream."""
+        return {name: self._posts[name] for name in names if name in self._posts}
 
     def clamp(self, address: str, value: float) -> float:
         """Clamp a float into the seed's ``clamp`` band; a null side is unbounded."""

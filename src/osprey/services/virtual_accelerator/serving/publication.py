@@ -50,8 +50,10 @@ def same_value(a: Any, b: Any) -> bool:
     The two must be of one type, so ``True`` is not ``1`` and ``1`` is not
     ``1.0``. Floats are the same when equal with the same sign bit, so ``-0.0``
     is not ``0.0``, or when both are NaN. Arrays are the same when their dtype
-    and shape match and every element is, NaN included. Anything else
-    compares with ``==``.
+    and shape match and every element is, NaN included. Two arrays over the
+    same memory, laid out alike, are the same without a look at an element:
+    the frame a model holds and serves again costs no comparison. Anything
+    else compares with ``==``.
     """
     if type(a) is not type(b):
         return False
@@ -62,9 +64,19 @@ def same_value(a: Any, b: Any) -> bool:
     if isinstance(a, np.ndarray):
         if a.dtype != b.dtype or a.shape != b.shape:
             return False
+        if a is b or _same_memory(a, b):
+            return True
         equal_nan = a.dtype.kind in "fc"
         return bool(np.array_equal(a, b, equal_nan=equal_nan))
     return bool(a == b)
+
+
+def _same_memory(a: np.ndarray[Any, Any], b: np.ndarray[Any, Any]) -> bool:
+    """Whether two arrays of one dtype and shape read the same elements of the same memory."""
+    return bool(
+        a.strides == b.strides
+        and a.__array_interface__["data"][0] == b.__array_interface__["data"][0]
+    )
 
 
 def changed_outputs(

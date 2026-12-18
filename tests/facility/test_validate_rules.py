@@ -21,6 +21,8 @@ from osprey_facility.validate import (
     FACILITY_HEADER,
     LIMIT_BOUNDS,
     STAGES,
+    STREAM_LARGE_ELEMENTS,
+    STREAM_LARGE_MAX_RATE_HZ,
     StageReport,
     known_classes,
     limit_records,
@@ -1921,6 +1923,195 @@ class TestGateRules:
         seeds = {"BPM1:SUM": _gate({"GONE": "ON"}, 0.02)}
         error = _one(tmp_path, _pulse_tree(seeds=seeds), "references")
         _missing(error, "channel", "BPM1:SUM", "`simulation.gate.inputs` names channel GONE")
+
+
+# --- stream and counter seeds --------------------------------------------------------
+
+FRAME = {"id": "CAM1:image1:ArrayData", "value_type": "waveform", "shape": [300, 300]}
+ACQUIRE = {"id": "CAM1:cam1:Acquire", "role": "setpoint", "value_type": "bool"}
+COUNTER = {"id": "CAM1:image1:ArrayCounter_RBV", "value_type": "int"}
+STREAM = {"stream": {"rate_hz": 1, "enable": "CAM1:cam1:Acquire"}}
+
+
+def _stream_tree(*channels: dict[str, Any], **extra: Any) -> dict[str, Any]:
+    """The clean tree plus a camera frame posted at a rate, its switch and its counter."""
+    seeds = {
+        FRAME["id"]: STREAM,
+        COUNTER["id"]: {"counts": FRAME["id"]},
+        **extra.pop("seeds", {}),
+    }
+    return _with_channels(
+        FRAME, ACQUIRE, COUNTER, SUM, *channels, **{"simulation/seeds.yaml": seeds}, **extra
+    )
+
+
+class TestStreamRules:
+    def test_a_stream_with_a_counter_builds(self, tmp_path: Path) -> None:
+        result = _run(tmp_path, _stream_tree())
+        assert result.ok, _lines(result)
+
+    def test_a_stream_without_enable_builds(self, tmp_path: Path) -> None:
+        result = _run(tmp_path, _stream_tree(seeds={FRAME["id"]: {"stream": {"rate_hz": 0.5}}}))
+        assert result.ok, _lines(result)
+
+    def test_a_stream_reaches_the_facility_file(self, tmp_path: Path) -> None:
+        result = _run(tmp_path, _stream_tree())
+        document = result.validated.document
+        assert document is not None
+        seeds = {
+            channel["id"]: channel["simulation"]
+            for channel in document["channels"]
+            if "simulation" in channel
+        }
+        assert seeds[FRAME["id"]]["stream"] == STREAM["stream"]
+        assert seeds[COUNTER["id"]]["counts"] == FRAME["id"]
+
+    def test_a_stream_on_a_float_channel(self, tmp_path: Path) -> None:
+        seeds = {"BPM1:SUM": {"stream": {"rate_hz": 1}}}
+        error = _rule(tmp_path, _stream_tree(seeds=seeds), "value-invalid")
+        assert error.record_id == "BPM1:SUM"
+        assert (
+            error.detail
+            == "a float channel carries `stream`; `stream` applies to waveform channels only"
+        )
+        assert error.sources == ("simulation/seeds.yaml",)
+
+    def test_a_stream_on_a_wired_channel(self, tmp_path: Path) -> None:
+        files = _stream_tree(**{"simulation/models.yaml": [_wired(FRAME["id"])]})
+        result = _run(tmp_path, files)
+        details = [e.detail for e in result.errors if e.record_id == FRAME["id"]]
+        assert "a `stream` on a channel model optics wires" in details, _lines(result)
+
+    def test_a_stream_beside_a_pulse(self, tmp_path: Path) -> None:
+        seeds = {"SEK:TRACE": {**PULSE, "stream": {"rate_hz": 1}}}
+        error = _rule(tmp_path, _pulse_tree(seeds=seeds), "seed-invalid")
+        assert (error.record_id, error.detail) == ("SEK:TRACE", "`stream` beside `pulse`")
+
+    @pytest.mark.parametrize("rate", [0, -1, float("inf"), float("nan"), True])
+    def test_a_rate_that_is_no_number_above_zero(self, tmp_path: Path, rate: Any) -> None:
+        seeds = {FRAME["id"]: {"stream": {"rate_hz": rate}}}
+        result = _run(tmp_path, _stream_tree(seeds=seeds))
+        assert result.failed in ("schema", "records"), _lines(result)
+        if result.failed == "records":
+            assert [e.kind for e in result.errors] == ["value-invalid"]
+            assert result.errors[0].detail.startswith("`stream.rate_hz` is ")
+            assert result.errors[0].detail.endswith(", not a number above 0")
+
+    @pytest.mark.parametrize("stream", [{}, {"enable": "CAM1:cam1:Acquire"}, {"rate_hz": "fast"}])
+    def test_a_stream_without_a_rate_fails_the_schema(
+        self, tmp_path: Path, stream: dict[str, Any]
+    ) -> None:
+        result = _run(tmp_path, _stream_tree(seeds={FRAME["id"]: {"stream": stream}}))
+        assert result.failed == "schema", _lines(result)
+
+    def test_the_limits_are_the_documented_ones(self) -> None:
+        assert (STREAM_LARGE_ELEMENTS, STREAM_LARGE_MAX_RATE_HZ) == (100_000, 2.0)
+
+    @pytest.mark.parametrize(
+        ("shape", "rate", "builds"),
+        [
+            ([1000, 100], 50, True),
+            ([1000, 100], 2.5, True),
+            ([1001, 100], 2, True),
+            ([1001, 100], 2.5, False),
+            ([1038, 1390], 1, True),
+            ([1038, 1390], 10, False),
+        ],
+        ids=["at-size-fast", "at-size", "large-at-limit", "large-over", "frame", "frame-over"],
+    )
+    def test_a_large_waveform_is_held_to_the_rate_limit(
+        self, tmp_path: Path, shape: list[int], rate: float, builds: bool
+    ) -> None:
+        frame = {**FRAME, "shape": shape}
+        files = _with_channels(
+            frame, **{"simulation/seeds.yaml": {frame["id"]: {"stream": {"rate_hz": rate}}}}
+        )
+        if builds:
+            result = _run(tmp_path, files)
+            assert result.ok, _lines(result)
+            return
+        error = _rule(tmp_path, files, "value-invalid")
+        elements = shape[0] * shape[1]
+        assert error.detail == (
+            f"`stream.rate_hz` is {rate} on a waveform of {elements} elements; a waveform of "
+            "more than 100000 elements is posted at most 2 times a second"
+        )
+        assert error.remedy == "state `stream.rate_hz` at or below 2"
+
+    @pytest.mark.parametrize(
+        ("enable", "detail"),
+        [
+            ("BPM1:SUM", "`stream.enable` BPM1:SUM is float, not bool"),
+            (COUNTER["id"], f"`stream.enable` {COUNTER['id']} is int, not bool"),
+        ],
+        ids=["float", "int"],
+    )
+    def test_an_enable_of_the_wrong_type(self, tmp_path: Path, enable: str, detail: str) -> None:
+        seeds = {FRAME["id"]: {"stream": {"rate_hz": 1, "enable": enable}}}
+        error = _rule(tmp_path, _stream_tree(seeds=seeds), "value-invalid")
+        assert (error.record_id, error.detail) == (FRAME["id"], detail)
+
+    def test_a_wired_enable(self, tmp_path: Path) -> None:
+        files = _stream_tree(**{"simulation/models.yaml": [_wired(ACQUIRE["id"])]})
+        error = _rule(tmp_path, files, "value-invalid")
+        assert error.detail == f"`stream.enable` {ACQUIRE['id']} is wired"
+
+    def test_a_missing_enable(self, tmp_path: Path) -> None:
+        seeds = {FRAME["id"]: {"stream": {"rate_hz": 1, "enable": "GONE"}}}
+        error = _one(tmp_path, _stream_tree(seeds=seeds), "references")
+        _missing(error, "channel", FRAME["id"], "`simulation.stream.enable` names channel GONE")
+
+    def test_an_archiver_event_on_the_enable_builds(self, tmp_path: Path) -> None:
+        files = _stream_tree(
+            **{"simulation/scenarios/s.yaml": {"archiver": [_event(ACQUIRE["id"])]}}
+        )
+        result = _run(tmp_path, files)
+        assert not any("`archiver` steps" in e.detail for e in result.errors), _lines(result)
+
+
+class TestCounterRules:
+    def test_a_counter_on_a_float_channel(self, tmp_path: Path) -> None:
+        seeds = {"BPM1:SUM": {"counts": FRAME["id"]}}
+        error = _rule(tmp_path, _stream_tree(seeds=seeds), "value-invalid")
+        assert (error.record_id, error.detail) == (
+            "BPM1:SUM",
+            "a float channel carries `counts`; `counts` applies to int channels only",
+        )
+
+    def test_a_counter_of_a_channel_without_a_stream(self, tmp_path: Path) -> None:
+        seeds = {COUNTER["id"]: {"counts": "BPM1:SUM"}}
+        error = _rule(tmp_path, _stream_tree(seeds=seeds), "seed-invalid")
+        assert (error.record_id, error.detail) == (
+            COUNTER["id"],
+            "`counts` names BPM1:SUM, whose seed states no `stream`",
+        )
+
+    def test_a_counter_of_a_missing_channel(self, tmp_path: Path) -> None:
+        seeds = {COUNTER["id"]: {"counts": "GONE"}}
+        error = _one(tmp_path, _stream_tree(seeds=seeds), "references")
+        _missing(error, "channel", COUNTER["id"], "`simulation.counts` names channel GONE")
+
+    def test_a_counter_beside_a_nominal(self, tmp_path: Path) -> None:
+        seeds = {COUNTER["id"]: {"counts": FRAME["id"], "nominal": 3}}
+        error = _rule(tmp_path, _stream_tree(seeds=seeds), "seed-invalid")
+        assert (error.record_id, error.detail) == (COUNTER["id"], "`counts` beside `nominal`")
+
+    def test_a_counter_on_a_setpoint(self, tmp_path: Path) -> None:
+        setpoint = {**COUNTER, "id": "CAM1:image1:Count:SP", "role": "setpoint"}
+        files = _stream_tree(setpoint, seeds={setpoint["id"]: {"counts": FRAME["id"]}})
+        error = _rule(tmp_path, files, "seed-invalid")
+        assert (error.record_id, error.detail) == (setpoint["id"], "a setpoint carries `counts`")
+
+    def test_a_counter_on_a_wired_channel(self, tmp_path: Path) -> None:
+        files = _stream_tree(**{"simulation/models.yaml": [_wired(COUNTER["id"])]})
+        result = _run(tmp_path, files)
+        details = [e.detail for e in result.errors if e.record_id == COUNTER["id"]]
+        assert "a `counts` on a channel model optics wires" in details, _lines(result)
+
+    def test_an_archiver_event_on_the_counted_channel_builds(self, tmp_path: Path) -> None:
+        files = _stream_tree(**{"simulation/scenarios/s.yaml": {"archiver": [_event("BPM1:SUM")]}})
+        result = _run(tmp_path, files)
+        assert result.ok, _lines(result)
 
 
 class TestRefusedArchiverEvents:

@@ -1121,6 +1121,24 @@ def scenario_events(
     return events
 
 
+def _archived_addresses(view: SimulatorView) -> list[str]:
+    """The channels of ``view`` the seeded history holds, sorted.
+
+    Every channel but one whose seed states ``counts``: the posts it counts
+    are of the running simulation, which the history is not a record of.
+
+    Args:
+        view: The simulator view.
+
+    Returns:
+        The addresses; every channel of a view with no such seed.
+    """
+    seeds = view.document(SEEDS_FILE)["seeds"]
+    return sorted(
+        address for address in view.channels() if "counts" not in (seeds.get(address) or {})
+    )
+
+
 def build(
     view: SimulatorView | Path | str,
     active_set: Sequence[str],
@@ -1165,7 +1183,7 @@ def build(
         str(channel["address"]): channel for channel in view.document(VARIABLES_FILE)["channels"]
     }
     seeds = view.document(SEEDS_FILE)["seeds"]
-    archived = sorted(view.channels())
+    archived = _archived_addresses(view)
     names = resolve_active_scenarios([name for name in active_set if name in scenarios])
 
     state = tempfile.TemporaryDirectory(prefix="osprey-archive-")

@@ -78,7 +78,7 @@ Each channel also names the node it is ``on``.
 
 The server publishes channel values in *passes*: one after each write, one at
 start-up, the periodic passes, and the timed passes of a view holding a
-``fast`` or ``event`` channel:
+``fast`` or ``event`` channel or a waveform posted at a rate:
 
 - **What a write's pass reads.** It reads what the write can change, and
   never a channel whose binding refreshes ``periodic``; the next periodic pass
@@ -101,7 +101,20 @@ start-up, the periodic passes, and the timed passes of a view holding a
   when the fast period fell due, the ``fast`` channels. Each raises a Channel
   Access event even at a repeated value, unless a ``frozen`` or
   ``disconnected`` fault holds it. A view with no ``fast`` or ``event``
-  channel runs no timed pass.
+  channel and no stream runs no timed pass.
+- **What a stream is.** A waveform whose seed states ``stream`` is posted
+  ``rate_hz`` times a second at the value it holds. Its next post is one of
+  the composite's deadlines, on a grid of the rate counted from the epoch, so
+  the timed pass that falls due there posts it and the channels that count
+  it, each with a Channel Access event. A pass that comes late posts once and
+  rejoins the grid. While the stream's ``enable`` channel is off the stream
+  has no deadline and nothing is posted. The posts are counted in the model:
+  the counter channel, the ``uniqueId`` of the array on PVAccess and the
+  events a monitor receives are one number, and a reset of the simulation
+  returns it to zero. An unchanged frame is the one array the model holds, so
+  no pass compares its elements to decide whether to post it. Only the
+  served virtual accelerator posts streams: the composite takes them as an
+  option (``streams``) that the in-process connector does not set.
 
 **When a put is acknowledged.** A put with callback completes when the
 write's own pass has: the model holds the value and the pass has posted. It
