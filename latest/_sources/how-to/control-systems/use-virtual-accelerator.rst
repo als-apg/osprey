@@ -219,8 +219,9 @@ correct with on one side, the machine that disagrees with it on the other.
 
 - ``osprey sim apply --target standin <names>`` replaces the stand-in's set,
   ``--target va`` the simulator's. Without ``--target`` the command acts on
-  the deployment's own target when the deployment runs that instance, else on
-  ``va``, and its output names the instance.
+  the default target when that is one of the two, else on ``va``, and its
+  output names the instance. A default target of ``standin`` on a deployment
+  that runs no stand-in is refused, with ``--target va`` as the fix.
 - ``osprey sim list --target standin`` marks the stand-in's active set, and
   ``osprey sim status`` prints the active set of the target it reports on.
 - A scenario file states where it starts: ``start: true`` on every instance,
@@ -451,9 +452,12 @@ The preset starts a fresh deployment in ``rf-thermal`` and ``demo-history``,
 as the profile key ``simulation.default_scenarios`` names (see
 :doc:`/reference/configuration/config`).
 
-A scenario's sessions are laid down only by a deployment's first deploy, from
-its default set. ``osprey sim apply`` never adds or removes sessions: a set
-without ``demo-history`` drops its archive events and logbook entries only.
+A scenario's sessions are laid down by a deployment's first deploy, from its
+default set, and by every ``osprey sim apply`` on ``va``. An apply replaces the
+past sessions earlier scenarios laid down with the ones the applied set states:
+a set without ``demo-history`` leaves none. Sessions the operators started are
+kept. The Web Terminal lays the new ones down when it next lists sessions; a
+session still open goes at a later listing, once nothing holds it.
 
 A session's plots are drawn from the machine's model, whose engines are
 installed in the Virtual Accelerator's image, so that deploy draws them in a
@@ -473,10 +477,11 @@ simulated machine shows now. ``nominal`` is always in the active set.
    entries you or the agent wrote since the last apply, and reseeds the
    logbook from the active scenarios. A logbook that holds entries ingested
    from a facility logbook is left as it is, and the command says so. It also
-   rewrites windows of the stored archive. On a virtual-accelerator
-   deployment, those windows can hold samples recorded from the running
-   machine. The command asks before each of these, unless you pass
-   ``--yes``. To leave both stores untouched, pass ``--no-seed``.
+   rebuilds the stored archive, deleting every sample recorded from the
+   running machine, and replaces the past sessions of earlier scenarios. The
+   command asks before the purge and before rebuilding a seeded archive,
+   unless you pass ``--yes``.
+   To leave the stores and the past sessions untouched, pass ``--no-seed``.
 
 To switch the simulated machine to the ``vacuum-burst`` scenario, run these
 commands in order:
@@ -491,11 +496,12 @@ commands in order:
    with ``*`` and says which scenarios carry a logbook narrative.
 #. Apply the scenario with ``osprey sim apply vacuum-burst``. The command
    replaces the active set with the names you give it, plus ``nominal``. It
-   then purges and reseeds the logbook and rewrites the affected windows of
-   the archive. A stored archive has to be up for that rewrite (``osprey up``).
-   Live values, history and narrative now tell one story.
+   then purges and reseeds the logbook, rebuilds the archive and replaces the
+   past sessions. A stored archive has to be up for that rebuild (``osprey
+   up``). Live values, history and narrative now tell one story.
 #. Check the simulator with ``osprey sim status``. It shows each served
-   physics model's status and the log it writes.
+   simulated model's status and the log it writes, and names the models the
+   facility declares that this deployment does not run.
 
 Several scenarios apply together only when no two of them write the same
 target, a channel or a model's fault. A set that breaks this rule is refused
@@ -1831,8 +1837,10 @@ it already covers them.
 
 Every seeded value is read from the machine's model, and the model's engines
 are installed in the Virtual Accelerator's image. So ``osprey up`` writes the
-seed in a one-shot job in that image. ``osprey sim apply`` rewrites the affected
-windows of the archive through the same job, and needs the store up to do it.
+seed in a one-shot job in that image. ``osprey sim apply`` rebuilds the archive
+through the same job, and needs the store up to do it. The rebuild generates
+the history again under the applied set, up to the apply time, and deletes the
+recorded history: after an apply, everything in the archive is the set's.
 
 **The recorded present.** From then on the recorder samples the machine every
 10 seconds and stores what answered. A setpoint you write is readable out of the

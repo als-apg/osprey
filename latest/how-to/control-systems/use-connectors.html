@@ -1207,7 +1207,7 @@ password, nor an option the block has its own key for (<code class="docutils lit
 <code class="docutils literal notranslate"><span class="pre">tlsCAFile</span></code>, <code class="docutils literal notranslate"><span class="pre">serverSelectionTimeoutMS</span></code>), nor one that turns
 certificate verification off (<code class="docutils literal notranslate"><span class="pre">tlsInsecure</span></code>,
 <code class="docutils literal notranslate"><span class="pre">tlsAllowInvalidCertificates</span></code>, <code class="docutils literal notranslate"><span class="pre">tlsAllowInvalidHostnames</span></code>). The
-recorder and the archive rewrite never write to a store named by url.</p>
+recorder and the archive rebuild never write to a store named by url.</p>
 <p><code class="docutils literal notranslate"><span class="pre">tls.ca_bundle</span></code> is an absolute path to the CA file the store’s
 certificate is checked against; a <code class="docutils literal notranslate"><span class="pre">~</span></code> path is refused, because each
 process would expand it against its own home. Without it, a <code class="docutils literal notranslate"><span class="pre">tls=true</span></code>

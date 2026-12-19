@@ -871,10 +871,12 @@ reproducible.</p>
 <code class="docutils literal notranslate"><span class="pre">var/agent_data/simulation/active_scenarios</span></code> for the <code class="docutils literal notranslate"><span class="pre">va</span></code> instance, or
 <code class="docutils literal notranslate"><span class="pre">var/agent_data/simulation/standin/active_scenarios</span></code> for <code class="docutils literal notranslate"><span class="pre">--target</span>
 <span class="pre">standin</span></code>. For the <code class="docutils literal notranslate"><span class="pre">va</span></code> set, the ARIEL logbook is purged and reseeded from
-the active scenarios’ own entries, and the affected windows of the stored
-archive are rewritten from their archive events, so live values, history and
-narrative tell one story. A set applied to the stand-in changes nothing
-stored.</p>
+the active scenarios’ own entries, the stored archive is rebuilt for the set
+up to the apply time, and the past sessions are replaced with the set’s, so
+live values, history and narrative tell one story. A set applied to the
+stand-in changes nothing stored. <code class="docutils literal notranslate"><span class="pre">tests/e2e/sdk_helpers.activate_scenarios</span></code>
+rewrites only the set’s event windows of the archive and leaves the sessions
+alone, so a lane does not pay for a full archive seed per activation.</p>
 <p><strong>Two venues, one simulator.</strong> The simulator serves the same view in process and
 from its container over Channel Access (<a class="reference internal" href="../how-to/control-systems/use-virtual-accelerator.html#va-two-venues"><span class="std std-ref">Two venues</span></a>). Either re-reads
 the state file when it changes and starts again at the new set’s start state;

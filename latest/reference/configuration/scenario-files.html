@@ -609,7 +609,10 @@ has <code class="docutils literal notranslate"><span class="pre">prompt</span></
 facility channels, and <code class="docutils literal notranslate"><span class="pre">logbook_ids</span></code> entries of <code class="docutils literal notranslate"><span class="pre">nominal</span></code> or the
 scenario itself, or the build stops. The scenario must also state the
 events its sessions tell of, under <code class="docutils literal notranslate"><span class="pre">archiver</span></code> and <code class="docutils literal notranslate"><span class="pre">logbook</span></code>. A
-resumed session that reads the archive then sees the same story.</p></td>
+resumed session that reads the archive then sees the same story. The
+first deploy and every <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span></code> on <code class="docutils literal notranslate"><span class="pre">va</span></code> lay down the
+sessions of the active set, in place of those an earlier set laid
+down; sessions the operators started are kept.</p></td>
 </tr>
 </tbody>
 </table>
