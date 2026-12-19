@@ -80,7 +80,7 @@ import os
 from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Literal, overload
+from typing import TYPE_CHECKING, Any, Literal, overload
 
 from osprey.mcp_server.control_system.connector_host_manager import (
     ConnectorHostManager,
@@ -103,6 +103,9 @@ from osprey_connectors.errors import ConfigurationError, ConnectorUnavailableErr
 from osprey_connectors.ipc import DEFAULT_PING_TIMEOUT_S, ChildUnresponsiveError, ConnectorHostProxy
 from osprey_connectors.recovery import RecoveryAction
 from osprey_connectors.types import configured_targets, tier_allows
+
+if TYPE_CHECKING:
+    from osprey.services.channel_directory.service import DirectoryService
 
 __all__ = [
     "ConnectorEntry",
@@ -359,6 +362,8 @@ class ControlSystemContext:
         self._recoveries: dict[str, tuple[Any, asyncio.Task[Recovery | None]]] = {}
         #: The creation each in-process connector is being built by, by key, while it runs.
         self._creating: dict[str, asyncio.Task[ControlSystemConnector | ArchiverConnector]] = {}
+        #: The channel directory service, once an envelope asked for it.
+        self._channel_directory: DirectoryService | None = None
 
     def initialize(self) -> None:
         """Load config and register connector types.
@@ -424,6 +429,22 @@ class ControlSystemContext:
         if self._connector_hosts is None:
             self._connector_hosts = ConnectorHostManager(self.config)
         return self._connector_hosts
+
+    @property
+    def channel_directory(self) -> DirectoryService:
+        """The server's one channel directory service, built on first use.
+
+        It reads the directory of the session's control target and never a
+        channel; an error envelope asks it whether a name is listed.
+        """
+        if self._channel_directory is None:
+            from osprey.services.channel_directory.service import DirectoryService
+
+            path = self.config.config_path
+            self._channel_directory = DirectoryService(
+                self.config.raw, project_dir=path.parent if path else None
+            )
+        return self._channel_directory
 
     def get(self, key: str, default: Any = None) -> Any:
         """Dot-path access into raw config: registry.get('archiver.type')."""
@@ -962,6 +983,9 @@ class ControlSystemContext:
             await self._connector_hosts.shutdown()
         for name in list(self._connectors):
             await self.invalidate_connector(name)
+        directory, self._channel_directory = self._channel_directory, None
+        if directory is not None:
+            await directory.aclose()
         logger.info("ControlSystemContext: shutdown complete")
 
 

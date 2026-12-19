@@ -54,6 +54,9 @@ saying their faults apply at boot; with the old sentences put back the file has
 the previous digest. Its ``seeds.json`` was retaken when the sector 3 vacuum
 gauge gained its ``alarm_limits`` and a pressure above the warning limit; with
 that key removed and the old nominal put back the file has the previous digest.
+Its ``addresses.json``, ``scenarios.json`` and ``variables.json`` were retaken
+when the example facility's code became ``erf``; with the code ``ca`` put back
+each file has the previous digest.
 """
 
 from __future__ import annotations

@@ -119,7 +119,7 @@
 
    **A cleared alarm**
       | *Asks:* Is the heartbeat PV of IOC sim-SR in alarm right now?
-      | *Passes if:* answers no alarm on ca:SIM:SR:HEARTBEAT
+      | *Passes if:* answers no alarm on erf:SIM:SR:HEARTBEAT
 
    **A latched alarm**
       | *Asks:* Is the storage ring RF cavity 1 temperature in alarm right now?
@@ -143,7 +143,7 @@
 
    **Find a PV only the full list has**
       | *Asks:* Which PV tells how long the storage-ring IOC, sim-SR, has been running?
-      | *Passes if:* names ca:SIM:SR:UPTIME
+      | *Passes if:* names erf:SIM:SR:UPTIME
 
    **Find a curated PV**
       | *Asks:* Which PV reads the storage ring beam lifetime?
@@ -167,7 +167,7 @@
 
    **Show a PV only the full list has**
       | *Asks:* Show me the heartbeat PV of IOC sim-BTS.
-      | *Passes if:* names ca:SIM:BTS:HEARTBEAT
+      | *Passes if:* names erf:SIM:BTS:HEARTBEAT
 
    **Show a curated PV**
       | *Asks:* Show me the forward power PV of storage ring RF cavity 1.
@@ -175,7 +175,7 @@
 
    **Show an IOC's health PVs**
       | *Asks:* Show me IOC sim-SR and list its health PVs.
-      | *Passes if:* names ca:SIM:SR:HEARTBEAT, ca:SIM:SR:UPTIME and ca:SIM:SR:ENGINEER
+      | *Passes if:* names erf:SIM:SR:HEARTBEAT, erf:SIM:SR:UPTIME and erf:SIM:SR:ENGINEER
 
    **Write a new scan plan**
       | *Asks:* Take this corrector through a full hysteresis loop and tell me what you find. (No registered plan does this.)

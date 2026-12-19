@@ -155,7 +155,7 @@ def test_addresses_are_the_facility_file_channels_and_the_served_status(
 
     assert addresses["schema"] == "osprey.facility.addresses/1"
     assert addresses["channels"] == sorted(channel["id"] for channel in facility["channels"])
-    assert addresses["status"] == [f"ca:SIM:{name}:STATUS" for name in ("BR", "BTS", "LTB", "SR")]
+    assert addresses["status"] == [f"erf:SIM:{name}:STATUS" for name in ("BR", "BTS", "LTB", "SR")]
 
 
 def test_every_served_model_lists_its_server_health_addresses_texture_last(
@@ -164,7 +164,7 @@ def test_every_served_model_lists_its_server_health_addresses_texture_last(
     addresses = json.loads((built_demo.build_dir / ADDRESSES).read_bytes())
 
     assert addresses["server_health"] == [
-        f"ca:SIM:{name}:{signal}"
+        f"erf:SIM:{name}:{signal}"
         for name in ("BR", "BTS", "LTB", "SR", TEXTURE)
         for signal in ("HEARTBEAT", "UPTIME", "ENGINEER")
     ]
@@ -189,7 +189,7 @@ def test_the_reader_groups_the_written_server_health_addresses_by_model(
     view = SimulatorView.open(render_dir / "data" / "simulator")
 
     assert view.server_health_by_model() == {
-        name: {signal: f"ca:SIM:{name}:{signal}" for signal in SERVER_HEALTH_SIGNALS}
+        name: {signal: f"erf:SIM:{name}:{signal}" for signal in SERVER_HEALTH_SIGNALS}
         for name in ("SR", TEXTURE)
     }
 
@@ -228,7 +228,7 @@ def test_no_physics_serves_texture_alone_and_keeps_the_deck(
     assert served["models"] == [TEXTURE]
     assert addresses["status"] == []
     assert addresses["server_health"] == [
-        f"ca:SIM:{TEXTURE}:{signal}" for signal in ("HEARTBEAT", "UPTIME", "ENGINEER")
+        f"erf:SIM:{TEXTURE}:{signal}" for signal in ("HEARTBEAT", "UPTIME", "ENGINEER")
     ]
     assert (render_dir / DECK).read_bytes() == (built_demo.build_dir / DECK).read_bytes()
 

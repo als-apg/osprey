@@ -965,6 +965,72 @@ async def test_describe_marks_the_record_and_removes_hidden_properties(tmp_path:
     await directory.aclose()
 
 
+# -- listing ------------------------------------------------------------------
+
+
+async def test_a_listed_name_is_answered_without_a_search(tmp_path: Path, built: list[Any]) -> None:
+    FakeDirectory.records = {"SR:BPM1": DirectoryRecord(row=_row("SR:BPM1"), properties={})}
+    directory = _service(_config(tmp_path, LIVE_BUILD, FACILITY), tmp_path)
+
+    assert await directory.listing("SR:BPM1", limit=5) == service.Listing(listed=True)
+    assert built[0].searches == []
+    await directory.aclose()
+
+
+async def test_an_unlisted_name_is_offered_the_listed_names_ending_with_it(
+    tmp_path: Path, built: list[Any]
+) -> None:
+    FakeDirectory.rows = [_row("A:SR:BPM1"), _row("SR:BPM10"), _row("B:SR:BPM1"), _row("sr:bpm1")]
+    directory = _service(_config(tmp_path, LIVE_BUILD, FACILITY), tmp_path)
+
+    listing = await directory.listing("SR:BPM1", limit=5)
+
+    assert listing == service.Listing(listed=False, ending=("A:SR:BPM1", "B:SR:BPM1"))
+    (query,) = built[0].searches
+    assert (query.name, query.page_size) == ("*SR:BPM1", 6)
+    await directory.aclose()
+
+
+async def test_the_names_offered_stop_at_the_limit(tmp_path: Path) -> None:
+    FakeDirectory.rows = [_row(f"{prefix}:SR:BPM1") for prefix in "ABCD"]
+    directory = _service(_config(tmp_path, LIVE_BUILD, FACILITY), tmp_path)
+
+    listing = await directory.listing("SR:BPM1", limit=3)
+
+    assert listing == service.Listing(
+        listed=False, ending=("A:SR:BPM1", "B:SR:BPM1", "C:SR:BPM1"), more=True
+    )
+    await directory.aclose()
+
+
+@pytest.mark.parametrize("name", ["SR:*", "SR BPM1", "=SR:BPM1", ""])
+async def test_a_name_that_is_not_one_plain_term_is_not_searched(
+    tmp_path: Path, built: list[Any], name: str
+) -> None:
+    FakeDirectory.rows = [_row("A:SR:BPM1")]
+    directory = _service(_config(tmp_path, LIVE_BUILD, FACILITY), tmp_path)
+
+    assert await directory.listing(name, limit=5) == service.Listing(listed=False)
+    assert built[0].searches == []
+    await directory.aclose()
+
+
+async def test_a_directory_that_cannot_say_answers_no_listing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def _down(self: Any, name: str, deadline: float) -> Any:  # noqa: ARG001 - a fake
+        return Unavailable("no answer")
+
+    no_directory = _service(_config(tmp_path, LIVE_BUILD, None), tmp_path)
+    assert await no_directory.listing("SR:BPM1", limit=5) is None
+
+    monkeypatch.setattr(FakeDirectory, "describe", _down)
+    silent = _service(_config(tmp_path, LIVE_BUILD, FACILITY), tmp_path)
+    assert await silent.listing("SR:BPM1", limit=5) is None
+    await no_directory.aclose()
+    await silent.aclose()
+
+
 def _described_rows(name: str) -> None:
     FakeDirectory.rows = [_row(name, description="Cavity temperature", server="ioc-a")]
     FakeDirectory.records = {

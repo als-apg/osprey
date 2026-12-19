@@ -29,12 +29,12 @@ const VA = {
   server: 'sim-SR',
   source: { ...LIVE.source, target: 'va' },
   ports: null,
-  engineer: 'ca:SIM:SR:ENGINEER',
+  engineer: 'erf:SIM:SR:ENGINEER',
   engineer_source: 'ENGINEER PV',
   health_channels: [
-    { name: 'ca:SIM:SR:ENGINEER', role: 'engineer' },
-    { name: 'ca:SIM:SR:HEARTBEAT', role: 'heartbeat' },
-    { name: 'ca:SIM:SR:UPTIME', role: 'uptime' },
+    { name: 'erf:SIM:SR:ENGINEER', role: 'engineer' },
+    { name: 'erf:SIM:SR:HEARTBEAT', role: 'heartbeat' },
+    { name: 'erf:SIM:SR:UPTIME', role: 'uptime' },
   ],
 };
 
@@ -236,9 +236,9 @@ describe('uptime', () => {
   test('a number of seconds reads as a duration, with the value under it', async () => {
     await mount(VA, [
       [
-        found('ca:SIM:SR:ENGINEER', 'x'),
-        found('ca:SIM:SR:HEARTBEAT', 41),
-        { ...found('ca:SIM:SR:UPTIME', 6377.2), units: 's' },
+        found('erf:SIM:SR:ENGINEER', 'x'),
+        found('erf:SIM:SR:HEARTBEAT', 41),
+        { ...found('erf:SIM:SR:UPTIME', 6377.2), units: 's' },
       ],
     ]);
     expect(tiles().uptime).toEqual(['1 h 46 min', '6377.2 s']);
@@ -247,9 +247,9 @@ describe('uptime', () => {
   test('a formatted string reads as read', async () => {
     await mount(VA, [
       [
-        found('ca:SIM:SR:ENGINEER', 'x'),
-        found('ca:SIM:SR:HEARTBEAT', 41),
-        found('ca:SIM:SR:UPTIME', '3 days, 04:12:09'),
+        found('erf:SIM:SR:ENGINEER', 'x'),
+        found('erf:SIM:SR:HEARTBEAT', 41),
+        found('erf:SIM:SR:UPTIME', '3 days, 04:12:09'),
       ],
     ]);
     expect(tiles().uptime[0]).toBe('3 days, 04:12:09');
@@ -263,11 +263,11 @@ describe('uptime', () => {
 
 test('on the VA the engineer line shows the ENGINEER PV value from the one value read', async () => {
   const rows = [
-    found('ca:SIM:SR:ENGINEER', 'operator on shift'),
-    found('ca:SIM:SR:HEARTBEAT', 41),
-    found('ca:SIM:SR:UPTIME', 3600),
+    found('erf:SIM:SR:ENGINEER', 'operator on shift'),
+    found('erf:SIM:SR:HEARTBEAT', 41),
+    found('erf:SIM:SR:UPTIME', 3600),
   ];
-  await mount(VA, [rows, [found('ca:SIM:SR:HEARTBEAT', 43)]]);
+  await mount(VA, [rows, [found('erf:SIM:SR:HEARTBEAT', 43)]]);
 
   expect(readValues).toHaveBeenCalledTimes(1);
   expect(readValues).toHaveBeenCalledWith(
@@ -276,15 +276,19 @@ test('on the VA the engineer line shows the ENGINEER PV value from the one value
   expect(factList()).toMatchObject({ Ports: 'not recorded' });
   expect(engineer()).toBe('operator on shift');
   expect(healthTable()).toEqual({
-    'ca:SIM:SR:ENGINEER': 'operator on shift',
-    'ca:SIM:SR:HEARTBEAT': '41',
-    'ca:SIM:SR:UPTIME': '3600',
+    'erf:SIM:SR:ENGINEER': 'operator on shift',
+    'erf:SIM:SR:HEARTBEAT': '41',
+    'erf:SIM:SR:UPTIME': '3600',
   });
 });
 
 test('a silent ENGINEER PV reads no answer, never the PV name', async () => {
   await mount(VA, [
-    [silent('ca:SIM:SR:ENGINEER'), found('ca:SIM:SR:HEARTBEAT', 1), found('ca:SIM:SR:UPTIME', 1)],
+    [
+      silent('erf:SIM:SR:ENGINEER'),
+      found('erf:SIM:SR:HEARTBEAT', 1),
+      found('erf:SIM:SR:UPTIME', 1),
+    ],
   ]);
   expect(engineer()).toBe('no answer');
 });
@@ -292,11 +296,11 @@ test('a silent ENGINEER PV reads no answer, never the PV name', async () => {
 test('the Heartbeat tile follows aliveness, with the two reads under it', async () => {
   await mount(VA, [
     [
-      found('ca:SIM:SR:ENGINEER', 'x'),
-      found('ca:SIM:SR:HEARTBEAT', 41),
-      found('ca:SIM:SR:UPTIME', 1),
+      found('erf:SIM:SR:ENGINEER', 'x'),
+      found('erf:SIM:SR:HEARTBEAT', 41),
+      found('erf:SIM:SR:UPTIME', 1),
     ],
-    [found('ca:SIM:SR:HEARTBEAT', 43)],
+    [found('erf:SIM:SR:HEARTBEAT', 43)],
   ]);
   expect(tiles().heartbeat[0]).toBe('unknown');
   await vi.advanceTimersByTimeAsync(2000);
@@ -304,8 +308,8 @@ test('the Heartbeat tile follows aliveness, with the two reads under it', async 
   expect(chip().dataset.alive).toBe('yes');
 
   readValues
-    .mockResolvedValueOnce([found('ca:SIM:SR:HEARTBEAT', 43)])
-    .mockResolvedValueOnce([found('ca:SIM:SR:HEARTBEAT', 43)]);
+    .mockResolvedValueOnce([found('erf:SIM:SR:HEARTBEAT', 43)])
+    .mockResolvedValueOnce([found('erf:SIM:SR:HEARTBEAT', 43)]);
   /** @type {HTMLButtonElement} */ (container.querySelector('button.cf-server-refresh')).click();
   await vi.advanceTimersByTimeAsync(2000);
   expect(tiles().heartbeat).toEqual(['not advancing', '43 → 43 in 2 s']);
@@ -315,11 +319,11 @@ describe('alive', () => {
   test('a HEARTBEAT that advances in 2 s is yes', async () => {
     await mount(VA, [
       [
-        found('ca:SIM:SR:ENGINEER', 'x'),
-        found('ca:SIM:SR:HEARTBEAT', 41),
-        found('ca:SIM:SR:UPTIME', 1),
+        found('erf:SIM:SR:ENGINEER', 'x'),
+        found('erf:SIM:SR:HEARTBEAT', 41),
+        found('erf:SIM:SR:UPTIME', 1),
       ],
-      [found('ca:SIM:SR:HEARTBEAT', 43)],
+      [found('erf:SIM:SR:HEARTBEAT', 43)],
     ]);
     expect(chip().dataset.alive).toBe('unknown');
     expect(chip().classList).toContain('osprey-chip--info');
@@ -328,21 +332,21 @@ describe('alive', () => {
     expect(readValues).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);
 
-    expect(readValues).toHaveBeenLastCalledWith(['ca:SIM:SR:HEARTBEAT']);
+    expect(readValues).toHaveBeenLastCalledWith(['erf:SIM:SR:HEARTBEAT']);
     expect(chip().dataset.alive).toBe('yes');
     expect(chip().textContent).toBe('alive: yes');
     expect(chip().classList).toContain('osprey-chip--ok');
-    expect(healthTable()['ca:SIM:SR:HEARTBEAT']).toBe('43');
+    expect(healthTable()['erf:SIM:SR:HEARTBEAT']).toBe('43');
   });
 
   test('a frozen HEARTBEAT is no', async () => {
     await mount(VA, [
       [
-        found('ca:SIM:SR:ENGINEER', 'x'),
-        found('ca:SIM:SR:HEARTBEAT', 41),
-        found('ca:SIM:SR:UPTIME', 1),
+        found('erf:SIM:SR:ENGINEER', 'x'),
+        found('erf:SIM:SR:HEARTBEAT', 41),
+        found('erf:SIM:SR:UPTIME', 1),
       ],
-      [found('ca:SIM:SR:HEARTBEAT', 41)],
+      [found('erf:SIM:SR:HEARTBEAT', 41)],
     ]);
     await vi.advanceTimersByTimeAsync(2000);
     expect(chip().dataset.alive).toBe('no');
@@ -358,15 +362,15 @@ describe('alive', () => {
   test('before the second read it is unknown, and the chip opens the reason', async () => {
     await mount(VA, [
       [
-        found('ca:SIM:SR:ENGINEER', 'x'),
-        found('ca:SIM:SR:HEARTBEAT', 41),
-        found('ca:SIM:SR:UPTIME', 1),
+        found('erf:SIM:SR:ENGINEER', 'x'),
+        found('erf:SIM:SR:HEARTBEAT', 41),
+        found('erf:SIM:SR:UPTIME', 1),
       ],
     ]);
     expect(chip().dataset.alive).toBe('unknown');
     chip().click();
     const popover = document.querySelector('.osprey-info-popover');
-    expect(popover?.textContent).toContain('ca:SIM:SR:HEARTBEAT: second read pending');
+    expect(popover?.textContent).toContain('erf:SIM:SR:HEARTBEAT: second read pending');
   });
 
   test('an IOC with no health PVs listed is unknown and shows the reason', async () => {
@@ -388,11 +392,11 @@ describe('alive', () => {
 
   test('health PVs without a heartbeat role are unknown, whatever their names end in', async () => {
     const pvs = [
-      { name: 'ca:SIM:SR:UPTIME', role: 'uptime' },
-      { name: 'ca:SIM:SR:X:HEARTBEAT', role: 'uptime' },
+      { name: 'erf:SIM:SR:UPTIME', role: 'uptime' },
+      { name: 'erf:SIM:SR:X:HEARTBEAT', role: 'uptime' },
     ];
     await mount({ ...VA, health_channels: pvs }, [
-      [found('ca:SIM:SR:UPTIME', 5), found('ca:SIM:SR:X:HEARTBEAT', 7)],
+      [found('erf:SIM:SR:UPTIME', 5), found('erf:SIM:SR:X:HEARTBEAT', 7)],
     ]);
     await vi.advanceTimersByTimeAsync(2000);
     expect(readValues).toHaveBeenCalledTimes(1);
@@ -401,17 +405,17 @@ describe('alive', () => {
 
   test('Refresh reads the values and the two HEARTBEAT reads again', async () => {
     const first = [
-      found('ca:SIM:SR:ENGINEER', 'x'),
-      found('ca:SIM:SR:HEARTBEAT', 41),
-      found('ca:SIM:SR:UPTIME', 1),
+      found('erf:SIM:SR:ENGINEER', 'x'),
+      found('erf:SIM:SR:HEARTBEAT', 41),
+      found('erf:SIM:SR:UPTIME', 1),
     ];
-    await mount(VA, [first, [found('ca:SIM:SR:HEARTBEAT', 41)]]);
+    await mount(VA, [first, [found('erf:SIM:SR:HEARTBEAT', 41)]]);
     await vi.advanceTimersByTimeAsync(2000);
     expect(chip().dataset.alive).toBe('no');
 
     readValues
       .mockResolvedValueOnce(first)
-      .mockResolvedValueOnce([found('ca:SIM:SR:HEARTBEAT', 42)]);
+      .mockResolvedValueOnce([found('erf:SIM:SR:HEARTBEAT', 42)]);
     /** @type {HTMLButtonElement} */ (container.querySelector('button.cf-server-refresh')).click();
     await vi.advanceTimersByTimeAsync(0);
     expect(chip().dataset.alive).toBe('unknown');
@@ -422,9 +426,9 @@ describe('alive', () => {
 
   test('Refresh drops the answers of reads still in flight', async () => {
     const rows = [
-      found('ca:SIM:SR:ENGINEER', 'x'),
-      found('ca:SIM:SR:HEARTBEAT', 41),
-      found('ca:SIM:SR:UPTIME', 1),
+      found('erf:SIM:SR:ENGINEER', 'x'),
+      found('erf:SIM:SR:HEARTBEAT', 41),
+      found('erf:SIM:SR:UPTIME', 1),
     ];
     /** @type {(rows: any[]) => void} */
     let answerOldFirst = () => {};
@@ -441,7 +445,7 @@ describe('alive', () => {
     readValues.mockResolvedValueOnce(rows);
     refresh();
     await vi.advanceTimersByTimeAsync(0);
-    answerOldSecond([found('ca:SIM:SR:HEARTBEAT', 41)]);
+    answerOldSecond([found('erf:SIM:SR:HEARTBEAT', 41)]);
     await vi.advanceTimersByTimeAsync(0);
     expect(chip().dataset.alive).toBe('unknown');
 
@@ -449,7 +453,7 @@ describe('alive', () => {
     refresh();
     readValues
       .mockResolvedValueOnce(rows)
-      .mockResolvedValueOnce([found('ca:SIM:SR:HEARTBEAT', 45)]);
+      .mockResolvedValueOnce([found('erf:SIM:SR:HEARTBEAT', 45)]);
     refresh();
     await vi.advanceTimersByTimeAsync(0);
     answerOldFirst(rows);
@@ -508,8 +512,8 @@ test('facts that could not be read show a state whose Retry reads them again', a
 describe('fleet', () => {
   const SNAPSHOT = FIXTURE.fleet.snapshot;
   const VA_ROWS = [
-    found('ca:SIM:SR:ENGINEER', 'operator on shift'),
-    { ...found('ca:SIM:SR:UPTIME', 3600), units: 's' },
+    found('erf:SIM:SR:ENGINEER', 'operator on shift'),
+    { ...found('erf:SIM:SR:UPTIME', 3600), units: 's' },
   ];
   /** The VA facts' IOC row in the fixture snapshot, as the facts carry it. */
   const ROW = { ...SNAPSHOT.servers[1], name: 'sim-SR' };
@@ -538,7 +542,7 @@ describe('fleet', () => {
     await vi.advanceTimersByTimeAsync(2000);
 
     expect(readValues).toHaveBeenCalledTimes(1);
-    expect(readValues).toHaveBeenCalledWith(['ca:SIM:SR:ENGINEER', 'ca:SIM:SR:UPTIME']);
+    expect(readValues).toHaveBeenCalledWith(['erf:SIM:SR:ENGINEER', 'erf:SIM:SR:UPTIME']);
     expect(tiles().heartbeat).toBeUndefined();
     expect(tiles().state).toEqual(['alive', `read ${await at(ROW.liveness.read_at)}`]);
     expect(chip().textContent).toBe('state: alive');
@@ -546,7 +550,7 @@ describe('fleet', () => {
     expect(chip().classList).toContain('osprey-chip--ok');
     expect(tiles().uptime).toEqual(['1 h', '3600 s']);
     expect(engineer()).toBe('operator on shift');
-    expect(healthTable()['ca:SIM:SR:HEARTBEAT']).toBe('read by the server fleet service');
+    expect(healthTable()['erf:SIM:SR:HEARTBEAT']).toBe('read by the server fleet service');
 
     chip().click();
     const popover = document.querySelector('.osprey-info-popover');
@@ -587,7 +591,7 @@ describe('fleet', () => {
       await vi.advanceTimersByTimeAsync(2000);
 
       expect(readValues).toHaveBeenCalledTimes(1);
-      expect(readValues).toHaveBeenCalledWith(['ca:SIM:SR:ENGINEER', 'ca:SIM:SR:UPTIME']);
+      expect(readValues).toHaveBeenCalledWith(['erf:SIM:SR:ENGINEER', 'erf:SIM:SR:UPTIME']);
       const [value, sub] = tiles().state;
       expect(value).toBe(word);
       expect(sub).toContain(says);
@@ -613,7 +617,7 @@ describe('fleet', () => {
     await vi.advanceTimersByTimeAsync(2000);
     expect(readValues).toHaveBeenCalledTimes(2);
     for (const [names] of readValues.mock.calls) {
-      expect(names).not.toContain('ca:SIM:SR:HEARTBEAT');
+      expect(names).not.toContain('erf:SIM:SR:HEARTBEAT');
     }
     expect(chip().dataset.state).toBe('alive');
   });
@@ -622,11 +626,11 @@ describe('fleet', () => {
     expect('fleet' in VA).toBe(false);
     await mount(VA, [
       [
-        found('ca:SIM:SR:ENGINEER', 'x'),
-        found('ca:SIM:SR:HEARTBEAT', 1),
-        found('ca:SIM:SR:UPTIME', 1),
+        found('erf:SIM:SR:ENGINEER', 'x'),
+        found('erf:SIM:SR:HEARTBEAT', 1),
+        found('erf:SIM:SR:UPTIME', 1),
       ],
-      [found('ca:SIM:SR:HEARTBEAT', 2)],
+      [found('erf:SIM:SR:HEARTBEAT', 2)],
     ]);
     await vi.advanceTimersByTimeAsync(2000);
     expect(readValues).toHaveBeenCalledTimes(2);
