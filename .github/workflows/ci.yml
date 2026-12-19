@@ -727,7 +727,7 @@ jobs:
     timeout-minutes: 60
     env:
       # scripts/check_connectors_v1_freeze.py V1_CONTRACT_TAG.
-      CONTRACT_TAG: osprey-connectors-v2026.12.2
+      CONTRACT_TAG: osprey-connectors-v2026.12.4
       # The tag's checkout, beside HEAD's rather than inside it.
       CONTRACT_DIR: contract
     steps:
