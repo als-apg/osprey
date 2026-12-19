@@ -656,7 +656,9 @@ def test_a_claim_waits_while_every_block_is_held():
     with ExitStack() as stack:
         for block in matrix.CELL_PORT_BLOCKS:
             stack.enter_context(_held_elsewhere(block))
-        timer = threading.Timer(0.3, lambda: (stack.close(), released.set()))
+        # Set before the blocks are let go: a claim may succeed the moment
+        # they are, before a set placed after the close would have run.
+        timer = threading.Timer(0.3, lambda: (released.set(), stack.close()))
         timer.start()
         with matrix.claim_port_block(poll_s=0.05) as block:
             assert released.is_set()
