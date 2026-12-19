@@ -296,7 +296,8 @@ class _ErrorRecord(TypedDict):
 
     ``targets`` maps each error target, a record address, an element name or
     ``lattice``, to its fields; ``stated`` names where the scenario stated
-    them; ``inactive`` says why they change nothing served.
+    them; ``inactive`` says why they have no effect, as on a model the deployment does
+    not simulate.
     """
 
     targets: Mapping[str, Mapping[str, float]]
