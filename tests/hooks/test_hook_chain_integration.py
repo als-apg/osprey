@@ -464,7 +464,7 @@ def test_error_guidance_fires_on_tool_error(hook_runner, make_config):
     assert "additionalContext" in result["hookSpecificOutput"]
     ctx = result["hookSpecificOutput"]["additionalContext"]
     assert "Connection" in ctx
-    assert "error-handling" in ctx.lower()
+    assert "`diagnose` skill" in ctx
 
 
 def test_notebook_update_fires_on_notebook_edit(tmp_path, hook_runner):

@@ -677,7 +677,11 @@ fetch_pyorbit3() {
     tag="$(pyorbit_pin PYORBIT_VERSION)"
     archive="${WORK}/pyorbit3-${commit}.tar.gz"
     if [[ ! -f "${archive}" ]]; then
-        curl -fsSL --retry 3 -o "${archive}.part" \
+        # --retry alone retries neither a failed connect nor an HTTP error
+        # body, so one dropped connection to github.com would end the lane;
+        # --retry-all-errors spends the budget on those too.
+        curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 20 \
+            -o "${archive}.part" \
             "https://github.com/PyORBIT-Collaboration/PyORBIT3/archive/${commit}.tar.gz" ||
             fatal "PyORBIT3 ${commit} could not be fetched"
         mv "${archive}.part" "${archive}"

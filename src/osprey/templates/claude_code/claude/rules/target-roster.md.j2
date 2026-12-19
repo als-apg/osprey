@@ -1,0 +1,10 @@
+---
+summary: How far this login's write switch goes
+description: The write tier sentence, computed from the login's control-system settings
+---
+{% set reach = {"never": "no switch position arms a write here, so every write is refused.", "asked": "the switch goes no further than asked, so a person approves every write.", "allowed": "the login may set a machine to allowed, and then its writes run without a prompt."} %}
+{% if writes_tier is defined %}
+{%- if writes_tier not in reach %}{{ fail("target-roster: unknown write tier " ~ writes_tier) }}{% endif %}
+This login's tier is `{{ writes_tier }}`: {{ reach[writes_tier] }}
+{% if not target_switch_enabled | default(false) %}
+{% endif %}{% endif -%}

@@ -12,6 +12,7 @@ import pkgutil
 import re
 
 import yaml
+from tests._skill_text import skill_template
 
 from osprey.cli.templates.manager import TemplateManager
 
@@ -19,7 +20,7 @@ SKILL = "claude_code/claude/skills/operating-optimizer/SKILL.md.j2"
 
 
 def _render(servers: set[str]) -> str:
-    return TemplateManager().jinja_env.get_template(SKILL).render(enabled_servers=servers)
+    return skill_template(TemplateManager().jinja_env, SKILL).render(enabled_servers=servers)
 
 
 def test_it_renders_nothing_without_the_optimizer_server():

@@ -373,10 +373,23 @@ class TestFrameworkCopiesOfConnectorPrivates:
         assert DEFAULT_AGENT_DATA_BASE_DIR.startswith(f"{framework_workspace.STATE_DIR_NAME}/")
 
     def test_the_runtime_write_keys_are_the_ones_the_config_load_warns_about(self):
-        from osprey.utils.workspace import RUNTIME_WRITE_PATH_KEYS
+        from osprey.settings_registry import registry
         from osprey_connectors import config as connector_config
 
-        assert connector_config._RUNTIME_WRITE_PATH_KEYS == RUNTIME_WRITE_PATH_KEYS
+        assert connector_config._RUNTIME_WRITE_PATH_KEYS == registry().runtime_write_path_keys()
+
+    def test_the_workspace_module_does_not_import_the_settings_registry(self):
+        """The executor imports this module; the registry loader parses YAML on first use."""
+        import subprocess
+        import sys
+
+        probe = (
+            "import sys, osprey.utils.workspace; print('osprey.settings_registry' in sys.modules)"
+        )
+        out = subprocess.run(
+            [sys.executable, "-c", probe], capture_output=True, text=True, check=True
+        )
+        assert out.stdout.strip() == "False"
 
 
 #: The framework's source tree, scanned by :class:`TestProfileFileNamedOnce`.

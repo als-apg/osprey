@@ -310,3 +310,124 @@ def test_engine_inputs_are_digested_under_their_labels(repo):
         staleness.MATERIAL_PREFIX + "engine:engines/foo",
         staleness.MATERIAL_PREFIX + "engine:wheels/bar-0.1.0-py3-none-any.whl",
     } <= named
+
+
+# ── Person files ─────────────────────────────────────────────────────
+
+PERSON_YAML = "config:\n  claude_code.effort: high\n"
+
+
+def _deployment_with_tier(root: Path) -> Path:
+    """A deployment with one access level; its ``profile.yml``."""
+    _write(root / "tiers" / "readonly.yml", "name: readonly\n")
+    return _write(root / "profile.yml", PROFILE_YAML)
+
+
+def test_editing_a_person_file_is_drift_named_by_the_file(repo):
+    _write(repo / "users" / "alice.yml", PERSON_YAML)
+    _write_manifest(repo)
+    assert staleness.check_drift(repo).state is DriftState.CLEAN
+
+    _write(repo / "users" / "alice.yml", "config:\n  claude_code.effort: low\n")
+    report = staleness.check_drift(repo)
+
+    assert report.state is DriftState.DRIFT
+    assert report.changed_keys == ("users/alice.yml",)
+
+
+def test_adding_a_person_file_is_drift(repo):
+    _write(repo / "users" / "bob.yml", PERSON_YAML)
+
+    report = staleness.check_drift(repo)
+
+    assert report.state is DriftState.DRIFT
+    assert "users/bob.yml" in report.changed_keys
+
+
+def test_a_person_file_moves_the_deployment_hash_and_no_tier_hash(tmp_path):
+    from osprey.cli.build_profile_merge import compute_profile_hash
+
+    profile = _deployment_with_tier(tmp_path / "facility")
+    tier = profile.parent / "tiers" / "readonly.yml"
+    profile_before = compute_profile_hash(profile)
+    tier_before = compute_profile_hash(tier)
+    assert profile_before is not None and tier_before is not None
+
+    _write(profile.parent / "users" / "alice.yml", PERSON_YAML)
+
+    assert compute_profile_hash(tier) == tier_before
+    assert compute_profile_hash(profile) not in (None, profile_before)
+
+
+def test_a_stray_file_under_users_still_hashes(tmp_path):
+    """The hash never refuses; refusing a stray entry is the build's job."""
+    from osprey.cli.build_profile_merge import compute_profile_hash
+
+    profile = _deployment_with_tier(tmp_path / "facility")
+    before = compute_profile_hash(profile)
+    _write(profile.parent / "users" / "README.md", "# who is who\n")
+
+    after = compute_profile_hash(profile)
+
+    assert after is not None
+    assert after != before
+
+
+def test_dot_files_and_an_empty_users_directory_fold_nothing(tmp_path):
+    from osprey.cli.build_profile_merge import compute_profile_hash
+
+    profile = _deployment_with_tier(tmp_path / "facility")
+    before = compute_profile_hash(profile)
+    _write(profile.parent / "users" / ".DS_Store", "junk\n")
+
+    assert compute_profile_hash(profile) == before
+
+
+def test_person_inputs_are_listed_only_for_the_deployment_profile(tmp_path):
+    from osprey.cli.build_profile_document import _read_profile_document
+    from osprey.cli.build_profile_merge import (
+        ProfileInputRole,
+        profile_inputs,
+        resolve_profile_document,
+    )
+
+    profile = _deployment_with_tier(tmp_path / "facility")
+    _write(profile.parent / "users" / "bob.yml", PERSON_YAML)
+    _write(profile.parent / "users" / "alice.yml", PERSON_YAML)
+    tier = profile.parent / "tiers" / "readonly.yml"
+
+    def people(path: Path) -> list[str]:
+        document = resolve_profile_document(_read_profile_document(path), path, warn=False)
+        return [
+            entry.key for entry in profile_inputs(document) if entry.role is ProfileInputRole.PERSON
+        ]
+
+    assert people(profile) == ["users/alice.yml", "users/bob.yml"]
+    assert people(tier) == []
+
+
+def test_a_deployment_without_users_lists_no_person_input(tmp_path):
+    from osprey.cli.build_profile_document import _read_profile_document
+    from osprey.cli.build_profile_merge import (
+        ProfileInputRole,
+        profile_inputs,
+        resolve_profile_document,
+    )
+
+    profile = _deployment_with_tier(tmp_path / "facility")
+    document = resolve_profile_document(_read_profile_document(profile), profile, warn=False)
+
+    assert not any(e.role is ProfileInputRole.PERSON for e in profile_inputs(document))
+
+
+def test_no_image_keeps_the_person_files(tmp_path):
+    """``users/`` never reaches an image through the shared input set."""
+    from osprey.cli.build_cmd import _image_build_inputs
+
+    profile = _deployment_with_tier(tmp_path / "facility")
+    _write(profile.parent / "users" / "alice.yml", PERSON_YAML)
+
+    kept = _image_build_inputs(profile.parent)
+
+    assert Path("tiers/readonly.yml") in kept
+    assert not any(path.parts[0] == "users" for path in kept)

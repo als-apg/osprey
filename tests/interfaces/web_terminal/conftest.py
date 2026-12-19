@@ -190,22 +190,6 @@ def reset_rendered_config_memo():
     config_view.reset_rendered_config_memo()
 
 
-@pytest.fixture(autouse=True)
-def reset_store_notice():
-    """Re-arm the once-per-process no-durable-store notice around every test.
-
-    ``ownership`` warns once per process that a container render records no
-    claim that outlives the container. Whichever container-mode
-    ``resolve_ownership`` runs first on an xdist worker spends that warning,
-    and a later test asserting the notice is said out loud then sees silence.
-    """
-    from osprey.interfaces.web_terminal import ownership
-
-    ownership.reset_store_notice()
-    yield
-    ownership.reset_store_notice()
-
-
 #: Deployment-identity variables ``create_app`` and its lifespan read.
 _WEB_IDENTITY_ENV = (
     "OSPREY_WEB_THEME",
@@ -434,3 +418,21 @@ def bare_route_app(*routers: APIRouter, **state: Any) -> FastAPI:
     for name, value in state.items():
         setattr(app.state, name, value)
     return app
+
+
+class PanelAdmission:
+    """ASGI wrapper stamping the gate's panel-token admission mark on requests carrying ``x-panel: 1``.
+
+    Route suites mount bare routers without the auth gate; this stands in for the
+    gate's admission of the panel token so a test can send a panel-token request.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
+        if scope["type"] == "http" and (b"x-panel", b"1") in scope.get("headers", []):
+            from osprey.interfaces.common_middleware import PANEL_ADMISSION_STATE_KEY
+
+            scope.setdefault("state", {})[PANEL_ADMISSION_STATE_KEY] = True
+        await self.app(scope, receive, send)

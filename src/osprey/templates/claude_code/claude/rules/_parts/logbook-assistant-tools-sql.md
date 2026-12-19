@@ -1,0 +1,1 @@
+- `sql_query` — Read-only SQL for structural queries (counting, grouping, JSONB)

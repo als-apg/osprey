@@ -30,6 +30,7 @@ from osprey.apps.sdk.testing import (
     plain_tree,
     synthetic_deployment,
 )
+from osprey.cli.templates.claude_code import skill_sources
 from tests._facility_file import write_facility_document, write_facility_v4
 from tests.facility._fixture_kind import (
     FACTS,
@@ -128,7 +129,8 @@ def test_the_render_holds_the_facility_and_the_applications_skill(rendered) -> N
     _deployment, tree = rendered
 
     assert {c["id"] for c in tree.facility["channels"]} >= {"Q1:SP", "Q1:RB", "BPM1:X"}
-    assert set(tree.skills("operator")) == {APP}
+    # Every other skill on the render is a bundled one.
+    assert set(tree.skills("operator")) - set(skill_sources()) == {APP}
     assert tree.skills("operator")[APP].read_text(encoding="utf-8").startswith("---")
 
 

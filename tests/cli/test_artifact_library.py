@@ -38,9 +38,11 @@ class TestListArtifacts:
                 id="hooks",
             ),
             pytest.param(
-                "rules", ("safety", "error-handling", "artifacts", "python-execution"), id="rules"
+                "rules", ("safety", "error-handling", "error-diagnosis", "artifacts"), id="rules"
             ),
-            pytest.param("skills", ("diagnose", "setup-mode", "session-report"), id="skills"),
+            pytest.param(
+                "skills", ("diagnose", "artifacts", "setup-mode", "session-report"), id="skills"
+            ),
             pytest.param("agents", ("channel-finder", "data-visualizer"), id="agents"),
             pytest.param("output_styles", ("control-operator",), id="output_styles"),
         ],

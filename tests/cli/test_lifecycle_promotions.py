@@ -1030,18 +1030,22 @@ class TestDemotedRowsOnTheMiscDeployPath:
         reports on.
         """
         project_path = _rendered_project(tmp_path, "shadow-notice")
-        framework_rule = project_path / ".claude" / "rules" / "safety.md"
-        framework_rule.parent.mkdir(parents=True, exist_ok=True)
-        framework_rule.write_text("# shipped\n", encoding="utf-8")
+        # Rule texts are instruction pieces and never copied, so the shadow is
+        # planted in a category the build still copies file by file.
+        framework_style = project_path / ".claude" / "output-styles" / "control-operator.md"
+        framework_style.parent.mkdir(parents=True, exist_ok=True)
+        framework_style.write_text("# shipped\n", encoding="utf-8")
         profile_dir = tmp_path / "profile"
-        (profile_dir / "agent" / "rules").mkdir(parents=True)
-        (profile_dir / "agent" / "rules" / "safety.md").write_text("# facility\n", encoding="utf-8")
+        (profile_dir / "agent" / "output-styles").mkdir(parents=True)
+        (profile_dir / "agent" / "output-styles" / "control-operator.md").write_text(
+            "# facility\n", encoding="utf-8"
+        )
 
         with caplog.at_level(logging.DEBUG):
             _apply_conventions(profile_dir, project_path, None)
 
-        assert framework_rule.read_text(encoding="utf-8") == "# facility\n"
-        assert _levels_for(caplog, "profile overrides framework rule") == {logging.DEBUG}
+        assert framework_style.read_text(encoding="utf-8") == "# facility\n"
+        assert _levels_for(caplog, "profile overrides framework output style") == {logging.DEBUG}
 
     def test_the_legacy_clean_narration_is_debug_lines(self, monkeypatch, tmp_path, caplog):
         """Rows 10, 38 and 39: raw argv, and a bare completion with no phase."""
@@ -1530,9 +1534,9 @@ class TestWebTerminalSubStepRows:
     @pytest.mark.parametrize(
         ("outcomes", "expected"),
         [
-            ({"alice": True, "bob": True}, "seeded 2/2 user contexts"),
+            ({"alice": True, "bob": True}, "seeded 2/2 user containers"),
             # Row 16's whole reason for being a count: ``<n>`` seeded of ``<total>``.
-            ({"alice": True, "bob": None}, "seeded 1/2 user contexts"),
+            ({"alice": True, "bob": None}, "seeded 1/2 user containers"),
         ],
         ids=["all-seeded", "short-seed-legible-on-the-count-line"],
     )
@@ -1619,26 +1623,22 @@ class TestWebTerminalAbsorbedRowsSayNothingOfTheirOwn:
 class TestWebTerminalDemotedRows:
     """Rows 17 and 18: per-user chatter, emitted below the default view."""
 
-    def test_a_not_ready_container_is_a_debug_line(self, monkeypatch, tmp_path, caplog):
+    def test_a_not_ready_container_is_a_debug_line(self, monkeypatch, caplog):
         """Row 17. Safe only because row 16's count and its warning cover it."""
         monkeypatch.setattr(seeding, "_container_exists", lambda *a, **k: False)
 
         with caplog.at_level(logging.DEBUG):
-            outcome = seeding._seed_one_user(
-                "docker", "alice", "dls", "", "/skills", tmp_path, env=None
-            )
+            outcome = seeding._seed_one_user("docker", "alice", "dls", "/app/dls/build", env=None)
 
         assert outcome is None
         assert _levels_for(caplog, "(skipped alice: container not ready)") == {logging.DEBUG}
 
-    def test_a_seeded_user_is_a_debug_line(self, monkeypatch, tmp_path, caplog):
+    def test_a_seeded_user_is_a_debug_line(self, monkeypatch, caplog):
         """Row 18: one line per user; row 16's step carries the count."""
         _stub_one_users_seed(monkeypatch)
 
         with caplog.at_level(logging.DEBUG):
-            outcome = seeding._seed_one_user(
-                "docker", "alice", "dls", "", "/skills", tmp_path, env=None
-            )
+            outcome = seeding._seed_one_user("docker", "alice", "dls", "/app/dls/build", env=None)
 
         assert outcome is True
         assert _levels_for(caplog, "seeded alice") == {logging.DEBUG}
@@ -1826,9 +1826,6 @@ def _stub_the_seed_loop(
     counts under the test's control, which is what rows 16 and 17 are about.
     """
     monkeypatch.chdir(tmp_path)
-    context = tmp_path / "build" / "docker" / "web-terminal-context"
-    context.mkdir(parents=True, exist_ok=True)
-    (context / "base.md").write_text("# base\n", encoding="utf-8")
     monkeypatch.setattr(seeding, "get_runtime_command", lambda config=None: ["docker", "compose"])
     monkeypatch.setattr(seeding, "runtime_env", lambda config, **kw: {})
     monkeypatch.setattr(seeding, "_seed_one_user", lambda runtime, user, *a, **k: outcomes[user])
@@ -1838,9 +1835,7 @@ def _stub_one_users_seed(monkeypatch: pytest.MonkeyPatch) -> None:
     """Reduce ``_seed_one_user`` to its narration, for a container that is up."""
     monkeypatch.setattr(seeding, "_container_exists", lambda *a, **k: True)
     monkeypatch.setattr(seeding, "_container_seed_owner", lambda *a, **k: "1000:1000")
-    monkeypatch.setattr(seeding, "_resolve_extra_md", lambda user, context_dir: "")
-    monkeypatch.setattr(seeding, "_seed_context", lambda *a, **k: None)
-    monkeypatch.setattr(seeding, "_seed_skills", lambda *a, **k: None)
+    monkeypatch.setattr(seeding, "_reconcile", lambda *a, **k: None)
 
 
 # ---------------------------------------------------------------------------

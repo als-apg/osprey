@@ -95,9 +95,9 @@ def presets() -> None:
 
 @profile.command()
 def artifacts() -> None:
-    """List every artifact the six profile lists can name.
+    """List every artifact the profile lists can name.
 
-    One section per list key (hooks, rules, skills, agents, output_styles,
+    One section per list key (hooks, skills, agents, output_styles,
     web_panels), each entry with a one-line description. The same menu
     appears as commented entries in an emitted profile.yml.
     """
@@ -1372,11 +1372,14 @@ def _roster_layers(config: Mapping[str, Any], dispatch_tier: Any) -> tuple[list[
 
     The served set itself is
     :func:`~osprey.deployment.web_terminals.roster.served_render_names`; this
-    splits it by use. A ``shared:`` name the served set already counts as a
+    splits it by use and lists no person render. A ``shared:`` name the served set already counts as a
     tier is listed under both, so the caller's refusal that a card renders
     from one file reports it.
     """
-    from osprey.deployment.web_terminals.render_naming import RENDER_KIND_SHARED
+    from osprey.deployment.web_terminals.render_naming import (
+        RENDER_KIND_SHARED,
+        RENDER_KIND_TIER,
+    )
     from osprey.deployment.web_terminals.roster import served_render_names, shared_app_name
 
     from .build_profile_emit import effective_web_terminals
@@ -1385,7 +1388,8 @@ def _roster_layers(config: Mapping[str, Any], dispatch_tier: Any) -> tuple[list[
     if not web_terminals.get("enabled"):
         web_terminals = {}
     served = served_render_names(web_terminals, dispatch_tier)
-    tiers = {name for name, kind in served.items() if kind != RENDER_KIND_SHARED}
+    # A person render is neither: it is built from its person's tier.
+    tiers = {name for name, kind in served.items() if kind == RENDER_KIND_TIER}
     apps = {name for name, kind in served.items() if kind == RENDER_KIND_SHARED}
     shared = web_terminals.get("shared")
     for item in shared if isinstance(shared, list) else []:
@@ -1577,8 +1581,8 @@ def _context_baseline_source(manager: TemplateManager, data_bundle: str) -> Path
     Bundle first: an app template that ships its own
     ``agent/context/base.md`` (the demo does — its text
     describes that family's renders) seeds the profile with it. Any other
-    bundle falls back to the framework's generic baseline, the same file
-    ``osprey build`` installs into every render — so the materialized slot
+    bundle falls back to the framework's generic baseline, the bundled text of
+    the ``web-terminal-base`` instruction piece — so the materialized slot
     starts byte-identical to what the build would have used anyway, and every
     edit to it from then on is visible in the operator's own repo.
     """
@@ -2003,8 +2007,8 @@ def _materialize_profile_directory(
             (user_dir / ".gitkeep").touch()
         if _stands_up_a_web_tier(resolved.config):
             # The shared baseline, beside the slots — the one seeded entry that
-            # carries content, because it IS content the deployment ships: the
-            # build copies this file over the framework's fallback, so the text
+            # carries content, because it IS content the deployment ships: its
+            # text replaces the bundled body of the shared base piece, so the text
             # every seeded user starts from lives in the operator's repo where
             # they can read and edit it. Seeded on the module rather than the
             # roster, because the copy side is roster-independent too
@@ -2027,27 +2031,27 @@ def _materialize_profile_directory(
             )
 
         # The facility description, in the convention directory the operator
-        # edits it in. Seeded here rather than left to the build for the same
-        # reason the context baseline is: it is text this deployment ships, and
+        # edits it in, for every deployment: it is placed for every login.
+        # Seeded here rather than left to the build for the same reason the
+        # context baseline is: it is text this deployment ships, and
         # it belongs in the repo from the first minute rather than appearing in
         # a generated tree that `rm -rf build/` is documented to remove.
         # Imported here, not at module scope: `osprey --help` must not pull in
         # the build pipeline (the lazy-import budget test pins this).
-        from .build_persistence import FACILITY_RULE_NAME, ensure_profile_facility_rule
+        from .build_persistence import ensure_profile_facility_rule
         from .init_cmd import FACILITY_RULE_DIR
 
-        if FACILITY_RULE_NAME in resolved.rules:
-            rules_dir = target / convention_source(FACILITY_RULE_DIR)
-            fresh = not rules_dir.exists()
-            moved = ensure_profile_facility_rule(target, enabled_agents=resolved.agents)
-            if moved:
-                logger.debug("  %s", moved)
-                if fresh:
-                    # This run created the directory, so this run owns it: a
-                    # failure below removes it again rather than leaving half a
-                    # profile behind. A directory that was already there is the
-                    # operator's, whatever else is in it.
-                    run_written.append(convention_source(FACILITY_RULE_DIR))
+        rules_dir = target / convention_source(FACILITY_RULE_DIR)
+        fresh = not rules_dir.exists()
+        moved = ensure_profile_facility_rule(target)
+        if moved:
+            logger.debug("  %s", moved)
+            if fresh:
+                # This run created the directory, so this run owns it: a
+                # failure below removes it again rather than leaving half a
+                # profile behind. A directory that was already there is the
+                # operator's, whatever else is in it.
+                run_written.append(convention_source(FACILITY_RULE_DIR))
 
         # The login files. Validity was settled by `_parsed_layer_deltas`
         # above, before the first mkdir — nothing reaching here is unparsed, so

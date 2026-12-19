@@ -1,0 +1,6 @@
+{% set measured = facility_facts.measurement_models | default({}) -%}
+{% set solves = {} -%}
+{% for model in facility_facts.models | default([]) %}{% set _ = solves.update({model.name: model.solve}) %}{% endfor -%}
+{% for model in measured if solves.get(model) == "single_pass" -%}
+- `{{ model }}` is solved single pass: its view carries `simulators: []`, so it has no `sr.design`. Its reads are `sr.live` only.
+{% endfor -%}

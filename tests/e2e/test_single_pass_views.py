@@ -667,9 +667,9 @@ def test_a_mounted_single_pass_machine_shows_what_it_serves(stack: Stack) -> Non
     guides = [
         text
         for found in stack.build.rglob("CLAUDE.md")
-        if "## Served Single-Pass Models" in (text := found.read_text(encoding="utf-8"))
+        if "what a served single-pass model serves" in (text := found.read_text(encoding="utf-8"))
     ]
-    assert guides, "no rendered CLAUDE.md names the served single-pass models"
+    assert guides, "no rendered CLAUDE.md carries the served single-pass models rule"
     for guide in guides:
         assert f"`{machine.name}`" in guide
         assert "data/facility_facts.md" in guide

@@ -1,0 +1,6 @@
+{% set measured = facility_facts.measurement_models | default({}) -%}
+{% set kinds = {} -%}
+{% for name, record in measured | dictsort %}{% for kind, block in (record.kinds | default({})) | dictsort %}{% set _ = kinds.setdefault(kind, block) %}{% endfor %}{% endfor -%}
+{% for kind, block in kinds | dictsort -%}
+{{ "  " }}- `{{ kind }}`: {{ block.description }}{% if block.tool_keys %}; {{ block.tool_keys | map("tojson") | join(", ") | replace('"', '`') }}{% endif %}.
+{% endfor -%}

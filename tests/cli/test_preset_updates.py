@@ -566,7 +566,7 @@ def test_a_tier_from_before_the_saved_copy_whose_login_moved_on_is_listed(repo: 
     shutil.rmtree(repo / ".osprey")
     tier = repo / "tiers" / "admin.yml"
     _edit(tier, "  preset_hash: sha256:", "  preset_hash: sha256:0ld")
-    _edit(tier, "  web.scaffold_gallery.write_enabled: true\n", "")
+    _edit(tier, "  web.terminal: true\n", "")
     _edit(tier, "  web.config_panel.enabled: true\n", "  web.config_panel.enabled: false\n")
     _edit(tier, "  - bluesky ", "  - bluesky-removed ")
     before = yaml.safe_load(tier.read_text(encoding="utf-8"))
@@ -574,7 +574,7 @@ def test_a_tier_from_before_the_saved_copy_whose_login_moved_on_is_listed(repo: 
     first = _revalidate(repo)
 
     left = _left(first.output)
-    assert "tiers/admin.yml: config.web.scaffold_gallery.write_enabled" in left
+    assert "tiers/admin.yml: config.web.terminal" in left
     assert "tiers/admin.yml: config.web.config_panel.enabled" in left
     assert "tiers/admin.yml: web_panels: bluesky:" in left
     assert "tiers/readonly.yml" not in first.output

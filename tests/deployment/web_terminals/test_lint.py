@@ -1713,7 +1713,6 @@ def test_lint_local_mode_missing_project_path_with_build_profile_is_a_warning(
     config["web"] = {
         "terminal": True,
         "config_panel": {"enabled": True},
-        "scaffold_gallery": {"write_enabled": True},
     }
 
     # Act

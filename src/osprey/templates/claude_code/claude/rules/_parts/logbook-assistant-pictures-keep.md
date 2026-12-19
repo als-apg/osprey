@@ -1,0 +1,1 @@
+- To keep a logbook picture in the gallery, call `attachment_to_artifact`; never redraw a logbook plot from its caption or description.

@@ -34,7 +34,8 @@ preset admits), the keys of the frozen root render are partitioned into:
 ``W``
     Keys the build writes that no preset states: the MCP health address a
     render serving web terminals pins, the bundled record archive's compose
-    directory, and the render projection — each login's ``kind``, project
+    directory, the live switches service and its door-only panel entry, and
+    the render projection — each login's ``kind``, project
     name and project directory, derived from the files in ``tiers/``.
 ``A``
     Keys the projection of a listed application writes: its ``apps.<name>``
@@ -133,10 +134,15 @@ _RENDER_PROJECTION_PATTERN = re.compile(
 )
 #: Keys the build writes that no preset states: the MCP health address a
 #: render serving web terminals pins (:mod:`osprey.cli.build_profile_health`),
-#: the compose directory of the record archive the build bundles, and the
-#: render projection (:data:`_RENDER_PROJECTION_PATTERN`).
+#: the compose directory of the record archive the build bundles, the live
+#: switches service (its directory and its layout port) and its door-only panel entry, which the build injects for
+#: a roster deployment with an admin access level
+#: (:func:`~osprey.cli.build_injectors._inject_live_switches`), and the render
+#: projection (:data:`_RENDER_PROJECTION_PATTERN`).
 _WRITTEN_BY_BUILD_PATTERN = re.compile(
-    rf"^({re.escape(MCP_URL_KEY)}|services\.archive\.path)$|{_RENDER_PROJECTION_PATTERN.pattern}"
+    rf"^({re.escape(MCP_URL_KEY)}|services\.archive\.path|services\.live_switches\.(path|port)"
+    r"|web\.panels\.live-switches\.(url|door_only|enabled))$"
+    rf"|{_RENDER_PROJECTION_PATTERN.pattern}"
 )
 
 

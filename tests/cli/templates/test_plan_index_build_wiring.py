@@ -159,9 +159,11 @@ def test_regenerate_path_carries_plan_index(tmp_path, monkeypatch):
     captured = {}
     real_render = claude_code.create_claude_code_integration
 
-    def capturing_render(template_root, jinja_env, target_dir, ctx, allowed_outputs=None):
+    def capturing_render(
+        template_root, jinja_env, target_dir, ctx, allowed_outputs=None, pieces=None
+    ):
         captured["ctx"] = ctx
-        return real_render(template_root, jinja_env, target_dir, ctx, allowed_outputs)
+        return real_render(template_root, jinja_env, target_dir, ctx, allowed_outputs, pieces)
 
     monkeypatch.setattr(claude_code, "create_claude_code_integration", capturing_render)
 

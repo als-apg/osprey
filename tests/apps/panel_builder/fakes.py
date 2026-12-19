@@ -6,7 +6,7 @@ import base64
 from collections.abc import Mapping
 from typing import Any
 
-from panel_builder_app.forge import ForgeError, OpenRequest
+from osprey.apps.sdk.forge import ForgeError, OpenRequest
 
 PNG = b"\x89PNG\r\n\x1a\n" + bytes(range(256))
 
@@ -84,6 +84,17 @@ class FakeForge:
         if self.refuse_reads is not None:
             raise self.refuse_reads
         return self.open_rows
+
+    def files(self, path: str, ref: str) -> dict[str, bytes]:  # noqa: ARG002
+        folder = path.strip("/") + "/" if path.strip("/") else ""
+        return {name: data for name, data in self.contents.items() if name.startswith(folder)}
+
+    def request_for(self, branch: str) -> OpenRequest | None:
+        return next((row for row in self.open_requests() if row.branch == branch), None)
+
+    def branch_exists(self, branch: str) -> bool:
+        made = {commit["branch"] for commit in self.commits_created}
+        return branch in made and branch not in self.branches_deleted
 
     def delete_branch(self, branch: str) -> None:
         self.branches_deleted.append(branch)

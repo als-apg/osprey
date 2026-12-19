@@ -145,7 +145,6 @@ def test_the_filled_url_satisfies_the_lint() -> None:
     config = {
         "modules.web_terminals": dict(WEB_TERMINALS_CATALOG),
         "web.config_panel.enabled": True,
-        "web.scaffold_gallery.write_enabled": True,
         "web.terminal": True,
     }
 

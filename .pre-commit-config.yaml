@@ -69,6 +69,7 @@ repos:
             src/osprey/interfaces/web_terminal/static/vendor/dock-engine\.(mjs|d\.mts)|
             tests/dock_engine/cases/.*|
             tests/deployment/web_terminals/golden/.*|
+            tests/cli/golden/knowledge_surface/.*|
             tests/deployment/fixtures/.*\.log|
             tests/templates/render_defaults/.*|
             tests/templates/render_axis_shapes/.*|

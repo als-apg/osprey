@@ -43,30 +43,25 @@ services:
       osprey.env.digest: "${OSPREY_ENV_DIGEST:-}"
       # The same trigger for this worker's agent-record login file.
       osprey.agent-record.cred.digest: "${OSPREY_AGENT_RECORD_DIGEST_DISPATCH_WORKER_1:-}"
+      # And for this worker's generated env file (.env.dispatch-worker,
+      # below), so a rotated chain value that regenerates it recreates the
+      # worker.
+      osprey.dispatch-worker.env.digest: "${OSPREY_DISPATCH_WORKER_ENV_DIGEST:-}"
       # And for this worker's bus key file.
       osprey.dispatch-bus.digest: "${OSPREY_DISPATCH_BUS_DIGEST_DISPATCH_WORKER_1:-}"
     restart: unless-stopped
-    # Provider auth: the worker's startup hook (inject_provider_env) resolves
-    # the LLM provider key (e.g. ALS_APG_API_KEY -> ANTHROPIC_AUTH_TOKEN) from
-    # the process environment. `env_file:` is read by the compose CLI on the
-    # HOST (as the file's owner), so it works even though the repo's .env is
-    # deliberately 0600 and the worker itself runs as non-root `osprey` and
-    # cannot open it.
-    #
-    # The deployment's env is a CHAIN of files at the repo root, listed here in
-    # ASCENDING precedence — committed defaults (.env.shared) first, the local
-    # secret file (.env) last — because compose lets a later entry win on any
-    # key an earlier one also sets. That is the same order the invocation's
-    # own `--env-file` flags carry, so what interpolates into this document and
-    # what lands in the container agree.
-    #
-    # Only files that EXIST at render time are listed: an `env_file:` entry
-    # naming a missing path errors `compose up` outright. Every path is relative
-    # to the pinned compose project directory, which is the deployment REPO
-    # ROOT — so these are the deployment's own chain files, not copies inside
-    # the disposable render.
+    # The worker's env is ONE generated allow-list, never the deployment's env
+    # chain: the agent it runs can read whatever its container is handed, and
+    # the chain holds every secret of the deployment, the forge tokens
+    # included. `osprey build` and every `osprey up` derive the file from the
+    # chain (deployment/dispatch_worker_env.py): what a web terminal on this
+    # worker's render is entitled to, every variable the render references,
+    # and the worker's own knobs. `env_file:` is read by the compose CLI on the
+    # HOST, so the 0600 file works although the worker runs as non-root
+    # `osprey`. The path is relative to the pinned compose project directory,
+    # the deployment REPO ROOT.
     env_file:
-      - ./.env
+      - .env.dispatch-worker
       # This worker's agent-record login: one login and nothing else, which
       # every worker shares in the shared workspace mode, because those
       # workers write as one identity. Always listed, because the record is
