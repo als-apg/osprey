@@ -6,7 +6,7 @@ A fictional multi-purpose user facility bundled with OSPREY as its example.
 
 These facts are read from this facility's build.
 
-- Code: `ca`
+- Code: `erf`
 - Channels: 4775
 - Place levels: building, machine, row, sector, girder, rack
 

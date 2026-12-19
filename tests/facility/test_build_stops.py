@@ -3498,7 +3498,7 @@ def _render_serves_models(repo: Path) -> None:
 MACHINE_DIR = "machine"
 
 #: A machine root's identity: what the machine-missing stop looks for.
-MACHINE_IDENTITY = "code: ca\nname: Mounted Machine\n"
+MACHINE_IDENTITY = "code: erf\nname: Mounted Machine\n"
 
 
 def _state_machine(repo: Path) -> None:

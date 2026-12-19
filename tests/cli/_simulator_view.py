@@ -124,10 +124,10 @@ def write_simulator_view(
         "served_models.json": {"models": ["SR", "texture"]},
         "addresses.json": {
             "channels": sorted(channel["address"] for channel in channels),
-            "status": ["ca:SIM:SR:STATUS"],
+            "status": ["erf:SIM:SR:STATUS"],
         },
         "variables.json": {
-            "code": "ca",
+            "code": "erf",
             "models": [
                 {
                     "name": "SR",
@@ -213,7 +213,7 @@ def add_deck_models(view: Path) -> None:
     (view / "variables.json").write_text(json.dumps(variables), encoding="utf-8")
     addresses = json.loads((view / "addresses.json").read_text(encoding="utf-8"))
     addresses["channels"] = sorted([*addresses["channels"], RING2_READBACK])
-    addresses["status"] = ["ca:SIM:RING2:STATUS", "ca:SIM:BR:STATUS", *addresses["status"]]
+    addresses["status"] = ["erf:SIM:RING2:STATUS", "erf:SIM:BR:STATUS", *addresses["status"]]
     (view / "addresses.json").write_text(json.dumps(addresses), encoding="utf-8")
     served = json.loads((view / "served_models.json").read_text(encoding="utf-8"))
     served["models"] = ["RING2", "BR", *served["models"]]

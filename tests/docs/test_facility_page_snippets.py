@@ -208,7 +208,7 @@ def _wiring_of(model: str) -> Callable[[Path, Any], None]:
 #: Blocks that state whole records, by first line: the preset file they belong
 #: to and how they go into it.
 PASTED: dict[str, tuple[str, Callable[[Path, Any], None]]] = {
-    "code: ca": ("identity.yaml", _update),
+    "code: erf": ("identity.yaml", _update),
     "- id: SR/SECT1": ("records/places.yaml", _by("id")),
     "- id: SR:MAG:QF:01:CURRENT:SP": ("records/channels.yaml", _by("id")),
     "- id: BTS:RACK:03:UNIT:01:X": ("records/channels.yaml", _by("id")),

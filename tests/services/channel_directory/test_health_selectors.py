@@ -53,9 +53,9 @@ def test_a_custom_suffix_on_a_simulator_directory_still_selects_by_signal() -> N
         HealthSelector(role="heartbeat", signal=HEARTBEAT),
         HealthSelector(role="engineer", signal=ENGINEER),
     )
-    rows = [{"name": "ca:SIM:SR:HEARTBEAT", "server": "sim-SR"}]
+    rows = [{"name": "erf:SIM:SR:HEARTBEAT", "server": "sim-SR"}]
     assert match_rows(selectors[0], rows) == [
-        HealthMatch(server="sim-SR", role="heartbeat", name="ca:SIM:SR:HEARTBEAT")
+        HealthMatch(server="sim-SR", role="heartbeat", name="erf:SIM:SR:HEARTBEAT")
     ]
 
 
