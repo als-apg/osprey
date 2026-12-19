@@ -449,7 +449,7 @@ class TestClaudeExecutesArchiverAndPlots:
     """Verify Claude can call archiver_read then execute to plot data.
 
     This test bypasses channel_find to reduce LLM non-determinism and cost.
-    It uses hardcoded channel names that the mock archiver accepts.
+    It names three channels of the demo facility, which the mock archiver serves.
     """
 
     # Multi-step agentic pipeline (archiver -> execute -> plot), same
@@ -470,8 +470,8 @@ class TestClaudeExecutesArchiverAndPlots:
 
         prompt = (
             "Use the archiver_read tool to retrieve data for channels "
-            "'DIAG:BPM01:POSITION:X', 'DIAG:BPM02:POSITION:X', "
-            "'DIAG:BPM03:POSITION:X' over the last 24 hours. "
+            "'SR:DIAG:BPM:01:POSITION:X', 'SR:DIAG:BPM:02:POSITION:X', "
+            "'SR:DIAG:BPM:03:POSITION:X' over the last 24 hours. "
             "Then create a timeseries plot of the data. All permissions are "
             "pre-approved; do not ask for confirmation."
         )
