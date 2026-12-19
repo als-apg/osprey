@@ -1,6 +1,6 @@
 {
   "_comment": "Written by scripts/app_contract.py --refresh after SKILL.md was re-read against the contract. Do not edit by hand.",
-  "reviewed_against": "2026.11.1-1669-gf1483f49c0",
+  "reviewed_against": "2026.11.1-1872-g06b32d724e",
   "files": {
     "apps/contract.py": "298c1b0e6f470ba57461c6ec4a8a5aded0ed50b1e16d5f5a9305ff162923771e",
     "apps/manifest.py": "11dcc537d38316278d5669b1b478b94cb820fab0f0fadda38deb867ec50418d2",
