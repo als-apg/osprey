@@ -247,6 +247,28 @@ def test_graph_probe_device_takes_the_smallest_class() -> None:
     assert device.next == ("B2", 4.0, "Rare")
 
 
+def test_graph_probe_device_names_its_neighbours_of_its_own_class() -> None:
+    document = _document(
+        [
+            _device("M/A1", "Common", 1.0),
+            _device("M/B1", "Rare", 2.0),
+            _device("M/A2", "Common", 3.0),
+            _device("M/B2", "Rare", 4.0),
+            _device("M/A3", "Common", 5.0),
+            _device("M/B3", "Rare", 6.0),
+            _device("M/A4", "Common", 7.0),
+        ]
+    )
+    device = graph_probe_device(document, model="M")
+    assert device.device_id == "M/B1"
+    # Across classes the device next door is a Common; among the Rares it is B2.
+    assert device.next == ("A2", 3.0, "Common")
+    assert device.next_in_class == ("B2", 4.0)
+    assert device.previous == ("A1", 1.0, "Common")
+    assert device.previous_in_class is None
+    assert device.last_in_class == ("B3", 6.0)
+
+
 def test_graph_probe_device_skips_shared_positions() -> None:
     document = _document(
         [
