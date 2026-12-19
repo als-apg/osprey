@@ -148,15 +148,6 @@ source-text-tests = [
 # accepted change retired, each with its reason. Node ids at the contract tag;
 # every other parameter of the same test still runs.
 [tool.osprey-connectors.compat.retired-contract-tests]
-"tests/osprey_connectors_tests/contract_v1/test_write_channel_access.py::test_write_channel_confirms_the_value_the_ioc_now_holds[virtual_accelerator]" = "builds the virtual accelerator with serving: served, which is now refused for container"
-"tests/osprey_connectors_tests/contract_v1/test_write_channel_access.py::test_write_multiple_channels_writes_and_confirms_every_channel[virtual_accelerator]" = "builds the virtual accelerator with serving: served, which is now refused for container"
-"tests/osprey_connectors_tests/contract_v1/test_write_channel_access.py::test_a_target_the_deployment_does_not_resolve_is_refused_target_unknown[virtual_accelerator]" = "builds the virtual accelerator with serving: served, which is now refused for container"
-"tests/osprey_connectors_tests/contract_v1/test_write_channel_access.py::test_write_channel_checked_returns_the_confirmed_result[virtual_accelerator]" = "builds the virtual accelerator with serving: served, which is now refused for container"
-"tests/osprey_connectors_tests/contract_v1/test_write_channel_access.py::test_a_value_past_its_limits_is_refused_at_every_entry_point[virtual_accelerator]" = "builds the virtual accelerator with serving: served, which is now refused for container"
-"tests/osprey_connectors_tests/contract_v1/test_write_channel_access.py::test_confirmation_holds_the_documented_tolerance_of_one_part_per_million[virtual_accelerator]" = "builds the virtual accelerator with serving: served, which is now refused for container"
-"tests/osprey_connectors_tests/contract_v1/test_write_channel_access.py::test_a_clamped_setpoint_is_a_mismatch_and_checked_raises_failed[virtual_accelerator]" = "builds the virtual accelerator with serving: served, which is now refused for container"
-"tests/osprey_connectors_tests/contract_v1/test_write_channel_access.py::test_with_the_switch_off_every_entry_point_refuses_and_nothing_is_written[virtual_accelerator]" = "builds the virtual accelerator with serving: served, which is now refused for container"
-"tests/osprey_connectors_tests/contract_v1/test_connector_factory.py::test_the_builtin_table_names_each_builtin_and_loads_its_class" = "pins the built-in archivers to the five of the tag; the table now also holds no_archiver"
 
 [tool.hatch.build.hooks.vcs]
 version-file = "src/osprey_connectors/_version.py"

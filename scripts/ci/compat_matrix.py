@@ -74,7 +74,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 #: The V1 contract release whose tests the contract lane runs
 #: (scripts/check_connectors_v1_freeze.py ``V1_CONTRACT_TAG``).
-V1_CONTRACT_TAG = "osprey-connectors-v2026.12.2"
+V1_CONTRACT_TAG = "osprey-connectors-v2026.12.4"
 #: Where a contract test node id is rooted in the tag's tree.
 _CONTRACT_PACKAGE_DIR = "packages/osprey-connectors"
 
