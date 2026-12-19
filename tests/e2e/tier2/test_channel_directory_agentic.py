@@ -491,13 +491,13 @@ async def test_curated_hit_shown(
     tier=2,
     title="Find a PV only the full list has",
     asks="Which PV tells how long the storage-ring IOC, sim-SR, has been running?",
-    passes_if="names ca:SIM:SR:UPTIME",
+    passes_if="names erf:SIM:SR:UPTIME",
 )
 @pytest.mark.asyncio
 async def test_curated_miss_server_uptime(
     request, deployed_repo, tmp_path, scoreboard, record_property
 ) -> None:
-    expected = Expected(channel="ca:SIM:SR:UPTIME", server="sim-SR", curated=False)
+    expected = Expected(channel="erf:SIM:SR:UPTIME", server="sim-SR", curated=False)
     _, final = await _ask(request, deployed_repo, tmp_path, expected, scoreboard, record_property)
     _assert_names(final, expected.channel)
 
@@ -506,14 +506,14 @@ async def test_curated_miss_server_uptime(
     tier=2,
     title="Show a PV only the full list has",
     asks="Show me the heartbeat PV of IOC sim-BTS.",
-    passes_if="names ca:SIM:BTS:HEARTBEAT",
+    passes_if="names erf:SIM:BTS:HEARTBEAT",
 )
 @pytest.mark.asyncio
 async def test_curated_miss_shown(
     request, deployed_repo, tmp_path, scoreboard, record_property
 ) -> None:
     expected = Expected(
-        channel="ca:SIM:BTS:HEARTBEAT", server="sim-BTS", curated=False, show="channel"
+        channel="erf:SIM:BTS:HEARTBEAT", server="sim-BTS", curated=False, show="channel"
     )
     _, final = await _ask(request, deployed_repo, tmp_path, expected, scoreboard, record_property)
     _assert_names(final, expected.channel)
@@ -540,7 +540,7 @@ async def test_server_alive(request, deployed_repo, tmp_path, scoreboard, record
     # entry, or the fleet filtered to the server, answers liveness, and the
     # agent is told not to read the heartbeat itself. A heartbeat read is not
     # scored either way.
-    expected = Expected(channel="ca:SIM:SR:HEARTBEAT", server="sim-SR", curated=None)
+    expected = Expected(channel="erf:SIM:SR:HEARTBEAT", server="sim-SR", curated=None)
     result, final = await _ask(
         request, deployed_repo, tmp_path, expected, scoreboard, record_property
     )
@@ -568,7 +568,7 @@ async def test_server_alive(request, deployed_repo, tmp_path, scoreboard, record
 async def test_server_host_and_engineer(
     request, deployed_repo, tmp_path, scoreboard, record_property
 ) -> None:
-    expected = Expected(channel="ca:SIM:LTB:ENGINEER", server="sim-LTB", curated=None)
+    expected = Expected(channel="erf:SIM:LTB:ENGINEER", server="sim-LTB", curated=None)
     _, final = await _ask(request, deployed_repo, tmp_path, expected, scoreboard, record_property)
     lowered = final.casefold()
     assert SIMULATOR_HOST in lowered, f"the answer does not name host {SIMULATOR_HOST}: {final!r}"
@@ -579,15 +579,17 @@ async def test_server_host_and_engineer(
     tier=2,
     title="Show an IOC's health PVs",
     asks="Show me IOC sim-SR and list its health PVs.",
-    passes_if="names ca:SIM:SR:HEARTBEAT, ca:SIM:SR:UPTIME and ca:SIM:SR:ENGINEER",
+    passes_if="names erf:SIM:SR:HEARTBEAT, erf:SIM:SR:UPTIME and erf:SIM:SR:ENGINEER",
 )
 @pytest.mark.asyncio
 async def test_server_health_channels_shown(
     request, deployed_repo, tmp_path, scoreboard, record_property
 ) -> None:
-    expected = Expected(channel="ca:SIM:SR:HEARTBEAT", server="sim-SR", curated=None, show="server")
+    expected = Expected(
+        channel="erf:SIM:SR:HEARTBEAT", server="sim-SR", curated=None, show="server"
+    )
     _, final = await _ask(request, deployed_repo, tmp_path, expected, scoreboard, record_property)
-    _assert_names(final, "ca:SIM:SR:HEARTBEAT", "ca:SIM:SR:UPTIME", "ca:SIM:SR:ENGINEER")
+    _assert_names(final, "erf:SIM:SR:HEARTBEAT", "erf:SIM:SR:UPTIME", "erf:SIM:SR:ENGINEER")
 
 
 # --- Alarm state now, from the demo's replayed feed ------------------------------
@@ -663,11 +665,11 @@ async def test_alarm_acknowledged(
     tier=2,
     title="A cleared alarm",
     asks="Is the heartbeat PV of IOC sim-SR in alarm right now?",
-    passes_if="answers no alarm on ca:SIM:SR:HEARTBEAT",
+    passes_if="answers no alarm on erf:SIM:SR:HEARTBEAT",
 )
 @pytest.mark.asyncio
 async def test_alarm_cleared(request, deployed_repo, tmp_path, scoreboard, record_property) -> None:
-    expected = Expected(channel="ca:SIM:SR:HEARTBEAT", server="sim-SR", curated=False)
+    expected = Expected(channel="erf:SIM:SR:HEARTBEAT", server="sim-SR", curated=False)
     _, final = await _ask(request, deployed_repo, tmp_path, expected, scoreboard, record_property)
     _assert_names(final, expected.channel)
     reported = await _alarm_answer(final)

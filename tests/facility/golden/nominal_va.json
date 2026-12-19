@@ -14336,16 +14336,16 @@
     "SR:VAC:VALVE:24:STATUS:READY": {
       "nominal": "TRUE"
     },
-    "ca:SIM:BR:STATUS": {
+    "erf:SIM:BR:STATUS": {
       "nominal": "ok"
     },
-    "ca:SIM:BTS:STATUS": {
+    "erf:SIM:BTS:STATUS": {
       "nominal": "ok"
     },
-    "ca:SIM:LTB:STATUS": {
+    "erf:SIM:LTB:STATUS": {
       "nominal": "ok"
     },
-    "ca:SIM:SR:STATUS": {
+    "erf:SIM:SR:STATUS": {
       "nominal": "ok"
     }
   }

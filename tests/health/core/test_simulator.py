@@ -188,14 +188,14 @@ def test_the_child_prints_each_models_status_read_through_the_connector(
         "section": {},
         "target": "va",
         "models": ["RING2"],
-        "addresses": {"RING2": "ca:RING2"},
+        "addresses": {"RING2": "erf:RING2"},
     }
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))
 
     with pytest.raises(Exited):
         status_module._main()
 
-    assert 'OSPREY_MODEL_STATUSES {"RING2": "read ca:RING2"}' in capsys.readouterr().out
+    assert 'OSPREY_MODEL_STATUSES {"RING2": "read erf:RING2"}' in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(
@@ -255,7 +255,7 @@ def test_a_targets_models_are_read_through_that_targets_own_connector(
 
     monkeypatch.setattr(ConnectorFactory, "create_control_system_connector", create)
 
-    asyncio.run(target_model_statuses(section, target, ["RING2"], {"RING2": "ca:RING2"}))
+    asyncio.run(target_model_statuses(section, target, ["RING2"], {"RING2": "erf:RING2"}))
 
     assert [config.get("type") for config in sections] == [built]
 

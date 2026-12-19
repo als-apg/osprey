@@ -86,7 +86,7 @@ and ``description``:
 
 .. code-block:: yaml
 
-   code: ca
+   code: erf
    name: Example Research Facility
    description: A research facility with two instrument halls.
 

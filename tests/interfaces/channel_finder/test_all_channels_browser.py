@@ -79,7 +79,7 @@ SECTION = {"alarm_state": {"replay_file": "demo:example-alarms"}}
 LATCHED_CHANNEL = "SR:RF:CAVITY:01:TEMPERATURE:RB"
 #: The storage ring's simulation IOC, and the IOC health PVs it serves.
 IOC = "sim-SR"
-HEALTH_CHANNELS = ("ca:SIM:SR:ENGINEER", "ca:SIM:SR:HEARTBEAT", "ca:SIM:SR:UPTIME")
+HEALTH_CHANNELS = ("erf:SIM:SR:ENGINEER", "erf:SIM:SR:HEARTBEAT", "erf:SIM:SR:UPTIME")
 
 ROWS = ".channels-table tbody tr[data-name]"
 #: A word in the descriptions of a few curated channels and of every UPTIME
@@ -291,8 +291,8 @@ def test_a_word_search_lists_curated_and_control_system_only_rows(
     _values_read(host)
     rows = {row["name"]: row for row in _rows(host)}
     assert _count(host) == len(rows)
-    health = {name for name in rows if name.startswith("ca:SIM:")}
-    assert {f"ca:SIM:{ioc}:UPTIME" for ioc in ("BR", "BTS", "LTB", "SR", "texture")} == health
+    health = {name for name in rows if name.startswith("erf:SIM:")}
+    assert {f"erf:SIM:{ioc}:UPTIME" for ioc in ("BR", "BTS", "LTB", "SR", "texture")} == health
     for name, row in rows.items():
         assert row["mark"] == ("◇" if name in health else "◆"), row
         assert row["value"] not in ("…", "—", "no answer"), row
@@ -416,10 +416,10 @@ def test_deep_links_open_the_channel_and_server_pages(chromium_browser: Browser,
         == "true"
     )
 
-    host.goto(f"{panel_url}/#/channel/{quote('ca:SIM:SR:HEARTBEAT', safe='')}")
+    host.goto(f"{panel_url}/#/channel/{quote('erf:SIM:SR:HEARTBEAT', safe='')}")
     wait_for_page_ready(host.frame)
     host.wait_for_selector(".channel-page .chp-name")
-    assert host.locator(".chp-name").inner_text() == "ca:SIM:SR:HEARTBEAT"
+    assert host.locator(".chp-name").inner_text() == "erf:SIM:SR:HEARTBEAT"
     assert host.locator(".chp-mark").inner_text() == "◇"
     assert host.locator(".chp-server").inner_text() == IOC
 

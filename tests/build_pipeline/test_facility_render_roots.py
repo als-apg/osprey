@@ -122,7 +122,7 @@ def test_the_facility_file_is_the_demo_facility_without_build_facts(
     document = json.loads(raw)
 
     assert document["schema"] == FACILITY_HEADER
-    assert document["identity"]["code"] == "ca"
+    assert document["identity"]["code"] == "erf"
     assert document["models"][-1] == {"name": TEXTURE, "engine": TEXTURE}
     assert raw.endswith(b"}\n")
     assert str(built_demo.repo).encode() not in raw

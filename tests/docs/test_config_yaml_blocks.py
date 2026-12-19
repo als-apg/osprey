@@ -644,7 +644,7 @@ def test_a_jinja_template_is_not_checked() -> None:
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ("code: ca\nname: Demo\n", "facility/identity.yaml"),
+        ("code: erf\nname: Demo\n", "facility/identity.yaml"),
         ("records:\n  - address: X\n", "facility/limits.yaml"),
         ("SR:BEAM:CURRENT:\n  nominal: 400\n", "facility/simulation/seeds.yaml"),
         ("triggers:\n  - name: t\n", "triggers.yml"),
