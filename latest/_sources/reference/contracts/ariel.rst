@@ -139,11 +139,14 @@ The web panel's attachment display does not depend on this setting.
 the web terminal to bring the Logbook panel forward at
 ``#sel=<entry_id>``, with ``&att=<attachment_id>`` when that attachment is
 one of the entry's and is viewable. It returns ``entry_id``,
-``attachment_id``, ``opened`` (``entry`` or ``entry_and_picture``), the panel
-``url`` and a ``message``; without a web terminal the ``url`` is the link to
-follow. An unknown entry, or an attachment that is not the entry's, is
-``not_found``. Followed in a browser, the ``url`` opens the web terminal with
-ARIEL on that route. The web terminal relays each ARIEL tool call to the
+``attachment_id``, ``opened`` (``entry`` or ``entry_and_picture``),
+``shown``, the panel ``url`` and a ``message``. When the web terminal does
+not confirm the open, ``shown`` is ``false`` and the result has
+``status: "not_shown"``, a ``reason``, and the address as ``operator_link``
+in place of ``url``; the result describes that call only. An unknown entry,
+or an attachment that is not the entry's, is ``not_found``. Followed in a
+browser, the address opens the web terminal with ARIEL on that route. The
+web terminal relays each ARIEL tool call to the
 panel's iframe as ``osprey-agent-activity`` ``{tool, detail, ts}``; on
 ``entry_create`` and ``entry_publish`` the list refreshes or counts the new row.
 

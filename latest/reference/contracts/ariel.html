@@ -666,11 +666,14 @@ without summaries.</p></li>
 the web terminal to bring the Logbook panel forward at
 <code class="docutils literal notranslate"><span class="pre">#sel=&lt;entry_id&gt;</span></code>, with <code class="docutils literal notranslate"><span class="pre">&amp;att=&lt;attachment_id&gt;</span></code> when that attachment is
 one of the entry’s and is viewable. It returns <code class="docutils literal notranslate"><span class="pre">entry_id</span></code>,
-<code class="docutils literal notranslate"><span class="pre">attachment_id</span></code>, <code class="docutils literal notranslate"><span class="pre">opened</span></code> (<code class="docutils literal notranslate"><span class="pre">entry</span></code> or <code class="docutils literal notranslate"><span class="pre">entry_and_picture</span></code>), the panel
-<code class="docutils literal notranslate"><span class="pre">url</span></code> and a <code class="docutils literal notranslate"><span class="pre">message</span></code>; without a web terminal the <code class="docutils literal notranslate"><span class="pre">url</span></code> is the link to
-follow. An unknown entry, or an attachment that is not the entry’s, is
-<code class="docutils literal notranslate"><span class="pre">not_found</span></code>. Followed in a browser, the <code class="docutils literal notranslate"><span class="pre">url</span></code> opens the web terminal with
-ARIEL on that route. The web terminal relays each ARIEL tool call to the
+<code class="docutils literal notranslate"><span class="pre">attachment_id</span></code>, <code class="docutils literal notranslate"><span class="pre">opened</span></code> (<code class="docutils literal notranslate"><span class="pre">entry</span></code> or <code class="docutils literal notranslate"><span class="pre">entry_and_picture</span></code>),
+<code class="docutils literal notranslate"><span class="pre">shown</span></code>, the panel <code class="docutils literal notranslate"><span class="pre">url</span></code> and a <code class="docutils literal notranslate"><span class="pre">message</span></code>. When the web terminal does
+not confirm the open, <code class="docutils literal notranslate"><span class="pre">shown</span></code> is <code class="docutils literal notranslate"><span class="pre">false</span></code> and the result has
+<code class="docutils literal notranslate"><span class="pre">status:</span> <span class="pre">&quot;not_shown&quot;</span></code>, a <code class="docutils literal notranslate"><span class="pre">reason</span></code>, and the address as <code class="docutils literal notranslate"><span class="pre">operator_link</span></code>
+in place of <code class="docutils literal notranslate"><span class="pre">url</span></code>; the result describes that call only. An unknown entry,
+or an attachment that is not the entry’s, is <code class="docutils literal notranslate"><span class="pre">not_found</span></code>. Followed in a
+browser, the address opens the web terminal with ARIEL on that route. The
+web terminal relays each ARIEL tool call to the
 panel’s iframe as <code class="docutils literal notranslate"><span class="pre">osprey-agent-activity</span></code> <code class="docutils literal notranslate"><span class="pre">{tool,</span> <span class="pre">detail,</span> <span class="pre">ts}</span></code>; on
 <code class="docutils literal notranslate"><span class="pre">entry_create</span></code> and <code class="docutils literal notranslate"><span class="pre">entry_publish</span></code> the list refreshes or counts the new row.</p>
 <p><code class="docutils literal notranslate"><span class="pre">attachment_to_artifact</span></code> takes the <code class="docutils literal notranslate"><span class="pre">attachment_id</span></code> of a viewable attachment
