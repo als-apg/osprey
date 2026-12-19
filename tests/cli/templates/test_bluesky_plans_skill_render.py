@@ -28,6 +28,7 @@ import yaml
 
 from osprey.bluesky_tool_names import ALL_TOOLS
 from osprey.cli.templates.manager import TemplateManager
+from tests._skill_text import skill_template
 
 TEMPLATE_REL = "claude_code/claude/skills/bluesky-plans/SKILL.md.j2"
 REPO_ROOT = Path(__file__).parents[3]
@@ -73,7 +74,7 @@ ROWS = [
 
 def render(index: dict | None, *, servers: set[str] | None = None) -> str:
     """Render the skill with the given plan index and enabled-server set."""
-    template = TemplateManager().jinja_env.get_template(TEMPLATE_REL)
+    template = skill_template(TemplateManager().jinja_env, TEMPLATE_REL)
     return template.render(
         enabled_servers={"bluesky", "controls"} if servers is None else servers,
         bluesky_plan_index=index,

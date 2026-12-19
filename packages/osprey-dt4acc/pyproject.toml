@@ -19,7 +19,7 @@ license = {text = "BSD-3-Clause"}
 # image it runs in.
 dependencies = [
     "osprey-connectors>=2026.12.4",
-    "osprey-facility>=2026.12.3",
+    "osprey-facility>=2026.12.5",
     "accelerator-toolbox>=0.8.0",
     "numpy",
 ]

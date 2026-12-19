@@ -2,14 +2,10 @@
 /* OSPREY Web Terminal — Command Palette Overlay
  *
  * The Cmd/Ctrl+K modal: a body-appended scrim + dialog that fuzzy-searches the
- * grouped registry (Settings files / Settings / Panels / Layouts / Actions) and
- * runs the picked item. UI-only — the non-config app dependencies (panel/preset
- * getters, action closures, navigation callbacks, the Settings drawer's file
- * lister) are injected via `openPalette(deps)`; this module supplies just the
- * /api/config fetch (its ONLY network call of its own). Both loads run
- * concurrently with the open: the palette renders immediately with a
- * "Loading…" decoration per group, then rebuilds against the CURRENT query as
- * each one settles.
+ * grouped registry (Settings / Panels / Layouts / Actions) and runs the
+ * picked item. UI-only — every app dependency (panel/preset getters, action
+ * closures, navigation callbacks, the async providers) is injected via
+ * `openPalette(deps)`; the module makes no network call of its own.
  *
  * Highlight-vs-rank split: items are RANKED by fuzzyMatch(query, searchText)
  * (panels carry extra tokens like the panel id in searchText), but the visible
@@ -28,7 +24,7 @@
  * matches anything (a mode-dependent row, a renamed setting) is skipped
  * silently. Because a Recent row duplicates a row that also appears in its
  * home group, its NAVIGATION key is namespaced (`recent\x1f` + itemKey) so the
- * active-row restore across the mid-open config-fetch re-render can never snap
+ * active-row restore across a mid-open re-render can never snap
  * from the home-group row to its Recent twin; recording always stores the
  * plain underlying key, from whichever copy was executed.
  *
@@ -44,7 +40,6 @@
  */
 
 import { buildRegistry } from './palette-registry.js';
-import { fetchJSON } from './api.js';
 import { fuzzyMatch } from '/design-system/js/fuzzy.js';
 import { el } from '/design-system/js/dom.js';
 import { createLatestRequest } from '/design-system/js/latest-request.js';
@@ -60,14 +55,12 @@ import { scopedStorageKey } from '/design-system/js/storage-scope.js';
  *   label: string,
  *   detail?: string,
  *   searchText: string,
- *   names?: string[],
  *   run: () => void,
  * }} NavItem
  */
 
 /**
- * The NON-config dependency bundle the app injects. The config portion is
- * supplied by this module via the fetch flow (GET /api/config).
+ * The dependency bundle the app injects.
  * @typedef {{
  *   getHiddenPanels?: () => Array<{ id: string, label: string }>,
  *   getVisiblePanels?: () => Array<{ id: string, label: string }>,
@@ -81,9 +74,6 @@ import { scopedStorageKey } from '/design-system/js/storage-scope.js';
  *   openPanelBeside?: (id: string) => void,
  *   applyPreset?: (name: string) => void,
  *   resetLayout?: () => void,
- *   revealSetting?: (dotKey: string) => void,
- *   revealArtifact?: (name: string, tabId: string) => void,
- *   loadArtifacts?: () => Promise<Array<import('./palette-registry.js').SettingsFile>>,
  *   actions?: Array<{ label: string, detail?: string, run: () => void }>,
  *   searchCanopy?: (q: string) => Array<{ label: string, detail?: string, run: () => void }> | null,
  *   startCanopy?: (onChange: () => void) => void,
@@ -91,36 +81,9 @@ import { scopedStorageKey } from '/design-system/js/storage-scope.js';
  * }} OpenDeps
  */
 
-/** @typedef {{ state: 'loading' } | { state: 'ok', sections: Record<string, unknown> } | { state: 'error' }} ConfigState */
-/** @typedef {{ state: 'loading' } | { state: 'ok', entries: Array<import('./palette-registry.js').SettingsFile> } | { state: 'error' }} ArtifactsState */
-
 /** Fixed outer order of the registry's groups; the async providers' groups
  *  follow them in {@link asyncProviders} order. */
-const GROUP_ORDER = /** @type {const} */ ([
-  'Settings files',
-  'Settings',
-  'Panels',
-  'Layouts',
-  'Actions',
-]);
-
-/**
- * The group order for `q`: the fixed order, except that a query naming a
- * panel outright (a whole label, id or domain synonym of a Panels row, e.g.
- * "ariel" or "logbook") lists Panels first, so the panel is not buried under
- * every setting whose key merely contains the word.
- * @param {string} q
- * @returns {ReadonlyArray<string>}
- */
-function groupOrder(q) {
-  const word = q.toLowerCase();
-  const named =
-    word !== '' &&
-    registryItems.some(
-      (item) => item.group === 'Panels' && 'names' in item && item.names?.includes(word)
-    );
-  return named ? ['Panels', ...GROUP_ORDER.filter((g) => g !== 'Panels')] : GROUP_ORDER;
-}
+const GROUP_ORDER = /** @type {const} */ (['Settings', 'Panels', 'Layouts', 'Actions']);
 
 /** The group whose rows come from `deps.searchCanopy`. */
 const CANOPY_GROUP = 'Screens';
@@ -169,10 +132,6 @@ let opened = false;
 let previousFocus = null;
 /** @type {OpenDeps} */
 let currentDeps = {};
-/** @type {ConfigState} */
-let configState = { state: 'loading' };
-/** @type {ArtifactsState} */
-let artifactsState = { state: 'loading' };
 /** @type {Item[]} */
 let registryItems = [];
 /** @type {Array<{ key: string, run: () => void, el: HTMLElement }>} */
@@ -183,8 +142,6 @@ let activeKey = null;
 let currentQuery = '';
 // Each kind's newest instance is the current one: a newer open, fetch or close
 // retires the one before it.
-const configFetches = createLatestRequest();
-const artifactsFetches = createLatestRequest();
 const closes = createLatestRequest();
 const opens = createLatestRequest();
 
@@ -297,13 +254,18 @@ function buildDialog() {
   root.appendChild(dialog);
 }
 
-/** Rebuild the registry from the current deps + config state. */
+/**
+ * The settled, empty config snapshot the registry is built against: the
+ * registry offers no settings rows; the Settings group's rows are the
+ * settings page's search answers, served by an async provider.
+ */
+const NO_CONFIG = /** @type {const} */ ({ state: 'ok', sections: {} });
+
+/** Rebuild the registry from the current deps. */
 function rebuildRegistry() {
   registryItems = buildRegistry({
     ...currentDeps,
-    config: configState,
-    artifacts: artifactsState,
-    revealArtifact: artifactsReachable() ? currentDeps.revealArtifact : undefined,
+    config: NO_CONFIG,
   });
 }
 
@@ -406,7 +368,7 @@ function renderRecentSection(nextId) {
 /**
  * Recompute the filtered/sorted results for the current query and repaint the
  * list. With an empty query the Recent section renders first; group order
- * (Settings files → Settings → Panels → Layouts → Actions) is the outer ordering after it, and
+ * (Settings → Panels → Layouts → Actions) is the outer ordering after it, and
  * within each group navigable items sort by descending score. Status
  * decorations render under their group but are excluded from navigation.
  */
@@ -423,7 +385,7 @@ function render() {
 
   /** @type {Array<{ group: string, provider?: import('./palette-registry.js').AsyncProvider }>} */
   const groups = [
-    ...groupOrder(q).map((group) => ({ group })),
+    ...GROUP_ORDER.map((group) => ({ group })),
     ...asyncProviders().map((provider) => ({ group: provider.group, provider })),
   ];
   for (const { group, provider } of groups) {
@@ -581,89 +543,6 @@ function onKeydown(e) {
   }
 }
 
-/**
- * Whether this open can reach the settings surface at all.
- *
- * The Settings group is a row per config dot-key whose only verb is
- * `revealSetting` (it opens the drawer's Config tab and jumps to the field),
- * so the caller withholds that dep where the deployment gated the Config tab
- * off — `web.config_panel.enabled`, which also makes `/api/config` answer 403.
- * Without it there is no group to build and nothing to read for.
- *
- * @returns {boolean}
- */
-function settingsReachable() {
-  return typeof currentDeps.revealSetting === 'function';
-}
-
-/**
- * Kick off the config fetch concurrently with the open. On resolve/reject it
- * rebuilds the registry and re-renders against the CURRENT query, but only if
- * this is still the newest fetch and the palette is still open.
- */
-function startConfigFetch() {
-  // Nothing to read for. openPalette has already seeded the settled empty
-  // snapshot; firing the request anyway would fail with a 403 on a deployment
-  // that gated the Config surface off and leave a permanent "Settings
-  // unavailable" row — an outage report for a surface deliberately withdrawn.
-  if (!settingsReachable()) return;
-  const token = configFetches.begin();
-  Promise.resolve()
-    // The module's ONLY network call: the config snapshot.
-    .then(() => fetchJSON('/api/config', { signal: token.signal }))
-    .then((payload) => {
-      if (!token.isCurrent() || !opened) return;
-      const sections =
-        payload && typeof payload === 'object' && payload.sections ? payload.sections : {};
-      configState = { state: 'ok', sections };
-      rebuildRegistry();
-      render();
-    })
-    .catch(() => {
-      if (!token.isCurrent() || !opened) return;
-      configState = { state: 'error' };
-      rebuildRegistry();
-      render();
-    });
-}
-
-/**
- * Whether this open can reach the Settings drawer's files: both the lister and
- * the reveal must be injected, and the caller withholds them where the drawer
- * carries no galleries.
- * @returns {boolean}
- */
-function artifactsReachable() {
-  return (
-    typeof currentDeps.revealArtifact === 'function' &&
-    typeof currentDeps.loadArtifacts === 'function'
-  );
-}
-
-/**
- * Kick off the Settings-files list concurrently with the open, under the same
- * newest-and-still-open guard as the config fetch.
- */
-function startArtifactsFetch() {
-  if (!artifactsReachable()) return;
-  const load = /** @type {NonNullable<OpenDeps['loadArtifacts']>} */ (currentDeps.loadArtifacts);
-  const token = artifactsFetches.begin();
-  Promise.resolve()
-    .then(() => load())
-    .then((entries) => {
-      if (!token.isCurrent() || !opened) return;
-      artifactsState = { state: 'ok', entries: Array.isArray(entries) ? entries : [] };
-      rebuildRegistry();
-      render();
-    })
-    .catch(() => {
-      if (!token.isCurrent() || !opened) return;
-      artifactsState = { state: 'error' };
-      rebuildRegistry();
-      render();
-    });
-}
-
 /** Restore focus to the element that was focused before the palette opened. */
 function restoreFocus() {
   if (previousFocus && document.contains(previousFocus)) previousFocus.focus();
@@ -681,11 +560,6 @@ export function openPalette(deps) {
   }
   currentDeps = deps || {};
   previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  // 'loading' is a promise that a read is in flight. Where the Settings group
-  // has nowhere to land (no `revealSetting` — see startConfigFetch) no read
-  // fires, so seeding 'loading' would paint a spinner row nothing ever clears.
-  configState = settingsReachable() ? { state: 'loading' } : { state: 'ok', sections: {} };
-  artifactsState = { state: 'loading' };
   currentQuery = '';
   activeKey = null;
   opened = true;
@@ -705,8 +579,6 @@ export function openPalette(deps) {
 
   rebuildRegistry();
   render();
-  startConfigFetch();
-  startArtifactsFetch();
   startProviders();
 }
 

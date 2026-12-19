@@ -11,9 +11,14 @@ The write chain an application meets is the framework's own:
 :func:`check_approved_call` runs the login's tier, the execution verdict (the
 write verdict plus the session's hold) and the approval record for one call; :func:`command_write` fires commands under
 the run :func:`lock`; :func:`refusal_phrase` words a refusal.
+
+:mod:`osprey.apps.sdk.forge` is the one forge client: a GitLab project or a
+GitHub repository a change is proposed to, and the text sanitizers a request's
+description is written with.
 """
 
 from osprey import port_layout
+from osprey.apps.sdk import forge
 from osprey.apps.sdk._approval import (
     ApprovalRefused,
     BoundState,
@@ -97,6 +102,7 @@ __all__ = [
     "corpus",
     "current_tool_use_id",
     "facility_file",
+    "forge",
     "guarded_run_dir",
     "input_digest",
     "launch_token_env",

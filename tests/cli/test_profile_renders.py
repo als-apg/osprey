@@ -129,6 +129,33 @@ def test_a_render_no_card_runs_is_named_as_a_card_on_it_would_be(repo: Path) -> 
     assert readwrite["registry_image"].endswith("/web-terminal-readwrite:latest")
 
 
+def test_a_person_with_a_file_is_listed_with_their_own_image(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> None:
+    root = _repo(tmp_path_factory.mktemp("renders-person"))
+    _append(root / "profile.yml", {"apps": {APP: LINE}})
+    (root / "users").mkdir(exist_ok=True)
+    (root / "users" / "alice.yml").write_text("skills: []\n", encoding="utf-8")
+
+    rows = _list(root)
+    renders = _by_name(rows)
+
+    alice = renders["alice"]
+    assert tuple(alice) == FIELDS
+    assert alice["kind"] == "person"
+    assert alice["tier"] == "readwrite"
+    assert alice["cards"] == ["alice"]
+    assert alice["project"] == "als-exemplar-alice"
+    assert alice["build_context"] == "build/als-exemplar-alice"
+    assert alice["local_image"] == "als-exemplar-alice:local"
+    assert alice["registry_image"].endswith("/web-terminal-alice:latest")
+    # Her group is still built, under its own name, though her card runs her render.
+    group = renders[ALICE_GROUP]
+    assert group["local_image"] == "als-exemplar-readwrite-knob:local"
+    assert group["registry_image"].endswith("/web-terminal-readwrite-knob:latest")
+    assert rows[-1]["name"] == "alice"
+
+
 def test_the_text_output_is_one_row_per_render(repo: Path) -> None:
     result = CliRunner().invoke(profile, ["renders", "--repo", str(repo)])
     assert result.exit_code == 0, result.output

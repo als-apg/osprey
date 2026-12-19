@@ -123,3 +123,34 @@ def test_ask_path_still_asks_in_dispatch_context(tmp_path, hook_runner, make_con
     )
 
     assert _decision(result) == "ask"
+
+
+def test_refuse_policy_denies_in_dispatch_context(tmp_path, hook_runner, make_config, monkeypatch):
+    """A refused action is an explicit deny in a dispatch run as well.
+
+    The worker's backstop allows a trigger-listed tool, so only an explicit
+    deny from this hook keeps a dispatch run to the interactive session's rule,
+    read from the same key.
+    """
+    monkeypatch.setenv("OSPREY_DISPATCH_RUN", "1")
+    config = make_config(
+        {
+            "approval": {
+                "enabled": True,
+                "default_policy": "always",
+                "tools": {"archiver_read": "refuse"},
+            },
+            "control_system": {"writes": "allowed"},
+        }
+    )
+
+    result = hook_runner(
+        "osprey_approval.py",
+        "mcp__controls__archiver_read",
+        {"channels": ["TEST:PV"]},
+        config_path=config,
+        cwd=tmp_path,
+        hook_config=DISPATCH_HOOK_CONFIG,
+    )
+
+    assert _decision(result) == "deny"

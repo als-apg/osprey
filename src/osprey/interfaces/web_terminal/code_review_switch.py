@@ -4,8 +4,9 @@ Code review's consumers run in the agent's processes (:mod:`osprey.services.code
 so they cannot ask :func:`~osprey.interfaces.web_terminal.safety_switches.feature_is_on`.
 The terminal listens on a socket in a fresh directory only its account can enter, publishes the
 path as :data:`~osprey.services.code_review.switch.SWITCH_SOCKET_ENV` for every session it spawns
-afterwards, and answers each connection with one JSON object -- ``on``, ``off_by``, ``off_at`` --
-then closes it. A connection carries no request and the socket moves nothing.
+afterwards, and answers each connection with one JSON object -- ``on``, ``off_by``, ``off_at``,
+``until`` (epoch seconds, ``null`` for an off with no end time) and ``reason`` (``null`` when none
+was given) -- then closes it. A connection carries no request and the socket moves nothing.
 
 The listening process is the terminal itself, so the pid a consumer reads off the connection
 (``SO_PEERCRED``, ``LOCAL_PEERPID``) is the terminal's, which is how the consumer tells it apart
@@ -38,15 +39,15 @@ _ANSWER_TIMEOUT_S = 2.0
 
 
 def switch_state(app: Any) -> dict[str, Any]:
-    """Whether code review runs in *app* now, and who turned it off when not.
+    """Whether code review runs in *app* now, and who turned it off, until when and why when not.
 
     No registry, or no code review switch in it, is on.
     """
     switches = switches_of(app)
     row = switches.row(CODE_REVIEW_SWITCH) if switches is not None else None
     if row is None:
-        return {"on": True, "off_by": None, "off_at": None}
-    return {"on": row["on"], "off_by": row["off_by"], "off_at": row["off_at"]}
+        return {"on": True, "off_by": None, "off_at": None, "until": None, "reason": None}
+    return {key: row.get(key) for key in ("on", "off_by", "off_at", "until", "reason")}
 
 
 @dataclass

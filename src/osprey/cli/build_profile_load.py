@@ -16,6 +16,7 @@ assembled its own raw dict.
 
 from __future__ import annotations
 
+import copy
 import difflib
 import logging
 import re
@@ -27,10 +28,6 @@ from typing import Any
 
 from osprey import repo_layout
 from osprey.agent_record.config import parse_agent_record_block, refuse_retired_config_keys
-from osprey.agent_runner.build_artifacts.catalog import (
-    DEFAULT_CLAUDE_MD_TEMPLATE,
-    bundled_claude_md_templates,
-)
 from osprey.bluesky_bridge_connection import LANE_ONE, SECOND_LANE_KEYS
 from osprey.config_guards import is_positive_int
 from osprey.dispatch_pool_defaults import DEFAULT_MAX_CONCURRENT_RUNS, DEFAULT_MAX_QUEUE_DEPTH
@@ -41,7 +38,7 @@ from osprey.port_layout import (
     resolve_port_base,
 )
 from osprey.repo_layout import display_path
-from osprey.utils.workspace import PROFILE_FILENAME
+from osprey.utils.workspace import PROFILE_FILENAME, USERS_DIRNAME
 from osprey_connectors.call_timeout import refuse_renamed_timeout_keys
 from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.simulation import (
@@ -67,7 +64,10 @@ from .build_profile_deploy import _limits_block_leaf, _rendered_leaf_paths, pars
 from .build_profile_document import (
     RENDER_KEYS,
     RETIRED_APP_LINE_FIX,
+    RETIRED_EXCLUDE_RULES_REFUSAL,
+    RETIRED_INSTRUCTION_KEYS,
     _normalize_empty_collections,
+    _parse_profile_document,
     _read_profile_document,
     drop_retired_default_panel,
     retired_app_line_spellings,
@@ -91,6 +91,7 @@ from .build_profile_schema import (
     BlueskyConfig,
     BlueskyExternalConfig,
     BlueskyWebConfig,
+    ChangeProposalsConfig,
     DispatchConfig,
     EnvConfig,
     EnvironmentConfig,
@@ -107,7 +108,8 @@ from .build_profile_schema import (
     TeamsBridgeProfileConfig,
     VAConfig,
 )
-from .profile_root import ProfileKind, resolve_profile_root
+from .build_sources import ConfigProvenance, ProfileLines, profile_lines
+from .profile_root import ProfileKind, person_name, resolve_profile_root
 
 
 @dataclass(frozen=True)
@@ -129,6 +131,9 @@ class LoadedProfile:
             line edits folded in, with the files the chain read. It is what
             the protected-path emitter reads, because the parsed model drops
             the ``config:`` spellings and the extends files it needs.
+        provenance: Where each ``config:`` leaf and top-level field of
+            ``document`` came from, anchored at ``profile_dir``; ``None`` when
+            resolution was not asked to record it.
     """
 
     profile: BuildProfile
@@ -136,11 +141,153 @@ class LoadedProfile:
     document: ResolvedProfileDocument
     is_layer: bool = False
     excluded_artifacts: frozenset[str] = field(default_factory=frozenset)
+    provenance: ConfigProvenance | None = None
 
 
 def layer_file_label(path: Path) -> str:
     """How a refusal names a login file: ``<layer dir>/<file name>``."""
     return f"{path.parent.name}/{path.name}"
+
+
+#: The only top-level keys a person file may spell.
+PERSON_KEYS: frozenset[str] = frozenset({"config", "skills"})
+
+
+@dataclass(frozen=True)
+class PersonDocument:
+    """One person file, ``users/<name>.yml``, as written.
+
+    Read by :func:`load_person_document` with no retired-spelling normalizer,
+    so a retired or governed spelling is still here for the person-layer rules
+    to refuse. Only the shapes are checked: what each key may set is judged
+    against the person's access level by those rules.
+
+    Attributes:
+        raw: The document as parsed; only ``config`` and ``skills`` keys, each
+            possibly ``None`` when spelled with nothing under it.
+        path: The person file.
+        provenance: The line of every key the file spells.
+    """
+
+    raw: dict[str, Any]
+    path: Path
+    provenance: ProfileLines
+
+    @property
+    def name(self) -> str:
+        """The person the file belongs to — its stem."""
+        return self.path.stem
+
+    @property
+    def label(self) -> str:
+        """How a message names the file: ``users/<name>.yml``."""
+        return f"{USERS_DIRNAME}/{self.path.name}"
+
+    @property
+    def config(self) -> dict[str, Any]:
+        """The ``config:`` mapping as written; empty when absent or empty."""
+        return self.raw.get("config") or {}
+
+    @property
+    def skills(self) -> tuple[str, ...]:
+        """The skill names under ``skills:``; empty when absent or empty."""
+        return tuple(self.raw.get("skills") or ())
+
+    def source(self, dotted: str) -> str:
+        """Where the file spells ``config:`` path *dotted*: ``users/<name>.yml:<line>``.
+
+        A path the file does not spell names its nearest spelled ancestor's line.
+        """
+        return f"{self.label}:{self.provenance.line_of(dotted)}"
+
+    def field_source(self, key: str) -> str:
+        """Where the file spells top-level *key*: ``users/<name>.yml:<line>``."""
+        return f"{self.label}:{self.provenance.fields.get(key, 1)}"
+
+
+def load_person_document(path: Path) -> PersonDocument:
+    """Read a person file into a :class:`PersonDocument`.
+
+    The file is parsed at the pipeline's one parse point, which refuses a
+    retired spelling there as it does in every profile file, never through
+    :func:`_parse_profile` or validation: a person file is not a profile, and
+    it is anchored at ``path.parent.parent`` without resolving a profile root
+    (which refuses person files).
+
+    Args:
+        path: ``users/<name>.yml`` beside a deployment's ``profile.yml``.
+
+    Returns:
+        The document with the line of every key it spells.
+
+    Raises:
+        BuildProfileError: When *path* is not a person file, on invalid YAML,
+            on a retired spelling, on a document that is not a mapping, on a top-level key other than
+            ``config`` and ``skills`` (each named with its line), when
+            ``skills:`` is not a list of skill names, or when ``config:`` is
+            not a mapping.
+    """
+    path = Path(path)
+    if person_name(path) is None:
+        raise BuildProfileError(
+            f"{path} is not a person file: a person file is "
+            f"{USERS_DIRNAME}/<name>.yml beside a deployment's {PROFILE_FILENAME}."
+        )
+    label = f"{USERS_DIRNAME}/{path.name}"
+    text = path.read_text(encoding="utf-8")
+    raw = _parse_profile_document(text, label)
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, dict):
+        raise BuildProfileError(
+            f"{label} must be a YAML mapping with `config:` and/or `skills:`, "
+            f"got {type(raw).__name__}."
+        )
+    lines = profile_lines(text)
+
+    def at(key: str) -> str:
+        return f"{label}:{lines.fields.get(key, 1)}"
+
+    legal = sorted(PERSON_KEYS)
+    offenders = [key for key in raw if not (isinstance(key, str) and key in PERSON_KEYS)]
+    if offenders:
+        named = []
+        for key in offenders:
+            where = at(str(key))
+            if key in ROOT_KIND_KEYS:
+                named.append(
+                    f"{key!r} at {where} (legal only in the deployment's {PROFILE_FILENAME})"
+                )
+                continue
+            close = difflib.get_close_matches(str(key), legal, n=1)
+            hint = f", did you mean {close[0]!r}?" if close else ""
+            named.append(f"{key!r} at {where}{hint}")
+        raise BuildProfileError(
+            f"Unknown person-file key(s) in {label}: {'; '.join(named)}. "
+            f"Remove or correct them — a person file holds only: {', '.join(legal)}."
+        )
+
+    skills = raw.get("skills")
+    if skills is not None:
+        if not isinstance(skills, list):
+            raise BuildProfileError(
+                f"{at('skills')}: `skills:` must be a list of skill names, "
+                f"got {type(skills).__name__}."
+            )
+        for index, entry in enumerate(skills, start=1):
+            if not isinstance(entry, str) or not entry.strip():
+                raise BuildProfileError(
+                    f"{at('skills')}: `skills:` entry {index} must be a skill name, got {entry!r}."
+                )
+
+    config = raw.get("config")
+    if config is not None and not isinstance(config, dict):
+        raise BuildProfileError(
+            f"{at('config')}: `config:` must be a mapping of setting paths to values, "
+            f"got {type(config).__name__}."
+        )
+
+    return PersonDocument(raw=raw, path=path, provenance=lines)
 
 
 def load_profile(path: Path) -> BuildProfile:
@@ -158,7 +305,7 @@ def load_profile(path: Path) -> BuildProfile:
     return load_profile_document(path).profile
 
 
-def load_profile_document(path: Path) -> LoadedProfile:
+def load_profile_document(path: Path, *, track_provenance: bool = False) -> LoadedProfile:
     """Load a build profile, keeping what resolution derived alongside it.
 
     :func:`load_profile` is the answer to "what does this profile say"; this is
@@ -171,6 +318,8 @@ def load_profile_document(path: Path) -> LoadedProfile:
 
     Args:
         path: Path to the profile YAML file.
+        track_provenance: Record where each ``config:`` leaf and top-level
+            field came from (:attr:`LoadedProfile.provenance`).
 
     Returns:
         The parsed, validated profile with its root and exclusion record.
@@ -190,7 +339,11 @@ def load_profile_document(path: Path) -> LoadedProfile:
     if kind.is_layer:
         reject_unknown_kind_keys(raw, kind, layer_file_label(path))
 
-    document = resolve_profile_document(raw, path)
+    provenance = ConfigProvenance() if track_provenance else None
+    document = resolve_profile_document(raw, path, provenance=provenance)
+    if provenance is not None:
+        provenance.root = document.root_dir
+        provenance.settle(record_shorthand_folds(document.raw, provenance))
 
     profile = _parse_profile(document.raw)
     # Resolution consumed the preset-side `app_template:` on the way through, so
@@ -206,7 +359,32 @@ def load_profile_document(path: Path) -> LoadedProfile:
         document=document,
         is_layer=document.is_layer,
         excluded_artifacts=document.excluded_artifacts,
+        provenance=provenance,
     )
+
+
+def record_shorthand_folds(raw: dict[str, Any], provenance: ConfigProvenance) -> dict[str, Any]:
+    """Record the ``config:`` leaves the top-level shorthands fold into, on a copy.
+
+    The ``connector:`` and ``port_base:`` shorthands are folded into the
+    ``config:`` keys they stand for (:func:`_apply_connector_shorthand`,
+    :func:`_apply_port_base_shorthand`); each leaf a fold sets takes the line
+    of the shorthand that set it. *raw* itself is left as it is.
+
+    Returns:
+        The folded copy.
+
+    Raises:
+        BuildProfileError: Whatever the folds raise.
+    """
+    folded = copy.deepcopy(raw)
+    before = provenance.snapshot(folded)
+    _apply_connector_shorthand(folded)
+    provenance.shorthand(before, folded, CONNECTOR_PROFILE_KEY)
+    before = provenance.snapshot(folded)
+    _apply_port_base_shorthand(folded)
+    provenance.shorthand(before, folded, PORT_BASE_PROFILE_KEY)
+    return folded
 
 
 # Minimum OSPREY release that understands the current profile schema — the one
@@ -254,14 +432,12 @@ _KNOWN_PROFILE_KEYS = frozenset(
         "osprey_install",
         "python_env",
         "hooks",
-        "rules",
         "skills",
         "agents",
         "output_styles",
         "web_panels",
         "default_panel",
         "panel_presets",
-        "claude_md_template",
         "artifact_server",
         "dispatch",
         "bluesky",
@@ -269,6 +445,7 @@ _KNOWN_PROFILE_KEYS = frozenset(
         "bluesky_web",
         "optimizer",
         "optimizer_web",
+        "change_proposals",
         "nextcloud_bridge",
         "gchat_bridge",
         "teams_bridge",
@@ -330,6 +507,7 @@ LOGIN_DEPLOYMENT_FACTS = frozenset(
         "bluesky_web",
         "optimizer",
         "optimizer_web",
+        "change_proposals",
         "virtual_accelerator",
         "nextcloud_bridge",
         "gchat_bridge",
@@ -353,11 +531,9 @@ TIER_KIND_KEYS = (
             "name",
             "model",
             "channel_finder_mode",
-            "claude_md_template",
             "default_panel",
             "panel_presets",
             "hooks",
-            "rules",
             "skills",
             "agents",
             "output_styles",
@@ -665,6 +841,7 @@ _KNOWN_BLUESKY_KEYS = frozenset(f.name for f in fields(BlueskyConfig))
 # deployment on its default target with no word said.
 _KNOWN_OPTIMIZER_KEYS = frozenset(f.name for f in fields(OptimizerConfig))
 _KNOWN_OPTIMIZER_WEB_KEYS = frozenset(f.name for f in fields(OptimizerWebConfig))
+_KNOWN_CHANGE_PROPOSALS_KEYS = frozenset(f.name for f in fields(ChangeProposalsConfig))
 
 # Keys recognized inside the ``bluesky.external:`` block, derived from its
 # dataclass exactly as the parent block's are, and for the same reason.
@@ -1274,6 +1451,12 @@ def _refuse_retired_keys(raw: Mapping[Any, Any]) -> None:
         raise _retired_tier_refusal()
     if _RETIRED_DATA_KEY in raw:
         raise BuildProfileError(_RETIRED_DATA_REFUSAL)
+    for key, refusal in RETIRED_INSTRUCTION_KEYS.items():
+        if key in raw:
+            raise BuildProfileError(refusal)
+    exclude = raw.get("exclude")
+    if isinstance(exclude, Mapping) and "rules" in exclude:
+        raise BuildProfileError(RETIRED_EXCLUDE_RULES_REFUSAL)
 
 
 def _reject_unknown_keys(raw: dict[str, Any]) -> None:
@@ -1449,15 +1632,14 @@ def _reject_permission_list_shapes(config: Any) -> None:
     """Refuse a ``config:`` block whose permission lists are not lists of strings.
 
     The one place a loose spelling of ``claude_code.permissions.deny`` and
-    friends is caught, so that everything downstream may assume the shape. Three
-    readers compose these lists — the ``settings.json`` render, the container's
-    setup-capability check
-    (``build_cmd._profile_setup_patch_capable``), and the render predicate
+    friends is caught, so that everything downstream may assume the shape. Two
+    readers compose these lists — the ``settings.json`` render and the
+    deployment-edit guards' predicate
     :func:`osprey.cli.profile_conventions.is_setup_patch_capable` — and a
     non-list makes them disagree in *both* directions at once: a bare-string
     ``deny`` renders 34 single-character deny entries and denies the tool
     nowhere, while a bare-string ``remove_deny`` lifts by substring and can drop
-    a deny nobody named. There is no reading that is right for all three, so the
+    a deny nobody named. There is no reading that is right for both, so the
     profile is refused instead of guessed at.
 
     Runs on the fully-resolved ``config:`` block, so no source escapes: the
@@ -1524,14 +1706,16 @@ def _reject_mixed_claude_code_spellings(config: Any) -> None:
     come from inside the profile, and nothing says which of them the author
     meant to win, so the shape is refused.
 
-    It is a privilege question and not only a tidiness one. The container's
-    setup-capability check reads BOTH spellings and unions them, which is exact
-    only while at most one of them is present: a profile carrying
+    It is a privilege question and not only a tidiness one. The deployment-edit
+    guards' reader
+    (:func:`~osprey.deployment.web_terminals.roster.render_capability_document`)
+    reads BOTH spellings and unions them, which is exact only while at most one
+    of them is present: a profile carrying
     ``claude_code.permissions.remove_deny: [setup_patch]`` beside
     ``claude_code: {permissions: {deny: [setup_patch]}}`` renders a
     ``config.yml`` with the deny and no lift — settings.json denies the tool —
-    while the union reads the lift and chowns ``build/config.yml`` to the agent.
-    Refusing the shape is what makes that union honest.
+    while the union reads the lift and counts the render as holding the setup
+    door. Refusing the shape is what makes that union honest.
 
     Args:
         config: The profile's ``config:`` block.
@@ -1755,29 +1939,6 @@ def _apply_port_base_shorthand(raw: dict[str, Any]) -> dict[str, Any]:
         )
     config[PORT_BASE_CONFIG_KEY] = value
     return raw
-
-
-def _claude_md_template(raw: Mapping[str, Any]) -> str:
-    """Read ``claude_md_template:``: a bundled render's name, or absent for the default.
-
-    A key written with an empty, non-string or unknown value is refused rather
-    than read as the default: the author wrote the key, so the default is not
-    what they asked for. Leaving the key out is how a profile takes the default.
-
-    Raises:
-        BuildProfileError: If the value names no bundled CLAUDE.md render.
-    """
-    if "claude_md_template" not in raw:
-        return DEFAULT_CLAUDE_MD_TEMPLATE
-    value = raw["claude_md_template"]
-    bundled = bundled_claude_md_templates()
-    if not isinstance(value, str) or value not in bundled:
-        raise BuildProfileError(
-            f"Profile key 'claude_md_template': {value!r} is not a bundled CLAUDE.md "
-            f"render; name one of: {', '.join(bundled)}, or leave the key out for "
-            f"{DEFAULT_CLAUDE_MD_TEMPLATE}"
-        )
-    return value
 
 
 def _block(raw: Mapping[str, Any], key: str) -> dict[str, Any]:
@@ -2320,6 +2481,18 @@ def _parse_profile(raw: dict[str, Any]) -> BuildProfile:
             port=optimizer_web_raw.get("port", default_port("optimizer_web", base=port_base)),
         )
 
+    change_proposals_raw = raw.get("change_proposals")
+    change_proposals = None
+    if change_proposals_raw is not None:
+        if not isinstance(change_proposals_raw, dict):
+            raise BuildProfileError("Profile 'change_proposals' must be a mapping")
+        _reject_unknown_block_keys(
+            change_proposals_raw, _KNOWN_CHANGE_PROPOSALS_KEYS, "change_proposals"
+        )
+        change_proposals = ChangeProposalsConfig(
+            port=change_proposals_raw.get("port", default_port("change_proposals", base=port_base)),
+        )
+
     nextcloud_bridge_raw = raw.get("nextcloud_bridge")
     nextcloud_bridge = None
     if nextcloud_bridge_raw is not None:
@@ -2439,14 +2612,12 @@ def _parse_profile(raw: dict[str, Any]) -> BuildProfile:
         osprey_install=raw.get("osprey_install", "local"),
         python_env=raw.get("python_env", "project"),
         hooks=raw.get("hooks", []),
-        rules=raw.get("rules", []),
         skills=raw.get("skills", []),
         agents=raw.get("agents", []),
         output_styles=raw.get("output_styles", []),
         web_panels=raw.get("web_panels", []),
         default_panel=raw.get("default_panel"),
         panel_presets=raw.get("panel_presets", {}),
-        claude_md_template=_claude_md_template(raw),
         artifact_server=_block(raw, "artifact_server"),
         dispatch=dispatch,
         bluesky=bluesky,
@@ -2454,6 +2625,7 @@ def _parse_profile(raw: dict[str, Any]) -> BuildProfile:
         bluesky_web=bluesky_web,
         optimizer=optimizer,
         optimizer_web=optimizer_web,
+        change_proposals=change_proposals,
         nextcloud_bridge=nextcloud_bridge,
         gchat_bridge=gchat_bridge,
         teams_bridge=teams_bridge,

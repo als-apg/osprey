@@ -18,13 +18,14 @@ from __future__ import annotations
 
 import functools
 import logging
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import yaml
 
+from osprey import repo_layout
 from osprey_connectors import yaml_loader
 from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.types import (
@@ -47,7 +48,6 @@ _LOGGER = logging.getLogger(__name__)
 # their own parser gives them.
 _EMPTY_COLLECTION_KEYS: dict[str, type] = {
     "hooks": list,
-    "rules": list,
     "skills": list,
     "agents": list,
     "output_styles": list,
@@ -114,6 +114,35 @@ RETIRED_CATALOG_KEY = "personas"
 #: no profile field holds them, so a resolved render document does not carry
 #: them either.
 RENDER_KEYS = frozenset({"extra_mounts", "seed_base", "image"})
+
+#: The rules directory a deployment's own instruction texts sit in.
+_RULES_DIR = repo_layout.display_path("rules")
+
+#: Each retired instruction-selection key, and the refusal naming its fix.
+#: OSPREY places its bundled instruction texts by what a login enables, so no
+#: profile selects, swaps or subtracts them; ``osprey init --revalidate``
+#: deletes every one of these keys.
+RETIRED_INSTRUCTION_KEYS: Mapping[str, str] = {
+    "rules": (
+        "`rules:` is a retired profile key: OSPREY places its own instruction texts by "
+        "what the login enables (its tool servers and helpers), and every file in "
+        f"`{_RULES_DIR}/` is placed without being listed. Delete the `rules:` list, or "
+        "run `osprey init --revalidate`, which deletes it."
+    ),
+    "claude_md_template": (
+        "`claude_md_template:` is a retired profile key: a login's CLAUDE.md follows from "
+        "the tool servers and helpers it enables. Delete the `claude_md_template:` line, "
+        "or run `osprey init --revalidate`, which deletes it."
+    ),
+}
+
+#: The refusal of ``exclude: {rules: …}``.
+RETIRED_EXCLUDE_RULES_REFUSAL = (
+    "`exclude.rules` is retired: OSPREY's own instruction texts cannot be excluded "
+    "(each is placed by what the login enables), and a file in "
+    f"`{_RULES_DIR}/` is taken out by deleting it. Delete the `rules:` entry under "
+    "`exclude:`, or run `osprey init --revalidate`, which deletes it."
+)
 
 #: ``(source, key)`` pairs already warned about. A document is parsed several
 #: times per command (load, hash, lint), and one line per key is the contract.
@@ -876,6 +905,36 @@ def refuse_retired_write_tools(raw: dict[str, Any], source: str) -> None:
     )
 
 
+#: The switch that opened the Scaffold Gallery's writes. The gallery shows the
+#: agent's artifacts and writes none of them, so the key has nothing to switch.
+RETIRED_GALLERY_WRITE_KEY = "web.scaffold_gallery.write_enabled"
+
+
+def refuse_retired_gallery_write_key(raw: dict[str, Any], source: str) -> None:
+    """Refuse ``web.scaffold_gallery.write_enabled`` under ``config:``, any spelling.
+
+    The block it lived in held nothing else, so the block spelled on its own --
+    even empty -- is refused with the same sentence.
+
+    Args:
+        raw: One raw profile mapping; not changed.
+        source: How to name the document in the error.
+
+    Raises:
+        BuildProfileError: When the key or its block is spelled, whatever its value.
+    """
+    config = raw.get("config")
+    segments = RETIRED_GALLERY_WRITE_KEY.split(".")
+    if not (_leaf_spellings(config, segments) or _leaf_spellings(config, segments[:-1])):
+        return
+    raise RetiredSpellingError(
+        source,
+        f"`{RETIRED_GALLERY_WRITE_KEY}` is retired because the scaffold gallery no longer writes",
+        hand_fix="delete it",
+        command_line="drop the pair",
+    )
+
+
 @dataclass(frozen=True)
 class RetiredAppLine:
     """One retired spelling of an ``apps.<name>`` key, and what replaces it.
@@ -994,6 +1053,7 @@ def refuse_retired_spellings(raw: dict[str, Any], source: str) -> None:
     refuse_retired_write_keys(raw, source)
     refuse_retired_approval_policies(raw, source)
     refuse_retired_write_tools(raw, source)
+    refuse_retired_gallery_write_key(raw, source)
     refuse_retired_app_lines(raw, source)
     refuse_config_server_spellings(raw, source)
 

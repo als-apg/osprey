@@ -29,7 +29,7 @@
  *   maximising the sheet never writes `narrowView`.
  * @property {number} draftsRev - Incremented once a draft DELETE settles, whatever
  *   its outcome; the Drafts list refetches when it changes
- * @property {null|'status'|'settings'} drawer
+ * @property {null|'status'} drawer
  * @property {boolean} railCollapsed
  * @property {boolean} stacked
  * @property {'list'|'reader'} narrowView

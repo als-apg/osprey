@@ -35,6 +35,7 @@ persistence (config overrides, convention artifacts, MCP servers) in
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import difflib
 import errno
 import json
@@ -71,6 +72,13 @@ from osprey.profiles.providers import (
 )
 from osprey.repo_layout import entry as root_entry
 from osprey.repo_layout import image_excluded_rows, paths
+from osprey.settings_sources import (
+    KEYS_SECTION,
+    PERSON_SKILLS_SECTION,
+    SETTINGS_SOURCES_FILENAME,
+    SETTINGS_SOURCES_SCHEMA,
+    WATCHDOGS_OFF_SECTION,
+)
 from osprey.utils.config_writer import (
     config_edit_session,
     flush_config_edits,
@@ -100,9 +108,11 @@ from .build_injectors import (
     _declare_bundled_host_bindings,
     _inject_bluesky,
     _inject_bluesky_web,
+    _inject_change_proposals,
     _inject_dispatch,
     _inject_gchat_bridge,
     _inject_limits_database,
+    _inject_live_switches,
     _inject_model_solver,
     _inject_nextcloud_bridge,
     _inject_optimizer,
@@ -125,7 +135,7 @@ from .build_lifecycle import (
 )
 from .build_limits_check import limits_database_errors
 from .build_persistence import (
-    FACILITY_RULE_PATH_ENTRY,
+    FACILITY_RULE_RELPATH,
     _apply_config_overrides,
     _apply_conventions,
     _persist_artifact_server,
@@ -136,7 +146,9 @@ from .build_persistence import (
 from .build_profile_presets import bundled_service_names, bundled_services_dir
 from .precondition_refusal import render_precondition_refusal
 from .repo_resolver import PROFILE_FILENAME, find_repo_root, repo_option
+from .templates.claude_code import settings_draft_offered
 from .templates.manager import TemplateManager
+from .templates.manifest import SETTINGS_DRAFT_OFFERED_KEY
 
 if TYPE_CHECKING:
     from osprey.apps.agents import AppAgent
@@ -150,6 +162,7 @@ if TYPE_CHECKING:
     from osprey_facility.roots import FacilityRoots
 
     from .build_profile_model import BuildProfile
+    from .build_sources import ConfigProvenance
     from .profile_root import ProfileKind
 
 logger = get_logger("build")
@@ -186,6 +199,8 @@ __all__ = [
     "_format_junit_summary",
     "_inject_bluesky",
     "_inject_bluesky_web",
+    "_inject_change_proposals",
+    "_inject_live_switches",
     "_inject_dispatch",
     "_inject_gchat_bridge",
     "_inject_limits_database",
@@ -1626,6 +1641,18 @@ class _SharedRenderInputs(NamedTuple):
     file itself (:func:`_layer_render`).
     """
 
+    persons: tuple[tuple[Path, str, Path, str, Any], ...] | None = None
+    """Every accepted person file of the build, resolved once:
+    ``(person file, render group, access level's login file, project,
+    resolved)``. The group is the one the person's card is in: its application
+    selection is the person's.
+
+    Bound and judged, then resolved, with the logins and before any render
+    (:func:`_persons`), so a refused person file fails the build before it
+    writes anything. ``None`` for a render that belongs to no build, which
+    renders no person.
+    """
+
     protected_paths: tuple[str, ...] | None = None
     """The deployment's protected-path entries, written into every render.
 
@@ -1849,6 +1876,23 @@ def _ensure_agent_record_credentials(repo_root: Path, rendered: dict[str, Any]) 
         logger.debug("agent record credential file removed: %s", name)
 
 
+def _ensure_dispatch_worker_env(repo_root: Path, config: dict[str, Any], stage: Path) -> None:
+    """Write ``.env.dispatch-worker`` when the worker is deployed and a chain is present.
+
+    A build with no env chain (a CI artifact build) writes nothing; its deploy
+    host builds again with its own chain.
+
+    Raises:
+        DispatchWorkerEnvError: In local image-source mode, a variable the
+            worker's render references that the chain does not set.
+    """
+    from osprey.deployment.dispatch_worker_env import ensure_dispatch_worker_env
+
+    report = ensure_dispatch_worker_env(config, repo_root, build_dir=stage)
+    if report.written and report.path is not None:
+        logger.debug("dispatch worker env file written: %s", report.path.name)
+
+
 def _rendered_config(render_dir: Path) -> dict[str, Any]:
     """The ``config.yml`` a render wrote, as a plain mapping.
 
@@ -1876,6 +1920,197 @@ def _rendered_config(render_dir: Path) -> dict[str, Any]:
         parsed = yaml_loader.safe_load(data.decode("utf-8")) or {}
         _rendered_config_cache[key] = parsed
     return copy.deepcopy(parsed)
+
+
+#: The leaves the ``config.yml`` template writes from a profile-derived context
+#: value: dotted prefix -> (derivation name, the profile field it reads, or
+#: ``None`` when it reads the repository rather than a field). Read off
+#: ``_repo_render_context`` and ``TemplateManager.create_project``; a template
+#: leaf no prefix matches is the framework default.
+_TEMPLATE_DERIVATIONS: tuple[tuple[str, str, str | None], ...] = (
+    ("project_name", "project_name", "project_name"),
+    ("project_root", "project_root", None),
+    ("build_dir", "build_dir", None),
+    ("agent_data", "agent_data", None),
+    ("file_paths", "file_paths", None),
+    ("execution.environment", "environment", "environment"),
+    ("artifact_server.port", "port_base", "port_base"),
+    ("claude_code.provider", "provider", "provider"),
+    ("claude_code.default_model", "model", "model"),
+    ("channel_finder", "channel_finder_mode", "channel_finder_mode"),
+    ("logbook.composition.provider", "provider", "provider"),
+    ("ariel.enhancement_modules.semantic_processor.provider", "provider", "provider"),
+    ("ariel.enhancement_modules.semantic_processor.model", "model", "model"),
+    ("web.default_panel", "default_panel", "default_panel"),
+    ("web.presets", "panel_presets", "panel_presets"),
+    ("web.panels", "web_panels", "web_panels"),
+    ("api.providers", "provider_catalog", None),
+)
+
+#: The profile field each derived override block reads, for the blocks that
+#: read one.
+_BLOCK_FIELDS: dict[str, str] = {
+    "layout": "port_base",
+    "deploy": "deploy",
+    "images": "deploy",
+    "va_archiver": "va_archiver",
+    "agent_record": "agent_record",
+    "watchdogs": "watchdogs",
+    "virtual_accelerator": "virtual_accelerator",
+}
+
+_ABSENT_LEAF = object()
+
+
+def _under(dotted: str, table: Mapping[str, Any]) -> Any:
+    """The entry of *table* at *dotted* or its nearest ancestor, else ``None``."""
+    parts = dotted.split(".")
+    for cut in range(len(parts), 0, -1):
+        entry = table.get(".".join(parts[:cut]))
+        if entry is not None:
+            return entry
+    return None
+
+
+class SourcesRecorder:
+    """The render stage of the build's provenance record: who wrote each leaf.
+
+    One per render, beside the render's ``config.yml``, made right after the
+    template render, which it records as the first writer: each leaf the
+    template derived from the profile. Every later writer runs inside :meth:`step`,
+    which compares the rendered config before and after and records the
+    writer for each leaf it set, and for every leaf at or under a key it names
+    (so a writer that rewrites an unchanged value still owns it). A later
+    writer overrides an earlier one, as the values do; a list a writer only
+    added to keeps its earlier sources and adds the writer. A leaf no writer
+    recorded is the framework default.
+
+    Args:
+        render_dir: The render directory.
+        provenance: The profile stage's record for this render's profile, or
+            ``None`` when the profile was resolved without one; then a profile
+            leaf names no file and a derivation names no field line.
+        watchdogs: The profile's ``watchdogs:`` map, whose switched-off
+            entries the document names.
+    """
+
+    def __init__(
+        self,
+        render_dir: Path,
+        provenance: ConfigProvenance | None,
+        watchdogs: Any = None,
+    ) -> None:
+        from .build_profile_watchdogs import disabled_watchdogs
+
+        self._render_dir = render_dir
+        self._provenance = provenance
+        self._watchdogs_off = disabled_watchdogs(watchdogs)
+        table = {prefix: (name, field) for prefix, name, field in _TEMPLATE_DERIVATIONS}
+        self._keys: dict[str, list[str]] = {}
+        for dotted in self._leaves():
+            entry = _under(dotted, table)
+            if entry is not None:
+                self._keys[dotted] = [self.derivation(*entry)]
+
+    def _leaves(self) -> dict[str, Any]:
+        from .build_sources import config_leaves
+
+        return config_leaves(_rendered_config(self._render_dir))
+
+    def field_source(self, name: str) -> str | None:
+        """Where the profile states the top-level field *name*, or ``None``.
+
+        ``port_base`` is the ``deployment.port_base`` leaf its shorthand folds
+        into, so either spelling names its line.
+        """
+        if self._provenance is None:
+            return None
+        if name == "port_base":
+            folded = self._provenance.sources("deployment.port_base")
+            if folded:
+                return folded[-1]
+        return self._provenance.field_source(name)
+
+    def derivation(self, name: str, field: str | None = None) -> str:
+        """``derived:<name>``, with ``@<source>`` of the field it reads when stated."""
+        stated = None if field is None else self.field_source(field)
+        return f"derived:{name}" if stated is None else f"derived:{name}@{stated}"
+
+    def profile_sources(self, dotted: str) -> list[str]:
+        """The profile stage's sources of the ``config:`` leaf *dotted*."""
+        if self._provenance is not None:
+            sources = self._provenance.sources(dotted)
+            if sources:
+                return list(sources)
+        return ["derived:config"]
+
+    @contextlib.contextmanager
+    def step(self, source: str, forced: Mapping[str, Sequence[str]] | None = None) -> Any:
+        """Record the writer run inside the block as *source*.
+
+        Args:
+            source: The writer's source string.
+            forced: Dotted key -> sources, for the keys the writer names; every
+                leaf at or under one takes those sources whatever its value.
+        """
+        before = self._leaves()
+        yield
+        after = self._leaves()
+        forced = forced or {}
+        for dotted, value in after.items():
+            named = _under(dotted, forced)
+            if named is not None:
+                self._keys[dotted] = list(named)
+                continue
+            earlier = before.get(dotted, _ABSENT_LEAF)
+            if earlier is not _ABSENT_LEAF and earlier == value:
+                continue
+            sources = self._keys.get(dotted)
+            if isinstance(value, list) and isinstance(earlier, list) and earlier:
+                kept = sources or ["default"]
+                self._keys[dotted] = kept if source in kept else [*kept, source]
+            else:
+                self._keys[dotted] = [source]
+        for dotted in [key for key in self._keys if key not in after]:
+            del self._keys[dotted]
+
+    def owning(self, source: str, overrides: Mapping[str, Any]) -> Any:
+        """:meth:`step` for a writer that applies *overrides*: it owns every leaf they spell."""
+        from .build_sources import config_leaves
+
+        return self.step(source, {leaf: [source] for leaf in config_leaves(overrides)})
+
+    def document(self) -> dict[str, Any]:
+        """The sources file's document over the render's final ``config.yml``.
+
+        A person's render whose file turns skills on also names, per skill, the
+        person file's line (:data:`~osprey.settings_sources.PERSON_SKILLS_SECTION`);
+        a render whose profile declares a watchdog it ships switched off names
+        each such watchdog with the source of the ``watchdogs:`` block
+        (:data:`~osprey.settings_sources.WATCHDOGS_OFF_SECTION`).
+        """
+        document: dict[str, Any] = {
+            "schema": SETTINGS_SOURCES_SCHEMA,
+            KEYS_SECTION: {
+                dotted: list(self._keys.get(dotted, ["default"]))
+                for dotted in sorted(self._leaves())
+            },
+        }
+        person_skills = self._provenance.person_skills() if self._provenance is not None else {}
+        if person_skills:
+            document[PERSON_SKILLS_SECTION] = person_skills
+        if self._watchdogs_off:
+            declared = self.field_source("watchdogs") or "profile.yml"
+            document[WATCHDOGS_OFF_SECTION] = dict.fromkeys(self._watchdogs_off, declared)
+        return document
+
+    def write(self) -> Path:
+        """Write ``settings-sources.json`` at the render root; returns its path."""
+        path = self._render_dir / SETTINGS_SOURCES_FILENAME
+        path.write_text(
+            json.dumps(self.document(), indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+        return path
 
 
 def _resolve_rendered_execution_method(render_dir: Path) -> list[str]:
@@ -2090,6 +2325,7 @@ def _template_host_config(
             profile_dir,
             scratch_dir,
             app_manifests=shared.applications.manifests,
+            live_switches=_deploys_live_switches(shared, build_profile),
         )
         return _rendered_config(scratch_dir)
 
@@ -2438,6 +2674,7 @@ def _render_project(
     injected_out: list[str] | None = None,
     repair: bool = True,
     render: str | None = None,
+    person: str | None = None,
 ) -> Path:
     """Render one resolved profile into ``<output_dir>/<project_name>``.
 
@@ -2497,6 +2734,8 @@ def _render_project(
             applications. ``None`` for the deployment's own project, and for a
             tier file rendered on its own, which renders its base group (named
             after the file).
+        person: The person whose render this is, for a person's render: their
+            ``agent/context/<person>/extra.md`` is placed in it and in no other.
 
     Returns:
         The rendered project directory.
@@ -2519,6 +2758,7 @@ def _render_project(
     )
     from .build_profile_health import health_config_overrides
     from .build_profile_panels import (
+        admin_render_panels,
         apply_panel_selection,
         panel_selection_overrides,
         write_build_panels,
@@ -2539,10 +2779,9 @@ def _render_project(
         watchdog_config_overrides,
     )
     from .build_protected_paths import root_entry_names
+    from .build_sources import config_leaves
     from .profile_conventions import (
-        convention_selections,
         library_selection,
-        profile_artifact_lists,
         render_convention_selections,
     )
     from .templates.claude_code import edit_guard_hook_selection, watchdog_hook_selection
@@ -2624,12 +2863,11 @@ def _render_project(
     # A login's image is the deployment's image plus its own render (#3322).
     context["from_deployment_image"] = not deployment
 
-    # The facility description is the profile's when the render names its
-    # path, `rules/facility`: the convention copy carries the profile's file in
-    # (validation has made sure there is one) and the framework renders no
-    # second. A bare `facility` is OSPREY's rule, rendered from the template
-    # like any library artifact.
-    if FACILITY_RULE_PATH_ENTRY in convention_selections(profile_artifact_lists(build_profile)):
+    # The facility description is the profile's when the profile ships one in
+    # its rules directory: the convention copy carries that file in and the
+    # framework renders no second. Otherwise it is OSPREY's, rendered from the
+    # template like every bundled instruction text.
+    if (repo_root / FACILITY_RULE_RELPATH).is_file():
         context["profile_owns_facility_rule"] = True
 
     # The facility roots the build resolved once. A render outside a build
@@ -2667,6 +2905,11 @@ def _render_project(
             facility_roots=facility_roots,
         )
         progress("  ✓ Base template rendered")
+        # The template is the first writer of the render's config; every later
+        # writer records the keys it writes, for the sources file below.
+        recorder = SourcesRecorder(
+            render_dir, getattr(resolved, "provenance", None), build_profile.watchdogs
+        )
         copy_enabled_watchdogs(build_profile.watchdogs, repo_root, render_dir)
 
         # One fact, two homes: a profile that also spells a key the live stand-in
@@ -2735,13 +2978,20 @@ def _render_project(
             "images": web_image_axis_overrides(build_profile.deploy, build_profile.config),
             "modules.web_terminals": health_config_overrides(build_profile.config),
             "graphdb": graphdb_corpus_fill(build_profile.config),
-            "project_name": derived_renders(
-                build_profile.config,
-                project_name,
-                repo_root,
-                groups=shared.applications.groups,
-                dispatch_tier=profile_dispatch_tier(build_profile) if deployment else None,
-            ),
+            "project_name": {
+                **derived_renders(
+                    build_profile.config,
+                    project_name,
+                    repo_root,
+                    groups=shared.applications.groups,
+                    dispatch_tier=profile_dispatch_tier(build_profile) if deployment else None,
+                ),
+                **(
+                    _derived_person_renders(build_profile.config, project_name, repo_root)
+                    if deployment
+                    else {}
+                ),
+            },
             "va_archiver": va_archiver_config_overrides(build_profile.va_archiver),
             # The resolved record block, defaults included, rendered as the
             # top-level `agent_record` key the record service reads.
@@ -2774,7 +3024,20 @@ def _render_project(
             # deploying shape. See _attached_service_overrides.
             config_overrides = _attached_service_overrides(config_overrides)
         if config_overrides:
-            _apply_config_overrides(render_dir, config_overrides)
+            override_sources: dict[str, list[str]] = {}
+            for key, value in config_overrides.items():
+                block = next((b for b, entries in derived_by_block.items() if key in entries), None)
+                for leaf in config_leaves({key: value}):
+                    if block is not None:
+                        override_sources[leaf] = [
+                            recorder.derivation(block, _BLOCK_FIELDS.get(block))
+                        ]
+                    elif build_profile.config.get(key, _ABSENT_LEAF) is value:
+                        override_sources[leaf] = recorder.profile_sources(leaf)
+                    else:
+                        override_sources[leaf] = [recorder.derivation("attached")]
+            with recorder.step("derived:config", override_sources):
+                _apply_config_overrides(render_dir, config_overrides)
             progress("  ✓ Applied %d config override(s)", len(config_overrides))
             for block, entries in derived_by_block.items():
                 for key, value in entries.items():
@@ -2838,7 +3101,8 @@ def _render_project(
                     "Profile validation failed:\n  " + "\n  ".join(duplicate_errors)
                 )
             if projected:
-                _apply_config_overrides(render_dir, projected)
+                with recorder.owning(recorder.derivation("attachment"), projected):
+                    _apply_config_overrides(render_dir, projected)
                 progress(
                     "  ✓ Told this attached render %d fact(s) about the host's services",
                     len(projected),
@@ -2860,6 +3124,8 @@ def _render_project(
             render_dir,
             facility_name=context["facility_name"],
             app_manifests=shared.applications.manifests,
+            recorder=recorder,
+            live_switches=_deploys_live_switches(shared, build_profile),
         )
         if injected_out is not None:
             injected_out.extend(injected)
@@ -2867,11 +3133,14 @@ def _render_project(
         # The panels the build writes as a page (the roster): the bundle goes
         # into this render, and the block that declares it into its config,
         # before the selection is projected onto the blocks below.
-        built_panels = write_build_panels(
-            build_profile.web_panels or (), build_profile.config, repo_root, render_dir
-        )
+        panels_source = recorder.derivation("web_panels", "web_panels")
+        with recorder.step(panels_source):
+            built_panels = write_build_panels(
+                build_profile.web_panels or (), build_profile.config, repo_root, render_dir
+            )
         if built_panels:
-            _apply_config_overrides(render_dir, built_panels)
+            with recorder.owning(panels_source, built_panels):
+                _apply_config_overrides(render_dir, built_panels)
 
         # What this render carries of the applications, before its panels are
         # told whether they show and its servers are persisted. An attached render
@@ -2880,13 +3149,17 @@ def _render_project(
         app_servers: dict[str, Any] = {}
         if shared.applications.manifests:
             login = _selection_key(repo_root, profile_path, render)
-            app_panels, app_servers = project_app_login(
-                render_dir,
-                shared.applications.manifests,
-                _rendered_config(render_dir) if build_profile.deploy_services else host_config,
-                shared.applications.selections[login],
-                shared.applications.agents,
+            app_reading = (
+                _rendered_config(render_dir) if build_profile.deploy_services else host_config
             )
+            with recorder.step(recorder.derivation("applications")):
+                app_panels, app_servers = project_app_login(
+                    render_dir,
+                    shared.applications.manifests,
+                    app_reading,
+                    shared.applications.selections[login],
+                    shared.applications.agents,
+                )
 
         # The selection, projected. The tab strip is read from `web.panels` alone,
         # and by now every block this render will carry is there: the template's
@@ -2897,10 +3170,19 @@ def _render_project(
         # `config:`, and the Reach Contract copies addresses from the host's
         # render); only `enabled` moves, and it says one thing: selected here.
         projected_tabs = panel_selection_overrides(
-            [*(build_profile.web_panels or ()), *app_panels], _rendered_config(render_dir)
+            [
+                *(build_profile.web_panels or ()),
+                *app_panels,
+                *admin_render_panels(_rendered_config(render_dir)),
+            ],
+            _rendered_config(render_dir),
         )
         if projected_tabs:
-            apply_panel_selection(render_dir / "config.yml", projected_tabs)
+            with recorder.step(
+                panels_source,
+                {f"web.panels.{pid}.enabled": [panels_source] for pid in projected_tabs},
+            ):
+                apply_panel_selection(render_dir / "config.yml", projected_tabs)
             off = sorted(pid for pid, shown in projected_tabs.items() if not shown)
             if off:
                 progress(
@@ -2923,8 +3205,10 @@ def _render_project(
         # render was made with: a profile that names no artifacts renders with
         # its bundle's own, hooks included.
         selected_hooks = library_selection("hooks", (effective_artifacts or {}).get("hooks", []))
+        with recorder.step(recorder.derivation("execution_method")):
+            execution_errors = _resolve_rendered_execution_method(render_dir)
         unrunnable = [
-            *_resolve_rendered_execution_method(render_dir),
+            *execution_errors,
             *reach_errors(_rendered_config(render_dir), repo_root=repo_root),
             *_incomplete_limits_errors(render_dir),
             *_archiver_settings_errors(render_dir),
@@ -2952,16 +3236,17 @@ def _render_project(
         # the runtime that owns the containers rather than re-detect one. One
         # build has one runtime answer, asked by the deployment's render and
         # written into every render after it.
-        _pin_rendered_container_runtime(
-            render_dir, shared, deployment=deployment, progress=progress
-        )
+        with recorder.step(recorder.derivation("container_runtime")):
+            _pin_rendered_container_runtime(
+                render_dir, shared, deployment=deployment, progress=progress
+            )
         # And who host launches send and record as, recorded once so the two
         # agree whichever account later runs them. The deployment's render
         # only: a render's runs in a container the compose file names.
         if deployment:
-            _record_host_identity(
-                render_dir, _rendered_config(render_dir), said=shared.host_identity_said
-            )
+            identity_reading = _rendered_config(render_dir)
+            with recorder.step(recorder.derivation("host_identity")):
+                _record_host_identity(render_dir, identity_reading, said=shared.host_identity_said)
 
         applied = _apply_conventions(
             repo_root,
@@ -2981,10 +3266,12 @@ def _render_project(
                 applied.copied,
                 ", ".join(f"{count} {key}" for key, count in sorted(applied.by_category.items())),
             )
-            reg_count = _register_convention_artifacts(render_dir, applied)
+            with recorder.step(recorder.derivation("conventions")):
+                reg_count = _register_convention_artifacts(render_dir, applied)
             if reg_count:
                 progress("  ✓ Registered %d profile artifact(s) in config.yml", reg_count)
 
+        app_skills: dict[str, str] = {}
         if shared.applications.manifests:
             login = _selection_key(repo_root, profile_path, render)
             copied = _copy_app_skills(
@@ -2993,6 +3280,14 @@ def _render_project(
                 shared.applications.manifests,
                 shared.applications.selections[login],
             )
+            from osprey.apps.projection import login_skills
+
+            app_skills = {
+                skill: app
+                for app, skill in login_skills(
+                    shared.applications.manifests, shared.applications.selections[login]
+                )
+            }
             if copied:
                 progress("  ✓ Applied %d application skill(s): %s", len(copied), ", ".join(copied))
             copied = _copy_app_agents(
@@ -3007,7 +3302,8 @@ def _render_project(
 
         # The limits database is the limits view, written below with the other
         # facility outputs; the render names it before anything reads the config.
-        _inject_limits_database(render_dir)
+        with recorder.step(recorder.derivation("limits_database")):
+            _inject_limits_database(render_dir)
 
         # The render is on disk, so its config can resolve the two paths that are
         # relative to it: the corpus this render staged and the index derived
@@ -3051,11 +3347,20 @@ def _render_project(
 
         mcp_servers = {**(build_profile.mcp_servers or {}), **app_servers}
         if mcp_servers:
-            _persist_mcp_servers(render_dir, mcp_servers)
+            with recorder.step(recorder.derivation("mcp_servers", "mcp_servers")):
+                _persist_mcp_servers(render_dir, mcp_servers)
             progress("  ✓ Persisted %d MCP server(s) to config.yml", len(mcp_servers))
         if build_profile.artifact_server:
-            _persist_artifact_server(render_dir, build_profile.artifact_server)
+            with recorder.owning(
+                recorder.derivation("artifact_server", "artifact_server"),
+                {"artifact_server": build_profile.artifact_server},
+            ):
+                _persist_artifact_server(render_dir, build_profile.artifact_server)
             progress("  ✓ Merged artifact_server overrides into config.yml")
+
+    # After the last writer of the render's config and before the manifest, so
+    # the manifest checksums the sources file with the rest of the render.
+    recorder.write()
 
     if deployment:
         report_provider_credentials(render_dir, build_profile.provider, profile_dir=repo_root)
@@ -3071,7 +3376,13 @@ def _render_project(
     }
     if build_profile.channel_finder_mode is not None:
         manifest_context["channel_finder_mode"] = build_profile.channel_finder_mode
-    manifest_context["claude_md_template"] = build_profile.claude_md_template
+    # The same three arguments the re-render below is handed, so the recorded
+    # decision is the one that render makes.
+    runtime_root_override = shared.runtime_root or str(repo_root)
+    runtime_venv_dir = None if shared.runtime_root else shared.build_dir
+    manifest_context[SETTINGS_DRAFT_OFFERED_KEY] = settings_draft_offered(
+        runtime_root_override, runtime_venv_dir, shared.runtime_interpreter
+    )
     manager.generate_manifest(
         project_dir=render_dir,
         project_name=project_name,
@@ -3082,20 +3393,42 @@ def _render_project(
     )
     _stamp_repo_manifest(render_dir, repo_root, profile_path, key_digests=deployment)
 
+    # The deployment's instruction pieces (agent/rules/, agent/context/), loaded
+    # once for this render's login: the render places them, and its pieces
+    # record lists them. A login's render is a web terminal's and reads the
+    # shared base text unless its login file turns `seed_base` off; a person's
+    # render adds that person's own text.
+    from osprey.deployment.web_terminals.render_naming import reads_shared_base
+
+    from .profile_conventions import load_deployment_pieces
+
+    own_render = profile_path.parent == repo_root
+    pieces = load_deployment_pieces(
+        repo_root,
+        login=ROOT_LOGIN if own_render else profile_path.stem,
+        person=person,
+        web_terminal_base=not own_render and reads_shared_base(profile_path),
+    )
+    if app_skills:
+        pieces = dataclasses.replace(pieces, app_skills=app_skills)
     manager.regenerate_claude_code(
         render_dir,
-        project_root_override=shared.runtime_root or str(repo_root),
+        pieces=pieces,
+        project_root_override=runtime_root_override,
         # The venv is at its final path in the output zone and only joins the
         # staged tree during the swap, so the tree being written has none to
         # find. Not named for a --runtime-root render: the venv that exists at
         # run time is then the other machine's, not this one's.
-        runtime_venv_dir=None if shared.runtime_root else shared.build_dir,
+        runtime_venv_dir=runtime_venv_dir,
         # ...and when the caller KNOWS that other machine's interpreter, the
         # derivation is not consulted at all. Without this, every server command
         # and every hook command in a container render names this host's venv.
         runtime_interpreter=shared.runtime_interpreter,
     )
     progress("  ✓ Re-rendered Claude Code artifacts")
+    if deployment and not shared.runtime_root:
+        # Once per build: a copy's drift is the same in every login's record.
+        _warn_piece_drift(render_dir)
 
     validation_errors = validate_agent_tools_against_permissions(render_dir)
     if validation_errors:
@@ -3191,6 +3524,24 @@ def _warn_model_facts(spec: Any, reported: set[str]) -> None:
         output.warn_fact(logger, summary, detail, remedy)
 
 
+def _warn_piece_drift(render_dir: Path) -> None:
+    """Print the drift line of the render's pieces record, when a copy is stale.
+
+    The record is the one place a copy's drift is decided
+    (:func:`~osprey.cli.profile_conventions.deployment_piece_drift_line`).
+
+    Args:
+        render_dir: The render whose pieces record was just written.
+    """
+    from . import output
+    from .build_persistence import read_pieces_record
+    from .profile_conventions import deployment_piece_drift_line
+
+    line = deployment_piece_drift_line(read_pieces_record(render_dir) or {})
+    if line is not None:
+        output.warn_fact(logger, line)
+
+
 def _warn_facility_build(warnings: Iterable[FacilityBuildWarning]) -> None:
     """Print the facility build's warnings, one each.
 
@@ -3276,6 +3627,7 @@ def _layer_render(
     layer: Path,
     *,
     host_profile: BuildProfile,
+    person: Any = None,
 ) -> Any:
     """The resolved profile one tier file's renders are made from.
 
@@ -3291,15 +3643,22 @@ def _layer_render(
     which is a fact about that file for ``osprey validate`` and not a preset the
     build could copy anything from.
 
+    A person's render is their access level's login with their person file
+    (*person*, a :class:`~osprey.cli.build_profile_load.PersonDocument`) laid
+    over it. Its project is named after the person by :func:`_persons`.
+
     Returns:
-        The tier file's ``LoadedProfile``.
+        The tier file's ``LoadedProfile``, the person's file laid over it when
+        *person* is given.
     """
     from dataclasses import replace
 
     from .build_profile import resolve_build_document
     from .build_profile_canopy import without_unstaged_panel
 
-    resolved = resolve_build_document(layer, None, shared.profile_overlays)
+    resolved = resolve_build_document(
+        layer, None, shared.profile_overlays, track_provenance=True, person=person
+    )
     profile = replace(resolved.profile, provenance=host_profile.provenance)
     # Not a dataclass field, so `replace` does not carry it: set it here.
     profile.inherited_preset = host_profile.inherited_preset
@@ -3347,9 +3706,13 @@ def _with_protected_paths(
     so each render of the build writes the same set. Each note and each undecided key
     the emitter reports is printed; neither stops the build.
 
+    The deployment's person files are bound, judged and resolved here too
+    (:func:`_persons`). A person file cannot add a protected path, so the set
+    is the deployment's and the logins' alone.
+
     Raises:
         BuildProfileError: When a protected path lies inside the agent data
-            zone, or a login does not resolve.
+            zone, a login does not resolve, or a person file is refused.
     """
     from osprey_connectors.workspace import DEFAULT_AGENT_DATA_BASE_DIR
 
@@ -3375,7 +3738,8 @@ def _with_protected_paths(
             "as a path, so it is not protected: agent code the python executor runs "
             "may write to it."
         )
-    return shared._replace(logins=logins, protected_paths=found.entries)
+    persons = _persons(shared, logins, project_name=project_name, host_profile=resolved.profile)
+    return shared._replace(logins=logins, persons=persons, protected_paths=found.entries)
 
 
 def _logins(
@@ -3430,6 +3794,97 @@ def _logins(
     return tuple(logins)
 
 
+def _derived_person_renders(
+    config: Mapping[str, Any], project_name: str, repo_root: Path | None
+) -> dict[str, dict[str, Any]]:
+    """The ``renders`` keys of the deployment's person renders, beside its logins'.
+
+    One dotted ``modules.web_terminals.renders.<person>`` key per person render
+    (:func:`~osprey.deployment.web_terminals.render_naming.person_projection`).
+    Written into the deployment's own render only: a login's render serves no
+    web terminal, and the authored view lists no person render.
+    """
+    from osprey.deployment.web_terminals.render_naming import RENDERS_KEY, person_projection
+
+    from .build_profile_emit import effective_web_terminals
+
+    if repo_root is None:
+        return {}
+    return {
+        f"{RENDERS_KEY}.{name}": entry
+        for name, entry in person_projection(
+            Path(repo_root), project_name, effective_web_terminals(config)
+        ).items()
+    }
+
+
+def _persons(
+    shared: _SharedRenderInputs,
+    logins: Sequence[tuple[str, Path, str, Any]],
+    *,
+    project_name: str,
+    host_profile: BuildProfile,
+) -> tuple[tuple[Path, str, Path, str, Any], ...]:
+    """Every person file of the build as ``(file, group, tier file, project, resolved)``.
+
+    Each file under ``users/`` is bound, read and judged over its access
+    level's resolved login — the one this build renders that level from
+    (:func:`~osprey.cli.build_profile_person.judge_person_files`) — and over
+    the applications of the render group the person's card is in, so a person
+    shown an application by name is judged with it. Only when every file of
+    the deployment is accepted is each resolved (:func:`_layer_render`) and
+    named after the person
+    (:func:`~osprey.deployment.web_terminals.render_naming.render_project`);
+    *group* is the render group whose application selection the person's
+    render carries. The refusals are the sentences ``osprey
+    validate`` prints for the same files, the per-user text under
+    ``agent/context/`` among them, judged even when there is no person file.
+
+    Raises:
+        BuildProfileError: Naming every refused person file, before any render
+            is written, so the previous ``build/`` stays as it was.
+    """
+    from osprey.deployment.web_terminals.render_naming import render_project
+
+    from .build_profile_emit import effective_web_terminals
+    from .build_profile_person import access_level_apps, judge_person_files
+    from .profile_root import ProfileKind, layer_files, person_files
+
+    repo_root = shared.repo_root
+    try:
+        files = person_files(repo_root)
+    except BuildProfileError as e:
+        raise BuildProfileError(f"Profile validation failed:\n  {e}") from e
+    tier_files = {
+        layer.stem: layer for kind, layer in layer_files(repo_root) if kind is ProfileKind.TIER
+    }
+    renders = {file: resolved for _group, file, _project, resolved in logins}
+    card_render = shared.applications.card_render
+    errors, accepted = judge_person_files(
+        files,
+        effective_web_terminals(host_profile.config),
+        tier_stems=set(tier_files),
+        card_render=card_render,
+        level_inputs=lambda level, render: (
+            renders[tier_files[level]],
+            access_level_apps(shared.applications, render),
+        ),
+        repo_root=repo_root,
+    )
+    if errors:
+        raise BuildProfileError("Profile validation failed:\n  " + "\n  ".join(errors))
+    persons = []
+    for name, level, person in accepted:
+        resolved = _layer_render(
+            shared, tier_files[level], host_profile=host_profile, person=person
+        )
+        project, _ = render_project(project_name, name)
+        persons.append(
+            (files[name], card_render.get(name, level), tier_files[level], project, resolved)
+        )
+    return tuple(persons)
+
+
 def _render_projects(
     shared: _SharedRenderInputs,
     zones: _RenderZones,
@@ -3458,6 +3913,9 @@ def _render_projects(
     application selection. See :func:`_logins` for how each one is named and
     resolved.
 
+    Every accepted person file (:attr:`_SharedRenderInputs.persons`) is
+    rendered too, to ``build/<project_name>-<person>/``.
+
     ``selections_out``, when given, collects every convention artifact a
     render's lists select, for the build's report of the ones none does.
 
@@ -3469,6 +3927,16 @@ def _render_projects(
     logins = _logins(shared, project_name=project_name, host_profile=host_profile)
     if not logins:
         return []
+    # A person's render is stamped like their access level's: its manifest
+    # names the login file it is built from, not the person file. It carries
+    # the application selection of the group the person's card is in.
+    renders = [
+        *((group, None, layer, project, resolved) for group, layer, project, resolved in logins),
+        *(
+            (group, file.stem, tier_file, project, resolved)
+            for file, group, tier_file, project, resolved in shared.persons or ()
+        ),
+    ]
 
     # Already warned about once, by the deployment's own render. The entries are
     # a property of the repo root, so every render after the first would report
@@ -3476,8 +3944,8 @@ def _render_projects(
     already_warned = unknown_root_entries(shared.repo_root)
 
     rendered: list[Path] = []
-    for group, layer, project, resolved in logins:
-        logger.debug("  Rendering %r (tier %r) → %s/", group, layer.stem, project)
+    for group, person, layer, project, resolved in renders:
+        logger.debug("  Rendering %r (tier %r) → %s/", person or group, layer.stem, project)
         if selections_out is not None:
             selections_out.update(render_convention_selections(resolved.profile))
         rendered.append(
@@ -3491,6 +3959,7 @@ def _render_projects(
                 progress=logger.debug,
                 extra_known=already_warned,
                 render=group,
+                person=person,
             )
         )
     return rendered
@@ -4031,16 +4500,21 @@ def _image_build_inputs(repo_root: Path) -> list[Path]:
     set serves the deployment's image and every tier's and app's. Every input
     lies under the repository root; the profile loader refuses one that does
     not. An installed application is no repository content: the image
-    installs its distribution.
+    installs its distribution. A person file is kept by no shared image: it
+    reaches only its own person's image.
     """
     from .build_profile_document import _read_profile_document
-    from .build_profile_merge import profile_inputs, resolve_profile_document
+    from .build_profile_merge import ProfileInputRole, profile_inputs, resolve_profile_document
 
     profile_path = repo_root / PROFILE_FILENAME
     document = resolve_profile_document(
         _read_profile_document(profile_path), profile_path, warn=False
     )
-    paths = [entry.path for entry in profile_inputs(document) if entry.in_repository]
+    paths = [
+        entry.path
+        for entry in profile_inputs(document)
+        if entry.in_repository and entry.role is not ProfileInputRole.PERSON
+    ]
 
     root = repo_root.resolve()
     return [path.resolve().relative_to(root) for path in paths]
@@ -4079,6 +4553,7 @@ def _render_container_project(
     machine: Path | None = None,
     deployment: bool = True,
     render: str | None = None,
+    person_file: Path | None = None,
 ) -> Path:
     """Render the copy of a project that a container image is built from.
 
@@ -4126,6 +4601,10 @@ def _render_container_project(
         (:func:`_image_machine_input`).
     :param deployment: Whether this is the deployment's own image rather than a
         render's — see :func:`_render_project`'s parameter of the same name.
+    :param person_file: For a person's image, their ``users/<p>.yml``. The
+        source zone leaves ``users/`` out of every image; this one file is
+        added to its own person's context only, so the image's fingerprint
+        folds it and no other image's does.
     :returns: The container repo root, ready to be a build context.
     """
     from .profile_conventions import unknown_root_entries
@@ -4147,10 +4626,15 @@ def _render_container_project(
         progress=logger.debug,
         extra_known=unknown_root_entries(shared.repo_root),
         render=render,
+        person=person_file.stem if person_file is not None else None,
     )
     rendered.rename(image_root / BUILD_DIR_NAME)
     scratch.rmdir()
     _stage_source_zone(shared.repo_root, image_root, build_inputs=build_inputs, machine=machine)
+    if person_file is not None:
+        relative = person_file.relative_to(shared.repo_root)
+        (image_root / relative).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(person_file, image_root / relative)
     if shared.deployment_packages:
         # The wheels its Dockerfile names, at the context root where its deps
         # layer copies them from.
@@ -4238,6 +4722,9 @@ def _render_container_projects(
     group, named and resolved by :func:`_logins`, the same call the host-side
     render makes.
 
+    Every accepted person file gets one as well, built like its access level's
+    and carrying that person's own file (:func:`_render_container_project`).
+
     :returns: The image context roots, in build order.
     """
     build_inputs = _image_build_inputs(shared.repo_root)
@@ -4268,6 +4755,22 @@ def _render_container_projects(
                 machine=machine,
                 deployment=False,
                 render=group,
+            )
+        )
+        _refuse_own_cli_pin(contexts[0], contexts[-1])
+    for person_file, group, tier_file, project, person_resolved in shared.persons or ():
+        contexts.append(
+            _render_container_project(
+                shared,
+                person_resolved,
+                zones,
+                profile_path=tier_file,
+                project_name=project,
+                build_inputs=build_inputs,
+                machine=machine,
+                deployment=False,
+                render=group,
+                person_file=person_file,
             )
         )
         _refuse_own_cli_pin(contexts[0], contexts[-1])
@@ -4482,7 +4985,9 @@ def _build_repo(
         variant = resolve_variant_selection(repo_root)
         profile_overlays: tuple[Path, ...] = (variant.path,) if variant.path is not None else ()
 
-        resolved = resolve_build_document(profile_path, None, profile_overlays)
+        resolved = resolve_build_document(
+            profile_path, None, profile_overlays, track_provenance=True
+        )
         # Each login is merged over this root only once its render is built,
         # so a retired spelling in one is refused here, before anything is.
         from .build_profile_document import refuse_layer_file_spellings
@@ -5025,6 +5530,14 @@ def _build_repo(
                 if config is not None:
                     _stage_tiered_dispatch_config(zones, config)
 
+            # The dispatch workers' env file, from the staged render the workers
+            # will run (their staged config exists only now) and the chain at
+            # the real repo root, beside the agent record's files and for the
+            # same reasons. Before the swap, so a reference the chain cannot
+            # fill refuses the build in local mode with build/ untouched.
+            if not runtime_root and config is not None:
+                _ensure_dispatch_worker_env(zones.repo_root, config, zones.stage)
+
         # Both remaining phases run against the staged tree, before the swap:
         # a profile whose own validation fails must not be able to replace a
         # build that worked.
@@ -5180,7 +5693,7 @@ def _collect_profile_artifacts(
     from .profile_conventions import library_selection
 
     artifacts: dict[str, list[str]] = {}
-    for artifact_type in ("hooks", "rules", "skills", "agents", "output_styles"):
+    for artifact_type in ("hooks", "skills", "agents", "output_styles"):
         # A `skills/<name>`-style entry selects the profile's own artifact,
         # which the convention copy renders. The library sees its own names,
         # and a path that replaces one of its artifacts selects that artifact:
@@ -5202,65 +5715,12 @@ def _collect_profile_artifacts(
     return artifacts
 
 
-def _profile_setup_patch_capable(build_profile: Any) -> bool:
-    """Whether *build_profile*'s render leaves the setup capability in place.
-
-    :func:`~osprey.cli.profile_conventions.is_setup_patch_capable` answers this
-    for a rendered render config; this reaches the same answer one step
-    earlier, from the ``config:`` overrides that config is about to be written
-    from. The composition — deny minus ``remove_deny``, because a render tier
-    that lifts an inherited deny is capable — is NOT repeated here: the
-    overrides are assembled into the ``config.yml``-shaped document the
-    predicate reads and it does the subtraction, so there is one composition
-    for both callers to be wrong or right together.
-
-    The SPELLING is not owned here either, and deliberately no longer is.
-    ``claude_code.permissions.deny`` can be written as one dotted key, as a
-    ``claude_code.permissions:`` mapping holding ``deny``, or as a fully nested
-    ``claude_code:`` block, and all three reach the same leaf in the rendered
-    ``config.yml`` — ``config_update_fields`` takes any of them. This function
-    used to read the first and the third; the middle one renders and was read as
-    nothing, so a profile that denied the setup tool through
-    ``claude_code.permissions: {deny: [...]}`` was reported capable and the
-    Dockerfile chowned ``build/config.yml`` to a render whose ``settings.json``
-    denies the tool. Rather than adding the third reader,
-    :func:`~osprey.deployment.web_terminals.roster.render_capability_document`
-    — the guard belt's reader, which already tries every split point — assembles
-    the document, so exactly one spelling reader exists in the codebase and the
-    container's verdict cannot disagree with the guard's about what a profile
-    says.
-
-    Reading every spelling and unioning them is exact rather than merely broad
-    because a profile cannot carry two of them at once:
-    :func:`~osprey.cli.build_profile_load._reject_mixed_claude_code_spellings`
-    refuses a ``config:`` block that spells any ``claude_code`` path two ways,
-    since ``config_update_fields`` would silently apply one and discard the
-    other. Absent that refusal the union would be wrong in the direction that
-    matters: ``remove_deny`` GRANTS the capability, so unioning a dotted lift
-    with a nested deny would report ``True`` for a render whose
-    ``settings.json`` denies the tool.
-
-    Args:
-        build_profile: The resolved profile for the render being built.
-
-    Returns:
-        ``True`` when nothing the profile denies takes the setup tool away.
-    """
-    from osprey.deployment.web_terminals.roster import render_capability_document
-
-    from .profile_conventions import is_setup_patch_capable
-
-    overrides = build_profile.config if isinstance(build_profile.config, dict) else {}
-    return is_setup_patch_capable(render_capability_document(overrides))
-
-
 def _profile_lifts_edit(build_profile: Any) -> bool:
     """Whether *build_profile*'s render lifts ``Edit`` from the deny floor.
 
     Read from the ``config:`` overrides through
     :func:`~osprey.deployment.web_terminals.roster.render_capability_document`,
-    the one reader of every spelling ``claude_code.permissions`` can take, as
-    :func:`_profile_setup_patch_capable` reads the setup tool's deny.
+    the one reader of every spelling ``claude_code.permissions`` can take.
 
     Args:
         build_profile: The resolved profile for the render being built.
@@ -5610,14 +6070,6 @@ def _repo_render_context(
         # Each of those wheels, by distribution and file: the image binds the
         # name the dependency list carries to its staged wheel.
         "deployment_wheels": [{"name": p.name, "wheel": p.wheel_name} for p in deployment_packages],
-        # Gates the ONE line of Dockerfile.j2 that hands `build/config.yml` to
-        # the agent's user: a render that can still reach the setup tool needs
-        # the file that tool edits to be writable, and every other tier must
-        # leave it root-owned. Composed here the way settings.json renders it —
-        # the profile's own deny minus its `remove_deny`, which is how a tier
-        # lifts the base floor — because the rendered config those keys land in
-        # does not exist yet when this context is built.
-        "is_setup_patch_capable": _profile_setup_patch_capable(build_profile),
         # The per-panel image checks of Dockerfile.j2, for a profile that
         # selects a sidecar panel asking for them.
         **_profile_image_checks_context(build_profile),
@@ -5649,7 +6101,6 @@ def _repo_render_context(
         context["default_panel"] = build_profile.default_panel
     if build_profile.panel_presets:
         context["panel_presets"] = build_profile.panel_presets
-    context["claude_md_template"] = build_profile.claude_md_template
     context["ariel_server_on"] = _ariel_server_enabled(build_profile)
 
     python_env = build_profile.python_env or "project"
@@ -5757,6 +6208,22 @@ def _attached_service_overrides(config_overrides: Mapping[str, Any]) -> dict[str
     return kept
 
 
+def _deploys_live_switches(shared: _SharedRenderInputs, build_profile: Any) -> bool:
+    """Whether this build injects the live-switches service.
+
+    Decided from the deployment's roster and the build's access levels, which
+    are resolved before any render (:attr:`_SharedRenderInputs.logins`), so the
+    host reading and every render of the build agree; a render that belongs to
+    no build has no access levels and so no service.
+    """
+    from .build_profile_panels import deploys_live_switches
+
+    return deploys_live_switches(
+        build_profile.config,
+        (resolved.profile.config for _group, _file, _project, resolved in shared.logins or ()),
+    )
+
+
 def _inject_services(
     build_profile: Any,
     profile_dir: Path,
@@ -5764,6 +6231,8 @@ def _inject_services(
     *,
     facility_name: str = "",
     app_manifests: Sequence[AppManifest] = (),
+    recorder: SourcesRecorder | None = None,
+    live_switches: bool = False,
 ) -> list[str]:
     """Scaffold the service tree and inject every service the profile declares.
 
@@ -5793,6 +6262,13 @@ def _inject_services(
     ``app_manifests`` are the applications the profile names. Their containers
     join the profile's own services, each with its rendered settings file.
 
+    ``recorder``, when given, records each injector as the writer of the keys
+    it sets, for the render's sources file.
+
+    ``live_switches`` says whether the deployment runs the live-switches
+    service, which no profile key names: the caller decides it once from the
+    roster and the access levels (:func:`_deploys_live_switches`).
+
     Returns:
         The name of each component injected, in injection order — what the
         build reports as one step line. Empty when nothing was injected.
@@ -5810,12 +6286,19 @@ def _inject_services(
 
     injected: list[str] = []
 
-    svc_count = _copy_service_templates(project_path)
+    def step(name: str, field: str | None = None) -> Any:
+        if recorder is None:
+            return contextlib.nullcontext()
+        return recorder.step(recorder.derivation(name, field))
+
+    with step("services"):
+        svc_count = _copy_service_templates(project_path)
     if svc_count:
         logger.debug("  ✓ Copied %d service template(s)", svc_count)
 
     if build_profile.services:
-        psvc_count = _inject_profile_services(profile_dir, project_path, build_profile.services)
+        with step("services", "services"):
+            psvc_count = _inject_profile_services(profile_dir, project_path, build_profile.services)
         logger.debug("  ✓ Injected %d profile service(s)", psvc_count)
         if psvc_count:
             # Counted rather than named: an unresolvable template is warned
@@ -5824,25 +6307,31 @@ def _inject_services(
             injected.append(f"{psvc_count} profile service(s)")
     app_services = project_app_services(build_profile, app_manifests) if app_manifests else {}
     if app_services:
-        _inject_profile_services(profile_dir, project_path, app_services)
-        write_app_configs(project_path, build_profile, app_services)
+        with step("applications"):
+            _inject_profile_services(profile_dir, project_path, app_services)
+            write_app_configs(project_path, build_profile, app_services)
         injected.append(f"{len(app_services)} application service(s)")
     if build_profile.dispatch is not None:
-        _inject_dispatch(
-            build_profile.dispatch, profile_dir, project_path, facility_name=facility_name
-        )
+        with step("dispatch", "dispatch"):
+            _inject_dispatch(
+                build_profile.dispatch, profile_dir, project_path, facility_name=facility_name
+            )
         injected.append("event dispatch")
     if build_profile.nextcloud_bridge is not None:
-        _inject_nextcloud_bridge(build_profile.nextcloud_bridge, project_path)
+        with step("nextcloud_bridge", "nextcloud_bridge"):
+            _inject_nextcloud_bridge(build_profile.nextcloud_bridge, project_path)
         injected.append("Nextcloud Talk bridge")
     if build_profile.gchat_bridge is not None:
-        _inject_gchat_bridge(build_profile.gchat_bridge, project_path)
+        with step("gchat_bridge", "gchat_bridge"):
+            _inject_gchat_bridge(build_profile.gchat_bridge, project_path)
         injected.append("Google Chat bridge")
     if build_profile.teams_bridge is not None:
-        _inject_teams_bridge(build_profile.teams_bridge, project_path)
+        with step("teams_bridge", "teams_bridge"):
+            _inject_teams_bridge(build_profile.teams_bridge, project_path)
         injected.append("Microsoft Teams bridge")
     if build_profile.slack_bridge is not None:
-        _inject_slack_bridge(build_profile.slack_bridge, project_path)
+        with step("slack_bridge", "slack_bridge"):
+            _inject_slack_bridge(build_profile.slack_bridge, project_path)
         injected.append("Slack bridge")
     if build_profile.bluesky is not None:
         # The VA block is handed over because a two-lane deploy on a live
@@ -5851,24 +6340,42 @@ def _inject_services(
         # The base travels with the call: lane 2's port is re-checked against
         # the layout at the base this deployment resolved, and the injector has
         # no config of its own to read one from.
-        _inject_bluesky(
-            build_profile.bluesky,
-            project_path,
-            build_profile.virtual_accelerator,
-            base=_profile_port_base(build_profile),
-        )
+        with step("bluesky", "bluesky"):
+            _inject_bluesky(
+                build_profile.bluesky,
+                project_path,
+                build_profile.virtual_accelerator,
+                base=_profile_port_base(build_profile),
+            )
         injected.append("bluesky bridge")
     if build_profile.bluesky_web is not None:
-        _inject_bluesky_web(build_profile.bluesky_web, project_path)
+        with step("bluesky_web", "bluesky_web"):
+            _inject_bluesky_web(build_profile.bluesky_web, project_path)
         injected.append("bluesky web")
     if build_profile.optimizer is not None:
-        _inject_optimizer(build_profile.optimizer, project_path)
+        with step("optimizer", "optimizer"):
+            _inject_optimizer(build_profile.optimizer, project_path)
         injected.append("optimizer")
     if build_profile.optimizer_web is not None:
-        _inject_optimizer_web(build_profile.optimizer_web, project_path)
+        with step("optimizer_web", "optimizer_web"):
+            _inject_optimizer_web(build_profile.optimizer_web, project_path)
         injected.append("optimizer web")
+    if build_profile.change_proposals is not None:
+        with step("change_proposals", "change_proposals"):
+            _inject_change_proposals(build_profile.change_proposals, project_path)
+        injected.append("change proposals")
+    if live_switches:
+        from osprey.port_layout import default_port
+
+        with step("live_switches", "live_switches"):
+            _inject_live_switches(
+                project_path,
+                port=default_port("live_switches", base=_profile_port_base(build_profile)),
+            )
+        injected.append("live switches")
     if build_profile.virtual_accelerator is not None:
-        _inject_va(build_profile.virtual_accelerator, project_path)
+        with step("virtual_accelerator", "virtual_accelerator"):
+            _inject_va(build_profile.virtual_accelerator, project_path)
         injected.append("virtual accelerator")
     # Must follow the VA injector: the recorder's compose template gates its
     # image source, startup ordering and Channel Access addressing on
@@ -5878,22 +6385,28 @@ def _inject_services(
     # overrides, which an attached project also gets (see
     # va_archiver_config_overrides).
     if build_profile.va_archiver is not None:
-        _inject_va_archiver(build_profile.va_archiver, project_path)
+        with step("va_archiver", "va_archiver"):
+            _inject_va_archiver(build_profile.va_archiver, project_path)
         injected.append("archiver store")
     # Follows the config rather than a profile block: channel_directory.fleet.
-    if _inject_server_fleet(project_path):
+    with step("server_fleet"):
+        fleet = _inject_server_fleet(project_path)
+    if fleet:
         injected.append("server fleet")
     # Must follow the VA injector, for the recorder's reason: the solver runs
     # the VA image and is wired only beside a deployed virtual accelerator.
     declares_engines = build_profile.virtual_accelerator is not None and _declares_engines(
         build_profile, profile_dir
     )
-    if _inject_model_solver(project_path, declares_engines=declares_engines):
+    with step("model_solver"):
+        solver = _inject_model_solver(project_path, declares_engines=declares_engines)
+    if solver:
         injected.append("model solver")
 
-    _declare_bundled_host_bindings(
-        project_path, profile_dir, {**(build_profile.services or {}), **app_services}
-    )
+    with step("host_bindings"):
+        _declare_bundled_host_bindings(
+            project_path, profile_dir, {**(build_profile.services or {}), **app_services}
+        )
     return injected
 
 

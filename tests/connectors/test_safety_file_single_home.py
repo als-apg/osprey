@@ -109,9 +109,6 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("src/osprey/integrations/canopy/stage.py", "stage"): (
         "swaps the staged payload directory, setting the previous one aside"
     ),
-    ("src/osprey/interfaces/web_terminal/ownership.py", "OwnershipStore._quarantine"): (
-        "sets a corrupt index aside"
-    ),
     ("src/osprey/interfaces/web_terminal/routes/chat_attachments.py", "upload_chat_attachment"): (
         "moves a streamed upload into place; atomic_replace takes bytes"
     ),

@@ -359,11 +359,10 @@ def plain(text: str) -> str:
 #: One demoted line is missing here: ``Copied machine data to <path>``, which
 #: only runs for a bundle that ships ``machine_data/``. No bundled app does, so
 #: a render cannot reach it and an assertion would pass vacuously. It is covered
-#: by the same demotion in the same function as the web-terminal line below.
+#: by the same demotion in the same function as the data-files line below.
 STDOUT_NEEDLES = {
     "Created": "Claude Code integration file(s)",
     "data files": "Copied profile data files from",
-    "web-terminal context": "Installed web-terminal context to",
 }
 
 

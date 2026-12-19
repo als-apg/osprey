@@ -108,7 +108,7 @@ def test_the_terminal_holds_judge_grants_over_its_own_registry(terminal):
         ("GET", OTHER_READ_PATH, 403),
         ("GET", "/api/panels", 403),
         ("POST", "/api/panel-op/open", 403),
-        ("GET", "/api/config", 403),
+        ("GET", "/api/code-review", 403),
         ("GET", f"/panel/{PANEL}/index.html", 403),
     ],
 )

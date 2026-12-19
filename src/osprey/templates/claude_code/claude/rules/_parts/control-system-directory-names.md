@@ -1,0 +1,3 @@
+- Directory names are the control system's own, not curated: say so when you report one.
+- A "no_match" answer is not evidence that a channel does not exist; "unavailable" means the directory did not answer.
+- Build queries only from the user's words or property values the directory listed.

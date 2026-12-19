@@ -1627,6 +1627,34 @@ def _harvest_subagent_traces(
                         matched.is_error = bool(block.get("is_error"))
 
 
+#: The tool names the main agent delegates to a subagent with.
+DELEGATION_TOOLS = frozenset({"Agent", "Task"})
+
+
+def subagent_tool_calls(
+    workflow: SDKWorkflowResult, subagent_type: str, tool: str
+) -> tuple[frozenset[str], list[ToolTrace]]:
+    """The main agent's delegations to *subagent_type*, and those subagents' *tool* calls.
+
+    A subagent's tool call carries the ``tool_use_id`` of the delegation that
+    started it as its ``parent_tool_use_id``, so calls made by other subagents
+    delegated in the same turn are left out. Returns the delegation ids and the
+    matching calls in the order they were recorded.
+    """
+    delegations = frozenset(
+        t.tool_use_id
+        for t in workflow.tool_traces
+        if t.name in DELEGATION_TOOLS
+        and t.parent_tool_use_id is None
+        and t.tool_use_id is not None
+        and (t.input or {}).get("subagent_type") == subagent_type
+    )
+    calls = [
+        t for t in workflow.tool_traces if t.name == tool and t.parent_tool_use_id in delegations
+    ]
+    return delegations, calls
+
+
 def print_run_summary(title: str, result: SDKWorkflowResult) -> None:
     """Print what a live run did, under ``title``: tools, turns, cost, approvals, results.
 

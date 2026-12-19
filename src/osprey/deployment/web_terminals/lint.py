@@ -77,7 +77,11 @@ from osprey.deployment.web_terminals.render_images import (
     _canonical_delta_reference,
     render_build_profile_shape_problem,
 )
-from osprey.deployment.web_terminals.render_naming import RENDER_KIND_GROUP, RENDER_KIND_TIER
+from osprey.deployment.web_terminals.render_naming import (
+    RENDER_KIND_GROUP,
+    RENDER_KIND_PERSON,
+    RENDER_KIND_TIER,
+)
 from osprey.deployment.web_terminals.roster import (
     ALL_PRIVILEGES,
     APP_ENTRY_KIND,
@@ -1883,8 +1887,19 @@ def _served_names(root: dict[str, Any], web_terminals: dict[str, Any]) -> dict[s
 
     Lenient: this is a reporting surface, and an entry whose binding does not
     resolve already has its own ERROR (``web_terminals.unknown_role_reference``
-    / ``web_terminals.conflicting_user_tier_and_role``)."""
-    return served_render_names(web_terminals, dispatch_tier_name(root), strict=False)
+    / ``web_terminals.conflicting_user_tier_and_role``).
+
+    A person render (``kind: person``) is left out: it is built from its
+    person's tier, which this set already names, and a person file cannot
+    change what that tier is granted or may do, so every per-render rule
+    judges it through its tier."""
+    return {
+        name: kind
+        for name, kind in served_render_names(
+            web_terminals, dispatch_tier_name(root), strict=False
+        ).items()
+        if kind != RENDER_KIND_PERSON
+    }
 
 
 def _default_tier(web_terminals: dict[str, Any]) -> Any:
@@ -2377,7 +2392,7 @@ def _deployment_declares_a_privilege_split(root: dict[str, Any]) -> bool:
 
     The precondition for the MIGRATION-SENSITIVE findings in this belt, asked
     without holding a render. A baseline that already grants the setup tool and
-    the Config panel leaves nothing for any render to rise above, so there is
+    the raw terminal leaves nothing for any render to rise above, so there is
     no split to protect and nothing to report that would not simply be "you have
     not adopted tiers yet" — see
     :func:`~osprey.deployment.web_terminals.roster.privileges_beyond_baseline`.
@@ -2909,7 +2924,7 @@ def lint_shared_render(render: Mapping[str, Any]) -> list[Finding]:
     anything but ``false``, ``writes-check`` is among its hooks, and every
     door in :data:`~osprey.deployment.web_terminals.roster.DEPLOYMENT_EDIT_DOORS`
     is closed — the setup tool denied (it rewrites the render's own config,
-    the tier key included), the Config panel, gallery writes and raw terminal
+    the tier key included), the admin-login marker and the raw terminal
     off. Every
     spelling of a write switch or a door switch counts — dotted, partly
     nested, nested, or under a custom connector's dotted type — each one is
@@ -2973,9 +2988,12 @@ def lint_shared_render(render: Mapping[str, Any]) -> list[Finding]:
             problems.append(f"{door.key} is not pinned to false")
         for path, value in declared:
             if path != door.key or value is not door.closed:
-                problems.append(
-                    f"{path} is {value!r}, so {door.privilege} could edit the deployment"
+                consequence = (
+                    "could edit the deployment"
+                    if door.edits
+                    else "would be open to everyone the login admits"
                 )
+                problems.append(f"{path} is {value!r}, so {door.privilege} {consequence}")
     if not problems:
         return []
     return [

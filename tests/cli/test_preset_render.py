@@ -13,7 +13,7 @@ it speaks no Channel Access, so plans are browse-only — reachable via
 
 The module also pins the preset's TIER FLOOR: the privileges the base preset
 takes away from every tier built on it (the ``setup_patch`` deployment-editing
-tool, the web Config panel, and writes to the scaffold gallery), which a single
+tool, the admin login's switches, and the raw terminal), which a single
 tier lifts back rather than each tier having to remember to restrict itself.
 
 Covers six angles:
@@ -37,7 +37,7 @@ Covers six angles:
    is announced on the landing page the same way the other two are.
 6. The ADMIN tier — ``tiers/admin``, the one layer that lifts the
    floor back: in-process (what it overrides, and that it is the only tier
-   :func:`~osprey.cli.build_cmd._profile_setup_patch_capable` calls capable),
+   the deployment-edit guards count as holding the setup door),
    on the base preset's roster and catalog, and on the real render, where the
    admin ``.claude/settings.json`` ships the setup tool in ``ask`` rather than
    ``deny`` with the approval hook still matching it — and where both rendered
@@ -56,7 +56,7 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
-from osprey.cli.build_cmd import _profile_setup_patch_capable, build
+from osprey.cli.build_cmd import build
 from osprey.cli.build_profile import BuildProfile, resolve_build_profile
 from osprey.cli.build_profile_presets import _load_preset_raw, list_tiers
 from osprey.cli.init_cmd import init
@@ -64,6 +64,7 @@ from osprey.cli.profile_conventions import SETUP_PATCH_TOOL, is_setup_patch_capa
 from osprey.deployment.staleness import DriftState, check_drift
 from osprey.deployment.web_terminals.auth_credentials import seeded_logins_report
 from osprey.deployment.web_terminals.lint import lint_web_terminals
+from osprey.deployment.web_terminals.roster import render_capability_document
 from osprey.utils.workspace import APPS_DIRNAME, TIERS_DIRNAME
 from tests.cli._lifecycle_build import rendered_config
 
@@ -71,7 +72,7 @@ CONTROL_SYSTEM_TYPE_KEY = "control_system.type"
 DENY_KEY = "claude_code.permissions.deny"
 REMOVE_DENY_KEY = "claude_code.permissions.remove_deny"
 CONFIG_PANEL_KEY = "web.config_panel.enabled"
-SCAFFOLD_WRITE_KEY = "web.scaffold_gallery.write_enabled"
+TERMINAL_KEY = "web.terminal"
 WEB_TERMINALS_KEY = "modules.web_terminals"
 SEEDED_PASSWORD_CODE = "web_terminals.auth_seeded_password"
 
@@ -232,13 +233,10 @@ class TestDemoTierFloor:
         assert profile.config.get(CONFIG_PANEL_KEY) is False
 
     @pytest.mark.parametrize("preset_name", FLOOR_PRESETS)
-    def test_demo_tier_floor_disables_scaffold_writes(
-        self, preset_name: str, resolve_preset
-    ) -> None:
-        """Reading the gallery stays on at every tier; only writing to it is
-        floored, because the gallery's contents are shared deployment state."""
+    def test_demo_tier_floor_disables_the_terminal(self, preset_name: str, resolve_preset) -> None:
+        """The raw terminal is a shell beside the agent, so it is floored too."""
         profile = resolve_preset(preset_name)
-        assert profile.config.get(SCAFFOLD_WRITE_KEY) is False
+        assert profile.config.get(TERMINAL_KEY) is False
 
     def test_demo_floor_uses_deny_not_remove_ask(self, resolve_preset) -> None:
         """The floor must never be spelled as a base-level ``remove_ask``.
@@ -274,8 +272,8 @@ class TestDemoRenderedTierFloor:
         deployment actually ships with."""
         assert rendered_preset_config["web"]["config_panel"]["enabled"] is False
 
-    def test_demo_render_disables_scaffold_writes(self, rendered_preset_config: dict) -> None:
-        assert rendered_preset_config["web"]["scaffold_gallery"]["write_enabled"] is False
+    def test_demo_render_disables_the_terminal(self, rendered_preset_config: dict) -> None:
+        assert rendered_preset_config["web"]["terminal"] is False
 
 
 class TestDemoSeededLogins:
@@ -389,23 +387,28 @@ class TestDemoAdminPreset:
         assert SETUP_PATCH_TOOL in profile.config.get(REMOVE_DENY_KEY, [])
 
     def test_admin_is_the_only_setup_patch_capable_tier(self, resolve_preset) -> None:
-        """The posture the container's render context is built from.
+        """The posture the deployment-edit guards read.
 
-        ``_profile_setup_patch_capable`` composes deny minus ``remove_deny``,
+        :func:`is_setup_patch_capable` composes deny minus ``remove_deny``,
         which is why the admin tier reads capable while carrying the same deny
-        entry as the layers that are not. It decides whether the image chowns
-        ``build/config.yml`` to the agent's user, so a layer landing on the
-        wrong side of it is a filesystem privilege, not a cosmetic one.
+        entry as the layers that are not. The setup tool is the host's
+        deployment-edit door, so a layer landing on the wrong side of it is a
+        privilege the roster guards count, not a cosmetic one.
         """
-        assert _profile_setup_patch_capable(resolve_preset(ADMIN_LAYER)) is True
+
+        def holds_door(preset_name: str) -> bool:
+            config = resolve_preset(preset_name).config
+            return is_setup_patch_capable(render_capability_document(config))
+
+        assert holds_door(ADMIN_LAYER) is True
         for preset_name in FLOOR_PRESETS:
-            assert _profile_setup_patch_capable(resolve_preset(preset_name)) is False, preset_name
+            assert holds_door(preset_name) is False, preset_name
 
     def test_admin_preset_enables_the_config_panel(self, resolve_preset) -> None:
         assert resolve_preset(ADMIN_LAYER).config.get(CONFIG_PANEL_KEY) is True
 
-    def test_admin_preset_enables_scaffold_gallery_writes(self, resolve_preset) -> None:
-        assert resolve_preset(ADMIN_LAYER).config.get(SCAFFOLD_WRITE_KEY) is True
+    def test_admin_preset_enables_the_terminal(self, resolve_preset) -> None:
+        assert resolve_preset(ADMIN_LAYER).config.get(TERMINAL_KEY) is True
 
     def test_admin_preset_adds_the_setup_mode_skill(self, resolve_preset) -> None:
         """The skill the base leaves out on purpose. Skill lists UNION when a
@@ -557,7 +560,7 @@ class TestDemoRenderedAdmin:
         assert SETUP_PATCH_TOOL in permissions["deny"]
         assert SETUP_PATCH_TOOL in permissions["remove_deny"]
 
-    def test_admin_render_enables_the_config_panel_and_gallery_writes(
+    def test_admin_render_enables_the_config_panel_and_the_terminal(
         self, rendered_admin_project: Path
     ) -> None:
         """The two browser-side privileges, in the file the running deployment
@@ -565,4 +568,4 @@ class TestDemoRenderedAdmin:
         pinned here is that the preset's override survived the render."""
         config = yaml.safe_load((rendered_admin_project / "config.yml").read_text("utf-8"))
         assert config["web"]["config_panel"]["enabled"] is True
-        assert config["web"]["scaffold_gallery"]["write_enabled"] is True
+        assert config["web"]["terminal"] is True

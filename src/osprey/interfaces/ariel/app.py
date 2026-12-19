@@ -25,8 +25,6 @@ from osprey_connectors.logger import get_logger
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
-    from osprey.interfaces.web_terminal.config_view import PrivilegeGates
-
 logger = get_logger("ariel")
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -72,7 +70,7 @@ REMEDY_NAMED_KEY = (
 #: store's host, port or login. ``osprey ariel status`` and the signed-in
 #: ``/api/status`` carry the error itself.
 HEALTH_OK = "ARIEL service healthy"
-HEALTH_NO_SERVICE = "Database unavailable — drafts, UI, and settings work"
+HEALTH_NO_SERVICE = "Database unavailable — drafts and UI work"
 HEALTH_STORE_NOT_ANSWERING = (
     "Database is not answering status queries; run osprey ariel status for the error"
 )
@@ -128,7 +126,7 @@ def load_ariel_config_with_path(
 
     The path matters as much as the dictionary: a relative
     ``ariel.vocabulary.path`` resolves against the directory of the file that
-    was actually read, and the settings editor writes back to it.
+    was actually read.
 
     Args:
         config_path: Optional explicit path to config file.
@@ -243,15 +241,10 @@ class _ConfigState:
         config: The parsed ``ARIELConfig``, or None when loading or parsing
             raised. A None here is what stops the database attempt.
         path: The config.yml actually read, or None when none was found. Routes
-            resolve config-relative paths against its directory and the settings
-            editor writes back to it.
+            resolve config-relative paths against its directory.
         errors: Every error to report, in the order they were collected.
         status: One of the ``CONFIG_STATUS_*`` values.
         remedy: The class-derived operator action, None when ok.
-        config_panel_enabled: Whether ``web.config_panel.enabled`` leaves the
-            Config panel reachable on this deployment.
-        config_unreadable_path: The config file that exists but could not be
-            read, which closed the Config panel, or None.
     """
 
     config: Any
@@ -259,33 +252,6 @@ class _ConfigState:
     errors: list[str]
     status: str
     remedy: str | None
-    config_panel_enabled: bool = False
-    config_unreadable_path: Path | None = None
-
-
-def _resolve_privilege_gates(config_path: Path | None) -> PrivilegeGates:
-    """Resolve this deployment's privilege gates out of the file this panel found.
-
-    ``web.config_panel.enabled`` is one key with one meaning across both
-    surfaces, so this delegates to the Web Terminal's own
-    :func:`~osprey.interfaces.web_terminal.config_view.resolve_privilege_gates`: one
-    reader of one key on both surfaces. A value written as a ``${VAR}``
-    reference expands here exactly as it does there, and an unset reference
-    with no default is uninterpretable on both.
-
-    No file found means the shipped defaults, read out of nothing. The gates
-    are closed on a resolved file that cannot be read, whether or not the
-    ARIEL load of the same file then fails.
-
-    Args:
-        config_path: The config file this panel found, or None when none was.
-
-    Returns:
-        The gates, and the unreadable file when there is one.
-    """
-    from osprey.interfaces.web_terminal.config_view import resolve_privilege_gates
-
-    return resolve_privilege_gates(config_path)
 
 
 def _resolve_config_state(config_path: str | Path | None) -> _ConfigState:
@@ -293,8 +259,8 @@ def _resolve_config_state(config_path: str | Path | None) -> _ConfigState:
 
     Kept out of the lifespan and out of the database attempt on purpose: a
     broken config.yml must not be reported as an unreachable database, and it
-    must not stop the panel from starting — the settings editor is how the
-    operator repairs it. Nothing here raises; every failure becomes an entry in
+    must not stop the panel from starting — the panel's banner is how the
+    operator learns what to repair. Nothing here raises; every failure becomes an entry in
     ``errors`` and a status a surface can render.
 
     Args:
@@ -307,10 +273,6 @@ def _resolve_config_state(config_path: str | Path | None) -> _ConfigState:
     ariel_config: Any = None
     resolved_path: Path | None = None
     parse_failed = False
-    # The gates follow the file that exists, even when the ARIEL load of it
-    # then fails: a broken file must close the panel, not open it at defaults.
-    config_file = _find_config_file(config_path)
-    gates = _resolve_privilege_gates(config_file)
     try:
         from osprey.services.ariel_search import ARIELConfig
 
@@ -324,11 +286,6 @@ def _resolve_config_state(config_path: str | Path | None) -> _ConfigState:
         parse_failed = True
         ariel_config = None
         config_errors = [str(e)]
-
-    if gates.config_unreadable_path is not None:
-        from osprey.interfaces.web_terminal.config_view import unreadable_config_refusal
-
-        config_errors.insert(0, unreadable_config_refusal(gates.config_unreadable_path))
 
     # A test-double config is not a list — only a real list counts as
     # vocabulary errors, so the classification cannot misfire on one.
@@ -347,8 +304,6 @@ def _resolve_config_state(config_path: str | Path | None) -> _ConfigState:
         errors=config_errors,
         status=status,
         remedy=remedy,
-        config_panel_enabled=gates.config_panel_enabled,
-        config_unreadable_path=gates.config_unreadable_path,
     )
 
 
@@ -368,9 +323,7 @@ def _config_banner(status: str, config_errors: list[str], remedy: str | None) ->
     """
     if status == CONFIG_STATUS_INVALID:
         headline = "CONFIGURATION INVALID"
-        impact = (
-            "  STILL WORKING: Web UI, drafts, config/settings endpoints\n  NOT WORKING:   Search\n"
-        )
+        impact = "  STILL WORKING: Web UI, drafts\n  NOT WORKING:   Search\n"
     else:
         headline = "CONFIGURATION WARNING"
         impact = "  The panel is running; the named key is not doing what it says.\n"
@@ -404,7 +357,7 @@ def _create_lifespan(config_path: str | Path | None = None):
 
         Initialize ARIEL service on startup, cleanup on shutdown.
         Gracefully degrades when the database refuses — the web UI, draft
-        routes, config/settings endpoints still work. A database that does not
+        routes still work. A database that does not
         answer within :data:`_STORE_DEADLINE_S` ends start-up instead: every
         later request would wait on the same store.
 
@@ -426,15 +379,6 @@ def _create_lifespan(config_path: str | Path | None = None):
         config_errors = list(state.errors)
         config_status = state.status
         config_remedy = state.remedy
-
-        # `web.config_panel.enabled: false` takes the settings editor's SERVER
-        # surface away, not just its entry in the display menu: GET and PUT
-        # /api/config both refuse with 403. GET is gated too — the document it
-        # returns carries the provider base_urls and every path the safety
-        # layers derive their allow and deny areas from.
-        app.state.config_panel_enabled = state.config_panel_enabled
-        # The refusal names the file when an unreadable config closed the panel.
-        app.state.config_unreadable_path = state.config_unreadable_path
 
         # The panel reads the registry the rest of its process reads: a
         # deployment's registry carries the logbook adapter and the ARIEL
@@ -505,7 +449,7 @@ def _create_lifespan(config_path: str | Path | None = None):
                     "  The database connection failed. ARIEL is running without\n"
                     "  search, browse, or entry persistence.\n"
                     "\n"
-                    "  STILL WORKING: Web UI, drafts, config/settings endpoints\n"
+                    "  STILL WORKING: Web UI, drafts\n"
                     "  NOT WORKING:   Search, browse, entry creation, status\n"
                     "\n"
                     "  To restore full functionality, start PostgreSQL and\n"

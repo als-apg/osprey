@@ -10,7 +10,8 @@ images a deploy pulls are one list.
 One row per render: the host (the deployment's own profile), then each render
 in the catalog the build writes (:func:`~osprey.cli.build_cmd.profile_model_call_view`
 over :func:`~osprey.cli.build_profile_deploy.deployment_render_groups`), in
-catalog order.
+catalog order, then the render of each person with a file in ``users/``
+(:func:`~osprey.deployment.web_terminals.render_naming.person_projection`).
 """
 
 from __future__ import annotations
@@ -35,12 +36,13 @@ RENDER_FIELDS: tuple[str, ...] = (
 )
 
 #: What a row's ``kind`` says: the deployment's own render, a tier's base group,
-#: a group derived from a tier for the cards whose applications differ, and a
-#: shared login's render.
+#: a group derived from a tier for the cards whose applications differ, a
+#: shared login's render, and the render of one person's ``users/`` file.
 KIND_HOST = "host"
 KIND_BASE = "base"
 KIND_DERIVED = "derived"
 KIND_SHARED = "shared"
+KIND_PERSON = "person"
 
 #: The column headings of the text table, one per field.
 _HEADINGS = (
@@ -66,8 +68,8 @@ def render_rows(repo_root: Path) -> list[dict[str, Any]]:
         repo_root: The deployment root, the directory holding ``profile.yml``.
 
     Returns:
-        The host row first, then one row per catalog render; each row carries
-        :data:`RENDER_FIELDS` in that order.
+        The host row first, then one row per catalog render and one per
+        person render; each row carries :data:`RENDER_FIELDS` in that order.
 
     Raises:
         BuildProfileError: A profile does not resolve, a line or group is
@@ -77,7 +79,9 @@ def render_rows(repo_root: Path) -> list[dict[str, Any]]:
     from osprey.deployment.compose_generator import resolve_image_defaults
     from osprey.deployment.web_terminals.render_naming import (
         RENDER_KIND_GROUP,
+        RENDER_KIND_PERSON,
         RENDER_KIND_SHARED,
+        person_projection,
     )
     from osprey.deployment.web_terminals.roster import image_tag_problem
     from osprey_connectors.workspace import BUILD_DIR_NAME
@@ -114,14 +118,31 @@ def render_rows(repo_root: Path) -> list[dict[str, Any]]:
     catalog = web_terminals.get("renders")
     if not isinstance(catalog, Mapping) or not catalog:
         return rows
+    # The view lists no person render; the build writes them beside the
+    # groups', after them.
+    persons = person_projection(repo_root, resolved.project_name or "", web_terminals)
+    persons = {name: entry for name, entry in persons.items() if name not in catalog}
+    group_view = web_terminals
+    catalog = {**catalog, **persons}
+    web_terminals = {**web_terminals, "renders": catalog}
 
     registry = view.get("registry")
     registry_cfg = dict(registry) if isinstance(registry, Mapping) else {}
     problem = image_tag_problem({**web_terminals, "image_source": "registry"})
     if problem is not None:
         raise BuildProfileError(problem)
-    local = _render_images(web_terminals, registry_cfg, "local", resolved.project_name)
-    pushed = _render_images(web_terminals, registry_cfg, "registry", resolved.project_name)
+
+    def images(source: str) -> dict[str, str]:
+        # A card with a person file runs that person's render, so its group is
+        # named from the view without the person renders: a group whose every
+        # card has one is still built, under the name it would have without.
+        named = _render_images(web_terminals, registry_cfg, source, resolved.project_name)
+        if persons:
+            named.update(_render_images(group_view, registry_cfg, source, resolved.project_name))
+        return named
+
+    local = images("local")
+    pushed = images("registry")
     shared_raw = web_terminals.get("shared")
     shared = set(shared_raw) if isinstance(shared_raw, list) else set()
 
@@ -129,13 +150,16 @@ def render_rows(repo_root: Path) -> list[dict[str, Any]]:
         if not isinstance(entry, Mapping):
             continue
         catalog_kind = entry.get("kind")
-        if catalog_kind == RENDER_KIND_GROUP:
+        if catalog_kind == RENDER_KIND_PERSON:
+            kind = KIND_PERSON
+        elif catalog_kind == RENDER_KIND_GROUP:
             kind = KIND_DERIVED
         elif catalog_kind == RENDER_KIND_SHARED or name in shared:
             kind = KIND_SHARED
         else:
             kind = KIND_BASE
-        cards = entry.get("cards")
+        # A person's render is run by that person's card alone.
+        cards = [name] if kind == KIND_PERSON else entry.get("cards")
         rows.append(
             _row(
                 name=name,
@@ -176,7 +200,8 @@ def _render_images(
         raise BuildProfileError(str(e)) from e
     images: dict[str, str] = {}
     for card in cards:
-        render, image = card.get("render"), card.get("image")
+        # A card with a person file runs its own render, not its group's.
+        render, image = card.get("own_render") or card.get("render"), card.get("image")
         if isinstance(render, str) and isinstance(image, str):
             images.setdefault(render, image)
     return images

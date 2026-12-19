@@ -23,7 +23,6 @@ from osprey.agent_record.config import (
     AgentRecordConfig,
     agent_record_errors,
 )
-from osprey.agent_runner.build_artifacts.catalog import DEFAULT_CLAUDE_MD_TEMPLATE
 from osprey.build.modes import VALID_CHANNEL_FINDER_MODES
 from osprey.deployment.graphdb_service import (
     GRAPHDB_SERVICE_NAME,
@@ -65,6 +64,7 @@ from .build_profile_schema import (
     AppEntry,
     BlueskyConfig,
     BlueskyWebConfig,
+    ChangeProposalsConfig,
     DispatchConfig,
     EnvConfig,
     EnvironmentConfig,
@@ -130,6 +130,9 @@ _GRAPHDB_CONFIG_PREFIX = f"services.{GRAPHDB_SERVICE_NAME}"
 _QMD_CONFIG_PREFIX = f"services.{QMD_SERVICE_NAME}"
 """Dotted-key spelling of the qmd sidecar's block on a profile's ``config:`` surface."""
 
+LIVE_SWITCHES_SERVICE = "live_switches"
+"""The live-switches service's key in ``services:`` and its layout slot's name."""
+
 _CHANNEL_FINDER_SERVER_ENABLED_KEY = "claude_code.servers.channel-finder.enabled"
 """The switch a render flips to take the channel finder out of its render."""
 
@@ -184,6 +187,7 @@ _SLOT_CLAIM_ALIASES: dict[str, tuple[str, ...]] = {
     "bluesky_web": ("bluesky_web.port",),
     "optimizer": ("optimizer.port",),
     "optimizer_web": ("optimizer_web.port",),
+    "change_proposals": ("change_proposals.port",),
     "mongo": ("va_archiver.port_host",),
 }
 """Ledger keys that move a layout slot under a name other than the slot's own.
@@ -489,7 +493,6 @@ class BuildProfile:
     )
     python_env: str = "project"  # "project" | "build" | absolute path to Python executable
     hooks: list[str] = field(default_factory=list)
-    rules: list[str] = field(default_factory=list)
     skills: list[str] = field(default_factory=list)
     agents: list[str] = field(default_factory=list)
     output_styles: list[str] = field(default_factory=list)
@@ -507,13 +510,6 @@ class BuildProfile:
     build time by :func:`panel_preset_errors`; the retired list-of-ids form is
     refused with the layout to write instead.
     """
-    claude_md_template: str = DEFAULT_CLAUDE_MD_TEMPLATE
-    """Bundled `templates/claude_code/<filename>` to render as CLAUDE.md;
-    "CLAUDE.md.j2" when the profile names none. Lets a preset pick an alternate render
-    (e.g. "CLAUDE.logbook.md.j2" for the logbook-research bundle). This is the
-    one channel for the rendered CLAUDE.md: the project copy is build-owned, so
-    the ``project/`` mirror rejects a hand-written one.
-    """
     artifact_server: dict[str, Any] = field(default_factory=dict)
     """Overrides merged into config.yml's ``artifact_server`` block (the
     artifacts-gallery server). Supported subkeys: ``host``, ``port``,
@@ -527,6 +523,7 @@ class BuildProfile:
     bluesky_web: BlueskyWebConfig | None = None
     optimizer: OptimizerConfig | None = None
     optimizer_web: OptimizerWebConfig | None = None
+    change_proposals: ChangeProposalsConfig | None = None
     nextcloud_bridge: NextcloudBridgeProfileConfig | None = None
     gchat_bridge: GChatBridgeProfileConfig | None = None
     teams_bridge: TeamsBridgeProfileConfig | None = None
@@ -1406,6 +1403,9 @@ class BuildProfile:
         if self.optimizer_web is not None:
             claimed["optimizer_web.port"] = self.optimizer_web.port
 
+        if self.change_proposals is not None:
+            claimed["change_proposals.port"] = self.change_proposals.port
+
         if self.dispatch is not None:
             d = self.dispatch
             claimed["dispatch.dispatcher_port"] = d.dispatcher_port
@@ -1584,7 +1584,29 @@ class BuildProfile:
             return self._renders_graphdb_block()
         if service == QMD_SERVICE_NAME:
             return self._renders_qmd_block()
+        if service == LIVE_SWITCHES_SERVICE:
+            return self._renders_live_switches_block()
         return self._renders_service_block(service)
+
+    def _renders_live_switches_block(self) -> bool:
+        """Whether the build may inject the live-switches service.
+
+        No profile key names it: the build injects it for a roster deployment
+        with an admin access level. The access levels live in their own files,
+        which this model does not read, so every roster deployment claims the
+        slot: a port that could be published is never left uncounted.
+        """
+        from osprey.deployment.web_terminals.roster import has_web_terminal_roster
+
+        from .build_profile_emit import effective_web_terminals
+
+        web_terminals = effective_web_terminals(self.config)
+        try:
+            return has_web_terminal_roster({"modules": {"web_terminals": web_terminals}})
+        except ValueError:
+            # A roster that does not read is validate's finding to raise; it
+            # renders no terminal, so no service and no port.
+            return False
 
     def _layout_seed(self, claimed: dict[str, int], base: int) -> dict[str, int]:
         """Return the layout ports this profile spends but never spells.
@@ -2524,6 +2546,11 @@ class BuildProfile:
                     "OPTIMIZER panel's sidecar relays to the optimizer service this "
                     "deployment runs"
                 )
+
+        if self.change_proposals is not None and not (1 <= self.change_proposals.port <= 65535):
+            errors.append(
+                f"change_proposals.port must be in 1..65535 (got {self.change_proposals.port})"
+            )
 
         # Validate the archiver store's knobs, and its agreement with the rest
         # of the profile — see va_archiver_errors for why the rules live beside

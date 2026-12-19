@@ -38,6 +38,7 @@ from osprey.deployment.compose_generator import (
 from osprey.deployment.runtime_helper import get_runtime_command
 from osprey.deployment.subprocess_capture import run_captured
 from osprey.deployment.web_terminals.render_naming import (
+    RENDER_KIND_PERSON,
     RENDER_KIND_TIER,
     render_project,
 )
@@ -54,6 +55,7 @@ from osprey.utils.workspace import (
     LAYER_DIR_KINDS,
     LAYER_DIRNAMES,
     TIERS_DIRNAME,
+    USERS_DIRNAME,
     container_image_context,
 )
 from osprey_connectors.logger import get_logger
@@ -302,8 +304,8 @@ def _referenced_renders(
     """One build unit per render this deployment serves.
 
     Which renders: :func:`~osprey.deployment.web_terminals.roster.served_renders`
-    — every card's render, ``default_tier``, every role's tier and the dispatch
-    tier — resolved strictly, so a roster whose binding does not resolve is
+    — every card's render, ``default_tier``, every role's tier, the dispatch
+    tier and every person render — resolved strictly, so a roster whose binding does not resolve is
     refused here as at render. A role tier nobody holds today is built too:
     single sign-on may hand it out tomorrow, and a start must not meet an
     unbuilt tag then. This function decides nothing about membership; it is the
@@ -313,7 +315,9 @@ def _referenced_renders(
     that names every image,
     :func:`~osprey.deployment.web_terminals.roster.resolve_cards`, and are
     carried through rather than re-derived: from the entry of a card in
-    ``resolved_users`` that runs the render, else (the dispatch tier) from
+    ``resolved_users`` that runs the render — a card runs its ``own_render``
+    when it has one, else its ``render`` (so a person's card never stands in
+    for their access level, whatever the roster order) — else (the dispatch tier) from
     :func:`resolve_dispatch_tier`, else (a tier only ``default_tier`` or a role
     names) from a single entry pinned to it, the same way. An app no card in
     ``resolved_users`` runs, and a name the projection does not list, give no
@@ -333,14 +337,15 @@ def _referenced_renders(
         render.
     :return: One ``{"render", "project", "project_path", "build_profile",
         "image"}`` dict per served render, in served order (``build_profile``
-        is the file the render is built from, ``tiers/<tier>.yml`` for the
+        is the file the render is built from: ``tiers/<tier>.yml`` for the
         tier the catalog entry names, so a derived group points at its
-        tier's file; ``tier`` is that tier).
+        tier's file, or ``users/<name>.yml`` for a person render; ``tier`` is
+        that tier).
     :raises ValueError: A roster or dispatch tier that does not resolve.
     """
     by_render: dict[str, dict] = {}
     for card in resolved_users:
-        render_name = card.get("render")
+        render_name = card.get("own_render") or card.get("render")
         if isinstance(render_name, str):
             by_render.setdefault(render_name, card)
     # Resolved before the walk, so a dispatch tier this build has no render of
@@ -388,7 +393,11 @@ def _referenced_renders(
                 "tier": tier,
                 "project": project,
                 "project_path": served.project_path,
-                "build_profile": _canonical_delta_reference(tier),
+                "build_profile": (
+                    _person_file_reference(render_name)
+                    if served.kind == RENDER_KIND_PERSON
+                    else _canonical_delta_reference(tier)
+                ),
                 "image": image,
             }
         )
@@ -487,6 +496,11 @@ def _canonical_delta_reference(tier: str) -> str:
     value needs to hear about a missing FILE, not about the value.
     """
     return f"{TIERS_DIRNAME}/{tier}.yml"
+
+
+def _person_file_reference(person: str) -> str:
+    """The person file a person render is built from, ``users/<person>.yml``."""
+    return f"{USERS_DIRNAME}/{person}.yml"
 
 
 #: What an operator whose variant build predates the layer layout does
@@ -778,6 +792,11 @@ def verify_renders(
             )
 
         layer = (repo_root / build_profile).resolve()
+        if build_profile == _person_file_reference(render_name):
+            # A person render is built from the person file over their access
+            # level's login; it never names a catalog `build_profile`, so the
+            # layer-anchoring remedies below do not apply to it.
+            _refuse_absent_person_render(render_name, project_path, layer, repo_root, config)
         if not layer.is_file():
             # The config names a render whose file this repo no longer has: a
             # build cannot write it, so sending the operator to one would only
@@ -809,6 +828,33 @@ def verify_renders(
             "rendered by an older build: `osprey build` writes each render's project "
             "and project_path from project_name, and a fresh build makes them agree."
         )
+
+
+def _refuse_absent_person_render(
+    person: str, project_path: Path, person_file: Path, repo_root: Path, config: dict
+) -> None:
+    """Refuse a person render with no rendered project, naming the way out.
+
+    :raises ValueError: Always.
+    """
+    if not person_file.is_file():
+        raise ValueError(
+            f"The person {person!r} has no rendered project at {project_path}, and no "
+            f"build can write one: the deployment's config names their own render, but "
+            f"{person_file} does not exist. Run `osprey build` in {repo_root} so the "
+            "config stops naming it, and start again."
+        )
+    _, rendered_relpath = render_project(resolve_project_name(config), person)
+    raise ValueError(
+        f"The person {person!r} has no rendered project at {project_path}. "
+        "Person renders are rendered by `osprey build`, never by a start: "
+        "`osprey up` runs what the last build produced. Run `osprey build` in "
+        f"{repo_root} and start again.\n"
+        f"A build of this repo renders {_person_file_reference(person)} to "
+        f"{repo_root / rendered_relpath}. If that directory is there and this one is "
+        "not, the deployment's config was rendered by an older build: a fresh build "
+        "makes them agree."
+    )
 
 
 def build_render_images(

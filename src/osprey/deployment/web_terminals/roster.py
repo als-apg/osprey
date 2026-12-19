@@ -49,8 +49,11 @@ from osprey.deployment.control_identity import validate_identity
 from osprey.deployment.graphdb_service import resolve_graphdb_service_config
 from osprey.deployment.web_terminals.render_naming import (
     RENDER_KIND_GROUP,
+    RENDER_KIND_PERSON,
     RENDER_KIND_SHARED,
     RENDER_KIND_TIER,
+    render_kind_conflict,
+    render_project,
 )
 from osprey.profiles.sidecar_panels import SIDECAR_PANELS
 from osprey.profiles.web_panels import panel_spec_enabled
@@ -312,6 +315,17 @@ BLUESKY_PANEL_ID = "bluesky"
 
 #: The optimizer-web sidecar's tab, granted the same way as :data:`BLUESKY_PANEL_ID`.
 OPTIMIZER_PANEL_ID = "optimizer"
+
+#: The change-proposals service's panel entry. Only an admin access level's
+#: render declares it, as a door-only entry no rail or list shows, so its grant
+#: names exactly the cards whose terminal acts as the admin.
+CHANGE_PROPOSALS_PANEL_ID = "change-proposals"
+
+#: The live-switches service's panel entry, declared like
+#: :data:`CHANGE_PROPOSALS_PANEL_ID`: door-only, in admin renders only. Equal to
+#: :data:`osprey.interfaces.live_switches.SERVICE_NAME`, the name the terminal's
+#: relay dials the service by.
+LIVE_SWITCHES_PANEL_ID = "live-switches"
 
 
 def config_declares_panel(config: Any, panel_id: str) -> bool:
@@ -837,15 +851,22 @@ def served_render_names(
     a login's tier is read from
     (:func:`~osprey.deployment.web_terminals.login_tiers.build_login_tiers`).
 
+    A rendered subtree adds one more source last: every person render its
+    projection lists (``modules.web_terminals.renders.<p>`` with ``kind:
+    person``, which only the build writes). A person with their own settings
+    file runs that render, so it is built, verified and granted like any other;
+    the authored view lists no person render.
+
     The kind is ``"group"`` for a derived group, ``"shared"`` for a name only
-    ``shared:`` names and ``"tier"`` for every other: a name that both a tier
-    source and ``shared:`` name is a tier here, and the refusal that a card
+    ``shared:`` names, ``"person"`` for a person render, and ``"tier"`` for
+    every other: a name that both a tier source and ``shared:`` name is a tier
+    here, and the refusal that a card
     renders from one file reports the collision (:func:`resolve_cards`).
 
     Args:
         web_terminals: The ``modules.web_terminals`` subtree, as authored or
             as rendered; of the renders catalog only the ``kind: group``
-            entries' ``cards`` lists are read.
+            entries' ``cards`` lists and the ``kind: person`` entries are read.
         dispatch_tier: The dispatch workers' tier name, or ``None``. Anything
             that is not a non-empty string names nothing.
         strict: ``True`` — the binding surfaces — raises on an
@@ -858,7 +879,7 @@ def served_render_names(
 
     Returns:
         ``{render name: RENDER_KIND_TIER | RENDER_KIND_GROUP |
-        RENDER_KIND_SHARED}``.
+        RENDER_KIND_SHARED | RENDER_KIND_PERSON}``.
 
     Raises:
         ValueError: Only when *strict*; see above.
@@ -897,6 +918,18 @@ def served_render_names(
     for tier in roles.values():
         serve(tier, RENDER_KIND_TIER)
     serve(dispatch_tier, RENDER_KIND_TIER)
+    projection = subtree.get("renders")
+    if isinstance(projection, Mapping):
+        for name, render in projection.items():
+            # Never over a name an earlier source already claimed: the
+            # build refuses a person who shares a name with an access level
+            # or a shared login.
+            if (
+                isinstance(render, Mapping)
+                and render.get("kind") == RENDER_KIND_PERSON
+                and name not in served
+            ):
+                serve(name, RENDER_KIND_PERSON)
     return served
 
 
@@ -911,9 +944,10 @@ class ServedRender:
 
     #: The render's name: a login file's stem.
     name: str
-    #: ``RENDER_KIND_TIER``, ``RENDER_KIND_GROUP`` or ``RENDER_KIND_SHARED`` —
-    #: how the served set uses the render: a tier, a derived group a person's
-    #: card runs, or a card ``shared:`` names.
+    #: ``RENDER_KIND_TIER``, ``RENDER_KIND_GROUP``, ``RENDER_KIND_SHARED`` or
+    #: ``RENDER_KIND_PERSON`` — how the served set uses the render: a tier, a
+    #: derived group a person's card runs, a card ``shared:`` names, or one
+    #: person's own render.
     kind: str
     #: The image tag prefix the projection names, or ``None``.
     project: str | None
@@ -1134,7 +1168,8 @@ class PanelRosterGrant:
     :ivar names_single_user_operator: Whether, on a deployment with no
         web-terminal roster, the deployment-wide secret is accepted under the
         single-user operator's name (``deployment.host_identity``). Every
-        application row does; among the built-ins only the OPTIMIZER does.
+        application row does; among the built-ins the OPTIMIZER and the
+        change-proposals service do.
     :ivar loopback_only: Whether the service publishes on loopback whatever
         ``deployment.bind_address`` says, as an application container does.
         ``False`` for a service that publishes on the deployment's interface:
@@ -1174,6 +1209,14 @@ class PanelGrant(TypedDict):
 BUILTIN_PANEL_ROSTER_GRANTS: Mapping[str, PanelRosterGrant] = {
     BLUESKY_PANEL_ID: PanelRosterGrant(service="bluesky_web"),
     OPTIMIZER_PANEL_ID: PanelRosterGrant(service="optimizer_web", names_single_user_operator=True),
+    # Published on loopback whatever the bind address, so the single-user
+    # operator's alias holds on every interface.
+    CHANGE_PROPOSALS_PANEL_ID: PanelRosterGrant(
+        service="change_proposals", names_single_user_operator=True, loopback_only=True
+    ),
+    # Only a roster deployment with an admin runs it, so no single-user
+    # operator is ever named.
+    LIVE_SWITCHES_PANEL_ID: PanelRosterGrant(service="live_switches", loopback_only=True),
 }
 
 
@@ -3231,17 +3274,19 @@ def login_titles_in(tiers_dir: Any) -> dict[str, str]:
 
 # ── Deployment-editing privilege ─────────────────────────────────────────────
 #
-# Four config keys decide whether a render can edit the deployment it runs
-# in, listed once in :data:`DEPLOYMENT_EDIT_DOORS`: the agent's own setup tool
+# Two config keys decide whether a render can edit the deployment it runs in,
+# listed in :data:`DEPLOYMENT_EDIT_DOORS`: the agent's own setup tool
 # (``claude_code.permissions.deny``, read through
-# :func:`~osprey.cli.profile_conventions.is_setup_patch_capable`), the
-# browser's Config panel (``web.config_panel.enabled``), the scaffold
-# gallery's writes (``web.scaffold_gallery.write_enabled``) and the raw
+# :func:`~osprey.cli.profile_conventions.is_setup_patch_capable`) and the raw
 # terminal (``web.terminal``). They are doors onto one capability — the agent
-# edits ``config.yml`` through the tool, a person edits the same file through
-# the panel, the gallery authors the rules, skills and agents the deployment's
-# agent reads, and the terminal is a shell beside all of them — so everything
-# below treats holding ANY of them as privileged.
+# edits ``config.yml`` through the tool, and the terminal is a shell beside
+# it — so everything below treats holding EITHER as privileged.
+#
+# The same table carries the admin-login marker (``web.config_panel.enabled``),
+# which edits nothing: it shows the admin's switches and audit list. It is not
+# a privilege here, so no guard counts it, but a shared login and a headless
+# tier still keep it closed, because a switch that turns a check off belongs to
+# one named admin and not to everyone a card admits.
 #
 # The judgement lives in this neutral module because three commands ask it at
 # three different altitudes, from three shapes of input, and they must not
@@ -3265,11 +3310,8 @@ def login_titles_in(tiers_dir: Any) -> dict[str, str]:
 #: list entry.
 PRIVILEGE_SETUP_TOOL = "the agent's deployment-editing setup tool"
 
-#: How the Config-panel privilege is named inside a guard message.
-PRIVILEGE_CONFIG_PANEL = "the web Config panel"
-
-#: How the scaffold-gallery privilege is named inside a guard message.
-PRIVILEGE_SCAFFOLD_WRITES = "the scaffold gallery's writes"
+#: How the admin-login marker is named inside a shared-login message.
+PRIVILEGE_CONFIG_PANEL = "the admin login's switches"
 
 #: How the raw-terminal privilege is named inside a guard message.
 PRIVILEGE_RAW_TERMINAL = "the raw terminal"
@@ -3286,13 +3328,12 @@ UNPRIVILEGED_TIER_EXAMPLE = "readonly"
 _DENY_KEY = "claude_code.permissions.deny"
 _REMOVE_DENY_KEY = "claude_code.permissions.remove_deny"
 _CONFIG_PANEL_KEY = "web.config_panel.enabled"
-_SCAFFOLD_WRITES_KEY = "web.scaffold_gallery.write_enabled"
 _RAW_TERMINAL_KEY = "web.terminal"
 
 
 @dataclass(frozen=True)
 class DeploymentEditDoor:
-    """One config key through which a render can edit the deployment it runs in.
+    """One config key a shared login and a headless tier must keep closed.
 
     Attributes:
         key: The door's dotted config key.
@@ -3301,11 +3342,15 @@ class DeploymentEditDoor:
             name for a permissions list, which closes the door by containing
             it.
         privilege: How holding the door open is named in a guard message.
+        edits: Whether an open door edits the deployment. Only such a door is
+            a privilege (:func:`tier_privileges`); the admin-login marker edits
+            nothing.
     """
 
     key: str
     closed: bool | str
     privilege: str
+    edits: bool = True
 
     @property
     def is_switch(self) -> bool:
@@ -3313,8 +3358,12 @@ class DeploymentEditDoor:
         return isinstance(self.closed, bool)
 
 
-#: Every door onto editing the deployment, in the order guard messages name
-#: them. The one list read by the shared-card rule (through
+#: Every door a shared login and a headless tier must keep closed, in the order
+#: guard messages name them. Most edit the deployment. The admin-login marker
+#: (``web.config_panel.enabled``) edits nothing, so it is not a privilege
+#: (``edits=False``), but it opens the admin switches -- safety checks a login
+#: may turn off -- which a shared login would hand to everyone it admits, so it
+#: stays closed there all the same. The one list read by the shared-card rule (through
 #: :func:`tier_privileges`), the shared-login seal
 #: (:func:`osprey.cli.build_profile_merge.seal_login_render`), its check
 #: (:func:`osprey.deployment.web_terminals.lint.lint_shared_render`) and the
@@ -3322,8 +3371,7 @@ class DeploymentEditDoor:
 #: (:func:`osprey.cli.build_profile_schema.headless_refused_flags`).
 DEPLOYMENT_EDIT_DOORS: tuple[DeploymentEditDoor, ...] = (
     DeploymentEditDoor(_DENY_KEY, SETUP_PATCH_TOOL, PRIVILEGE_SETUP_TOOL),
-    DeploymentEditDoor(_CONFIG_PANEL_KEY, False, PRIVILEGE_CONFIG_PANEL),
-    DeploymentEditDoor(_SCAFFOLD_WRITES_KEY, False, PRIVILEGE_SCAFFOLD_WRITES),
+    DeploymentEditDoor(_CONFIG_PANEL_KEY, False, PRIVILEGE_CONFIG_PANEL, edits=False),
     DeploymentEditDoor(_RAW_TERMINAL_KEY, False, PRIVILEGE_RAW_TERMINAL),
 )
 
@@ -3334,7 +3382,9 @@ DEPLOYMENT_EDIT_DOORS: tuple[DeploymentEditDoor, ...] = (
 #: :func:`privileges_beyond_baseline`), so a guard whose whole subject is the
 #: split has nothing to say about that deployment — including when it cannot
 #: read a render at all.
-ALL_PRIVILEGES: tuple[str, ...] = tuple(door.privilege for door in DEPLOYMENT_EDIT_DOORS)
+ALL_PRIVILEGES: tuple[str, ...] = tuple(
+    door.privilege for door in DEPLOYMENT_EDIT_DOORS if door.edits
+)
 
 # The words the SERVER accepts for `web.config_panel.enabled`
 # (`osprey.interfaces.web_terminal.config_view.coerce_config_flag`), restated rather
@@ -3449,14 +3499,11 @@ def render_capability_document(*layers: Any) -> dict[str, Any]:
             ``remove_deny`` (the render already applied it), which reduces the
             subtraction to a no-op rather than needing a separate path.
 
-    :func:`osprey.cli.build_cmd._profile_setup_patch_capable` calls this with
-    the one layer it holds, and answers a narrower question with the result
-    (may the image chown ``build/config.yml`` to the agent's user). It used to
-    assemble its own document from its own reading of the spellings, and the
-    two readings drifted: it never learned the ``claude_code.permissions:``
-    split point, so a profile that denied the setup tool that way was reported
-    capable by the container and denied by the guard. One reader is the fix —
-    the verdict already came from one predicate, and now the document does too.
+    Every caller that asks whether a render holds the setup door — the guards
+    here, the shared-render lint, the person layer — goes through this one
+    reader rather than assembling its own document, so no caller can miss a
+    spelling (the ``claude_code.permissions:`` split point included) that
+    another reads.
 
     Returns:
         A document with both lists present, ready for
@@ -3476,8 +3523,8 @@ def tier_privileges(*layers: Any) -> tuple[str, ...]:
     """The deployment-editing privileges the render these layers describe holds.
 
     The one answer behind every guard in this module and behind lint's belt
-    check: every door in :data:`DEPLOYMENT_EDIT_DOORS`, reported together so a
-    message can name what an operator actually gets.
+    check: every door in :data:`DEPLOYMENT_EDIT_DOORS` that edits, reported
+    together so a message can name what an operator actually gets.
 
     A switch door is OFF unless a layer turns it on — that is the server's
     default, so a render that never mentions a key has that door closed.
@@ -3497,6 +3544,8 @@ def tier_privileges(*layers: Any) -> tuple[str, ...]:
 
     privileges: list[str] = []
     for door in DEPLOYMENT_EDIT_DOORS:
+        if not door.edits:
+            continue
         if door.is_switch:
             open_ = False
             for layer in layers:
@@ -3539,7 +3588,7 @@ def privileges_beyond_baseline(held: Sequence[str], baseline: Sequence[str]) -> 
       belt exists to prevent.
 
     :func:`tier_privileges` answers an absolute question — can this document
-    reach the setup tool, is the Config panel live — and every way of not having
+    reach the setup tool, is the raw terminal offered — and every way of not having
     gated a surface reads as holding it, because that is the truth about the
     render. Refusing a build on that answer alone would refuse deployments that
     never drew a split: a profile without the base tier's deny floor holds the
@@ -4333,6 +4382,20 @@ def resolve_cards(
       ``container_project_dir`` is derived from the render's own
       ``/app/<project>``.
 
+    * **A person with their own settings file** (the rendered catalog lists
+      ``renders.<name>`` with ``kind: person`` and ``tier`` equal to the
+      resolved access level): ``render`` stays the access level — principals,
+      ``self``, grants, reports and ``login_tiers`` all read it — and the card
+      adds ``own_render`` (the person's name), the render it actually runs.
+      ``project``, ``container_project_dir``, ``extra_mounts`` and
+      ``seed_base`` come from the person's entry, and the image is named from
+      ``own_render`` alone: ``<registry_url>/web-terminal-<name>:<tag>`` in
+      registry mode — never the default tier's un-suffixed image, even for a
+      person on the default tier — and ``<person.project>:local`` locally. A
+      person entry bound to another access level than the roster resolves is
+      a build older than the roster: the strict path refuses it, the lenient
+      path resolves the card from its access level alone.
+
     The resolution stays total: an empty ``registry_url`` still yields a
     leading-slash image name, and :func:`render_web_terminals` is where registry
     mode without one is refused.
@@ -4374,7 +4437,9 @@ def resolve_cards(
         defaulting to ``[]``. ``seed_base`` is the catalog entry's
         ``seed_base`` (a bool; anything else is defensively coerced to
         ``True``), and ``True`` for an unresolved lenient entry — it controls whether the shared base context is prepended when
-        seeding this entry's context. Optional ``"display_name"``,
+        seeding this entry's context. An ``"own_render"`` key is added only
+        for a person who runs their own render (see above). Optional
+        ``"display_name"``,
         ``"theme"`` and ``"tour"`` keys are added — carried through from
         :func:`normalize_users` — only when the entry declared a non-empty string
         one (render emits them as ``OSPREY_WEB_APP_NAME``, ``OSPREY_WEB_THEME``
@@ -4394,11 +4459,6 @@ def resolve_cards(
     Raises:
         ValueError: See ``strict`` above.
     """
-    from osprey.deployment.web_terminals.render_naming import (
-        RENDER_KIND_TIER,
-        render_kind_conflict,
-    )
-
     entries = roster_entries(web_terminals, strict=strict, shared_titles=shared_titles)
     normalized = [entry for entry in entries if not is_app_entry(entry)]
     apps = [entry for entry in entries if is_app_entry(entry)]
@@ -4551,6 +4611,33 @@ def resolve_cards(
             resolved.append(_unresolved_entry(name, index, render_ref, render, entry))
             continue
 
+        # A person with their own settings file runs their own render, built
+        # from their access level with their group's applications: identity
+        # and knobs come from that entry, while `tier` and `render` stay the
+        # access level and the group every grant is keyed by.
+        own_render: str | None = None
+        person_entry = renders_catalog.get(name)
+        if isinstance(person_entry, dict) and person_entry.get("kind") == RENDER_KIND_PERSON:
+            person_project = person_entry.get("project")
+            if person_entry.get("tier") != render_ref:
+                if strict:
+                    raise ValueError(
+                        f"modules.web_terminals.renders[{name!r}] is built from access "
+                        f"level {person_entry.get('tier')!r}, but the roster gives {name!r} "
+                        f"{render_ref!r}; run `osprey build` so the person's render "
+                        "follows the roster"
+                    )
+            elif not isinstance(person_project, str) or not person_project:
+                if strict:
+                    raise ValueError(
+                        f"modules.web_terminals.renders[{name!r}] has no project; "
+                        "osprey build writes it for every person render"
+                    )
+            else:
+                own_render = name
+                catalog_entry = person_entry
+                project = person_project
+
         # Render-level host mounts, applied to every user of this render. A
         # non-list drops to []; individual non-string/empty entries are dropped
         # (well-formedness — the colon-part syntax — is lint's job).
@@ -4571,8 +4658,9 @@ def resolve_cards(
             seed_base = True
 
         # Only the default tier's base group takes the un-suffixed image; a
-        # derived group of the default tier is its own image like any other.
-        is_default = render == default_tier_name
+        # derived group of the default tier, and a person's own render, is its
+        # own image like any other.
+        is_default = render == default_tier_name and own_render is None
 
         if image_source == "local":
             # A render image IS its render — the render name never reaches
@@ -4586,25 +4674,24 @@ def resolve_cards(
         elif is_default:
             image = default_tier_image
         else:
-            image = f"{registry_url}/web-terminal-{render}:{image_tag}"
+            image = f"{registry_url}/web-terminal-{own_render or render}:{image_tag}"
 
         container_project_dir = f"/app/{project}"
 
-        entry_resolved = _with_optional_fields(
-            {
-                "name": name,
-                "index": index,
-                "tier": render_ref,
-                "render": render,
-                "image": image,
-                "project": project,
-                "container_project_dir": container_project_dir,
-                "extra_mounts": extra_mounts,
-                "seed_base": seed_base,
-            },
-            entry,
-        )
-        resolved.append(entry_resolved)
+        card: dict[str, Any] = {
+            "name": name,
+            "index": index,
+            "tier": render_ref,
+            "render": render,
+            "image": image,
+            "project": project,
+            "container_project_dir": container_project_dir,
+            "extra_mounts": extra_mounts,
+            "seed_base": seed_base,
+        }
+        if own_render is not None:
+            card["own_render"] = own_render
+        resolved.append(_with_optional_fields(card, entry))
 
     resolved.extend(
         _resolve_app_card(
@@ -4654,12 +4741,6 @@ def _resolve_app_card(
         ValueError: Under *strict*, when the app is also a tier or its render
             cannot be named.
     """
-    from osprey.deployment.web_terminals.render_naming import (
-        RENDER_KIND_SHARED,
-        render_kind_conflict,
-        render_project,
-    )
-
     name = app_entry["name"]
     card: dict[str, Any] = {
         "kind": app_entry["kind"],

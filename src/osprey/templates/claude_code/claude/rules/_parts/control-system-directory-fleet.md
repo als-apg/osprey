@@ -1,0 +1,2 @@
+- Which servers are down, and the fleet by host or class: `server_fleet` lists every server of the session's target with its state.
+- Whether a server is alive, and its engineer: `server_record` carries its state in "fleet"; do not read its heartbeat. "unreached" and "unknown" mean the state is not known, not that the server stopped.

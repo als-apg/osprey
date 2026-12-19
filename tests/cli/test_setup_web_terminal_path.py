@@ -79,7 +79,6 @@ BLOCK_KEY = "modules.web_terminals"
 FLOOR_KEYS = (
     "claude_code.permissions.deny",
     "web.config_panel.enabled",
-    "web.scaffold_gallery.write_enabled",
     "web.terminal",
 )
 

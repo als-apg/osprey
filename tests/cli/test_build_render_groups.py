@@ -208,6 +208,46 @@ def test_the_builds_own_lint_judges_the_group_catalog(grouped) -> None:
         assert set(groups) == set(_catalog(repo))
 
 
+@pytest.fixture(scope="module")
+def grouped_with_a_person_file(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The exemplar with the knob shown to alice, who also has a file in ``users/``."""
+    repo = _repo(tmp_path_factory.mktemp("grouped-person"))
+    _append(repo / "profile.yml", {"apps": {APP: LINE}})
+    (repo / "users").mkdir(exist_ok=True)
+    (repo / "users" / "alice.yml").write_text("skills: []\n", encoding="utf-8")
+    result = invoke_build(repo)
+    assert result.exit_code == 0, result.output
+    return repo
+
+
+def test_a_persons_own_render_carries_the_applications_of_their_group(
+    grouped_with_a_person_file: Path,
+) -> None:
+    repo = grouped_with_a_person_file
+
+    assert panel_spec_enabled(_panel(_render(repo, "alice")))
+    assert APP in _mcp_servers(repo, "alice")
+    assert _skill(repo, "alice").read_text(encoding="utf-8") == SKILL_TEXT
+    # Her tier's base render still lacks the application she alone is shown.
+    assert not panel_spec_enabled(_panel(_render(repo, "readwrite")))
+
+
+def test_the_catalog_lists_the_person_render_beside_her_group(
+    grouped_with_a_person_file: Path,
+) -> None:
+    catalog = _catalog(grouped_with_a_person_file)
+
+    project, project_path = render_project(EXEMPLAR_DIRNAME, "alice")
+    assert catalog["alice"] == {
+        "kind": "person",
+        "tier": "readwrite",
+        "project": project,
+        "project_path": project_path,
+    }
+    assert catalog[ALICE_GROUP]["kind"] == "group"
+    assert catalog[ALICE_GROUP]["cards"] == ["alice"]
+
+
 def test_validate_sees_the_builds_groups_with_a_variant_app_line(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

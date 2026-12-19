@@ -23,6 +23,7 @@ from pathlib import Path
 
 import pytest
 
+from osprey.cli.templates.claude_code import bundled_helper_text
 from osprey.registry.mcp import FRAMEWORK_AGENTS, resolve_agents, resolve_servers
 from osprey_connectors.simulation.view import VIEW_RELPATH
 from osprey_connectors.workspace import BUILD_DIR_NAME
@@ -96,15 +97,15 @@ class TestPyatSpecialistAgentCatalog:
         assert "ALS" not in description
 
     def test_the_shipped_agent_file_repeats_the_registry_description(self):
-        """One sentence, two spellings — the frontmatter and the registry.
+        """One sentence, one spelling — the registry's.
 
         The agent file's `description:` is what Claude Code itself reads when
-        choosing a subagent; the registry's is what the roster in CLAUDE.md
-        renders. Drift between them is invisible until an operator compares
-        two prompts, so it is pinned instead.
+        choosing a subagent; the registry's is what the helper roster and the
+        settings page show. The frontmatter renders the registry's line, so
+        the two cannot drift.
         """
         template = (Path(AGENT_TEMPLATE_ROOT) / "pyat-specialist.md.j2").read_text(encoding="utf-8")
-        assert FRAMEWORK_AGENTS["pyat-specialist"].description in template
+        assert 'description: "{{ agent_description("pyat-specialist") }}"' in template
 
     def test_catalog_fields(self):
         """pyat-specialist computes via mcp__python__execute — it needs the python server.
@@ -234,9 +235,7 @@ class TestPyatSpecialistAgentTemplate:
         return ctx
 
     def _render(self, tm, ctx: dict) -> str:
-        return tm.jinja_env.get_template("claude_code/claude/agents/pyat-specialist.md.j2").render(
-            **ctx
-        )
+        return bundled_helper_text(tm.jinja_env, "pyat-specialist", ctx)
 
     def test_renders_when_enabled(self, template_manager):
         ctx = self._full_ctx(enabled=True)
@@ -385,7 +384,9 @@ class TestPyatSpecialistClaudeMd:
         return ctx
 
     def _render(self, tm, ctx: dict) -> str:
-        return tm.jinja_env.get_template("claude_code/CLAUDE.md.j2").render(**ctx)
+        return tm.jinja_env.get_template(
+            "claude_code/claude/rules/_parts/helper-roster-list.md.j2"
+        ).render(**ctx)
 
     @pytest.mark.usefixtures("template_manager")
     def test_pyat_specialist_enabled_in_default_build(self):

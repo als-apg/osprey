@@ -155,6 +155,9 @@ def deployment_profiles(root: Path) -> tuple[BuildProfile, dict[str, BuildProfil
             if type(exc) is not BuildProfileError:
                 raise
             relative = layer.relative_to(root) if layer.is_relative_to(root) else layer
+            # A refusal that already opens with the file (and its line) stands.
+            if str(exc).startswith(relative.as_posix()):
+                raise
             raise BuildProfileError(f"{relative}: {exc}") from exc
     return host, tiers
 

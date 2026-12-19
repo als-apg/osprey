@@ -352,13 +352,22 @@ To turn one watchdog off, set ``enabled: false`` and rebuild. A disabled
 watchdog leaves no trace in the render. With none enabled, sessions behave as
 if the feature were not there.
 
-To pause the watchdogs of one web terminal without a rebuild:
+From a web terminal, any login can ask for that change instead of editing the
+file: under **Settings** › **Checks** › **Watchdogs**, each watchdog has a
+switch, including the ones the deployment ships switched off. Moving it
+proposes the change to ``profile.yml``, which goes to the admin as a change
+request and takes effect once the admin's pull request is merged and the
+deployment rebuilt (see :ref:`web-terminal-propose-change`).
 
-#. Open **Settings > Safety** in an admin-tier web terminal. The panel needs
-   ``web.config_panel.enabled``, which is off unless the profile or the tier
-   turns it on.
-#. Turn **Safety watchdog** off. From then on, prompts in that terminal are not
-   judged and no new hold opens.
+To pause the watchdogs of your own login without a rebuild:
+
+#. On the admin login, the one with ``web.config_panel.enabled``, open
+   **Settings** › **Checks**. Other logins have no switch.
+#. Under **Watchdogs**, on the line *Off for my login*, choose **Turn off**.
+   The switch goes by the watchdog's own name, or *Watchdogs* when several
+   run; it pauses them all. From then on, prompts in that terminal are not
+   judged and no new hold opens (:ref:`web-terminal-live-switches`). A
+   watchdog that is off in this build has no switch.
 
 The switch has these limits:
 
@@ -368,7 +377,9 @@ The switch has these limits:
 - When the terminal cannot take a prompt, the hook judges the prompt itself,
   so that prompt is still judged and can still open a hold.
 - Holds that are already open stay until an operator answers.
-- The move is audited, and a restart turns the watchdogs back on.
+- The move is audited. Where the switches live in the terminal process (a
+  single-user deployment), a restart turns the watchdogs back on; elsewhere
+  they stay off until turned back on or the hours you gave run out.
 
 .. note::
 

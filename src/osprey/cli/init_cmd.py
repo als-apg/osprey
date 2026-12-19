@@ -1602,14 +1602,13 @@ def init(
             phase.step(f"settings and data from preset {preset}")
 
             name = materialized.profile_name
-            # Read from the profile that was written rather than from the preset
-            # name, and read through the same test `profile_cmd` seeds the
-            # directory on, so the README names `agent/rules/` exactly where a repo has
+            # Read from the repo that was written rather than from the preset
+            # name, so the README names `agent/rules/` exactly where a repo has
             # one. Imported here, not at module scope: `osprey --help` must not
             # pull in the build pipeline (TR-2).
-            from .build_persistence import selects_facility_rule
+            from .build_persistence import FACILITY_RULE_RELPATH
 
-            facility_rule = selects_facility_rule(materialized.resolved.rules)
+            facility_rule = (target / FACILITY_RULE_RELPATH).is_file()
             # Driven off the table rather than four calls written out: the set of
             # files this command authors and the set the --force promise names are
             # then the same object, not two lists that agree today. The README is

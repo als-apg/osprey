@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import shutil
 from pathlib import Path
 from typing import Any
@@ -214,11 +215,17 @@ def _access(repo: Path, render: str) -> frozenset[str] | None:
 BUILD_MANIFEST = ".osprey-manifest.json"
 
 
+#: The file a render records each setting's source in.
+SETTINGS_SOURCES = "settings-sources.json"
+
+
 def _tree(repo: Path, render: str) -> dict[str, bytes]:
     """Every file a render holds, by relative path, with the repo's path written ``<repo>``.
 
     A render names its repo's absolute path (permission rules, data paths), and
-    two builds live in two directories.
+    two builds live in two directories. The settings sources name the line of
+    ``profile.yml`` each key was set on, and the app line under test moves those
+    lines, so each source is compared by its file alone.
     """
     directory = _render_dir(repo, render)
     roots = sorted({str(repo), str(repo.resolve())}, key=len, reverse=True)
@@ -229,6 +236,8 @@ def _tree(repo: Path, render: str) -> dict[str, bytes]:
         content = path.read_bytes()
         for root in roots:
             content = content.replace(root.encode(), b"<repo>")
+        if path.name == SETTINGS_SOURCES:
+            content = re.sub(rb'("[^"\n]+\.yml):\d+"', rb'\1"', content)
         tree[str(path.relative_to(directory))] = content
     return tree
 
