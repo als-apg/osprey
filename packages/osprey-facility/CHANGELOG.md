@@ -18,6 +18,21 @@ and folded into the `[Unreleased]` section below when a release is cut:
 
 ## [Unreleased]
 
+## [2026.12.5] - 2026-12-19
+
+### Changed
+
+- The package requires `osprey-connectors` 2026.12.4 or newer, the floor the framework states.
+
+### Added
+
+- A seed may state `alarm_limits`, the `warning` and `alarm` limits of a float
+  channel, each `[low, high]` with either side null. The build checks their shape
+  and carries them into the simulator view.
+- A seed may state `stream` on a waveform channel (`rate_hz`, and optionally the
+  bool channel `enable`) and `counts` on an int channel. The build refuses a
+  `rate_hz` above 2 on a waveform of more than 100,000 elements.
+
 ## [2026.12.4] - 2026-12-17
 
 ### Added
