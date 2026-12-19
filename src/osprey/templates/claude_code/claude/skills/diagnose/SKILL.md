@@ -58,6 +58,10 @@ Some errors need a human operator's attention:
   above); `reached` — the target answers and only this channel is silent, so name the
   channel; `unmeasured` — say the channel did not answer and that the target's state is
   unmeasured. Do not read further channels to decide it.
+  When the envelope also states that the channel directory does not list the name
+  (`details.channel_directory`), the name is probably not a channel: use one of the listed
+  names it offers if one is the channel meant, otherwise look the channel up, before
+  reporting the channel as silent.
 - **Any other service unreachable** (a bridge, the gallery, a search or graph store) → Name
   that service. Suggest the operator check it; it is not a control-room matter.
 - **Repeated write failures** → Hardware may be in a fault state or in local control mode.
