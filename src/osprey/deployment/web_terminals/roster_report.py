@@ -40,6 +40,7 @@ from osprey.deployment.web_terminals.render_naming import RENDER_KIND_PERSON
 from osprey.deployment.web_terminals.roster import (
     entry_is_shared,
     is_app_entry,
+    is_card_member,
     resolve_access_principals,
     resolve_cards,
 )
@@ -97,12 +98,21 @@ def _principals(entry: Mapping[str, Any]) -> list[str]:
 
 
 def _opened_by(principals: list[str]) -> str:
-    """The principals in words, for the table's last column."""
+    """The principals in words, for the table's last column.
+
+    A bare card-name member is printed as the card name it is.
+    """
     words = {"roster": "any roster login", "self": "self"}
     return ", ".join(words.get(member, member) for member in principals)
 
 
-def _may_open(person: Mapping[str, Any], card: Mapping[str, Any], *, claim: str) -> bool:
+def _may_open(
+    person: Mapping[str, Any],
+    card: Mapping[str, Any],
+    *,
+    claim: str,
+    method: str | None = None,
+) -> bool:
     """Whether a person on the roster may open a card, under the sidecar's rules."""
     identity = person.get("identity") or person["name"]
     for member in card["access"]:
@@ -111,11 +121,21 @@ def _may_open(person: Mapping[str, Any], card: Mapping[str, Any], *, claim: str)
         if member == "self" and person["name"] == card["name"]:
             return True
         # The render spells a tier out as its people's identities, so a person
-        # without one is admitted by nothing it expands to.
+        # without one is admitted by nothing it expands to. A tier is the
+        # card's tier, never its render: a card on a derived group keeps it.
         if (
             member.startswith(_TIER_PREFIX)
             and person.get("identity")
-            and person.get("render") == member[len(_TIER_PREFIX) :]
+            and person.get("tier") == member[len(_TIER_PREFIX) :]
+        ):
+            return True
+        # A bare card name admits the person whose card it is. The render
+        # spells it as that person's identity: the roster name under
+        # password, the oidc_subject under oidc, nobody under any other method.
+        if (
+            is_card_member(member)
+            and member == person["name"]
+            and (method == "password" or (method == "oidc" and person.get("identity")))
         ):
             return True
         if member.startswith(_USER_PREFIX) and same_identity(
@@ -194,6 +214,7 @@ def build_roster_report(
                 "display_name": entry.get("display_name"),
                 "identity": entry.get("oidc_subject"),
                 "control_identity": entry.get("control_identity"),
+                "tier": entry.get("tier"),
                 "render": render,
                 "writes": _render_writes(repo_root, _as_dict(catalog.get(render or ""))),
                 "port": port,
@@ -208,7 +229,9 @@ def build_roster_report(
     for card in cards:
         if card["kind"] != "user" or card["shared"]:
             continue
-        opens = [other["name"] for other in cards if _may_open(card, other, claim=claim)]
+        opens = [
+            other["name"] for other in cards if _may_open(card, other, claim=claim, method=method)
+        ]
         people.append(
             {
                 "name": card["name"],
@@ -219,7 +242,8 @@ def build_roster_report(
             }
         )
 
-    used = {card["render"] for card in cards}
+    # A tier is used when a card runs it, on its base render or a derived group.
+    used = {card["tier"] for card in cards}
     used.add(_as_dict(_as_dict(config.get("services")).get("dispatch_worker")).get("tier"))
     unused_tiers = sorted(
         name

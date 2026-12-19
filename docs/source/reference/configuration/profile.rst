@@ -236,11 +236,13 @@ Profile YAML reference
      - ``{}``
      - The applications the deployment runs, by name; each one's files live in
        ``apps/<name>/`` beside the profile or in an installed package (see
-       :doc:`/how-to/apps/index`). In
-       a login file, which of them the login's card shows, and with
-       ``apps.<name>.access`` who on that login sees and opens the panel, in a
-       shared roster card's words; absent, every user of the login. The tier
-       alone decides writes.
+       :doc:`/how-to/apps/index`). ``apps.<name>.shown`` lists the members
+       the application is shown to: ``host``, ``roster``, ``tier:<tier>``, a
+       card name, ``user:<id>``; ``[]`` is nobody, and with no line it is
+       shown on the host and under ``lists: add``. ``panel_hidden`` and
+       ``access`` map members to ``true``/``false`` and to an access set.
+       Root profile only; a login file carries no ``apps:``
+       (:ref:`how-to-apps-logins`). The tier alone decides writes.
    * - ``lists``
      - string
      - ``add``

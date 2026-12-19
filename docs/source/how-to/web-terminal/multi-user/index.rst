@@ -437,7 +437,8 @@ Pull the terminal images from a registry
 
 With ``image_source: registry`` (the value whenever the key is unset),
 ``osprey up`` builds no terminal image. It pulls one image per render (each
-login the roster or ``shared:`` uses), under names it derives itself.
+login the roster or ``shared:`` uses, and each card's own render), under names
+it derives itself.
 
 .. list-table::
    :header-rows: 1
@@ -446,7 +447,7 @@ login the roster or ``shared:`` uses), under names it derives itself.
      - Image
    * - The ``default_tier``
      - ``<registry.url>/web-terminal:<tag>``
-   * - Every other login, shared ones included
+   * - Every other render, shared logins and cards' own renders included
      - ``<registry.url>/web-terminal-<render>:<tag>``
    * - A person with a file in ``users/``
      - ``<registry.url>/web-terminal-<name>:<tag>``
@@ -454,8 +455,11 @@ login the roster or ``shared:`` uses), under names it derives itself.
      - ``<registry.url>/<project_name>-auth:<tag>``
 
 ``<render>`` is the login's file name (``tiers/<name>.yml``), not its
-``project``; a person's ``<name>`` is their person file's, which is their
-roster name. The build derives the ``project`` as
+``project``. A card's own render is named after the tier and the
+application, such as ``readonly-corrector-trim`` (:ref:`how-to-apps-logins`),
+and takes the suffixed image even on the ``default_tier``. A person's
+``<name>`` is their person file's, which is their roster name. The build
+derives the ``project`` as
 ``<project_name>-<render>`` from the profile's ``project_name:``.
 A login whose image is built elsewhere states its ``project``, the
 project the image was built from, in its own file (and may state its
@@ -490,15 +494,32 @@ Build the deployment's image first, from ``build/.image/<project_name>``, then
 each login's image from its own context, ``build/.image/<project_name>-<render>``,
 naming the deployment's image in a build argument. These are the same builds
 ``image_source: local`` runs as ``<project_name>:local`` and
-``<project_name>-<render>:local``:
+``<project_name>-<render>:local``.
+
+``osprey profile renders --json`` lists every render with its ``project`` and
+the ``registry_image`` to push it under, the host first. It reads the
+repository only, so the pipeline can take the list before ``osprey build``;
+set every variable ``image_tag`` names first, or the command refuses:
 
 .. code-block:: bash
 
-   docker build -t "$DEPLOYMENT_IMAGE" \
+   export TAG=2026.09.1                      # each variable image_tag names
+   osprey profile renders --json > renders.json
+   osprey build
+   deployment_image=$(jq -r '.[] | select(.kind == "host") | .registry_image' renders.json)
+   docker build -t "$deployment_image" \
      -f build/.image/demo/build/Dockerfile build/.image/demo
-   docker build -t "$REGISTRY/web-terminal-readwrite:$TAG" \
-     --build-arg OSPREY_DEPLOYMENT_IMAGE="$DEPLOYMENT_IMAGE" \
-     -f build/.image/demo-readwrite/build/Dockerfile build/.image/demo-readwrite
+   docker push "$deployment_image"
+   jq -r '.[] | select(.kind != "host") | "\(.project) \(.registry_image)"' renders.json |
+     while read -r project image; do
+       docker build -t "$image" \
+         --build-arg OSPREY_DEPLOYMENT_IMAGE="$deployment_image" \
+         -f "build/.image/$project/build/Dockerfile" "build/.image/$project"
+       docker push "$image"
+     done
+
+The list follows the roster and the ``shown`` lines, so a render added for a
+named card is built and pushed without a pipeline edit.
 
 A login's image holds only its own render on top of the deployment's, so the
 registry stores the shared layers once per build rather than once per login.

@@ -935,6 +935,104 @@ def refuse_retired_gallery_write_key(raw: dict[str, Any], source: str) -> None:
     )
 
 
+@dataclass(frozen=True)
+class RetiredAppLine:
+    """One retired spelling of an ``apps.<name>`` key, and what replaces it.
+
+    Attributes:
+        problem: What is written and what it is now, as a clause.
+        command_line: The ``--set`` pair to pass instead, as a clause.
+    """
+
+    problem: str
+    command_line: str
+
+
+#: What ``osprey init --revalidate`` does to a retired app key.
+RETIRED_APP_LINE_FIX = "rewrite it on the application's line in profile.yml, keeping who sees what"
+
+
+def retired_app_line_spellings(raw: dict[str, Any]) -> list[RetiredAppLine]:
+    """Every retired ``apps.<name>`` spelling of one document, in order.
+
+    A boolean ``shown`` or ``panel_hidden`` and a list (or bare word) ``access``
+    are the spellings of the login-file selection: one value for one render.
+    The deployment's line keys each of them by members instead.
+
+    Args:
+        raw: One raw profile mapping; not changed.
+
+    Returns:
+        The retired spellings; empty when there is none.
+    """
+    apps = raw.get("apps")
+    if not isinstance(apps, dict):
+        return []
+    found: list[RetiredAppLine] = []
+    for name, entry in apps.items():
+        if not isinstance(entry, dict):
+            continue
+        shown = entry.get("shown")
+        if isinstance(shown, bool):
+            found.append(
+                RetiredAppLine(
+                    f"`apps.{name}.shown: {str(shown).lower()}` is retired; `shown` is the "
+                    "list of members the application is shown to, in the deployment's "
+                    f"profile.yml: write `[host, ...]` with `host` to keep {name} on the host "
+                    "render, then the `tier:<tier>`, `roster`, `user:<id>` or card names "
+                    "that see it, or `[]` for nobody",
+                    f"pass `apps.{name}.shown=[host, tier:<tier>]` with the members instead",
+                )
+            )
+        panel_hidden = entry.get("panel_hidden")
+        if isinstance(panel_hidden, bool):
+            found.append(
+                RetiredAppLine(
+                    f"`apps.{name}.panel_hidden: {str(panel_hidden).lower()}` is retired; "
+                    "`panel_hidden` is a mapping from member to true or false, e.g. "
+                    "`{host: true, tier:admin: false}`",
+                    f"pass `apps.{name}.panel_hidden.<member>=true` instead",
+                )
+            )
+        access = entry.get("access")
+        if isinstance(access, list | str):
+            found.append(
+                RetiredAppLine(
+                    f"`apps.{name}.access: {access!r}` is retired; `access` is a mapping from "
+                    "member to the access set its cards open the panel with, e.g. "
+                    "`{tier:admin: [self], alice: [user:bob@example.org]}`",
+                    f"pass `apps.{name}.access.<member>=[...]` instead",
+                )
+            )
+    return found
+
+
+def refuse_retired_app_lines(raw: dict[str, Any], source: str) -> None:
+    """Refuse a retired ``apps.<name>`` spelling (:func:`retired_app_line_spellings`).
+
+    Run on each document before any merge, so a retired spelling in a variant
+    overlay or an ``extends:`` base is refused even where a later layer
+    replaces the key.
+
+    Args:
+        raw: One raw profile mapping; not changed.
+        source: How to name the document in the error.
+
+    Raises:
+        BuildProfileError: On the first retired spelling, naming its
+            replacement and ``osprey init --revalidate``.
+    """
+    found = retired_app_line_spellings(raw)
+    if found:
+        raise RetiredSpellingError(
+            source,
+            found[0].problem,
+            hand_fix="write the line by hand",
+            revalidate=RETIRED_APP_LINE_FIX,
+            command_line=found[0].command_line,
+        )
+
+
 def refuse_retired_spellings(raw: dict[str, Any], source: str) -> None:
     """Every refusal of a retired spelling one document can carry.
 
@@ -956,6 +1054,7 @@ def refuse_retired_spellings(raw: dict[str, Any], source: str) -> None:
     refuse_retired_approval_policies(raw, source)
     refuse_retired_write_tools(raw, source)
     refuse_retired_gallery_write_key(raw, source)
+    refuse_retired_app_lines(raw, source)
     refuse_config_server_spellings(raw, source)
 
 

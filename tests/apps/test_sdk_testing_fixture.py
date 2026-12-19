@@ -125,6 +125,17 @@ def test_the_build_renders_one_config_per_login_with_its_write_ceiling(rendered)
     assert writes == {"operator": "asked", "viewer": "never"}
 
 
+def test_the_render_map_is_read_from_the_repository_without_web_terminals(rendered) -> None:
+    # The synthetic deployment runs no web terminals, so its build writes no
+    # render catalog; the map is computed from the repository's render groups.
+    _deployment, tree = rendered
+
+    host = yaml.safe_load((tree.build_dir / "config.yml").read_text(encoding="utf-8"))
+    assert "renders" not in ((host.get("modules") or {}).get("web_terminals") or {})
+    for login, path in tree.configs.items():
+        assert path.is_file(), login
+
+
 def test_the_render_holds_the_facility_and_the_applications_skill(rendered) -> None:
     _deployment, tree = rendered
 

@@ -241,3 +241,23 @@ def test_every_refused_person_is_reported() -> None:
     assert len(errors) == 2
     assert any("users/bob.yml" in e for e in errors)
     assert any("users/zed.yml" in e for e in errors)
+
+
+def test_person_named_like_a_render_group_is_refused() -> None:
+    """A person's render and a derived group's would share one directory."""
+    from osprey.cli.build_profile_person_binding import bind_person_files
+
+    levels, errors = bind_person_files(
+        _files("narrow-knob"),
+        _terminals(["narrow-knob"]),
+        tier_stems=_TIERS,
+        app_renders=(),
+        group_renders={"narrow-knob"},
+    )
+
+    assert levels == {}
+    assert errors == [
+        "users/narrow-knob.yml: 'narrow-knob' would render to build/<project>-narrow-knob, "
+        "which the render group 'narrow-knob' already renders to (same render and image "
+        "name). Rename one of the two."
+    ]

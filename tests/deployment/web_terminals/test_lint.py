@@ -797,10 +797,6 @@ def test_lint_empty_access_list_is_an_error() -> None:
         # refuses it by name — "not supported yet" is a different instruction to
         # an operator than "unknown prefix".
         pytest.param("group:operators", "not supported yet", id="group-prefix"),
-        # Only `self` and `roster` are written bare. A word that names no kind at
-        # all is the slip a reader of the shorthands makes, so the refusal says
-        # which members carry a prefix rather than only that this one is wrong.
-        pytest.param("everyone", "names no principal kind", id="bare-word"),
         # `user:` members that name no usable identity.
         # No identity claim holds a value with a space in it, and the member is
         # compared byte-exact — so a pasted display name never matches anybody, and
@@ -835,6 +831,43 @@ def test_lint_an_unusable_access_member_is_an_error(member: str, reason: str) ->
     assert len(offenders) == 1
     assert f"'{member}'" in offenders[0].message
     assert reason in offenders[0].message
+
+
+def test_lint_a_bare_word_naming_no_card_is_an_error() -> None:
+    """A bare word is a card name; one that names no card in the roster admits
+    nobody, so lint refuses it with the word quoted, as the render does."""
+    # Arrange
+    config = copy.deepcopy(_CLEAN_CONFIG)
+    config["modules"]["web_terminals"]["users"] = [
+        {"name": "alice", "index": 0, "access": ["everyone"]}
+    ]
+
+    # Act
+    findings = lint_web_terminals(config)
+
+    # Assert
+    offenders = [f for f in _errors(findings) if f.code == "web_terminals.unknown_card_member"]
+    assert len(offenders) == 1
+    assert "'everyone'" in offenders[0].message
+    assert "no card in the roster" in offenders[0].message
+
+
+def test_lint_a_bare_word_naming_a_card_is_clean() -> None:
+    """A bare word that names another card admits that card's person."""
+    # Arrange
+    config = copy.deepcopy(_CLEAN_CONFIG)
+    config["modules"]["web_terminals"]["users"] = [
+        {"name": "alice", "index": 0, "access": ["self", "bob"]},
+        {"name": "bob", "index": 1},
+    ]
+
+    # Act
+    findings = lint_web_terminals(config)
+
+    # Assert
+    codes = {f.code for f in _errors(findings)}
+    assert "web_terminals.unknown_card_member" not in codes
+    assert "web_terminals.invalid_user_access" not in codes
 
 
 def test_lint_non_string_access_member_is_an_error() -> None:

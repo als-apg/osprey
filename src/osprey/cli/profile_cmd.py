@@ -228,13 +228,15 @@ def card(as_json: bool, repo: Path | None) -> None:
 )
 @repo_option
 def panels(as_json: bool, html_path: Path | None, repo: Path | None) -> None:
-    """Show which login shows which panel.
+    """Show which render shows which panel.
 
-    One row per panel, one column per login: the deployment's own profile and
-    every file under tiers/. A cell says whether the panel is the tab the login
-    opens on, a tab on its sidebar, only in its panel menu, or not there. Read
-    off the resolved profile of each login, the way the build reads it —
-    nothing is built, started, or probed.
+    One row per panel, one column per render: the host (the deployment's own
+    profile), then each render group — a tier's base group, and each group
+    derived from it for the cards an apps: line shows something different. A
+    cell says whether the panel is the tab the render opens on, a tab on its
+    sidebar, only in its panel menu, or not there. Read off the resolved
+    profiles the way the build reads them — nothing is built, started, or
+    probed.
 
     With --json, the same table as one document on stdout, each cell naming the
     file whose line decides it. With --html, a page of the table where
@@ -280,6 +282,69 @@ def panels(as_json: bool, html_path: Path | None, repo: Path | None) -> None:
         if html_path is not None:
             reporter.echo("")
             reporter.echo(f"wrote {html_path}")
+
+
+@profile.command(name="renders")
+@click.option(
+    "--json",
+    "as_json",
+    is_flag=True,
+    help="Emit the list as a single JSON array on stdout (machine-readable)",
+)
+@repo_option
+def renders(as_json: bool, repo: Path | None) -> None:
+    """List every render a build makes, with the images it needs.
+
+    One row per render: the host (the deployment's own profile), each tier's
+    base group, each group derived for cards whose apps differ, and each
+    shared login. Each row names the render's kind, tier, cards, project,
+    build context, local image and registry image. Computed from the repo —
+    no build/ is needed and nothing is built, started, or probed.
+
+    A facility CI reads --json to build each render's image from its build
+    context and push it under the registry image named here; the names are
+    the ones osprey build and osprey up use, so what CI pushes is what the
+    deployment pulls. The --json array is stable: one object per render with
+    the keys name, kind, tier, cards, project, build_context, local_image and
+    registry_image.
+
+    image_tag may reference environment variables (${TAG}); set them as for
+    the build, or the command refuses.
+
+    Examples:
+
+    \b
+      $ osprey profile renders
+      $ osprey profile renders --json --repo ~/deployments/my-assistant
+    """
+    import json
+    from contextlib import nullcontext
+
+    from osprey.repo_retired import deployment_root
+
+    from .main import lifecycle_reporter
+    from .output import machine_mode
+    from .phase_reporter import current_reporter
+    from .profile_renders import format_render_rows, render_rows
+
+    # The same split the card makes: `--json` is a document on stdout and gets
+    # no reporter; the plain table goes through the reporter.
+    with (
+        machine_mode() if as_json else nullcontext(),
+        nullcontext() if as_json else lifecycle_reporter(),
+    ):
+        repo_root = deployment_root(repo)
+        try:
+            rows = render_rows(repo_root)
+        except BuildProfileError as e:
+            raise click.ClickException(f"Cannot list the renders: {e}") from e
+
+        if as_json:
+            click.echo(json.dumps(rows))
+            return
+        reporter = current_reporter()
+        for line in format_render_rows(rows):
+            reporter.echo(line)
 
 
 # The framework template tree's own directory of the generic context baseline.

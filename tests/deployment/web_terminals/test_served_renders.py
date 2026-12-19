@@ -352,11 +352,11 @@ def test_known_role_and_dispatch_tiers_are_clean() -> None:
 
 def test_build_lint_view_writes_the_dispatch_tier_where_the_build_does() -> None:
     # Act
-    view = build_lint_view(None, {"x": 1}, None, dispatch_tier="readonly")
+    view = build_lint_view(None, {"x": 1}, None, dispatch_tier="readonly", groups=())
 
     # Assert
     assert view["services.dispatch_worker.tier"] == "readonly"
-    assert "services.dispatch_worker.tier" not in build_lint_view(None, {"x": 1}, None)
+    assert "services.dispatch_worker.tier" not in build_lint_view(None, {"x": 1}, None, groups=())
 
 
 def test_profile_validation_names_a_dispatch_tier_with_no_tier_file(tmp_path: Path) -> None:
@@ -375,10 +375,10 @@ def test_profile_validation_names_a_dispatch_tier_with_no_tier_file(tmp_path: Pa
 
     # Act
     errors = deploy_aware_config_errors(
-        None, config, profile_root=tmp_path, project_name="demo", dispatch_tier="ghost"
+        None, config, profile_root=tmp_path, project_name="demo", dispatch_tier="ghost", groups=()
     )
     clean = deploy_aware_config_errors(
-        None, config, profile_root=tmp_path, project_name="demo", dispatch_tier="viewer"
+        None, config, profile_root=tmp_path, project_name="demo", dispatch_tier="viewer", groups=()
     )
 
     # Assert

@@ -14,7 +14,9 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+import yaml
 
+from osprey.apps.loader import check_deployment
 from osprey.cli.build_profile_document import RetiredSpellingError
 from osprey.cli.build_profile_load import load_person_document
 from osprey.cli.build_profile_person import (
@@ -385,7 +387,7 @@ def test_skill_is_shipped(tmp_path: Path) -> None:
 
 def test_deployment_without_apps_adds_nothing(tmp_path: Path) -> None:
     root = _deployment(tmp_path)
-    assert access_level_apps(root, "readonly") == AccessLevelApps()
+    assert access_level_apps(check_deployment(root), "readonly") == AccessLevelApps()
 
 
 APP_DEPLOYMENT = Path(__file__).parents[1] / "config" / "application_deployment"
@@ -396,12 +398,37 @@ def test_shown_panel_app_serves_its_tools_to_the_access_level(tmp_path: Path) ->
     shutil.copytree(APP_DEPLOYMENT, root)
     (root / "tiers").mkdir()
     (root / "tiers" / "readonly.yml").write_text("name: Readonly\n", encoding="utf-8")
-    apps = access_level_apps(root, "readonly")
+    apps = access_level_apps(check_deployment(root), "readonly")
     assert apps.panels == frozenset({"gauge"})
     assert apps.servers["gauge"]["condition"] == "panel:gauge"
     render = access_level_profile(root, root / "tiers" / "readonly.yml")
     assert "gauge_read" in served_tools(render, apps)
     assert "gauge_read" not in served_tools(render, replace(apps, panels=frozenset()))
+
+
+def test_an_app_shown_to_one_card_serves_its_tools_to_that_cards_group_only(
+    tmp_path: Path,
+) -> None:
+    """A person is judged with the applications of their card's render group."""
+    root = tmp_path / "deployment"
+    shutil.copytree(APP_DEPLOYMENT, root)
+    (root / "tiers").mkdir()
+    (root / "tiers" / "readonly.yml").write_text("name: Readonly\n", encoding="utf-8")
+    profile = yaml.safe_load((root / "profile.yml").read_text(encoding="utf-8"))
+    profile["apps"]["gauge"]["shown"] = ["alice"]
+    profile["config"]["modules.web_terminals"] = {
+        "enabled": True,
+        "default_tier": "readonly",
+        "users": [{"name": "alice", "index": 0}, {"name": "bob", "index": 1}],
+    }
+    (root / "profile.yml").write_text(yaml.safe_dump(profile, sort_keys=False), encoding="utf-8")
+    deployment = check_deployment(root)
+
+    group = deployment.card_render["alice"]
+    assert group != "readonly"
+    assert deployment.card_render["bob"] == "readonly"
+    assert access_level_apps(deployment, group).panels == frozenset({"gauge"})
+    assert access_level_apps(deployment, "readonly").panels == frozenset()
 
 
 # --- write ceiling and deployment-editing doors -----------------------------

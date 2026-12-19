@@ -164,7 +164,7 @@ def test_an_undeclared_write_looking_tool_is_an_error_naming_the_list() -> None:
 
     (error,) = [
         e
-        for e in deploy_aware_config_errors(None, {}, mcp_servers=servers)
+        for e in deploy_aware_config_errors(None, {}, mcp_servers=servers, groups=())
         if "mcp_servers.magnets" in e
     ]
 
@@ -413,7 +413,7 @@ def test_an_undeclared_tool_names_the_spelling_its_server_is_declared_in() -> No
         }
     }
 
-    (error,) = [e for e in deploy_aware_config_errors(None, config) if "`ramp`" in e]
+    (error,) = [e for e in deploy_aware_config_errors(None, config, groups=()) if "`ramp`" in e]
 
     assert "config.claude_code.servers.mag.writes" in error
     assert "mcp_servers.mag" not in error

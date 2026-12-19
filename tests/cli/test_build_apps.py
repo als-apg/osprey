@@ -67,12 +67,8 @@ TIERS = ("asked", "allowed", "never")
 
 
 def _quiet_login(tier: str) -> str:
-    """A login file at *tier* showing nothing of the deployment's applications."""
-    return (
-        f"name: Quiet {tier}\n"
-        f"config:\n  control_system.writes: {tier}\n"
-        "apps:\n  knob:\n    shown: false\n"
-    )
+    """A login file at *tier*; the profile's ``apps.knob.shown`` line leaves it out."""
+    return f"name: Quiet {tier}\nconfig:\n  control_system.writes: {tier}\n"
 
 
 def _knob(**changes: Any) -> dict[str, Any]:
@@ -416,6 +412,16 @@ def roster_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
         repo,
         {
             "knob": {
+                # The host, the roster tiers, the asker and the shared logbook
+                # see it; the quiet logins and the other shared logins do not.
+                "shown": [
+                    "host",
+                    "tier:readwrite",
+                    "tier:readonly",
+                    "tier:admin",
+                    "tier:asker",
+                    "logbook",
+                ],
                 "config": {"gain": 3},
                 "services": {"knob": {"env": ["KNOB_EXTRA"]}},
             }
@@ -426,9 +432,7 @@ def roster_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
     (repo / "tiers" / "asker.yml").write_text(
         "name: Asker\nconfig:\n  control_system.writes: asked\n", encoding="utf-8"
     )
-    # A shared login showing the application, which it can never arm.
-    with (repo / "tiers" / "logbook.yml").open("a", encoding="utf-8") as logbook:
-        logbook.write("\napps:\n  knob:\n    shown: true\n")
+    # The shared logbook shows the application (its line above), but never arms it.
     # A directory the profile does not list: reported, not built.
     _write_app(
         repo,

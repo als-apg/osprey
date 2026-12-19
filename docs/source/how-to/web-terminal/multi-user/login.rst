@@ -446,6 +446,15 @@ other set is written as a list.
        each of those logins' ``oidc_subject``, so it follows the roster and
        needs ``method: oidc``; a tier no login with an ``oidc_subject`` runs is
        a build error.
+   * - a card name
+     - The person on that roster card: their ``oidc_subject`` under
+       ``method: oidc``, their roster name under ``method: password``. The
+       entry's own name is ``self``. A name the roster does not carry is a
+       build error; a shared login's name admits nobody.
+
+``self``, ``roster`` and ``host`` are words of this grammar and of an
+application's ``shown`` line (:ref:`how-to-apps-logins`), so no roster entry or
+shared login may take one as its name.
 
 A shared login takes the same set. List the login by name to open it to the
 whole roster, or as a mapping to name who may open it. ``user:`` members need

@@ -27,6 +27,7 @@ from osprey.cli.build_profile_model import (
     render_key_errors,
 )
 from osprey.cli.derived_keys import derived_key_errors
+from osprey.cli.profile_root import layer_files
 from osprey.deployment.web_terminals.render_naming import (
     derived_renders,
     render_project,
@@ -45,6 +46,18 @@ def layer_repo(tmp_path: Path) -> Path:
     (tmp_path / "tiers" / "readonly.yml").write_text("name: Read-Only\n", encoding="utf-8")
     (tmp_path / "tiers" / "logbook.yml").write_text("name: Logbook\nlists: own\n", encoding="utf-8")
     return tmp_path
+
+
+def _groups(repo: Path) -> tuple:
+    """One cardless base group per login file of *repo*, as the build derives them."""
+    from osprey.deployment.web_terminals.render_groups import EffectiveResult, RenderGroup
+
+    return tuple(
+        RenderGroup(
+            path.stem, path.stem, True, EffectiveResult(path.stem, "never", "person", (), ()), ()
+        )
+        for _kind, path in layer_files(repo)
+    )
 
 
 def _rewrite_profile(repo: Path, old: str, new: str) -> None:
@@ -100,14 +113,20 @@ class TestTheRenderCatalog:
 
     def test_derived_keys_cover_build_profile_entries_only(self, layer_repo):
         """One projection entry per login file, and nothing else."""
-        assert derived_renders(_CATALOG, "demo", layer_repo) == {
+        assert derived_renders(_CATALOG, "demo", layer_repo, groups=_groups(layer_repo)) == {
             "modules.web_terminals.renders.logbook": {
                 "kind": "tier",
+                "tier": "logbook",
+                "cards": [],
+                "build_profile": "tiers/logbook.yml",
                 "project": "demo-logbook",
                 "project_path": "build/demo-logbook",
             },
             "modules.web_terminals.renders.readonly": {
                 "kind": "tier",
+                "tier": "readonly",
+                "cards": [],
+                "build_profile": "tiers/readonly.yml",
                 "project": "demo-readonly",
                 "project_path": "build/demo-readonly",
             },
@@ -116,10 +135,10 @@ class TestTheRenderCatalog:
     def test_a_render_with_the_module_off_derives_nothing(self, layer_repo):
         """A render's own render inherits the stack with the module disabled."""
         render_view = {**_CATALOG, "modules.web_terminals.enabled": False}
-        assert derived_renders(render_view, "demo", layer_repo) == {}
+        assert derived_renders(render_view, "demo", layer_repo, groups=_groups(layer_repo)) == {}
 
     def test_no_repo_derives_nothing(self):
-        assert derived_renders(_CATALOG, "demo", None) == {}
+        assert derived_renders(_CATALOG, "demo", None, groups=()) == {}
 
     @pytest.mark.parametrize("key", ["project", "project_path"])
     def test_a_spelled_render_key_is_refused_for_a_built_render(self, key):
@@ -133,13 +152,18 @@ class TestTheRenderCatalog:
         assert render_key_errors(_CATALOG) == []
 
     def test_the_lint_view_carries_the_derived_keys_and_the_root_name(self, layer_repo):
-        view = build_lint_view(None, _CATALOG, "demo", profile_root=layer_repo)
+        view = build_lint_view(
+            None, _CATALOG, "demo", groups=_groups(layer_repo), profile_root=layer_repo
+        )
         assert view["project_name"] == "demo"
         assert view["modules.web_terminals.renders.readonly"]["project"] == "demo-readonly"
         assert view["modules.web_terminals.renders.logbook"]["project"] == "demo-logbook"
 
     def test_the_lint_view_derives_nothing_without_a_name(self, layer_repo):
-        assert build_lint_view(None, _CATALOG, None, profile_root=layer_repo) == _CATALOG
+        groups = _groups(layer_repo)
+        assert build_lint_view(None, _CATALOG, None, groups=groups, profile_root=layer_repo) == (
+            _CATALOG
+        )
 
 
 class TestTheBuild:

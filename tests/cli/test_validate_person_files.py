@@ -15,6 +15,7 @@ from types import SimpleNamespace
 import pytest
 from click.testing import CliRunner
 
+from osprey.apps.loader import check_deployment
 from osprey.cli.build_profile import resolve_build_document
 from osprey.cli.build_profile_load import load_person_document
 from osprey.cli.build_profile_person import (
@@ -167,7 +168,7 @@ def test_rule_inputs_equal_the_builds(tmp_path: Path) -> None:
     tier = root / "tiers" / "readonly.yml"
     host = resolve_build_document(root / "profile.yml", None).profile
     shared = SimpleNamespace(repo_root=root, profile_overlays=(), staging_runs=True)
-    _project, build_render = _layer_render(shared, tier, project_name="pl", host_profile=host)
+    build_render = _layer_render(shared, tier, host_profile=host)
 
     tier_render, apps = person_rule_inputs(root, "readonly", ())
 
@@ -178,7 +179,7 @@ def test_rule_inputs_equal_the_builds(tmp_path: Path) -> None:
         assert tier_render.is_layer == render.is_layer
         assert tier_render.excluded_artifacts == render.excluded_artifacts
         assert tier_render.document.raw == render.document.raw
-    assert apps == access_level_apps(root, "readonly")
+    assert apps == access_level_apps(check_deployment(root), "readonly")
 
 
 def test_validate_prints_exactly_the_rule_errors(tmp_path: Path) -> None:

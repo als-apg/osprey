@@ -125,12 +125,15 @@ _VALUE_REWRITTEN_BY_BUILD = ("container_runtime", "deployed_services")
 #: The render projection's leaves, ``modules.web_terminals.renders.<name>.*``:
 #: the build writes one entry per file in ``tiers/``
 #: (:func:`~osprey.deployment.web_terminals.render_naming.render_projection`),
-#: its ``kind`` ``tier`` and its ``project`` and
-#: ``project_path`` from the deployment's ``project_name`` and the file's stem.
+#: its ``kind`` ``tier``, the render group it stands for (``tier``, the tier
+#: file's stem; ``cards``, its member cards; ``build_profile``, the tier file it
+#: renders from) and its ``project`` and ``project_path`` from the deployment's
+#: ``project_name`` and the group's name.
 #: No profile may spell any of it
 #: (:func:`~osprey.cli.build_profile_model.render_key_errors`).
 _RENDER_PROJECTION_PATTERN = re.compile(
-    rf"^{re.escape(RENDERS_KEY)}\.(?P<name>[^.]+)\.(kind|project|project_path)$"
+    rf"^{re.escape(RENDERS_KEY)}\.(?P<name>[^.]+)\."
+    r"(kind|tier|cards|build_profile|project|project_path)$"
 )
 #: Keys the build writes that no preset states: the MCP health address a
 #: render serving web terminals pins (:mod:`osprey.cli.build_profile_health`),

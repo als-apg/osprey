@@ -23,8 +23,9 @@ wordings of the same refusal.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import click
 
@@ -33,6 +34,11 @@ from osprey_connectors.errors import BuildProfileError
 from .output import note, report, section
 from .repo_resolver import PROFILE_FILENAME, find_repo_root, repo_option
 from .styles import Styles
+
+if TYPE_CHECKING:
+    from osprey.deployment.web_terminals.render_groups import RenderGroup
+
+    from .build_profile_person import DeploymentApps
 
 
 def profile_file_at(target: Path) -> Path:
@@ -97,12 +103,15 @@ def _reject_unknown_layer_keys(profile_file: Path) -> None:
         reject_unknown_kind_keys(raw, kind, layer_file_label(profile_file))
 
 
-def _inner_call_key_warnings(build_profile: Any, repo_root: Path) -> list[str]:
+def _inner_call_key_warnings(
+    build_profile: Any, repo_root: Path, *, groups: Iterable[RenderGroup]
+) -> list[str]:
     """One sentence per enabled feature whose own model call has no API key.
 
     Read from :mod:`osprey.models.inner_calls`, over the keys a build of this
-    profile would render and the ``.env`` the deployment keeps its secrets in.
-    Advisory: a missing key never fails the check.
+    profile would render (its render *groups* included) and the ``.env`` the
+    deployment keeps its secrets in. Advisory: a missing key never fails the
+    check.
     """
     from osprey.models.inner_calls import missing_key_warnings
     from osprey_connectors.workspace import BUILD_DIR_NAME
@@ -111,30 +120,48 @@ def _inner_call_key_warnings(build_profile: Any, repo_root: Path) -> list[str]:
     from .build_environment import credential_environ
 
     return missing_key_warnings(
-        profile_model_call_view(build_profile, repo_root),
+        profile_model_call_view(build_profile, repo_root, groups=groups),
         environ=credential_environ(repo_root / BUILD_DIR_NAME, profile_dir=repo_root),
     )
 
 
 def person_rule_inputs(
-    repo_root: Path, level: str, overlays: tuple[Path, ...] = ()
+    repo_root: Path,
+    level: str,
+    overlays: tuple[Path, ...] = (),
+    *,
+    apps: DeploymentApps | None = None,
+    render: str | None = None,
 ) -> tuple[Any, Any]:
-    """What the person-layer rules read for access level *level*, as the build reads it.
+    """What the person-layer rules read for one person's card, as the build reads it.
+
+    Args:
+        repo_root: The deployment root.
+        level: The stem of the card's access level's ``tiers/`` file.
+        overlays: The host-variant overlays the build applies.
+        apps: The deployment's applications
+            (:func:`~osprey.cli.build_profile_person.deployment_apps`); read from
+            *repo_root* when ``None``.
+        render: The render group the card is in; the access level's base
+            group when ``None``.
 
     Returns:
         ``(tier_render, apps)``: the access level's resolved document
         (:func:`~osprey.cli.build_profile_person.access_level_profile`) and what
-        the deployment's applications add to it
+        the deployment's applications add to the card's render group
         (:func:`~osprey.cli.build_profile_person.access_level_apps`).
 
     Raises:
         BuildProfileError: When the access level's file does not resolve.
     """
-    from .build_profile_person import access_level_apps, access_level_profile
+    from .build_profile_person import access_level_apps, access_level_profile, deployment_apps
     from .profile_root import TIERS_DIRNAME
 
     tier_file = Path(repo_root) / TIERS_DIRNAME / f"{level}.yml"
-    return access_level_profile(repo_root, tier_file, overlays), access_level_apps(repo_root, level)
+    tier_render = access_level_profile(repo_root, tier_file, overlays)
+    if apps is None:
+        apps = deployment_apps(Path(repo_root))
+    return tier_render, access_level_apps(apps, render if render is not None else level)
 
 
 def _tier_refusals(repo_root: Path, overlays: tuple[Path, ...]) -> list[str]:
@@ -197,7 +224,7 @@ def person_file_errors(
             refused here a second time.
     """
     from .build_profile_emit import effective_web_terminals
-    from .build_profile_person import judge_person_files
+    from .build_profile_person import deployment_apps, judge_person_files
     from .profile_root import ProfileKind, layer_files, person_files
 
     whole = files is None
@@ -208,13 +235,18 @@ def person_file_errors(
             return [str(e)]
     if not files and not whole:
         return []
+    # Read only when a person file binds to a card, as the rules need it.
+    apps = deployment_apps(Path(repo_root)) if files else None
     errors, _accepted = judge_person_files(
         files,
         effective_web_terminals(config),
         tier_stems={
             layer.stem for kind, layer in layer_files(repo_root) if kind is ProfileKind.TIER
         },
-        level_inputs=lambda level: person_rule_inputs(repo_root, level, overlays),
+        card_render=apps.card_render if apps is not None else None,
+        level_inputs=lambda level, render: person_rule_inputs(
+            repo_root, level, overlays, apps=apps, render=render
+        ),
         roster_refused=bool(roster_errors),
         # The per-user text is judged against every person file of the
         # deployment, so only a whole-deployment check judges it.
@@ -223,17 +255,23 @@ def person_file_errors(
     return errors
 
 
-def roster_lint_errors(build_profile: Any, profile_root: Path) -> list[str]:
+def roster_lint_errors(
+    build_profile: Any, profile_root: Path, *, groups: Iterable[RenderGroup]
+) -> list[str]:
     """The web-stack lint's refusals of *build_profile*, as ``osprey build`` refuses with them.
 
     The one check a roster card that does not resolve meets first: the build
-    stops on these before it reaches any person file.
+    stops on these before it reaches any person file. *groups* are the
+    deployment's render groups
+    (:func:`~osprey.cli.build_profile_deploy.deployment_render_groups`), the
+    renders the lint judges the roster against.
     """
     from .build_profile_deploy import deploy_aware_config_errors, profile_dispatch_tier
 
     return deploy_aware_config_errors(
         build_profile.deploy,
         build_profile.config,
+        groups=groups,
         profile_root=profile_root,
         project_name=build_profile.project_name,
         dispatch_tier=profile_dispatch_tier(build_profile),
@@ -269,7 +307,9 @@ def check_person_file(person_file: Path) -> None:
         build_profile, _profile_dir = resolve_build_profile(
             repo_root / ROOT_PROFILE, None, overlays
         )
-        roster_errors = roster_lint_errors(build_profile, repo_root)
+        roster_errors = roster_lint_errors(
+            build_profile, repo_root, groups=_render_groups(repo_root, overlays)
+        )
         errors = [
             *roster_errors,
             *person_file_errors(
@@ -285,6 +325,30 @@ def check_person_file(person_file: Path) -> None:
     if errors:
         raise click.UsageError("Profile validation failed:\n  - " + "\n  - ".join(errors))
     report(f"✓ Person file is valid: {person_file}", style=Styles.SUCCESS)
+
+
+def _render_groups(repo_root: Path, overlays: tuple[Path, ...]) -> tuple[RenderGroup, ...]:
+    """The render groups a build of *repo_root* makes, or the refusal that stops them.
+
+    A tier file the build refuses cannot be grouped. That refusal is reported
+    as every other tier refusal is, under the ``Profile validation failed``
+    header and in the build's words, rather than as a bare error.
+
+    Raises:
+        click.UsageError: With the tier refusals, when a tier file is refused.
+        BuildProfileError: Any other reason the groups cannot be derived.
+    """
+    from .build_profile_deploy import deployment_render_groups
+
+    try:
+        return tuple(deployment_render_groups(repo_root))
+    except BuildProfileError:
+        tier_errors = _tier_refusals(repo_root, overlays)
+        if not tier_errors:
+            raise
+        raise click.UsageError(
+            "Profile validation failed:\n  - " + "\n  - ".join(tier_errors)
+        ) from None
 
 
 def _refuse_retired_layout_around(profile_file: Path) -> None:
@@ -425,7 +489,20 @@ def check_profile_file(profile_file: Path) -> None:
     # valid.
     profile_root = profile_file.parent
     dispatch_tier = profile_dispatch_tier(build_profile)
-    roster_errors = roster_lint_errors(build_profile, profile_root)
+    # The renders a build of this deployment makes, grouped as the build groups
+    # them — this host's variant included — so the lint and the model-call view
+    # judge the catalog the build writes. Only the deployment's own profile.yml
+    # projects renders: a login file named directly is judged on its own, its
+    # directory holding no tier files of its own.
+    try:
+        render_groups = (
+            _render_groups(root_dir, overlays)
+            if deployment and profile_file.name == PROFILE_FILENAME and profile_root == root_dir
+            else ()
+        )
+    except BuildProfileError as e:
+        raise click.UsageError(str(e)) from e
+    roster_errors = roster_lint_errors(build_profile, profile_root, groups=render_groups)
     web_errors = list(roster_errors)
     # A sibling call, not a line inside `deploy_aware_config_errors`: that
     # function judges the multi-user web stack against the deploy block, and
@@ -479,6 +556,7 @@ def check_profile_file(profile_file: Path) -> None:
         *deploy_aware_config_warnings(
             build_profile.deploy,
             build_profile.config,
+            groups=render_groups,
             profile_root=profile_root,
             project_name=build_profile.project_name,
             dispatch_tier=dispatch_tier,
@@ -490,7 +568,7 @@ def check_profile_file(profile_file: Path) -> None:
         *screen_set_warnings,
         # The features that call a model themselves and have no API key: the
         # same sentences `osprey build` and `osprey web` print.
-        *_inner_call_key_warnings(build_profile, root_dir),
+        *_inner_call_key_warnings(build_profile, root_dir, groups=render_groups),
     ):
         note(f"⚠ {warning}")
 

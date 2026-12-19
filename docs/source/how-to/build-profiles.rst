@@ -740,15 +740,13 @@ roster can use, and a shared card never writes: the build seals that render
 the ``writes-check`` hook, whatever its file says; no ``--set`` edit unseals
 it.
 
-``apps:`` picks the applications the deployment lists in ``profile.yml`` that
-this login's card shows: ``apps: {<name>: {shown: true}}``. A listed
-application is shown under ``lists: add`` and hidden under ``lists: own``
-unless the entry says otherwise. Whether one is on is ``profile.yml``'s to say,
-never a login's. ``panel_hidden: true`` beside ``shown: true`` keeps the
-application's panel off the sidebar until someone adds it from "+ Add panel". A shown application writes only where the login's tier arms
-it — ``asked`` or ``allowed``, never ``never`` — and then only on a machine
-whose switch the operator has turned on; whether a write still asks for
-approval is decided per write at run time.
+A login file carries no ``apps:``. Which logins show an application is the
+application's own ``shown`` line in ``profile.yml``
+(:ref:`Logins <how-to-apps-logins>`); with no line, it is shown under
+``lists: add`` and hidden under ``lists: own``. A shown application
+writes only where the login's tier arms it — ``asked`` or ``allowed``, never
+``never`` — and then only on a machine whose switch the operator has turned
+on; whether a write still asks for approval is decided per write at run time.
 
 A login runs the deployment's model unless its file names its own with a
 top-level ``model:``, such as a cheaper model for a research card:
@@ -1230,7 +1228,10 @@ has gained a bundled application, revalidate adds its entry to ``profile.yml``
 and copies the application into ``apps/``. If you already have a directory of
 that name, revalidate keeps yours and tells you so. A change you
 drop from the diff before committing is not offered again; to take it later,
-copy it from the preset by hand.
+copy it from the preset by hand. An ``apps:`` block in a login file becomes the
+application's ``shown`` line in ``profile.yml``, written so every login keeps
+the applications it showed; what it cannot carry over is listed under "left
+for you".
 
 .. _profile-root-migration:
 
