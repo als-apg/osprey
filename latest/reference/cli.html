@@ -648,6 +648,11 @@ is re-emitted from the bundled login, an edited one keeps its lines and gains
 <span class="pre">never</span></code>; where the <code class="docutils literal notranslate"><span class="pre">tiers/</span></code> file already exists, the output says to merge the
 two by hand. A <code class="docutils literal notranslate"><span class="pre">landing.groups</span></code> entry <code class="docutils literal notranslate"><span class="pre">type:</span> <span class="pre">apps</span></code> becomes
 <code class="docutils literal notranslate"><span class="pre">type:</span> <span class="pre">shared</span></code>; until then the build refuses it.
+An <code class="docutils literal notranslate"><span class="pre">apps:</span></code> block in a login file, and an application line in a retired
+spelling (a <code class="docutils literal notranslate"><span class="pre">true</span></code> or <code class="docutils literal notranslate"><span class="pre">false</span></code> for <code class="docutils literal notranslate"><span class="pre">shown</span></code> or <code class="docutils literal notranslate"><span class="pre">panel_hidden</span></code>, one
+<code class="docutils literal notranslate"><span class="pre">access</span></code> list for every login), become the application’s line in
+<code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>, written so every render keeps the applications it showed; a
+line it cannot write is left in place and named under “left for you”.
 Your deployment’s own selections — the roster, the shared logins, the default
 tier, role tiers, the landing groups — are left for you and named in the
 output. Retired write keys are rewritten to the tier key
@@ -810,6 +815,7 @@ osprey<span class="w"> </span>profile<span class="w"> </span>presets
 osprey<span class="w"> </span>profile<span class="w"> </span>artifacts
 osprey<span class="w"> </span>profile<span class="w"> </span>card
 osprey<span class="w"> </span>profile<span class="w"> </span>panels
+osprey<span class="w"> </span>profile<span class="w"> </span>renders
 </pre></div>
 </div>
 <dl class="simple">
@@ -834,8 +840,9 @@ the login files beside it; nothing is built, started or probed.
 <code class="docutils literal notranslate"><span class="pre">--json</span></code> prints the rows as one JSON array of <code class="docutils literal notranslate"><span class="pre">{group,</span> <span class="pre">label,</span> <span class="pre">value}</span></code>
 objects on stdout and every warning on stderr.</p>
 </dd>
-<dt><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">profile</span> <span class="pre">panels</span> <span class="pre">[--json]</span> <span class="pre">[--html</span> <span class="pre">FILE]</span> <span class="pre">[--repo</span> <span class="pre">DIRECTORY]</span></code></dt><dd><p>Print which login shows which panel: one row per panel, one column for the
-deployment’s own profile and for every file under <code class="docutils literal notranslate"><span class="pre">tiers/</span></code>. A cell is
+<dt><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">profile</span> <span class="pre">panels</span> <span class="pre">[--json]</span> <span class="pre">[--html</span> <span class="pre">FILE]</span> <span class="pre">[--repo</span> <span class="pre">DIRECTORY]</span></code></dt><dd><p>Print which render shows which panel: one row per panel, one column for the
+host render and for every render a build makes from <code class="docutils literal notranslate"><span class="pre">tiers/</span></code> (a card’s
+own render included), with the cards each column stands for. A cell is
 <code class="docutils literal notranslate"><span class="pre">DEFAULT</span></code> (the tab the login opens on), <code class="docutils literal notranslate"><span class="pre">tab</span></code>, <code class="docutils literal notranslate"><span class="pre">menu</span></code> (selected but
 hidden, so reachable from the panel menu only), <code class="docutils literal notranslate"><span class="pre">door</span></code> (an application’s
 <code class="docutils literal notranslate"><span class="pre">door_only</span></code> panel, which is served to the application and has no tab) or <code class="docutils literal notranslate"><span class="pre">-</span></code>. It reads each
@@ -846,6 +853,19 @@ file whose line selects the panel and the file whose line hides it.
 selecting a cell says which file decides it. A login that selects the
 <code class="docutils literal notranslate"><span class="pre">roster</span></code> panel reads the same page inside the web terminal, as of the
 last build.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">profile</span> <span class="pre">renders</span> <span class="pre">[--json]</span> <span class="pre">[--repo</span> <span class="pre">DIRECTORY]</span></code></dt><dd><p>List every render a build makes: the host, each tier’s render, each card’s
+own render (<a class="reference internal" href="../how-to/apps/build-your-own-app.html#how-to-apps-logins"><span class="std std-ref">Logins</span></a>), each shared login, and each person
+with a file in <code class="docutils literal notranslate"><span class="pre">users/</span></code> (<a class="reference internal" href="../how-to/web-terminal/multi-user/tiers.html#multi-user-person-file"><span class="std std-ref">One person’s own settings: users/</span></a>).
+A row names the render, its kind (<code class="docutils literal notranslate"><span class="pre">host</span></code>, <code class="docutils literal notranslate"><span class="pre">base</span></code>, <code class="docutils literal notranslate"><span class="pre">derived</span></code>,
+<code class="docutils literal notranslate"><span class="pre">shared</span></code>, <code class="docutils literal notranslate"><span class="pre">person</span></code>), tier, cards, project, render directory, and the local and
+registry image it runs. It reads the repository; nothing is built, so a
+pipeline can take the list before <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code>. A variable that
+<code class="docutils literal notranslate"><span class="pre">image_tag</span></code> names must be set, or the command refuses. <code class="docutils literal notranslate"><span class="pre">--json</span></code> prints
+one JSON array of objects with the keys <code class="docutils literal notranslate"><span class="pre">name</span></code>, <code class="docutils literal notranslate"><span class="pre">kind</span></code>, <code class="docutils literal notranslate"><span class="pre">tier</span></code>,
+<code class="docutils literal notranslate"><span class="pre">cards</span></code>, <code class="docutils literal notranslate"><span class="pre">project</span></code>, <code class="docutils literal notranslate"><span class="pre">build_context</span></code>, <code class="docutils literal notranslate"><span class="pre">local_image</span></code> and
+<code class="docutils literal notranslate"><span class="pre">registry_image</span></code>; a pipeline that pushes the terminal images reads it
+(<a class="reference internal" href="../how-to/web-terminal/multi-user/index.html#multi-user-registry-images"><span class="std std-ref">Pull the terminal images from a registry</span></a>).</p>
 </dd>
 </dl>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>osprey<span class="w"> </span>profile<span class="w"> </span>presets

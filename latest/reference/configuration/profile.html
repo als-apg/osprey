@@ -760,11 +760,13 @@ Written into the rendered <code class="docutils literal notranslate"><span class
 <td><p><code class="docutils literal notranslate"><span class="pre">{}</span></code></p></td>
 <td><p>The applications the deployment runs, by name; each one’s files live in
 <code class="docutils literal notranslate"><span class="pre">apps/&lt;name&gt;/</span></code> beside the profile or in an installed package (see
-<a class="reference internal" href="../../how-to/apps/index.html"><span class="doc">Build Your Own OSPREY Apps</span></a>). In
-a login file, which of them the login’s card shows, and with
-<code class="docutils literal notranslate"><span class="pre">apps.&lt;name&gt;.access</span></code> who on that login sees and opens the panel, in a
-shared roster card’s words; absent, every user of the login. The tier
-alone decides writes.</p></td>
+<a class="reference internal" href="../../how-to/apps/index.html"><span class="doc">Build Your Own OSPREY Apps</span></a>). <code class="docutils literal notranslate"><span class="pre">apps.&lt;name&gt;.shown</span></code> lists the members
+the application is shown to: <code class="docutils literal notranslate"><span class="pre">host</span></code>, <code class="docutils literal notranslate"><span class="pre">roster</span></code>, <code class="docutils literal notranslate"><span class="pre">tier:&lt;tier&gt;</span></code>, a
+card name, <code class="docutils literal notranslate"><span class="pre">user:&lt;id&gt;</span></code>; <code class="docutils literal notranslate"><span class="pre">[]</span></code> is nobody, and with no line it is
+shown on the host and under <code class="docutils literal notranslate"><span class="pre">lists:</span> <span class="pre">add</span></code>. <code class="docutils literal notranslate"><span class="pre">panel_hidden</span></code> and
+<code class="docutils literal notranslate"><span class="pre">access</span></code> map members to <code class="docutils literal notranslate"><span class="pre">true</span></code>/<code class="docutils literal notranslate"><span class="pre">false</span></code> and to an access set.
+Root profile only; a login file carries no <code class="docutils literal notranslate"><span class="pre">apps:</span></code>
+(<a class="reference internal" href="../../how-to/apps/build-your-own-app.html#how-to-apps-logins"><span class="std std-ref">Logins</span></a>). The tier alone decides writes.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">lists</span></code></p></td>
 <td><p>string</p></td>

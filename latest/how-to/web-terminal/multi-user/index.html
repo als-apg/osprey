@@ -1043,7 +1043,8 @@ this one its own block rather than moving services one by one — for example
 <span id="multi-user-registry-images"></span><h3>Pull the terminal images from a registry<a class="headerlink" href="#pull-the-terminal-images-from-a-registry" title="Link to this heading">#</a></h3>
 <p>With <code class="docutils literal notranslate"><span class="pre">image_source:</span> <span class="pre">registry</span></code> (the value whenever the key is unset),
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> builds no terminal image. It pulls one image per render (each
-login the roster or <code class="docutils literal notranslate"><span class="pre">shared:</span></code> uses), under names it derives itself.</p>
+login the roster or <code class="docutils literal notranslate"><span class="pre">shared:</span></code> uses, and each card’s own render), under names
+it derives itself.</p>
 <div class="pst-scrollable-table-container"><table class="table">
 <thead>
 <tr class="row-odd"><th class="head"><p>Who pulls it</p></th>
@@ -1054,7 +1055,7 @@ login the roster or <code class="docutils literal notranslate"><span class="pre"
 <tr class="row-even"><td><p>The <code class="docutils literal notranslate"><span class="pre">default_tier</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">&lt;registry.url&gt;/web-terminal:&lt;tag&gt;</span></code></p></td>
 </tr>
-<tr class="row-odd"><td><p>Every other login, shared ones included</p></td>
+<tr class="row-odd"><td><p>Every other render, shared logins and cards’ own renders included</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">&lt;registry.url&gt;/web-terminal-&lt;render&gt;:&lt;tag&gt;</span></code></p></td>
 </tr>
 <tr class="row-even"><td><p>A person with a file in <code class="docutils literal notranslate"><span class="pre">users/</span></code></p></td>
@@ -1067,8 +1068,11 @@ login the roster or <code class="docutils literal notranslate"><span class="pre"
 </table>
 </div>
 <p><code class="docutils literal notranslate"><span class="pre">&lt;render&gt;</span></code> is the login’s file name (<code class="docutils literal notranslate"><span class="pre">tiers/&lt;name&gt;.yml</span></code>), not its
-<code class="docutils literal notranslate"><span class="pre">project</span></code>; a person’s <code class="docutils literal notranslate"><span class="pre">&lt;name&gt;</span></code> is their person file’s, which is their
-roster name. The build derives the <code class="docutils literal notranslate"><span class="pre">project</span></code> as
+<code class="docutils literal notranslate"><span class="pre">project</span></code>. A card’s own render is named after the tier and the
+application, such as <code class="docutils literal notranslate"><span class="pre">readonly-corrector-trim</span></code> (<a class="reference internal" href="../../apps/build-your-own-app.html#how-to-apps-logins"><span class="std std-ref">Logins</span></a>),
+and takes the suffixed image even on the <code class="docutils literal notranslate"><span class="pre">default_tier</span></code>. A person’s
+<code class="docutils literal notranslate"><span class="pre">&lt;name&gt;</span></code> is their person file’s, which is their roster name. The build
+derives the <code class="docutils literal notranslate"><span class="pre">project</span></code> as
 <code class="docutils literal notranslate"><span class="pre">&lt;project_name&gt;-&lt;render&gt;</span></code> from the profile’s <code class="docutils literal notranslate"><span class="pre">project_name:</span></code>.
 A login whose image is built elsewhere states its <code class="docutils literal notranslate"><span class="pre">project</span></code>, the
 project the image was built from, in its own file (and may state its
@@ -1099,14 +1103,29 @@ Build the deployment’s image first, from <code class="docutils literal notrans
 each login’s image from its own context, <code class="docutils literal notranslate"><span class="pre">build/.image/&lt;project_name&gt;-&lt;render&gt;</span></code>,
 naming the deployment’s image in a build argument. These are the same builds
 <code class="docutils literal notranslate"><span class="pre">image_source:</span> <span class="pre">local</span></code> runs as <code class="docutils literal notranslate"><span class="pre">&lt;project_name&gt;:local</span></code> and
-<code class="docutils literal notranslate"><span class="pre">&lt;project_name&gt;-&lt;render&gt;:local</span></code>:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>docker<span class="w"> </span>build<span class="w"> </span>-t<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$DEPLOYMENT_IMAGE</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
+<code class="docutils literal notranslate"><span class="pre">&lt;project_name&gt;-&lt;render&gt;:local</span></code>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">profile</span> <span class="pre">renders</span> <span class="pre">--json</span></code> lists every render with its <code class="docutils literal notranslate"><span class="pre">project</span></code> and
+the <code class="docutils literal notranslate"><span class="pre">registry_image</span></code> to push it under, the host first. It reads the
+repository only, so the pipeline can take the list before <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code>;
+set every variable <code class="docutils literal notranslate"><span class="pre">image_tag</span></code> names first, or the command refuses:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nb">export</span><span class="w"> </span><span class="nv">TAG</span><span class="o">=</span><span class="m">2026</span>.09.1<span class="w">                      </span><span class="c1"># each variable image_tag names</span>
+osprey<span class="w"> </span>profile<span class="w"> </span>renders<span class="w"> </span>--json<span class="w"> </span>&gt;<span class="w"> </span>renders.json
+osprey<span class="w"> </span>build
+<span class="nv">deployment_image</span><span class="o">=</span><span class="k">$(</span>jq<span class="w"> </span>-r<span class="w"> </span><span class="s1">&#39;.[] | select(.kind == &quot;host&quot;) | .registry_image&#39;</span><span class="w"> </span>renders.json<span class="k">)</span>
+docker<span class="w"> </span>build<span class="w"> </span>-t<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$deployment_image</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>-f<span class="w"> </span>build/.image/demo/build/Dockerfile<span class="w"> </span>build/.image/demo
-docker<span class="w"> </span>build<span class="w"> </span>-t<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$REGISTRY</span><span class="s2">/web-terminal-readwrite:</span><span class="nv">$TAG</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>--build-arg<span class="w"> </span><span class="nv">OSPREY_DEPLOYMENT_IMAGE</span><span class="o">=</span><span class="s2">&quot;</span><span class="nv">$DEPLOYMENT_IMAGE</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>-f<span class="w"> </span>build/.image/demo-readwrite/build/Dockerfile<span class="w"> </span>build/.image/demo-readwrite
+docker<span class="w"> </span>push<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$deployment_image</span><span class="s2">&quot;</span>
+jq<span class="w"> </span>-r<span class="w"> </span><span class="s1">&#39;.[] | select(.kind != &quot;host&quot;) | &quot;\(.project) \(.registry_image)&quot;&#39;</span><span class="w"> </span>renders.json<span class="w"> </span><span class="p">|</span>
+<span class="w">  </span><span class="k">while</span><span class="w"> </span><span class="nb">read</span><span class="w"> </span>-r<span class="w"> </span>project<span class="w"> </span>image<span class="p">;</span><span class="w"> </span><span class="k">do</span>
+<span class="w">    </span>docker<span class="w"> </span>build<span class="w"> </span>-t<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$image</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
+<span class="w">      </span>--build-arg<span class="w"> </span><span class="nv">OSPREY_DEPLOYMENT_IMAGE</span><span class="o">=</span><span class="s2">&quot;</span><span class="nv">$deployment_image</span><span class="s2">&quot;</span><span class="w"> </span><span class="se">\</span>
+<span class="w">      </span>-f<span class="w"> </span><span class="s2">&quot;build/.image/</span><span class="nv">$project</span><span class="s2">/build/Dockerfile&quot;</span><span class="w"> </span><span class="s2">&quot;build/.image/</span><span class="nv">$project</span><span class="s2">&quot;</span>
+<span class="w">    </span>docker<span class="w"> </span>push<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$image</span><span class="s2">&quot;</span>
+<span class="w">  </span><span class="k">done</span>
 </pre></div>
 </div>
+<p>The list follows the roster and the <code class="docutils literal notranslate"><span class="pre">shown</span></code> lines, so a render added for a
+named card is built and pushed without a pipeline edit.</p>
 <p>A login’s image holds only its own render on top of the deployment’s, so the
 registry stores the shared layers once per build rather than once per login.
 A person’s image is built the same way as a login’s, from

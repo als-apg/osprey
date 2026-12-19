@@ -869,7 +869,9 @@ laid out like <code class="docutils literal notranslate"><span class="pre">apps/
 </div>
 </li>
 </ul>
-<p>Either way an app runs only when the profile’s <code class="docutils literal notranslate"><span class="pre">apps:</span></code> block lists it. An
+<p>Either way an app runs only when the profile’s <code class="docutils literal notranslate"><span class="pre">apps:</span></code> block lists it, and
+who sees it is the <code class="docutils literal notranslate"><span class="pre">shown</span></code> line of its entry there
+(<a class="reference internal" href="build-your-own-app.html#how-to-apps-logins"><span class="std std-ref">Logins</span></a>). An
 installed app’s package must be one the project image installs, so its
 distribution goes in the profile’s <code class="docutils literal notranslate"><span class="pre">dependencies</span></code>. A directory under
 <code class="docutils literal notranslate"><span class="pre">apps/</span></code> may not take the name of an installed app, listed or not: the build

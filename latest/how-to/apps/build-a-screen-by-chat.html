@@ -642,12 +642,16 @@ it into <code class="docutils literal notranslate"><span class="pre">apps/panel-
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">app</span> <span class="pre">add</span> <span class="pre">panel-builder</span></code> in the repository instead.</p>
 <p>The readonly, readwrite and admin tiers get the app without further setup;
 these are the tiers that show the Screens tab. A login whose file under
-<code class="docutils literal notranslate"><span class="pre">tiers/</span></code> states <code class="docutils literal notranslate"><span class="pre">lists:</span> <span class="pre">own</span></code>, which includes the shared logins, has to
-select the app itself:</p>
-<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">apps</span><span class="p">:</span>
-<span class="w">  </span><span class="nt">panel-builder</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">shown</span><span class="p">:</span><span class="w"> </span><span class="nv">true</span><span class="p p-Indicator">}</span>
+<code class="docutils literal notranslate"><span class="pre">tiers/</span></code> states <code class="docutils literal notranslate"><span class="pre">lists:</span> <span class="pre">own</span></code>, which includes the shared logins, gets it
+only when the app’s line in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> names it. Once a line is written
+it is the whole list, so keep <code class="docutils literal notranslate"><span class="pre">host</span></code> and <code class="docutils literal notranslate"><span class="pre">roster</span></code> on it:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="c1"># profile.yml</span>
+<span class="nt">apps</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">panel-builder</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">shown</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">host</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">roster</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">panels</span><span class="p p-Indicator">]</span>
 </pre></div>
 </div>
+<p><code class="docutils literal notranslate"><span class="pre">panels</span></code> here is a shared login (see <a class="reference internal" href="#a-login-for-building-screens">A login for building screens</a>).</p>
 <p>A login also needs the Screens tab, because that is where drafts live.</p>
 <p>The app gives each of these logins two tools and two skills:</p>
 <ul class="simple">
@@ -767,9 +771,6 @@ this as <code class="docutils literal notranslate"><span class="pre">tiers/panel
 <span class="nt">web_panels</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">canopy</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">channel-finder</span><span class="p p-Indicator">]</span>
 <span class="nt">mcp_servers</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{}</span>
 
-<span class="nt">apps</span><span class="p">:</span>
-<span class="w">  </span><span class="nt">panel-builder</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">shown</span><span class="p">:</span><span class="w"> </span><span class="nv">true</span><span class="p p-Indicator">}</span>
-
 <span class="nt">config</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">control_system.writes</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">never</span>
 <span class="w">  </span><span class="nt">claude_code.servers.python.enabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">false</span>
@@ -784,7 +785,8 @@ this as <code class="docutils literal notranslate"><span class="pre">tiers/panel
 </pre></div>
 </div>
 <p>Then name it under <code class="docutils literal notranslate"><span class="pre">modules.web_terminals.shared</span></code> in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> to put
-its card on the landing page.</p>
+its card on the landing page, and add <code class="docutils literal notranslate"><span class="pre">panels</span></code> to the app’s <code class="docutils literal notranslate"><span class="pre">shown</span></code> line
+(<a class="reference internal" href="#turn-the-app-on">Turn the app on</a>).</p>
 <p>Everyone who opens a shared login works in the same draft store. That is why
 the example makes each tool that edits a draft ask on every call; on a
 personal login you can allow them once for the chat session. This login cannot

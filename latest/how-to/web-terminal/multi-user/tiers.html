@@ -902,6 +902,12 @@ another version is refused by <code class="docutils literal notranslate"><span c
 is a build step, never a runtime lookup: the web server never asks <em>who is
 this user and what tier are they?</em> Identity lives in the roster and the login
 wall; capability lives in the render.</p>
+<p>A tier usually has one render, shared by every card that runs it. When an
+application’s <code class="docutils literal notranslate"><span class="pre">shown</span></code> line in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> names single cards, the cards
+whose applications differ from the rest of their tier get a render of their
+own, named after the tier and the application (<code class="docutils literal notranslate"><span class="pre">readonly-corrector-trim</span></code>);
+the other cards keep the tier’s render and its name. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">profile</span> <span class="pre">renders</span></code>
+lists every render a build makes.</p>
 <p>Any number of roster entries can share a tier, so ten operators who need the
 same setup point at one file. OSPREY enforces the two switches with some care;
 the names <code class="docutils literal notranslate"><span class="pre">readonly</span></code>, <code class="docutils literal notranslate"><span class="pre">readwrite</span></code> and <code class="docutils literal notranslate"><span class="pre">admin</span></code>, and the fact that there
@@ -915,8 +921,9 @@ can use. A shared card never writes: the build seals its render
 <code class="docutils literal notranslate"><span class="pre">control_system.writes:</span> <span class="pre">never</span></code> whatever the file says. The bundled
 <code class="docutils literal notranslate"><span class="pre">logbook</span></code>, <code class="docutils literal notranslate"><span class="pre">knowledge</span></code> and <code class="docutils literal notranslate"><span class="pre">channel-finder</span></code> logins say <code class="docutils literal notranslate"><span class="pre">lists:</span> <span class="pre">own</span></code>, so
 their lists are the whole selection rather than additions to the
-deployment’s. A login’s <code class="docutils literal notranslate"><span class="pre">apps:</span></code> block picks which of the deployment’s
-applications its card shows; a shown application writes only where the
+deployment’s. Which applications a card shows is each application’s
+<code class="docutils literal notranslate"><span class="pre">shown</span></code> line in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>, which names a shared login by its card name
+(<a class="reference internal" href="../../apps/build-your-own-app.html#how-to-apps-logins"><span class="std std-ref">Logins</span></a>); a shown application writes only where the
 login’s tier is <code class="docutils literal notranslate"><span class="pre">asked</span></code> or <code class="docutils literal notranslate"><span class="pre">allowed</span></code> and the operator’s switch is on for
 that machine. <a class="reference internal" href="../../build-profiles.html"><span class="doc">Build Profiles</span></a> lists every key a
 login file may carry, and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code> moves a login an older
@@ -999,7 +1006,8 @@ roster entry. It is optional; most people have none.</p>
 </div>
 <p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> lays the person file over the person’s tier file, and a
 person with a file runs in a render and an image of their own,
-<code class="docutils literal notranslate"><span class="pre">build/&lt;project_name&gt;-&lt;name&gt;</span></code>. A file holds two keys:</p>
+<code class="docutils literal notranslate"><span class="pre">build/&lt;project_name&gt;-&lt;name&gt;</span></code>, with the apps their card is shown
+(<a class="reference internal" href="../../apps/build-your-own-app.html#how-to-apps-logins"><span class="std std-ref">Logins</span></a>). A file holds two keys:</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="c1"># users/alice.yml</span>
 <span class="nt">config</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">approval.tools.entry_create</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">always</span>

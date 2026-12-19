@@ -186,6 +186,11 @@ is re-emitted from the bundled login, an edited one keeps its lines and gains
 never``; where the ``tiers/`` file already exists, the output says to merge the
 two by hand. A ``landing.groups`` entry ``type: apps`` becomes
 ``type: shared``; until then the build refuses it.
+An ``apps:`` block in a login file, and an application line in a retired
+spelling (a ``true`` or ``false`` for ``shown`` or ``panel_hidden``, one
+``access`` list for every login), become the application's line in
+``profile.yml``, written so every render keeps the applications it showed; a
+line it cannot write is left in place and named under "left for you".
 Your deployment's own selections — the roster, the shared logins, the default
 tier, role tiers, the landing groups — are left for you and named in the
 output. Retired write keys are rewritten to the tier key
@@ -366,6 +371,7 @@ source a deployment is built from — see :doc:`/how-to/build-profiles`.
    osprey profile artifacts
    osprey profile card
    osprey profile panels
+   osprey profile renders
 
 ``osprey profile validate TARGET``
    Check a profile without building anything. ``TARGET`` is a directory holding
@@ -393,8 +399,9 @@ source a deployment is built from — see :doc:`/how-to/build-profiles`.
    objects on stdout and every warning on stderr.
 
 ``osprey profile panels [--json] [--html FILE] [--repo DIRECTORY]``
-   Print which login shows which panel: one row per panel, one column for the
-   deployment's own profile and for every file under ``tiers/``. A cell is
+   Print which render shows which panel: one row per panel, one column for the
+   host render and for every render a build makes from ``tiers/`` (a card's
+   own render included), with the cards each column stands for. A cell is
    ``DEFAULT`` (the tab the login opens on), ``tab``, ``menu`` (selected but
    hidden, so reachable from the panel menu only), ``door`` (an application's
    ``door_only`` panel, which is served to the application and has no tab) or ``-``. It reads each
@@ -405,6 +412,20 @@ source a deployment is built from — see :doc:`/how-to/build-profiles`.
    selecting a cell says which file decides it. A login that selects the
    ``roster`` panel reads the same page inside the web terminal, as of the
    last build.
+
+``osprey profile renders [--json] [--repo DIRECTORY]``
+   List every render a build makes: the host, each tier's render, each card's
+   own render (:ref:`how-to-apps-logins`), each shared login, and each person
+   with a file in ``users/`` (:ref:`multi-user-person-file`).
+   A row names the render, its kind (``host``, ``base``, ``derived``,
+   ``shared``, ``person``), tier, cards, project, render directory, and the local and
+   registry image it runs. It reads the repository; nothing is built, so a
+   pipeline can take the list before ``osprey build``. A variable that
+   ``image_tag`` names must be set, or the command refuses. ``--json`` prints
+   one JSON array of objects with the keys ``name``, ``kind``, ``tier``,
+   ``cards``, ``project``, ``build_context``, ``local_image`` and
+   ``registry_image``; a pipeline that pushes the terminal images reads it
+   (:ref:`multi-user-registry-images`).
 
 .. code-block:: bash
 

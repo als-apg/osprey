@@ -1102,9 +1102,18 @@ each of those logins’ <code class="docutils literal notranslate"><span class="
 needs <code class="docutils literal notranslate"><span class="pre">method:</span> <span class="pre">oidc</span></code>; a tier no login with an <code class="docutils literal notranslate"><span class="pre">oidc_subject</span></code> runs is
 a build error.</p></td>
 </tr>
+<tr class="row-odd"><td><p>a card name</p></td>
+<td><p>The person on that roster card: their <code class="docutils literal notranslate"><span class="pre">oidc_subject</span></code> under
+<code class="docutils literal notranslate"><span class="pre">method:</span> <span class="pre">oidc</span></code>, their roster name under <code class="docutils literal notranslate"><span class="pre">method:</span> <span class="pre">password</span></code>. The
+entry’s own name is <code class="docutils literal notranslate"><span class="pre">self</span></code>. A name the roster does not carry is a
+build error; a shared login’s name admits nobody.</p></td>
+</tr>
 </tbody>
 </table>
 </div>
+<p><code class="docutils literal notranslate"><span class="pre">self</span></code>, <code class="docutils literal notranslate"><span class="pre">roster</span></code> and <code class="docutils literal notranslate"><span class="pre">host</span></code> are words of this grammar and of an
+application’s <code class="docutils literal notranslate"><span class="pre">shown</span></code> line (<a class="reference internal" href="../../apps/build-your-own-app.html#how-to-apps-logins"><span class="std std-ref">Logins</span></a>), so no roster entry or
+shared login may take one as its name.</p>
 <p>A shared login takes the same set. List the login by name to open it to the
 whole roster, or as a mapping to name who may open it. <code class="docutils literal notranslate"><span class="pre">user:</span></code> members need
 not be on the roster: they reach that card and nothing else.</p>

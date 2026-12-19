@@ -1199,41 +1199,95 @@ rules above.</p>
 </section>
 </section>
 <section id="logins">
-<h2>Logins<a class="headerlink" href="#logins" title="Link to this heading">#</a></h2>
-<p><code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> says which apps the deployment runs. Each login’s file under
-<code class="docutils literal notranslate"><span class="pre">tiers/</span></code> says which of them its card shows, and its tier says whether it may
-write with them:</p>
+<span id="how-to-apps-logins"></span><h2>Logins<a class="headerlink" href="#logins" title="Link to this heading">#</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> says which apps the deployment runs, and each app’s entry there
+says who sees it. Each login’s tier says whether it may write with the apps it
+shows.</p>
+<p><code class="docutils literal notranslate"><span class="pre">apps.&lt;name&gt;.shown</span></code> lists who the app is shown to:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="c1"># profile.yml</span>
+<span class="nt">apps</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">corrector-trim</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">shown</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">host</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">tier</span><span class="p p-Indicator">:</span><span class="nv">readwrite</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">alice</span><span class="p p-Indicator">]</span>
+</pre></div>
+</div>
+<p>The host, every readwrite card and alice’s card show the app; no other card
+does. A line names any of:</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<colgroup>
+<col style="width: 25.0%" />
+<col style="width: 75.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Member</p></th>
+<th class="head"><p>Selects</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">host</span></code></p></td>
+<td><p>The host render, <code class="docutils literal notranslate"><span class="pre">build/</span></code>: the deployment’s own profile, with no
+login. A deployment without web terminals has only this render.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">roster</span></code></p></td>
+<td><p>Every person card. Never the host, never a shared login.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tier:&lt;tier&gt;</span></code></p></td>
+<td><p>Every person card the build gives that tier: its <code class="docutils literal notranslate"><span class="pre">tier:</span></code>, its
+<code class="docutils literal notranslate"><span class="pre">role:</span></code>’s tier, or <code class="docutils literal notranslate"><span class="pre">default_tier</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p>a card name</p></td>
+<td><p>That card: a person on the roster or a shared login. A shared login is
+selected only by its name.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">user:&lt;id&gt;</span></code></p></td>
+<td><p>The person card whose identity is <code class="docutils literal notranslate"><span class="pre">&lt;id&gt;</span></code>.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>With no <code class="docutils literal notranslate"><span class="pre">shown</span></code> line the app is shown on the host and on every login whose
+file says <code class="docutils literal notranslate"><span class="pre">lists:</span> <span class="pre">add</span></code> (the default), and hidden under <code class="docutils literal notranslate"><span class="pre">lists:</span> <span class="pre">own</span></code>
+(<a class="reference internal" href="../build-profiles.html"><span class="doc">Build Profiles</span></a>). A written line is the whole list: without
+<code class="docutils literal notranslate"><span class="pre">host</span></code> the app is off the host render, and <code class="docutils literal notranslate"><span class="pre">shown:</span> <span class="pre">[]</span></code> shows it to nobody.
+With web terminals off, card names and <code class="docutils literal notranslate"><span class="pre">user:</span></code> members select nothing, and
+lint lists them. A login file carries no <code class="docutils literal notranslate"><span class="pre">apps:</span></code>; <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span>
+<span class="pre">--revalidate</span></code> moves an older one onto the app’s line.</p>
+<p>A card whose apps differ from the rest of its tier gets a render and an image
+of its own, named after the tier and the app: if alice runs <code class="docutils literal notranslate"><span class="pre">readonly</span></code>, hers
+is <code class="docutils literal notranslate"><span class="pre">readonly-corrector-trim</span></code>. The tier’s other cards keep its render and its
+name. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">profile</span> <span class="pre">renders</span></code> lists every render a build makes.</p>
+<p>A login <strong>arms</strong> an app when it shows it and its tier is <code class="docutils literal notranslate"><span class="pre">asked</span></code> or
+<code class="docutils literal notranslate"><span class="pre">allowed</span></code>. On an armed login the agent gets the write routes and the panel’s
+launch token; on any other login the agent gets the read routes only and the
+terminal refuses the panel’s write requests. A <strong>shared</strong> login
+(<code class="docutils literal notranslate"><span class="pre">logbook</span></code>, <code class="docutils literal notranslate"><span class="pre">knowledge</span></code>, <code class="docutils literal notranslate"><span class="pre">channel-finder</span></code> in the preset) arms nothing.</p>
+<p><code class="docutils literal notranslate"><span class="pre">panel_hidden</span></code> and <code class="docutils literal notranslate"><span class="pre">access</span></code> are keyed by the same members:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="c1"># profile.yml</span>
+<span class="nt">apps</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">corrector-trim</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">shown</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">host</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">roster</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">controls</span><span class="p p-Indicator">]</span>
+<span class="w">    </span><span class="nt">panel_hidden</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nv">tier</span><span class="p p-Indicator">:</span><span class="nt">readonly</span><span class="p">:</span><span class="w"> </span><span class="nv">true</span><span class="p p-Indicator">}</span>
+<span class="w">    </span><span class="nt">access</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">controls</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">tier</span><span class="p p-Indicator">:</span><span class="nv">admin</span><span class="p p-Indicator">]}</span>
+</pre></div>
+</div>
+<p>Every person card and the shared <code class="docutils literal notranslate"><span class="pre">controls</span></code> card show the app, readonly
+cards keep its panel off the sidebar, and on <code class="docutils literal notranslate"><span class="pre">controls</span></code> only the admins see
+the panel.</p>
 <ul class="simple">
-<li><p>a login shows every listed app unless its file says otherwise; under
-<code class="docutils literal notranslate"><span class="pre">lists:</span> <span class="pre">own</span></code> it shows none it does not name (<a class="reference internal" href="../build-profiles.html"><span class="doc">Build Profiles</span></a>);</p></li>
-<li><p>a login <strong>arms</strong> an app when it shows it and its tier is <code class="docutils literal notranslate"><span class="pre">asked</span></code> or
-<code class="docutils literal notranslate"><span class="pre">allowed</span></code>. On an armed login the agent gets the write routes and the
-panel’s launch token; on any other login the agent gets the read routes
-only and the terminal refuses the panel’s write requests;</p></li>
-<li><p>a <strong>shared</strong> login (<code class="docutils literal notranslate"><span class="pre">logbook</span></code>, <code class="docutils literal notranslate"><span class="pre">knowledge</span></code>, <code class="docutils literal notranslate"><span class="pre">channel-finder</span></code> in the
-preset) arms nothing, whatever its file says.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">panel_hidden:</span> <span class="pre">true</span></code> keeps the panel off the sidebar: the agent has the
+tools and the skill, and the panel is one “+ Add panel” away rather than a
+tab at login.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">access</span></code> says who opens the panel, in the words a shared card’s <code class="docutils literal notranslate"><span class="pre">access</span></code>
+uses (<a class="reference internal" href="../web-terminal/multi-user/login.html#multi-user-shared-card"><span class="std std-ref">Share a card with more than one person</span></a>); without it, every user of the card
+does. A user it does not admit does not see the panel in the list and is
+answered as for an unpublished one, and the build refuses a set no browser
+user can match. The agent is judged by the login alone, so the login keeps
+the app’s tools and skill. The key never decides a write.</p></li>
 </ul>
-<p>A login’s <code class="docutils literal notranslate"><span class="pre">apps.&lt;name&gt;.access</span></code> says who on that login sees and opens the
-panel, in the words a shared roster card uses (<code class="docutils literal notranslate"><span class="pre">self</span></code>, <code class="docutils literal notranslate"><span class="pre">roster</span></code>,
-<code class="docutils literal notranslate"><span class="pre">user:</span></code>, <code class="docutils literal notranslate"><span class="pre">domain:</span></code>, <code class="docutils literal notranslate"><span class="pre">tier:</span></code>); without it, every user of the login does.
-A user it does not admit does not see the panel in the list and is answered
-as for an unpublished one, and the build refuses a set no browser user can
-match. The agent is judged by the login alone, so the login keeps the app’s
-tools and skill. The key never decides a write.</p>
-<p>Hide an app from one login in that login’s file:</p>
-<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="c1"># tiers/readonly.yml</span>
-<span class="nt">apps</span><span class="p">:</span>
-<span class="w">  </span><span class="nt">corrector-trim</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">shown</span><span class="p">:</span><span class="w"> </span><span class="nv">false</span><span class="p p-Indicator">}</span>
-</pre></div>
-</div>
-<p>A login can also show an app and keep its panel off the sidebar: the agent
-has the tools and the skill, and the panel is one “+ Add panel” away rather
-than a tab at login.</p>
-<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="c1"># tiers/readonly.yml</span>
-<span class="nt">apps</span><span class="p">:</span>
-<span class="w">  </span><span class="nt">corrector-trim</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">shown</span><span class="p">:</span><span class="w"> </span><span class="nv">true</span><span class="p p-Indicator">,</span><span class="nt"> panel_hidden</span><span class="p">:</span><span class="w"> </span><span class="nv">true</span><span class="p p-Indicator">}</span>
-</pre></div>
-</div>
+<p>Where several members select one card, the most specific wins: a card name or
+<code class="docutils literal notranslate"><span class="pre">user:</span></code>, then <code class="docutils literal notranslate"><span class="pre">tier:</span></code>, then <code class="docutils literal notranslate"><span class="pre">roster</span></code>; two of the same rank must agree.
+An <code class="docutils literal notranslate"><span class="pre">extends:</span></code> base or a variant overlay replaces the <code class="docutils literal notranslate"><span class="pre">shown</span></code> line below it
+rather than adding to it, and merges <code class="docutils literal notranslate"><span class="pre">panel_hidden</span></code> and <code class="docutils literal notranslate"><span class="pre">access</span></code> member by
+member.</p>
 </section>
 <section id="per-deployment-container-settings">
 <h2>Per-deployment container settings<a class="headerlink" href="#per-deployment-container-settings" title="Link to this heading">#</a></h2>
