@@ -29,6 +29,9 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
+from urllib.parse import quote
+
+from docs.screenshots.optimizer_panel import FRAME_PATH, PANEL_PATH, VCM_01
 
 # Fixed output location; filenames keep parity with the consuming ``.rst`` figures.
 OUTPUT_SUBDIR = "source/_static/screenshots"
@@ -58,6 +61,20 @@ SETTINGS_VIEWS = (
     "settings_tray",
     "settings_incoming",
 )
+
+# What the OPTIMIZER recipes wait for (docs/screenshots/optimizer_panel.py):
+# the setpoint history drawn on a knob bar of the stage or of a knob card,
+# which comes after every read the view makes.
+_OPT = "docs.screenshots.optimizer_panel"
+_OPT_STAGE_HISTORY = "#stage .opt-knob-row[data-knob] .opt-kbar-hist >> nth=0"
+_OPT_CARD_HISTORY = "#inspector .opt-kn .opt-kbar-hist >> nth=0"
+# A framed run page waiting for approval: "Review write request" and the
+# history of its knob cards, both inside the frame.
+_OPT_FRAMED_WAITING = f"{FRAME_PATH}?shows=" + quote(
+    'body:has([data-control="review"]:not([hidden])):has(.opt-kn .opt-kbar-hist)'
+)
+# A click anchor must not start with "#": that is a hash route.
+_OPT_EDIT_DRAFT = "button#edit-draft-btn"
 
 
 @dataclass(frozen=True)
@@ -303,6 +320,147 @@ REGISTRY: list[DocShot] = [
         wait_selector=".lt-charts",
         themes=("light", "dark"),
         viewport=(1280, 750),
+    ),
+    # The OPTIMIZER tab (container-free): the real optimizer-web sidecar over a
+    # stand-in optimizer service, one scenario per state of the tab
+    # (docs/screenshots/optimizer_panel.py). The tutorial's run is Horizontal
+    # orbit with corrector 01; the tab guide's run is Vertical orbit with three
+    # correctors.
+    # The tab after the first start, and with no service to reach (set-up page).
+    DocShot(
+        name="optimizer_empty",
+        environment="standalone_interface",
+        kind="static",
+        app_factory=f"{_OPT}:nothing_yet",
+        path=PANEL_PATH,
+        wait_selector='#stage button:has-text("New run")',
+        viewport=(1280, 720),
+    ),
+    DocShot(
+        name="optimizer_unreachable",
+        environment="standalone_interface",
+        kind="static",
+        app_factory=f"{_OPT}:unreachable",
+        path=PANEL_PATH,
+        wait_selector='#stage button:has-text("Retry")',
+        viewport=(1280, 720),
+    ),
+    # The tutorial's draft: its review, and its set-up form opened with "Edit
+    # draft" (the set-up page shows that form's Environment field).
+    DocShot(
+        name="optimizer_tutorial_review",
+        environment="standalone_interface",
+        kind="static",
+        app_factory=f"{_OPT}:tutorial_draft",
+        path=PANEL_PATH,
+        wait_selector=_OPT_STAGE_HISTORY,
+    ),
+    DocShot(
+        name="optimizer_setup_environment",
+        environment="standalone_interface",
+        kind="static",
+        app_factory=f"{_OPT}:tutorial_draft",
+        path=PANEL_PATH,
+        wait_selector=_OPT_STAGE_HISTORY,
+        subviews=(
+            SubView(_OPT_EDIT_DRAFT, "optimizer_setup_environment", wait_selector="#opt-su-env"),
+        ),
+    ),
+    # The tutorial's run: waiting for approval (in a frame, as the web terminal
+    # holds it), part way, and its outcome on the Knobs view.
+    DocShot(
+        name="optimizer_tutorial_waiting",
+        environment="standalone_interface",
+        kind="static",
+        app_factory=f"{_OPT}:tutorial_waiting",
+        path=_OPT_FRAMED_WAITING,
+        wait_selector="body[data-frame-shows]",
+    ),
+    DocShot(
+        name="optimizer_tutorial_running",
+        environment="standalone_interface",
+        kind="static",
+        app_factory=f"{_OPT}:tutorial_running",
+        path=PANEL_PATH,
+        wait_selector=_OPT_CARD_HISTORY,
+    ),
+    DocShot(
+        name="optimizer_tutorial_outcome",
+        environment="standalone_interface",
+        kind="static",
+        app_factory=f"{_OPT}:tutorial_completed",
+        path=PANEL_PATH,
+        subviews=(
+            SubView(
+                'section#stage [data-view="knobs"]',
+                "optimizer_tutorial_outcome",
+                wait_selector="#stage .opt-out-knob[data-knob] .opt-kbar-hist",
+            ),
+        ),
+    ),
+    # The tab guide's draft in review, one of its knob rows cropped (a zoomed
+    # knob bar), and its set-up form with the first knob's window open: tall
+    # enough that the form's Goal and Knobs folders show whole.
+    DocShot(
+        name="optimizer_review",
+        environment="standalone_interface",
+        kind="static",
+        app_factory=f"{_OPT}:draft",
+        path=PANEL_PATH,
+        wait_selector=_OPT_STAGE_HISTORY,
+        viewport=(1280, 720),
+    ),
+    DocShot(
+        name="optimizer_knob_bar",
+        environment="standalone_interface",
+        kind="static",
+        app_factory=f"{_OPT}:draft",
+        path=PANEL_PATH,
+        capture_mode="element",
+        element_selector=f'#stage .opt-knob-row[data-knob="{VCM_01}"]',
+        wait_selector=f'#stage .opt-knob-row[data-knob="{VCM_01}"] .opt-kbar-hist',
+    ),
+    DocShot(
+        name="optimizer_setup_knobs",
+        environment="standalone_interface",
+        kind="static",
+        app_factory=f"{_OPT}:draft",
+        path=PANEL_PATH,
+        wait_selector=_OPT_STAGE_HISTORY,
+        subviews=(
+            SubView(
+                _OPT_EDIT_DRAFT,
+                "optimizer_setup_knobs",
+                wait_selector="#opt-su-knob-0-opts:not([hidden]) .opt-kbar-hist",
+                driver=f"{_OPT}:open_first_window",
+            ),
+        ),
+        viewport=(1280, 1280),
+    ),
+    # The tab guide's run: waiting for approval (framed), part way, and its outcome.
+    DocShot(
+        name="optimizer_run_waiting",
+        environment="standalone_interface",
+        kind="static",
+        app_factory=f"{_OPT}:waiting",
+        path=_OPT_FRAMED_WAITING,
+        wait_selector="body[data-frame-shows]",
+    ),
+    DocShot(
+        name="optimizer_run_live",
+        environment="standalone_interface",
+        kind="static",
+        app_factory=f"{_OPT}:running",
+        path=PANEL_PATH,
+        wait_selector=_OPT_CARD_HISTORY,
+    ),
+    DocShot(
+        name="optimizer_outcome",
+        environment="standalone_interface",
+        kind="static",
+        app_factory=f"{_OPT}:completed",
+        path=PANEL_PATH,
+        wait_selector="#stage .opt-chart-svg",
     ),
     # ARIEL (opt-in ``--stack``), in the live web terminal. One tutorial stack →
     # one PNG of the one screen: rail, list and the seeded logbook's newest

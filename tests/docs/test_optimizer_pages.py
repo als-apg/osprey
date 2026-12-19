@@ -683,6 +683,7 @@ _TAB_NAME = "OPTIMIZER"
 _BOLD_PROSE: dict[str, str] = {
     "Prerequisites:": "the head of the tutorial's prerequisites",
     "You cannot find the OPTIMIZER tab.": "a head of the tutorial's first-run hiccups",
+    "The single-user web terminal does not start.": "a head of the first-run hiccups",
     "The tab cannot get to the optimizer service.": "a head of the first-run hiccups",
     "The draft is no longer kept.": "a head of the first-run hiccups",
     "The write request waits, and nobody approves it.": "a head of the first-run hiccups",
@@ -1283,7 +1284,7 @@ def test_the_review_rows_of_the_tutorial_are_the_draft_s() -> None:
     expected = {
         "Environment": f"*{env.display_name}*",
         "Objective": f"*{direction} {objective.display_name}*",
-        "Knob": f"*{spec.description}*, with *step {spec.step_size:g}*",
+        "Knob": f"*{spec.description}*, then its search window and *step {spec.step_size:g}*",
         "Method": f"*{_method_labels()[preset.algorithm.value]}*",
         "At the end": f"*{end}*",
     }
@@ -1304,7 +1305,10 @@ def test_the_tutorial_and_the_set_up_page_describe_the_horizontal_file() -> None
     rng = f"{spec.min:g} to {spec.max:g} {spec.units}"
     bpms = len([c for pattern in channels for c in expand_channels(pattern)])
     assert f"The only channel is ``{spec.setpoint or knob}``" in tutorial
-    assert f"The track of the bar is the safe range, {rng}." in tutorial
+    assert f"The safe range of the knob is {rng}." in tutorial
+    # A new demo project has the corrector at 0 A, so the window is -w to w.
+    assert f"reads *-{window:g} to {window:g} {spec.units} · step {spec.step_size:g}*" in tutorial
+    assert f"wait {env.settle_seconds:g} second after each write" in tutorial
     assert f"within {window:g} {spec.units} of its value now" in tutorial
     assert (
         f"from {window:g} {spec.units} below the value now to {window:g} {spec.units} above it"

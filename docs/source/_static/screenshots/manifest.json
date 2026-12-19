@@ -39,6 +39,71 @@
     "kind": "static",
     "osprey_version": "2026.9.0b3.post6981+gce771a4c5.d20261111"
   },
+  "optimizer_empty": {
+    "captured_utc": "2026-12-22T10:11:18.270084+00:00",
+    "kind": "static",
+    "osprey_version": "2026.11.1.post1997+g1737306a7.d20261222"
+  },
+  "optimizer_knob_bar": {
+    "captured_utc": "2026-12-22T10:11:42.877768+00:00",
+    "kind": "static",
+    "osprey_version": "2026.11.1.post1997+g1737306a7.d20261222"
+  },
+  "optimizer_outcome": {
+    "captured_utc": "2026-12-22T10:11:55.492192+00:00",
+    "kind": "static",
+    "osprey_version": "2026.11.1.post1997+g1737306a7.d20261222"
+  },
+  "optimizer_review": {
+    "captured_utc": "2026-12-22T10:11:39.675279+00:00",
+    "kind": "static",
+    "osprey_version": "2026.11.1.post1997+g1737306a7.d20261222"
+  },
+  "optimizer_run_live": {
+    "captured_utc": "2026-12-22T10:11:52.440560+00:00",
+    "kind": "static",
+    "osprey_version": "2026.11.1.post1997+g1737306a7.d20261222"
+  },
+  "optimizer_run_waiting": {
+    "captured_utc": "2026-12-22T10:11:49.350258+00:00",
+    "kind": "static",
+    "osprey_version": "2026.11.1.post1997+g1737306a7.d20261222"
+  },
+  "optimizer_setup_environment": {
+    "captured_utc": "2026-12-22T10:11:27.432475+00:00",
+    "kind": "static",
+    "osprey_version": "2026.11.1.post1997+g1737306a7.d20261222"
+  },
+  "optimizer_setup_knobs": {
+    "captured_utc": "2026-12-22T10:11:46.122353+00:00",
+    "kind": "static",
+    "osprey_version": "2026.11.1.post1997+g1737306a7.d20261222"
+  },
+  "optimizer_tutorial_outcome": {
+    "captured_utc": "2026-12-22T10:11:36.682838+00:00",
+    "kind": "static",
+    "osprey_version": "2026.11.1.post1997+g1737306a7.d20261222"
+  },
+  "optimizer_tutorial_review": {
+    "captured_utc": "2026-12-22T10:11:24.282615+00:00",
+    "kind": "static",
+    "osprey_version": "2026.11.1.post1997+g1737306a7.d20261222"
+  },
+  "optimizer_tutorial_running": {
+    "captured_utc": "2026-12-22T10:11:33.679905+00:00",
+    "kind": "static",
+    "osprey_version": "2026.11.1.post1997+g1737306a7.d20261222"
+  },
+  "optimizer_tutorial_waiting": {
+    "captured_utc": "2026-12-22T10:11:30.683576+00:00",
+    "kind": "static",
+    "osprey_version": "2026.11.1.post1997+g1737306a7.d20261222"
+  },
+  "optimizer_unreachable": {
+    "captured_utc": "2026-12-22T10:11:21.179202+00:00",
+    "kind": "static",
+    "osprey_version": "2026.11.1.post1997+g1737306a7.d20261222"
+  },
   "qmd_query_pipeline": {
     "captured_utc": "2026-11-11T16:53:50.571915+00:00",
     "kind": "static",

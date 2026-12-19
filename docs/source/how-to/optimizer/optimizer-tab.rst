@@ -40,7 +40,20 @@ stage in the middle and the inspector at the right. The stage shows the
 draft or the run. The inspector shows the values of the draft or the run,
 and the button for the next step.
 
-.. SCREENSHOT: The tab with a draft in review: the runs list, the stage with the knob table and the inspector with the summary.
+.. figure:: /_static/screenshots/optimizer_review_light.png
+   :class: only-light
+   :figclass: only-light
+   :width: 100%
+   :alt: The OPTIMIZER tab with a draft in review: the runs list, the stage with the knob table of three knobs, and the inspector with the summary
+
+.. figure:: /_static/screenshots/optimizer_review_dark.png
+   :class: only-dark
+   :figclass: only-dark
+   :width: 100%
+   :alt: The OPTIMIZER tab with a draft in review: the runs list, the stage with the knob table of three knobs, and the inspector with the summary
+
+A draft for three vertical correctors on the **Virtual** control target, in
+review. Captured with OSPREY |captured_optimizer_review|.
 
 The runs list has these parts:
 
@@ -225,7 +238,21 @@ When no knob has a history, one note tells why: *The setpoint history of the
 last 30 days is not shown: <reason>.* For example, the archive of the
 deployment has no history of this control target, or it could not be read.
 
-.. SCREENSHOT: A knob row in the review with a zoomed knob bar, its break marks, the 30-day histogram and the line "Shown ... of the safe range ...".
+.. figure:: /_static/screenshots/optimizer_knob_bar_light.png
+   :class: only-light
+   :figclass: only-light
+   :width: 100%
+   :alt: A knob row in the review: a knob bar that shows -3 to 1.5 A with a break mark at each cut end, the 30-day histogram above the track, and the line Shown -3 to 1.5 A of the safe range -12 to 12 A
+
+.. figure:: /_static/screenshots/optimizer_knob_bar_dark.png
+   :class: only-dark
+   :figclass: only-dark
+   :width: 100%
+   :alt: A knob row in the review: a knob bar that shows -3 to 1.5 A with a break mark at each cut end, the 30-day histogram above the track, and the line Shown -3 to 1.5 A of the safe range -12 to 12 A
+
+The window, the mark and the history of vertical corrector 01 use less than a
+quarter of its safe range, so the bar shows only that part. Captured with
+OSPREY |captured_optimizer_knob_bar|.
 
 .. _optimizer-set-up-form:
 
@@ -244,7 +271,21 @@ The set-up form opens in the inspector with the title **Set up the run**:
 The stage shows the draft as the review shows it. Click **Read again** to
 read the current values of the knobs again.
 
-.. SCREENSHOT: The set-up form with the Goal and Knobs folders open, a knob window open and the stage beside it.
+.. figure:: /_static/screenshots/optimizer_setup_knobs_light.png
+   :class: only-light
+   :figclass: only-light
+   :width: 100%
+   :alt: The set-up form with the Goal and Knobs folders open and the window of Vertical corrector 01 open, and the stage beside it
+
+.. figure:: /_static/screenshots/optimizer_setup_knobs_dark.png
+   :class: only-dark
+   :figclass: only-dark
+   :width: 100%
+   :alt: The set-up form with the Goal and Knobs folders open and the window of Vertical corrector 01 open, and the stage beside it
+
+**Edit draft** opened the stored draft in the set-up form. The fields
+**From**, **To** and **Step** set the window of the open knob. Captured with
+OSPREY |captured_optimizer_setup_knobs|.
 
 The fields
 ----------
@@ -430,9 +471,23 @@ written.* The stage shows the card **Write approval needed**. The card tells
 who approves, where, and *Once approved, the request allows <n> write(s).*
 The inspector shows **What the request covers**: each channel with the range
 that the request allows. A banner tells you since when the run waits: *On
-hold for approval of its writes since <time>.*
+hold for approval of its writes since at least <time>.* The time is the
+moment at which the tab first saw the request.
 
-.. SCREENSHOT: A run that waits for approval: the card "Write approval needed", the banner with "Review write request" and the inspector "What the request covers".
+.. figure:: /_static/screenshots/optimizer_run_waiting_light.png
+   :class: only-light
+   :figclass: only-light
+   :width: 100%
+   :alt: A run that waits for approval: the banner with the button Review write request, the card Write approval needed, and the inspector What the request covers with three channels
+
+.. figure:: /_static/screenshots/optimizer_run_waiting_dark.png
+   :class: only-dark
+   :figclass: only-dark
+   :width: 100%
+   :alt: A run that waits for approval: the banner with the button Review write request, the card Write approval needed, and the inspector What the request covers with three channels
+
+The run waits until its owner approves the request for 45 writes. The run has
+written nothing. Captured with OSPREY |captured_optimizer_run_waiting|.
 
 When the tab is in a web terminal, the run header shows **Review write
 request**. Click it to open the request in the review dialog of the web
@@ -475,7 +530,21 @@ the *first tries*. Hover over a point to see *Evaluation <n>* and its value.
 **Evaluations** shows a table with **#**, the objective, **Best so far** and
 one column for each knob, newest first.
 
-.. SCREENSHOT: A live run with the run header, the objective chart, the facts strip and the knob cards in the inspector.
+.. figure:: /_static/screenshots/optimizer_run_live_light.png
+   :class: only-light
+   :figclass: only-light
+   :width: 100%
+   :alt: A live run at evaluation 22 of 44: the run header, the facts strip, the objective chart and one knob card for each knob in the inspector
+
+.. figure:: /_static/screenshots/optimizer_run_live_dark.png
+   :class: only-dark
+   :figclass: only-dark
+   :width: 100%
+   :alt: A live run at evaluation 22 of 44: the run header, the facts strip, the objective chart and one knob card for each knob in the inspector
+
+A run of 44 evaluations at evaluation 22. The tab shows **Left** after it sees
+3 evaluations arrive, so it does not show it yet. Captured with OSPREY
+|captured_optimizer_run_live|.
 
 The facts strip under the run header shows these values:
 
@@ -586,7 +655,20 @@ values that the run left. The switch **Show** selects one of three views:
 - **Knobs**: each knob with its start, its best point and its final value.
 - **Evaluations**: the table of all evaluations.
 
-.. SCREENSHOT: The outcome of a completed run: the banner, the facts strip, the Objective view and the inspector with the objective card.
+.. figure:: /_static/screenshots/optimizer_outcome_light.png
+   :class: only-light
+   :figclass: only-light
+   :width: 100%
+   :alt: The outcome of a completed run: the banner Completed, the facts strip, the Objective view and the objective card in the inspector
+
+.. figure:: /_static/screenshots/optimizer_outcome_dark.png
+   :class: only-dark
+   :figclass: only-dark
+   :width: 100%
+   :alt: The outcome of a completed run: the banner Completed, the facts strip, the Objective view and the objective card in the inspector
+
+The run completed and applied its best point, evaluation 39. Captured with
+OSPREY |captured_optimizer_outcome|.
 
 When a run ends early, an error banner in the inspector gives the reason:
 

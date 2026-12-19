@@ -128,7 +128,20 @@ Check that it runs
    The agent calls ``list_environments`` and gives the name of each
    environment.
 
-.. SCREENSHOT: The OPTIMIZER tab after the first start, with the stage "No draft and no run" and the button "New run".
+.. figure:: /_static/screenshots/optimizer_empty_light.png
+   :class: only-light
+   :figclass: only-light
+   :width: 100%
+   :alt: The OPTIMIZER tab after the first start: the stage No draft and no run with the button New run, and the guide How a run works in the inspector
+
+.. figure:: /_static/screenshots/optimizer_empty_dark.png
+   :class: only-dark
+   :figclass: only-dark
+   :width: 100%
+   :alt: The OPTIMIZER tab after the first start: the stage No draft and no run with the button New run, and the guide How a run works in the inspector
+
+A new deployment: no draft, no run and no past run. Captured with OSPREY
+|captured_optimizer_empty|.
 
 If the chip shows *Service unreachable*, or the agent finds no environment,
 see *When it does not work* at the end of this page.
@@ -204,7 +217,22 @@ The keys of a file:
      - None
      - Named start set-ups (:ref:`optimizer-presets`).
 
-.. SCREENSHOT: The set-up form of the OPTIMIZER tab with the Environment list open, which shows "Horizontal orbit" and "Vertical orbit".
+.. figure:: /_static/screenshots/optimizer_setup_environment_light.png
+   :class: only-light
+   :figclass: only-light
+   :width: 100%
+   :alt: The set-up form of the OPTIMIZER tab with Horizontal orbit in the Environment field and Horizontal orbit RMS in the Objective field
+
+.. figure:: /_static/screenshots/optimizer_setup_environment_dark.png
+   :class: only-dark
+   :figclass: only-dark
+   :width: 100%
+   :alt: The set-up form of the OPTIMIZER tab with Horizontal orbit in the Environment field and Horizontal orbit RMS in the Objective field
+
+The set-up form shows the ``display_name`` of the environment and of the
+objective, and the ``description`` of the knob and of the preset. The
+**Environment** list also holds *Vertical orbit*. Captured with OSPREY
+|captured_optimizer_setup_environment|.
 
 The keys of a knob, under ``variables``:
 
@@ -534,7 +562,20 @@ the server.
    the service. The line *FATAL: Redis unreachable at* tells you that the job
    store does not answer.
 
-   .. SCREENSHOT: The OPTIMIZER tab with the status chip "Service unreachable" and the stage "The optimizer could not be read" with its "Retry" button.
+   .. figure:: /_static/screenshots/optimizer_unreachable_light.png
+      :class: only-light
+      :figclass: only-light
+      :width: 100%
+      :alt: The OPTIMIZER tab with the status chip Service unreachable, the banner with the error, and the stage The optimizer could not be read with its Retry button
+
+   .. figure:: /_static/screenshots/optimizer_unreachable_dark.png
+      :class: only-dark
+      :figclass: only-dark
+      :width: 100%
+      :alt: The OPTIMIZER tab with the status chip Service unreachable, the banner with the error, and the stage The optimizer could not be read with its Retry button
+
+   The banner under the toolbar gives the error. Captured with OSPREY
+   |captured_optimizer_unreachable|.
 
    **No environment is listed.** Look for these causes:
 

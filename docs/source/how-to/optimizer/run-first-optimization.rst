@@ -20,14 +20,15 @@ simulator, so no real hardware moves.
 
    **Prerequisites:** the demo project (:doc:`/getting-started/demo`) with its
    containers up (``osprey up``). The optimizer service runs in these
-   containers. You also need a login that has the **OPTIMIZER** tab, for
-   example the single-user web terminal of the demo.
+   containers. You also need a login that has the **OPTIMIZER** tab. In the
+   demo project, ``alice`` and ``carol`` have the tab, and ``bob`` does not.
 
 Step 1: Ask
 ===========
 
-To open the web terminal, run ``osprey web`` in the project directory. In the
-chat, ask for a draft:
+Open the landing page of the project. ``osprey up`` prints its address, which
+is ``http://127.0.0.1:10000`` for the demo project. Click ``alice`` and sign
+in. In the chat, ask for a draft:
 
 .. code-block:: text
 
@@ -57,26 +58,43 @@ the toolbar reads *Ready to start*. In the inspector on the right, under
    * - **Machine**
      - *Virtual*, the Virtual Accelerator.
    * - **Environment**
-     - *Horizontal orbit*, then the preset if the agent used one.
+     - *Horizontal orbit*. If the agent used the preset ``gentle``, the row
+       also names the preset.
    * - **Objective**
      - *Minimise Horizontal orbit RMS*.
    * - **Knob**
-     - *Horizontal corrector 01*, with *step 0.01*. Its search window goes
-       from 1 A below the value now to 1 A above it.
+     - *Horizontal corrector 01*, then its search window and *step 0.01*. The
+       search window goes from 1 A below the value now to 1 A above it. On a
+       new demo project, the row reads *-1 to 1 A · step 0.01*.
    * - **Method**
-     - *Bayesian (UCB)* with the preset ``gentle``.
+     - *Bayesian (UCB)*.
    * - **Evaluations**
      - 17 with the preset ``gentle``: 2 first tries, then 15 guided ones.
    * - **At the end**
      - *Apply best*: at the end, the run sets the knob to its best point.
 
-.. SCREENSHOT: The OPTIMIZER tab on the review of the Horizontal orbit draft, with the summary table in the inspector and the knob bar on the stage.
+.. figure:: /_static/screenshots/optimizer_tutorial_review_light.png
+   :class: only-light
+   :figclass: only-light
+   :width: 100%
+   :alt: The OPTIMIZER tab on the review of the Horizontal orbit draft: the summary table in the inspector and the knob bar of Horizontal corrector 01 on the stage
+
+.. figure:: /_static/screenshots/optimizer_tutorial_review_dark.png
+   :class: only-dark
+   :figclass: only-dark
+   :width: 100%
+   :alt: The OPTIMIZER tab on the review of the Horizontal orbit draft: the summary table in the inspector and the knob bar of Horizontal corrector 01 on the stage
+
+The draft of this tutorial in review. The status chip reads *Ready to start*.
+Captured with OSPREY |captured_optimizer_tutorial_review|.
 
 On the stage, the sentence under **What this run does to the machine** names
 the knobs, the evaluations, the objective and the end action. In the knob
-table below it, the knob has a bar. The track of the bar is the safe range,
--12 to 12 A. The band on the track is the search window, and the mark *now*
-shows the value now.
+table below it, the knob has a bar. The band on the bar is the search window,
+and the mark *now* shows the value now. The safe range of the knob is -12 to
+12 A. When the search window is a small part of the safe range, the bar shows
+only the part in use. A line under the bar then gives that part, for example
+*Shown -2 to 2 A of the safe range -12 to 12 A*.
 
 Above the buttons of the inspector, a line tells you how long the service
 keeps the draft. An example is *This draft is kept for 8 more minutes.* The
@@ -113,13 +131,27 @@ screen depends on your write switch for the Virtual Accelerator:
 - At *allowed*, the run gets its write authorization at once and starts to
   write. Go to Step 5.
 - At *off* or *asked*, the run sends a write request and waits. Nothing is
-  written before you approve the request.
+  written before you approve the request. On a new demo project, the switch
+  of ``alice`` is at *off*.
 
 While the run waits, the chip reads *Waiting for approval*. The stage shows
 the card **Write approval needed**, and the sentence at the top starts with
 *Waiting for*. The machine is as it was before the run.
 
-.. SCREENSHOT: The run page while it waits, with the card Write approval needed and the button Review write request.
+.. figure:: /_static/screenshots/optimizer_tutorial_waiting_light.png
+   :class: only-light
+   :figclass: only-light
+   :width: 100%
+   :alt: The run page while the run waits: the run header with the button Review write request, and the card Write approval needed on the stage
+
+.. figure:: /_static/screenshots/optimizer_tutorial_waiting_dark.png
+   :class: only-dark
+   :figclass: only-dark
+   :width: 100%
+   :alt: The run page while the run waits: the run header with the button Review write request, and the card Write approval needed on the stage
+
+The run waits for the approval of its write request. The request allows 18
+writes. Captured with OSPREY |captured_optimizer_tutorial_waiting|.
 
 To approve the request:
 
@@ -142,6 +174,8 @@ Step 5: Watch the run
 =====================
 
 The chip reads *Running*, with the number of evaluations done and the total.
+The environments of the demo wait 1 second after each write, so this run
+takes about half a minute.
 At the top of the run page, a sentence names the evaluation in progress. The
 line under it tells you how the run picks the point. For the first
 evaluation, it reads *First try: the setpoints as found.* The other first
@@ -153,7 +187,21 @@ The step line is the best so far, and the dashed line is the value before the
 run. A shaded band marks the first tries. This tutorial gives no values,
 because they depend on the simulator.
 
-.. SCREENSHOT: The run page of a run in progress, with the chart, the facts strip and the knob card in the inspector.
+.. figure:: /_static/screenshots/optimizer_tutorial_running_light.png
+   :class: only-light
+   :figclass: only-light
+   :width: 100%
+   :alt: The run page at evaluation 9 of 17: the run header, the facts strip, the chart of the objective and the knob card of Horizontal corrector 01 in the inspector
+
+.. figure:: /_static/screenshots/optimizer_tutorial_running_dark.png
+   :class: only-dark
+   :figclass: only-dark
+   :width: 100%
+   :alt: The run page at evaluation 9 of 17: the run header, the facts strip, the chart of the objective and the knob card of Horizontal corrector 01 in the inspector
+
+The run after 8 of its 17 evaluations. The values of your run are different.
+The tab shows **Left** after it sees 3 evaluations arrive, so it does not show
+it yet. Captured with OSPREY |captured_optimizer_tutorial_running|.
 
 A strip under the sentence gives **Best so far**, **From before**, **Left**
 and **Evaluations**. **From before** compares the best so far with the value
@@ -181,7 +229,20 @@ the run, the best value, the change and the evaluation of the best. Use
 its last point. **Evaluations** gives one row for each evaluation. The runs
 list on the left also shows the run under **Past runs**.
 
-.. SCREENSHOT: The outcome of the completed run, with the banner, the objective card and the Knobs view.
+.. figure:: /_static/screenshots/optimizer_tutorial_outcome_light.png
+   :class: only-light
+   :figclass: only-light
+   :width: 100%
+   :alt: The outcome of the completed run: the banner Completed, the objective card in the inspector and the Knobs view with the start, best and final value of the knob
+
+.. figure:: /_static/screenshots/optimizer_tutorial_outcome_dark.png
+   :class: only-dark
+   :figclass: only-dark
+   :width: 100%
+   :alt: The outcome of the completed run: the banner Completed, the objective card in the inspector and the Knobs view with the start, best and final value of the knob
+
+The outcome of the run on the **Knobs** view. The run applied its best point,
+evaluation 12. Captured with OSPREY |captured_optimizer_tutorial_outcome|.
 
 If you need to stop
 ===================
@@ -204,7 +265,9 @@ Try next
 ========
 
 - On the outcome, click **Run again**. The tab makes a new draft with the same
-  values and shows its review. Nothing starts. Do Steps 2 to 6 again.
+  values and shows its review. Nothing starts. Do Steps 2 to 6 again. If the
+  chip reads *Draft changed*, read the values, then set the switch **I have
+  looked at the new version**.
 
 - Ask for a run on the **Vertical orbit** environment, with three knobs:
 
@@ -242,9 +305,14 @@ tells you how to add the environments of your facility.
    :icon: question
 
    **You cannot find the OPTIMIZER tab.**
-      A read-only login does not have the tab. The tab also needs the
-      optimizer containers, and ``osprey web`` alone does not start them. Run
-      ``osprey up`` in the project directory.
+      A read-only login does not have the tab: sign in as ``alice``, not as
+      ``bob``. The tab also needs the optimizer containers. Run ``osprey up``
+      in the project directory.
+
+   **The single-user web terminal does not start.**
+      While the containers of the demo project are up, its logins use the
+      ports of the single-user web terminal. ``osprey web`` then reports each
+      port that is in use. Use the landing page and sign in.
 
    **The tab cannot get to the optimizer service.**
       The chip reads *Service unreachable*, and a banner under the toolbar
