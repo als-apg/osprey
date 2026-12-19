@@ -2563,6 +2563,34 @@ class TestAnnouncedOriginFollowsTheConfiguredOne:
 
         assert url.startswith("http://127.0.0.1:8765/?token=")
 
+    def test_the_declared_origin_carries_the_mount_prefix(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Behind a stripping front door the browser's URL includes the mount.
+
+        ``jupyter-server-proxy`` serves this app at
+        ``<JUPYTERHUB_SERVICE_PREFIX>proxy/<port>/``; a link to the origin's
+        root would land on the hub, not on this app.
+        """
+        monkeypatch.delenv(common_middleware.TERMINAL_USER_ENV, raising=False)
+        monkeypatch.setenv(common_middleware.EXTERNAL_ORIGIN_ENV, "https://hub.example.org")
+        monkeypatch.setenv(common_middleware.URL_PREFIX_ENV, "/jupyter/user/alice/proxy/8765/")
+
+        url = web_auth.mint_and_announce("127.0.0.1", 8765)
+
+        assert url.startswith("https://hub.example.org/jupyter/user/alice/proxy/8765/?token=")
+
+    def test_the_bind_url_never_carries_the_mount_prefix(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The bind address reaches the app directly, where nothing strips a prefix."""
+        monkeypatch.delenv(common_middleware.EXTERNAL_ORIGIN_ENV, raising=False)
+        monkeypatch.setenv(common_middleware.URL_PREFIX_ENV, "/jupyter/user/alice/proxy/8765")
+
+        url = web_auth.mint_and_announce("127.0.0.1", 8765)
+
+        assert url.startswith("http://127.0.0.1:8765/?token=")
+
 
 # --------------------------------------------------------------------------- #
 # The holder's memory, and the dispatcher-side carriers it takes over

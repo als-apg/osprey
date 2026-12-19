@@ -384,7 +384,9 @@ def _session_cookie_name(web_port: int) -> str:
     """
     from osprey.interfaces.common_middleware import session_cookie_name
 
-    return session_cookie_name(web_port)
+    # ``prefix=""``: the render's own environment says nothing about the
+    # container's mount, which is ``/u/<user>`` and scopes no cookie.
+    return session_cookie_name(web_port, prefix="")
 
 
 def _secret_template_path(username: str) -> str:

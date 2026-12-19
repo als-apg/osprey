@@ -1481,7 +1481,9 @@ def mint_and_announce(host: str, port: int, *, path: str = "/") -> str:
         :data:`~osprey.interfaces.common_middleware.EXTERNAL_ORIGIN_ENV` when
         that is set — the address a deployment declares browsers actually reach
         it at, and the one the origin gate and the session cookie's ``Secure``
-        flag are derived from — and ``http://<host>:<port>`` otherwise.
+        flag are derived from — followed by the URL prefix the front door
+        strips (:func:`~osprey.interfaces.common_middleware.compute_url_prefix`),
+        and ``http://<host>:<port>`` with no prefix otherwise.
 
     **The token in the URL is the operator secret itself**, not a second
     credential the holder tracks alongside it. That is forced by how the
@@ -1562,11 +1564,14 @@ def mint_and_announce(host: str, port: int, *, path: str = "/") -> str:
     # address instead would hand out a URL from which every write is refused.
     # Imported here, not at module scope: ``common_middleware`` imports this
     # module, so the dependency only runs in one direction at import time.
-    from osprey.interfaces.common_middleware import EXTERNAL_ORIGIN_ENV
+    from osprey.interfaces.common_middleware import EXTERNAL_ORIGIN_ENV, compute_url_prefix
 
     configured = os.environ.get(EXTERNAL_ORIGIN_ENV, "").strip()
     if configured:
-        return f"{configured.rstrip('/')}{path}?token={token}"
+        # Behind that origin the app sits under the prefix the front door
+        # strips, so the browser's URL carries it; the bind address below is
+        # reached directly, where there is no prefix to put back.
+        return f"{configured.rstrip('/')}{compute_url_prefix()}{path}?token={token}"
     authority = f"[{host}]" if ":" in host and not host.startswith("[") else host
     return f"http://{authority}:{port}{path}?token={token}"
 
