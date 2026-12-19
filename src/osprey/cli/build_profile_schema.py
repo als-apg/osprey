@@ -1357,6 +1357,26 @@ class OptimizerWebConfig:
     base when the key is left unspelled."""
 
 
+@dataclass
+class ChangeProposalsConfig:
+    """Change-proposals service configuration for a build profile (opt-in via the
+    ``change_proposals:`` key).
+
+    Consumed by the build pipeline's change-proposals-injection step
+    (``_inject_change_proposals`` in ``build_injectors.py``) to deploy the
+    service (compose service ``change-proposals``) that opens a deployment's
+    accepted settings changes as one pull request, and to declare its panel
+    entry in the admin access levels' renders only. Its forge is named in the
+    deployment's ``.env`` (``CHANGE_PROPOSALS_*``). Validated by
+    :meth:`BuildProfile.validate`.
+    """
+
+    port: int = layout_port_field("change_proposals")
+    """Host/container port the service's uvicorn process binds and publishes on
+    loopback, at the layout's ``change_proposals`` slot — filled from the
+    profile's resolved base when the key is left unspelled."""
+
+
 def optimizer_errors(optimizer: OptimizerConfig) -> list[str]:
     """What is wrong with an ``optimizer:`` block, one message per problem."""
     errors: list[str] = []

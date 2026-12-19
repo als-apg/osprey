@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from osprey_connectors import posture_store
-from osprey_connectors.config import ConfigBuilder, load_project_dotenv
+from osprey_connectors.config import ConfigBuilder
 from osprey_connectors.log_filter import quiet_logger
 
 logger = logging.getLogger(__name__)
@@ -214,19 +214,16 @@ def _flag_in(config: Any, key: str, default: bool) -> bool:
 
 @dataclass(frozen=True)
 class PrivilegeGates:
-    """The two privilege gates a surface resolves out of its config file.
+    """The privilege gate a surface resolves out of its config file.
 
     Attributes:
-        config_panel_enabled: Whether the Config panel's server surface
-            (``/api/config`` and ``/api/claude-setup``) is live.
-        scaffold_write_enabled: Whether the scaffold gallery's write and delete
-            routes under ``/api/scaffold`` are live.
+        config_panel_enabled: Whether this is the admin login: the admin-only
+            routes (the safety-switch POST, the audit read) answer.
         config_unreadable_path: The resolved config file that exists but
             could not be read, or ``None``.
     """
 
     config_panel_enabled: bool
-    scaffold_write_enabled: bool
     config_unreadable_path: Path | None = None
 
 
@@ -309,23 +306,20 @@ class TerminalConfigView:
         return login_tier(section_of(self.render()), login)
 
     def gates(self) -> PrivilegeGates:
-        """Both privilege gates, and the unreadable file, out of ONE read of the render."""
+        """The privilege gate, and the unreadable file, out of ONE read of the render."""
         if self._closed:
-            return PrivilegeGates(False, False)
+            return PrivilegeGates(False)
         if self.path is None:
-            return PrivilegeGates(False, False)
+            return PrivilegeGates(False)
         config = self.render()
         if config is UNREADABLE:
             logger.error(
-                "Could not read the config file %s; the Config panel and scaffold gallery "
-                "writes are closed until it reads cleanly",
+                "Could not read the config file %s; the admin-only routes are closed "
+                "until it reads cleanly",
                 self.path,
             )
-            return PrivilegeGates(False, False, self.path)
-        return PrivilegeGates(
-            _flag_in(config, "web.config_panel.enabled", False),
-            _flag_in(config, "web.scaffold_gallery.write_enabled", False),
-        )
+            return PrivilegeGates(False, self.path)
+        return PrivilegeGates(_flag_in(config, "web.config_panel.enabled", False))
 
 
 _CLOSED_VIEW = TerminalConfigView(None, closed=True)
@@ -335,24 +329,3 @@ def terminal_config(app: Any) -> TerminalConfigView:
     """The view the lifespan put on ``app.state``, or the closed view when it put none."""
     view = getattr(getattr(app, "state", None), "terminal_config", None)
     return view if isinstance(view, TerminalConfigView) else _CLOSED_VIEW
-
-
-def resolve_privilege_gates(config_path: str | Path | None) -> PrivilegeGates:
-    """Read both privilege gates out of the config file a surface resolved.
-
-    For a surface with no terminal lifespan of its own (ARIEL): loads the
-    project's ``.env`` chain first, as the terminal's lifespan does, so a
-    ``${VAR}`` reference expands the same way on both. The answers are
-    :meth:`TerminalConfigView.gates`'s; a surface refusing because the file
-    could not be read words it with :func:`unreadable_config_refusal`.
-
-    Args:
-        config_path: The config file this surface resolved, or ``None``.
-
-    Returns:
-        The two gates, and the unreadable file when there is one.
-    """
-    if config_path is None:
-        return PrivilegeGates(True, True)
-    load_project_dotenv()
-    return TerminalConfigView(Path(config_path)).gates()

@@ -1,9 +1,8 @@
 """A deployment's own list-selected artifacts render only where a list names them.
 
-A ``skills/<name>/``, ``agents/<name>.md``, ``rules/<name>.md`` or
-``output-styles/<name>.md`` beside ``profile.yml`` is selected the way a library
-artifact is: by name, in the render's resolved list (``skills:``, ``agents:``,
-``rules:``, ``output_styles:``), spelled with its directory (``skills/house-diag``,
+A ``skills/<name>/``, ``agents/<name>.md`` or ``output-styles/<name>.md``
+beside ``profile.yml`` is selected the way a library artifact is: by name, in
+the render's resolved list (``skills:``, ``agents:``, ``output_styles:``), spelled with its directory (``skills/house-diag``,
 ``output-styles/house-terse``) so it can never be mistaken for a library name.
 ``profile.yml``'s lists select for the deployment's own render and are the base
 every tier adds to; an app's lists are its whole selection. A file no list names
@@ -26,6 +25,7 @@ import yaml
 from click.testing import CliRunner, Result
 
 from osprey.cli.build_cmd import build
+from osprey.cli.build_persistence import read_pieces_record
 from osprey.cli.build_profile_load import load_profile_document
 from osprey.cli.profile_conventions import (
     convention_selection_errors,
@@ -98,7 +98,7 @@ def _named_repo(dest: Path) -> Path:
     - ``output-styles/house-terse``: named by profile.yml.
     - ``skills/house-diag``: named by the admin tier and the logbook login.
     - ``agents/house-search``: named by the logbook login alone.
-    - ``rules/house-rule``: named by the readonly tier alone.
+    - ``rules/house-rule``: a rule, which no list selects, so every render.
     - ``hooks/house_guard.py``: wired by the admin tier alone, by declaration.
     - ``skills/house-unlisted``: named by nothing.
     """
@@ -111,7 +111,6 @@ def _named_repo(dest: Path) -> Path:
 
     _insert_after(repo / "profile.yml", "skills:", "  - skills/house-report")
     _insert_after(repo / "profile.yml", "output_styles:", "  - output-styles/house-terse")
-    _insert_before_config(repo / "tiers" / "readonly.yml", "rules:\n  - rules/house-rule\n")
     admin = repo / "tiers" / "admin.yml"
     _insert_after(admin, "skills:", "  - skills/house-diag")
     _insert_before_config(
@@ -120,10 +119,8 @@ def _named_repo(dest: Path) -> Path:
     logbook = repo / "tiers" / "logbook.yml"
     _insert_after(logbook, "skills:", "  - skills/house-diag")
     _insert_after(logbook, "agents:", "  - agents/house-search")
-    # The deployment's own safety rule, named by its path in the logbook login
-    # alone; every other render selects the library rule by its bare name.
+    # The deployment's own safety rule replaces OSPREY's in every render.
     _write(repo / "agent" / "rules" / "safety.md", HOUSE_SAFETY)
-    _swap_entry(logbook, "safety", "rules/safety")
     return repo
 
 
@@ -155,13 +152,40 @@ def render_dir(repo: Path, name: str | None) -> Path:
     return repo / "build" if name is None else repo / "build" / f"{PROJECT}-{name}"
 
 
+def composed_piece(render: Path, name: str) -> str | None:
+    """The text instruction piece *name* has in *render*'s ``CLAUDE.md``; ``None`` when absent.
+
+    Read from the render's pieces record; a placed piece's text is asserted to
+    be in ``CLAUDE.md``, and no rule lands as a file of its own.
+    """
+    assert not (render / ".claude" / "rules").exists(), render
+    record = read_pieces_record(render)
+    assert record is not None, render
+    rows = [r for r in record["pieces"] if r["name"] == name and r["present"]]
+    if not rows:
+        return None
+    body = rows[0]["body"]
+    assert body.strip() in (render / "CLAUDE.md").read_text(encoding="utf-8"), (render, name)
+    return body
+
+
 def house_artifacts(render: Path) -> set[str]:
-    """Every facility (``house``) artifact in a render, spelled the way a list names it."""
+    """Every facility (``house``) artifact in a render, spelled the way a list names it.
+
+    A rule is an instruction piece: it counts where the render's ``CLAUDE.md``
+    composes it.
+    """
     claude = render / ".claude"
     # A render that selects nothing of a kind has no directory for it.
     found = {f"skills/{p.name}" for p in (claude / "skills").glob("house-*")}
-    for directory in ("agents", "rules", "output-styles"):
+    for directory in ("agents", "output-styles"):
         found |= {f"{directory}/{p.stem}" for p in (claude / directory).glob("house-*.md")}
+    record = read_pieces_record(render) or {}
+    found |= {
+        f"rules/{row['name']}"
+        for row in record.get("pieces", ())
+        if row["name"].startswith("house-") and composed_piece(render, row["name"]) is not None
+    }
     found |= {f"hooks/{p.name}" for p in (claude / "hooks").glob("house_*")}
     return found
 
@@ -172,25 +196,29 @@ def wired_house_hooks(render: Path) -> bool:
     return "house_guard.py" in json.dumps(settings.get("hooks", {}))
 
 
-_REPORT, _TERSE = "skills/house-report", "output-styles/house-terse"
+_REPORT, _TERSE, _RULE = "skills/house-report", "output-styles/house-terse", "rules/house-rule"
 
 
 @pytest.mark.parametrize(
     ("render", "expected"),
     [
-        (None, {_REPORT, _TERSE}),
-        ("readonly", {_REPORT, _TERSE, "rules/house-rule"}),
-        ("readwrite", {_REPORT, _TERSE}),
-        ("admin", {_REPORT, _TERSE, "skills/house-diag", "hooks/house_guard.py"}),
-        ("logbook", {"skills/house-diag", "agents/house-search"}),
-        ("knowledge", set()),
-        ("channel-finder", set()),
+        (None, {_REPORT, _TERSE, _RULE}),
+        ("readonly", {_REPORT, _TERSE, _RULE}),
+        ("readwrite", {_REPORT, _TERSE, _RULE}),
+        ("admin", {_REPORT, _TERSE, _RULE, "skills/house-diag", "hooks/house_guard.py"}),
+        ("logbook", {_RULE, "skills/house-diag", "agents/house-search"}),
+        ("knowledge", {_RULE}),
+        ("channel-finder", {_RULE}),
     ],
 )
 def test_each_render_carries_exactly_the_facility_artifacts_its_lists_name(
     built: tuple[Path, Result], render: str | None, expected: set[str]
 ) -> None:
-    assert house_artifacts(render_dir(built[0], render)) == expected
+    root = render_dir(built[0], render)
+    assert house_artifacts(root) == expected
+    # The deployment's safety rule replaces the library's in every render.
+    rule = composed_piece(root, "safety")
+    assert rule is not None and "HOUSE SAFETY" in rule
 
 
 @pytest.mark.parametrize("render", RENDERS)
@@ -200,14 +228,6 @@ def test_a_facility_hook_is_copied_and_wired_only_where_a_tier_declares_it(
     root = render_dir(built[0], render)
     assert wired_house_hooks(root) is (render == "admin")
     assert (root / ".claude" / "hooks" / "house_guard.py").is_file() is (render == "admin")
-
-
-@pytest.mark.parametrize("render", RENDERS)
-def test_a_shadow_replaces_the_library_artifact_only_where_its_path_is_named(
-    built: tuple[Path, Result], render: str | None
-) -> None:
-    rule = (render_dir(built[0], render) / ".claude" / "rules" / "safety.md").read_text("utf-8")
-    assert ("HOUSE SAFETY" in rule) is (render == "logbook")
 
 
 def test_only_the_named_artifacts_register_as_user_owned(built: tuple[Path, Result]) -> None:
@@ -250,29 +270,19 @@ def test_a_replacing_path_selects_its_library_artifact_for_library_readers() -> 
         "approval",
         "writes-check",
     ]
-    assert library_selection("rules", ["rules/safety", "rules/house-rule"]) == ["safety"]
     assert library_selection("skills", ["skills/house-diag"]) == []
 
 
 def test_a_list_naming_a_library_artifact_and_its_shadow_is_refused(tmp_path: Path) -> None:
-    _write(tmp_path / "agent" / "rules" / "facility.md", "x")
     _write(tmp_path / "agent" / "hooks" / "osprey_writes_check.py", "x")
     errors = convention_selection_errors(
-        tmp_path,
-        {
-            "rules": ["facility", "rules/facility"],
-            "hooks": ["writes-check", "hooks/osprey_writes_check.py"],
-        },
+        tmp_path, {"hooks": ["writes-check", "hooks/osprey_writes_check.py"]}
     )
-    assert sorted(errors) == sorted(
-        [
-            "rules: 'facility' and 'rules/facility' both render .claude/rules/facility.md. "
-            "Keep one: 'facility' for OSPREY's, 'rules/facility' for the deployment's own.",
-            "hooks: 'writes-check' and 'hooks/osprey_writes_check.py' both render "
-            ".claude/hooks/osprey_writes_check.py. Keep one: 'writes-check' for OSPREY's, "
-            "'hooks/osprey_writes_check.py' for the deployment's own.",
-        ]
-    )
+    assert errors == [
+        "hooks: 'writes-check' and 'hooks/osprey_writes_check.py' both render "
+        ".claude/hooks/osprey_writes_check.py. Keep one: 'writes-check' for OSPREY's, "
+        "'hooks/osprey_writes_check.py' for the deployment's own.",
+    ]
 
 
 def test_a_prefixed_entry_must_name_an_artifact_beside_the_profile(tmp_path: Path) -> None:
@@ -350,12 +360,10 @@ _EVERYTHING = {
 def spell_before_by_name(repo: Path) -> Path:
     """*repo*'s lists as ``osprey init`` wrote them before the by-name rule.
 
-    The seeded facility description is selected by its bare name, in
-    ``profile.yml`` and every login, so no list names an artifact by its path.
+    The retired ``rules:`` list selects the facility description by its bare
+    name, so no list names an artifact by its path.
     """
-    for path in (repo / "profile.yml", *sorted((repo / "tiers").glob("*.yml"))):
-        text = path.read_text(encoding="utf-8")
-        path.write_text(text.replace("  - rules/facility ", "  - facility "), encoding="utf-8")
+    _insert_before_config(repo / "profile.yml", "rules:\n  - safety\n  - facility\n")
     return repo
 
 
@@ -401,7 +409,7 @@ def test_revalidate_keeps_every_render_carrying_what_it_carried(
     root = render_dir(migrated[0], render)
     assert house_artifacts(root) == _EVERYTHING
     assert wired_house_hooks(root)
-    assert "HOUSE SAFETY" in (root / ".claude" / "rules" / "safety.md").read_text("utf-8")
+    assert "HOUSE SAFETY" in (composed_piece(root, "safety") or "")
 
 
 def test_revalidate_names_them_in_profile_and_own_list_logins_but_not_tiers(
@@ -426,13 +434,12 @@ def test_revalidate_lists_no_facility_hook_its_declaration_wires(
         assert not [h for h in hooks if "house" in h], rel
 
 
-def test_revalidate_names_a_shipped_shadow_by_its_path_instead_of_the_bare_name(
+def test_revalidate_deletes_the_retired_rules_list(
     migrated: tuple[Path, dict[str, str]],
 ) -> None:
     repo, _ = migrated
     for rel in ("profile.yml", *(f"tiers/{p.name}" for p in _own_logins(repo))):
-        rules = yaml.safe_load((repo / rel).read_text(encoding="utf-8"))["rules"]
-        assert "rules/safety" in rules and "safety" not in rules, rel
+        assert "rules" not in yaml.safe_load((repo / rel).read_text(encoding="utf-8")), rel
 
 
 def test_a_second_revalidate_changes_nothing(migrated: tuple[Path, dict[str, str]]) -> None:
@@ -449,7 +456,7 @@ def _selections(repo: Path) -> dict[str, dict]:
         data = yaml.safe_load((repo / rel).read_text(encoding="utf-8"))
         config = data.get("config") or {}
         kept[rel] = {
-            **{key: data.get(key) for key in ("skills", "agents", "rules", "output_styles")},
+            **{key: data.get(key) for key in ("skills", "agents", "output_styles")},
             "hooks": data.get("hooks"),
             "declared": {k: v for k, v in config.items() if k.startswith("claude_code.hooks")},
         }
@@ -459,9 +466,8 @@ def _selections(repo: Path) -> dict[str, dict]:
 def test_revalidate_leaves_a_repo_already_under_the_by_name_rule_selecting_what_it_did(
     tmp_path: Path,
 ) -> None:
-    # A fresh repo names its facility description by path; this one also names
-    # one skill of its own for the deployment and another for one app, and
-    # leaves the rest unnamed, so they reach no render. Naming them now would
+    # This repo names one skill of its own for the deployment and another for
+    # one app, and leaves the rest unnamed, so they reach no render. Naming them now would
     # widen every render, and every app would gain the host's session hook.
     repo = build_exemplar_repo(tmp_path / PROJECT)
     write_house_artifacts(repo)
@@ -480,7 +486,7 @@ def test_revalidate_leaves_a_repo_already_under_the_by_name_rule_selecting_what_
 # ── a fresh repo ─────────────────────────────────────────────────────────────
 
 
-def test_init_names_the_facility_description_it_seeds_by_its_path(
+def test_init_seeds_the_facility_description_no_list_names(
     tmp_path: Path, built_demo: BuiltProject
 ) -> None:
     from osprey.cli.init_cmd import init
@@ -492,20 +498,28 @@ def test_init_names_the_facility_description_it_seeds_by_its_path(
     assert made.exit_code == 0, made.output
     assert (repo / "agent" / "rules" / "facility.md").is_file()
     for rel in ("profile.yml", *(f"tiers/{p.name}" for p in _own_logins(repo))):
-        rules = yaml.safe_load((repo / rel).read_text(encoding="utf-8")).get("rules") or []
-        assert "facility" not in rules, rel
-    assert "rules/facility" in yaml.safe_load((repo / "profile.yml").read_text("utf-8"))["rules"]
+        assert "rules" not in yaml.safe_load((repo / rel).read_text(encoding="utf-8")), rel
 
-    # The path covers the preset's bare entry: a fresh repo has no drift.
+    # A fresh repo has no drift.
     with preserved_environ():
         validated = CliRunner().invoke(validate, ["--repo", str(repo)])
     assert validated.exit_code == 0, validated.output
 
-    # A build carries it into the render: the session's build of a repo the
+    # A build composes it into the render: the session's build of a repo the
     # same init made.
-    assert (built_demo.build_dir / ".claude" / "rules" / "facility.md").read_text("utf-8") == (
-        repo / "agent" / "rules" / "facility.md"
-    ).read_text("utf-8")
+    from osprey.agent_runner.build_artifacts.catalog import fill_placeholders
+    from osprey.cli.templates.claude_code import _FRONTMATTER
+    from osprey.facility.views.facts import read_facts
+
+    own = (repo / "agent" / "rules" / "facility.md").read_text("utf-8")
+    assert "{facility_name}" in own
+    placed = composed_piece(built_demo.build_dir, "facility")
+    assert placed is not None
+    # The seeded copy keeps the named placeholder; the build fills it with the
+    # render's facility name.
+    name = read_facts(built_demo.build_dir, built_demo.repo.name)["identity"]["name"]
+    expected = fill_placeholders(_FRONTMATTER.sub("", own, count=1), {"facility_name": name})
+    assert placed.strip() == expected.strip()
 
 
 def test_validate_does_not_count_the_deployments_own_entries_as_drift(
@@ -642,42 +656,19 @@ def test_revalidate_keeps_a_host_session_hook_in_each_app_by_its_own_declaration
         assert (root / ".claude" / "hooks" / _NOTE_HOOK).is_file(), render
 
 
-def test_a_claimed_library_artifact_is_named_by_its_path_where_it_was_selected(
-    built_lifecycle_repo: Path, tmp_path: Path
-) -> None:
-    from osprey.cli.scaffold_cmd import claim_into_profile
-
-    repo = built_lifecycle_repo
-    claimed = claim_into_profile(repo / "build", "rules/safety")
-    claimed.profile_path.write_text(HOUSE_SAFETY, encoding="utf-8")
-
-    for rel in ("profile.yml", *(f"tiers/{p.name}" for p in _own_logins(repo))):
-        rules = yaml.safe_load((repo / rel).read_text(encoding="utf-8"))["rules"]
-        assert "rules/safety" in rules and "safety" not in rules, rel
-    rebuilt = run_build(repo, tmp_path)
-    assert rebuilt.exit_code == 0, rebuilt.output
-    for render in RENDERS:
-        rule = render_dir(repo, render) / ".claude" / "rules" / "safety.md"
-        assert rule.read_text(encoding="utf-8") == HOUSE_SAFETY, render
-
-
 def test_revalidate_appends_to_an_app_file_and_changes_no_other_byte(tmp_path: Path) -> None:
     import difflib
 
     repo = build_exemplar_repo(tmp_path / PROJECT)
     write_house_artifacts(repo)
-    # A profile from before the by-name rule; the app keeps the path entry a
-    # newer OSPREY scaffolds, which the rewrite leaves as it is.
-    _swap_entry(repo / "profile.yml", "rules/facility", "facility")
+    # A profile from before the by-name rule.
+    spell_before_by_name(repo)
     app = repo / "tiers" / "logbook.yml"
     text = app.read_text(encoding="utf-8")
     # Spellings a re-dump does not keep: quoting, an explicit null, an empty
     # value, a flow list with a comment, and comments around the lists.
     text = text.replace(
         "default_panel: ariel", "default_panel: 'ariel'   # quoted, single\n# a lone comment"
-    )
-    text = text.replace(
-        "claude_md_template: CLAUDE.logbook.md.j2", 'claude_md_template: "CLAUDE.logbook.md.j2"'
     )
     text = text.replace(
         "output_styles:\n  - control-operator  # Terse, actionable output style",
@@ -702,9 +693,12 @@ def test_revalidate_appends_to_an_app_file_and_changes_no_other_byte(tmp_path: P
         "output_styles: [control-operator, output-styles/house-terse]  # a flow list, with a comment"
         in added
     )
-    # A facility hook is wired by declaration, never listed.
+    # A facility hook is wired by declaration and a rule placed by existence,
+    # never listed.
     assert sorted(a for a in added if a.startswith("- ")) == sorted(
-        f"- {name}" for name in _EVERYTHING - {"output-styles/house-terse", "hooks/house_guard.py"}
+        f"- {name}"
+        for name in _EVERYTHING
+        - {"output-styles/house-terse", "hooks/house_guard.py", "rules/house-rule"}
     )
 
 

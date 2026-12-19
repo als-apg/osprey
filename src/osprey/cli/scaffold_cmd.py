@@ -217,6 +217,12 @@ def _unclaimable_message(name: str) -> str:
 
     artifact = BuildArtifactCatalog.default().get(name)
     if artifact is None:
+        channel = reserved_path_channel(name)
+        if channel is not None:
+            return (
+                f"'{name}' has no profile convention directory: it is written by {channel}.\n"
+                f"  Only artifacts under {_CLAIMABLE_PREFIXES} can be claimed into a profile."
+            )
         return (
             f"Unknown artifact '{name}'.\n"
             f"  Claimable names are <convention>/<path> under: {_CLAIMABLE_PREFIXES}\n"
@@ -669,6 +675,16 @@ def claim_into_profile(project_dir: Path, name: str) -> ClaimOutcome:
     if destination.exists() or destination.is_symlink():
         raise ScaffoldClaimError(_already_in_profile_message(target, source, destination))
 
+    convention = _claimable_convention(target.name.split("/", 1)[0])
+    if convention is not None and convention.pieces:
+        _write_rule_piece(project_dir, target, source, destination)
+        return ClaimOutcome(
+            target=target,
+            profile_path=destination,
+            profile_root=profile_root,
+            is_layer=is_delta,
+        )
+
     if not source.exists():
         raise ScaffoldClaimError(_nothing_to_claim_message(project_dir, target))
 
@@ -717,6 +733,76 @@ def claim_into_profile(project_dir: Path, name: str) -> ClaimOutcome:
         profile_root=profile_root,
         is_layer=is_delta,
     )
+
+
+def _write_rule_piece(
+    project_dir: Path, target: ClaimTarget, source: Path, destination: Path
+) -> None:
+    """Write a rule's piece form into its profile slot.
+
+    A rule is an instruction piece, not a file of the render, so a claim takes
+    its text as the render gives it — a rule file a render of an earlier
+    release still holds, else OSPREY's piece rendered for this project — and
+    writes it under ``based_on``, the base fact of the bundled source. A rule
+    OSPREY does not ship is written as it is, and only from a file the render
+    holds.
+
+    Raises:
+        ScaffoldClaimError: The name is no OSPREY rule and the render holds
+            no file for it, or the profile slot cannot be written.
+    """
+    from osprey.cli.profile_conventions import bundled_rule
+    from osprey.cli.templates.claude_code import bundled_base_fact, piece_form
+
+    piece = bundled_rule(target.name.split("/", 1)[1])
+    based_on = bundled_base_fact(piece) if piece is not None else None
+    if source.is_file():
+        text = source.read_text(encoding="utf-8")
+    elif piece is not None:
+        text = _rendered_piece(project_dir, piece)
+    else:
+        raise ScaffoldClaimError(
+            f"OSPREY ships no {target.entry_noun} named '{target.name}', so there is "
+            "nothing to claim.\n"
+            f"  To author a new {target.entry_noun}, create it in the profile directly at "
+            f"{target.profile_rel} and rebuild."
+        )
+    try:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(piece_form(text, based_on), encoding="utf-8")
+    except OSError as exc:
+        raise ScaffoldClaimError(
+            f"Could not write {destination}: {exc}\n"
+            "  Nothing was claimed. Clear whatever occupies that path, then claim again."
+        ) from exc
+    if source.is_file():
+        source.unlink()
+
+
+def _rendered_piece(project_dir: Path, piece: Any) -> str:
+    """The text *piece* gives in the render at *project_dir*, as its regen renders it."""
+    from osprey.cli.templates.claude_code import build_claude_code_context, render_piece
+    from osprey_connectors import yaml_loader
+    from osprey_connectors.config import resolve_env_vars
+    from osprey_connectors.workspace import repo_root_for_config
+
+    config_file = project_dir / "config.yml"
+    if not config_file.is_file():
+        raise ScaffoldClaimError(
+            f"No config.yml in {project_dir}, so the rule cannot be rendered for it.\n"
+            f"  Run `{_REBUILD_HINT}` first."
+        )
+    config = resolve_env_vars(yaml_loader.safe_load(config_file.read_text(encoding="utf-8")) or {})
+    manager = TemplateManager()
+    ctx = build_claude_code_context(
+        manager.template_root,
+        manager.jinja_env,
+        project_dir,
+        config,
+        project_root_override=repo_root_for_config(config_file.absolute()),
+        runtime_venv_dir=project_dir,
+    )
+    return render_piece(manager.jinja_env, piece, ctx)
 
 
 def profile_root_or_none(project_dir: Path) -> Path | None:
@@ -1444,7 +1530,9 @@ def claim(name, repo):
     agent/skills/orbit-check/, ops/services/postgresql/. A file moves as a file;
     skills and services move as whole directories. The next build copies it back
     into the build zone and registers it as user-owned, so a rebuild never
-    overwrites it and prune never unlinks it.
+    overwrites it and prune never unlinks it. A rule is the exception: it is
+    written as its text under a `based_on` line naming the OSPREY text it was
+    taken from, and every build places it in place of OSPREY's.
 
     The built copy is *moved*, not copied: after a claim the artifact lives in
     one place only — the source zone, which is the tracked one — until the next
@@ -1465,6 +1553,17 @@ def claim(name, repo):
     except ScaffoldClaimError as exc:
         raise click.ClickException(str(exc)) from exc
 
+    convention = _claimable_convention(outcome.target.name.split("/", 1)[0])
+    if convention is not None and convention.pieces:
+        console.print(
+            f"\n  [success]✓[/success] Wrote {outcome.target.entry_noun} "
+            f"{outcome.target.name} → [path]{outcome.profile_path}[/path]\n"
+            "\n  Edit its text there. Every build places it in place of OSPREY's; its "
+            "`based_on` line names the OSPREY text it was taken from.\n"
+            "  Render the build zone again with:\n"
+            f"    {_REBUILD_HINT}\n"
+        )
+        return
     noun = "directory" if outcome.target.is_directory else "file"
     console.print(
         f"\n  [success]✓[/success] Moved {noun} {outcome.target.project_rel} "
@@ -1579,7 +1678,7 @@ def diff(name, repo):
     user_lines = user_file.read_text(encoding="utf-8").splitlines(keepends=True)
 
     # Render framework template
-    from osprey.cli.templates.claude_code import build_claude_code_context
+    from osprey.cli.templates.claude_code import build_claude_code_context, framework_helper_text
 
     ctx = build_claude_code_context(manager.template_root, manager.jinja_env, project_dir, config)
     claude_code_dir = manager.template_root / "claude_code"
@@ -1588,7 +1687,9 @@ def diff(name, repo):
     if template_file.suffix == ".j2":
         template_rel = f"claude_code/{artifact.template_path}"
         template = manager.jinja_env.get_template(template_rel)
-        framework_content = template.render(**ctx)
+        framework_content = framework_helper_text(
+            project_dir, artifact.output_path, template.render(**ctx), manager.jinja_env, ctx
+        )
     else:
         framework_content = template_file.read_text(encoding="utf-8")
 

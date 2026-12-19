@@ -37,16 +37,16 @@ PINNED_PRESET_HASHES: dict[str, str] = {
     # A digest moves whenever its preset's resolved content does, and the commit
     # that moves it says why. A comment is not resolved content, and neither is
     # a key the hash pops before digesting, so editing either moves nothing.
-    "demo": ("sha256:f418d12d73a3eb23542dc18ee2056bb35e88ed8a9debc66e26a8fb84e59c0dce"),
-    "hello-world": ("sha256:ff6d1b0ca8c3339b22fc0b661ef5c353c106bf7e5991a9c18bbdb649bfb1d008"),
-    "tiers/admin": ("sha256:7afac12bbe0143038f4bc1e8d7df06b8e5b4f353e7077e5c9f6f8164148cd88e"),
+    "demo": ("sha256:e80f2eacff3fdbab63f35543bcbd817a9f54fc0ae4921b2b5aa8e7b0965f13b1"),
+    "hello-world": ("sha256:0a4c3a2f80c2a202fef4c2229ffaa67be304bc684726047b4c660ec7f088f064"),
+    "tiers/admin": ("sha256:7a009940d0ae68c4c5861ec25cce491982376ae5cadf9fc8917739a456a9eddd"),
     "tiers/readonly": ("sha256:8d24dbff3b01876824e3fc10ac61595d9e841feddf632064894ceef7e5031a81"),
     "tiers/readwrite": ("sha256:b9d4b4bbc15d569649062636055ae0a9997948679b7ec84228991e287b7df2a3"),
     "tiers/channel-finder": (
-        "sha256:fae0acda4aeea5d60ce3815317c71cdeb521c94b8fe386da5b6dac9146dccb5f"
+        "sha256:b61862fa071d48b103689c307dcb48403648e7b10a490387c6f1e935aab75d52"
     ),
-    "tiers/knowledge": ("sha256:807cebbe516e4e0d58b291d64d502e893823b1408d48c3f38926aef81fc69d9c"),
-    "tiers/logbook": ("sha256:615bbc1fe3ad1d3e6101531664e48100159a95bf98178cbdc7daa190f72cb4f1"),
+    "tiers/knowledge": ("sha256:909972ecd11bfe99ae18a729cca7f9723085eb7ba10c64c3fb9a4f9548e5fb25"),
+    "tiers/logbook": ("sha256:4eaa7c73e6a0df332800ab8f0d395982afd3e67288e157bb79ab25e5c8061226"),
 }
 
 
@@ -55,7 +55,7 @@ PINNED_PRESET_HASHES: dict[str, str] = {
 # preset is: moving its digest reports every copy in a deployment as drifted.
 PINNED_APP_TREE_DIGESTS: dict[str, str] = {
     "lattice": ("sha256:608d221e366b2df8a6ec84ffa6e6572a20cf4105c93fcefb5bc0c3b422d776df"),
-    "panel-builder": ("sha256:48cca317f82c3f00e7022b5d4c99be70b7765bc179a4728f641ce65af1684741"),
+    "panel-builder": ("sha256:1393b8cf6fef34978556f7db013b6beb75cc5cd74c31b421c1ee4d53bd3f0169"),
 }
 
 

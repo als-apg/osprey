@@ -1,0 +1,1 @@
+  - `correctors`: corrector setpoint addresses, for {pyaml_correcting_kinds} only; omit for every corrector.

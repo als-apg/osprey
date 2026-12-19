@@ -8,7 +8,7 @@ looks:
   (``channel_write``, ``execute``, ``execute_file``) now names the target the
   deployment is on, and a target switch itself is reported as its own event on
   success **and** on failure;
-* the **build-frozen safety rule** ``control-system-safety.md.j2``, which has to
+* the **build-frozen target roster** ``target-roster.md.j2``, which has to
   describe a switchable deployment as standing truth: which targets exist, that
   every approval prompt names the active one, that the roster is the authority
   on availability, that ``control_target_set`` is the only way to change
@@ -17,8 +17,8 @@ looks:
 The template half lives in this file rather than beside the other rules-render
 tests because it is the same contract as the activity half: one task's answer to
 "the operator must be able to tell which machine is in play". The pre-existing
-render tests in ``tests/templates/test_control_system_safety_rule.py`` continue
-to own the unswitched shape of that rule.
+render tests in ``tests/templates/test_control_system_safety_rule.py`` own the
+safety core and the per-connection skill, which carry no switch text.
 
 Honest spelling, and why it matters
 -----------------------------------
@@ -34,6 +34,7 @@ import pytest
 
 from osprey.mcp_server import http
 from osprey_connectors import control_context
+from tests._skill_text import skill_template
 
 #: The route bounds ``detail`` at 1024 characters (``agent_activity`` router).
 _MAX_DETAIL_LEN = 1024
@@ -226,12 +227,12 @@ async def test_switch_async_emits_the_same_body(posted):
 SWITCH_RULE_MARKERS = (
     "## Which Control Target You Are Talking To",
     "the real accelerator",
-    "virtual accelerator",
-    "the live stand-in",
-    "every approval prompt names the active target",
-    "`control_target` reports the roster",
-    "`control_target_set` is the only way to change targets",
-    "stay refused on every target",
+    "a simulation answering the same channel names",
+    "every approval prompt names it, and a session may already be switched",
+    "`control_target` reports the roster and is the authority on what exists and is active",
+    "never infer either from config, an earlier endpoint or a channel that answered",
+    "Only `control_target_set`, approval-gated, switches control targets",
+    "A denied channel stays denied on every control target; switching never unlocks it",
 )
 
 #: The three control targets the rule has to name, and the one sentence about each
@@ -240,30 +241,38 @@ SWITCH_RULE_MARKERS = (
 #: own, carrying a real machine's posture.
 #:
 #: The label clause is pinned as CONDITIONAL on purpose. The stand-in reads as
-#: the rehearsal only when its endpoint is this deployment's stand-in container;
+#: the rehearsal only when this deployment has stood its soft IOC up;
 #: otherwise the roster still carries the row (the switch refuses it as
 #: ``standin_not_deployed``) and it reads as the real machine. A rule promising
 #: "nothing moves" unconditionally would have the agent treat a ``standin``
 #: that writes somewhere real as safe.
 THREE_TARGET_MARKERS = (
-    "**live** — the real accelerator",
-    "**va** — the virtual accelerator",
-    "**standin** — the live stand-in",
-    "a soft IOC this deployment runs for itself",
+    "**live**, the real accelerator (kind `real`)",
+    "**va**, a simulation answering the same channel names (kind `virtual`)",
+    "**standin**, a soft IOC run with the real machine's limits and prompts",
     "**Rehearsal — nothing moves** (kind `rehearsal`) only while this deployment has actually "
-    "stood the soft IOC up",
-    "a `standin` it has not stood up shows as **Live — writes move hardware**",
+    "stood it up",
+    "otherwise it shows as **Live — writes move hardware** (kind `real`)",
 )
 
 
 def _render_rule_raw(**context) -> str:
-    """Render the safety rule straight from Jinja with an explicit context."""
+    """The target roster as ``CLAUDE.md`` carries it for an explicit context.
+
+    The roster is a tier piece and a machines piece placed only where the
+    target switch is rendered, so the text is the composition of whichever of
+    the two the context places.
+    """
+    from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
+    from osprey.cli.templates import claude_code
     from osprey.cli.templates.manager import TemplateManager
 
-    template = TemplateManager().jinja_env.get_template(
-        "claude_code/claude/rules/control-system-safety.md.j2"
-    )
-    return template.render(**context)
+    pieces = [
+        piece
+        for piece in instruction_pieces().placed("claude-md", context)
+        if piece.name in ("target-roster", "target-roster-machines")
+    ]
+    return claude_code.compose_pieces(TemplateManager().jinja_env, pieces, context)
 
 
 def _render_rule(**context) -> str:
@@ -333,11 +342,16 @@ def test_switch_aware_rule_is_absent_without_the_switch():
         assert "control_target" not in content, f"{context}: switch tool named without the switch"
 
 
-def test_switch_section_does_not_disturb_the_existing_rule_shape():
-    """The rule's other sections are a discovery contract; the new section is
-    additive and sits outside the tool-routing section, which several tests
-    read as a protocol-neutral slice."""
-    content = _render_rule_raw(
+def test_switch_text_stays_out_of_the_connection_skill():
+    """The switch is the roster's alone: the per-connection skill keeps its
+    discovery headings and never names the switch tools, so a deployment's
+    machine roster has one source."""
+    from osprey.cli.templates.manager import TemplateManager
+
+    content = skill_template(
+        TemplateManager().jinja_env,
+        "claude_code/claude/skills/control-system-connections/SKILL.md.j2",
+    ).render(
         control_system_transport="ca",
         enabled_servers={"controls"},
         target_switch_enabled=True,
@@ -351,11 +365,7 @@ def test_switch_section_does_not_disturb_the_existing_rule_shape():
         "## Choosing the Right Tool",
     ):
         assert heading in content, f"missing section heading: {heading}"
-
-    start = content.index("## Choosing the Right Tool")
-    next_heading = content.find("\n## ", start + 1)
-    routing = content[start : next_heading if next_heading != -1 else len(content)]
-    assert "control_target" not in routing, "switch text leaked into the routing section"
+    assert "control_target" not in content, "switch text leaked into the connection skill"
 
 
 # ── the gate: which deployments render the switch ───────────────────────────

@@ -250,7 +250,7 @@ describe('a block that is not one complete drawing stays code', () => {
     expect(el.querySelector('pre > code.language-svg')).not.toBeNull();
   });
 
-  test('where drawings are not asked for (the scaffold Preview), the block stays code', () => {
+  test('where drawings are not asked for, the block stays code', () => {
     renderMarkdownInto(el, reply(BAR), { math: true });
     expect(el.querySelector('svg')).toBeNull();
     expect(el.querySelector('pre > code.language-svg')).not.toBeNull();

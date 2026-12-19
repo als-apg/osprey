@@ -38,16 +38,52 @@ _TOOLS_DIR = (
 _DELIBERATELY_PROMPTED = {"add_panel_to_rail", "remove_panel_from_rail", "register_panel"}
 
 
+def _module_strings(tree: ast.Module) -> dict[str, str]:
+    """The module-level ``NAME = "literal"`` assignments of one module."""
+    return {
+        target.id: statement.value.value
+        for statement in tree.body
+        if isinstance(statement, ast.Assign)
+        and isinstance(statement.value, ast.Constant)
+        and isinstance(statement.value.value, str)
+        for target in statement.targets
+        if isinstance(target, ast.Name)
+    }
+
+
 def _registered_tool_names() -> set[str]:
-    """Short names of every ``@mcp.tool()`` under the workspace tools package."""
+    """Short names of every tool under the workspace tools package.
+
+    A tool is registered either by the ``@mcp.tool()`` decorator or, for one a
+    runtime brings (``register_optional_tools``), by a ``<server>.tool(fn,
+    name=...)`` call; the call's ``name`` is a literal or a module constant,
+    and the function's own name when absent.
+    """
     names: set[str] = set()
     for path in sorted(_TOOLS_DIR.rglob("*.py")):
         tree = ast.parse(path.read_text())
+        constants = _module_strings(tree)
         for node in ast.walk(tree):
-            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                continue
-            if any("mcp.tool" in ast.unparse(dec) for dec in node.decorator_list):
-                names.add(node.name)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                if any("mcp.tool" in ast.unparse(dec) for dec in node.decorator_list):
+                    names.add(node.name)
+            elif (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "tool"
+                and node.args
+                and isinstance(node.args[0], ast.Name)
+            ):
+                named = next((kw.value for kw in node.keywords if kw.arg == "name"), None)
+                if named is None:
+                    names.add(node.args[0].id)
+                elif isinstance(named, ast.Constant):
+                    names.add(named.value)
+                else:
+                    assert isinstance(named, ast.Name) and named.id in constants, (
+                        f"{path.name}: a tool name the scan cannot resolve: {ast.unparse(named)}"
+                    )
+                    names.add(constants[named.id])
     return names
 
 

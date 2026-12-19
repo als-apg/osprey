@@ -60,17 +60,11 @@ hooks:
   - control-context # Tell the agent the active control target and each target's write state
   - turn-state     # Tell the web terminal when a turn starts and ends
 
-rules:
-  - safety          # Core safety rules: never write without approval
-  - error-handling  # Standard error handling and retry guidance
-  - timezone        # Always localise timestamps to facility timezone
-  # The `facility` rule is left out: the hello_world facility's channels have no
-  # naming scheme or units to teach. Add it once yours do.
-
 # The three empty lists below are where a real deployment grows. Leaving them
 # empty keeps the interface small; demo shows them filled in.
 
-skills: []   # Named workflows the agent can run on request
+skills:   # Named workflows the agent can run on request
+  - control-system-connections  # Per-connection read/write detail (needs the controls server)
 
 agents: []   # Sub-agents the main model can hand work to
 
@@ -244,10 +238,9 @@ config:
   # value a `label` and the `base_form` it is listed under (plots, trends,
   # tables, documents, dashboards, images, data).
   # artifact_server.extension_types.beam_diagnostics: {label: Beam Diagnostics, base_form: plots}
-  # One person, one machine: the Config panel, gallery writes and the raw
-  # terminal are on. Each is off when absent; a shared stack lifts them per tier.
+  # One person, one machine: the admin login and the raw terminal are on. Each
+  # is off when absent; a shared stack lifts them per tier.
   web.config_panel.enabled: true
-  web.scaffold_gallery.write_enabled: true
   web.terminal: true
   # Starting theme for every web terminal. Each browser can override it from
   # the display menu.

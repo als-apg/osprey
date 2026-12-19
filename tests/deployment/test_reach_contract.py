@@ -296,6 +296,14 @@ def test_every_projected_key_lives_under_a_known_prefix():
         for projected in contract.projected:
             if projected.panel is not None:
                 assert projected.key.startswith(f"web.panels.{projected.panel}."), projected
+            elif projected.key.startswith("web.panels."):
+                # A panel entry no profile selects (a door-only one) is gated
+                # instead, and still belongs to a panel this contract consumes.
+                assert projected.gate is not None, projected
+                assert any(
+                    projected.key.startswith(f"{consumer.switch_key}.")
+                    for consumer in contract.consumers
+                ), projected
             else:
                 assert projected.key.startswith(f"services.{contract.service}."), projected
 

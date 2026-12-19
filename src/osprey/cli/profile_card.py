@@ -543,7 +543,6 @@ def _agent_group(
         f"{len(entries)} {noun}"
         for entries, noun in (
             (profile.hooks, "hooks"),
-            (profile.rules, "rules"),
             (profile.skills, "skills"),
             (profile.agents, "agents"),
         )

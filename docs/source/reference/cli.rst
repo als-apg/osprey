@@ -135,7 +135,7 @@ handy for a second stack beside one already on the default 10000 block).
 repository, discarding edits to ``profile.yml``, ``facility/``, ``web/``, ``tiers/``,
 ``apps/``, ``triggers.yml``, ``agent/context/``, ``.env.example``,
 ``agent/watchdogs/``, and ``agent/code_review/``, and rewriting ``.osprey/``. In ``providers.yml`` the entries OSPREY ships are reset to the
-packaged values and the ones you added are kept. Never touches ``.env``,
+packaged values and the ones you added are kept. Never touches ``users/``, ``.env``,
 ``.git``, ``var/``, ``build/``, ``.gitignore``, ``.env.shared``, ``README.md``,
 ``ops/ci-extra.yml``, the CI file, ``ops/scripts/verify.sh``, ``agent/mcp_servers/``,
 or ``agent/rules/``.
@@ -147,7 +147,8 @@ and its first ``osprey up`` refuses to start while an old store would reject
 the freshly minted credential. ``--reset`` makes the removal
 ``osprey reset --yes`` makes (the containers, data volumes and images, and,
 when the repository still exists, the agent's memory, ``build/`` and the tokens
-minted into ``.env``), then re-materializes the source zone as ``--force`` does.
+minted into ``.env``), then re-materializes the source zone as ``--force`` does,
+so ``users/`` is kept here too.
 **The data is lost, and nothing asks you to confirm.** It refuses up front when
 no container runtime answers. To keep the old data instead, pass
 ``--reuse-stores`` to ``osprey up``.
@@ -161,7 +162,7 @@ this OSPREY in place: the current profile vocabulary, what the presets changed
 since the repository last took them, the provider entries and keys OSPREY
 added since (every value already in ``providers.yml`` is kept), and, while the
 profile's lists name nothing by path, the repo's own
-skills, agents, rules, output styles and hooks named by path in ``profile.yml``
+skills, agents, output styles and hooks named by path in ``profile.yml``
 and each ``lists: own`` login (a bare entry the repo ships a file for becomes its path), so
 every render keeps what it carried.
 A preset change is applied only where your file still holds the preset's old
@@ -273,12 +274,16 @@ Check the deployment profile without building.
 
 With no argument, validates the deployment repository enclosing the working
 directory. ``TARGET`` names a different profile to check instead — a login
-file under ``tiers/``, or a directory holding a ``profile.yml``.
+file under ``tiers/``, a person file under ``users/``, or a directory holding a
+``profile.yml``.
 
 Resolves ``extends:`` chains and runs the full consistency check — convention
-directories, the facility tree, service templates, lifecycle steps, env vars —
+directories, the facility tree, service templates, lifecycle steps, env vars,
+every login file under ``tiers/`` and every person file under ``users/`` —
 then lints the declared web stack against the config a build would render. Every
-problem found is reported, not just the first. Exits 0 when the profile is
+problem found is reported, not just the first, in the words ``osprey build``
+uses. A person file must name a person on the roster and set only what a
+person file may (:ref:`profile-layer-scope`). Exits 0 when the profile is
 valid, 2 with the accumulated errors when it is not, so a CI job can gate on it.
 
 The profile is yours to edit, so no difference from the preset ``osprey init``
@@ -290,6 +295,7 @@ wrote it from is refused or listed, in ``profile.yml``, a login file, or
 
    osprey validate
    osprey validate tiers/readonly.yml
+   osprey validate users/alice.yml
    osprey validate --repo ~/my-assistant
 
 osprey config
@@ -374,7 +380,7 @@ source a deployment is built from — see :doc:`/how-to/build-profiles`.
    ``--preset NAME`` for ``osprey init``.
 
 ``osprey profile artifacts``
-   List every artifact the six profile lists can name — hooks, rules, skills,
+   List every artifact the five profile lists can name — hooks, skills,
    agents, output styles, and web panels — with a one-line description of
    each. The same menu appears as commented entries in an emitted profile.
 
@@ -678,7 +684,8 @@ these verbs act on that roster, which lives in the profile. Every verb takes
      - What it does
      - Also accepts
    * - ``remove USER``
-     - Retire one person: remove their web-terminal workspace.
+     - Retire one person: remove their web-terminal workspace, and delete
+       their person file ``users/<USER>.yml`` when they have one.
      - ``--archive``, ``--purge``, ``-y/--yes``
    * - ``prune``
      - Remove workspaces for people no longer on the roster.
@@ -718,12 +725,16 @@ these verbs act on that roster, which lives in the profile. Every verb takes
 ``osprey users list`` joins the rendered roster, shared logins and each
 render's ``control_system.writes`` by the rules the render and the login service
 apply.
+When anyone has a person file, the table gains an ``own file`` column, marked
+``(not built yet)`` where the last build did not render it.
 ``--live`` adds container state and last sign-in from the running stack; off the
 host, or with the stack down, those read as a dash. Sign-ins come from the agent
 record, in UTC, so a dash there means the record holds none, not that the person
 never signed in. The grid appears only under
 ``password`` and ``oidc``, the two methods that enforce ``access``; under
 ``none`` and ``token`` the command says what opens a card instead.
+
+``osprey users remove`` also deletes the person's file ``users/<name>.yml``.
 
 ``osprey users login-url`` builds the URL from that user's operator secret in
 the repository's ``.env``, which ``osprey up`` mints for every roster user in
@@ -1887,7 +1898,9 @@ All subcommands accept a common flag:
    ``agent/hooks/my-guard``). A
    file moves as a file; skills and services move as whole directories. The
    build copy is *moved*, not copied — it lives in one place until the next
-   ``osprey build`` renders it again.
+   ``osprey build`` renders it again. A rule is the exception: it is written
+   as its text under a ``based_on`` line naming the OSPREY text it was taken
+   from, and every build places it where OSPREY's text was.
 
    Refused, with the reason: a **generated** artifact rather than an authored one —
    ``CLAUDE.md``, ``.claude/settings.json``, ``.mcp.json``,

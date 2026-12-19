@@ -335,6 +335,95 @@ def test_channel_read_skip_emits_allow_decision(tmp_path, hook_runner, make_conf
     assert output["permissionDecision"] == "allow"
 
 
+#: The one sentence a refused action is denied with, spelled as the hook does.
+REFUSED_SENTENCE = (
+    "This action never runs for this login; the deployment admin can change that "
+    "in Settings, Permissions."
+)
+
+
+def _refuse_config(make_config, **approval):
+    return make_config(
+        {
+            "approval": {
+                "enabled": True,
+                "default_policy": "always",
+                "tools": {"channel_read": "refuse", "execute": "refuse"},
+                **approval,
+            },
+            "control_system": {"writes": "allowed"},
+        }
+    )
+
+
+def test_a_refused_readonly_execute_is_denied(tmp_path, hook_runner, make_config):
+    """No content check lets a refused action through."""
+    result = hook_runner(
+        "osprey_approval.py",
+        "mcp__python__execute",
+        {"code": "print(1)", "execution_mode": "readonly"},
+        config_path=_refuse_config(make_config),
+        cwd=tmp_path,
+        hook_config=DEFAULT_APPROVAL_CONFIG,
+    )
+
+    assert _deny_reason(result) == REFUSED_SENTENCE
+
+
+def test_a_refused_default_policy_denies_an_unlisted_action(tmp_path, hook_runner, make_config):
+    """The same rule read through the default, for an action with no row of its own."""
+    result = hook_runner(
+        "osprey_approval.py",
+        "mcp__controls__archiver_read",
+        {"channels": ["SR:BEAM:CURRENT"]},
+        config_path=_refuse_config(make_config, default_policy="refuse", tools={}),
+        cwd=tmp_path,
+        hook_config=DEFAULT_APPROVAL_CONFIG,
+    )
+
+    assert _deny_reason(result) == REFUSED_SENTENCE
+
+
+def test_a_refused_action_files_a_refused_record(tmp_path, hook_runner, make_config, monkeypatch):
+    """The deny is a refusal on the audit trail, reason ``policy_refuse``."""
+    from osprey_connectors_tests._harness import pin_identity, state_dir_under
+
+    pin_identity(monkeypatch)
+    root = tmp_path / "agent_data"
+    state_dir_under(root).mkdir(parents=True)
+    monkeypatch.setenv("OSPREY_AGENT_DATA_ROOT", str(root))
+
+    result = hook_runner(
+        "osprey_approval.py",
+        "mcp__controls__channel_read",
+        {"channels": ["SR:BEAM:CURRENT"]},
+        config_path=_refuse_config(make_config),
+        cwd=tmp_path,
+        hook_config=DEFAULT_APPROVAL_CONFIG,
+    )
+
+    assert _deny_reason(result) == REFUSED_SENTENCE
+    records = hook_audit_records(tmp_path, "hook_approval")
+    assert len(records) == 1
+    assert records[0]["decision"] == "refused"
+    assert records[0]["reason"] == "policy_refuse"
+    assert records[0]["subject"] == "mcp__controls__channel_read"
+
+
+def test_approval_off_leaves_a_refused_action_to_run(tmp_path, hook_runner, make_config):
+    """Approval off applies no policy, ``refuse`` included, as for the other two values."""
+    result = hook_runner(
+        "osprey_approval.py",
+        "mcp__controls__channel_read",
+        {"channels": ["SR:BEAM:CURRENT"]},
+        config_path=_refuse_config(make_config, enabled=False),
+        cwd=tmp_path,
+        hook_config=DEFAULT_APPROVAL_CONFIG,
+    )
+
+    assert _is_allow(result)
+
+
 def test_channel_read_always_asks(tmp_path, hook_runner, make_config):
     """Paired contract: with ``default_policy: always`` and no ``tools`` map,
     even channel_read must `ask` — the fail-closed backstop (scenario 2d). This

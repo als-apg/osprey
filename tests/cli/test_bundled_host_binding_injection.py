@@ -167,6 +167,7 @@ def test_a_service_claimed_in_the_profile_keeps_only_its_authors_declaration(
         bluesky_web=None,
         optimizer=None,
         optimizer_web=None,
+        change_proposals=None,
         virtual_accelerator=None,
         va_archiver=None,
     )

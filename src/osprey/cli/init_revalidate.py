@@ -85,6 +85,24 @@ in place, with the round-trip writer so every comment the operator kept survives
    repository (a mounted machine repository, a submodule) is not touched: the
    commands that move it are printed as steps left to do by hand. A file at
    both a retired path and its successor stops the rewrite.
+11. Nothing is kept in a render's ``.claude/rules/``. Each rule file there
+   that ``build/`` or a login render holds as the deployment's own (an edited
+   facility description, a claimed copy) moves into ``agent/rules/<name>.md``;
+   a copy of an OSPREY rule is written in piece form, its body under
+   ``based_on``, the base fact of the bundled source. A profile file already
+   at that slot is kept: one with the same text takes the move's place, and
+   one that differs leaves the render's file where it is, listed to merge by
+   hand. Every other ``agent/rules/`` copy of an OSPREY rule that states no
+   ``based_on`` is given one. The ``rules/*`` and ``claude-md*`` ownership
+   entries of each render's ``config.yml`` and manifest are dropped, so the
+   next regen clears the directory.
+12. A person's text in the retired flat layout, ``agent/context/<user>.md``
+   for a person with a person file ``users/<user>.yml``, moves to
+   ``agent/context/<user>/extra.md``. A file already at that slot with the
+   same text takes the move's place; one that differs leaves both where they
+   are, listed to merge by hand. Text the build refuses for any other reason
+   (a name with no person file, a ``<user>/skills/`` directory) needs a
+   decision and is left to the build's refusal, which names the fix.
 
 Every file is read and rewritten in memory before the repo is touched, so a
 file that cannot be read leaves the repo as it was. The result is reported as
@@ -130,6 +148,7 @@ from osprey.utils.workspace import (
     LAYER_DIRNAMES,
     PROFILE_FILENAME,
     RETIRED_LAYER_DIRS,
+    STATE_DIR_NAME,
     TIERS_DIRNAME,
     layer_dir_kind,
 )
@@ -1968,7 +1987,8 @@ def _snapshot(root: Path) -> dict[str, str]:
     ]
     # `apps/` is not a layer directory, but its login files are moved from it.
     context_dir = convention_source(PER_USER_CONTEXT_DIRNAME)
-    for dirname in (*LAYER_DIRNAMES, APPS_DIRNAME, VARIANT_DIRNAME, context_dir):
+    rules_dir = convention_source("rules")
+    for dirname in (*LAYER_DIRNAMES, APPS_DIRNAME, VARIANT_DIRNAME, context_dir, rules_dir):
         base = root / dirname
         if base.is_dir():
             candidates.extend(p for p in base.rglob("*") if p.is_file())
@@ -3220,6 +3240,64 @@ class _Layer:
     text: str
 
 
+def _drop_retired_instruction_keys(document: Any) -> list[str]:
+    """Delete the retired instruction-selection keys from one profile document, in place.
+
+    ``rules:``, ``claude_md_template:`` and ``exclude.rules`` each go with the
+    comment block that explains them; an ``exclude:`` left empty goes too.
+    OSPREY places its own instruction texts by what a login enables, so none of
+    them selects anything any more.
+
+    Returns:
+        The dotted keys deleted, in document order.
+    """
+    from .build_profile_document import RETIRED_INSTRUCTION_KEYS
+
+    if not isinstance(document, CommentedMap):
+        return []
+    dropped: list[str] = []
+    for key in RETIRED_INSTRUCTION_KEYS:
+        if key in document:
+            _drop_key_and_its_comment(document, key)
+            dropped.append(key)
+    exclude = document.get("exclude")
+    if isinstance(exclude, CommentedMap) and "rules" in exclude:
+        _drop_key_and_its_comment(exclude, "rules")
+        dropped.append("exclude.rules")
+        if not exclude:
+            _drop_key_and_its_comment(document, "exclude")
+    return dropped
+
+
+def _drop_key_and_its_comment(cm: CommentedMap, key: str) -> None:
+    """Delete *key* with the comment block directly above it, in place.
+
+    Only the lines after the last blank line above the key are its own: what a
+    blank line sets apart (a commented-out tail of the list before it) belongs
+    to the predecessor and stays.
+    """
+    from .build_profile_emit import _append_trailing, _take_trailing
+
+    keys = list(cm.keys())
+    index = keys.index(key)
+    kept: list[str] | None = None
+    if index > 0:
+        above = _take_trailing(cm, keys[index - 1])
+        lines = (above or "").splitlines(keepends=True)
+        blanks = [n for n, line in enumerate(lines) if not line.strip()]
+        if blanks:
+            kept = lines[: blanks[-1] + 1]
+        elif above:
+            _append_trailing(cm, keys[index - 1], above)
+    _drop_key_and_pre_comment(cm, key)
+    if kept is not None:
+        successor = _take_trailing(cm, keys[index - 1]) or ""
+        if successor[:1] == "\n":
+            # The successor's block opens with its own blank line.
+            kept = kept[:-1]
+        _append_trailing(cm, keys[index - 1], "".join(kept) + successor)
+
+
 def _drop_helper_selections(document: Any) -> list[str]:
     """Remove every helper file a ``hooks:`` list names, in place.
 
@@ -3513,6 +3591,22 @@ def _name_convention_artifacts(document: Any, artifacts: list[str]) -> list[str]
     return added
 
 
+def _retired_rule_entries(documents: Iterable[Any]) -> list[str]:
+    """The entries of every retired ``rules:`` list in *documents*, in order.
+
+    Only a list selects anything; a scalar or other value names no rule.
+    """
+    return [
+        entry
+        for document in documents
+        if isinstance(document, dict)
+        for value in (document.get("rules"),)
+        if isinstance(value, list)
+        for entry in value
+        if isinstance(entry, str)
+    ]
+
+
 def _names_artifacts_by_path(documents: Iterable[Any]) -> bool:
     """Whether a list in *documents* (``profile.yml``, its overlays) names an own artifact by path.
 
@@ -3756,12 +3850,22 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
         overlay_catalogs[rel] = _rewrite_roster_keys(overlay, rel)
         overlays[rel] = overlay
     documents = {PROFILE_FILENAME: document, **overlays}
-    for doc in documents.values():
-        _drop_helper_selections(doc)
     # The files the profile extends inside the repo carry its keys too.
     parents = _extends_parents(root, documents)
+    # Read before the retired keys go: a `rules/<name>` path entry puts the
+    # profile under the by-name rule.
+    retired_rules = _retired_rule_entries(
+        [*documents.values(), *(parent for _text, parent in parents.values())]
+    )
+    rules_named_by_path = any(entry.startswith("rules/") for entry in retired_rules)
+    for doc in documents.values():
+        _drop_helper_selections(doc)
+        _drop_retired_instruction_keys(doc)
+    retired_in_parents: set[str] = set()
     for rel, (text, _parent) in parents.items():
         before.setdefault(rel, text)
+        if _drop_retired_instruction_keys(_parent):
+            retired_in_parents.add(rel)
 
     # ── Root entries at retired root paths: planned before every other pass ──
     root_plan, facility = _plan_retired(root, documents)
@@ -4110,36 +4214,14 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
     # listed, and each `lists: own` login declares the host's non-guard hooks
     # it used to inherit. A profile whose lists already name an artifact by
     # path is under the rule already: what it leaves unnamed stays unnamed.
-    from .build_persistence import (
-        FACILITY_RULE_NAME,
-        FACILITY_RULE_PATH_ENTRY,
-        FACILITY_RULE_RELPATH,
-        FACILITY_RULE_RENDER_RELPATH,
-    )
     from .profile_conventions import (
-        BUILD_OUTPUT_DIR,
         CONVENTION_DIRS,
         unselected_convention_artifacts,
     )
 
-    by_name = _names_artifacts_by_path(documents.values())
+    by_name = rules_named_by_path or _names_artifacts_by_path(documents.values())
     with _reading(root, root_plan, [c.source for c in CONVENTION_DIRS]) as reading:
         shipped = _listed_artifacts(unselected_convention_artifacts(reading, frozenset()))
-    # A repo from before the facility description moved into the profile keeps
-    # its only, edited copy in build/; the bare `facility` it selects now means
-    # OSPREY's rule, so that copy is moved into the profile (below, with the
-    # other writes) and named by its path like every shipped shadow.
-    rescued_facility_rule = (
-        root / BUILD_OUTPUT_DIR / ".claude" / FACILITY_RULE_RENDER_RELPATH
-        if not by_name
-        and not (root / root_plan.source(FACILITY_RULE_RELPATH.as_posix())).exists()
-        and FACILITY_RULE_NAME in (document.get("rules") or [])
-        and (root / BUILD_OUTPUT_DIR / ".claude" / FACILITY_RULE_RENDER_RELPATH).is_file()
-        else None
-    )
-    if rescued_facility_rule is not None:
-        shipped = sorted({*shipped, FACILITY_RULE_PATH_ENTRY})
-        writes[FACILITY_RULE_RELPATH.as_posix()] = rescued_facility_rule.read_text(encoding="utf-8")
     session_hooks = _host_session_hooks(document.get("config"))
     if not by_name and (shipped or session_hooks):
         if shipped:
@@ -4213,11 +4295,35 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
     deletes |= set(old_base) - set(base_texts)
     writes.update(base_texts)
 
+    # ── Retired instruction-selection keys, in every login file kept ────────
+    login_rels = {
+        rel
+        for rel in writes
+        if rel.endswith(".yml") and rel.startswith((f"{TIERS_DIRNAME}/", f"{APPS_DIRNAME}/"))
+    }
+    tiers_dir = root / TIERS_DIRNAME
+    if tiers_dir.is_dir():
+        login_rels |= {f"{TIERS_DIRNAME}/{path.name}" for path in tiers_dir.glob("*.yml")}
+    for rel in sorted(retired_in_parents - set(writes)):
+        writes[rel] = _dump_text(parents[rel][1])
+    for rel in sorted(login_rels - deletes - renamed_away):
+        if rel not in writes and not (root / rel).is_file():
+            continue
+        login = _load_text(writes.get(rel) or (root / rel).read_text(encoding="utf-8"), rel)
+        if _drop_retired_instruction_keys(login):
+            writes[rel] = _dump_text(login)
+
     _restamp_floor(document)
     for rel, doc in documents.items():
         writes[rel] = _dump_text(doc)
     if resolved is not None:
         writes[PROFILE_FILENAME] = _restamp_header(writes[PROFILE_FILENAME], resolved, preset_hash)
+
+    # ── A render's rule files: the deployment's own move into the profile ───
+    _plan_rule_moves(root, root_plan, writes, deletes, steps)
+
+    # ── A person's text in the retired flat layout moves to its own slot ────
+    _plan_context_moves(root, root_plan, writes, deletes, steps)
 
     # ── Apply: nothing above touched the repo ───────────────────────────────
     root_moved = _make_moves(root, root_plan.moves)
@@ -4261,6 +4367,243 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
     }
     result.diff, result.changed = _diff(before, after, renamed)
     return result
+
+
+#: The ownership entries no render honours any more: a rule is a piece of the
+#: profile's ``agent/rules/``, and ``CLAUDE.md`` is composed from pieces.
+_RETIRED_OWNERSHIP_PREFIXES = ("rules/", "claude-md")
+
+#: Where, under the state zone, ``--revalidate`` keeps the text of a ``CLAUDE.md``
+#: a render held as the deployment's own, mirroring the render's path: the next
+#: regen composes that file from pieces and replaces it.
+_CLAUDE_MD_KEPT_DIR = "agent_data/claude-md"
+
+
+def _render_dirs(root: Path) -> list[Path]:
+    """``build/`` and every login render its ``config.yml`` names, each holding a ``config.yml``."""
+    from .profile_conventions import BUILD_OUTPUT_DIR
+
+    build = root / BUILD_OUTPUT_DIR
+    config_path = build / "config.yml"
+    if not config_path.is_file():
+        return []
+    dirs = [build]
+    try:
+        config = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return dirs
+    modules = config.get("modules") if isinstance(config, dict) else None
+    terminals = modules.get("web_terminals") if isinstance(modules, dict) else None
+    renders = terminals.get("renders") if isinstance(terminals, dict) else None
+    for spec in (renders or {}).values() if isinstance(renders, dict) else ():
+        project_path = spec.get("project_path") if isinstance(spec, dict) else None
+        if not isinstance(project_path, str):
+            continue
+        render = root / project_path
+        if render not in dirs and (render / "config.yml").is_file():
+            dirs.append(render)
+    return dirs
+
+
+def _bundled_rule_fact(name: str) -> str | None:
+    """The base fact of OSPREY's rule *name*, or ``None`` when OSPREY ships no such rule."""
+    from .profile_conventions import bundled_rule
+    from .templates.claude_code import bundled_base_fact
+
+    piece = bundled_rule(name)
+    return None if piece is None else bundled_base_fact(piece)
+
+
+def _plan_context_moves(
+    root: Path,
+    root_plan: Any,
+    writes: dict[str, str],
+    deletes: set[str],
+    steps: list[str],
+) -> None:
+    """Plan step 12: move each person's flat ``agent/context/<user>.md`` to ``<user>/extra.md``.
+
+    Args:
+        root: The repo root.
+        root_plan: The root moves, whose sources say where a profile file sits
+            before they are applied.
+        writes: The planned writes, extended in place.
+        deletes: The planned deletes, extended in place.
+        steps: The steps left to do by hand, extended in place.
+    """
+    from .profile_conventions import (
+        CONTEXT_BASELINE_FILENAME,
+        PER_USER_CONTEXT_DIRNAME,
+        PERSON_TEXT_FILENAME,
+        convention_source,
+    )
+    from .profile_root import USERS_DIRNAME
+
+    context = convention_source(PER_USER_CONTEXT_DIRNAME)
+
+    def existing(rel: str) -> Path | None:
+        for path in (root / rel, root / root_plan.source(rel)):
+            if path.is_file():
+                return path
+        return None
+
+    directory = next(
+        (d for d in (root / context, root / root_plan.source(context)) if d.is_dir()), None
+    )
+    if directory is None:
+        return
+    for entry in sorted(directory.iterdir(), key=lambda p: p.name):
+        name = entry.stem
+        if (
+            not entry.is_file()
+            or entry.suffix != ".md"
+            or entry.name.startswith(".")
+            or entry.name == CONTEXT_BASELINE_FILENAME
+        ):
+            continue
+        person_file = f"{USERS_DIRNAME}/{name}.yml"
+        if person_file not in writes and existing(person_file) is None:
+            continue
+        flat = f"{context}/{entry.name}"
+        slot = f"{context}/{name}/{PERSON_TEXT_FILENAME}"
+        text = entry.read_text(encoding="utf-8")
+        held = existing(slot)
+        there = writes.get(slot) or (held.read_text(encoding="utf-8") if held else None)
+        if there is None:
+            writes[slot] = text
+            deletes.add(flat)
+        elif there == text:
+            deletes.add(flat)
+        else:
+            steps.append(
+                f"{flat} is {name!r}'s text in a layout OSPREY no longer reads, and "
+                f"{slot} already holds other text: merge the two into {slot} by hand, "
+                f"delete {flat}, then run `osprey init --revalidate` again"
+            )
+
+
+def _plan_rule_moves(
+    root: Path,
+    root_plan: Any,
+    writes: dict[str, str],
+    deletes: set[str],
+    steps: list[str],
+) -> None:
+    """Plan step 11: move each render's own rule files into ``agent/rules/``, drop the entries.
+
+    Args:
+        root: The repo root.
+        root_plan: The root moves, whose sources say where a profile file sits
+            before they are applied.
+        writes: The planned writes, extended in place.
+        deletes: The planned deletes, extended in place.
+        steps: The steps left to do by hand, extended in place.
+    """
+    from osprey.build.manifest import MANIFEST_FILENAME
+
+    from .profile_conventions import convention_source, ownership_name
+    from .templates.claude_code import (
+        RETIRED_RULES_DIR,
+        _manifest_user_owned,
+        base_fact,
+        owned_rule_files,
+        piece_form,
+        rule_piece_slot,
+    )
+
+    def profile_text(slot: str) -> str | None:
+        if slot in writes:
+            return writes[slot]
+        for path in (root / slot, root / root_plan.source(slot)):
+            if path.is_file():
+                return path.read_text(encoding="utf-8")
+        return None
+
+    for render in _render_dirs(root):
+        config_rel = (render / "config.yml").relative_to(root).as_posix()
+        config_text = writes.get(config_rel) or (render / "config.yml").read_text(encoding="utf-8")
+        config = _load_text(config_text, config_rel)
+        scaffold = config.get("scaffold") if isinstance(config, dict) else None
+        listed = scaffold.get("user_owned") if isinstance(scaffold, dict) else None
+        user_owned = [n for n in listed if isinstance(n, str)] if isinstance(listed, list) else []
+        kept: set[str] = set()
+        for rel in owned_rule_files(render, user_owned):
+            render_rel = (render / rel).relative_to(root).as_posix()
+            slot = rule_piece_slot(rel)
+            name = PurePosixPath(rel).relative_to(RETIRED_RULES_DIR).as_posix().removesuffix(".md")
+            fact = _bundled_rule_fact(name)
+            text = piece_form((render / rel).read_text(encoding="utf-8"), fact)
+            existing = profile_text(slot)
+            if existing is None:
+                writes[slot] = text
+                deletes.add(render_rel)
+            elif (base_fact(existing) == base_fact(text)) if fact else existing == text:
+                # A copy of OSPREY's rule states nothing in its frontmatter but
+                # ``based_on``; a rule of the deployment's own is the same only
+                # when every line of it is.
+                deletes.add(render_rel)
+            else:
+                kept.add(ownership_name(rel, is_directory=False))
+                steps.append(
+                    f"{render_rel} is the deployment's own and differs from {slot}, which "
+                    f"was kept: merge the two into {slot} by hand, delete {render_rel}, then "
+                    "run `osprey init --revalidate` again"
+                )
+        claims = [*user_owned, *_manifest_user_owned(render)]
+        if any(n.startswith("claude-md") for n in claims) and (render / "CLAUDE.md").is_file():
+            claude_md = (render / "CLAUDE.md").relative_to(root).as_posix()
+            kept_copy = f"{STATE_DIR_NAME}/{_CLAUDE_MD_KEPT_DIR}/{claude_md}"
+            writes[kept_copy] = (render / "CLAUDE.md").read_text(encoding="utf-8")
+            steps.append(
+                f"{claude_md} was the deployment's own; OSPREY composes it from pieces now, so "
+                f"the next regen replaces it. Its text is kept in {kept_copy}: carry any of "
+                f"your own into {display_path('rules')}/<name>.md"
+            )
+        retired = [
+            n for n in user_owned if n.startswith(_RETIRED_OWNERSHIP_PREFIXES) and n not in kept
+        ]
+        if retired and isinstance(listed, list):
+            for entry in list(listed):
+                if entry in retired:
+                    listed.remove(entry)
+            writes[config_rel] = _dump_text(config)
+        manifest_path = render / MANIFEST_FILENAME
+        if manifest_path.is_file():
+            manifest_rel = manifest_path.relative_to(root).as_posix()
+            try:
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                manifest = None
+            recorded = manifest.get("user_owned") if isinstance(manifest, dict) else None
+            if isinstance(recorded, dict):
+                dropped = [
+                    n
+                    for n in recorded
+                    if n.startswith(_RETIRED_OWNERSHIP_PREFIXES) and n not in kept
+                ]
+                for n in dropped:
+                    del recorded[n]
+                if not recorded:
+                    manifest.pop("user_owned", None)
+                if dropped:
+                    writes[manifest_rel] = json.dumps(manifest, indent=2) + "\n"
+
+    # Every other copy of an OSPREY rule the profile holds states what it was taken from.
+    rules_source = convention_source("rules")
+    for path in (root / rules_source, root / root_plan.source(rules_source)):
+        if not path.is_dir():
+            continue
+        for rule in sorted(path.rglob("*.md")):
+            name = rule.relative_to(path).as_posix().removesuffix(".md")
+            slot = display_path("rules", f"{name}.md")
+            fact = _bundled_rule_fact(name)
+            if fact is None or slot in writes:
+                continue
+            text = rule.read_text(encoding="utf-8")
+            head = re.match(r"\A---\n(.*?)^---$", text, re.DOTALL | re.MULTILINE)
+            if head and re.search(r"^based_on:", head.group(1), re.MULTILINE):
+                continue
+            writes[slot] = piece_form(text, fact)
 
 
 def _config_comments(text: str) -> dict[str, str]:

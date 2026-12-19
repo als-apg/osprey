@@ -21,7 +21,7 @@ from osprey_connectors.errors import BuildProfileError
 _FLOOR = {
     "claude_code.permissions.deny": ["mcp__osprey_workspace__setup_patch"],
     "web.config_panel.enabled": False,
-    "web.scaffold_gallery.write_enabled": False,
+    "web.terminal": False,
 }
 
 

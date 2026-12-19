@@ -10,11 +10,10 @@ from __future__ import annotations
 
 import json
 import tempfile
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from osprey.agent_runner.build_artifacts.catalog import BuildArtifact, BuildArtifactCatalog
+from osprey.agent_runner.build_artifacts.catalog import BuildArtifact
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -91,7 +90,9 @@ def framework_template_hash(
 
     A ``.j2`` template is rendered first — the digest is of what the framework
     would *write*, not of the template that writes it, so a context change is
-    drift and a comment change in the template is not. A directory artifact is
+    drift and a comment change in the template is not. A helper row writes the
+    file's frontmatter, so its render is followed by the helper's own pieces; a
+    templated skill row likewise, so a skill is hashed as its row and pieces compose it. A directory artifact is
     copied verbatim and rendered later by ``osprey up``, so its hash is the
     tree digest of the packaged directory, with no render and no context.
 
@@ -120,6 +121,20 @@ def framework_template_hash(
             return f"sha256:{sha256_file(source)}"
         template = jinja_env.get_template(f"{artifact.template_root}/{artifact.template_path}")
         rendered = template.render(**context)
+        if artifact.canonical_name.startswith("agents/"):
+            # A helper row is the file's frontmatter; its text is its pieces.
+            from osprey.cli.templates.claude_code import helper_body_text
+
+            name = artifact.canonical_name.removeprefix("agents/")
+            rendered += helper_body_text(jinja_env, name, context)
+        elif artifact.canonical_name.startswith("skills/") and artifact.output_path.endswith(
+            "/SKILL.md"
+        ):
+            # A skill row is the file's frontmatter and gate; its text is its pieces.
+            from osprey.cli.templates.claude_code import bundled_skill_text
+
+            name = artifact.canonical_name.removeprefix("skills/")
+            rendered = bundled_skill_text(jinja_env, name, context)
         tmp_path: Path | None = None
         try:
             with tempfile.NamedTemporaryFile(
@@ -133,46 +148,6 @@ def framework_template_hash(
                 tmp_path.unlink(missing_ok=True)
     except Exception:
         return None
-
-
-def update_manifest_add_user_owned(
-    project_dir: Path,
-    manager,
-    ctx: dict,
-    name: str,
-) -> None:
-    """Add a user_owned entry to .osprey-manifest.json."""
-    from osprey.build.manifest import MANIFEST_FILENAME
-
-    manifest_path = project_dir / MANIFEST_FILENAME
-    if not manifest_path.exists():
-        return
-
-    try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        return
-
-    if "user_owned" not in manifest:
-        manifest["user_owned"] = {}
-
-    artifact = BuildArtifactCatalog.default().get(name)
-    framework_hash = (
-        framework_template_hash(manager.template_root, artifact, manager.jinja_env, ctx)
-        if artifact
-        else None
-    )
-
-    entry: dict[str, Any] = {
-        "claimed_at": datetime.now(UTC).isoformat(),
-    }
-    if framework_hash:
-        entry["framework_hash"] = framework_hash
-
-    manifest["user_owned"][name] = entry
-
-    with open(manifest_path, "w", encoding="utf-8") as f:
-        json.dump(manifest, f, indent=2, sort_keys=False)
 
 
 def update_manifest_remove_user_owned(project_dir: Path, name: str) -> None:

@@ -237,3 +237,40 @@ def test_a_drag_can_never_animate_the_property_it_drives() -> None:
         "base.css must suppress transitions on a pane being dragged; without it a host "
         "that transitions width/height reintroduces the trailing-cursor lag silently"
     )
+
+
+#: The drawer's own-width contract: the attribute a host sets, and the custom
+#: properties its bounds are read from. Behaviour is proven in
+#: ``tests/interfaces/design_system/test_osprey_drawer.py``; this pins that the
+#: names the component reads are the names the design system documents.
+DRAWER_OWN_WIDTH_NAMES = (
+    "width-key",
+    "--osprey-drawer-width-min",
+    "--osprey-drawer-width-max",
+    "--osprey-drawer-width-collapsed",
+)
+_DRAWER_JS = INTERFACES / "design_system" / "static" / "js" / "components" / "osprey-drawer.js"
+_DESIGN_MD = INTERFACES / "design_system" / "DESIGN.md"
+_REFERENCE_PANEL = INTERFACES / "design_system" / "panels" / "reference" / "index.html"
+
+
+@pytest.mark.parametrize("name", DRAWER_OWN_WIDTH_NAMES)
+def test_drawer_own_width_names_are_read_and_documented(name: str) -> None:
+    """Each own-width name is quoted in the component, DESIGN.md §13 and the panel."""
+    js = _DRAWER_JS.read_text(encoding="utf-8")
+    assert f"'{name}'" in js, f"osprey-drawer.js does not read {name}"
+    section = _DESIGN_MD.read_text(encoding="utf-8").split("## 13. Panel components", 1)[1]
+    assert f"`{name}" in section, f"DESIGN.md §13 does not document {name}"
+    assert name in _REFERENCE_PANEL.read_text(encoding="utf-8"), (
+        f"the reference panel does not show {name}"
+    )
+
+
+def test_the_shared_drawer_width_key_stays_the_default() -> None:
+    """A drawer without ``width-key`` still shares ``osprey-drawer-width``.
+
+    The key is the one every existing resizable drawer reads; renaming it would
+    silently drop every user's remembered width.
+    """
+    js = _DRAWER_JS.read_text(encoding="utf-8")
+    assert "const DRAWER_WIDTH_STORAGE_KEY = 'osprey-drawer-width';" in js

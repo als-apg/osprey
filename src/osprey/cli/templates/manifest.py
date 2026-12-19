@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Any
 
 from osprey.agent_runner.build_artifacts.catalog import (
-    DEFAULT_CLAUDE_MD_TEMPLATE,
     BuildArtifactCatalog,
 )
 from osprey.agent_runner.build_artifacts.ownership import framework_template_hash
@@ -37,11 +36,14 @@ MANIFEST_SCHEMA_VERSION = "1.3.0"
 #: project, and the next build restamps it.
 _RETIRED_CREATION_KEYS = ("data_bundle",)
 
+#: ``creation`` key recording that a render offers the settings-draft tool: set
+#: by the build for a render destined for a container, absent otherwise.
+SETTINGS_DRAFT_OFFERED_KEY = "settings_draft_offered"
+
 # Maps manifest YAML category keys to BuildArtifactCatalog canonical-name prefixes.
 # Needed because YAML convention uses underscores while registry uses hyphens.
 _MANIFEST_CATEGORY_PREFIX = {
     "hooks": "hooks/",
-    "rules": "rules/",
     "skills": "skills/",
     "agents": "agents/",
     "output_styles": "output-styles/",
@@ -123,7 +125,7 @@ def load_template_manifest(
     # the tier presets would report no skills, or web_panels with no
     # agents. Resolving is also what applies `exclude:`, so a render that
     # subtracts an artifact is reported without it.
-    artifact_keys = ("hooks", "rules", "skills", "agents", "output_styles", "web_panels")
+    artifact_keys = ("hooks", "skills", "agents", "output_styles", "web_panels")
     try:
         from osprey.cli.build_profile_merge import resolve_profile_document
         from osprey.cli.build_profile_presets import _load_preset_raw, _preset_exists
@@ -176,6 +178,10 @@ def resolve_manifest_outputs(manifest: dict) -> set[str]:
                     or artifact.canonical_name.startswith(canonical_prefix + "/")
                 ):
                     matched.add(artifact.canonical_name)
+
+    # Every bundled rule: each is placed by its instruction piece's condition
+    # at render time, never selected here.
+    matched.update(a.canonical_name for a in all_artifacts if a.canonical_name.startswith("rules/"))
 
     for name in registry.closure(matched):
         shipped = registry.get(name)
@@ -544,12 +550,12 @@ def generate_manifest(
     if preset_hash:
         creation_block["preset_hash"] = preset_hash
 
-    # Preserve the CLAUDE.md template choice so a later `osprey build` can
-    # re-render against the same render (e.g. CLAUDE.logbook.md.j2 for the
-    # logbook login). Default is the control-system render.
-    claude_md_template = context.get("claude_md_template")
-    if claude_md_template and claude_md_template != DEFAULT_CLAUDE_MD_TEMPLATE:
-        creation_block["claude_md_template"] = claude_md_template
+    # A render that runs in a container offers the settings-draft tool, and only
+    # the build knows where its render will run. Recorded so a later regen —
+    # which has the render and nothing about its destination — renders the same
+    # permission list. A host render records nothing, as with the template above.
+    if context.get(SETTINGS_DRAFT_OFFERED_KEY):
+        creation_block[SETTINGS_DRAFT_OFFERED_KEY] = True
 
     manifest_data: dict[str, Any] = {
         "schema_version": MANIFEST_SCHEMA_VERSION,
@@ -639,30 +645,23 @@ def load_project_manifest(project_dir: Path) -> dict[str, Any] | None:
     return data
 
 
-def recorded_claude_md_template(manifest: dict[str, Any] | None) -> str:
-    """Return the ``CLAUDE.md`` render a built project's manifest records.
+def recorded_settings_draft_offered(manifest: dict[str, Any] | None) -> bool:
+    """Whether a built project's manifest records the settings-draft tool as offered.
 
-    Reads what :func:`generate_manifest` writes: ``creation.claude_md_template``.
-    The default tier is recorded by leaving the key out, so a missing
-    manifest, a missing or malformed ``creation`` block, or an absent or empty
-    key all mean the default tier.
+    Reads what :func:`generate_manifest` writes:
+    ``creation.settings_draft_offered``, present and ``true`` only for a render
+    destined for a container. A missing manifest, a malformed ``creation`` block,
+    or an absent key all mean a host render, which does not offer the tool.
 
     Args:
-        manifest: A parsed project manifest, as :func:`load_project_manifest`
-            returns it, or ``None``.
-
-    Returns:
-        The render template name, e.g. ``"CLAUDE.logbook.md.j2"``.
+        manifest: A parsed project manifest, or ``None``.
     """
     if manifest is None:
-        return DEFAULT_CLAUDE_MD_TEMPLATE
+        return False
     creation = manifest.get("creation")
     if not isinstance(creation, dict):
-        return DEFAULT_CLAUDE_MD_TEMPLATE
-    value = creation.get("claude_md_template")
-    if isinstance(value, str) and value:
-        return value
-    return DEFAULT_CLAUDE_MD_TEMPLATE
+        return False
+    return creation.get(SETTINGS_DRAFT_OFFERED_KEY) is True
 
 
 def manifest_profile_path(project_dir: Path) -> Path | None:

@@ -315,8 +315,9 @@ def test_goldens_pin_the_env_chain_deltas() -> None:
 
     The dispatch pair carries the env-chain digest label — the thing that makes
     an edit to a chain file a compose-document change, and so a container
-    recreation — and the worker lists the chain it found. A regeneration that
-    dropped either would otherwise sail through as "the new default".
+    recreation — and the worker lists its generated allow-list and never the
+    chain. A regeneration that dropped either would otherwise sail through as
+    "the new default".
     """
     dispatcher = (_GOLDEN_DIR / "event_dispatcher.yml").read_text(encoding="utf-8")
     worker = (_GOLDEN_DIR / "dispatch_worker.yml").read_text(encoding="utf-8")
@@ -325,11 +326,11 @@ def test_goldens_pin_the_env_chain_deltas() -> None:
     assert digest_label in dispatcher
     assert digest_label in worker
 
-    assert "env_file:\n      - ./.env\n" in worker, (
-        "the default chain is the local .env alone — a golden without it was "
-        "rendered against the wrong repo shape"
+    assert "env_file:\n      - .env.dispatch-worker\n" in worker, (
+        "the worker reads its generated allow-list, never the deployment's env chain"
     )
-    assert "./.env.shared" not in worker, "the default shape has no shared chain file"
+    assert "./.env" not in worker, "the worker is never handed a chain file"
+    assert 'osprey.dispatch-worker.env.digest: "${OSPREY_DISPATCH_WORKER_ENV_DIGEST:-}"' in worker
 
 
 def test_goldens_leave_the_generated_labels_to_the_override() -> None:

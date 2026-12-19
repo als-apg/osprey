@@ -293,6 +293,7 @@ class _View:
     click_selector: str | None
     wait_selectors: tuple[str, ...]
     out: str
+    driver: str | None = None
 
 
 def _views(shot: DocShot) -> list[_View]:
@@ -306,9 +307,9 @@ def _views(shot: DocShot) -> list[_View]:
         if sv.anchor.startswith("#"):
             hash_frag, click = sv.anchor, None
         else:
-            hash_frag, click = "", sv.anchor
+            hash_frag, click = "", sv.anchor or None
         waits = tuple(s for s in (shot.wait_selector, sv.wait_selector) if s)
-        views.append(_View(shot.path, hash_frag, click, waits, sv.out))
+        views.append(_View(shot.path, hash_frag, click, waits, sv.out, sv.driver))
     return views
 
 
@@ -372,6 +373,8 @@ def capture_shot(browser: Browser, base_url: str, shot: DocShot) -> list[Path]:
 
                 if view.click_selector:
                     page.locator(view.click_selector).click(timeout=15_000)
+                if view.driver:
+                    _resolve_app_factory(view.driver)(page)
 
                 for selector in view.wait_selectors:
                     expect(page.locator(selector)).to_be_attached(timeout=10_000)

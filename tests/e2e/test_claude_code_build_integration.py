@@ -393,15 +393,17 @@ class TestBuildProjectClaudeCodeFilesSmoke:
 
     @pytest.mark.e2e_smoke
     def test_build_creates_valid_claude_code_files(self, tmp_path):
-        """osprey build creates all 8 Claude Code files with valid content."""
+        """osprey build creates the Claude Code files with valid content."""
         repo = init_project(tmp_path, "smoke-test", provider=e2e_provider())
         render = render_dir(repo)
 
-        # -- All 8 files exist, in the render (the agent's cwd) --
+        # -- The files exist, in the render (the agent's cwd) --
         assert (render / ".mcp.json").exists()
         assert (render / "CLAUDE.md").exists()
         assert (render / ".claude" / "settings.json").exists()
-        assert (render / ".claude" / "rules" / "safety.md").exists()
+        # The safety rules are composed into CLAUDE.md; no rule file is written.
+        assert "# Safety Rules" in (render / "CLAUDE.md").read_text(encoding="utf-8")
+        assert not (render / ".claude" / "rules").exists()
         assert (render / ".claude" / "hooks" / "osprey_writes_check.py").exists()
         assert (render / ".claude" / "hooks" / "osprey_limits.py").exists()
         assert (render / ".claude" / "hooks" / "osprey_approval.py").exists()
@@ -447,7 +449,7 @@ class TestClaudeExecutesArchiverAndPlots:
     """Verify Claude can call archiver_read then execute to plot data.
 
     This test bypasses channel_find to reduce LLM non-determinism and cost.
-    It uses hardcoded channel names that the mock archiver accepts.
+    It names three channels of the demo facility, which the mock archiver serves.
     """
 
     # Multi-step agentic pipeline (archiver -> execute -> plot), same
@@ -468,8 +470,8 @@ class TestClaudeExecutesArchiverAndPlots:
 
         prompt = (
             "Use the archiver_read tool to retrieve data for channels "
-            "'DIAG:BPM01:POSITION:X', 'DIAG:BPM02:POSITION:X', "
-            "'DIAG:BPM03:POSITION:X' over the last 24 hours. "
+            "'SR:DIAG:BPM:01:POSITION:X', 'SR:DIAG:BPM:02:POSITION:X', "
+            "'SR:DIAG:BPM:03:POSITION:X' over the last 24 hours. "
             "Then create a timeseries plot of the data. All permissions are "
             "pre-approved; do not ask for confirmation."
         )
