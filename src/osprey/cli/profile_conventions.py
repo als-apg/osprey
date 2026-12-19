@@ -1894,11 +1894,19 @@ def _scan_deployment_pieces(
                 continue
             extra_keys = sorted(set(frontmatter) - {PIECE_BASED_ON_KEY})
             if extra_keys:
+                # A copy with no ``based_on`` is the form releases before pieces
+                # wrote, and the one form ``osprey init --revalidate`` rewrites.
+                rewrite = (
+                    ""
+                    if PIECE_BASED_ON_KEY in frontmatter
+                    else ", or run `osprey init --revalidate`, which rewrites the file with "
+                    f"only {PIECE_BASED_ON_KEY}"
+                )
                 errors.append(
                     f"{shown} replaces the body of OSPREY's {name!r} piece, whose frontmatter "
                     f"carries only {PIECE_BASED_ON_KEY}; it sets {', '.join(extra_keys)}.\n"
-                    f"  Remove those keys: the copy keeps who reads the piece, when and "
-                    f"where. Rename the file to add a piece of your own instead."
+                    f"  Remove those keys{rewrite}: the copy keeps who reads the piece, when "
+                    f"and where. Rename the file to add a piece of your own instead."
                 )
                 continue
             replaced[name] = bundled
