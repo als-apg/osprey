@@ -27,7 +27,10 @@ What maps, by pyAML type:
   to Hz by the calibration.
 * ``tune_monitor``: an ``Instrumentation`` device, ``tune_h`` and ``tune_v``
   readbacks wired to the model's tune.
-* each array: a group of the same name holding the devices written.
+* each array: a group of the same name holding the devices written. The
+  view writes an array for a group a tool names as a group role, holding the
+  role's members along the lattice; an array it would leave out, cut, rename
+  or reorder is reported.
 * the orbit response, dispersion, tune response, chromaticity response and
   chromaticity monitor tools: the measurement kind of each, the arrays they
   name as its group roles and the step keys they state.
@@ -67,6 +70,7 @@ __all__ = [
     "SHARED_SETPOINT",
     "UNSUPPORTED",
     "VIEW_NAME",
+    "VIEW_ORDER",
     "VIEW_SCOPE",
     "WAVEFORM_INDEX",
     "Plan",
@@ -93,8 +97,11 @@ RF_TRANSMITTER = "rf-transmitter"
 CROSSTALK = "crosstalk"
 #: A name the generated pyAML view does not keep.
 VIEW_NAME = "view-name"
-#: An element the generated pyAML view leaves out: in no group a role names.
+#: An element or array the generated pyAML view leaves out: in no group a
+#: role names, or a group no role names.
 VIEW_SCOPE = "view-scope"
+#: An array whose members the generated pyAML view lists in another order.
+VIEW_ORDER = "view-order"
 #: A magnet model other than linear (with or without a curve) or identity.
 CURVE_MODEL = "curve-model"
 #: A magnet type with no group role: octupole and the skew magnets.
@@ -116,6 +123,7 @@ GAPS: tuple[str, ...] = (
     CROSSTALK,
     VIEW_NAME,
     VIEW_SCOPE,
+    VIEW_ORDER,
     CURVE_MODEL,
     MAGNET_ROLE,
     SHARED_SETPOINT,
@@ -203,6 +211,9 @@ _TOOL_LINKS = frozenset(
 #: (``pyaml_cs_osprey.names``; a framework test holds the two together).
 VIEW_RF_PLANT = "DEFAULT_RF_PLANT"
 VIEW_TUNE_MONITOR = "BETATRON_TUNE"
+#: What follows each corrector array's name when one group is named for both
+#: planes (``pyaml_cs_osprey.names``; the same framework test holds them together).
+VIEW_PLANE_SUFFIXES: dict[str, str] = {"hcor": "_h", "vcor": "_v"}
 
 #: Each frequency unit and its Hz.
 FREQUENCY_UNITS: dict[str, float] = {"Hz": 1.0, "kHz": 1.0e3, "MHz": 1.0e6, "GHz": 1.0e9}
@@ -421,6 +432,7 @@ class _Mapper:
         self.rf: dict[str, Any] | None = None
         self.tune: dict[str, Any] | None = None
         self.counts: dict[str, int] = {}
+        self.starts: list[float] | None = None  # each deck position's entrance
 
     # -- reporting ---------------------------------------------------------
 
@@ -860,6 +872,65 @@ class _Mapper:
         for device in bpms:
             if device not in in_roles.get("bpm", set()):
                 self.miss(device, VIEW_SCOPE, "in no group the bpm role names")
+        self.array_scope(bpms)
+
+    def array_scope(self, bpms: Iterable[str]) -> None:
+        """Report each array the view does not keep as stated.
+
+        The view writes one array per group role, named after the role's group
+        and holding the role's members of it in ``(s, id)`` order. So a group
+        no role names has no array, a member of another role is left out of
+        its array, one group named as both corrector roles is two arrays, and
+        members stated in another order are reordered.
+        """
+        roles_of: dict[str, list[str]] = {}
+        for role, group in self.plan.roles.items():
+            roles_of.setdefault(group, []).append(role)
+        played: dict[str, set[str]] = {device: {"bpm"} for device in bpms}
+        for address, role in self.roles.items():
+            played.setdefault(self.setpoint_of[address], set()).add(role)
+        for array, record in self.plan.groups.items():
+            roles = roles_of.get(array)
+            if roles is None:
+                self.miss(
+                    array, VIEW_SCOPE, "no group role names it; the view writes no array for it"
+                )
+                continue
+            if len(roles) > 1:
+                named = f"named as {roles[0]} and {roles[1]}"
+                if set(roles) == set(VIEW_PLANE_SUFFIXES):
+                    arrays = " and ".join(f"{array}{VIEW_PLANE_SUFFIXES[role]}" for role in roles)
+                    self.miss(array, VIEW_NAME, f"{named}; the view writes arrays {arrays}")
+                else:
+                    self.miss(array, UNSUPPORTED, f"{named}; a group plays one group role")
+            members = list(dict.fromkeys(record["members"]))
+            left_out = [m for m in members if not played.get(m, set()) & set(roles)]
+            if left_out:
+                self.miss(
+                    array,
+                    VIEW_SCOPE,
+                    f"the {' and '.join(roles)} role's array leaves out {_shown(left_out)}",
+                )
+            for role in roles:
+                stated = [m for m in members if role in played.get(m, set())]
+                along = sorted(stated, key=lambda m: (self.entrance(m), m))
+                moved = next(((a, s) for a, s in zip(along, stated, strict=True) if a != s), None)
+                if moved is not None:
+                    self.miss(
+                        array,
+                        VIEW_ORDER,
+                        "the view lists its members along the lattice: "
+                        f"{moved[0]} before {moved[1]}",
+                    )
+                    break
+
+    def entrance(self, device: str) -> float:
+        """Where a located device starts along the deck, in metres."""
+        if self.starts is None:
+            self.starts = [0.0]
+            for element in self.read.elements:
+                self.starts.append(self.starts[-1] + element.length)
+        return self.starts[min(self.read.positions[device])]
 
     def rename_collisions(self) -> None:
         """Rename each element whose name a claimed element now carries."""
@@ -919,6 +990,11 @@ def _device(name: str, klass: str, section: Mapping[str, Any]) -> dict[str, Any]
     if isinstance(section.get("description"), str):
         record["description"] = section["description"]
     return record
+
+
+def _shown(names: list[str]) -> str:
+    """The first three of ``names``, with an ellipsis when there are more."""
+    return ", ".join(names[:3]) + (", …" if len(names) > 3 else "")
 
 
 def _monotone(points: list[float]) -> bool:
