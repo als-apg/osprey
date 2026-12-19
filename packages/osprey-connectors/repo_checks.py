@@ -291,7 +291,9 @@ def _exports(source_root: Path) -> dict[str, tuple[Path, list[tuple[str, int]]]]
     """Every public module of the package under *source_root* with a literal ``__all__``.
 
     A module is private when any segment of its path starts with an
-    underscore; ``__init__.py`` stands for its package.
+    underscore; ``__init__.py`` stands for its package. The V2 API
+    (``osprey_connectors.v2``) is left out: it is built beside V1 one module at
+    a time, and its names get their users when the framework switches to it.
     """
     found: dict[str, tuple[Path, list[tuple[str, int]]]] = {}
     for path in sorted((source_root / "osprey_connectors").rglob("*.py")):
@@ -299,7 +301,7 @@ def _exports(source_root: Path) -> dict[str, tuple[Path, list[tuple[str, int]]]]
         segments = [*relative.parts[:-1], relative.stem]
         if relative.name == "__init__.py":
             segments.pop()
-        if any(segment.startswith("_") for segment in segments):
+        if any(segment.startswith("_") for segment in segments) or segments[1:2] == ["v2"]:
             continue
         listed = _listed(ast.parse(path.read_text(encoding="utf-8")))
         if listed is not None:
