@@ -1059,3 +1059,47 @@ def test_a_named_block_refuses_a_second_xdist_worker(monkeypatch):
     monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw1")
     with pytest.raises(RuntimeError, match="single-worker"):
         sdk_helpers.e2e_port_base()
+
+
+_SUBMIT = "mcp__osprey_workspace__submit_response"
+
+
+def _delegation(tool_use_id: str, subagent_type: str) -> ToolTrace:
+    return ToolTrace(name="Agent", input={"subagent_type": subagent_type}, tool_use_id=tool_use_id)
+
+
+def _filing(parent: str, content: str) -> ToolTrace:
+    return ToolTrace(name=_SUBMIT, input={"content": content}, parent_tool_use_id=parent)
+
+
+def test_a_subagents_calls_leave_out_a_sibling_that_filed_last() -> None:
+    """Two subagents delegated in one turn: the other one's later filing is not this one's."""
+    workflow = SDKWorkflowResult(
+        tool_traces=[
+            _delegation("toolu_a", "pyat-specialist"),
+            _delegation("toolu_b", "facility-knowledge"),
+            _filing("toolu_a", "first"),
+            _filing("toolu_a", "tunes"),
+            _filing("toolu_b", "not documented"),
+        ]
+    )
+
+    delegations, calls = sdk_helpers.subagent_tool_calls(workflow, "pyat-specialist", _SUBMIT)
+
+    assert delegations == {"toolu_a"}
+    assert [t.input["content"] for t in calls] == ["first", "tunes"]
+
+
+def test_a_subagent_that_filed_nothing_has_no_calls() -> None:
+    workflow = SDKWorkflowResult(
+        tool_traces=[
+            _delegation("toolu_a", "pyat-specialist"),
+            _delegation("toolu_b", "facility-knowledge"),
+            _filing("toolu_b", "not documented"),
+        ]
+    )
+
+    delegations, calls = sdk_helpers.subagent_tool_calls(workflow, "pyat-specialist", _SUBMIT)
+
+    assert delegations == {"toolu_a"}
+    assert calls == []
