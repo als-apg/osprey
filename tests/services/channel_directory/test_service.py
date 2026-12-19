@@ -713,11 +713,20 @@ def archivers(monkeypatch: pytest.MonkeyPatch) -> list[FakeArchiver]:
     return made
 
 
-def _archived_directory(tmp_path: Path, *, feed: bool = False, archive: bool = True) -> Any:
+#: A deadline the in-process fakes never come near: a test that expects an answer
+#: waits for the answer, not for a slow runner to beat ``FACILITY``'s 0.3 s. Only a
+#: test of the deadline itself passes the short one.
+_UNHURRIED_S = 30.0
+
+
+def _archived_directory(
+    tmp_path: Path, *, feed: bool = False, archive: bool = True, timeout_s: float = _UNHURRIED_S
+) -> Any:
     """Three rows on ``live``, an archive recording PV1 and PV3; PV1 MAJOR with *feed*."""
     FakeDirectory.rows = [_row(f"SR:PV{i}", server="ioc-a") for i in (1, 2, 3)]
     FakeAlarmState.held = {"SR:PV1": _MAJOR}
-    section = {**FACILITY, **({"alarm_state": _FEED} if feed else {})}
+    settings = {**FACILITY["settings"], "timeout_s": timeout_s}
+    section = {**FACILITY, "settings": settings, **({"alarm_state": _FEED} if feed else {})}
     config = _config(tmp_path, LIVE_BUILD, section, "SR:PV1", "SR:PV2")
     if archive:
         config["archiver"] = _APPLIANCE
@@ -881,7 +890,7 @@ async def test_a_store_that_hangs_on_connect_is_waited_for_once(
         await asyncio.sleep(60)
 
     monkeypatch.setattr(service.ConnectorFactory, "create_archiver_connector", hanging)
-    directory = _archived_directory(tmp_path)
+    directory = _archived_directory(tmp_path, timeout_s=0.3)
 
     pages = [await directory.search(words="SR") for _ in range(3)]
 
@@ -901,7 +910,7 @@ async def test_a_store_whose_extent_read_hangs_is_read_once_until_asked_fresh(
         await asyncio.sleep(60)
 
     monkeypatch.setattr(FakeArchiver, "store_extent", hanging)
-    directory = _archived_directory(tmp_path)
+    directory = _archived_directory(tmp_path, timeout_s=0.3)
 
     pages = [await directory.search(words="SR") for _ in range(3)]
     assert len(reads) == 1
