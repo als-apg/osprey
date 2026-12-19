@@ -32,21 +32,33 @@ One run per target
    * - Item
      - Value
    * - Lock file
-     - ``var/guarded_run/<target>/run.lock`` in the deployment repo
+     - ``var/guarded_run/<target>/run.lock`` in the deployment repo, unless
+       another lock directory is named (below)
    * - Targets
      - ``live``, ``va``, ``standin``: one lock per target
    * - Directory mode
      - ``0o2775`` for each guarded-run directory a run creates: setgid and
-       group-writable. ``var/`` gets the process's default mode, and an
-       existing directory keeps the mode it has.
+       group-writable. A created ``var/`` or named lock directory gets the
+       process's default mode, and an existing directory keeps the mode it has.
    * - File mode
      - ``0o664`` for a created lock file
    * - Directory contents
      - ``run.lock`` only
 
+The lock directory, which holds one directory per target, is the first of:
+
+1. the ``root`` the caller passes to the lock;
+2. ``OSPREY_GUARDED_RUN_DIR``, when it is set and not blank;
+3. ``var/guarded_run`` in the deployment repo, the directory that holds
+   ``profile.yml`` or a rendered config.
+
+A relative ``root`` or variable is refused, and with none of the three the run
+does not start.
+
 The directory is deployment-wide: the deploy provisions it on the host and
 binds it at the same place in every container that runs the agent, and into
-each lane's ``queueserver``, so a run started from a web terminal, a dispatched job,
+each lane's ``queueserver``, and sets ``OSPREY_GUARDED_RUN_DIR`` to it there,
+so a run started from a web terminal, a dispatched job,
 a local ``osprey chat`` or the Bluesky queue contends for the same lock. The setgid directories let every identity of the
 deployment sharing their group take the lock.
 
@@ -216,8 +228,10 @@ the operator's words: a script (``execute``, ``execute_file``), a pyAML measurem
 pyAML correction, a Bluesky plan, or another guarded run when the record names no tool.
 
 ``run.lock`` is a regular file with one name, opened inside the target's
-directory without following a link at ``guarded_run``, at the target's
-directory or at the file. A link, a hard link, a FIFO or anything else that is
+directory without following a link at the target's directory or at the file,
+nor at ``guarded_run`` when the lock directory is the repo default. A named
+lock directory is opened as named: whoever names it places it, and in a
+container it is the bind mount of the host's ``var/guarded_run``. A link, a hard link, a FIFO or anything else that is
 not such a file is refused with its path named: the run does not start, and
 nothing is read or written through it.
 
@@ -260,7 +274,7 @@ itself (an ``OSError`` the lock file's open raises) is passed on as it is.
      - ``<path> has <count> hard links; the guarded-run directory holds files only``
    * - FIFO or other non-regular file at the lock file
      - ``<path> is not a regular file; the guarded-run directory holds files only``
-   * - Link at ``guarded_run`` or the target's directory
+   * - Link at the target's directory, or at ``guarded_run`` in the repo default
      - ``<path> is a link; a guarded-run directory is never a link``
    * - Something other than a directory at ``guarded_run`` or the target's directory
      - ``<path> is not a directory``
@@ -268,12 +282,14 @@ itself (an ``OSError`` the lock file's open raises) is passed on as it is.
      - ``<path> was replaced while it was opened``
    * - Target that is not a control target
      - ``Unknown control target <name> for a guarded run. Valid targets are live, va, standin.``
+   * - Relative lock directory
+     - ``<source> '<path>' is not an absolute path; every process must resolve the same lock directory``
    * - No deployment repo root
-     - ``guarded runs need var/guarded_run: no deployment repo root found (resolved <root>, which holds no profile.yml or config.yml).``
+     - ``guarded runs need var/guarded_run: no deployment repo root found (resolved <root>, which holds no profile.yml or config.yml). Outside a deployment, name the lock directory with OSPREY_GUARDED_RUN_DIR.``
    * - Directory cannot be created
-     - ``guarded runs need var/guarded_run: cannot create <directory>: <error>``
+     - ``guarded runs need <lock directory>: cannot create <directory>: <error>``
    * - Directory not writable
-     - ``guarded runs need var/guarded_run: <directory> is not writable.``
+     - ``guarded runs need <lock directory>: <directory> is not writable.``
 
 What the lock does not do
 =========================

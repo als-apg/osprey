@@ -66,7 +66,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 18, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 19, 2026"/>
   </head>
   
   
@@ -523,15 +523,16 @@ write on; it replaces none of them.</p>
 </thead>
 <tbody>
 <tr class="row-even"><td><p>Lock file</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">var/guarded_run/&lt;target&gt;/run.lock</span></code> in the deployment repo</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">var/guarded_run/&lt;target&gt;/run.lock</span></code> in the deployment repo, unless
+another lock directory is named (below)</p></td>
 </tr>
 <tr class="row-odd"><td><p>Targets</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">live</span></code>, <code class="docutils literal notranslate"><span class="pre">va</span></code>, <code class="docutils literal notranslate"><span class="pre">standin</span></code>: one lock per target</p></td>
 </tr>
 <tr class="row-even"><td><p>Directory mode</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">0o2775</span></code> for each guarded-run directory a run creates: setgid and
-group-writable. <code class="docutils literal notranslate"><span class="pre">var/</span></code> gets the process’s default mode, and an
-existing directory keeps the mode it has.</p></td>
+group-writable. A created <code class="docutils literal notranslate"><span class="pre">var/</span></code> or named lock directory gets the
+process’s default mode, and an existing directory keeps the mode it has.</p></td>
 </tr>
 <tr class="row-odd"><td><p>File mode</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">0o664</span></code> for a created lock file</p></td>
@@ -542,9 +543,19 @@ existing directory keeps the mode it has.</p></td>
 </tbody>
 </table>
 </div>
+<p>The lock directory, which holds one directory per target, is the first of:</p>
+<ol class="arabic simple">
+<li><p>the <code class="docutils literal notranslate"><span class="pre">root</span></code> the caller passes to the lock;</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">OSPREY_GUARDED_RUN_DIR</span></code>, when it is set and not blank;</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">var/guarded_run</span></code> in the deployment repo, the directory that holds
+<code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> or a rendered config.</p></li>
+</ol>
+<p>A relative <code class="docutils literal notranslate"><span class="pre">root</span></code> or variable is refused, and with none of the three the run
+does not start.</p>
 <p>The directory is deployment-wide: the deploy provisions it on the host and
 binds it at the same place in every container that runs the agent, and into
-each lane’s <code class="docutils literal notranslate"><span class="pre">queueserver</span></code>, so a run started from a web terminal, a dispatched job,
+each lane’s <code class="docutils literal notranslate"><span class="pre">queueserver</span></code>, and sets <code class="docutils literal notranslate"><span class="pre">OSPREY_GUARDED_RUN_DIR</span></code> to it there,
+so a run started from a web terminal, a dispatched job,
 a local <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">chat</span></code> or the Bluesky queue contends for the same lock. The setgid directories let every identity of the
 deployment sharing their group take the lock.</p>
 <p>The lock is taken without waiting and held until the run ends. A second run
@@ -730,8 +741,10 @@ line each; a key the record does not name has no line. The tool is named in
 the operator’s words: a script (<code class="docutils literal notranslate"><span class="pre">execute</span></code>, <code class="docutils literal notranslate"><span class="pre">execute_file</span></code>), a pyAML measurement, a
 pyAML correction, a Bluesky plan, or another guarded run when the record names no tool.</p>
 <p><code class="docutils literal notranslate"><span class="pre">run.lock</span></code> is a regular file with one name, opened inside the target’s
-directory without following a link at <code class="docutils literal notranslate"><span class="pre">guarded_run</span></code>, at the target’s
-directory or at the file. A link, a hard link, a FIFO or anything else that is
+directory without following a link at the target’s directory or at the file,
+nor at <code class="docutils literal notranslate"><span class="pre">guarded_run</span></code> when the lock directory is the repo default. A named
+lock directory is opened as named: whoever names it places it, and in a
+container it is the bind mount of the host’s <code class="docutils literal notranslate"><span class="pre">var/guarded_run</span></code>. A link, a hard link, a FIFO or anything else that is
 not such a file is refused with its path named: the run does not start, and
 nothing is read or written through it.</p>
 <p>The approval prompt never opens this directory: it binds the call to its target
@@ -788,7 +801,7 @@ itself (an <code class="docutils literal notranslate"><span class="pre">OSError<
 <tr class="row-odd"><td><p>FIFO or other non-regular file at the lock file</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">&lt;path&gt;</span> <span class="pre">is</span> <span class="pre">not</span> <span class="pre">a</span> <span class="pre">regular</span> <span class="pre">file;</span> <span class="pre">the</span> <span class="pre">guarded-run</span> <span class="pre">directory</span> <span class="pre">holds</span> <span class="pre">files</span> <span class="pre">only</span></code></p></td>
 </tr>
-<tr class="row-even"><td><p>Link at <code class="docutils literal notranslate"><span class="pre">guarded_run</span></code> or the target’s directory</p></td>
+<tr class="row-even"><td><p>Link at the target’s directory, or at <code class="docutils literal notranslate"><span class="pre">guarded_run</span></code> in the repo default</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">&lt;path&gt;</span> <span class="pre">is</span> <span class="pre">a</span> <span class="pre">link;</span> <span class="pre">a</span> <span class="pre">guarded-run</span> <span class="pre">directory</span> <span class="pre">is</span> <span class="pre">never</span> <span class="pre">a</span> <span class="pre">link</span></code></p></td>
 </tr>
 <tr class="row-odd"><td><p>Something other than a directory at <code class="docutils literal notranslate"><span class="pre">guarded_run</span></code> or the target’s directory</p></td>
@@ -800,14 +813,17 @@ itself (an <code class="docutils literal notranslate"><span class="pre">OSError<
 <tr class="row-odd"><td><p>Target that is not a control target</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">Unknown</span> <span class="pre">control</span> <span class="pre">target</span> <span class="pre">&lt;name&gt;</span> <span class="pre">for</span> <span class="pre">a</span> <span class="pre">guarded</span> <span class="pre">run.</span> <span class="pre">Valid</span> <span class="pre">targets</span> <span class="pre">are</span> <span class="pre">live,</span> <span class="pre">va,</span> <span class="pre">standin.</span></code></p></td>
 </tr>
-<tr class="row-even"><td><p>No deployment repo root</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">guarded</span> <span class="pre">runs</span> <span class="pre">need</span> <span class="pre">var/guarded_run:</span> <span class="pre">no</span> <span class="pre">deployment</span> <span class="pre">repo</span> <span class="pre">root</span> <span class="pre">found</span> <span class="pre">(resolved</span> <span class="pre">&lt;root&gt;,</span> <span class="pre">which</span> <span class="pre">holds</span> <span class="pre">no</span> <span class="pre">profile.yml</span> <span class="pre">or</span> <span class="pre">config.yml).</span></code></p></td>
+<tr class="row-even"><td><p>Relative lock directory</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">&lt;source&gt;</span> <span class="pre">'&lt;path&gt;'</span> <span class="pre">is</span> <span class="pre">not</span> <span class="pre">an</span> <span class="pre">absolute</span> <span class="pre">path;</span> <span class="pre">every</span> <span class="pre">process</span> <span class="pre">must</span> <span class="pre">resolve</span> <span class="pre">the</span> <span class="pre">same</span> <span class="pre">lock</span> <span class="pre">directory</span></code></p></td>
 </tr>
-<tr class="row-odd"><td><p>Directory cannot be created</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">guarded</span> <span class="pre">runs</span> <span class="pre">need</span> <span class="pre">var/guarded_run:</span> <span class="pre">cannot</span> <span class="pre">create</span> <span class="pre">&lt;directory&gt;:</span> <span class="pre">&lt;error&gt;</span></code></p></td>
+<tr class="row-odd"><td><p>No deployment repo root</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">guarded</span> <span class="pre">runs</span> <span class="pre">need</span> <span class="pre">var/guarded_run:</span> <span class="pre">no</span> <span class="pre">deployment</span> <span class="pre">repo</span> <span class="pre">root</span> <span class="pre">found</span> <span class="pre">(resolved</span> <span class="pre">&lt;root&gt;,</span> <span class="pre">which</span> <span class="pre">holds</span> <span class="pre">no</span> <span class="pre">profile.yml</span> <span class="pre">or</span> <span class="pre">config.yml).</span> <span class="pre">Outside</span> <span class="pre">a</span> <span class="pre">deployment,</span> <span class="pre">name</span> <span class="pre">the</span> <span class="pre">lock</span> <span class="pre">directory</span> <span class="pre">with</span> <span class="pre">OSPREY_GUARDED_RUN_DIR.</span></code></p></td>
 </tr>
-<tr class="row-even"><td><p>Directory not writable</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">guarded</span> <span class="pre">runs</span> <span class="pre">need</span> <span class="pre">var/guarded_run:</span> <span class="pre">&lt;directory&gt;</span> <span class="pre">is</span> <span class="pre">not</span> <span class="pre">writable.</span></code></p></td>
+<tr class="row-even"><td><p>Directory cannot be created</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">guarded</span> <span class="pre">runs</span> <span class="pre">need</span> <span class="pre">&lt;lock</span> <span class="pre">directory&gt;:</span> <span class="pre">cannot</span> <span class="pre">create</span> <span class="pre">&lt;directory&gt;:</span> <span class="pre">&lt;error&gt;</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>Directory not writable</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">guarded</span> <span class="pre">runs</span> <span class="pre">need</span> <span class="pre">&lt;lock</span> <span class="pre">directory&gt;:</span> <span class="pre">&lt;directory&gt;</span> <span class="pre">is</span> <span class="pre">not</span> <span class="pre">writable.</span></code></p></td>
 </tr>
 </tbody>
 </table>
