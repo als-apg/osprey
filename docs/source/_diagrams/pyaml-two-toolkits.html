@@ -1,0 +1,84 @@
+<div class="osprey-diagram">
+<svg viewBox="0 0 960 612" role="img" aria-labelledby="pyaml-two-toolkits-title pyaml-two-toolkits-desc">
+  <title id="pyaml-two-toolkits-title">pyAML and Bluesky as two toolkits on one host</title>
+  <desc id="pyaml-two-toolkits-desc">An operator asks the OSPREY agent, which reaches two toolkits through tools and skills; a tool that writes passes the writes check and the approval step. On the left is pyAML, from the light-source community, with the tools pyaml_measure, pyaml_correct, pyaml_apply and model_response_matrix. On the right is Bluesky, from the experiment-control community, with its queue and plan tools and the shipped plans orm, grid_scan and orbit_bump_sweep. Each toolkit stands on two things OSPREY provides. The first is a description written by osprey build from the facility file: a pyAML configuration per measured model, and a device file for the Bluesky worker. The second is hardware access: pyAML's control-system backend pyaml-cs-osprey, and Bluesky's connector devices. An existing pyAML configuration enters the facility description through osprey facility import pyaml. A run that writes, from either toolkit, holds one run lock per control target. Below the lock, every read and write of both toolkits goes through the OSPREY connector, which checks limits, verifies and records, and reaches the control system or the virtual accelerator.</desc>
+  <defs>
+    <marker id="pyaml-two-toolkits-arr" viewBox="0 0 8 6" refX="7" refY="3" markerWidth="8" markerHeight="6" orient="auto-start-reverse">
+      <polygon points="0,0 8,3 0,6" fill="context-stroke"/>
+    </marker>
+  </defs>
+
+  <!-- operator and agent -->
+  <rect class="nb-ext" x="380" y="12" width="200" height="32" rx="6"/>
+  <text class="tn" x="480" y="32" text-anchor="middle">operator</text>
+  <line class="e" x1="480" y1="44" x2="480" y2="58" marker-end="url(#pyaml-two-toolkits-arr)"/>
+  <rect class="nb" x="40" y="60" width="880" height="52" rx="6"/>
+  <text class="tn" x="480" y="83" text-anchor="middle">OSPREY agent</text>
+  <text class="ts" x="480" y="98" text-anchor="middle">tools and skills per toolkit · a tool that writes passes the writes check and the approval step</text>
+  <line class="e" x1="250" y1="112" x2="250" y2="132" marker-end="url(#pyaml-two-toolkits-arr)"/>
+  <line class="e" x1="710" y1="112" x2="710" y2="132" marker-end="url(#pyaml-two-toolkits-arr)"/>
+
+  <!-- the two toolkits -->
+  <rect class="nb-foc" x="40" y="134" width="420" height="132" rx="8"/>
+  <text class="te" x="58" y="156">LIGHT-SOURCE COMMUNITY</text>
+  <text class="tn" x="58" y="180" style="font-size:17px">pyAML</text>
+  <text class="ts" x="58" y="202">pyaml_measure · pyaml_correct · pyaml_apply · model_response_matrix</text>
+  <text class="ts" x="58" y="219">measures: response matrices · dispersion · chromaticity</text>
+  <text class="ts" x="58" y="236">corrects: tune · chromaticity, computed first, applied second</text>
+  <text class="ts" x="58" y="253">its own routines and configuration format</text>
+
+  <rect class="nb-foc" x="500" y="134" width="420" height="132" rx="8"/>
+  <text class="te" x="518" y="156">EXPERIMENT-CONTROL COMMUNITY</text>
+  <text class="tn" x="518" y="180" style="font-size:17px">Bluesky</text>
+  <text class="ts" x="518" y="202">queue_add · queue_start · stop_run · write_plan · validate_plan</text>
+  <text class="ts" x="518" y="219">plans: orm · grid_scan · orbit_bump_sweep · session plans</text>
+  <text class="ts" x="518" y="236">its own RunEngine, queue server and run records</text>
+
+  <!-- what each stands on: hardware access and a description -->
+  <rect class="nb-bnd" x="40" y="284" width="180" height="56" rx="6"/>
+  <text class="tn" x="130" y="309" text-anchor="middle">pyaml-cs-osprey</text>
+  <text class="ts" x="130" y="324" text-anchor="middle">pyAML control-system backend</text>
+  <rect class="nb-in" x="240" y="284" width="220" height="56" rx="6"/>
+  <text class="tn" x="350" y="309" text-anchor="middle">pyAML configuration</text>
+  <text class="ts" x="350" y="324" text-anchor="middle">written by osprey build</text>
+  <rect class="nb-in" x="500" y="284" width="220" height="56" rx="6"/>
+  <text class="tn" x="610" y="309" text-anchor="middle">device file</text>
+  <text class="ts" x="610" y="324" text-anchor="middle">written by osprey build</text>
+  <rect class="nb-bnd" x="740" y="284" width="180" height="56" rx="6"/>
+  <text class="tn" x="830" y="309" text-anchor="middle">connector devices</text>
+  <text class="ts" x="830" y="324" text-anchor="middle">the devices a plan uses</text>
+  <line class="e-warn" x1="130" y1="266" x2="130" y2="282" marker-end="url(#pyaml-two-toolkits-arr)"/>
+  <line class="e-warn" x1="830" y1="266" x2="830" y2="282" marker-end="url(#pyaml-two-toolkits-arr)"/>
+  <line class="e-acc" x1="350" y1="284" x2="350" y2="268" marker-end="url(#pyaml-two-toolkits-arr)"/>
+  <line class="e-acc" x1="610" y1="284" x2="610" y2="268" marker-end="url(#pyaml-two-toolkits-arr)"/>
+
+  <!-- the facility file, and the import into it -->
+  <rect class="nb-in" x="240" y="364" width="480" height="52" rx="6"/>
+  <text class="tn" x="480" y="387" text-anchor="middle">facility file</text>
+  <text class="ts" x="480" y="402" text-anchor="middle">one description: places · devices · channels · groups · models · limits</text>
+  <line class="e-acc" x1="350" y1="364" x2="350" y2="342" marker-end="url(#pyaml-two-toolkits-arr)"/>
+  <line class="e-acc" x1="610" y1="364" x2="610" y2="342" marker-end="url(#pyaml-two-toolkits-arr)"/>
+  <rect class="nb-ext" x="62" y="366" width="166" height="48" rx="6"/>
+  <text class="tn" x="145" y="387" text-anchor="middle">a pyAML configuration</text>
+  <text class="ts" x="145" y="402" text-anchor="middle">osprey facility import pyaml</text>
+  <line class="e" x1="228" y1="390" x2="238" y2="390" marker-end="url(#pyaml-two-toolkits-arr)"/>
+
+  <!-- hardware legs, the shared run lock, the connector -->
+  <line class="e-warn" x1="50" y1="340" x2="50" y2="434" marker-end="url(#pyaml-two-toolkits-arr)"/>
+  <line class="e-warn" x1="910" y1="340" x2="910" y2="434" marker-end="url(#pyaml-two-toolkits-arr)"/>
+  <rect class="nb-warn" x="40" y="436" width="880" height="40" rx="6"/>
+  <text class="tn" x="480" y="453" text-anchor="middle">run lock</text>
+  <text class="ts" x="480" y="467" text-anchor="middle">one run that writes per control target, whichever toolkit started it</text>
+  <line class="e-warn" x1="50" y1="476" x2="50" y2="492" marker-end="url(#pyaml-two-toolkits-arr)"/>
+  <line class="e-warn" x1="910" y1="476" x2="910" y2="492" marker-end="url(#pyaml-two-toolkits-arr)"/>
+  <rect class="nb-bnd" x="40" y="494" width="880" height="52" rx="6"/>
+  <text class="tn" x="480" y="517" text-anchor="middle">OSPREY connector</text>
+  <text class="ts" x="480" y="532" text-anchor="middle">every read and write of both toolkits · limits from the facility file · verification · record</text>
+  <line class="e" x1="360" y1="546" x2="360" y2="566" marker-end="url(#pyaml-two-toolkits-arr)"/>
+  <line class="e" x1="600" y1="546" x2="600" y2="566" marker-end="url(#pyaml-two-toolkits-arr)"/>
+  <rect class="nb-ext" x="260" y="568" width="200" height="32" rx="6"/>
+  <text class="tn" x="360" y="588" text-anchor="middle">control system</text>
+  <rect class="nb-ext" x="500" y="568" width="200" height="32" rx="6"/>
+  <text class="tn" x="600" y="588" text-anchor="middle">virtual accelerator</text>
+</svg>
+</div>

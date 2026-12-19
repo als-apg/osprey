@@ -12,10 +12,11 @@ the tool interface, and **pluggable connectors** for protocol-agnostic hardware 
 
    Osprey system architecture — from operator to facility, with the safety gate and approval workflow in-line.
 
-Nine pages break that picture down — how a write is guarded on its way to the
+Ten pages break that picture down — how a write is guarded on its way to the
 machine, how reading differs from writing, how one facility description feeds
 every service and how its code splits into packages, the subsystems with
-architecture of their own, and how all of it is tested:
+architecture of their own, the two toolkits it hosts, and how all of it is
+tested:
 
 .. grid:: 1 1 2 2
    :gutter: 3
@@ -90,6 +91,15 @@ architecture of their own, and how all of it is tested:
       map, the two transports, and the model seam that makes the physics
       replaceable.
 
+   .. grid-item-card:: pyAML Under OSPREY
+      :link: pyaml
+      :link-type: doc
+      :shadow: md
+
+      Two toolkits, one host: what pyAML and Bluesky each get from OSPREY ---
+      a description from the facility file, hardware access through the
+      connector, gated tools --- and what stays their own.
+
    .. grid-item-card:: Testing
       :link: testing
       :link-type: doc
@@ -118,4 +128,5 @@ architecture of their own, and how all of it is tested:
    facility-relations
    facility-packages
    virtual-accelerator
+   pyaml
    testing
