@@ -53,7 +53,6 @@ def gated(service) -> TestClient:
     app = FastAPI()
     app.include_router(routes.router)
     app.state.ariel_service = service
-    app.state.config_panel_enabled = True
     app.state.web_credentials = WebCredentials(
         operator_secret=OPERATOR_SECRET, panel_token="ariel-upload-panel-token"
     )

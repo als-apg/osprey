@@ -1,0 +1,2 @@
+{% for a in agents | default([]) | selectattr("enabled") %}- **{{ a.name }}** — {{ agent_brief(a) | indent(2) }}
+{% endfor -%}

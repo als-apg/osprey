@@ -20,6 +20,129 @@ and folded into the `[Unreleased]` section below when a release is cut:
 
 ## [Unreleased]
 
+## [2026.12.4] - 2026-12-18
+
+### Added
+
+- The archive seed takes a cadence for the waveforms it stores as block means.
+  `SeedKnobs.waveform_reduced_cadence_sec` (default `None`, the tail cadence) is
+  the seconds between the stored traces of such a waveform, a whole multiple of
+  `tail_cadence_sec`, read from the config's `va_archiver` block like the other
+  knobs; `SeedKnobs.waveform_grid_s` is that cadence in force. `seed_base` stores
+  a reduced waveform's traces on that grid and a whole waveform's on the tail
+  grid, each kept for the retention span. `SeedKnobs.waveform_cost_notes` states
+  each cadence, the documents it makes of a channel, the size of each reduced
+  channel's documents, of the waveforms stored whole and of all archived
+  waveforms before the store compresses them, and warns above 100 GB;
+  `seed_base` logs those lines. `seed_fingerprint` counts the cadence only where
+  it is not the tail cadence, so a store seeded before the knob still matches.
+  `SeedKnobs.from_config` refuses a config that states `waveform_cadence_sec`,
+  the unreleased spelling under which the key slowed every waveform. The seed
+  also encodes an unchanging waveform's stored trace once, with the store
+  driver's encoder where it is installed, and writes that encoding into each of
+  the trace's documents.
+- The archive's size rule can store an image by its dimensions.
+  `SeedKnobs.waveform_reduce_images` (default `False`, read from the config's
+  `va_archiver` block; it needs `waveform_reduced_elements`) makes
+  `SeedKnobs.stored_waveform` reduce a waveform of two or more axes longer than
+  one to `waveform_reduced_elements`, or keep it whole where it has no more,
+  whatever the limit and the mode say. `SeedKnobs.waveform_on_reduced_grid`
+  says whether a stored waveform has the cadence of the reduced ones
+  (`waveform_grid_s`): one stored as block means, and every image under the
+  knob. `seed_base` writes on that grid, `SeedKnobs.waveform_cost_notes` counts
+  the waveforms on it, and `seed_fingerprint` counts the knob only where it is
+  on, so a store seeded before it still matches.
+- The archive's size rule takes the size of a reduced waveform apart from the
+  limit. `SeedKnobs.waveform_reduced_elements` (default `None`, which is
+  `waveform_max_elements`; never above it) is the most elements the block means
+  of a waveform above the limit have, read from the config's `va_archiver` block
+  like the other knobs. `SeedKnobs.stored_waveform` reduces to it,
+  `SeedKnobs.waveform_note` names it where it is stated, and `seed_fingerprint`
+  counts it only where it is not the limit, so a store seeded before the knob
+  still matches.
+- The archive seed applies a size rule to waveforms. `SeedKnobs` takes
+  `waveform_max_elements` (default 500,000) and `waveform_oversize` (`omit`, the
+  default, or `downsample`), read from the config's `va_archiver` block like the
+  other knobs, and `seed_base` leaves a waveform above the limit out or stores it
+  as block means, with one log line naming each such channel. The seed reduces an
+  unchanging waveform once, lists it once per chunk and writes its documents in
+  inserts of bounded size, so thousands of instants of a large frame cost a few
+  frames of memory. A reduced document states its reduction under `reduction`,
+  and `MongoDBArchiverConnector.get_data` reports it per channel in the frame's
+  `attrs["waveform_reductions"]`; it refuses a window that holds one channel
+  under more than one reduction. `seed_fingerprint` counts the two knobs only
+  away from their defaults, so a store seeded before them still matches. The
+  additions to the public API are a stated exception to the V1 freeze: each is
+  optional and additive, and no existing call, document or view changes. They
+  are the fields `SeedKnobs.waveform_max_elements` and
+  `SeedKnobs.waveform_oversize`, the methods `SeedKnobs.stored_waveform` and
+  `SeedKnobs.waveform_note`, the class `StoredWaveform` (`shape`, `factors`,
+  `stored_shape`, `reduced`, `reduce`, `metadata`), the constant
+  `REDUCTION_FIELD`, and one optional keyword argument: `waveform_document` takes
+  `stored`, how the rule stores the channel.
+- A deployment with no rendered write list places `pyaml_apply` as a write, and the run lock names a run it holds as a pyAML correction.
+- The run lock: `osprey_connectors.run_lock` holds one read-write run per
+  control target, a non-blocking `flock` on `<lock directory>/<target>/run.lock`
+  with a holder record that names the run, so a second run on the target is
+  refused with `OspreyRunBusy`. It is the framework's run lock, moved so that
+  every driver of a run can take it without the framework. The lock directory is
+  `root` when given, else `OSPREY_GUARDED_RUN_DIR`, else a deployment repo's
+  `var/guarded_run`; with none of them the lock is refused. The module is a
+  stated exception to the V1 freeze: it is new and additive, and no existing
+  call changes. Its public names are `lock`, `held_context`, `guarded_run_dir`,
+  `guarded_run_target`, `target_limits_off`, `ActionContext`, `OspreyRunBusy`,
+  `OspreyWriteRefused`, `GuardedRunDirError` and the constants
+  `LOCK_DIR_ENV_VAR`, `GUARDED_RUN_DIR`, `LOCK_FILE_NAME`, `GUARDED_RUN_DIR_MODE`,
+  `ENV_CONTROL_IDENTITY` and `BLUESKY_PLAN_TOOL`. The holder record is a stored
+  format: a reader ignores a key it does not know, and a missing key is unknown.
+- The simulator reports an alarm for a channel whose seed states `alarm_limits`:
+  each read carries the status and severity that follow from its value
+  (`LOLO`/`HIHI` major, `LOW`/`HIGH` minor, else `NO_ALARM`), and the in-process
+  connector reports the limits as the channel's warning and alarm limits.
+- `types.target_kind(config, target)` answers `real`, `rehearsal` or `virtual` from the full config, and `types.serving_value_error(value)` says what is wrong with a venue value and what to write instead.
+- The texture model builds a waveform channel's variable in the channel's
+  `element_type` and reads it in that type; a seed's `nominal_array` names an
+  array file under the view, loaded without unpickling. The view reader takes
+  `seeds.json` of schema `osprey.facility.seeds/3` beside `/2`. The additions to
+  the public API are a stated exception to the V1 freeze: each is optional and
+  additive, and no existing call, record or view changes. They are the keys
+  `ChannelRecord.element_type` and `SeedRecord.nominal_array`, the field
+  `Channel.element_type` (`None` unless the view states it), the method
+  `SimulatorView.seed_array`, the constants `ARRAYS_DIR` and
+  `SEEDS_ARRAYS_SCHEMA`, and two optional arguments: `TextureModel` takes
+  `view_dir`, keyword-only, the directory a seed's array is read from, and
+  `values.coerce` takes `element_type`, which refuses a waveform element that is
+  no whole number for an integer type or lies outside the type's range.
+- A `Composite` built with `streams=True` posts each waveform whose seed states
+  `stream` at its rate: the post is a deadline, is emitted, and is counted, and
+  `Composite.stream_posts` returns the count. The seeded archive
+  history leaves out a channel whose seed states `counts`.
+
+### Changed
+
+- **Breaking change:** the `short_name` keyword of `write_target_for_tool` is
+  removed. The function now recognises a framework tool only under the render's
+  `framework_prefixes`, so an application or facility tool named `execute` or
+  like a queue tool is placed as its own server's write.
+- **Breaking change:** `types.baseline_target` is renamed `default_target`, `types.SERVED` is replaced by `types.CONTAINER` (`"container"`), and the kind `simulator` is `virtual` in `KIND_BANNERS`, `KIND_WORDS` and every kind a function returns; the old names and values are gone, not aliased. The in-process venue's journal folder and log records are named `in_process`.
+
+### Fixed
+
+- **Scenarios of two models that each hold a variable of one name compose.** The composition rule compared fault writes by variable name alone, so `osprey sim apply` refused, and a simulator served as `nominal`, a set in which one scenario wrote a variable in one model and another wrote the variable of that name in another model, although the engine applies each write to its own model. A fault write is now a target of its model. Two scenarios that write one variable of one model are refused as before.
+- A simulator model holds a waveform that states its `element_type` as a flat,
+  read-only NumPy array of that type, from the seed's array file to every read,
+  and no longer as a list of Python floats: a facility with many camera frames
+  of a million pixels each cost some twenty times the frames' bytes and could
+  not be served. Channels whose seeds name the same array file hold one array
+  until one of them is written; a write holds another array and changes none in
+  place. A read of such a channel is a read-only view of the held array, and
+  `TextureModel.held` and `Composite.held` answer with the array. A written
+  array is checked whole and refused in the same words as before. A waveform
+  that states no `element_type` is held as the list it was; it states
+  `element_type: float64` to be held as an array. One change to the public API
+  is a stated exception to the V1 freeze: the type `values.StoredValue` is
+  widened by the array, and every value it took before it still takes.
+
 ## [2026.12.3] - 2026-12-12
 
 ### Added

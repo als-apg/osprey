@@ -391,6 +391,7 @@ _TWO_TARGETS_RENDER = (
 #: The render's write list, a facility-custom server among it.
 _CARD_HOOK_CONFIG = {
     "server_prefixes": ["mcp__controls__", "mcp__python__", "mcp__magnets__"],
+    "framework_prefixes": ["mcp__controls__", "mcp__python__"],
     "write_tools": ["mcp__controls__channel_write", "mcp__python__execute", "mcp__magnets__.*"],
 }
 

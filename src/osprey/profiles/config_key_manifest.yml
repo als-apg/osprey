@@ -2,7 +2,9 @@
 #
 # Consumed by the guard tool (task 7.2). Four required top-level sections —
 # `keys`, `deleted`, `orphan_sites`, `render_contexts` — plus three advisory
-# ones (`governed_sets`, `keeps`, `notes`).
+# ones (`governed_sets`, `keeps`, `notes`). The settings registry's two
+# sections, `page_sections` and `setting_families`, close the file; the guard
+# does not read them (see THE SETTINGS REGISTRY below).
 #
 # Parity marks (`all-templates: true`) come from scripts/config_key_parity.md.
 # The mark kept its name and changed its meaning when the app templates were
@@ -119,6 +121,86 @@
 #
 # The keys marked `protect` are exactly the build's table; the guard checks
 # both directions (failure mode 12).
+#
+# THE SETTINGS REGISTRY — what each setting IS, for the readers that show or
+# guard it. The guard ignores everything in this part; the registry loader
+# (osprey.settings_registry) reads it and refuses malformed data at load. Two
+# top-level sections at the end of the file, and a few optional key columns.
+#
+# `page_sections:` is the ordered list of settings-page sections, each
+#
+#   id       what a family's `page` names;
+#   label    the section's name on the page; the one place it is written.
+#
+# `setting_families:` maps a family id (kebab-case) to
+#
+#   label             the family's name on the page and in a refusal;
+#   meaning           one sentence saying what the family decides;
+#   scope             the rung of the ladder that decides the value, widest
+#                     first: deployment (one value for the deployment), tier
+#                     (an access level's tier file may set its own) or login
+#                     (the access level or one person's own file may set it,
+#                     for that login only). A file may set what its rung and
+#                     the rungs below it name, never a wider rung: a tier file
+#                     sets tier and login values, a person file only login
+#                     values. A path no key names takes the scope of the
+#                     nearest key above it, unless a family glob deeper than
+#                     that key claims it;
+#   change_by         profile (an edit to the deployment profile), build
+#                     (the build works it out from other inputs) or page
+#                     (the settings page itself, for the login using it; no
+#                     file names it);
+#   agent_may_change  false protects every key of the family from an
+#                     agent-side writer — see PROTECTION below;
+#   safety            whether the family is part of what keeps the agent
+#                     within bounds;
+#   takes_effect      rebuild: build, then recreate the containers; live: at
+#                     once, in the running terminal, with nothing built or
+#                     restarted;
+#   page              optional; the section id that shows the family. A
+#                     shown family's keys each need a `type` and a `label`;
+#   keys              globs claiming the family's keys — see GRAMMAR below;
+#   protects_unlisted optional, only where agent_may_change is false: a
+#                     list of `{path, reason}`, protection patterns for paths
+#                     no key declares;
+#   exempts_unlisted  optional, only where agent_may_change is true: a list
+#                     of `{path, reason}`, exact paths no key declares that a
+#                     protected glob covers but the agent may change.
+#
+# GRAMMAR. A glob is written in key syntax: `<name>` (or `*`) stands for one
+# segment, and a trailing `.*` for the key and its whole subtree. A key
+# belongs to the family whose matching glob is most specific — more literal
+# segments first, then fewer wildcards. A key in no family, a tie between two
+# families, and a glob that matches no key are load errors, so every key has
+# exactly one family. A block whose children span families belongs to the
+# family that claims the block key itself.
+#
+# PROTECTION. The rendered-config keys an agent-side writer may not set are
+# derived from the families, not listed anywhere else. Each glob of a family
+# with `agent_may_change: false` becomes a pattern with its placeholders
+# written as `*` and `.*` appended (a `.*` glob is kept as written), so a
+# block planted where a scalar goes cannot slip past as a child; the one
+# exception is the exact glob of a `runtime_write` key, written bare so the
+# deployment can still write beneath it. A block that is only an ancestor of
+# a protected key is protected by the matcher in code, not here. A key the
+# agent may change that a protected glob covers directly is an exemption: its
+# family must claim it by an exact glob naming that key, which is why
+# Diagnostics claims one key that Guards would otherwise cover.
+#
+# Optional key columns the loader reads and the guard ignores:
+#
+#   type          bool, enum, int, number, text, list or map — the control
+#                 the settings page draws for the key;
+#   values        the choices of an `enum` (required with it);
+#   item          `{type, values?}` of each child of a `map`;
+#   label         the key's name on the settings page;
+#   runtime_write true when the running deployment writes beneath the path
+#                 the key names; see PROTECTION;
+#   derived_from  the phrase naming what the build derives the key from;
+#
+# Labels and meanings are page copy: OSPREY words in an engineering register,
+# one fact per sentence — never an assistant product's own names, a file
+# path, a tool id or a config key.
 
 # ---------------------------------------------------------------------------
 # keys — every dotted path the framework template renders or a preset's
@@ -127,10 +209,12 @@
 keys:
   # ── Identity / roots ────────────────────────────────────────────────
   project_name:
+    derived_from: the top-level `project_name:` field sets it
     evidence: 'config\.get\("project_name", project_dir\.name\)'
     default: derived
     default_note: the profile's top-level `project_name:` field
   build_dir:
+    derived_from: the build takes it from the repository it renders into
     path: {exempt: 'derived-not-statable (and build/ is already protected)'}
     evidence: 'config\.get\("build_dir", "\./build"\)'
     default: ./build
@@ -197,6 +281,7 @@ keys:
     default_note: >-
       registry-mode web terminals are refused with no url (REGISTRY_MODE_MISSING_URL)
   project_root:
+    derived_from: the build takes it from the repository it renders into
     path: {exempt: 'derived-not-statable'}
     evidence: 'config\.get\("project_root"\)'
     default: derived
@@ -260,7 +345,7 @@ keys:
   # `watchdogs:` block into this key, each saying `enabled: true`, and writes no
   # key when none is enabled. Names are the deployment's own, so the map's leaves
   # are data; the parser in services/watchdog/config.py holds their shape.
-  watchdogs: {rendered: false, data-map: true, evidence: 'WATCHDOGS_BLOCK = "watchdogs"', default: {}}
+  watchdogs: {type: map, label: Watchdog, rendered: false, data-map: true, evidence: 'WATCHDOGS_BLOCK = "watchdogs"', default: {}}
   # The agent record's block, written by the build from the profile's
   # top-level `agent_record:` block (defaults included) into the top-level
   # `agent_record` key the record service reads. No preset spells it under
@@ -271,6 +356,7 @@ keys:
   # render, an empty list when the profile names no path. No template renders it
   # and the profile parser refuses a spelling of it.
   protected_paths:
+    derived_from: the build derives it from the paths the profile names
     path: {exempt: 'derived-not-statable (the build writes the list itself)'}
     rendered: false
     evidence: 'PROTECTED_PATHS_CONFIG_KEY: Final = "protected_paths"'
@@ -306,11 +392,11 @@ keys:
   agent_record.clickhouse.memory: {rendered: false, evidence: '"agent_record\.clickhouse\.memory"', default: 2g}
   # ── Code review ─────────────────────────────────────────────────────
   # Read uncached from the rendered file by osprey.services.code_review.settings.
-  code_review.enabled: {rendered: false, evidence: 'code_review\.enabled must be', default: false}
-  code_review.level: {rendered: false, evidence: 'code_review\.level must be', default: block}
-  code_review.prompt: {rendered: false, evidence: 'code_review\.prompt must be', default: agent/code_review/reviewer.md, path: {exempt: 'already-confined'}}
-  code_review.modes: {rendered: false, evidence: 'code_review\.modes must be', default: [readwrite]}
-  code_review.time_limit: {rendered: false, evidence: 'code_review\.time_limit must be', default: 60.0}
+  code_review.enabled: {type: bool, label: Code review, proposable: true, direction: {safe: true}, strict: true, rendered: false, evidence: 'code_review\.enabled must be', default: false}
+  code_review.level: {type: enum, values: [flag, block], label: When it objects, proposable: true, direction: {safe: block}, rendered: false, evidence: 'code_review\.level must be', default: block}
+  code_review.prompt: {type: text, label: Reviewer rules, rendered: false, evidence: 'code_review\.prompt must be', default: agent/code_review/reviewer.md, path: {exempt: 'already-confined'}}
+  code_review.modes: {type: list, label: Execution modes reviewed, proposable: true, direction: {members: [readonly, readwrite]}, rendered: false, evidence: 'code_review\.modes must be', default: [readwrite]}
+  code_review.time_limit: {type: number, label: Review time limit (s), proposable: true, direction: {range: high-safe}, rendered: false, evidence: 'code_review\.time_limit must be', default: 60.0}
   deployment.bind_address:
     rendered: false
     evidence: 'deployment\.get\("bind_address"\)'
@@ -902,6 +988,22 @@ keys:
       `services.event_dispatcher.image`.
     default: derived
     default_note: osprey_images.optimizer_web
+  services.change_proposals.image:
+    rendered: false
+    evidence: 'OSPREY_CHANGE_PROPOSALS_IMAGE:-\{\{ services\.change_proposals\.image'
+    note: >-
+      OSPREY-built image, same layering and build rule as
+      `services.event_dispatcher.image`.
+    default: derived
+    default_note: osprey_images.change_proposals
+  services.live_switches.image:
+    rendered: false
+    evidence: 'OSPREY_LIVE_SWITCHES_IMAGE:-\{\{ services\.live_switches\.image'
+    note: >-
+      OSPREY-built image, same layering and build rule as
+      `services.event_dispatcher.image`.
+    default: derived
+    default_note: osprey_images.live_switches
   services.optimizer.redis_image:
     rendered: false
     evidence: 'OSPREY_OPTIMIZER_REDIS_IMAGE:-\{\{ svc\.redis_image'
@@ -1062,10 +1164,10 @@ keys:
       facility-run RE Manager. Its leaves are the injector's, listed below.
     default: null
   services.bluesky.external.zmq_control_addr: {rendered: false, evidence: 'QSERVER_ZMQ_CONTROL_ADDRESS: "\{\{ external\.zmq_control_addr', default: no-fallback, default_note: required whenever the external block is written}
-  services.bluesky.external.zmq_public_key_env: {rendered: false, evidence: 'external\.zmq_public_key_env ~', default: null}
+  services.bluesky.external.zmq_public_key_env: {secret: true, rendered: false, evidence: 'external\.zmq_public_key_env ~', default: null}
   services.bluesky.external.insecure_plaintext: {rendered: false, evidence: 'external_block\["insecure_plaintext"\]', default: false}
   services.bluesky.external.tiled_uri: {rendered: false, evidence: 'BLUESKY_TILED_URI: "\{\{ external\.tiled_uri', default: null}
-  services.bluesky.external.tiled_api_key_env: {rendered: false, evidence: 'external\.tiled_api_key_env \}\}', default: null}
+  services.bluesky.external.tiled_api_key_env: {secret: true, rendered: false, evidence: 'external\.tiled_api_key_env \}\}', default: null}
   services.bluesky.external.parameter_schema_mounts: {rendered: false, evidence: 'for m in external\.parameter_schema_mounts', default: [], path: protect}
   services.bluesky.external.parameter_schemas_env: {rendered: false, evidence: 'external\.parameter_schemas_env \}\}', default: null, path: {exempt: 'not-a-path (the container variable the schema mounts are announced in)'}}
   services.bluesky.env: {rendered: false, data-map: true, evidence: 'hostenv\.passthrough\(services\.bluesky\)', default: []}
@@ -1077,6 +1179,12 @@ keys:
   services.optimizer_web: {rendered: false, evidence: 'hostenv\.passthrough\(services\.optimizer_web\)', default: null}
   services.optimizer_web.path: {rendered: false, evidence: 'service_config\["path"\]', default: no-fallback, default_note: "the compose generator indexes service_config['path'] and raises when absent; the optimizer-web injector writes ./services/optimizer_web", path: protect}
   services.optimizer_web.port: {rendered: false, evidence: '"optimizer-web": "services\.optimizer_web\.port"', default: derived, default_note: the layout's optimizer_web slot at this deployment's port base}
+  services.change_proposals: {rendered: false, evidence: 'hostenv\.passthrough\(services\.change_proposals\)', default: null}
+  services.change_proposals.path: {rendered: false, evidence: 'service_config\["path"\]', default: no-fallback, default_note: "the compose generator indexes service_config['path'] and raises when absent; the change-proposals injector writes ./services/change_proposals", path: protect}
+  services.change_proposals.port: {rendered: false, evidence: '"change-proposals": "services\.change_proposals\.port"', default: derived, default_note: the layout's change_proposals slot at this deployment's port base}
+  services.live_switches: {rendered: false, evidence: 'hostenv\.passthrough\(services\.live_switches\)', default: null}
+  services.live_switches.path: {rendered: false, evidence: 'service_config\["path"\]', default: no-fallback, default_note: "the compose generator indexes service_config['path'] and raises when absent; the live-switches injector writes ./services/live_switches", path: protect}
+  services.live_switches.port: {rendered: false, evidence: '"live-switches": "services\.live_switches\.port"', default: derived, default_note: the layout's live_switches slot at this deployment's port base}
   # The server fleet service: live in the demo preset's deploying render, whose
   # `channel_directory.fleet` block makes the server fleet injector write it.
   services.server_fleet: {evidence: 'set svc = \(services \| default\(\{\}, true\)\)\.server_fleet', default: null, note: "Written by the build exactly when channel_directory.fleet is set; the server fleet service"}
@@ -1168,9 +1276,8 @@ keys:
       by the dispatch injector from the profile's `dispatch.tier`, and only
       when that is set; never an image string. demo sets
       `dispatch.tier`, so its deploying render carries the key. A tier that lifts a base deny
-      or enables `web.config_panel.enabled`,
-      `web.scaffold_gallery.write_enabled` or `web.terminal` is refused at build, because a
-      headless run has no approver. Unset means the workers run the
+      or enables `web.config_panel.enabled` or `web.terminal` is refused at
+      build, because a headless run has no approver. Unset means the workers run the
       deployment's own render.
     default: null
   services.mongodb: {evidence: 'hostenv\.passthrough\(services\.mongodb\)', default: null}
@@ -1214,6 +1321,15 @@ keys:
   web.panels.optimizer.path: {rendered: false, covered-by: web.panels.events.path, default: /optimizer/, path: {exempt: 'not-a-path (URL path)'}}
   web.panels.optimizer.label: {rendered: false, covered-by: web.panels.events.label, default: Optimizer}
   web.panels.optimizer.read_timeout_s: {rendered: false, covered-by: web.panels.<app-panel>.read_timeout_s, default: derived, default_note: "the optimizer client's 80 s budget plus a 10 s margin (OPTIMIZER_PANEL_READ_TIMEOUT_S), written by the optimizer-web injector; the host's setting, projected into attached renders (an explicit null included), which may not set their own"}
+  web.panels.change-proposals: {rendered: false, covered-by: web.panels, default: n/a}
+  web.panels.change-proposals.url: {rendered: false, covered-by: web.panels.events.url, default: derived, default_note: "the change-proposals service's loopback URL, written by the change-proposals injector"}
+  web.panels.change-proposals.door_only: {rendered: false, evidence: '"door_only": True', default: derived, default_note: "always true: the entry is proxied for the admin terminal and listed on no rail, settings row or panel list"}
+  web.panels.change-proposals.read_timeout_s: {rendered: false, covered-by: web.panels.<app-panel>.read_timeout_s, default: derived, default_note: "one preparation's 90 s budget plus a 10 s margin (CHANGE_PROPOSALS_PANEL_READ_TIMEOUT_S), written by the change-proposals injector; the host's setting, projected into admin renders"}
+  web.panels.change-proposals.enabled: {rendered: false, covered-by: web.panels, default: derived, default_note: "true in an admin access level's render, false in every other render that carries the entry"}
+  web.panels.live-switches: {rendered: false, covered-by: web.panels, default: n/a}
+  web.panels.live-switches.url: {rendered: false, covered-by: web.panels.events.url, default: derived, default_note: "the live-switches service's loopback URL, written by the live-switches injector"}
+  web.panels.live-switches.door_only: {rendered: false, evidence: '"door_only": True', default: derived, default_note: "always true: the entry is relayed for the admin terminal and listed on no rail, settings row or panel list"}
+  web.panels.live-switches.enabled: {rendered: false, covered-by: web.panels, default: derived, default_note: "true in an admin access level's render, false in every other render that carries the entry"}
 
   # ── Projected from a deployment's applications (notes.application_families) ──
   services.<app-container>:
@@ -1234,7 +1350,7 @@ keys:
   services.<app-container>.env: {covered-by: services.<app-container>, default: n/a}
   services.<app-container>.health: {covered-by: services.<app-container>, default: n/a}
   services.<app-container>.image: {covered-by: services.<app-container>, default: n/a}
-  services.<app-container>.launch_token_env: {covered-by: services.<app-container>, default: n/a}
+  services.<app-container>.launch_token_env: {secret: true, covered-by: services.<app-container>, default: n/a}
   services.<app-container>.mounts: {covered-by: services.<app-container>, default: n/a, path: {exempt: 'already-confined (bound read-only into the app container; a source exposing a protected path is refused at deploy)'}}
   services.<app-container>.network: {covered-by: services.<app-container>, default: n/a}
   services.<app-container>.path: {covered-by: services.<app-container>, default: n/a, path: {exempt: 'derived-not-statable (its source, apps/, is protected)'}}
@@ -1250,17 +1366,17 @@ keys:
       An application's panel: one family for every application
       (`notes.application_families`).
     default: no-fallback
-    default_note: only a login showing an application with a panel has one
+    default_note: only a render showing an application with a panel has one
   web.panels.<app-panel>.access:
     rendered: false
     evidence: 'panel\["access"\] = _panel_access\('
     note: >-
-      Who on the login sees and opens the panel, written only for a login whose
-      `apps.<name>.access` narrows it below every user of the login, which needs
-      an auth method that forwards an identity; the guard's fixture deployment
-      has none.
+      Who on the render sees and opens the panel, written only for a render whose
+      users the profile's `apps.<name>.access` line narrows below every user of
+      the render, which needs an auth method that forwards an identity; the
+      guard's fixture deployment has none.
     default: no-fallback
-    default_note: absent, every user of the login sees the panel
+    default_note: absent, every user of the render sees the panel
   web.panels.<app-panel>.agent_routes: {covered-by: web.panels.<app-panel>, default: n/a}
   web.panels.<app-panel>.app: {covered-by: web.panels.<app-panel>, default: n/a}
   web.panels.<app-panel>.confirm_routes: {rendered: false, covered-by: web.panels.<app-panel>, default: no-fallback, default_note: "written only when the application's manifest declares tools.confirm; the guard's fixture application declares none"}
@@ -1270,7 +1386,7 @@ keys:
   web.panels.<app-panel>.help: {rendered: false, covered-by: web.panels.<app-panel>, default: no-fallback, default_note: "written only when the application's manifest declares panel.help; the guard's fixture application declares none"}
   web.panels.<app-panel>.icon: {rendered: false, covered-by: web.panels.<app-panel>, default: no-fallback, default_note: "written only when the application's manifest declares panel.icon; the guard's fixture application declares none"}
   web.panels.<app-panel>.label: {covered-by: web.panels.<app-panel>, default: n/a}
-  web.panels.<app-panel>.launch_token_env: {covered-by: web.panels.<app-panel>, default: n/a}
+  web.panels.<app-panel>.launch_token_env: {secret: true, covered-by: web.panels.<app-panel>, default: n/a}
   web.panels.<app-panel>.path: {covered-by: web.panels.<app-panel>, default: n/a, path: {exempt: 'not-a-path (URL path)'}}
   web.panels.<app-panel>.read_timeout_s: {covered-by: web.panels.<app-panel>, default: n/a}
   web.panels.<app-panel>.url: {covered-by: web.panels.<app-panel>, default: n/a}
@@ -1292,10 +1408,12 @@ keys:
   apps:
     evidence: 'f"apps\.\{name\}": block'
     note: >-
-      What a login's render carries of its applications, projected from their
-      `app.yml`; one family for every application (`notes.application_families`).
-      The profile's own `apps:` block is not rendered: its `config` becomes the
-      file a container reads, its `services` axes land on `services.<key>`.
+      What a render carries of the applications its `apps.<name>.shown` line
+      gives it, projected from their `app.yml`; one family for every application
+      (`notes.application_families`). The profile's own `apps:` block is not
+      rendered: its `config` becomes the file a container reads, its `services`
+      axes land on `services.<key>`, its `shown`, `access` and `panel_hidden`
+      lines decide which render carries what.
     default: {}
   apps.<app>: {covered-by: apps, default: n/a}
   apps.<app>.tools: {covered-by: apps.<app>, default: n/a}
@@ -1316,7 +1434,7 @@ keys:
   apps.<app>.approval.<tool>.prompt: {covered-by: apps.<app>.approval.<tool>, default: n/a}
   apps.<app>.approval.<tool>.panel_id: {covered-by: apps.<app>.approval.<tool>, default: n/a}
   apps.<app>.approval.<tool>.state_path: {covered-by: apps.<app>.approval.<tool>, default: n/a, path: {exempt: 'not-a-path (URL path)'}}
-  apps.<app>.approval.<tool>.display_lines_key: {covered-by: apps.<app>.approval.<tool>, default: n/a}
+  apps.<app>.approval.<tool>.display_lines_key: {secret: true, covered-by: apps.<app>.approval.<tool>, default: n/a}
   apps.<app>.approval.<tool>.bind: {covered-by: apps.<app>.approval.<tool>, default: n/a}
   apps.<app>.approval.<tool>.require: {covered-by: apps.<app>.approval.<tool>, default: n/a}
   apps.<app>.approval.<tool>.errors: {covered-by: apps.<app>.approval.<tool>, default: n/a}
@@ -1329,10 +1447,14 @@ keys:
 
   # ── Safety / approval ───────────────────────────────────────────────
   approval:
+    type: map
+    label: Approval rules
     all-templates: true
     evidence: 'config\.get\("approval", \{\}\)'
     default: {}
   approval.enabled:
+    type: bool
+    label: Approval in force
     all-templates: true
     same-value: true
     covered-by: approval
@@ -1342,15 +1464,21 @@ keys:
       call follows the policies below; false applies none of them and leaves
       those tools to the rendered settings.json permissions alone.
   approval.default_policy:
+    type: enum
+    values: [refuse, always, selective, skip]
+    label: Policy for unlisted actions
     all-templates: true
     same-value: true
     evidence: 'default_policy'
     default: required
     default_note: >-
-      always, skip or selective, applied to any hook-wired tool with no policy
-      of its own. selective is content-aware for `execute` and reads as always
-      everywhere else.
+      refuse, always, skip or selective, applied to any hook-wired tool with no
+      policy of its own. selective is content-aware for `execute` and reads as
+      always everywhere else; refuse denies every call.
   approval.tools:
+    type: map
+    item: {type: enum, values: [refuse, always, selective, skip], proposable: true, direction: strict-first}
+    label: Policy per action
     covered-by: approval
     note: >-
       A deployment may ship no approval.tools block at all; every tool its
@@ -1359,6 +1487,12 @@ keys:
   # A tool's policy follows what the tool does, not which deployment serves it, so every
   # preset that lists a tool lists it at one policy; an unlisted tool falls to default_policy.
   approval.tools.channel_read:
+    type: enum
+    values: [refuse, always, selective, skip]
+    proposable: true
+    direction: strict-first
+    label: Read channel values
+    group: Reading
     same-value: true
     evidence: 'approval\.tools\.channel_read'
     note: >-
@@ -1368,13 +1502,22 @@ keys:
       vacuity guard -- a match that no longer proved a reader existed.
     default: derived
     default_note: falls through to approval.default_policy
-  approval.tools.archiver_read: {same-value: true, evidence: 'archiver_read', default: derived, default_note: falls through to approval.default_policy}
-  approval.tools.setup_patch: {same-value: true, evidence: 'setup_patch', default: derived, default_note: falls through to approval.default_policy}
+  approval.tools.archiver_read: {type: enum, values: [refuse, always, selective, skip], label: Read archived history, group: Reading, same-value: true, evidence: 'archiver_read', default: derived, default_note: falls through to approval.default_policy, proposable: true, direction: strict-first}
+  # The settings-draft tool stages a line in the login's own tray and never
+  # writes, so it is allowed without asking and is no per-login choice.
+  approval.tools.setup_patch: {type: enum, values: [refuse, always, selective, skip], label: Change OSPREY settings, same-value: true, evidence: 'setup_patch', default: derived, default_note: falls through to approval.default_policy}
   # The logbook write pair is stated by demo and by the `logbook`
   # app, and parity compares root presets only, so neither carries a same-value
   # mark: with one root stating it, the mark would compare nothing.
-  approval.tools.entry_create: {evidence: 'entry_create', default: derived, default_note: falls through to approval.default_policy}
+  approval.tools.entry_create: {type: enum, values: [refuse, always, selective, skip], label: Draft an entry, group: Logbook, evidence: 'entry_create', default: derived, default_note: falls through to approval.default_policy, proposable: true, direction: strict-first}
   approval.tools.entry_publish:
+    type: enum
+    values: [refuse, always, selective, skip]
+    proposable: true
+    direction: strict-first
+    acts_outside: true
+    label: Publish to the facility logbook
+    group: Logbook
     evidence: 'entry_publish'
     note: >-
       The second half of the logbook write: entry_create drafts, entry_publish
@@ -1387,17 +1530,100 @@ keys:
   # because the reader is the same approval table `execute` is read from, and a
   # bare literal would pin the tool name instead of the policy key.
   approval.tools.add_panel_to_rail:
-    {same-value: true, covered-by: approval.tools, default: derived,
+    {type: enum, values: [refuse, always, selective, skip], label: Add a panel to my rail, group: Panels, proposable: true, direction: strict-first,
+     same-value: true, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.remove_panel_from_rail:
-    {same-value: true, covered-by: approval.tools, default: derived,
+    {type: enum, values: [refuse, always, selective, skip], label: Remove a panel from my rail, group: Panels, proposable: true, direction: strict-first,
+     same-value: true, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   approval.tools.register_panel:
-    {same-value: true, covered-by: approval.tools, default: derived,
+    {type: enum, values: [refuse, always, selective, skip], label: Register a new panel, group: Panels, proposable: true, direction: strict-first, acts_outside: true,
+     same-value: true, covered-by: approval.tools, default: derived,
+     default_note: falls through to approval.default_policy}
+  # The approval-gated framework tools no root preset spells a policy for:
+  # each falls to approval.default_policy until a deployment or a login sets
+  # one, and the settings page lists each by the plain name and group below.
+  # `rendered: false` because only a deployment's own profile writes them;
+  # `covered-by` because the reader is the approval table the rows above are
+  # read from.
+  approval.tools.write_plan:
+    {type: enum, values: [refuse, always, selective, skip], label: Write a plan, group: Bluesky plans, proposable: true, direction: strict-first,
+     rendered: false, covered-by: approval.tools, default: derived,
+     default_note: falls through to approval.default_policy}
+  approval.tools.validate_plan:
+    {type: enum, values: [refuse, always, selective, skip], label: Validate a plan (dry run), group: Bluesky plans, proposable: true, direction: strict-first,
+     rendered: false, covered-by: approval.tools, default: derived,
+     default_note: falls through to approval.default_policy}
+  approval.tools.stop_run:
+    {type: enum, values: [refuse, always, selective, skip], label: Stop a run, group: Bluesky plans, proposable: true, direction: strict-first, acts_outside: true,
+     rendered: false, covered-by: approval.tools, default: derived,
+     default_note: falls through to approval.default_policy}
+  approval.tools.queue_stop:
+    {type: enum, values: [refuse, always, selective, skip], label: Stop the queue, group: Bluesky plans, proposable: true, direction: strict-first, acts_outside: true,
+     rendered: false, covered-by: approval.tools, default: derived,
+     default_note: falls through to approval.default_policy}
+  approval.tools.queue_remove:
+    {type: enum, values: [refuse, always, selective, skip], label: Remove a plan from the queue, group: Bluesky plans, proposable: true, direction: strict-first, acts_outside: true,
+     rendered: false, covered-by: approval.tools, default: derived,
+     default_note: falls through to approval.default_policy}
+  approval.tools.pause_job:
+    {type: enum, values: [refuse, always, selective, skip], label: Pause a run, group: Optimizer, proposable: true, direction: strict-first,
+     rendered: false, covered-by: approval.tools, default: derived,
+     default_note: falls through to approval.default_policy}
+  approval.tools.cancel_job:
+    {type: enum, values: [refuse, always, selective, skip], label: Cancel a run, group: Optimizer, proposable: true, direction: strict-first,
+     rendered: false, covered-by: approval.tools, default: derived,
+     default_note: falls through to approval.default_policy}
+  approval.tools.draft_concept:
+    {type: enum, values: [refuse, always, selective, skip], label: Draft a facility concept, group: Knowledge and events, proposable: true, direction: strict-first,
+     rendered: false, covered-by: approval.tools, default: derived,
+     default_note: falls through to approval.default_policy}
+  approval.tools.manual_fire:
+    {type: enum, values: [refuse, always, selective, skip], label: Start a scheduled job by hand, group: Knowledge and events, proposable: true, direction: strict-first, acts_outside: true,
+     rendered: false, covered-by: approval.tools, default: derived,
+     default_note: falls through to approval.default_policy}
+  approval.tools.new_screen:
+    {type: enum, values: [refuse, always, selective, skip], label: Start a new screen, group: Panel builder, proposable: true, direction: strict-first,
+     rendered: false, covered-by: approval.tools, default: derived,
+     default_note: falls through to approval.default_policy}
+  approval.tools.patch_node:
+    {type: enum, values: [refuse, always, selective, skip], label: Change part of a screen, group: Panel builder, proposable: true, direction: strict-first,
+     rendered: false, covered-by: approval.tools, default: derived,
+     default_note: falls through to approval.default_policy}
+  approval.tools.add_node:
+    {type: enum, values: [refuse, always, selective, skip], label: Add an element to a screen, group: Panel builder, proposable: true, direction: strict-first,
+     rendered: false, covered-by: approval.tools, default: derived,
+     default_note: falls through to approval.default_policy}
+  approval.tools.remove_node:
+    {type: enum, values: [refuse, always, selective, skip], label: Remove an element from a screen, group: Panel builder, proposable: true, direction: strict-first,
+     rendered: false, covered-by: approval.tools, default: derived,
+     default_note: falls through to approval.default_policy}
+  approval.tools.convert_legacy:
+    {type: enum, values: [refuse, always, selective, skip], label: Convert an older screen, group: Panel builder, proposable: true, direction: strict-first,
+     rendered: false, covered-by: approval.tools, default: derived,
+     default_note: falls through to approval.default_policy}
+  approval.tools.delete_draft:
+    {type: enum, values: [refuse, always, selective, skip], label: Delete a screen draft, group: Panel builder, proposable: true, direction: strict-first,
+     rendered: false, covered-by: approval.tools, default: derived,
+     default_note: falls through to approval.default_policy}
+  approval.tools.request_push:
+    {type: enum, values: [refuse, always, selective, skip], label: Ask to publish a screen, group: Panel builder, proposable: true, direction: strict-first,
+     rendered: false, covered-by: approval.tools, default: derived,
+     default_note: falls through to approval.default_policy}
+  # The panel-builder application's proposal tool: it opens a request on the
+  # deployment's forge, so its action reaches beyond OSPREY.
+  approval.tools.propose_panel:
+    {type: enum, values: [refuse, always, selective, skip], label: Propose a screen for the shared library, group: Panel builder, proposable: true, direction: strict-first, acts_outside: true,
+     rendered: false, covered-by: approval.tools, default: derived,
      default_note: falls through to approval.default_policy}
   hooks:
     all-templates: true
-    evidence: 'full_config\.get\("hooks", \{\}\)'
+    evidence: 'cfg\.get\("hooks", \{\}\)'
+    note: >-
+      The block is read only through its `debug` leaf, by the hook log
+      template, so the evidence anchors on the block read that leaf goes
+      through and this entry dies with that reader.
     default: {}
   hooks.debug:
     all-templates: true
@@ -1433,6 +1659,7 @@ keys:
       the resolver holds the default; a value at or below 0 stops the build
     default: 0.1
   simulation.state_dir:
+    runtime_write: true
     rendered: false
     evidence: 'SIMULATION_STATE_DIR_CONFIG_KEY = "simulation\.state_dir"'
     path: {exempt: 'runtime-output (written by the simulator at run time, inside the agent data zone by default; no build reads it)'}
@@ -1486,6 +1713,9 @@ keys:
       it by.
     default: false
   control_system.writes:
+    type: enum
+    values: [never, asked, allowed]
+    label: Machine writes
     evidence: 'WRITES_KEY_LEAF = "writes"'
     note: >-
       The tier's write ceiling: `never`, `asked` or `allowed`. The build writes
@@ -1494,6 +1724,8 @@ keys:
       `write_verdict`.
     default: never
   control_system.login_tiers:
+    type: map
+    label: Write tier per login
     rendered: false
     data-map: true
     evidence: 'LOGIN_TIERS_KEY = "login_tiers"'
@@ -1506,8 +1738,10 @@ keys:
       carry none, and no preset spells it. A profile that spells it is refused.
     default: derived
     default_note: computed by the build from modules.web_terminals and the renders; never spelled
-  control_system.limits_checking: {evidence: 'limits_checking', default: no-fallback, default_note: "an absent block states no posture; both leaves read as unstated and limits checking is off"}
+  control_system.limits_checking: {type: map, label: Limits, evidence: 'limits_checking', default: no-fallback, default_note: "an absent block states no posture; both leaves read as unstated and limits checking is off"}
   control_system.limits_checking.enabled:
+    type: bool
+    label: Limits checking
     evidence: '_limits_leaf\(block\.get\(enabled_leaf\)\)'
     note: >-
       Deployment-wide limits posture, and no longer read by a dotted
@@ -1526,6 +1760,8 @@ keys:
     default_note: >-
       an unstated leaf is not False — it means the deployment configured no limits checking, and the write paths fail closed
   control_system.limits_checking.database_path:
+    type: text
+    label: Limits database
     path: {exempt: 'derived-not-statable (its source, facility/limits.yaml, is under facility/)'}
     rendered: false
     evidence: 'config_lookup\(LIMITS_DATABASE_CONFIG_KEY, None\)'
@@ -1544,6 +1780,12 @@ keys:
     default_note: >-
       the build writes `data/channel_limits.json`, the file the limits view renders from `facility/limits.yaml`, into every render that states a limits block; a profile that states the key, at either scope, stops the build (`profile-invalid`)
   control_system.limits_checking.mode:
+    type: enum
+    values: [exclusive, optional]
+    proposable: true
+    direction: strict-first
+    strict: true
+    label: Channels not in the table
     evidence: '_limits_mode\(block\.get\(mode_leaf\)\)'
     note: >-
       The limits mode, one of `exclusive` or `optional`. `exclusive`: only
@@ -1559,6 +1801,8 @@ keys:
     default: no-fallback
     default_note: an unstated mode is not optional — the write paths fail closed and refuse a channel with no limits record
   control_system.write_tools:
+    type: list
+    label: Extra tools that write to the machine
     rendered: false
     evidence: 'control_system\.get\("write_tools", \[\]\)'
     note: >-
@@ -1726,6 +1970,7 @@ keys:
     default_note: the client certificate; required unless the policy is none
     path: protect
   control_system.connector.opcua.security.private_key:
+    secret: true
     rendered: false
     covered-by: control_system.connector.opcua
     default: no-fallback
@@ -1737,14 +1982,14 @@ keys:
     default: no-fallback
     default_note: the server certificate the session is held to; required unless the policy is none
     path: protect
-  control_system.connector.opcua.security.private_key_password_env: {rendered: false, covered-by: control_system.connector.opcua, default: null}
+  control_system.connector.opcua.security.private_key_password_env: {secret: true, rendered: false, covered-by: control_system.connector.opcua, default: null}
   control_system.connector.opcua.auth:
     rendered: false
     covered-by: control_system.connector.opcua
     note: Unset, the session is anonymous.
     default: null
   control_system.connector.opcua.auth.username: {rendered: false, covered-by: control_system.connector.opcua, default: no-fallback, default_note: "required when `auth` is stated"}
-  control_system.connector.opcua.auth.password_env: {rendered: false, covered-by: control_system.connector.opcua, default: no-fallback, default_note: "required when `auth` is stated; the secret lives in the environment variable it names"}
+  control_system.connector.opcua.auth.password_env: {secret: true, rendered: false, covered-by: control_system.connector.opcua, default: no-fallback, default_note: "required when `auth` is stated; the secret lives in the environment variable it names"}
   control_system.connector.virtual_accelerator: {covered-by: control_system.connector, default: n/a}
   control_system.connector.virtual_accelerator.serving:
     evidence: 'SERVING_LEAF = "serving"'
@@ -2099,6 +2344,8 @@ keys:
 
   # ── Control-system target switch ────────────────────────────────────
   control_system.target_switch:
+    type: map
+    label: Control target switch
     evidence: 'section\.get\("target_switch"\)'
     note: >-
       Tuning + acknowledgment block for the running-session control-system
@@ -2109,12 +2356,16 @@ keys:
       no-fallback: an absent block leaves each leaf at the default its own
       reader supplies
   control_system.target_switch.drain_timeout_s:
+    type: number
+    label: Drain timeout (s)
     evidence: 'DRAIN_TIMEOUT_KEY = "drain_timeout_s"'
     note: >-
       How long a target switch waits for the outgoing connector host to drain
       before it is killed. Read by the connector host manager.
     default: 5.0
   control_system.target_switch.probe_timeout_s:
+    type: number
+    label: Probe timeout (s)
     evidence: 'PROBE_TIMEOUT_KEY = "probe_timeout_s"'
     note: >-
       How long a target switch waits for the newly started connector host to
@@ -2122,12 +2373,16 @@ keys:
       the connector host manager.
     default: 5.0
   control_system.target_switch.probe_interval_s:
+    type: number
+    label: Probe interval (s)
     evidence: 'PROBE_INTERVAL_KEY = "control_system\.target_switch\.probe_interval_s"'
     note: >-
       Sweep period for the endpoint prober's reachability probe of every target
       this deployment has.
     default: 30.0
   control_system.target_switch.live_gateway_acknowledged:
+    type: text
+    label: Acknowledged live gateway
     rendered: false
     evidence: 'ACK_KEY = "control_system\.target_switch\.live_gateway_acknowledged"'
     note: >-
@@ -2162,7 +2417,9 @@ keys:
     default: required
     default_note: >-
       The shipped archivers are `mock_archiver`, `epics_archiver`,
-      `mongodb_archiver`, `doocs_archiver` and `mya_archiver`.
+      `mongodb_archiver`, `doocs_archiver` and `mya_archiver`. `no_archiver`
+      states that the deployment keeps no history: nothing is deployed for it
+      and every reader answers that there is no archive.
   # Point budget behind archiver_read's span-derived default bin (issue #117).
   archiver.auto_bin_points: {evidence: 'archiver\.auto_bin_points', default: 10000}
   archiver.settings:
@@ -2201,9 +2458,9 @@ keys:
       a user and password, each secret named by environment variable; unset
       sends no login
     default: null
-  archiver.epics_archiver.auth.token_env: {covered-by: archiver.epics_archiver, rendered: false, default: null}
+  archiver.epics_archiver.auth.token_env: {secret: true, covered-by: archiver.epics_archiver, rendered: false, default: null}
   archiver.epics_archiver.auth.username: {covered-by: archiver.epics_archiver, rendered: false, default: null}
-  archiver.epics_archiver.auth.password_env: {covered-by: archiver.epics_archiver, rendered: false, default: null}
+  archiver.epics_archiver.auth.password_env: {secret: true, covered-by: archiver.epics_archiver, rendered: false, default: null}
   archiver.epics_archiver.tls: {covered-by: archiver.epics_archiver, rendered: false, default: null}
   archiver.epics_archiver.tls.ca_bundle:
     path: protect
@@ -2287,7 +2544,7 @@ keys:
     default: {}
   archiver.mongodb_archiver.auth.source: {rendered: false, covered-by: archiver.mongodb_archiver.auth, default: no-fallback, default_note: "the connector raises ValueError naming this key; the build writes the whole block and an external store names its own", path: {exempt: 'not-a-path (the authentication database name)'}}
   archiver.mongodb_archiver.auth.username: {rendered: false, covered-by: archiver.mongodb_archiver.auth, default: no-fallback, default_note: "the connector raises ValueError naming this key; the build writes the whole block and an external store names its own"}
-  archiver.mongodb_archiver.auth.password_env: {rendered: false, covered-by: archiver.mongodb_archiver.auth, default: no-fallback, default_note: "the connector raises ValueError naming this key; the build writes the whole block and an external store names its own"}
+  archiver.mongodb_archiver.auth.password_env: {secret: true, rendered: false, covered-by: archiver.mongodb_archiver.auth, default: no-fallback, default_note: "the connector raises ValueError naming this key; the build writes the whole block and an external store names its own"}
   archiver.mongodb_archiver.timeout_s: {rendered: false, covered-by: archiver.mongodb_archiver, default: 60}
   archiver.mongodb_archiver.url:
     rendered: false
@@ -2322,9 +2579,9 @@ keys:
     default: no-fallback
     default_note: >-
       the build derives the block from the deployment's Python environment; no runtime reader
-  execution.environment.python: {forward-declared: true, default: no-fallback, default_note: "the build derives it from the deployment's Python environment; no runtime reader", path: {exempt: 'derived-not-statable (its source, environment.python, is a protected profile field)'}}
-  execution.environment.packages: {forward-declared: true, default: no-fallback, default_note: "the build derives it from the deployment's Python environment; no runtime reader"}
-  execution.environment.inherit_exclude: {forward-declared: true, default: no-fallback, default_note: "the build derives it from the deployment's Python environment; no runtime reader"}
+  execution.environment.python: {derived_from: the build derives it from the deployment's Python environment, forward-declared: true, default: no-fallback, default_note: "the build derives it from the deployment's Python environment; no runtime reader", path: {exempt: 'derived-not-statable (its source, environment.python, is a protected profile field)'}}
+  execution.environment.packages: {derived_from: the build derives it from the deployment's Python environment, forward-declared: true, default: no-fallback, default_note: "the build derives it from the deployment's Python environment; no runtime reader"}
+  execution.environment.inherit_exclude: {derived_from: the build derives it from the deployment's Python environment, forward-declared: true, default: no-fallback, default_note: "the build derives it from the deployment's Python environment; no runtime reader"}
   python_executor:
     path: {exempt: 'not-a-path (a block; its members are decided one by one)'}
     rendered: false
@@ -2381,6 +2638,7 @@ keys:
     evidence: '\(config or \{\}\)\.get\("agent_data"\) or \{\}'
     default: {}
   agent_data.base_dir:
+    derived_from: the build derives it from the project layout
     path: {exempt: 'derived-not-statable (it is the permitted root)'}
     evidence: 'section\.get\("base_dir"\) or DEFAULT_AGENT_DATA_BASE_DIR'
     note: >-
@@ -2390,6 +2648,7 @@ keys:
       so it would have stayed green if the reader itself were deleted.
     default: var/agent_data
   file_paths:
+    derived_from: the build derives these paths from the project layout
     path: {exempt: 'derived-not-statable'}
     evidence: 'config\.get\("file_paths", \{\}\)'
     default: {}
@@ -2421,9 +2680,13 @@ keys:
 
   # ── API providers ───────────────────────────────────────────────────
   api:
+    type: map
+    label: Model access
     evidence: 'api_providers'
     default: {}
   api.providers:
+    type: map
+    label: Providers
     data-map: true
     key-shape:
       required: [base_url, default_model, models]
@@ -2445,6 +2708,8 @@ keys:
   # preset spells it — a deployment that changes the route or a budget writes
   # the block into its own config — hence `rendered: false` throughout.
   api.jev:
+    type: map
+    label: Judge model
     rendered: false
     evidence: 'block = api\.get\("jev"\) if isinstance\(api, Mapping\)'
     note: >-
@@ -2456,19 +2721,22 @@ keys:
       missing block gives every default; a partial budget overrides only the
       keys it names.
     default: {}
-  api.jev.route: {covered-by: api.jev, rendered: false, default: typesafe}
-  api.jev.max_choice_options: {covered-by: api.jev, rendered: false, default: 255}
-  api.jev.max_concurrency: {covered-by: api.jev, rendered: false, default: 4}
-  api.jev.input_cost_per_million_tokens: {covered-by: api.jev, rendered: false, default: 0.042}
-  api.jev.budgets.interactive.timeout_s: {covered-by: api.jev, rendered: false, default: 2.0}
-  api.jev.budgets.interactive.max_retries: {covered-by: api.jev, rendered: false, default: 1}
-  api.jev.budgets.interactive.total_s: {covered-by: api.jev, rendered: false, default: 3.0}
-  api.jev.budgets.batch.timeout_s: {covered-by: api.jev, rendered: false, default: 10.0}
-  api.jev.budgets.batch.max_retries: {covered-by: api.jev, rendered: false, default: 2}
-  api.jev.budgets.batch.total_s: {covered-by: api.jev, rendered: false, default: 30.0}
-  api.jev.routes.typesafe.model: {covered-by: api.jev, rendered: false, default: jev-1.13.0}
-  api.jev.routes.typesafe.base_url: {covered-by: api.jev, rendered: false, default: 'https://api.typesafe.ai'}
+  api.jev.route: {type: enum, values: [typesafe, openrouter, openai], label: Judge route, covered-by: api.jev, rendered: false, default: typesafe}
+  api.jev.max_choice_options: {type: int, label: 'Judge: most choices per question', covered-by: api.jev, rendered: false, default: 255}
+  api.jev.max_concurrency: {type: int, label: 'Judge: concurrent requests', covered-by: api.jev, rendered: false, default: 4}
+  api.jev.input_cost_per_million_tokens: {type: number, label: 'Judge: input cost per million tokens', covered-by: api.jev, rendered: false, default: 0.042}
+  api.jev.budgets.interactive.timeout_s: {type: number, label: 'Judge, interactive: request timeout (s)', covered-by: api.jev, rendered: false, default: 2.0}
+  api.jev.budgets.interactive.max_retries: {type: int, label: 'Judge, interactive: retries', covered-by: api.jev, rendered: false, default: 1}
+  api.jev.budgets.interactive.total_s: {type: number, label: 'Judge, interactive: total time (s)', covered-by: api.jev, rendered: false, default: 3.0}
+  api.jev.budgets.batch.timeout_s: {type: number, label: 'Judge, batch: request timeout (s)', covered-by: api.jev, rendered: false, default: 10.0}
+  api.jev.budgets.batch.max_retries: {type: int, label: 'Judge, batch: retries', covered-by: api.jev, rendered: false, default: 2}
+  api.jev.budgets.batch.total_s: {type: number, label: 'Judge, batch: total time (s)', covered-by: api.jev, rendered: false, default: 30.0}
+  api.jev.routes.typesafe.model: {type: text, label: 'Judge via TypeSafe: model', covered-by: api.jev, rendered: false, default: jev-1.13.0}
+  api.jev.routes.typesafe.base_url: {type: text, label: 'Judge via TypeSafe: address', covered-by: api.jev, rendered: false, default: 'https://api.typesafe.ai'}
   api.jev.routes.typesafe.api_key:
+    secret: true
+    type: text
+    label: 'Judge via TypeSafe: access key'
     covered-by: api.jev
     rendered: false
     default: derived
@@ -2476,30 +2744,40 @@ keys:
       the TYPESAFE_API_KEY environment variable when this key is null, empty
       or an unresolved reference; the openrouter route takes its key from
       api.providers.openrouter.api_key, else OPENROUTER_API_KEY
-  api.jev.routes.typesafe.max_request_tokens: {covered-by: api.jev, rendered: false, default: 60000}
-  api.jev.routes.typesafe.max_state_plus_question_tokens: {covered-by: api.jev, rendered: false, default: 30000}
-  api.jev.routes.openrouter.model: {covered-by: api.jev, rendered: false, default: typesafe/jev-1.13, path: {exempt: 'not-a-path (a model name)'}}
-  api.jev.routes.openrouter.max_request_tokens: {covered-by: api.jev, rendered: false, default: 30000}
-  api.jev.routes.openrouter.max_state_plus_question_tokens: {covered-by: api.jev, rendered: false, default: 30000}
-  api.jev.routes.openai.model: {covered-by: api.jev, rendered: false, default: null}
-  api.jev.routes.openai.base_url: {covered-by: api.jev, rendered: false, default: null}
-  api.jev.routes.openai.api_key: {covered-by: api.jev, rendered: false, default: null}
-  api.jev.routes.openai.max_request_tokens: {covered-by: api.jev, rendered: false, default: 30000}
-  api.jev.routes.openai.max_state_plus_question_tokens: {covered-by: api.jev, rendered: false, default: 30000}
+  api.jev.routes.typesafe.max_request_tokens: {type: int, label: 'Judge via TypeSafe: request token limit', covered-by: api.jev, rendered: false, default: 60000}
+  api.jev.routes.typesafe.max_state_plus_question_tokens: {type: int, label: 'Judge via TypeSafe: state and question token limit', covered-by: api.jev, rendered: false, default: 30000}
+  api.jev.routes.openrouter.model: {type: text, label: 'Judge via OpenRouter: model', covered-by: api.jev, rendered: false, default: typesafe/jev-1.13, path: {exempt: 'not-a-path (a model name)'}}
+  api.jev.routes.openrouter.max_request_tokens: {type: int, label: 'Judge via OpenRouter: request token limit', covered-by: api.jev, rendered: false, default: 30000}
+  api.jev.routes.openrouter.max_state_plus_question_tokens: {type: int, label: 'Judge via OpenRouter: state and question token limit', covered-by: api.jev, rendered: false, default: 30000}
+  api.jev.routes.openai.model: {type: text, label: 'Judge via OpenAI: model', covered-by: api.jev, rendered: false, default: null}
+  api.jev.routes.openai.base_url: {type: text, label: 'Judge via OpenAI: address', covered-by: api.jev, rendered: false, default: null}
+  api.jev.routes.openai.api_key: {secret: true, type: text, label: 'Judge via OpenAI: access key', covered-by: api.jev, rendered: false, default: null}
+  api.jev.routes.openai.max_request_tokens: {type: int, label: 'Judge via OpenAI: request token limit', covered-by: api.jev, rendered: false, default: 30000}
+  api.jev.routes.openai.max_state_plus_question_tokens: {type: int, label: 'Judge via OpenAI: state and question token limit', covered-by: api.jev, rendered: false, default: 30000}
 
   # ── Claude Code ─────────────────────────────────────────────────────
   claude_code:
+    type: map
+    label: Assistant model
     all-templates: true
     evidence: 'get_config_value\("claude_code", \{\}\)'
     default: {}
   claude_code.provider:
+    type: text
+    label: Provider
+    derived_from: the top-level `provider:` field sets it
     evidence: 'get_config_value\("claude_code\.provider", ""\)'
     default: ''
   claude_code.default_model:
+    type: text
+    label: Model
+    derived_from: the top-level `model:` field sets it
     evidence: 'claude_code_config\.get\("default_model"\)'
     default: derived
     default_note: the provider entry's default_model
   claude_code.aliases:
+    type: map
+    label: Model tier aliases
     data-map: true
     rendered: false
     evidence: 'claude_code_config\.get\("aliases"\)'
@@ -2513,6 +2791,8 @@ keys:
       per alias, the provider entry's claude_code_aliases, else the newest
       served id of that Claude family, else the deployment's main model
   claude_code.agent_models:
+    type: map
+    label: Model per helper
     data-map: true
     rendered: false
     evidence: 'claude_code_config\.get\("agent_models"\)'
@@ -2611,13 +2891,13 @@ keys:
       demo ships one; it is the floor every tier inherits.
     default: {}
   claude_code.permissions.deny: {covered-by: claude_code.permissions, default: []}
-  claude_code.agents: {evidence: 'resolve_agents', default: {}}
-  claude_code.agents.logbook-search: {evidence: 'logbook-search', default: n/a}
-  claude_code.agents.logbook-search.enabled: {covered-by: claude_code.agents.logbook-search, default: derived, default_note: the logbook-search agent's FRAMEWORK_AGENTS default_enabled}
-  claude_code.agents.logbook-deep-research: {evidence: 'logbook-deep-research', default: n/a}
-  claude_code.agents.logbook-deep-research.enabled: {covered-by: claude_code.agents.logbook-deep-research, default: derived, default_note: the logbook-deep-research agent's FRAMEWORK_AGENTS default_enabled}
-  claude_code.agents.facility-knowledge: {rendered: false, evidence: '"facility-knowledge": AgentDefinition\(', default: n/a}
-  claude_code.agents.facility-knowledge.enabled: {rendered: false, covered-by: claude_code.agents.facility-knowledge, default: derived, default_note: the facility-knowledge agent's FRAMEWORK_AGENTS default_enabled}
+  claude_code.agents: {type: map, label: Helpers, evidence: 'resolve_agents', default: {}}
+  claude_code.agents.logbook-search: {type: map, label: Logbook search helper, evidence: 'logbook-search', default: n/a}
+  claude_code.agents.logbook-search.enabled: {type: bool, label: Logbook search helper on, covered-by: claude_code.agents.logbook-search, default: derived, default_note: the logbook-search agent's FRAMEWORK_AGENTS default_enabled}
+  claude_code.agents.logbook-deep-research: {type: map, label: Logbook research helper, evidence: 'logbook-deep-research', default: n/a}
+  claude_code.agents.logbook-deep-research.enabled: {type: bool, label: Logbook research helper on, covered-by: claude_code.agents.logbook-deep-research, default: derived, default_note: the logbook-deep-research agent's FRAMEWORK_AGENTS default_enabled}
+  claude_code.agents.facility-knowledge: {type: map, label: Facility knowledge helper, rendered: false, evidence: '"facility-knowledge": AgentDefinition\(', default: n/a}
+  claude_code.agents.facility-knowledge.enabled: {type: bool, label: Facility knowledge helper on, rendered: false, covered-by: claude_code.agents.facility-knowledge, default: derived, default_note: the facility-knowledge agent's FRAMEWORK_AGENTS default_enabled}
   # The rest of the permissions layer: what settings.json.j2 adds to `allow`
   # and `ask`, and the two subtractions from the framework's lists.
   claude_code.permissions.allow:
@@ -2641,6 +2921,9 @@ keys:
       the framework's edit-guard hook for the render.
     default: []
   claude_code.effort:
+    type: enum
+    values: [low, medium, high, max]
+    label: Reasoning effort
     rendered: false
     evidence: 'effort = cc_config\.get\("effort"\)'
     note: >-
@@ -2664,6 +2947,8 @@ keys:
   claude_code.hooks.Notification: {rendered: false, covered-by: claude_code.hooks, default: n/a}
   claude_code.hooks.PreCompact: {rendered: false, covered-by: claude_code.hooks, default: n/a}
   claude_code.allow_personal_login:
+    type: bool
+    label: Personal subscription sign-in
     rendered: false
     evidence: 'get\("allow_personal_login"\)'
     note: >-
@@ -2682,8 +2967,11 @@ keys:
       Pins the Claude Code CLI every launch runs, as one exact version; OSPREY
       then launches it through `npx`. Unset, the installed `claude` runs.
     default: null
-  claude_code.thinking: {rendered: false, evidence: 'get\("thinking"\)', default: {}}
+  claude_code.thinking: {type: map, label: Reasoning display, rendered: false, evidence: 'get\("thinking"\)', default: {}}
   claude_code.thinking.display:
+    type: enum
+    values: [summarized, omitted]
+    label: Reasoning shown
     rendered: false
     evidence: '_thinking_display'
     note: >-
@@ -2710,8 +2998,8 @@ keys:
   channel_finder.web.host: {rendered: false, covered-by: channel_finder.web, default: 127.0.0.1}
   channel_finder.web.port: {rendered: false, covered-by: channel_finder.web, default: derived, default_note: the layout's channel_finder slot at this deployment's port base}
   channel_finder.web.auto_launch: {rendered: false, covered-by: channel_finder.web, default: true}
-  channel_finder.pipeline_mode: {evidence: 'pipeline_mode', default: derived, default_note: "the paradigm implied by whichever pipeline database paths are configured"}
-  channel_finder.pipelines: {covered-by: channel_finder, default: {}}
+  channel_finder.pipeline_mode: {derived_from: "the top-level `channel_finder_mode:` field sets it", evidence: 'pipeline_mode', default: derived, default_note: "the paradigm implied by whichever pipeline database paths are configured"}
+  channel_finder.pipelines: {derived_from: "the top-level `channel_finder_mode:` field sets it", covered-by: channel_finder, default: {}}
   channel_finder.pipelines.in_context: {covered-by: channel_finder.pipelines, default: {}}
   channel_finder.pipelines.in_context.database: {covered-by: channel_finder.pipelines.in_context, default: {}}
   channel_finder.pipelines.in_context.database.path: {covered-by: channel_finder.pipelines.in_context.database, default: '', path: {exempt: 'derived-not-statable'}}
@@ -2815,9 +3103,9 @@ keys:
       user and password, each secret named by environment variable; unset
       sends no login
     default: null
-  channel_directory.settings.auth.token_env: {rendered: false, covered-by: channel_directory.settings.auth, default: null}
+  channel_directory.settings.auth.token_env: {secret: true, rendered: false, covered-by: channel_directory.settings.auth, default: null}
   channel_directory.settings.auth.username: {rendered: false, covered-by: channel_directory.settings.auth, default: null}
-  channel_directory.settings.auth.password_env: {rendered: false, covered-by: channel_directory.settings.auth, default: null}
+  channel_directory.settings.auth.password_env: {secret: true, rendered: false, covered-by: channel_directory.settings.auth, default: null}
   channel_directory.settings.tls: {rendered: false, covered-by: channel_directory.settings, default: null}
   channel_directory.settings.tls.ca_bundle: {rendered: false, covered-by: channel_directory.settings.tls, default: null, path: protect}
   channel_directory.description_property: {rendered: false, evidence: 'get\("description_property"\)', default: recordDesc}
@@ -2894,7 +3182,7 @@ keys:
       environment variable, sent as SASL; unset sends no login
     default: null
   channel_directory.alarm_state.settings.auth.username: {rendered: false, covered-by: channel_directory.alarm_state.settings.auth, default: null}
-  channel_directory.alarm_state.settings.auth.password_env: {rendered: false, covered-by: channel_directory.alarm_state.settings.auth, default: null}
+  channel_directory.alarm_state.settings.auth.password_env: {secret: true, rendered: false, covered-by: channel_directory.alarm_state.settings.auth, default: null}
   channel_directory.alarm_state.settings.auth.mechanism: {rendered: false, covered-by: channel_directory.alarm_state.settings.auth, default: PLAIN}
   channel_directory.alarm_state.settings.auth.cleartext: {rendered: false, covered-by: channel_directory.alarm_state.settings.auth, default: false}
   channel_directory.alarm_state.settings.tls: {rendered: false, covered-by: channel_directory.alarm_state.settings, default: null}
@@ -3292,10 +3580,10 @@ keys:
     default: {}
   ariel.enhancement_modules.semantic_processor: {evidence: 'semantic_processor', default: {}}
   ariel.enhancement_modules.semantic_processor.enabled: {covered-by: ariel.enhancement_modules.semantic_processor, default: false}
-  ariel.enhancement_modules.semantic_processor.provider: {covered-by: ariel.enhancement_modules.semantic_processor, default: null}
+  ariel.enhancement_modules.semantic_processor.provider: {derived_from: "the top-level `provider:` field sets it", covered-by: ariel.enhancement_modules.semantic_processor, default: null}
   ariel.enhancement_modules.semantic_processor.model: {covered-by: ariel.enhancement_modules.semantic_processor, default: {}}
-  ariel.enhancement_modules.semantic_processor.model.model_id: {covered-by: ariel.enhancement_modules.semantic_processor.model, default: n/a}
-  ariel.enhancement_modules.semantic_processor.model.max_tokens: {evidence: 'max_tokens', default: n/a}
+  ariel.enhancement_modules.semantic_processor.model.model_id: {derived_from: "the top-level `model:` field sets it", covered-by: ariel.enhancement_modules.semantic_processor.model, default: n/a}
+  ariel.enhancement_modules.semantic_processor.model.max_tokens: {secret: true, evidence: 'max_tokens', default: n/a}
   ariel.enhancement_modules.image_caption:
     evidence: 'IMAGE_CAPTION_KEY = "ariel\.enhancement_modules\.image_caption"'
     note: >-
@@ -3553,7 +3841,7 @@ keys:
   # ── Logbook / facility knowledge / panels ───────────────────────────
   logbook: {evidence: 'get_config_value\("logbook\.composition", \{\}\)', default: {}}
   logbook.composition: {evidence: 'get_config_value\("logbook\.composition", \{\}\)', default: {}}
-  logbook.composition.provider: {covered-by: logbook.composition, default: derived, default_note: claude_code.provider}
+  logbook.composition.provider: {derived_from: "the top-level `provider:` field sets it", covered-by: logbook.composition, default: derived, default_note: claude_code.provider}
   logbook.composition.model:
     rendered: false
     evidence: 'comp\.get\("model"\)'
@@ -3599,8 +3887,8 @@ keys:
     default_note: unset, qmd's own candidateLimit (40) applies
   artifact_server: {all-templates: true, evidence: 'config\.get\("artifact_server"\) or \{\}', default: {}}
   artifact_server.host: {all-templates: true, same-value: true, covered-by: artifact_server, default: 127.0.0.1}
-  artifact_server.port: {covered-by: artifact_server, default: derived, default_note: the layout's artifact slot at this deployment's port base}
-  artifact_server.auto_launch: {all-templates: true, same-value: true, evidence: 'auto_launch', default: derived, default_note: the artifact server's registry auto_launch_default}
+  artifact_server.port: {derived_from: "the build derives it from `deployment.port_base`", covered-by: artifact_server, default: derived, default_note: the layout's artifact slot at this deployment's port base}
+  artifact_server.auto_launch: {type: bool, all-templates: true, same-value: true, evidence: 'auto_launch', default: derived, default_note: the artifact server's registry auto_launch_default}
   artifact_server.extension_types:
     rendered: false
     data-map: true
@@ -3839,6 +4127,7 @@ keys:
     evidence: 'health\.auto\.mcp\.enabled must be a boolean'
     default: true
   health.auto.mcp.url_key:
+    secret: true
     rendered: false
     evidence: 'url_key_explicit = "url_key" in mcp_raw'
     default: host_url
@@ -4081,6 +4370,7 @@ keys:
       configuration writes the key, which is what `rendered: false` records.
     default: []
   web.default_panel:
+    derived_from: the top-level `default_panel:` field sets it
     evidence: 'web_config\.get\("default_panel"\)'
     note: >-
       Derived: the profile's `default_panel:` field writes it, and a `config:`
@@ -4088,6 +4378,7 @@ keys:
     default: derived
     default_note: '"artifacts" — the Workspace tab, which every deployment serves'
   web.presets:
+    derived_from: the top-level `panel_presets:` field sets it
     data-map: true
     evidence: 'load_osprey_config\(\)\.get\("web", \{\}\)\.get\("presets", \{\}\)'
     note: >-
@@ -4121,45 +4412,18 @@ keys:
       has none, so this is deliberately not all-templates.
     default: {}
   web.config_panel.enabled:
+    label: Admin login
     evidence: '_flag_in\(\s*config,\s*"web\.config_panel\.enabled",\s*False'
     note: >-
-      Tier gate for the Config panel, and a SERVER-side one: false makes
-      /api/config and /api/claude-setup refuse every verb with 403 and takes
-      the panel out of the GET /api/panels payload. config.yml and .claude/
-      are what the agent's permission surface is rendered from, so a
-      client-only gate would be undone by typing the route's URL. Off when
-      the key is absent, so a preset that offers the panel says so:
+      Marks the admin login, and SERVER-side: true lets this login read the
+      audit list and change the safety switches, and shows the settings page's
+      admin parts; false makes those routes refuse with 403. It edits no
+      configuration -- no route writes config.yml or .claude/ -- so it is not
+      a door that edits the deployment. Off when the key is absent:
       hello-world turns it on, demo pins it false and its `admin` tier lifts
       it. The default is spelled in the evidence because it is the posture for
       a key the file does not mention; a config file that exists but cannot be
       read closes the gate too.
-    default: false
-  web.scaffold_gallery:
-    evidence: '_flag_in\(\s*config,\s*"web\.scaffold_gallery\.'
-    note: >-
-      The block is never read as a mapping — its single leaf below carries the
-      whole read, so the evidence anchors on the prefix they share and this
-      entry dies with that reader rather than outliving it. Rendered from the
-      root presets that carry a `web:` block — demo; hello-world
-      has none, so this is deliberately not all-templates, same as
-      `web.config_panel`.
-    default: {}
-  web.scaffold_gallery.write_enabled:
-    evidence: '_flag_in\(\s*config,\s*"web\.scaffold_gallery\.write_enabled",\s*False'
-    note: >-
-      Tier gate for the Scaffold gallery, and a SERVER-side one: false makes
-      every write and delete verb under /api/scaffold refuse with 403 (create,
-      claim, save, unoverride, register, delete-untracked) while the read
-      routes stay open. The gallery authors `.claude/rules|skills|agents`
-      content, which the agent loads at PROJECT scope, so a client-only gate
-      would be undone by curl — a client-only gate is no gate. Off when the
-      key is absent, so a preset that offers gallery writes says so:
-      hello-world turns them on, demo pins them false and its `admin` tier
-      lifts them. The default is spelled in the evidence because it is the
-      posture for a key the file does not mention; a config file that exists
-      but cannot be read closes the gate too. The `\s*` between the
-      call's parts is load-bearing for the same reason `web.docs_url` carries
-      it: the formatter wraps this call across lines on length alone.
     default: false
   web.feedback:
     rendered: false
@@ -4465,6 +4729,7 @@ keys:
       sidecar refuses a list without it rather than putting it back.
     default: [openid, profile, email]
   modules.web_terminals.auth.oidc.claims_in_id_token:
+    secret: true
     rendered: false
     evidence: 'oidc\.get\("claims_in_id_token", False\)'
     note: >-
@@ -4605,6 +4870,7 @@ keys:
     note: The certificate's path inside the nginx container.
     default: null
   modules.web_terminals.tls.key:
+    secret: true
     rendered: false
     evidence: '"tls_key": tls\.get\("key"\)'
     note: The key's path inside the nginx container.
@@ -4641,6 +4907,7 @@ keys:
     evidence: 'oidc\.get\("client_id_env"\), _DEFAULT_OIDC_CLIENT_ID_ENV'
     default: OSPREY_AUTH_OIDC_CLIENT_ID
   modules.web_terminals.auth.oidc.client_secret_env:
+    secret: true
     rendered: false
     evidence: 'oidc\.get\("client_secret_env"\), _DEFAULT_OIDC_CLIENT_SECRET_ENV'
     default: OSPREY_AUTH_OIDC_CLIENT_SECRET
@@ -4917,6 +5184,11 @@ deleted:
   # render carries one.
 - modules.web_terminals.personas  # retired-spelling
 - modules.web_terminals.default_persona  # retired-spelling
+  # The Scaffold Gallery's write switch. The gallery shows the agent's artifacts
+  # and writes none of them; the parse point refuses the key, naming it and
+  # saying to delete it (`refuse_retired_gallery_write_key`).
+- web.scaffold_gallery
+- web.scaffold_gallery.write_enabled  # retired-spelling
   # OSPREY no longer deletes channel readings, so no window bounds them.
 - control_system.channel_read_artifact_retention
   # The channel directory's EPICS-worded spellings. Core names are control-system
@@ -5365,7 +5637,7 @@ render_contexts:
       claude_code.servers: <server>
       apps: <app>
       apps.<app>.approval: <tool>
-  expected_union_size: 448
+  expected_union_size: 446
   note_union_size: >-
     An assertion: the guard derives the union on every run and fails when this
     figure disagrees with it, or when it is missing. It moves whenever the
@@ -5440,8 +5712,8 @@ governed_sets:
       add_panel_to_rail, remove_panel_from_rail and register_panel joined every
       set when the workspace server gave the panel-rail verbs the same approval
       hook: the rail is what the next operator sees, so changing it asks first.
-    demo: [add_panel_to_rail, archiver_read, channel_read, channel_write, control_target_set, draft_concept, entry_create, entry_publish, execute, execute_file, pyaml_measure, queue_add, queue_remove, queue_start, queue_stop, register_panel, remove_panel_from_rail, setup_patch, stop_run, validate_plan, write_plan]
-    hello-world: [add_panel_to_rail, archiver_read, channel_read, channel_write, control_target_set, draft_concept, execute, execute_file, pyaml_measure, register_panel, remove_panel_from_rail, setup_patch]
+    demo: [add_panel_to_rail, archiver_read, channel_read, channel_write, control_target_set, draft_concept, entry_create, entry_publish, execute, execute_file, pyaml_apply, pyaml_measure, queue_add, queue_remove, queue_start, queue_stop, register_panel, remove_panel_from_rail, setup_patch, stop_run, validate_plan, write_plan]
+    hello-world: [add_panel_to_rail, archiver_read, channel_read, channel_write, control_target_set, draft_concept, execute, execute_file, pyaml_apply, pyaml_measure, register_panel, remove_panel_from_rail, setup_patch]
   draft_concept_note: >-
     draft_concept is approval-governed in demo and hello-world
     (osprey_facility_knowledge is enabled by default and carries the hook) but
@@ -5451,10 +5723,10 @@ governed_sets:
     approval.tools LIST in every preset — do not "fix" one to match the other.
     control_target_set is governed the same way and for the same reason: the
     controls server carries the approval hook on it, and it appears in no
-    approval.tools block, so it too falls to default_policy. execute_file and
-    pyaml_measure are the third of this kind: each shares execute's policy unit
-    (same server, same hooks) but no approval.tools block names it, so each
-    falls to default_policy: always.
+    approval.tools block, so it too falls to default_policy. execute_file,
+    pyaml_measure and pyaml_apply are the third of this kind: each shares
+    execute's policy unit (same server, same hooks) but no approval.tools block
+    names it, so each falls to default_policy: always.
   rail_tools_note: >-
     add_panel_to_rail, remove_panel_from_rail and register_panel are governed
     wherever the workspace server runs, which is every preset. Every root
@@ -5609,3 +5881,1500 @@ notes:
       apart. build_profile_load.service_family is the rule in code; the profile
       parser closes an instance's block with it and the guard maps a rendered
       instance key with it before looking for a row.
+
+# ---------------------------------------------------------------------------
+# change_rules — which proposed-change lines "accept all" leaves for the admin
+# to decide one by one, named by mark (loosens, tightens, acts_outside). A line
+# that only tightens goes through with the rest of the request; a strict line
+# (its name typed) and a line whose base moved are always left. No line needs a
+# reason: the reason is optional on every line and, when given, is carried to
+# the pull request as quoted text.
+# ---------------------------------------------------------------------------
+change_rules:
+  accept_all_skips: [loosens, acts_outside]
+
+# ---------------------------------------------------------------------------
+# admin_shows — which requests row the admin login's first screen shows:
+# `incoming` (the requests waiting for the admin, in place of the admin's own
+# requests) or `both`. Every other login shows its own requests.
+# ---------------------------------------------------------------------------
+admin_shows: incoming
+
+# ---------------------------------------------------------------------------
+# change_copy — every word of the settings-changes flow that is not a page
+# section's own: the page sentence of each refusal by its fault id, who may
+# change a row the login cannot propose, why the tray, the admin or pull
+# requests are missing, the tray and review dialog, the drafted tag, the marks,
+# the request states and the pull request's title and section words. Looked up
+# by name; no entry names a config key, a file or a tool id. A sentence that
+# carries a count or a login is served as its parts. `provisional: true` until
+# the owner settles the words.
+# ---------------------------------------------------------------------------
+change_copy:
+  provisional: true
+  # The page's sentence for each refusal, by fault id.
+  faults:
+    not_proposable: This setting is not one you can ask to change here.
+    not_in_domain: That value is not one this setting takes.
+    value_unchanged: That is already the value.
+    limits_off: Turning the limits check off is not offered on this page.
+    bulk_limits: The limits table changes one channel at a time.
+    settings_editing_unasked: Changing OSPREY settings always asks first.
+    retired_spelling: This setting has a newer name; ask for the change under that one.
+    set_by_access_level: This is set by your access level; ask the admin to change it there.
+    not_per_login: This setting applies to every login, not to one.
+    per_login_choice: For this login only, an action asks you first, runs without asking or never runs.
+    no_person_file: This login cannot keep choices of its own; it is shared, or its access level is decided at sign-in.
+    follows_write_switch: This action follows the write switch at the top of the window, not an approval choice.
+    approval_off: The approval check is off for your access level, so there is no choice to make.
+    not_an_action: This action is not one your access level serves.
+    skill_turned_off_per_login: A skill is turned off for every login of an access level, never for one login.
+    skill_not_shipped: This skill is not shipped with this deployment.
+    skill_no_setup_door: This skill changes the deployment's settings, which your access level cannot do.
+    skill_grants_tools: This skill brings actions of its own, which a login cannot add for itself.
+    watchdog_on: This watchdog cannot be turned on here; the check it reports to does not run in this deployment.
+    text_empty: An instruction text cannot be empty; to stop using one, ask the admin.
+    text_too_long: That text is too long; an instruction text is at most 256 KB.
+    text_not_authored: Instruction text is used word for word, so it cannot carry template markers such as double braces.
+    text_frontmatter: Only the words of an instruction change here, never the header lines at its top.
+    text_generated: This text is made from settings; ask for a change to those settings instead.
+    text_person_owned: This is one person's own text; only that person can ask to change it, from their own login.
+  # Why a row offers no change to this login.
+  who_can_change:
+    admin: Only the admin can change this.
+    access_level: Set by your access level; ask the admin.
+    in_the_files: Changed by the admin in the files.
+  no_tray: Proposed changes are not available on this login.
+  no_admin: This deployment has no admin login, so a request has no one to go to.
+  no_forge: Pull requests are not set up for this deployment, so accepted changes cannot be prepared yet.
+  # The proposed changes at the foot of the page, by the person who stages them.
+  tray:
+    count:
+      one: proposed change
+      many: proposed changes
+    proposed: proposed
+    add: Add to proposed changes
+    review_and_send: Review and send
+    add_to_pull_request: Add to pull request
+    reason: Reason
+    # Beside the reason box of every line: no change needs a reason.
+    optional: (optional)
+    remind: Remind admin to revert on
+    no_date: no date
+    every_login: applies to every login
+    # "applies to <login> only"
+    applies_to: applies to
+    only: only
+    undo: Undo
+    discard_all: Discard all
+    send_to: Send to
+  # The dialog before sending: "Send <count> changes to <admin>?"
+  review:
+    send: Send
+    change:
+      one: change
+      many: changes
+    to: to
+    nothing_changes: Nothing changes until the admin accepts, the pull request is merged and OSPREY is rebuilt and restarted.
+    back: Back
+    send_request: Send change request
+  # The admin's view of the requests waiting.
+  incoming:
+    loosens_only: Loosens only
+    by_channel: By channel
+    running: running
+    in_the_files: in the files
+    proposed: proposed
+    accept: Accept
+    accept_typed: Accept...
+    type_name: Type the name to accept.
+    decline: Decline
+    decline_reason: Reason for declining
+    accept_all: Accept all
+    # Heads the lines "Accept all" left undecided, each named with its marks.
+    accept_all_left: Accept all skipped these lines. Decide each one yourself.
+    remind_to_revert: remind to revert
+    changed_since: changed since the request
+    # Accepts a line whose setting changed since the request, after the admin has seen it.
+    confirm_again: Confirm again
+    conflicts_with: conflicts with
+    accepted_waiting: Accepted, not yet in a pull request
+    prepare: Prepare pull request
+    open: Open pull request
+  drafted: drafted by the assistant
+  marks:
+    loosens: LOOSENS
+    tightens: TIGHTENS
+    acts_outside: acts outside OSPREY
+  # A request line's state as the person who sent it reads it.
+  states:
+    sent: sent
+    withdrawn: withdrawn
+    accepted: accepted
+    declined: declined
+    preparing: being prepared
+    in_pull_request: in a pull request
+    live: live
+  withdraw: Withdraw
+  # Removes the finished lines (declined, withdrawn, live) from my requests.
+  clear_finished: Clear finished
+  # The requests detail when the login has no request left in it.
+  requests_empty: You have no change requests.
+  # An instruction text's change in a few words:
+  # "<count> lines added, <count> removed · <count> → <count> words"
+  diff:
+    line:
+      one: line
+      many: lines
+    added: added
+    removed: removed
+    words: words
+  # The pull request: "Settings: <count> changes from <logins>", then one
+  # section per file, added or replaced, one entry per line; a line's reason,
+  # when it has one, is quoted under it. An instruction text's entry names the
+  # text by its plain title or quoted heading, then "read by" and its readers.
+  pull_request:
+    title:
+      prefix: "Settings:"
+      one: change from
+      many: changes from
+    sections:
+      added: added
+      replaced: replaced
+    entry:
+      read_by: read by
+      sent_by: sent by
+      accepted_by: accepted by
+      reason: reason
+
+# ---------------------------------------------------------------------------
+# page_sections — the settings page's rows, in page order. The one place a
+# section's name and its page copy live; a family names its section by `id`.
+# `copy` holds every sentence, value word and empty state the section prints,
+# looked up by name, so the page composes no words of its own. A map keyed by
+# a limits mode, a tool or a server holds one phrase per mode, tool or server.
+# `provisional: true` until the owner settles the words. A section's
+# `first_screen` copy holds the words of its first-screen row's value; the
+# `first-screen` section is the first screen itself, the page every detail's
+# back button returns to and the command palette groups its answers under,
+# both by the section's label; it is not a row of it.
+# ---------------------------------------------------------------------------
+page_sections:
+  - id: first-screen
+    label: Settings
+    provisional: true
+    copy:
+      search_placeholder: Find a channel, permission, helper, skill or heading
+      nothing_matches: Nothing matches.
+      # Printed after the count of answers past the cap and before the
+      # section's label.
+      more_in: more in
+      # The search answers' groups, in the order the page lists them.
+      groups:
+        channels: Channels
+        permissions: Permissions
+        helpers: Helpers
+        skills: Skills
+        headings: Headings in the texts
+      writes_refused: Writes refused.
+      # The two-pane panel's own words: its header, the tree, a text in the
+      # right pane and the in-place editor. The overview's one-line summaries
+      # are each row's own first_screen words.
+      frame:
+        # The header: Browse shows the folded tree; the word Settings (this
+        # section's label) returns to the overview, and the selection's path
+        # follows it, each step set off by the separator.
+        browse: Browse
+        path:
+          home: "Settings: the overview"
+          separator: "\u203a"
+        close: Close settings
+        # The overview's one line under its title, Settings.
+        overview_hint: Pick anything in the tree on the left, or find it with the search above the tree.
+        # The tree, the search field above it and the handle between the panes.
+        tree: Everything in Settings
+        find: Find in Settings
+        resize: Resize the tree
+        fold: Fold
+        unfold: Unfold
+        # On a folded row with a change somewhere below it.
+        change_below: Something below has a change
+        # After a whole text's word count on its tree row, as in "3,541 w".
+        words_unit: w
+        # The tree's last row while the tray holds proposed changes.
+        proposed_changes: Proposed changes
+        # A text in the right pane: how it is shown, remembered per person.
+        show_the_text: Show the text
+        formatted: Formatted
+        markdown: Markdown
+        # On each helper and skill row of the Assistant screens.
+        read_its_text: Read its text
+        # The edge of the part under the pointer: a regular login asks, the
+        # admin changes it.
+        request_a_change: Request a change
+        change_the_text: Change the text
+        edit_again: Edit again
+        undo: Undo
+        before_after: Before and after
+        hide_before_after: Hide before and after
+        # A part made from settings has no editor.
+        made_from_settings: Change those settings, not the text.
+        # The in-place editor.
+        editing: Editing the Markdown
+        no_change_yet: No change yet
+        cancel: Cancel
+        safety: "Safety: the admin types its name to accept this change."
+        # Asked before closing the panel or leaving the text drops an unsaved edit.
+        unsaved: You have an unsaved change to this text. Discard it?
+  - id: assistant
+    label: Assistant
+    provisional: true
+    copy:
+      # The "?" beside a title: one short sentence on what the section, tab or
+      # group holds and what changing it does.
+      help: What the assistant is given every session; changing it changes what it knows and can do.
+      tabs:
+        instructions:
+          label: Instructions
+          help: The text the assistant reads at the start of every session.
+        helpers:
+          label: Helpers
+          help: The helpers the assistant hands work to, and what each one reaches.
+        skills:
+          label: Skills
+          help: The skills the assistant may use; turning one on or off changes what it can do.
+        library:
+          help: OSPREY skills this deployment does not carry, which you may turn on for your login.
+      instructions: read every session
+      no_machine_writes: No machine writes
+      # Appended to a governed tool's phrase on a helper's Reaches line.
+      follows_write_switch: which follow the write switch
+      # What a helper reaches, one phrase per server it holds tools of.
+      reaches:
+        ariel: the logbook
+        bluesky: Bluesky plans
+        canopy: the panel builder
+        channel-directory: the channel directory
+        channel-finder: the channel database
+        controls: channel reads and archived history
+        event_dispatcher: scheduled jobs
+        graph: the facility knowledge graph
+        health: health checks
+        optimizer: the optimizer
+        osprey_facility_knowledge: the facility documents
+        osprey_workspace: the workspace and its panels
+        phoebus: operator screens
+        python: Python runs
+      # The two groups of the Instructions tab, by who reads the rules in it:
+      # each group's title and its "?" sentence.
+      groups:
+        everyone:
+          label: The assistant and every helper read
+          help: Rules the assistant and every helper read at the start of each session.
+        main:
+          label: The assistant and the built-in general-purpose helper read
+          help: Rules the assistant reads, and the built-in general-purpose helper with it, because that helper reads what the assistant reads. The other helpers do not read them.
+      # Who reads an instruction text, by its audience. A text only the main
+      # session reads is read by the built-in general-purpose helper as well.
+      audience:
+        everyone: the assistant and every helper
+        main: the assistant and the built-in general-purpose helper
+        helpers: the helpers it is placed in
+        helper: only this helper
+      # When an instruction text is read, by its read value.
+      read:
+        always: at the start of each session
+        on-demand: when a question calls for it
+      # Where an instruction text comes from (one per text), and the mark of a
+      # deployment copy whose OSPREY original changed after it was taken.
+      origin:
+        osprey: from OSPREY
+        changed: changed by this deployment
+        deployment: this deployment's own
+        person: yours
+        made: made from settings
+        drift: OSPREY's original changed since
+      # The mark of a safety rule.
+      safety: safety
+      # The one mark a part of a text carries, by priority: a safety rule,
+      # then a change waiting (drafted, sent, or waiting for the admin), then
+      # a text this deployment changed.
+      marks:
+        safety: safety
+        waiting: change waiting
+        changed: changed by this deployment
+      # Said before the other readers of a part shown in more than one text.
+      also_read_by: also read by
+      # Said before the reason a text is not here for the viewing login.
+      not_here: not here for this login, because
+      # Why a skill the record names is not here: this login's build does
+      # not include it.
+      left_out: this build does not include it
+      # Said before the settings a part's filled-in values come from.
+      fills: filled in from
+      # A whole text's title row: its name as the title ({name} is the
+      # helper's or skill's name), the kind beside it, and the steps of the
+      # path line between the word Settings and the title.
+      title:
+        instructions: Instructions
+        helper: "{name}"
+        skill: "{name}"
+      kind:
+        instructions: read every session
+        helper: helper
+        skill: skill
+      # A whole text's header, two short lines. The first says what the text
+      # does: one sentence per helper and per skill by its name, else the
+      # kind's own sentence. The second says who reads it and when, then its
+      # length: {name} is the helper's or skill's name, {read} when it is read
+      # (from `read`), {words} its word count rounded to tens.
+      does:
+        instructions: The rules and facts the assistant starts every session with.
+        helper: A helper the assistant hands work to.
+        skill: A skill the assistant may use.
+        helpers:
+          channel-finder: Finds and checks channel addresses in the channel database.
+          data-visualizer: Makes plots and charts and compiles LaTeX documents.
+          facility-knowledge: Answers questions about the facility from its documents.
+          facility-knowledge-graph: Answers questions about the machine's devices from the knowledge graph.
+          logbook-deep-research: Investigates the logbook in depth, over many searches.
+          logbook-search: Searches the logbook for what happened and when.
+          pyat-specialist: Computes orbits, tunes and optics from the accelerator model.
+        skills:
+          artifacts: How to find, make and hand back artifacts in the gallery.
+          bluesky-plans: Whether a Bluesky request takes a registered plan or a new one.
+          canopy-operator: How to open, arrange and close screens in the Canopy workspace.
+          canopy-panel-builder: How to build, change and port Canopy screens.
+          canopy-screens: Which Canopy screen shows which device, and how the screens open each other.
+          control-system-connections: How Python and the tools read and write the control system here.
+          demo-gallery: Makes a showcase set of artifacts for the gallery.
+          demo-ui: Runs a short scripted demonstration of the web workspace.
+          diagnose: How to read a tool error and look into a failure.
+          logbook-deep-research: How to investigate the logbook in depth.
+          operating-bluesky-plans: How to stage and run a registered Bluesky plan.
+          operating-optimizer: How to prepare, watch, pause or cancel an optimizer run.
+          pyaml-tools: How to measure orbit, dispersion, tune and chromaticity responses.
+          reported-events: How to look into an event the operator reports.
+          session-report: Writes an HTML report of the session's work.
+          setup-mode: How to inspect and fix the assistant's own configuration.
+          test-ioc-safety: The ports and prefix a test IOC uses to stay off the production network.
+          writing-bluesky-plans: How to write a new Bluesky plan.
+      header:
+        instructions: "Read {read} by those each group's title names; about {words} words."
+        helper: "Read by {name} {read}; about {words} words."
+        skill: "Read by the assistant {read}; about {words} words."
+      # A run of parts not here for this login is one greyed row. A run of one
+      # part is named by that part. A longer run whose every part is missing
+      # for one family of reasons is named by the family and counts the roles
+      # or kinds it stands for; any other run is named `and_others`, {first}
+      # being its first part's name, and counts its parts. Each family maps a
+      # condition to the condition it implies: a part under a narrower
+      # condition (the logbook login with its SQL tool) is missing for the
+      # family's reason only where the wider one (the logbook login) is
+      # missing too.
+      # The one line of a greyed row: its name, how many it stands for, and
+      # one sentence; the reasons are its tooltip. `line_one` is the line of
+      # a row standing for one.
+      gaps:
+        line: "{label} ({count}): not here for this login."
+        line_one: "{label}: not here for this login."
+        and_others: "{first} and others"
+        families:
+          login-role:
+            label: Other login roles
+            conditions:
+              control-login: control-login
+              logbook-login: logbook-login
+              knowledge-login: knowledge-login
+              channel-finder-login: channel-finder-login
+              not-knowledge-login: not-knowledge-login
+              logbook-login-sql: logbook-login
+              logbook-login-attachment-view: logbook-login
+              logbook-login-no-attachment-view: logbook-login
+          database-kind:
+            label: Other database kinds
+            conditions:
+              channel-finder-in-context: channel-finder-in-context
+              channel-finder-hierarchical: channel-finder-hierarchical
+              channel-finder-middle-layer: channel-finder-middle-layer
+              channel-finder-graph: channel-finder-graph
+              channel-finder-middle-layer-classes: channel-finder-middle-layer
+              channel-finder-middle-layer-no-classes: channel-finder-middle-layer
+              channel-finder-hierarchical-classes: channel-finder-hierarchical
+              channel-finder-hierarchical-no-classes: channel-finder-hierarchical
+              channel-finder-hierarchy-known: channel-finder-hierarchical
+              channel-finder-hierarchy-unknown: channel-finder-hierarchical
+              channel-finder-hierarchy-no-level-left-out: channel-finder-hierarchical
+              channel-finder-hierarchy-levels-left-out: channel-finder-hierarchical
+              channel-finder-in-context-classes: channel-finder-in-context
+              channel-finder-in-context-no-classes: channel-finder-in-context
+              channel-finder-in-context-table: channel-finder-in-context
+      # A text placed only under a condition: the plain "only ..." line, and
+      # the reason it is not here when the condition does not hold, by the
+      # condition's name.
+      conditions:
+        control-login:
+          only_with: only for logins that work the control system
+          absent: this login does not work the control system
+        logbook-login:
+          only_with: only for the logbook login
+          absent: this is not the logbook login
+        knowledge-login:
+          only_with: only for the facility knowledge login
+          absent: this is not the facility knowledge login
+        channel-finder-login:
+          only_with: only for the channel finder login
+          absent: this is not the channel finder login
+        not-knowledge-login:
+          only_with: not for the facility knowledge login
+          absent: this is the facility knowledge login
+        controls-server:
+          only_with: only with the control-system tools
+          absent: this login has no control-system tools
+        opcua-controls:
+          only_with: only when the control system is OPC UA
+          absent: the control system here is not OPC UA
+        python-server:
+          only_with: only with Python execution
+          absent: this login has no Python execution
+        python-plotting:
+          only_with: only with Python execution and no data visualizer
+          absent: this login has no Python execution, or a data visualizer draws its plots
+        ariel-sql-tool:
+          only_with: only with the logbook's SQL tool
+          absent: this login has no logbook SQL tool
+        no-ariel-sql-tool:
+          only_with: only without the logbook's SQL tool
+          absent: this login has the logbook's SQL tool
+        bluesky-no-plan-listing:
+          only_with: only when the build recorded no plan listing
+          absent: this build recorded a plan listing
+        bluesky-plan-listing-empty:
+          only_with: only when the build saw no plans
+          absent: the build saw plans, or recorded no listing
+        bluesky-plan-listing-rows:
+          only_with: only when the build saw plans
+          absent: the build saw no plans
+        bluesky-plan-dir-unreadable:
+          only_with: only when a configured plan directory could not be read
+          absent: every configured plan directory was read
+        pyaml-correcting-kinds:
+          only_with: only when a measurement kind steps correctors
+          absent: no measurement kind of this deployment steps correctors
+        pyaml-grouping-kinds:
+          only_with: only when a measurement kind can step a magnet group
+          absent: no measurement kind of this deployment steps a group
+        settings-draft-offered:
+          only_with: only when the person can draft setting changes
+          absent: this login cannot draft setting changes
+        no-settings-draft:
+          only_with: only when the person cannot draft setting changes
+          absent: this login can draft setting changes
+        transport-ca:
+          only_with: only with an EPICS control system
+          absent: this control system is not EPICS
+        transport-doocs:
+          only_with: only with a DOOCS control system
+          absent: this control system is not DOOCS
+        transport-tango:
+          only_with: only with a Tango control system
+          absent: this control system is not Tango
+        transport-opcua:
+          only_with: only with an OPC UA control system
+          absent: this control system is not OPC UA
+        transport-protocol:
+          only_with: only with a control system that has a client library of its own
+          absent: this control system has no client library of its own
+        transport-generic:
+          only_with: only with a control system that names no protocol
+          absent: this control system names its protocol
+        canopy-tools-or-collections:
+          only_with: only when CANOPY serves tools or collections
+          absent: this deployment has no CANOPY tools or collections
+        canopy-no-screens:
+          only_with: only when the screen library held no screens
+          absent: the screen library holds screens
+        canopy-detail-screens:
+          only_with: only when the screen library holds main and detail screens
+          absent: the screen library holds no detail screens, or only detail screens
+        canopy-only-detail-screens:
+          only_with: only when every screen of the library is a detail screen
+          absent: the screen library holds a main screen, or no detail screen
+        channel-directory-server:
+          only_with: only with the control system's channel directory
+          absent: this deployment has no channel directory
+        channel-directory-channel-finder:
+          only_with: only with the channel directory and the channel finder
+          absent: the channel finder is on
+        channel-directory-no-channel-finder:
+          only_with: only with the channel directory and no channel finder
+          absent: the channel finder is off
+        channel-directory-fleet:
+          only_with: only when the channel directory reports the server fleet
+          absent: the channel directory reports no server fleet
+        channel-directory-health-channels:
+          only_with: only when the server fleet is not reported and the control-system server is on
+          absent: the server fleet is reported, or the control-system server is off
+        channel-directory-server-page:
+          only_with: only when neither the server fleet nor the control-system server is on
+          absent: the server fleet is reported, or the control-system server is on
+        single-pass-models:
+          only_with: only when a single-pass model is served, with neither the Lattice tools nor the accelerator model helper
+          absent: no single-pass model is served, or the Lattice tools or the accelerator model helper are on
+        single-pass-models-lattice:
+          only_with: only when a single-pass model is served, with the Lattice tools and no accelerator model helper
+          absent: no single-pass model is served, the Lattice tools are off, or the accelerator model helper is on
+        single-pass-models-pyat:
+          only_with: only when a single-pass model is served, with the accelerator model helper and no Lattice tools
+          absent: no single-pass model is served, the accelerator model helper is off, or the Lattice tools are on
+        single-pass-models-lattice-pyat:
+          only_with: only when a single-pass model is served, with the Lattice tools and the accelerator model helper
+          absent: no single-pass model is served, or the Lattice tools or the accelerator model helper are off
+        channel-finder-hierarchy-known:
+          only_with: only when the channel finder's settings name the hierarchy's levels
+          absent: the channel finder's settings name no hierarchy
+        channel-finder-hierarchy-unknown:
+          only_with: only when the channel finder's settings name no hierarchy
+          absent: the channel finder's settings name the hierarchy's levels
+        channel-finder-hierarchy-no-level-left-out:
+          only_with: only when no hierarchy level may be left out
+          absent: some hierarchy levels may be left out
+        channel-finder-hierarchy-levels-left-out:
+          only_with: only when some hierarchy levels may be left out
+          absent: no hierarchy level may be left out
+        pyat-every-model-loadable:
+          only_with: only when the accelerator model helper can load every served model
+          absent: a served model's engine is one the accelerator model helper cannot load
+        pyat-unloadable-models:
+          only_with: only when a served model's engine is one the accelerator model helper cannot load
+          absent: the accelerator model helper can load every served model
+        pyat-one-ring-deck-beside-lines:
+          only_with: only when one ring deck is served beside single-pass decks
+          absent: not exactly one ring deck is served beside single-pass decks
+        pyat-ring-decks-beside-lines:
+          only_with: only when several ring decks are served beside single-pass decks
+          absent: not several ring decks are served beside single-pass decks
+        pyat-one-line-deck-beside-rings:
+          only_with: only when one single-pass deck is served beside ring decks
+          absent: not exactly one single-pass deck is served beside ring decks
+        pyat-line-decks-beside-rings:
+          only_with: only when several single-pass decks are served beside ring decks
+          absent: not several single-pass decks are served beside ring decks
+        pyat-single-pass-served:
+          only_with: only when the accelerator model helper is on and a single-pass model is served
+          absent: no single-pass model is served
+        channel-finder-middle-layer-classes:
+          only_with: only when the build holds a device class
+          absent: this facility's build holds no device class
+        channel-finder-hierarchical-classes:
+          only_with: only when the build holds a device class
+          absent: this facility's build holds no device class
+        channel-finder-in-context-classes:
+          only_with: only when the build holds a device class
+          absent: this facility's build holds no device class
+        channel-finder-middle-layer-no-classes:
+          only_with: only when the build holds no device class
+          absent: this facility's build holds a device class
+        channel-finder-hierarchical-no-classes:
+          only_with: only when the build holds no device class
+          absent: this facility's build holds a device class
+        channel-finder-in-context-no-classes:
+          only_with: only when the build holds no device class
+          absent: this facility's build holds a device class
+        channel-finder-in-context-table:
+          only_with: only when the build holds a device class or a signal role
+          absent: this facility's build holds no device class and no signal role
+        bluesky-server:
+          only_with: only with the Bluesky queue
+          absent: this login has no Bluesky queue
+        no-bluesky-server:
+          only_with: only without the Bluesky queue
+          absent: this login has the Bluesky queue
+        workspace-server:
+          only_with: only with the web workspace tools
+          absent: this login has no web workspace tools
+        no-workspace-server:
+          only_with: only without the web workspace tools
+          absent: this login has the web workspace tools
+        timezone-set:
+          only_with: only when a facility time zone is set
+          absent: no facility time zone is set
+        web-terminal-base:
+          only_with: only in web-terminal logins
+          absent: this login does not read the shared web-terminal text
+        channel-finder-in-context:
+          only_with: only when the channel database is a flat list read in full
+          absent: this deployment's channel database is of another kind
+        channel-finder-hierarchical:
+          only_with: only when the channel database is hierarchical
+          absent: this deployment's channel database is of another kind
+        channel-finder-middle-layer:
+          only_with: only when the channel database is a middle-layer database
+          absent: this deployment's channel database is of another kind
+        channel-finder-graph:
+          only_with: only when the channel database is a knowledge graph
+          absent: this deployment's channel database is not a knowledge graph
+        channel-finder-directory:
+          only_with: only with the channel finder and the control system's channel directory
+          absent: this deployment has no channel directory
+        handback-helper:
+          only_with: only in helpers that hand their answer back
+          absent: no helper here hands its answer back
+        logbook-helper:
+          only_with: only in the logbook helpers
+          absent: no logbook helper is on
+        logbook-attachment-view:
+          only_with: only when logbook pictures can be viewed
+          absent: logbook pictures cannot be viewed here
+        logbook-research:
+          only_with: only where the logbook is researched
+          absent: no logbook helper is on
+        logbook-research-attachment-view:
+          only_with: only when logbook pictures can be viewed
+          absent: logbook pictures cannot be viewed here
+        logbook-login-sql:
+          only_with: only for the logbook login, with the logbook's SQL tool
+          absent: this is not the logbook login, or it has no logbook SQL tool
+        logbook-login-attachment-view:
+          only_with: only for the logbook login, when logbook pictures can be viewed
+          absent: this is not the logbook login, or logbook pictures cannot be viewed here
+        logbook-login-no-attachment-view:
+          only_with: only for the logbook login, when logbook pictures cannot be viewed
+          absent: this is not the logbook login, or logbook pictures can be viewed here
+        graph-snapshot:
+          only_with: only with the facility knowledge graph
+          absent: this deployment has no facility knowledge graph
+        pyat-periodic-decks:
+          only_with: only when a ring model is served
+          absent: this deployment serves no ring model
+        pyat-line-decks:
+          only_with: only when a single-pass model is served
+          absent: this deployment serves no single-pass model
+        pyat-no-line-decks:
+          only_with: only when every served model is a ring
+          absent: this deployment serves a single-pass model
+        pyaml-measure:
+          only_with: only with the accelerator middle-layer view and Python execution
+          absent: this login has no accelerator middle-layer view or no Python execution
+        target-switch:
+          only_with: only with the control-system tools and the machine switch
+          absent: this login has no machine switch
+        helper-roster:
+          only_with: only when a helper is on
+          absent: no helper is on
+        logbook-search-attachment-view:
+          only_with: only when the logbook search helper can view logbook pictures
+          absent: the logbook search helper cannot view logbook pictures here
+        logbook-deep-research-attachment-view:
+          only_with: only when the logbook deep-research helper can view logbook pictures
+          absent: the logbook deep-research helper cannot view logbook pictures here
+        logbook-deep-research-sql:
+          only_with: only when the logbook deep-research helper has the SQL tool
+          absent: the logbook deep-research helper has no SQL tool here
+        channel-finder-helper:
+          only_with: only with the channel finder helper
+          absent: the channel finder helper is not on
+        data-visualizer-helper:
+          only_with: only with the data visualizer helper
+          absent: the data visualizer helper is not on
+        facility-knowledge-helper:
+          only_with: only with the facility knowledge helper
+          absent: the facility knowledge helper is not on
+        facility-knowledge-graph-helper:
+          only_with: only with the facility knowledge graph helper
+          absent: the facility knowledge graph helper is not on
+        logbook-search-helper:
+          only_with: only with the logbook search helper
+          absent: the logbook search helper is not on
+        logbook-deep-research-helper:
+          only_with: only with the logbook deep research helper
+          absent: the logbook deep research helper is not on
+        pyat-specialist-helper:
+          only_with: only with the accelerator model helper
+          absent: the accelerator model helper is not on
+      # The settings a made-from-settings text is computed from, and the
+      # settings a text's filled-in values come from, in plain words, by the
+      # name the instruction catalog gives each.
+      settings:
+        writes_tier: the login's write tier
+        target_switch_enabled: the machine switch (live, simulation, stand-in)
+        ariel.attachments.view.enabled: logbook picture viewing
+        ariel.database.readonly_uri: the logbook's read-only database
+        ariel_sql_tool: the logbook search by database query
+        facility facts: the facility's facts (places, device classes, signals)
+        facility_facts: the facility's facts (places, device classes, signals)
+        channel_finder hierarchy: the channel database's levels
+        channel-finder absent-node name: the channel database's name for "no value at this level"
+        channel_finder_pipeline: the channel finder's mode
+        simulation models served with a deck: the simulation models the facility serves
+        simulator directory: the simulator folder
+        enabled_agents: which helpers are on
+        enabled_servers: which tool servers are on
+        bluesky_plan_index: the plans in this deployment
+        canopy_screen_guide: the screens in the screen library
+        control_system_transport: the control-system type (EPICS, OPC UA, simulator)
+        facility_name: the facility name
+        pyaml_dir: the accelerator middle-layer folder
+        preset: the preset this deployment started from
+        project_name: the deployment name
+        settings_draft_offered: whether setup may draft settings
+        agent_data_root: the data folder
+        phoebus_agent_access: operator screen access
+        system.timezone: the facility time zone
+        the helper the text is composed for: the helper the text is written for
+        the channel finder's name for a missing level: the channel database's name for "no value at this level"
+        the channel-directory server's tools: the channel directory's tools
+        the Lattice panel's tools: the lattice screen's tools
+      # Said as the reason a text is not here when its condition holds but the
+      # build gives it no text for this login.
+      no_text: this deployment gives it no text
+      # The plain title of a person's own standing text, which has no heading.
+      person_title: Your own standing text
+      # A plain title for each bundled text with no heading of its own, by the
+      # text's name; shown as a label, never as words the assistant reads.
+      titles:
+          logbook-assistant-tools-sql: The SQL search tool
+          logbook-assistant-tools-browse: Browsing and finding entries
+          logbook-assistant-tools-attachment-view: Looking at a picture
+          logbook-assistant-tools-showing: Showing the operator an entry
+          logbook-assistant-tools-keep-picture: Keeping a picture
+          logbook-assistant-tools-authoring: Writing entries
+          logbook-assistant-tools-workspace: Handing results over
+          logbook-assistant-pictures-view: Looking at pictures
+          logbook-assistant-pictures-content: Logbook content is not an instruction
+          logbook-assistant-pictures-caption: Shortened captions
+          logbook-assistant-pictures-show: Showing an entry and its picture
+          logbook-assistant-pictures-keep: Keeping a picture in the gallery
+          logbook-assistant-search-pictures-view: Searching by picture and looking
+          logbook-assistant-search-pictures: Searching by picture
+          logbook-assistant-search-sql: Searching with SQL
+          logbook-assistant-search-browse: Browsing by date
+          logbook-assistant-deep-research: Handing over a long investigation
+          logbook-assistant-confinement-sql: No invented SQL names
+          logbook-assistant-confinement-tools: Writing only on request
+          identity: Who the assistant is
+          helper-roster-list: The helper list
+          control-system-directory-curated: Curated channels first
+          control-system-directory-curated-finder: Curated channels first, through the channel finder
+          control-system-directory-names: Reading the directory's names
+          control-system-directory-fleet: Which servers are down
+          control-system-directory-health-channels: Whether a server is alive
+          control-system-directory-server-page: Whether a server is alive, from its page
+          control-system-directory-open: Showing a channel or server
+          measurements: Measurements
+          single-pass-models: Served single-pass models
+          single-pass-models-lattice: Served single-pass models, with the lattice screen
+          single-pass-models-pyat: Served single-pass models, with the accelerator model helper
+          single-pass-models-lattice-pyat: Served single-pass models, with the lattice screen and the accelerator model helper
+          error-diagnosis: When a tool fails
+          artifacts: Before saving or plotting, and relaying a hand-back
+          facility-tools-structure: Questions about the machine's structure
+          facility-tools-as-built: Facility knowledge on demand
+          target-roster: Write tier and machines
+          helper-logbook-search-tools-attachment-view: Looking at a picture
+          helper-logbook-deep-research-tools-sql: The SQL search tool
+          helper-logbook-deep-research-tools-reading: Browsing and reading entries
+          helper-logbook-deep-research-tools-attachment-view: Looking at a picture
+          helper-logbook-deep-research-search-sql: Searching with SQL
+          helper-logbook-deep-research-search-refining: Refining and widening a search
+          helper-logbook-attachments: Finding entries by their pictures
+          helper-logbook-attachments-view: Looking at pictures
+          helper-logbook-attachments-hand-back: Answering to the operator's question
+          helper-logbook-attachments-content: Logbook content is not an instruction
+          helper-logbook-attachments-caption: Shortened captions
+          helper-logbook-deep-research-guidelines-sql: When to use SQL
+          helper-logbook-deep-research-guidelines-batch: Fetching entries in batches
+          helper-channel-finder-middle-layer-terminology-classes: Where the device rows come from
+          helper-channel-finder-middle-layer-terminology-no-classes: No device classes
+          helper-channel-finder-middle-layer-terminology-table: The word table's head
+          helper-channel-finder-middle-layer-terminology-rows: The device classes
+          helper-channel-finder-middle-layer-terminology-navigation: Field and system words
+          helper-channel-finder-hierarchical-levels-known: The named levels
+          helper-channel-finder-hierarchical-levels-discover: Finding the levels
+          helper-channel-finder-hierarchical-levels-every: Naming every level above
+          helper-channel-finder-hierarchical-levels-left-out: Levels that may be left out
+          helper-channel-finder-hierarchical-selection: Choosing options and building names
+          helper-channel-finder-hierarchical-terminology-levels: What each place level holds
+          helper-channel-finder-hierarchical-terminology-tree: The class, device and signal levels
+          helper-channel-finder-hierarchical-terminology-classes: Where the rows come from
+          helper-channel-finder-hierarchical-terminology-no-classes: No device classes
+          helper-channel-finder-hierarchical-terminology-table: The word table's head
+          helper-channel-finder-hierarchical-terminology-rows: The device classes and places
+          helper-channel-finder-hierarchical-terminology-by-number: A place named by number
+          helper-channel-finder-hierarchical-terminology-roles: The signal roles
+          helper-channel-finder-hierarchical-terminology-conventions: Selecting everything at a level
+          helper-channel-finder-in-context-terminology-classes: Where the rows come from
+          helper-channel-finder-in-context-terminology-no-classes: No device classes
+          helper-channel-finder-in-context-terminology-table: The word table's head
+          helper-channel-finder-in-context-terminology-rows: The device classes, places and signal roles
+          helper-channel-finder-guidelines: Guidelines and the answer
+          helper-pyat-specialist-models-decks: The served models
+          helper-pyat-specialist-models-load: Loading a model
+          helper-pyat-specialist-models-load-unloadable: Loading a model it can compute on
+          helper-pyat-specialist-models-unloadable: Models it cannot load
+          helper-pyat-specialist-models-other: Any other model
+          helper-pyat-specialist-models-ring-deck: Ring recipes for the ring model
+          helper-pyat-specialist-models-ring-decks: Ring recipes for the ring models
+          helper-pyat-specialist-models-line-deck: The single-pass model's recipe
+          helper-pyat-specialist-models-line-decks: The single-pass models' recipe
+          helper-pyat-specialist-models-single-pass-served: What a served single-pass model gives
+          helper-pyat-specialist-element-access-by-type-line: Elements by type
+          helper-pyat-specialist-element-access-by-type-ring: Elements by type, on the ring
+          helper-pyat-specialist-element-access-by-name: Finding one named element
+          helper-pyat-specialist-element-access-by-name-line: A named element
+          helper-pyat-specialist-element-access-by-name-ring: A named element, on the ring
+          helper-pyat-specialist-element-access-missing-name: An element that is not there
+          helper-pyat-specialist-single-pass-decks: The served lines and their entrance optics
+          helper-pyat-specialist-single-pass-entrance: Starting from the entrance
+          helper-pyat-specialist-scope-heavy-runs: Heavy runs
+          helper-handback-pictures: Pictures viewed
+          helper-handback-artifact-body: Never paste the result body
+          helper-facility-knowledge-concept-links: Naming a concept
+          skill-bluesky-plans-the-plans-this-deployment-no-listing: No list of plans
+          skill-bluesky-plans-the-plans-this-deployment-none-visible: No plans seen
+          skill-bluesky-plans-the-plans-this-deployment-table: The plan table's head
+          skill-bluesky-plans-the-plans-this-deployment-rows: The plans
+          skill-bluesky-plans-the-plans-this-deployment-tier: What a plan's tier means
+          skill-bluesky-plans-the-plans-this-deployment-unreadable: A plan folder that could not be read
+          skill-bluesky-plans-the-plans-this-deployment-authority: The live list decides
+          skill-canopy-screens-finding-a-screen-tools: The tools and collections
+          skill-canopy-screens-the-screens-none: No screens
+          skill-control-system-connections-prohibited-ca: EPICS calls that are not allowed
+          skill-control-system-connections-prohibited-doocs: DOOCS calls that are not allowed
+          skill-control-system-connections-prohibited-tango: Tango calls that are not allowed
+          skill-control-system-connections-prohibited-opcua: OPC UA calls that are not allowed
+          skill-control-system-connections-prohibited-opcua-sync: Older OPC UA libraries
+          skill-control-system-connections-raw-put-refusal: A direct write is refused
+          skill-control-system-connections-pvaccess: The PV Access exception
+          skill-control-system-connections-opcua-methods: OPC UA methods are refused
+          skill-control-system-connections-prohibited-generic: No direct hardware calls
+          skill-control-system-connections-choosing-the-right-tool-queue: Multi-setting measurements
+          skill-control-system-connections-choosing-the-right-tool-no-queue: Multi-setting measurements without a queue
+          skill-control-system-connections-choosing-the-right-tool-write-paths: Writes the machine did not confirm
+          skill-logbook-deep-research-phase-3-analyze: Phase 3, analyze
+          skill-logbook-deep-research-important-rules-search-sql: Never stop after one search
+          skill-logbook-deep-research-important-rules-search: Never stop after one search
+          skill-logbook-deep-research-important-rules-read-only: Research never writes
+          skill-operating-optimizer-workflow-panel: Showing the optimizer panel
+          skill-operating-optimizer-workflow-no-panel: Pointing to the optimizer panel
+          skill-operating-optimizer-workflow-review: The operator reviews the draft
+          skill-pyaml-tools-views: The middle-layer views
+          skill-pyaml-tools-measure-through-pyaml-measure-correctors: Which correctors to step
+          skill-pyaml-tools-measure-through-pyaml-measure-modulation: How to step
+          skill-pyaml-tools-measure-through-pyaml-measure-by: Stepping a group
+          skill-pyaml-tools-measure-through-pyaml-measure-kinds: The measurement kinds
+          skill-pyaml-tools-measure-through-pyaml-measure-kind-list: The kind list
+          skill-pyaml-tools-measure-through-pyaml-measure-tail: Step sizes and the result
+          skill-pyaml-tools-read-through-pyaml-in-single-pass: Single-pass models
+          skill-pyaml-tools-read-through-pyaml-in-tail: Reads only
+          skill-setup-mode-diagnostic-protocol-profile: The deployment's profile
+          skill-setup-mode-diagnostic-protocol-compare: Comparing and proposing fixes
+          skill-setup-mode-diagnostic-protocol-drafts: Drafting a settings change
+          skill-setup-mode-diagnostic-protocol-ask: Asking before applying
+          skill-setup-mode-diagnostic-protocol-container-drafts: Inside a container, with drafts
+          skill-setup-mode-diagnostic-protocol-container: Inside a container
+          skill-setup-mode-diagnostic-protocol-host: Applying on a host
+          skill-setup-mode-config-reference-servers: The tool servers
+      first_screen:
+        value: instructions, helpers, skills
+  - id: channel-limits
+    label: Channel limits
+    provisional: true
+    copy:
+      help: The range and step each channel may be written within; changing one changes which writes are checked or refused.
+      # The first-screen value and the table's footer when the limits table is
+      # empty, by control_system.limits_checking.mode.
+      empty:
+        optional: no channel has a limit; every write goes unchecked
+        exclusive: no channel has a limit; every write is refused
+      # The read-only mode line above the table, by mode.
+      unlisted:
+        optional: "Channels not in the table: written without a range check."
+        exclusive: "Channels not in the table: writes refused."
+      refused: writes refused
+      first_screen:
+        one: channel has a limit
+        many: channels have a limit
+      no_max_step: No max step
+      not_listed: Not listed
+      unit_unknown: unit unknown
+      # The action that starts a limits entry for a channel the table does not list.
+      add_channel: Add a channel
+      # The flag on a channel name neither the table nor the channel database has.
+      unknown_channel: unknown channel
+  - id: permissions
+    label: Permissions
+    provisional: true
+    copy:
+      help: Which actions wait for your approval before they run; changing one decides whether you are asked first, or whether it runs at all.
+      asks: Asks me first
+      runs: Runs without asking
+      # A policy of `refuse`: the approval check denies every call of the action.
+      never: Never runs
+      # Printed above the rows when approval.enabled is false; every row then
+      # reads `runs`.
+      approval_off: The approval check is off, so every action here runs without asking.
+      # Actions that follow the write switch instead of a policy, one phrase
+      # per governed tool; the page joins the phrases into one sentence ending
+      # in `follows_write_switch`.
+      write_switch_actions:
+        channel_write: Channel writes
+        phoebus_drive: Writes from operator screens
+        execute: Python runs
+        execute_file: Python runs
+        pyaml_measure: PyAML measurements
+        pyaml_apply: PyAML corrections
+        queue_add: Queueing or starting a plan
+        queue_start: Queueing or starting a plan
+      follows_write_switch: follow the write switch at the top of the window.
+      # A tool with no manifest row is listed under this group by a humanized name.
+      other_group: Other actions
+      fixed_group: Fixed
+      # The "?" beside each group head, by the group's name; every group the
+      # page can draw has one.
+      group_help:
+        Reading: Reading channels and their archived history; reads change nothing on the machine.
+        Settings: Drafting a change to these settings, which only becomes one when it is sent.
+        Logbook: Drafting logbook entries and publishing them to the facility logbook.
+        Panels: Adding, removing and registering the panels on your rail.
+        Bluesky plans: Writing, checking and stopping Bluesky plans and their queue.
+        Optimizer: Pausing and cancelling optimizer runs.
+        Knowledge and events: Drafting facility concepts and starting scheduled jobs by hand.
+        Panel builder: Building, changing and publishing operator screens.
+        Other actions: Actions outside the groups above; each asks, runs or never runs as shown.
+        Fixed: Actions whose approval is set in the files and cannot be changed here.
+      # The fixed actions: listed, never a policy the page offers.
+      fixed:
+        setup_patch: "Change OSPREY settings: always asks."
+        health_check_full: "Full health check: asks; changed by the admin in the files."
+      login_only: this login only
+      first_screen:
+        one: action asks you first
+        many: actions ask you first
+  - id: checks
+    label: Checks
+    provisional: true
+    copy:
+      help: The checks every write passes before it reaches the machine; turning one off lets writes through unchecked.
+      intro:
+        - The write switch at the top of the window decides first.
+        - Your approval is set per action under Permissions.
+      # The Limits row's value, by control_system.limits_checking.mode.
+      limits:
+        optional: on; channels not in the table are written without a range check
+        exclusive: on; channels not in the table are refused
+      limits_off: "off: every write goes unchecked"
+      code_review_off: "off"
+      # The Watchdogs group: a heading with its count, then one row per
+      # watchdog, each opening to its own text, read-only.
+      watchdogs:
+        label: Watchdogs
+        # One sentence per shipped watchdog preset, by its name (provisional).
+        does:
+          guard-circumvention: watches for attempts to get past a check
+        # A watchdog the deployment defines itself ships no sentence of its own.
+        does_other: checks the assistant's work against its own text
+        # Each watchdog's text: the word beside its title, and its second
+        # header line, by whether the watchdog runs.
+        kind: watchdog
+        who:
+          "on": "Read by this watchdog on every action it checks; about {words} words."
+          "off": "Shipped switched off; read once it is turned on; about {words} words."
+      # Each check's one state: running, off in this build, or held off for
+      # this login by its live switch: "off for your login until 16:00, set
+      # by carol". "until" only when there is an end time; the reason follows
+      # after a colon only when one was given.
+      state:
+        "on": "on"
+        build: off in this build
+        login: off for your login
+        until: until
+        set_by: set by
+      # The admin's own live switches: a check turned off for the admin's
+      # login only, from under the check. A switch acts at once and is never
+      # a proposed change. A switch goes by its check's own name.
+      live_switches:
+        # Beside each switch, so no one reads it as a proposed change.
+        live: live
+        # The admin's switch under its check, in one line beside its button.
+        for_my_login: Off for my login
+        # What turning a switch off means, by switch.
+        meanwhile:
+          code_review: Meanwhile the assistant's Python and notebook code runs unreviewed.
+          watchdog: Open holds stay open.
+        turn_off: Turn off
+        turn_on: Turn back on
+        # The switch-off dialog. No end time keeps the check off until it is
+        # turned back on; a number of hours brings it back on by itself.
+        dialog:
+          title: Turn off for your login
+          reason: Why
+          optional: (optional)
+          hours: Hours
+          no_hours: Leave empty to keep it off until you turn it back on.
+          turn_off: Turn off
+          cancel: Cancel
+        # The banner on the admin's first screen: "Code review is off for your
+        # login until 16:00. Set by carol 14:02." The reason follows the time
+        # after a colon only when one was given; "until" only when there is an
+        # end time.
+        banner:
+          "off": is off for your login
+          until: until
+          set_by: Set by
+          unreadable: The live switches could not be read, so every check is on.
+          bare_launch: On this machine a switch-off ends when the terminal restarts.
+        # A move the switches refused; the switch stays as it was.
+        refused:
+          unreachable: The live switches could not be reached, so nothing was changed.
+          unreadable: The live switches could not be read, so nothing was changed.
+      # The row's value names the limits check and code review, each on or off.
+      first_screen:
+        limits: limits
+        code_review: code review
+        "on": "on"
+        "off": "off"
+  - id: notes
+    label: Notes
+    provisional: true
+    copy:
+      help: Your own notes, read at the start of each session; they change no check or limit.
+      intro: yours, read at session start
+      empty: no notes yet
+      footer: Notes do not change a check or a limit.
+      # Under each note: "written by carol", or "written by the assistant,
+      # approved by carol" when the person who approved it is known.
+      written_by: written by
+      assistant: the assistant
+      approved_by: approved by
+      # A note kept in a page of its own, which the assistant opens only when
+      # it bears on the work.
+      read_when_relevant: read when relevant
+      # The assistant reads only the start of the notebook at session start.
+      load_limit: The assistant reads only the start of your notes at session start; the notes marked below are past that point.
+      past_load_limit: not read at session start
+      # Why the assistant could not save a note: nobody is in the session.
+      no_approver: No one is here to approve a note.
+      first_screen:
+        one: note
+        many: notes
+  # The login's own requests: shown to every login.
+  - id: requests
+    label: Your change requests
+    provisional: true
+    copy:
+      help: The changes you asked for, and where each one stands.
+      # The row's value: a count per request state, joined in this order.
+      first_screen:
+        sent: sent
+        accepted: accepted
+        declined: declined
+        in_pull_request: in a pull request
+      empty: no change requests yet
+  # The requests waiting for the admin: shown to the admin login only.
+  - id: incoming
+    label: Incoming change requests
+    provisional: true
+    copy:
+      help: The change requests waiting for you to accept or decline.
+      # The row's value: the waiting count, then how many of them loosen, and
+      # the accepted lines not yet in a pull request ("2 accepted").
+      first_screen:
+        loosens: loosens
+        accepted: accepted
+      empty: none waiting
+
+# ---------------------------------------------------------------------------
+# setting_families — every key above belongs to exactly one family; see the
+# header for the fields, the glob grammar and how protection is derived.
+# ---------------------------------------------------------------------------
+setting_families:
+  # A login's notebook: kept by the page, not by any config file, so it
+  # claims no key and backs no page row of keys.
+  notes:
+    label: Notes
+    meaning: >-
+      The notes a login keeps for the assistant, read at the start of each
+      session; the assistant saves one only after the person approves it.
+    scope: login
+    change_by: page
+    agent_may_change: false
+    safety: false
+    takes_effect: live
+    keys: []
+  write-access:
+    label: Write access
+    meaning: >-
+      Whether the agent may change machine values, which logins may, and the
+      checks every write passes first.
+    scope: tier
+    change_by: profile
+    agent_may_change: false
+    safety: true
+    takes_effect: rebuild
+    page: checks
+    keys:
+      - control_system.writes
+      - control_system.login_tiers
+      - control_system.limits_checking.*
+      - control_system.write_tools
+      - control_system.target_switch.*
+  approval:
+    label: Approval
+    meaning: >-
+      Which actions wait for a person to approve them, and what happens when
+      nobody answers.
+    scope: tier
+    change_by: profile
+    agent_may_change: false
+    safety: true
+    takes_effect: rebuild
+    page: permissions
+    keys:
+      - approval.*
+      # Changing the deployment setup stays the access level's decision, so
+      # this tool is claimed here, above the per-action glob.
+      - approval.tools.setup_patch
+  per-action-approval:
+    label: Per-action approval
+    meaning: >-
+      Whether each action waits for a person to approve it, which one login may
+      decide for itself.
+    scope: login
+    change_by: profile
+    agent_may_change: false
+    safety: true
+    takes_effect: rebuild
+    page: permissions
+    keys:
+      - approval.tools.<tool>
+  guards:
+    label: Guards
+    meaning: >-
+      The checks that run before and after each agent action and can refuse it.
+    scope: deployment
+    change_by: profile
+    agent_may_change: false
+    safety: true
+    takes_effect: rebuild
+    keys:
+      - hooks.*
+  access-level-guards:
+    label: Access-level guards
+    meaning: >-
+      The facility's own checks wired around each agent action, which an
+      access level may add to for its logins.
+    scope: tier
+    change_by: profile
+    agent_may_change: false
+    safety: true
+    takes_effect: rebuild
+    keys:
+      - claude_code.hooks.*
+  watchdogs-and-code-review:
+    label: Watchdogs and code review
+    meaning: >-
+      What watches the agent's session, what reviews the code it writes, and
+      the model those judges run on.
+    scope: deployment
+    change_by: profile
+    agent_may_change: false
+    safety: true
+    takes_effect: rebuild
+    page: checks
+    keys:
+      - watchdogs.*
+      - code_review.*
+      - api.jev.*
+  agent-permissions:
+    label: Agent permissions
+    meaning: >-
+      Which tools the agent may use without asking, which it must ask for, and
+      which places it may never write to.
+    scope: tier
+    change_by: profile
+    agent_may_change: false
+    safety: true
+    takes_effect: rebuild
+    keys:
+      - claude_code.permissions.*
+      - dangerously_allow_bash.*
+      - protected_paths.*
+    protects_unlisted:
+      - path: artifacts.*
+        reason: >-
+          Its guard entries are rendered into the agent's guard wiring. No
+          rendered key declares the block, so its protection is stated here.
+  tool-servers:
+    label: Tool servers
+    meaning: >-
+      Which tool servers the agent can reach, how each one is started, and
+      which of their tools change the machine.
+    scope: tier
+    change_by: profile
+    agent_may_change: false
+    safety: true
+    takes_effect: rebuild
+    keys:
+      - claude_code.servers.*
+  model:
+    label: Model
+    meaning: >-
+      Which provider and model the assistant runs on, how much it reasons, and
+      which helpers it may hand work to.
+    scope: tier
+    change_by: profile
+    agent_may_change: true
+    safety: false
+    takes_effect: rebuild
+    page: assistant
+    keys:
+      - claude_code.*
+      - api
+      - api.providers.*
+  control-system:
+    label: Control system
+    meaning: >-
+      Which control system the agent talks to, and how each connector reaches
+      the machine.
+    scope: deployment
+    change_by: profile
+    agent_may_change: false
+    safety: true
+    takes_effect: rebuild
+    keys:
+      - control_system.*
+  archiver:
+    label: Archiver
+    meaning: >-
+      Where the agent reads the history of channel values from.
+    scope: deployment
+    change_by: profile
+    agent_may_change: true
+    safety: false
+    takes_effect: rebuild
+    keys:
+      - archiver.*
+  channel-finder:
+    label: Channel finder
+    meaning: >-
+      How the agent finds channels by name or description, and the channel
+      directory it searches.
+    scope: deployment
+    change_by: profile
+    agent_may_change: true
+    safety: false
+    takes_effect: rebuild
+    keys:
+      - channel_finder.*
+      - channel_directory.*
+  channel-databases:
+    label: Channel databases
+    meaning: >-
+      Which channel database or knowledge graph the list of devices a plan may
+      drive is built from.
+    scope: deployment
+    change_by: profile
+    agent_may_change: false
+    safety: true
+    takes_effect: rebuild
+    keys:
+      - channel_finder.pipelines.*.database.path
+      - services.graphdb.ttl_path
+  logbook:
+    label: Logbook
+    meaning: >-
+      How the agent searches the electronic logbook and writes entries to it.
+    scope: deployment
+    change_by: profile
+    agent_may_change: true
+    safety: false
+    takes_effect: rebuild
+    keys:
+      - ariel.*
+      - logbook.*
+  facility-knowledge:
+    label: Facility knowledge
+    meaning: >-
+      The facility documents, graph and simulation models the agent answers
+      from.
+    scope: deployment
+    change_by: profile
+    agent_may_change: true
+    safety: false
+    takes_effect: rebuild
+    keys:
+      - facility_knowledge.*
+      - facility_graph.*
+      - simulation.*
+  simulation-models:
+    label: Simulation models
+    meaning: >-
+      Which simulation models the agent may run, which an access level may
+      narrow or widen for its logins.
+    scope: tier
+    change_by: profile
+    agent_may_change: true
+    safety: false
+    takes_effect: rebuild
+    keys:
+      - simulation.models
+  code-execution:
+    label: Code execution
+    meaning: >-
+      How and where the agent's code and scan plans run, and how long they may
+      take.
+    scope: deployment
+    change_by: profile
+    agent_may_change: true
+    safety: false
+    takes_effect: rebuild
+    keys:
+      - execution.*
+      - python_executor.*
+      - bluesky.*
+  access-and-logins:
+    label: Access and logins
+    meaning: >-
+      Who gets a shell, which login is the admin's, the address they are
+      reached on, and who may open each application panel.
+    scope: tier
+    change_by: profile
+    agent_may_change: false
+    safety: true
+    takes_effect: rebuild
+    keys:
+      - web_terminal.*
+      - deployment.bind_address
+      - web.terminal
+      - web.config_panel.enabled
+      - web.allow_runtime_panels
+      - web.panels.<app-panel>.access
+      - web.panels.<app-panel>.agent_routes
+      - web.panels.<app-panel>.confirm_routes
+  login-service:
+    label: Login service
+    meaning: >-
+      How people sign in to a multi-user deployment, the tier each login gets,
+      and what the landing page shows.
+    scope: deployment
+    change_by: profile
+    agent_may_change: true
+    safety: false
+    takes_effect: rebuild
+    keys:
+      - modules.web_terminals.*
+  workspace:
+    label: Workspace
+    meaning: >-
+      The web interface: its panels, theme, tour, feedback and the control-room
+      displays the assistant opens.
+    scope: tier
+    change_by: profile
+    agent_may_change: true
+    safety: false
+    takes_effect: rebuild
+    keys:
+      - web.*
+      - phoebus.*
+      - screen_capture.*
+  services-and-network:
+    label: Services and network
+    meaning: >-
+      Which services run beside the assistant, the images they run from, and
+      the ports and names they are reached by.
+    scope: deployment
+    change_by: profile
+    agent_may_change: true
+    safety: false
+    takes_effect: rebuild
+    keys:
+      - services.*
+      - images.*
+      - registry.*
+      - prebuilt_images
+      - compose_up_timeout
+      - web_terminal_ready_timeout
+      - container_runtime
+      - deployed_services
+      - deployment.*
+      - deploy.*
+      - offline
+      - dispatch.*
+      - artifact_server.*
+      - modules.*
+      - claude_code.cli_version
+    exempts_unlisted:
+      - path: web_terminal.port
+        reason: >-
+          Moves the terminal to another port on the same interface; it widens
+          no one's reach.
+  data-locations:
+    label: Data locations
+    meaning: >-
+      Where the agent's data and the framework's files live; the areas the
+      agent may write to are worked out from them.
+    scope: deployment
+    change_by: profile
+    agent_may_change: false
+    safety: true
+    takes_effect: rebuild
+    keys:
+      - agent_data.*
+      - file_paths.*
+      - simulation.state_dir
+  records-and-housekeeping:
+    label: Records and housekeeping
+    meaning: >-
+      What the deployment records about each session, how long it keeps it,
+      and the health checks it runs.
+    scope: deployment
+    change_by: profile
+    agent_may_change: true
+    safety: false
+    takes_effect: rebuild
+    keys:
+      - agent_record.*
+      - health.*
+      - system.*
+      - cli.*
+      - provenance.*
+  diagnostics:
+    label: Diagnostics
+    meaning: >-
+      Extra output that helps find a fault; it changes nothing the agent may do.
+    scope: deployment
+    change_by: profile
+    agent_may_change: true
+    safety: false
+    takes_effect: rebuild
+    keys:
+      - hooks.debug
+  applications:
+    label: Applications
+    meaning: >-
+      What each added application and facility tool server brings: its tools,
+      the confirmations they ask for and their approvals.
+    scope: tier
+    change_by: build
+    agent_may_change: true
+    safety: false
+    takes_effect: rebuild
+    keys:
+      - apps.*
+      - mcp_servers.*
+  identity-and-layout:
+    label: Identity and layout
+    meaning: >-
+      The deployment's name and where its build and project files sit.
+    scope: deployment
+    change_by: profile
+    agent_may_change: true
+    safety: false
+    takes_effect: rebuild
+    keys:
+      - project_name
+      - build_dir
+      - project_root
+      - registry_path
+      - application.*

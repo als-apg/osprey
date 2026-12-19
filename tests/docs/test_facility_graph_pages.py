@@ -333,12 +333,10 @@ def _catalog_names() -> set[str]:
 
 
 def _rule_names(page: str) -> list[str]:
-    from osprey.cli.templates.manifest import _MANIFEST_CATEGORY_PREFIX
-
     names = []
     for block in _code_blocks(page, "yaml"):
         selection = yaml.safe_load(block)
-        names += [f"{_MANIFEST_CATEGORY_PREFIX['rules']}{rule}" for rule in selection["rules"]]
+        names += [f"rules/{rule}" for rule in selection["rules"]]
     return names
 
 
@@ -349,25 +347,26 @@ def _scaffold_targets(page: str) -> list[str]:
 
 
 def test_the_rules_list_names_catalog_rules() -> None:
-    names = _rule_names(RULES_PAGE.read_text(encoding="utf-8"))
-    assert names == ["rules/test-ioc-safety"]
-    assert set(names) <= _catalog_names()
+    page = RULES_PAGE.read_text(encoding="utf-8")
+    # No profile selects a rule, so the page shows no `rules:` selection; the
+    # test-IOC text it describes is a packaged skill.
+    assert _rule_names(page) == []
+    assert "``test-ioc-safety`` is a packaged skill" in page
+    assert "skills/test-ioc-safety" in _catalog_names()
 
 
 def test_every_scaffold_target_is_a_catalog_name() -> None:
     page = RULES_PAGE.read_text(encoding="utf-8")
     targets = _scaffold_targets(page)
-    assert {"rules/safety", "output-styles/control-operator"} <= set(targets)
+    assert {"rules/safety", "rules/identity"} <= set(targets)
     assert set(targets) <= _catalog_names(), sorted(set(targets) - _catalog_names())
-    assert "(``claude-md``)" in page
-    assert "claude-md" in _catalog_names()
+    # Verify-first is the identity piece's: no claimed CLAUDE.md carries it.
+    assert "claude-md" not in page
 
 
 def test_a_misspelled_rule_or_target_is_caught() -> None:
-    page = RULES_PAGE.read_text(encoding="utf-8")
-    assert not set(_rule_names(page.replace("- test-ioc-safety", "- test-ioc"))) <= (
-        _catalog_names()
-    )
+    misspelled = ".. code-block:: yaml\n\n   rules:\n     - test-ioc\n"
+    assert not set(_rule_names(misspelled)) <= _catalog_names()
     assert not set(_scaffold_targets("osprey scaffold claim rules/saftey")) <= _catalog_names()
 
 

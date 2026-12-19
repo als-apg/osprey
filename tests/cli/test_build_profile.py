@@ -779,11 +779,11 @@ class TestEnvironmentValidation:
 
 # ── config: claude_code.permissions — refused shapes and spellings ────
 #
-# The build composes these lists in three places (the settings.json render,
-# `build_cmd._profile_setup_patch_capable`, and
-# `profile_conventions.is_setup_patch_capable`), and a value that is not a list
-# of strings makes them disagree in BOTH directions at once. So the profile is
-# refused rather than guessed at, and each reader may then assume a list.
+# The build composes these lists in more than one place (the settings.json
+# render and `profile_conventions.is_setup_patch_capable`), and a value that is
+# not a list of strings makes them disagree in BOTH directions at once. So the
+# profile is refused rather than guessed at, and each reader may then assume a
+# list.
 
 
 SETUP_PATCH = "mcp__osprey_workspace__setup_patch"
@@ -866,13 +866,13 @@ def test_a_well_shaped_permission_list_parses() -> None:
 
 
 def test_a_config_block_spelling_claude_code_both_ways_is_refused() -> None:
-    """The privilege bug this closes.
+    """One profile, two verdicts, refused.
 
     `config_update_fields` sets each dotted path verbatim, so a bare
     `claude_code` key applied after a dotted one REPLACES the whole subtree: this
     profile renders a config.yml carrying the deny and NO remove_deny — its
-    settings.json denies the tool — while `_profile_setup_patch_capable` unions
-    both spellings, reads the lift, and chowns build/config.yml to the agent.
+    settings.json denies the tool — while a reader that unions both spellings
+    reads the lift and calls the render capable.
     """
     with pytest.raises(BuildProfileError) as excinfo:
         _parse_profile(

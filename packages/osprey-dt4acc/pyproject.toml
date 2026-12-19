@@ -1,0 +1,72 @@
+[build-system]
+# setuptools-scm >= 9.2 for `scm.git.describe_command` below (the 8.x line hatch-vcs
+# still admits has no `scm` table and refuses the keyword).
+requires = ["hatchling", "hatch-vcs", "setuptools-scm>=9.2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "osprey-dt4acc"
+dynamic = ["version"]
+description = "A dt4acc-lib simulation engine for the OSPREY virtual accelerator"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "BSD-3-Clause"}
+# dt4acc-lib is not a dependency: it is GPL-3.0, so a machine that runs the
+# engine declares it beside the package, and the package imports `dt4acc_lib`
+# only inside the functions that solve. The connectors and facility floors are
+# the releases whose engine contract and build refusals the engine uses; pyAT
+# reads the deck, at the floor the framework states; numpy is bounded by the
+# image it runs in.
+dependencies = [
+    "osprey-connectors>=2026.12.4",
+    "osprey-facility>=2026.12.5",
+    "accelerator-toolbox>=0.8.0",
+    "numpy",
+]
+
+[project.urls]
+Repository = "https://github.com/als-apg/osprey"
+Issues = "https://github.com/als-apg/osprey/issues"
+
+# The engine a facility build reaches by the name `dt4acc`; the module carries
+# every name of the plug-in contract (`osprey_connectors.simulation.engines`).
+[project.entry-points."osprey_connectors.simulation.engines"]
+dt4acc = "osprey_dt4acc.engine"
+
+[tool.hatch.version]
+source = "vcs"
+# The package is not published and has no release tags. `root` climbs to the
+# repository; the describe glob matches no tag there, so every build is
+# 0.0.postN+g…, and the framework's `v*` tags never number it.
+raw-options = { root = "../..", version_scheme = "post-release", scm = { git = { describe_command = "git describe --dirty --tags --long --abbrev=40 --match osprey-dt4acc-v2[0-9][0-9][0-9].*" } } }
+
+[tool.hatch.build.hooks.vcs]
+version-file = "src/osprey_dt4acc/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/osprey_dt4acc"]
+
+# Repository workflow, not package content: the package's checks module, which
+# only the repository's check command reads.
+[tool.hatch.build.targets.sdist]
+exclude = ["repo_checks.py"]
+
+# Groups, not extras, so they never reach the wheel's metadata or the
+# deployment's constraint export. `dev` is the package suite's test
+# dependencies; `uv sync --package osprey-dt4acc` installs it. `lib` is the
+# dt4acc-lib version the engine is tested with, installed only on request
+# (`uv sync --package osprey-dt4acc --group lib`); a machine states the same
+# pin in its `simulation/engines.yaml`.
+[dependency-groups]
+dev = [
+    "pytest",
+    "pytest-timeout",
+    "pytest-xdist",
+]
+lib = ["dt4acc-lib==2.0.0a1"]
+
+# Read by the package's own lane; a run from the repository root uses the root's.
+[tool.pytest.ini_options]
+addopts = "-ra -v --tb=short --strict-markers --color=yes"
+testpaths = ["tests"]
+tmp_path_retention_policy = "failed"

@@ -81,6 +81,7 @@ export const TOOL_PHRASES = Object.freeze({
   // Workspace project setup and session record.
   setup_inspect: 'inspecting the project setup',
   setup_patch: 'changing the project setup',
+  draft_setting_change: 'drafting a settings change',
   session_log: 'writing to the session log',
 
   // Plan queue (bluesky).

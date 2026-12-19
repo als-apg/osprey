@@ -8,6 +8,7 @@ without a container runtime.
 
 from __future__ import annotations
 
+import json
 import logging
 import subprocess
 import time
@@ -732,7 +733,6 @@ def _web_terminals_config(image_source: str, **web_terminals_overrides) -> dict:
         "web": {
             "terminal": True,
             "config_panel": {"enabled": True},
-            "scaffold_gallery": {"write_enabled": True},
         },
         "modules": {"web_terminals": web_terminals},
     }
@@ -3633,7 +3633,9 @@ def test_the_seed_is_requested_of_the_archive_job_with_what_the_start_resolved(
         **ARCHIVER_CONFIG["va_archiver"],
         "waveform_max_elements": 500_000,
         "waveform_oversize": "omit",
-        "waveform_cadence_sec": None,
+        "waveform_reduced_elements": None,
+        "waveform_reduced_cadence_sec": None,
+        "waveform_reduce_images": False,
     }
     assert request["compression"] == "zstd"
     assert (request["names"], request["anchor_s"]) == ([], None)
@@ -3969,6 +3971,34 @@ def test_the_seed_state_is_the_channel_set_of_the_render_s_simulator_view(tmp_pa
     with archive_job.open_archive(tmp_path, names, anchor_s) as archive:
         assert archive.addresses == addresses
         assert archive.series("SR:BPM1:X", [1_760_000_000.0]) == [0.5]
+
+
+def test_the_seed_state_leaves_out_the_channel_that_counts_a_stream(tmp_path):
+    """A channel whose seed states ``counts`` is no part of the seeded history,
+    and the start fingerprints the set the archive job's composite archives."""
+    from osprey.simulation import archive_job
+    from tests._simulator_view import write_texture_view
+
+    view = write_texture_view(
+        tmp_path / "build",
+        {"CAM1:image": {}, "CAM1:count": {"value_type": "int"}, "SR:BPM1:X": {"nominal": 0.5}},
+    )
+    variables = json.loads((view / "variables.json").read_text(encoding="utf-8"))
+    for channel in variables["channels"]:
+        if channel["address"] == "CAM1:image":
+            channel.update(value_type="waveform", shape=[4])
+    (view / "variables.json").write_text(json.dumps(variables), encoding="utf-8")
+    seeds = json.loads((view / "seeds.json").read_text(encoding="utf-8"))
+    seeds["seeds"]["CAM1:image"] = {"nominal": [1.0, 2.0, 3.0, 4.0], "stream": {"rate_hz": 1.0}}
+    seeds["seeds"]["CAM1:count"] = {"counts": "CAM1:image"}
+    (view / "seeds.json").write_text(json.dumps(seeds), encoding="utf-8")
+    (tmp_path / "build" / "config.yml").write_text("{}\n")
+
+    addresses, names, anchor_s = container_lifecycle._archive_seed_state({}, tmp_path)
+
+    assert addresses == ["CAM1:image", "SR:BPM1:X"]
+    with archive_job.open_archive(tmp_path, names, anchor_s) as archive:
+        assert archive.addresses == addresses
 
 
 def test_the_seed_state_refuses_a_render_without_a_simulator_view(tmp_path):

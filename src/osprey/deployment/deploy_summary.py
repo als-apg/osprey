@@ -91,6 +91,8 @@ _HTTP_SERVICES = {
     "bluesky-web",
     "optimizer",
     "optimizer-web",
+    "change-proposals",
+    "live-switches",
 }
 
 # What each port of a multi-port service IS: the word a merged row puts in front
@@ -146,6 +148,8 @@ _SERVICE_SLOTS = {
     "virtual-accelerator": "va_standin",
     "live-standin": "va_standin",
     "model-solver": "model_solver",
+    "change-proposals": "change_proposals",
+    "live-switches": "live_switches",
     GRAPHDB_SERVICE_NAME: "graphdb_bolt",
     "postgresql": "postgres",
     "mongodb": "mongo",

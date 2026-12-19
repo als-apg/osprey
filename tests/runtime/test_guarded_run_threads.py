@@ -1,7 +1,7 @@
 """One run lock per process: a thread the run starts runs under it.
 
 The lock a process holds is the process's, kept in one place behind one lock
-(:mod:`osprey.runtime._run_state`). A thread that asks again is busy, a caller
+(the run state of :mod:`osprey_connectors.run_lock`). A thread that asks again is busy, a caller
 that joins runs under the hold, and a fork is ordered against the lock's entry
 and release. The pins below hold the run-state lock to system calls only, so a
 fork may wait for it. Threads are ordered by ``threading.Event`` and joined
@@ -21,10 +21,9 @@ from typing import Any
 
 import pytest
 
-import osprey.runtime._run_state as _run_state
-import osprey.runtime.guarded_run as guarded_run
+import osprey_connectors.run_lock as run_lock
 from osprey.runtime import ENV_CONTROL_TARGET
-from osprey.runtime.guarded_run import LOCK_FILE_NAME, OspreyRunBusy, lock
+from osprey_connectors.run_lock import LOCK_FILE_NAME, OspreyRunBusy, lock
 from tests import _guarded_run as fixtures
 from tests._guarded_run import (
     fresh_run_state,  # noqa: F401 - used through pytestmark
@@ -89,18 +88,18 @@ def test_a_run_on_the_main_thread_joins_a_hold_a_helper_thread_took() -> None:
     thread = _Thread(holder)
     try:
         assert taken.wait(TIMEOUT_S)
-        hold = _run_state.STATE.hold
+        hold = run_lock._STATE.hold
         with lock(None, join=True) as directory:
-            assert _run_state.STATE.hold is hold
+            assert run_lock._STATE.hold is hold
             with pytest.raises(OspreyRunBusy):
                 with lock(None):
                     pytest.fail("a second run without join is busy")
-        assert _run_state.STATE.hold is hold, "the join released nothing"
+        assert run_lock._STATE.hold is hold, "the join released nothing"
         assert _holder(directory) is not None
     finally:
         release.set()
     assert thread.join() is None
-    assert _run_state.STATE.hold is None
+    assert run_lock._STATE.hold is None
 
 
 def test_a_thread_asking_for_the_lock_is_busy_like_any_second_run() -> None:
@@ -148,15 +147,15 @@ def _bound_by_import(tree: ast.Module) -> list[str]:
         for node in ast.walk(tree)
         if isinstance(node, ast.ImportFrom)
         for alias in node.names
-        if alias.name in {"STATE", "LOCK"}
+        if alias.name in {"_STATE", "_LOCK"}
     ]
 
 
 def test_the_run_state_is_the_hold_alone_and_no_module_binds_it() -> None:
-    assert [f.name for f in _run_state.RunState.__dataclass_fields__.values()] == ["hold"]
-    assert _context_vars(_tree(guarded_run)) == []
-    assert _bound_by_import(_tree(guarded_run)) == []
-    assert _bound_by_import(ast.parse("from osprey.runtime._run_state import LOCK")) == ["LOCK"]
+    assert [f.name for f in run_lock._RunState.__dataclass_fields__.values()] == ["hold"]
+    assert _context_vars(_tree(run_lock)) == []
+    assert _bound_by_import(_tree(run_lock)) == []
+    assert _bound_by_import(ast.parse("from osprey_connectors.run_lock import _LOCK")) == ["_LOCK"]
 
 
 def test_the_pyaml_run_is_one_module_state_and_no_context_variable_decides() -> None:
@@ -179,7 +178,7 @@ def test_the_pyaml_run_is_one_module_state_and_no_context_variable_decides() -> 
     assert {"_RUN", "_GUARD"} <= assigned
 
 
-#: The callees a ``with _run_state.LOCK:`` body may call: system calls and the
+#: The callees a ``with _LOCK:`` body may call: system calls and the
 #: module's own helpers that make only system calls.
 _UNDER_LOCK = frozenset(
     {
@@ -195,7 +194,7 @@ _UNDER_LOCK = frozenset(
         "_read_holder",
         "_write_holder",
         "_utc_now",
-        "_run_state.Hold",
+        "_Hold",
         "OspreyRunBusy",
         "GuardedRunDirError",
         "RuntimeError",
@@ -209,16 +208,11 @@ def _callee(node: ast.Call) -> str:
 
 
 def _is_state_lock(node: ast.expr) -> bool:
-    return (
-        isinstance(node, ast.Attribute)
-        and node.attr == "LOCK"
-        and isinstance(node.value, ast.Name)
-        and node.value.id == "_run_state"
-    )
+    return isinstance(node, ast.Name) and node.id == "_LOCK"
 
 
 def _calls_under_the_lock(tree: ast.Module) -> list[str]:
-    """Every callee of a call inside a ``with _run_state.LOCK:`` body outside :data:`_UNDER_LOCK`."""
+    """Every callee of a call inside a ``with _LOCK:`` body outside :data:`_UNDER_LOCK`."""
     found = []
     for node in ast.walk(tree):
         if isinstance(node, ast.With) and any(_is_state_lock(i.context_expr) for i in node.items):
@@ -234,11 +228,11 @@ def _calls_under_the_lock(tree: ast.Module) -> list[str]:
 
 
 def test_only_system_calls_run_under_the_run_state_lock() -> None:
-    assert _calls_under_the_lock(_tree(guarded_run)) == []
+    assert _calls_under_the_lock(_tree(run_lock)) == []
 
 
 def test_a_deployment_lookup_under_the_run_state_lock_is_seen() -> None:
-    synthetic = ast.parse("with _run_state.LOCK:\n    root = _repo_root()\n    os.close(3)\n")
+    synthetic = ast.parse("with _LOCK:\n    root = _repo_root()\n    os.close(3)\n")
 
     assert _calls_under_the_lock(synthetic) == ["_repo_root"]
 
@@ -248,7 +242,7 @@ def _function(tree: ast.Module, name: str) -> ast.FunctionDef:
 
 
 def test_a_release_unlocks_before_it_forgets_the_hold_and_closes_after() -> None:
-    release = _function(_tree(guarded_run), "_release")
+    release = _function(_tree(run_lock), "_release")
     unlock = next(
         n.lineno
         for n in ast.walk(release)
@@ -275,7 +269,7 @@ def test_a_release_unlocks_before_it_forgets_the_hold_and_closes_after() -> None
 
 
 def test_the_fork_hooks_spell_the_lock_at_use_and_the_child_never_unlocks() -> None:
-    tree = _tree(guarded_run)
+    tree = _tree(run_lock)
     (register,) = [
         n for n in ast.walk(tree) if isinstance(n, ast.Call) and _callee(n) == "os.register_at_fork"
     ]
@@ -285,8 +279,12 @@ def test_the_fork_hooks_spell_the_lock_at_use_and_the_child_never_unlocks() -> N
     assert hooks["after_in_child"] == "_drop_held_locks_in_child"
     for name in hooks.values():
         function = _function(tree, name)
-        names = [n.id for n in ast.walk(function) if isinstance(n, ast.Name)]
-        assert "LOCK" not in names, f"{name} binds the run-state lock"
+        local = [
+            n.id
+            for n in ast.walk(function)
+            if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
+        ]
+        assert "_LOCK" not in local, f"{name} binds the run-state lock"
     for name in (hooks["before"], hooks["after_in_parent"]):
         assert any(_is_state_lock(n) for n in ast.walk(_function(tree, name))), name
     child = _function(tree, hooks["after_in_child"])
@@ -302,7 +300,7 @@ def test_a_fresh_run_state_replaces_the_lock_and_the_state() -> None:
         for n in ast.walk(reset)
         if isinstance(n, ast.Call)
         and _callee(n) == "monkeypatch.setattr"
-        and ast.unparse(n.args[0]) == "_run_state"
+        and ast.unparse(n.args[0]) == "run_lock"
     }
 
-    assert replaced == {"LOCK", "STATE"}
+    assert replaced == {"_LOCK", "_STATE"}

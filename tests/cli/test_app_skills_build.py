@@ -30,6 +30,10 @@ KNOB: dict[str, Any] = with_contract(
 SKILL_MD = "---\nname: knob-tune\ndescription: Tune the knob.\n---\n\nTurn it gently.\n"
 
 
+# Every login but the quiet one shows the application.
+SHOWN = ["host", "tier:readwrite", "tier:readonly", "tier:admin", "tier:asker"]
+
+
 def _skill_dir(repo: Path, skill: str) -> Path:
     return repo / "apps" / "knob" / "skills" / skill
 
@@ -54,10 +58,9 @@ def skills_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
     stray.mkdir(parents=True)
     (stray / "SKILL.md").write_text("---\nname: knob-stray\ndescription: d\n---\n", "utf-8")
     with (repo / "profile.yml").open("a", encoding="utf-8") as profile:
-        profile.write("\n" + yaml.safe_dump({"apps": {"knob": {}}}, sort_keys=False))
+        profile.write("\n" + yaml.safe_dump({"apps": {"knob": {"shown": SHOWN}}}, sort_keys=False))
     (repo / "tiers" / "quiet.yml").write_text(
-        "name: Quiet\nconfig:\n  control_system.writes: asked\napps:\n  knob:\n    shown: false\n",
-        encoding="utf-8",
+        "name: Quiet\nconfig:\n  control_system.writes: asked\n", encoding="utf-8"
     )
     (repo / "tiers" / "asker.yml").write_text(
         "name: Asker\nconfig:\n  control_system.writes: asked\n", encoding="utf-8"

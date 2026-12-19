@@ -37,6 +37,7 @@ def _hook_config(entry: Any = ENTRY) -> dict[str, Any]:
     """A render that offers the tool the way the registry does: asked for, not a write."""
     return {
         "server_prefixes": ["mcp__share__"],
+        "framework_prefixes": [],
         "approval_prefixes": ["mcp__share__"],
         "write_tools": [],
         "facility_write_tools": [],

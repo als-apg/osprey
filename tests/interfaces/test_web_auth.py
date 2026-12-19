@@ -1737,6 +1737,11 @@ _EXPECTED_PANEL_ROUTES = {
     # The trigger hook's door. Reading and answering flags stay operator tier.
     ("POST", "/api/watchdog/prompt"),
     ("POST", "/api/focus"),
+    # The draft tool's two ways in: stage one judged line in its own login's
+    # tray, and list the rows that login may propose. Everything else under the
+    # settings-changes prefix stays operator tier.
+    ("POST", "/api/settings-changes/draft-line"),
+    ("GET", "/api/settings-changes/draftable"),
     # The proxy hop to the event dispatcher's MCP transport — the one entry
     # that is not panel arrangement. Its own properties are pinned below;
     # listing it here keeps this set an exhaustive statement of the tier.
@@ -1754,6 +1759,10 @@ _EXPECTED_PANEL_HOP_ROUTES = {
     ("DELETE", "/panel/canopy/mcp"),
 }
 
+#: A note handle and a topic-note handle in the form the note routes take.
+_NOTE_HANDLE = "0" * 64 + ":0"
+_TOPIC_NOTE_HANDLE = "topic:" + "0" * 64
+
 #: Routes that must stay operator-only. Each is a real route in the tree (see
 #: ``web_terminal/routes/`` and ``artifacts/app.py``) picked because a panel
 #: token reaching it would be an escalation: config writes, scaffold creation,
@@ -1770,8 +1779,9 @@ _EXPECTED_OPERATOR_ROUTES = [
     ("POST", "/api/scaffold/untracked/register"),
     ("GET", "/api/claude-memory"),
     ("POST", "/api/claude-memory"),
-    ("PUT", "/api/claude-memory/CLAUDE.md"),
-    ("DELETE", "/api/claude-memory/CLAUDE.md"),
+    ("PUT", f"/api/claude-memory/{_NOTE_HANDLE}"),
+    ("DELETE", f"/api/claude-memory/{_NOTE_HANDLE}"),
+    ("DELETE", f"/api/claude-memory/{_TOPIC_NOTE_HANDLE}"),
     ("POST", "/api/chat"),
     ("POST", "/api/terminal/posture"),
     ("GET", "/api/terminal/posture"),
@@ -1812,6 +1822,19 @@ _EXPECTED_OPERATOR_ROUTES = [
     ("GET", "/ws/operator"),
     ("DELETE", "/api/artifacts/abc"),
     ("GET", "/api/artifacts"),
+    # The person's own tray acts: listing and removing a staged line, sending,
+    # withdrawing, the sent requests and clearing finished lines. The draft
+    # tool stages and discovers only; it never sends or withdraws.
+    ("GET", "/api/settings-changes/draft"),
+    ("DELETE", "/api/settings-changes/draft/approval.tools.channel_read"),
+    ("POST", "/api/settings-changes/send"),
+    ("POST", "/api/settings-changes/withdraw"),
+    ("GET", "/api/settings-changes/mine"),
+    ("POST", "/api/settings-changes/clear-finished"),
+    # Exact match: no other spelling under the prefix is opened.
+    ("POST", "/api/settings-changes/draft-line/"),
+    ("PUT", "/api/settings-changes/draft-line"),
+    ("POST", "/api/settings-changes/draftable"),
 ]
 
 

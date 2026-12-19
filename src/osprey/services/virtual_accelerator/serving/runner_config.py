@@ -33,7 +33,9 @@ stands in for.
 
 :func:`fast_addresses` and :func:`event_addresses` name the channels the view
 says refresh ``fast`` and ``event``, which timed passes publish beside the
-global tick; a view with neither runs no timed pass at all.
+global tick. :func:`stream_addresses` names the waveforms whose seed states
+``stream`` and the channels that count their posts; the timed passes post those
+too. A view with none of the three runs no timed pass at all.
 
 :func:`setting_records`, :func:`write_records` and :func:`pass_readback` name
 what a write pass reads back. A physics setting reaches its own model alone, and
@@ -61,6 +63,7 @@ from osprey_connectors.simulation.view import (
     PERIODIC,
     PERIODIC_SERVER_HEALTH,
     REFRESH,
+    SEEDS_FILE,
     SETPOINT,
 )
 
@@ -79,6 +82,7 @@ __all__ = [
     "periodic_addresses",
     "server_health_addresses",
     "setting_records",
+    "stream_addresses",
     "write_records",
 ]
 
@@ -257,6 +261,34 @@ def event_addresses(view: SimulatorView) -> frozenset[str]:
         The bound addresses posted when their engine emits them.
     """
     return _refreshing(view, _EVENT)
+
+
+def stream_addresses(view: SimulatorView) -> tuple[frozenset[str], frozenset[str]]:
+    """The waveforms the view's seeds post at a rate, and the channels that count them.
+
+    Args:
+        view: The simulator view.
+
+    Returns:
+        The addresses of the waveform channels whose seed states ``stream``,
+        and the addresses whose seed states ``counts`` of one of them. Both
+        empty for a view with no such seed.
+    """
+    seeds: Mapping[str, Mapping[str, Any]] = view.document(SEEDS_FILE).get("seeds") or {}
+    channels = frozenset(view.channels())
+    streams = frozenset(
+        address
+        for address, seed in seeds.items()
+        if seed.get("stream")
+        and address in channels
+        and view.channel(address).value_type == _WAVEFORM
+    )
+    counters = frozenset(
+        address
+        for address, seed in seeds.items()
+        if seed.get("counts") in streams and address in channels
+    )
+    return streams, counters
 
 
 def setting_records(view: SimulatorView) -> dict[str, frozenset[str]]:

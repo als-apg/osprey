@@ -69,11 +69,13 @@ both are imported by :func:`main`.
 from __future__ import annotations
 
 import contextlib
+import inspect
 import json
 import logging
 import os
 import signal
 import sys
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -366,8 +368,11 @@ def main() -> None:
     step_clock = StepClock(step_s=tick_interval_s)
 
     # The served machine evolves: the runner's timed passes advance it between
-    # ticks at the fast period.
-    composite = Composite(
+    # ticks at the fast period, and post each waveform whose seed states a
+    # stream at its rate. An osprey-connectors whose composite takes no
+    # ``streams`` posts none.
+    build = partial(
+        Composite,
         view,
         state_dir=state_dir,
         instance=instance,
@@ -375,6 +380,8 @@ def main() -> None:
         evolve=True,
         read_clock=step_clock,
     )
+    posts_streams = "streams" in inspect.signature(Composite).parameters
+    composite = build(streams=True) if posts_streams else build()
     step_clock.follow(composite, view.scenarios(), state_dir=state_dir)
 
     # The runner module reaches the Channel Access server extension at import.

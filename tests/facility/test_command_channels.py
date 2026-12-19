@@ -129,7 +129,8 @@ def test_the_write_guard_refuses_a_built_document_of_another_version(
     """The same marks under a ``/3`` header fire nothing: the guard names the rebuild."""
     import osprey.channel_roster.sources as sources
     import osprey_connectors.workspace as workspace
-    from osprey.runtime.guarded_run import OspreyWriteRefused, _facility_commands
+    from osprey.runtime.guarded_run import _facility_commands
+    from osprey_connectors.run_lock import OspreyWriteRefused
     from tests._facility_file import write_facility_document
 
     document = built_document(tmp_path, _tree())[0]

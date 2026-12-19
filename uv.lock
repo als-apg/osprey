@@ -29,12 +29,13 @@ resolution-markers = [
 [options.exclude-newer-package]
 lume-pyat = "2026-09-18T00:00:00Z"
 accelerator-middle-layer-apg = "2026-12-16T00:00:00Z"
-lume-pva-apg = "2026-12-17T00:00:00Z"
+lume-pva-apg = "2026-12-18T00:00:00Z"
 asyncua = "2026-12-03T00:00:00Z"
 
 [manifest]
 members = [
     "osprey-connectors",
+    "osprey-dt4acc",
     "osprey-facility",
     "osprey-framework",
     "osprey-optimizer",
@@ -1792,6 +1793,20 @@ wheels = [
 ]
 
 [[package]]
+name = "dt4acc-lib"
+version = "2.0.0a1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "accelerator-toolbox" },
+    { name = "jsons" },
+    { name = "transitions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/22/c6/cf18dc938328b56da13aaa062d7de765b9925ea36f2586083928645a3366/dt4acc_lib-2.0.0a1.tar.gz", hash = "sha256:df69ee1c0d2d0440721c526b15ec4669d1e788fd14fd9cae850a23533aa0e844", size = 63912, upload-time = "2026-12-01T16:36:06.402Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/61/23/18743eb25466246c018d918a85f281dcc5d4053956a4fed8dda07764e7fe/dt4acc_lib-2.0.0a1-py3-none-any.whl", hash = "sha256:cc1cdfd540bce8ef6f6057e02e142a7366588f7a2b0543fa1e8281ed28260b6c", size = 68699, upload-time = "2026-12-01T16:36:05.211Z" },
+]
+
+[[package]]
 name = "duckdb"
 version = "1.5.4"
 source = { registry = "https://pypi.org/simple" }
@@ -3527,6 +3542,18 @@ wheels = [
 ]
 
 [[package]]
+name = "jsons"
+version = "1.6.3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "typish" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/ef/38/c1c4e06725568c21b2cdab96f95450caa257b73aac90f8041af18756f3bf/jsons-1.6.3.tar.gz", hash = "sha256:cd5815c7c6790ae11c70ad9978e0aa850d0d08a643a5105cc604eac8b29a30d7", size = 39884, upload-time = "2022-06-09T19:52:01.861Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/9a/22/e18585ccbf9f8c42f8c26435df0e551a924aae33488227eb686876d0bffd/jsons-1.6.3-py3-none-any.whl", hash = "sha256:f07f8919316f72a3843c7ca6cc6c900513089f10092626934d1bfe4b5cf15401", size = 60701, upload-time = "2022-06-09T19:51:59.266Z" },
+]
+
+[[package]]
 name = "jsonschema"
 version = "4.26.0"
 source = { registry = "https://pypi.org/simple" }
@@ -4157,15 +4184,15 @@ wheels = [
 
 [[package]]
 name = "lume-pva-apg"
-version = "0.2.1"
+version = "0.2.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "lume-base" },
     { name = "numpy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/9b/03/a83eb30dfff470a763d92e8c64af3caa886672193d51392ccaf5dcba0e07/lume_pva_apg-0.2.1.tar.gz", hash = "sha256:9aeec8e437fe4a02d32d7de7eded30d993ddcfd3048b0aca8685dbd04acd9a3a", size = 145381, upload-time = "2026-12-16T21:19:13.529Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/cd/77/e12fb22457825ba433f14b47947cd2eaf67ad764a961cf11ebd13ccccd09/lume_pva_apg-0.2.2.tar.gz", hash = "sha256:264eb2db4f89ae6be44db7be43bb77c84c58766d83cb308c914aa93829c3f9cd", size = 157499, upload-time = "2026-12-17T15:14:52.858Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/64/10/575c9ac0d66c29560f56c8992ff2cde768c772d3e9e46cf3aee9b0b65a6a/lume_pva_apg-0.2.1-py3-none-any.whl", hash = "sha256:97b791f5b7b3cf4c1f6c1d5f1392677926bd38684029b16ec5001cd288ac7574", size = 118436, upload-time = "2026-12-16T21:19:12.266Z" },
+    { url = "https://files.pythonhosted.org/packages/51/7c/ad41fe479e0359536527be3e26e8ad4a1321b6c76abd41ae916e64fabd03/lume_pva_apg-0.2.2-py3-none-any.whl", hash = "sha256:a269fd74722caf0d0decca2af15f258f3d25ed93cdf8719b04e7d095789c8c26", size = 130647, upload-time = "2026-12-17T15:14:51.647Z" },
 ]
 
 [package.optional-dependencies]
@@ -5510,6 +5537,42 @@ dev = [
 ]
 
 [[package]]
+name = "osprey-dt4acc"
+source = { editable = "packages/osprey-dt4acc" }
+dependencies = [
+    { name = "accelerator-toolbox" },
+    { name = "numpy" },
+    { name = "osprey-connectors" },
+    { name = "osprey-facility" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+    { name = "pytest-timeout" },
+    { name = "pytest-xdist" },
+]
+lib = [
+    { name = "dt4acc-lib" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "accelerator-toolbox", specifier = ">=0.8.0" },
+    { name = "numpy" },
+    { name = "osprey-connectors", editable = "packages/osprey-connectors" },
+    { name = "osprey-facility", editable = "packages/osprey-facility" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "pytest" },
+    { name = "pytest-timeout" },
+    { name = "pytest-xdist" },
+]
+lib = [{ name = "dt4acc-lib", specifier = "==2.0.0a1" }]
+
+[[package]]
 name = "osprey-facility"
 source = { editable = "packages/osprey-facility" }
 dependencies = [
@@ -5775,6 +5838,7 @@ virtual-accelerator = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "osprey-dt4acc" },
     { name = "osprey-panels" },
     { name = "osprey-pyorbit" },
 ]
@@ -5842,7 +5906,7 @@ requires-dist = [
     { name = "linkml", marker = "extra == 'dev'", specifier = "==1.11.1" },
     { name = "litellm", specifier = ">=1.56.0" },
     { name = "lume-base", specifier = "==0.5.0" },
-    { name = "lume-pva-apg", extras = ["ca", "pva"], marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra == 'virtual-accelerator') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'virtual-accelerator')", specifier = "==0.2.1" },
+    { name = "lume-pva-apg", extras = ["ca", "pva"], marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra == 'virtual-accelerator') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'virtual-accelerator')", specifier = "==0.2.2" },
     { name = "lume-pyat", specifier = "==0.2.0" },
     { name = "markdown", specifier = ">=3.5" },
     { name = "markupsafe", specifier = ">=3.0.2" },
@@ -5967,6 +6031,7 @@ provides-extras = ["alarm-state", "all", "ariel", "ariel-proxy", "dev", "docs", 
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "osprey-dt4acc", editable = "packages/osprey-dt4acc" },
     { name = "osprey-panels", editable = "packages/osprey-panels" },
     { name = "osprey-pyorbit", editable = "packages/osprey-pyorbit" },
 ]
@@ -9383,6 +9448,18 @@ wheels = [
 ]
 
 [[package]]
+name = "transitions"
+version = "0.9.3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "six" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/4f/83/9e90f3494057d73c9e6bd8de8488af7c9fa714666ccc2db30fe07d147818/transitions-0.9.3.tar.gz", hash = "sha256:881fb75bb1654ed55d86060bb067f2c716f8e155f57bb73fd444e53713aafec8", size = 1191029, upload-time = "2025-07-02T10:49:03.153Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f4/05/fea3020e90aa378941ff10de8860fb3b1288313c27efd10fa0c476498f7e/transitions-0.9.3-py2.py3-none-any.whl", hash = "sha256:02463248f2b668d86f66636b1e3c9e8de84d93e22915247f4e1aa9ee1cae28aa", size = 112792, upload-time = "2025-07-02T10:49:01.415Z" },
+]
+
+[[package]]
 name = "truststore"
 version = "0.10.4"
 source = { registry = "https://pypi.org/simple" }
@@ -9477,6 +9554,14 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/55/e3/70399cb7dd41c10ac53367ae42139cf4b1ca5f36bb3dc6c9d33acdb43655/typing_inspection-0.4.2.tar.gz", hash = "sha256:ba561c48a67c5958007083d386c3295464928b01faa735ab8547c5692e87f464", size = 75949, upload-time = "2025-10-01T02:14:41.687Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/dc/9b/47798a6c91d8bdb567fe2698fe81e0c6b7cb7ef4d13da4114b41d239f65d/typing_inspection-0.4.2-py3-none-any.whl", hash = "sha256:4ed1cacbdc298c220f1bd249ed5287caa16f34d44ef4e9c3d0cbad5b521545e7", size = 14611, upload-time = "2025-10-01T02:14:40.154Z" },
+]
+
+[[package]]
+name = "typish"
+version = "1.9.3"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/9d/d6/3f56c9c0c12adf61dfcf4ed5c8ffd2c431db8dd85592067a57e8e1968565/typish-1.9.3-py3-none-any.whl", hash = "sha256:03cfee5e6eb856dbf90244e18f4e4c41044c8790d5779f4e775f63f982e2f896", size = 45063, upload-time = "2021-08-05T20:36:28.702Z" },
 ]
 
 [[package]]

@@ -891,9 +891,10 @@ def _check_approved_call(
     this tool call exists, names *tool*, and records every approved field the
     call carries with the same value — whichever approver filed it: a
     ``write_switch`` stamp from the ``allowed`` position is a record like a
-    ``human`` one; the call must carry the target, ``pyaml_measure`` the view
-    digest too (:func:`~osprey.mcp_server.approval_record.required_fields`
-    for a guarded run), and that target must name the guarded-run directory
+    ``human`` one; the call must carry the target, ``pyaml_measure`` and
+    ``pyaml_apply`` the view digest too
+    (:func:`~osprey.mcp_server.approval_record.required_fields` for a guarded
+    run), and that target must name the guarded-run directory
     *control_target* does. Nothing of the stamp reaches the sandbox. The
     record check is :func:`~osprey.mcp_server.approval_record.require_approval_record`;
     the guarded-run target check is this executor's own.
@@ -1073,7 +1074,7 @@ def admission_refusal(code: str, mode: str, tool: str, approved: Mapping[str, st
 
 def _guarded_run_name(target: str) -> str | None:
     """The guarded-run directory name *target* resolves to, ``None`` when it names none."""
-    from osprey.runtime.guarded_run import guarded_run_target
+    from osprey_connectors.run_lock import guarded_run_target
 
     try:
         return guarded_run_target(target)
@@ -1360,7 +1361,7 @@ async def _execute_via_local(
         perimeter_denied_ports=_perimeter_denied_ports(os.environ),
         # The tool _check_approved_call admitted above. The sandbox's lock
         # context names it, and pyAML accepts a write only under a context
-        # that names pyaml_measure.
+        # that names pyaml_measure or pyaml_apply.
         tool=tool,
     )
     wrapped_code = wrapper.create_wrapper(code, execution_folder)

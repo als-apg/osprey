@@ -1,0 +1,3 @@
+{% for name, entry in facility_facts.device_classes | dictsort(case_sensitive=true) %}| {{ ('"' ~ (entry.aliases | join('", "')) ~ '"') if entry.aliases else name }} | `class` level: `{{ name }}` ({{ entry.count }} devices) |
+{% endfor %}{% for place in facility_facts.places if place.names and place.level in facility_facts.hierarchy_levels %}| "{{ place.names | join('", "') }}" | `{{ place.level }}` level: `{{ place.id.split('/') | last }}` |
+{% endfor -%}

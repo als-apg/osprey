@@ -49,6 +49,7 @@ from osprey_connectors_tests._harness import ci_diagnostics
 from osprey_facility import source_tree
 from tests.e2e import refusals
 from tests.e2e.profile_edits import e2e_scenario_pin, set_pairs
+from tests.e2e.project_build import init_and_build
 from tests.e2e.provider import build_model, build_provider
 from tests.e2e.tool_errors import tool_error_count
 
@@ -504,11 +505,10 @@ def init_project(
     init_args.extend(["--set", f"port_base={e2e_port_base()}"])
     if channel_finder_mode is not None:
         init_args.extend(["--set", f"channel_finder_mode={channel_finder_mode}"])
-    _run_osprey("init", init_args, timeout=180)
-    _run_osprey(
-        "build",
-        ["--repo", str(repo), "--skip-deps", "--skip-lifecycle", *(["--dev"] if dev else [])],
-        timeout=300,
+    init_and_build(
+        repo,
+        init_args,
+        build_args=["--skip-deps", "--skip-lifecycle", *(["--dev"] if dev else [])],
     )
 
     assert repo.is_dir(), f"Deployment repo not created: {repo}"
@@ -1625,6 +1625,34 @@ def _harvest_subagent_traces(
                     if matched is not None:
                         matched.result = _result_text(block.get("content"))
                         matched.is_error = bool(block.get("is_error"))
+
+
+#: The tool names the main agent delegates to a subagent with.
+DELEGATION_TOOLS = frozenset({"Agent", "Task"})
+
+
+def subagent_tool_calls(
+    workflow: SDKWorkflowResult, subagent_type: str, tool: str
+) -> tuple[frozenset[str], list[ToolTrace]]:
+    """The main agent's delegations to *subagent_type*, and those subagents' *tool* calls.
+
+    A subagent's tool call carries the ``tool_use_id`` of the delegation that
+    started it as its ``parent_tool_use_id``, so calls made by other subagents
+    delegated in the same turn are left out. Returns the delegation ids and the
+    matching calls in the order they were recorded.
+    """
+    delegations = frozenset(
+        t.tool_use_id
+        for t in workflow.tool_traces
+        if t.name in DELEGATION_TOOLS
+        and t.parent_tool_use_id is None
+        and t.tool_use_id is not None
+        and (t.input or {}).get("subagent_type") == subagent_type
+    )
+    calls = [
+        t for t in workflow.tool_traces if t.name == tool and t.parent_tool_use_id in delegations
+    ]
+    return delegations, calls
 
 
 def print_run_summary(title: str, result: SDKWorkflowResult) -> None:

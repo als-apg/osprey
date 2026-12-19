@@ -43,8 +43,8 @@ optional fourth, `render` — see *The plan's own view* below):
    - `layout` (list of lists of str) — rows of parameter names; the fields of
      one row share a row of the form, the rest follow after.
    - `summary` (list of str) — the one-line readout above the form's footer,
-     as parts like `"{num} points"`: `{name}` is a parameter's value, `{{` and
-     `}}` are literal braces. Shown parts are joined with " · ", a part shows
+     as parts like `"{num} points"`: `{name}` is a parameter's value, and a
+     brace written twice in a row is one literal brace. Shown parts are joined with " · ", a part shows
      once every parameter it names has a value, a list shows as its count.
 
    **Those five keys are the whole dict.** Unknown keys are refused, not

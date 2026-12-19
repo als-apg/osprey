@@ -1855,6 +1855,7 @@ UNIT_LANE_IGNORE_EXEMPTIONS = frozenset(
         "tests/va/test_server_fleet_live.py",
         "tests/va/test_put_kinds_live.py",
         "tests/va/test_put_record_live.py",
+        "tests/va/test_waveform_stream_live.py",
     }
 )
 
@@ -17371,6 +17372,28 @@ def test_every_full_check_is_called_on_ci__mutation_drops_mypy_from_the_batch() 
     assert _checks_missing_from_ci(mutated) == ["mypy: no caller step runs it"]
 
 
+#: The engine packages' public-name checks, each run by the lint step's one batch.
+ENGINE_PUBLIC_NAMES = ("pyorbit-public-names", "dt4acc-public-names")
+
+
+def test_the_lint_step_runs_the_engine_packages_public_names(raw_workflow: dict[str, Any]) -> None:
+    """An engine package's public API is held narrow by its own check; the lint
+    step runs each of them, so a stray export fails the merge, not a later read."""
+    step = _find_named_step(raw_workflow, LINT_JOB, MYPY_STEP)
+    named = {word for call in _check_calls(step) for word in call[1:]}
+    assert set(ENGINE_PUBLIC_NAMES) <= named
+
+
+def test_the_lint_step_runs_the_engine_packages_public_names__mutation_drops_dt4acc() -> None:
+    mutated = _load_raw_workflow()
+    step = _find_named_step(mutated, LINT_JOB, MYPY_STEP)
+    assert step["run"].count(" dt4acc-public-names") == 1, "the batch moved; mutation is stale"
+    step["run"] = step["run"].replace(" dt4acc-public-names", "")
+    with pytest.raises(AssertionError):
+        test_the_lint_step_runs_the_engine_packages_public_names(mutated)
+    assert _checks_missing_from_ci(mutated) == ["dt4acc-public-names: no caller step runs it"]
+
+
 def test_every_full_check_is_called_on_ci__mutation_runs_live_ca_on_every_cell() -> None:
     """Off its venue the check reports that it did not run and exits clean, so
     a step on a macOS cell would be green over nothing."""
@@ -18730,6 +18753,88 @@ def test_the_pyorbit_lane_uploads_the_wheel_it_builds(workflow: dict[str, Any]) 
     assert index > build
     assert upload["with"]["path"] == "dist/osprey_pyorbit-*.whl"
     assert upload["with"]["if-no-files-found"] == "error"
+
+
+# ---------------------------------------------------------------------------
+# The dt4acc engine package's lane: the suite with dt4acc-lib and without the
+# framework, the wheel kept, then the machine fixture with every package.
+# ---------------------------------------------------------------------------
+
+DT4ACC_JOB = "osprey-dt4acc"
+DT4ACC_FIXTURE_TEST = "tests/facility/test_dt4acc_machine_fixture.py"
+
+
+def _dt4acc_steps(wf: dict[str, Any]) -> list[dict[str, Any]]:
+    return _jobs(wf)[DT4ACC_JOB]["steps"]
+
+
+def _dt4acc_step_running(wf: dict[str, Any], needle: str) -> tuple[int, dict[str, Any]]:
+    hits = [
+        (index, step)
+        for index, step in enumerate(_dt4acc_steps(wf))
+        if needle in str(step.get("run", ""))
+    ]
+    assert len(hits) == 1, f"want one {DT4ACC_JOB} step running {needle!r}, got {len(hits)}"
+    return hits[0]
+
+
+def test_the_dt4acc_lane_runs_on_amd64_requires_the_library_and_gates_the_merge(
+    workflow: dict[str, Any],
+) -> None:
+    job = _jobs(workflow)[DT4ACC_JOB]
+    assert job["runs-on"] == "ubuntu-latest"
+    assert job["env"]["OSPREY_DT4ACC_REQUIRE_LIB"] == "1"
+    assert DT4ACC_JOB in _jobs(workflow)[GATE_JOB]["needs"]
+    assert not any("image" in str(step.get("run", "")) for step in _dt4acc_steps(workflow))
+
+
+def test_the_dt4acc_lane_runs_the_suite_with_the_library_and_without_the_framework(
+    workflow: dict[str, Any],
+) -> None:
+    sync, step = _dt4acc_step_running(workflow, "--package osprey-dt4acc --group lib")
+    assert "uv sync --locked --package osprey-dt4acc --group lib" in step["run"]
+    refuse, step = _dt4acc_step_running(workflow, "find_spec")
+    for held in ("'osprey'", "'osprey-framework'"):
+        assert held in step["run"], held
+    host, step = _dt4acc_step_running(workflow, "pytest -c packages/osprey-dt4acc/pyproject.toml")
+    assert "packages/osprey-dt4acc/tests" in step["run"]
+    assert "--no-sync" in step["run"]
+    assert "-m" not in shlex.split(step["run"]), "the suite deselects nothing"
+    full, _ = _dt4acc_step_running(workflow, "uv sync --locked --all-packages")
+    assert sync < refuse < host < full
+
+
+def test_the_dt4acc_lane_uploads_the_wheel_it_builds_before_installing_the_framework(
+    workflow: dict[str, Any],
+) -> None:
+    build, step = _dt4acc_step_running(workflow, "uv build --package osprey-dt4acc")
+    assert "twine check" in step["run"]
+    uploads = [
+        (index, step)
+        for index, step in enumerate(_dt4acc_steps(workflow))
+        if str(step.get("uses", "")).startswith("actions/upload-artifact@")
+    ]
+    assert len(uploads) == 1
+    index, upload = uploads[0]
+    assert index > build
+    assert upload["with"]["path"] == "dist/osprey_dt4acc-*.whl"
+    assert upload["with"]["if-no-files-found"] == "error"
+    syncs = [
+        index
+        for index, step in enumerate(_dt4acc_steps(workflow))
+        if "uv sync" in str(step.get("run", ""))
+    ]
+    assert len(syncs) == 2 and syncs[0] < build < syncs[1]
+
+
+def test_the_dt4acc_lane_runs_the_machine_fixture_with_every_package_and_the_library(
+    workflow: dict[str, Any],
+) -> None:
+    full, step = _dt4acc_step_running(workflow, "uv sync --locked --all-packages")
+    assert "--group lib" in step["run"] and "--extra dev" in step["run"]
+    fixture, step = _dt4acc_step_running(workflow, DT4ACC_FIXTURE_TEST)
+    assert "uv run --locked --all-packages --group lib --extra dev" in step["run"]
+    assert full < fixture
 
 
 def test_the_pyorbit_image_builds_pyorbit3_at_its_pinned_commit_with_a_checksum() -> None:

@@ -6,6 +6,7 @@ It should never block execution.
 """
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -164,7 +165,7 @@ def test_structured_error_injects_class_guidance(
     """A structured error from an OSPREY tool injects guidance for its error class.
 
     The guidance names the class the error_type maps to and points at the
-    error-handling protocol.
+    ``diagnose`` skill.
     """
     config = make_config({})
     result = hook_runner(
@@ -179,7 +180,7 @@ def test_structured_error_injects_class_guidance(
     assert result is not None
     ctx = result["hookSpecificOutput"]["additionalContext"]
     assert expected_class in ctx
-    assert "error-handling" in ctx.lower()
+    assert "`diagnose` skill" in ctx
 
 
 @pytest.mark.parametrize(
@@ -306,8 +307,14 @@ def test_isError_without_envelope_falls_back_to_internal(hook_runner, make_confi
     assert "Internal" in ctx  # Fallback classification
 
 
-def test_guidance_includes_anti_pattern_reminders(hook_runner, make_config):
-    """Injected guidance includes key anti-pattern reminders."""
+def test_guidance_points_at_diagnose_and_restates_no_rules(hook_runner, make_config):
+    """The guidance names where the protocol lives and repeats none of it.
+
+    The error protocol is an always-on instruction piece and the diagnosis
+    steps are the ``diagnose`` skill; a hook that restated them would be a
+    second copy to drift. One audience-neutral clause serves the main session
+    (which has the skill) and helpers (which follow the always-on protocol).
+    """
     config = make_config({})
     result = hook_runner(
         "osprey_error_guidance.py",
@@ -323,10 +330,11 @@ def test_guidance_includes_anti_pattern_reminders(hook_runner, make_config):
 
     assert result is not None
     ctx = result["hookSpecificOutput"]["additionalContext"]
-    # Check that key anti-pattern reminders are present
-    assert "mock data" in ctx.lower() or "mock" in ctx.lower()
-    assert "retry" in ctx.lower()
-    assert "infrastructure" in ctx.lower() or "debug" in ctx.lower()
+    assert (
+        "In the main session open the `diagnose` skill; otherwise follow the error protocol." in ctx
+    )
+    for restated in ("Do NOT", "mock", "retry", "infrastructure"):
+        assert restated not in ctx
 
 
 # ============================================================================
@@ -358,7 +366,7 @@ def test_custom_server_prefix_triggers_guidance(hook_runner, make_config):
     assert result is not None
     ctx = result["hookSpecificOutput"]["additionalContext"]
     assert "Connection" in ctx
-    assert "error-handling" in ctx.lower()
+    assert "`diagnose` skill" in ctx
 
 
 # ============================================================================
@@ -473,6 +481,7 @@ EXPECTED_ERROR_CLASSES = {
     "browse_only_connector": "Safety",
     "unsupported_connector": "Safety",
     "not_supported": "Safety",
+    "container_render": "Safety",
     "no_archive": "Safety",
     "interrupted_item_in_queue": "Safety",
     "queue_changed_since_approval": "Safety",
@@ -498,9 +507,9 @@ EXPECTED_ERROR_CLASSES = {
     "review_unavailable": "Internal",
 }
 
-#: The taxonomy documented in ``.claude/rules/error-handling.md``. Every class
-#: the hook can name has to have a row there, because the guidance it injects
-#: tells Claude to go read that file for the class it just reported.
+#: The error classes the ``diagnose`` skill documents. Every class the hook can
+#: name has to have a row there, because the guidance it injects sends the main
+#: session to that skill for the class it just reported.
 DOCUMENTED_ERROR_CLASSES = frozenset(
     {"Connection", "Validation", "Data", "Unanswered", "Execution", "Safety", "Internal"}
 )
@@ -512,12 +521,21 @@ def test_error_class_map_matches_expected_table(error_guidance):
 
 
 def test_error_class_map_values_are_documented_classes(error_guidance):
-    """Every class the map can produce is one the protocol doc explains.
+    """Every class the map can produce is one the ``diagnose`` skill explains.
 
-    A class with no row in error-handling.md would send Claude to the protocol
-    for advice that is not written there.
+    A class with no row in the skill would send Claude there for advice that is
+    not written there.
     """
     assert set(error_guidance.ERROR_CLASS_MAP.values()) <= DOCUMENTED_ERROR_CLASSES
+
+
+def test_the_diagnose_skill_has_a_row_for_every_documented_class():
+    skill = (
+        Path(__file__).resolve().parents[2]
+        / "src/osprey/templates/claude_code/claude/skills/diagnose/SKILL.md"
+    ).read_text(encoding="utf-8")
+    for cls in DOCUMENTED_ERROR_CLASSES:
+        assert f"| **{cls}** |" in skill, cls
 
 
 @pytest.mark.parametrize(

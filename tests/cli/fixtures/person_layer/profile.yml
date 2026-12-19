@@ -1,0 +1,12 @@
+# A two-person deployment of the hello-world preset: both people sit on the
+# readonly access level and neither has a settings file of their own (no users/).
+extends: hello-world
+name: Person Layer
+project_name: pl
+config:
+  modules.web_terminals.enabled: true
+  modules.web_terminals.image_source: local
+  modules.web_terminals.default_tier: readonly
+  modules.web_terminals.users:
+    - {name: alice, index: 0, tier: readonly}
+    - {name: bob, index: 1, tier: readonly}

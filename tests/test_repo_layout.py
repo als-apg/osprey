@@ -121,6 +121,7 @@ _DIRECTORY_KEYS = frozenset(
         "facility",
         "web",
         "tiers",
+        "users",
         "apps",
         ".osprey",
         "rules",
@@ -816,7 +817,7 @@ def test_listing_name_marks_only_directories() -> None:
 
 
 def test_selection_follows_declaration_order() -> None:
-    assert paths(rows_with_init(InitRole.UNTOUCHED)) == (".env", ".git", "var", "build")
+    assert paths(rows_with_init(InitRole.UNTOUCHED)) == ("users", ".env", ".git", "var", "build")
     assert paths(rows_in_zone(Zone.GENERATED)) == ("var", "build")
     assert paths(layer_rows()) == ("tiers",)
     assert top_level_names(convention_rows())[:2] == ("agent", "ops")

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import fcntl
 import importlib.util
+import json
 import sys
 import threading
 import time
@@ -655,7 +656,9 @@ def test_a_claim_waits_while_every_block_is_held():
     with ExitStack() as stack:
         for block in matrix.CELL_PORT_BLOCKS:
             stack.enter_context(_held_elsewhere(block))
-        timer = threading.Timer(0.3, lambda: (stack.close(), released.set()))
+        # Set before the blocks are let go: a claim may succeed the moment
+        # they are, before a set placed after the close would have run.
+        timer = threading.Timer(0.3, lambda: (released.set(), stack.close()))
         timer.start()
         with matrix.claim_port_block(poll_s=0.05) as block:
             assert released.is_set()
@@ -718,3 +721,75 @@ def test_a_cell_removes_its_temporary_roots_on_every_exit(tmp_path, monkeypatch,
     assert seen["root"].parent == temproot
     assert not seen["root"].exists()
     assert neighbour.is_dir()
+
+
+# --- catalog facts: what a cell's provider entry says about the served model ----
+
+
+def _vllm_cfg(provider_extra: dict | None = None) -> matrix.MatrixConfig:
+    return matrix.MatrixConfig(
+        providers={
+            "vllm": {
+                "base_url": "http://127.0.0.1:8000/v1",
+                "keyless": True,
+                "protocol": "openai",
+                "judge": {"via": "als-apg", "model": "claude-haiku-5-5"},
+                **(provider_extra or {}),
+            },
+            "als-apg": {
+                "base_url": GATEWAY_ORIGIN,
+                "key_env": "ALS_APG_API_KEY",
+                "protocol": "anthropic",
+            },
+        },
+        models=[{"id": "kolibri-1", "provider": "vllm"}],
+        defaults={"seeds": 1},
+    )
+
+
+def test_a_cell_carries_the_catalog_facts_its_provider_entry_declares():
+    cfg = _vllm_cfg({"context_window": 131072, "supports_images": True})
+    cell = matrix.build_cell(cfg, cfg.models[0], 1)
+    overlay = json.loads(matrix.cell_env(cell)["OSPREY_E2E_CATALOG_OVERLAY"])
+    assert overlay == {"context_window": 131072, "supports_images": True}
+
+
+def test_a_model_row_overrides_its_providers_catalog_facts():
+    """One vLLM provider serves models with different windows, one row each."""
+    cfg = _vllm_cfg({"context_window": 131072, "supports_images": True})
+    row = {"id": "qwen4-35b", "provider": "vllm", "context_window": 262144}
+    overlay = json.loads(
+        matrix.cell_env(matrix.build_cell(cfg, row, 1))["OSPREY_E2E_CATALOG_OVERLAY"]
+    )
+    assert overlay == {"context_window": 262144, "supports_images": True}
+
+
+def test_a_cell_with_no_catalog_facts_blanks_the_overlay():
+    """Blank rather than absent: run_cell copies the shell, and a stale overlay would ride along."""
+    cfg = _vllm_cfg()
+    env = matrix.cell_env(matrix.build_cell(cfg, cfg.models[0], 1))
+    assert env["OSPREY_E2E_CATALOG_OVERLAY"] == ""
+
+
+@pytest.mark.parametrize(
+    "fact",
+    [
+        {"context_window": 0},
+        {"context_window": "131072"},
+        {"context_window": True},
+        {"supports_images": "yes"},
+        {"supports_images": None},
+    ],
+)
+def test_a_malformed_catalog_fact_is_refused_before_any_cell_runs(fact):
+    cfg = _vllm_cfg(fact)
+    with pytest.raises(ValueError, match=next(iter(fact))):
+        matrix.build_cell(cfg, cfg.models[0], 1)
+
+
+def test_the_dry_run_plan_names_a_cells_catalog_facts():
+    cfg = _vllm_cfg({"context_window": 131072})
+    (line,) = matrix.plan_lines(cfg, None)
+    assert "context_window=131072" in line
+    (plain,) = matrix.plan_lines(_vllm_cfg(), None)
+    assert "context_window" not in plain

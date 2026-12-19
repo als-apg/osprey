@@ -74,6 +74,14 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         "osprey_connectors.simulation.records.AlarmLimitsRecord.warning",
         "osprey_connectors.simulation.records.SeedRecord.alarm_limits",
         "osprey_connectors.simulation.texture.TextureModel.alarm_limits",
+        # A waveform posted at a rate: what its seed states, the seed of the
+        # channel that counts its posts, and the count the composite answers.
+        "osprey_connectors.simulation.composite.Composite.stream_posts",
+        "osprey_connectors.simulation.records.SeedRecord.counts",
+        "osprey_connectors.simulation.records.SeedRecord.stream",
+        "osprey_connectors.simulation.records.StreamRecord",
+        "osprey_connectors.simulation.records.StreamRecord.enable",
+        "osprey_connectors.simulation.records.StreamRecord.rate_hz",
         # The element type of a waveform channel, as the view states it.
         "osprey_connectors.simulation.records.ChannelRecord.element_type",
         "osprey_connectors.simulation.view.Channel.element_type",
@@ -97,11 +105,19 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         "osprey_connectors.simulation.archive.StoredWaveform.reduced",
         "osprey_connectors.simulation.archive.StoredWaveform.shape",
         "osprey_connectors.simulation.archive.StoredWaveform.stored_shape",
-        # The cadence of archived waveforms: the knob, the cadence in force
-        # and what the archive of a set of waveforms costs at it.
-        "osprey_connectors.simulation.archive.SeedKnobs.waveform_cadence_sec",
+        # The cadence of archived waveforms: the cadence in force and what
+        # the archive of a set of waveforms costs at it.
         "osprey_connectors.simulation.archive.SeedKnobs.waveform_cost_notes",
         "osprey_connectors.simulation.archive.SeedKnobs.waveform_grid_s",
+        # The reduced waveforms: the most elements one is stored with and its
+        # cadence (the knob that took the place of ``waveform_cadence_sec``,
+        # which slowed every waveform and was never in a release), the knob
+        # that stores an image by its dimensions, and which stored waveform
+        # is on the reduced grid, asked by the seed and the recorder alike.
+        "osprey_connectors.simulation.archive.SeedKnobs.waveform_reduced_elements",
+        "osprey_connectors.simulation.archive.SeedKnobs.waveform_reduced_cadence_sec",
+        "osprey_connectors.simulation.archive.SeedKnobs.waveform_reduce_images",
+        "osprey_connectors.simulation.archive.SeedKnobs.waveform_on_reduced_grid",
         # The run lock, one read-write run per control target, moved from the
         # framework so every driver of a run can take it; its holder record is
         # a stored format every release reads.
@@ -138,6 +154,8 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         "osprey_connectors.run_lock.held_context",
         "osprey_connectors.run_lock.lock",
         "osprey_connectors.run_lock.target_limits_off",
+        # The archiver type of a deployment that keeps no history.
+        "osprey_connectors.types.NO_ARCHIVER",
     }
 )
 
@@ -183,6 +201,79 @@ ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
         "'Rehearsal — nothing moves', 'simulator': 'Simulator — nothing moves'} -> {'real': "
         "'Live — writes move hardware', 'rehearsal': 'Rehearsal — nothing moves', "
         "'virtual': 'Virtual — nothing moves'}",
+    ),
+    # The built-in table gains the archiver of a deployment that keeps no history.
+    "osprey_connectors.factory.BUILTIN_CONNECTORS": (
+        "Attribute value was changed: (BuiltinConnector(types.EPICS, 'control_system', "
+        "'osprey_connectors.control_system._epics_connector', 'EPICSConnector', 'EPICS "
+        "Channel Access control system connector'), "
+        "BuiltinConnector(types.VIRTUAL_ACCELERATOR, 'control_system', "
+        "'osprey_connectors.control_system._va_connector', 'VirtualAcceleratorConnector', "
+        "'Virtual Accelerator connector for PyAT-backed soft-IOC simulations'), "
+        "BuiltinConnector(types.DOOCS, 'control_system', "
+        "'osprey_connectors.control_system._doocs_connector', 'DOOCSConnector', 'DOOCS "
+        "control system connector (requires doocs4py)'), BuiltinConnector(types.TANGO, "
+        "'control_system', 'osprey_connectors.control_system._tango_connector', "
+        "'TangoConnector', 'TANGO Controls control system connector (requires PyTango)'), "
+        "BuiltinConnector(types.OPCUA, 'control_system', "
+        "'osprey_connectors.control_system._opcua_connector', 'OPCUAConnector', 'OPC UA "
+        "control system connector (requires asyncua)'), BuiltinConnector(types.LIVE_STANDIN, "
+        "'control_system', 'osprey_connectors.control_system._epics_connector', "
+        "'EPICSConnector', 'Live stand-in connector: the facility-shaped soft IOC a "
+        "deployment runs for itself, served over Channel Access'), "
+        "BuiltinConnector(types.MOCK_ARCHIVER, 'archiver', "
+        "'osprey_connectors.archiver._mock_archiver_connector', 'MockArchiverConnector', "
+        "'Mock archiver connector for development and testing'), "
+        "BuiltinConnector(types.EPICS_ARCHIVER, 'archiver', "
+        "'osprey_connectors.archiver._epics_archiver_connector', 'EPICSArchiverConnector', "
+        "'EPICS Archiver Appliance connector'), BuiltinConnector(types.MONGODB_ARCHIVER, "
+        "'archiver', 'osprey_connectors.archiver._mongodb_archiver_connector', "
+        "'MongoDBArchiverConnector', 'MongoDB archiver connector for time-series PV data'), "
+        "BuiltinConnector(types.DOOCS_ARCHIVER, 'archiver', "
+        "'osprey_connectors.archiver._doocs_archiver_connector', 'DOOCSArchiverConnector', "
+        "'DOOCS local history connector (requires doocs4py)'), "
+        "BuiltinConnector(types.MYA_ARCHIVER, 'archiver', "
+        "'osprey_connectors.archiver._mya_archiver_connector', 'MYAArchiverConnector', 'MYA "
+        "archiver connector, read over the myquery HTTP service (requires "
+        "jlab-archiver-client)')) -> (BuiltinConnector(types.EPICS, 'control_system', "
+        "'osprey_connectors.control_system._epics_connector', 'EPICSConnector', 'EPICS "
+        "Channel Access control system connector'), "
+        "BuiltinConnector(types.VIRTUAL_ACCELERATOR, 'control_system', "
+        "'osprey_connectors.control_system._va_connector', 'VirtualAcceleratorConnector', "
+        "'Virtual Accelerator connector for PyAT-backed soft-IOC simulations'), "
+        "BuiltinConnector(types.DOOCS, 'control_system', "
+        "'osprey_connectors.control_system._doocs_connector', 'DOOCSConnector', 'DOOCS "
+        "control system connector (requires doocs4py)'), BuiltinConnector(types.TANGO, "
+        "'control_system', 'osprey_connectors.control_system._tango_connector', "
+        "'TangoConnector', 'TANGO Controls control system connector (requires PyTango)'), "
+        "BuiltinConnector(types.OPCUA, 'control_system', "
+        "'osprey_connectors.control_system._opcua_connector', 'OPCUAConnector', 'OPC UA "
+        "control system connector (requires asyncua)'), BuiltinConnector(types.LIVE_STANDIN, "
+        "'control_system', 'osprey_connectors.control_system._epics_connector', "
+        "'EPICSConnector', 'Live stand-in connector: the facility-shaped soft IOC a "
+        "deployment runs for itself, served over Channel Access'), "
+        "BuiltinConnector(types.MOCK_ARCHIVER, 'archiver', "
+        "'osprey_connectors.archiver._mock_archiver_connector', 'MockArchiverConnector', "
+        "'Mock archiver connector for development and testing'), "
+        "BuiltinConnector(types.EPICS_ARCHIVER, 'archiver', "
+        "'osprey_connectors.archiver._epics_archiver_connector', 'EPICSArchiverConnector', "
+        "'EPICS Archiver Appliance connector'), BuiltinConnector(types.MONGODB_ARCHIVER, "
+        "'archiver', 'osprey_connectors.archiver._mongodb_archiver_connector', "
+        "'MongoDBArchiverConnector', 'MongoDB archiver connector for time-series PV data'), "
+        "BuiltinConnector(types.DOOCS_ARCHIVER, 'archiver', "
+        "'osprey_connectors.archiver._doocs_archiver_connector', 'DOOCSArchiverConnector', "
+        "'DOOCS local history connector (requires doocs4py)'), "
+        "BuiltinConnector(types.MYA_ARCHIVER, 'archiver', "
+        "'osprey_connectors.archiver._mya_archiver_connector', 'MYAArchiverConnector', 'MYA "
+        "archiver connector, read over the myquery HTTP service (requires "
+        "jlab-archiver-client)'), BuiltinConnector(types.NO_ARCHIVER, 'archiver', "
+        "'osprey_connectors.archiver._no_archiver_connector', 'NoArchiverConnector', 'The "
+        "archiver of a deployment that keeps no history: every read is empty'))",
+    ),
+    # A framework tool is known by its full name against the render's
+    # framework_prefixes, so a short name handed in can no longer decide it.
+    "osprey_connectors.write_target.write_target_for_tool": (
+        "Parameter was removed: [keyword-only] short_name: str | None = None -> None",
     ),
 }
 

@@ -1,0 +1,6 @@
+{% set role_words = {
+  "readback": '"readback" / "monitor" / "measured"',
+  "setpoint": '"setpoint" / "control" / "set"',
+  "none": '"status" / "neither read back nor set"',
+} %}{% for role in facility_facts.vocabulary.roles | dictsort(case_sensitive=true) | map("first") %}{% set signals = facility_facts.vocabulary.signals | dictsort(case_sensitive=true) | selectattr("1.roles." ~ role, "defined") | map("first") | list %}| {{ role_words.get(role, '"' ~ role ~ '"') }} | at `leaf`, the leaf of a {{ role }} signal{% if signals %}: {{ '`' ~ (signals | join('`, `')) ~ '`' }}{% endif %} (or signal:role) |
+{% endfor -%}

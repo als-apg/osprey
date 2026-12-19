@@ -1,0 +1,11 @@
+{% if control_system_transport == 'ca' and "controls" in enabled_servers | default([]) -%}
+---
+name: test-ioc-safety
+description: >
+  Mandatory port isolation for EPICS test IOCs: the ports, prefix and
+  interface a test IOC must use so it never reaches the production Channel
+  Access namespace. Read in full before starting, stopping, or configuring
+  any test IOC.
+summary: Test-IOC port isolation for EPICS control systems
+---
+{% endif %}{% if control_system_transport is not defined %}{{ fail("test-ioc-safety: the render context has no control_system_transport") }}{% endif %}

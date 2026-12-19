@@ -64,6 +64,7 @@ from tests.e2e._deploy_support import (
 from tests.e2e._volumes import remove_project_volumes
 from tests.e2e.judge import LLMJudge
 from tests.e2e.profile_edits import e2e_scenario_pin, set_pairs
+from tests.e2e.project_build import init_and_build
 from tests.e2e.provider import build_model, e2e_provider
 from tests.e2e.sdk_helpers import (
     HAS_SDK,
@@ -154,8 +155,12 @@ def _profile_edits() -> dict[str, Any]:
     finder answers from the hierarchical database the bundle ships). The stored
     archive, the live stand-in, the bluesky stack, dispatch, the record archive
     and the web terminals are trimmed as the chart-value-reading lane trims
-    them. The preset's ``channel_directory`` section, with its replayed alarm feed,
-    stays as the preset ships it.
+    them. The preset's bundled application goes as well, under ``apps: {}``:
+    it would deploy beside the simulator. The preset's ``channel_directory``
+    section, with its replayed alarm feed, stays as the preset ships it, less
+    its server fleet: ``channel_directory.fleet`` is nulled because its injector
+    would add the ``server_fleet`` service, and the scenarios score the
+    directory's own IOC health PVs, not the fleet's entry.
     """
     return _orm_stack.knowledge_services_off(
         {
@@ -163,6 +168,7 @@ def _profile_edits() -> dict[str, Any]:
                 "control_system.type": "virtual_accelerator",
                 "modules.web_terminals.enabled": False,
                 "claude_code.servers.bluesky.enabled": False,
+                "channel_directory.fleet": None,
             },
             "va_archiver": None,
             "virtual_accelerator": {"live_standin": None},
@@ -170,6 +176,7 @@ def _profile_edits() -> dict[str, Any]:
             "bluesky_web": None,
             "dispatch": None,
             "services": {},
+            "apps": {},
         }
     )
 
@@ -203,23 +210,15 @@ def _init_args(repo: Path) -> list[str]:
 
 def _build_project(output_dir: Path) -> Path:
     """``osprey init`` + ``osprey build`` out of process."""
-    osprey_bin = _orm_stack.find_osprey_console_script()
     repo = output_dir / PROJECT_NAME
-    result = run_command(
-        [str(osprey_bin), "init", *_init_args(repo)], output_dir, BUILD_TIMEOUT_SEC
+    init_and_build(
+        repo,
+        _init_args(repo),
+        build_args=["--skip-deps", "--skip-lifecycle", "--dev"],
+        init_timeout=BUILD_TIMEOUT_SEC,
+        build_timeout=BUILD_TIMEOUT_SEC,
+        cwd=output_dir,
     )
-    assert result.returncode == 0, f"osprey init failed:\n{result.stdout}\n{result.stderr}"
-    build = [
-        str(osprey_bin),
-        "build",
-        "--repo",
-        str(repo),
-        "--skip-deps",
-        "--skip-lifecycle",
-        "--dev",
-    ]
-    result = run_command(build, output_dir, BUILD_TIMEOUT_SEC)
-    assert result.returncode == 0, f"osprey build failed:\n{result.stdout}\n{result.stderr}"
 
     _orm_stack.assert_off_default_block(repo, PROJECT_NAME)
     # An extra service lands on a host port a developer box may already hold,

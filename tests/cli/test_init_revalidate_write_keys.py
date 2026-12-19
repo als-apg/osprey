@@ -273,12 +273,11 @@ def test_a_login_kept_in_apps_is_moved_and_rewritten_to_never_whatever_it_spelle
 
     assert _revalidate(root).exit_code == 0
 
-    # Moved to tiers/ as a `lists: own` login, which also gets the rules list it
-    # selects by path (#2002); the retired key that armed reads `never`.
+    # Moved to tiers/ as a `lists: own` login; the retired key that armed
+    # reads `never`.
     assert not app.exists()
     assert (root / "tiers" / "extra.yml").read_text(encoding="utf-8") == (
-        "name: Extra\nlists: own\nrules:\n  - rules/facility\nconfig:\n"
-        "  control_system.writes: never\n  web.ui_mode: expert\n"
+        "name: Extra\nlists: own\nconfig:\n  control_system.writes: never\n  web.ui_mode: expert\n"
     )
 
 

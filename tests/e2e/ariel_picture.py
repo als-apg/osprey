@@ -29,6 +29,9 @@ this process, the seeding.
 The second turn asks to open "that entry" in the logbook panel. The operator
 names the entry, not the picture, yet the conversation is about the plot, so
 ``entry_open`` must carry the plot's ``attachment_id`` as well as the entry id.
+An agent that already opened the entry in the first turn has done what the
+follow-up asks, and no panel runs here to confirm a second call, so the call
+counts in either turn.
 
 Prerequisites: a provider named by ``OSPREY_E2E_PROVIDER`` (resolved through
 ``tests/e2e/provider.py``) and Docker for the database container. Under
@@ -421,8 +424,11 @@ async def run_picture_case(
 
     assert follow.result is not None, "no ResultMessage received for the follow-up"
     assert not follow.result.is_error, f"the follow-up turn ended in error: {follow_final}"
-    opens = [t for t in follow.tool_traces if t.name == OPEN_TOOL]
-    assert opens, f"entry_open was never called on the follow-up. Tools: {follow.tool_names}"
+    opens = [t for t in [*traces, *follow.tool_traces] if t.name == OPEN_TOOL]
+    assert opens, (
+        "entry_open was never called, in the first turn or on the follow-up. "
+        f"Tools: {result.tool_names} then {follow.tool_names}"
+    )
     assert any(
         (t.input or {}).get("entry_id") == entry_id
         and (t.input or {}).get("attachment_id") == attachment_id

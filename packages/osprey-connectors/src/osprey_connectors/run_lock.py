@@ -142,6 +142,7 @@ _RECORD_READ_LIMIT: Final = 4096
 _HOLDER_WORDS: Final = {
     BLUESKY_PLAN_TOOL: "a Bluesky plan",
     "pyaml_measure": "a pyAML measurement",
+    "pyaml_apply": "a pyAML correction",
     "execute": "a script",
     "execute_file": "a script",
 }
@@ -168,8 +169,8 @@ class ActionContext:
             of the deployment, never the caller's: the lock refuses a context
             whose ``limits_off`` is not :func:`target_limits_off` of the target.
         tool: The tool the run was admitted for (``execute``, ``execute_file``,
-            ``pyaml_measure``, :data:`BLUESKY_PLAN_TOOL`); ``None`` for a run
-            that names none.
+            ``pyaml_measure``, ``pyaml_apply``, :data:`BLUESKY_PLAN_TOOL`); ``None``
+            for a run that names none.
     """
 
     target: str

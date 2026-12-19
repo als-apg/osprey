@@ -79,6 +79,7 @@ __all__ = [
     "MOCK_ARCHIVER",
     "MONGODB_ARCHIVER",
     "MYA_ARCHIVER",
+    "NO_ARCHIVER",
     "OPCUA",
     "RETIRED_CONTROL_SYSTEM_TYPES",
     "SERVING_KEY",
@@ -221,6 +222,8 @@ EPICS_ARCHIVER = "epics_archiver"
 MONGODB_ARCHIVER = "mongodb_archiver"
 DOOCS_ARCHIVER = "doocs_archiver"
 MYA_ARCHIVER = "mya_archiver"
+#: The deployment keeps no history: no store is read and none is made up.
+NO_ARCHIVER = "no_archiver"
 
 # -- CLI choice lists (only types with implementations) --
 CLI_CONTROL_SYSTEM_TYPES = [EPICS, VIRTUAL_ACCELERATOR, DOOCS, TANGO, OPCUA]
@@ -230,6 +233,7 @@ _CLI_ARCHIVER_TYPES = [
     MONGODB_ARCHIVER,
     DOOCS_ARCHIVER,
     MYA_ARCHIVER,
+    NO_ARCHIVER,
 ]
 
 #: Settable, not initable. A deployment may be pointed at its stand-in once it

@@ -208,6 +208,7 @@ REFUSING: dict[str, list[list[str]]] = {
     "profile validate": [["profile", "validate", "{repo}/profile.yml"]],
     "profile card": [["profile", "card", "--repo", "{repo}"]],
     "profile panels": [["profile", "panels", "--repo", "{repo}"]],
+    "profile renders": [["profile", "renders", "--repo", "{repo}"]],
     "facility validate": [["facility", "validate", "--repo", "{repo}"]],
     "facility show": [["facility", "show", "--repo", "{repo}"]],
     "facility import mml": [["facility", "import", "mml", "{export}", "--repo", "{repo}"]],

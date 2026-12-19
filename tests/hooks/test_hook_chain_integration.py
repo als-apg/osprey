@@ -32,6 +32,12 @@ DEFAULT_CHAIN_CONFIG = {
         "mcp__osprey_workspace__",
         "mcp__ariel__",
     ],
+    "framework_prefixes": [
+        "mcp__controls__",
+        "mcp__python__",
+        "mcp__osprey_workspace__",
+        "mcp__ariel__",
+    ],
     "approval_prefixes": [
         "mcp__controls__",
         "mcp__python__",
@@ -43,6 +49,13 @@ DEFAULT_CHAIN_CONFIG = {
 # Default hook_config for error guidance tests
 DEFAULT_ERROR_CONFIG = {
     "server_prefixes": [
+        "mcp__controls__",
+        "mcp__python__",
+        "mcp__osprey_workspace__",
+        "mcp__ariel__",
+        "mcp__channel-finder__",
+    ],
+    "framework_prefixes": [
         "mcp__controls__",
         "mcp__python__",
         "mcp__osprey_workspace__",
@@ -451,7 +464,7 @@ def test_error_guidance_fires_on_tool_error(hook_runner, make_config):
     assert "additionalContext" in result["hookSpecificOutput"]
     ctx = result["hookSpecificOutput"]["additionalContext"]
     assert "Connection" in ctx
-    assert "error-handling" in ctx.lower()
+    assert "`diagnose` skill" in ctx
 
 
 def test_notebook_update_fires_on_notebook_edit(tmp_path, hook_runner):

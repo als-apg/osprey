@@ -1,0 +1,1 @@
+- `attachment_to_artifact` — Keep one logbook picture in the artifact gallery

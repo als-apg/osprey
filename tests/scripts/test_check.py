@@ -203,6 +203,7 @@ def test_the_check_ids_are_the_public_names() -> None:
         "package",
         "connectors-public-names",
         "connectors-v1-freeze",
+        "dt4acc-public-names",
         "facility-public-names",
         "facility-wheel-build",
         "panels-public-names",
@@ -1106,6 +1107,7 @@ SWEEP_IGNORES = [
     "--ignore=tests/va/test_server_fleet_live.py",
     "--ignore=tests/va/test_put_kinds_live.py",
     "--ignore=tests/va/test_put_record_live.py",
+    "--ignore=tests/va/test_waveform_stream_live.py",
     "--ignore=tests/integration/test_build_boot.py",
     "--ignore=tests/integration/test_preset_static.py",
     "--ignore=tests/integration/test_preset_build.py",
@@ -1127,6 +1129,7 @@ SHARD_SELECTIONS = {
         "packages/osprey-facility/tests",
         "packages/osprey-panels/tests",
         "packages/osprey-pyorbit/tests",
+        "packages/osprey-dt4acc/tests",
         "--ignore=tests/cli",
         "--ignore=tests/facility",
         "--ignore=tests/deployment",
@@ -1596,6 +1599,7 @@ def test_the_shards_cover_the_sweep_roots_exactly_once() -> None:
         | {(REPO_ROOT / "packages/osprey-facility/tests").as_posix()}
         | {(REPO_ROOT / "packages/osprey-panels/tests").as_posix()}
         | {(REPO_ROOT / "packages/osprey-pyorbit/tests").as_posix()}
+        | {(REPO_ROOT / "packages/osprey-dt4acc/tests").as_posix()}
     )
 
     def owners(top: str) -> list[str]:
@@ -4970,9 +4974,11 @@ def test_the_connectors_package_declares_its_own_lanes() -> None:
     facility = "packages/osprey-facility/repo_checks.py"
     panels = "packages/osprey-panels/repo_checks.py"
     pyorbit = "packages/osprey-pyorbit/repo_checks.py"
+    dt4acc = "packages/osprey-dt4acc/repo_checks.py"
     assert list(check.DECLARED.modules) == [
         check.FRAMEWORK_MODULE,
         connectors,
+        dt4acc,
         facility,
         panels,
         pyorbit,
@@ -5024,6 +5030,25 @@ def test_the_pyorbit_package_declares_its_own_lane() -> None:
     assert own == {"osprey-pyorbit"}
     assert own <= {lane.job for lane in check.LANES}
     assert not own & {lane.job for lane in fw.LANES}
+
+
+def test_the_dt4acc_package_declares_its_own_lane() -> None:
+    """The lane that installs the engine package and its library without the
+    framework, then runs the machine fixture's cases with both, is the
+    package's, declared beside it and collected with the others."""
+    lanes = check.DECLARED.modules["packages/osprey-dt4acc/repo_checks.py"].LANES
+    own = {lane.job for lane in lanes}
+    assert own == {"osprey-dt4acc"}
+    assert own <= {lane.job for lane in check.LANES}
+    assert not own & {lane.job for lane in fw.LANES}
+    (lane,) = lanes
+    for path in (
+        "packages/osprey-dt4acc/src/osprey_dt4acc/engine.py",
+        "tests/facility/test_dt4acc_machine_fixture.py",
+        "tests/fixtures/dt4acc_machine/simulation/engines.yaml",
+        "uv.lock",
+    ):
+        assert kit.touches([path], lane.scope), path
 
 
 @pytest.mark.parametrize(

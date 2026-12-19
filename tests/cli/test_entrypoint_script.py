@@ -2,9 +2,9 @@
 
 ``osprey build`` emits ``entrypoint.sh`` beside the Dockerfile, inside the
 render, and the image installs it as the container's ENTRYPOINT. It runs as
-root and does three things in one fixed order — drift-regen, scaffold restore,
-then ``gosu`` down to the unprivileged ``osprey`` user — because every one of
-them is a write into a render that this image makes root-owned, and the process
+root and does its maintenance in one fixed order — drift-regen, the first-run
+seed, then ``gosu`` down to the unprivileged ``osprey`` user — because the regen
+is a write into a render that this image makes root-owned, and the process
 that serves requests must not hold the privilege to repeat them.
 
 The order is the security property, so it is asserted twice: once on the text
@@ -111,16 +111,15 @@ class TestScriptShape:
         assert text.startswith("#!/bin/sh\n")
         assert re.search(r"^set -eu$", text, flags=re.MULTILINE)
 
-    def test_regen_then_restore_then_seed_then_drop(self, text: str):
+    def test_regen_then_seed_then_drop(self, text: str):
         """The order that makes the render's root ownership meaningful."""
         # The call sites, not the prose: the header comment names the steps
         # while explaining the order, in whatever sequence reads best there.
         regen = text.index("regen_if_drift(render_dir)")
-        restore = text.index("restore_scaffold_bodies(render_dir)")
         seed = text.index("seed_claude_state(render_dir")
         drop = _EXEC_FORM.search(text)
         assert drop is not None, 'no `exec gosu osprey "$@"` privilege drop'
-        assert regen < restore < seed < drop.start()
+        assert regen < seed < drop.start()
 
     def test_seed_hands_its_writes_to_the_dropped_user(self, text: str):
         """The first-run seed writes into the claude-config volume, which the
@@ -140,12 +139,9 @@ class TestScriptShape:
         assert "regen_if_drift(render_dir)" in text
         assert "regenerate_claude_code(" not in text
 
-    def test_restore_goes_through_the_shared_function(self, text: str):
-        """A private reimplementation here would be a second gate to keep in
-        step with the reserved-path refusal inside ``restore_scaffold_bodies``
-        — and the copy running as root is the worst one to let drift."""
-        assert "from osprey.interfaces.web_terminal.scaffold_gallery_service import" in text
-        assert "restore_scaffold_bodies(render_dir)" in text
+    def test_no_scaffold_restore_runs(self, text: str):
+        """The gallery writes nothing, so no claimed body is put back at start."""
+        assert "restore_scaffold_bodies" not in text
 
     def test_every_maintenance_import_resolves(self, text: str):
         """Each maintenance step imports inside ``try/except Exception`` and only
@@ -158,7 +154,7 @@ class TestScriptShape:
             for node in ast.walk(ast.parse(bodies[0]))
             if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("osprey")
         ]
-        assert len(imports) >= 3
+        assert len(imports) >= 2
         for node in imports:
             assert node.module is not None
             module = importlib.import_module(node.module)
@@ -306,9 +302,9 @@ class TestBehaviour:
         assert result.returncode == 0, result.stderr
         assert order == ["python", "gosu", "osprey", "cmd"], result.stderr
 
-        # The maintenance program itself sequences regen ahead of restore.
+        # The maintenance program itself sequences regen ahead of the seed.
         program = py_program.read_text()
-        assert program.index("regen_if_drift") < program.index("restore_scaffold_bodies")
+        assert program.index("regen_if_drift") < program.index("seed_claude_state")
 
     def test_the_command_owns_stdout(self, script: Path, tmp_path: Path):
         """Diagnostics go to stderr, so the command keeps its own stdout.

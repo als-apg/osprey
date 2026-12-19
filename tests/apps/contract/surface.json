@@ -146,6 +146,7 @@
       "corpus",
       "current_tool_use_id",
       "facility_file",
+      "forge",
       "guarded_run_dir",
       "input_digest",
       "launch_token_env",

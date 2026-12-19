@@ -80,8 +80,8 @@ def test_the_streams_are_connectors_and_facility_in_order():
     assert [stream.key for stream in rs.STREAMS] == ["connectors", "facility"]
 
 
-def test_the_unreleased_packages_are_panels_and_pyorbit_in_order():
-    assert [package.key for package in rs.UNRELEASED] == ["panels", "pyorbit"]
+def test_the_unreleased_packages_are_panels_pyorbit_and_dt4acc_in_order():
+    assert [package.key for package in rs.UNRELEASED] == ["panels", "pyorbit", "dt4acc"]
     assert rs.PACKAGES == (*rs.STREAMS, *rs.UNRELEASED)
     for package in rs.UNRELEASED:
         assert not isinstance(package, rs.Stream)
@@ -115,6 +115,19 @@ def test_pyorbit_is_a_walked_package_and_no_stream():
         {*("litellm", "openai", "anthropic", "fastapi", "playwright"), "osprey", "orbit"}
     )
     assert not {"osprey_connectors", "osprey_facility"} & pyorbit.lean_forbidden
+
+
+def test_dt4acc_is_a_walked_package_and_no_stream():
+    """The engine may import the engine contract and the facility package, never
+    the framework, and no module of it loads dt4acc-lib or pyAT on import."""
+    dt4acc = UNRELEASED_BY_KEY["dt4acc"]
+    assert (dt4acc.dist, dt4acc.import_name) == ("osprey-dt4acc", "osprey_dt4acc")
+    assert dt4acc.package_dir == "packages/osprey-dt4acc"
+    assert dt4acc.lean_entry_modules == ("osprey_dt4acc",)
+    assert dt4acc.lean_forbidden == frozenset(
+        {*("litellm", "openai", "anthropic", "fastapi", "playwright"), "osprey", "dt4acc_lib", "at"}
+    )
+    assert not {"osprey_connectors", "osprey_facility"} & dt4acc.lean_forbidden
 
 
 EXPECTED = {
@@ -330,6 +343,7 @@ def test_dists_prints_every_component_packages_wheel_prefix():
         "osprey_facility-",
         "osprey_panels-",
         "osprey_pyorbit-",
+        "osprey_dt4acc-",
     ]
 
 
@@ -344,6 +358,7 @@ def test_dists_joined_fits_one_name_value_line():
         "osprey_facility-",
         "osprey_panels-",
         "osprey_pyorbit-",
+        "osprey_dt4acc-",
     ]
 
 

@@ -1,0 +1,1 @@
+A simulation engine, `dt4acc`, in the unpublished `osprey-dt4acc` package runs a storage ring's pyAT lattice through the dt4acc-lib library, which a machine declares beside the engine in `simulation/engines.yaml`.

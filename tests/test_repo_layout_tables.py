@@ -30,6 +30,7 @@ def test_source_zone_entries() -> None:
         "providers.yml",
         "tiers",
         "triggers.yml",
+        "users",
         "web",
         "agent",
     }
@@ -73,6 +74,7 @@ def test_known_root_entries() -> None:
         "providers.yml",
         "tiers",
         "triggers.yml",
+        "users",
         "var",
         "web",
     }
@@ -95,7 +97,6 @@ def test_convention_sources() -> None:
 
 def test_selected_convention_sources() -> None:
     assert tuple(profile_conventions.SELECTED_CONVENTION_SOURCES.items()) == (
-        ("rules", "rules"),
         ("skills", "skills"),
         ("agents", "agents"),
         ("output_styles", "output-styles"),
@@ -109,9 +110,9 @@ _CONVENTION_DIR_ROWS: tuple[dict[str, object], ...] = (
         "destination": ".claude/rules",
         "shape": "markdown",
         "entry_noun": "rule",
-        "description": "Agent behavior rules",
+        "description": "Instruction pieces, built into CLAUDE.md, helpers and skills",
         "per_user": False,
-        "list_field": "rules",
+        "list_field": None,
     },
     {
         "source": "agent/skills",
@@ -254,6 +255,7 @@ def test_facility_rule_dir() -> None:
 
 def test_preserved_by_force() -> None:
     assert tuple(init_cmd.PRESERVED_BY_FORCE) == (
+        "users/",
         ".env",
         ".git",
         "var/",
@@ -277,6 +279,7 @@ def test_non_source_root_entries() -> None:
         ".git",
         ".osprey-compose.yml",
         "build",
+        "users",
         "var",
     }
 
@@ -317,6 +320,7 @@ def test_profile_source_entries() -> None:
         "data",
         "tiers",
         "personas",  # retired-spelling
+        "users",
         "apps",
         "profiles",
         "scripts",
