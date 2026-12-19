@@ -21,6 +21,9 @@ dependencies = [
     # `typing_extensions.override` marks a method that overrides its base on
     # Python 3.11, where `typing.override` does not exist yet.
     "typing-extensions>=4.4.0",
+    # The V2 records (`osprey_connectors.v2.model`) are pydantic models. The
+    # framework's own range, so the two install together.
+    "pydantic>=2.11,<3",
     # Channel Access client for the EPICS connector. Pure Python on top of
     # epicscorelibs, which ships a libca per architecture.
     "aioca>=2.1",
