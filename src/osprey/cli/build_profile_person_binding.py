@@ -120,8 +120,12 @@ def bind_person_files(
     app_renders: Collection[str],
     rendered_roster: Collection[str] = (),
     roster_refused: bool = False,
+    group_renders: Collection[str] = (),
 ) -> tuple[dict[str, str], list[str]]:
     """Both answers at once: :func:`person_access_levels` and :func:`person_binding_errors`.
+
+    *group_renders* are the names of the deployment's derived render groups; a
+    person named like one is refused, since both would render to one directory.
 
     Returns:
         ``({name: access level}, refusals)``, each in name order.
@@ -130,7 +134,9 @@ def bind_person_files(
     levels: dict[str, str] = {}
     errors: list[str] = []
     for name in sorted(person_files):
-        level, refusal = _bind_one(name, subtree, tier_stems, app_renders, rendered_roster)
+        level, refusal = _bind_one(
+            name, subtree, tier_stems, app_renders, rendered_roster, group_renders
+        )
         if isinstance(refusal, _Unresolved):
             if not roster_refused:
                 errors.append(str(refusal))
@@ -165,6 +171,7 @@ def _bind_one(
     tier_stems: Collection[str],
     app_renders: Collection[str],
     rendered_roster: Collection[str],
+    group_renders: Collection[str] = (),
 ) -> tuple[str | None, str | None]:
     """``(access level, None)`` when *name* binds, else ``(None, refusal)``."""
     where = f"{USERS_DIRNAME}/{name}.yml"
@@ -199,6 +206,8 @@ def _bind_one(
         if name in app_renders
         else f"tiers/{name}.yml"
         if name in tier_stems
+        else f"the render group {name!r}"
+        if name in group_renders
         else None
     )
     if clash is not None:

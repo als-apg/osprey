@@ -4243,6 +4243,38 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
             if named != text:
                 writes[rel] = named
 
+    # ── App lines: tier `apps:` and retired spellings, carried to the root ──
+    # Before the preset pass, which parses every file and refuses both.
+    layer_texts = {layer.rel: layer.text for layer in layers.values()}
+    tiers_dir = root / TIERS_DIRNAME
+    on_disk_tiers = (
+        [f"{TIERS_DIRNAME}/{p.name}" for p in sorted(tiers_dir.glob("*.yml"))]
+        if tiers_dir.is_dir()
+        else []
+    )
+    tier_rels = {
+        rel
+        for rel in (*writes, *layer_texts, *on_disk_tiers)
+        if PurePosixPath(rel).parent.as_posix() == TIERS_DIRNAME and rel.endswith(".yml")
+    }
+    tier_rels -= deletes | {layer.origin for layer in layers.values() if layer.origin != layer.rel}
+
+    def _tier_text(rel: str) -> str:
+        if rel in writes:
+            return writes[rel]
+        if rel in layer_texts:
+            return layer_texts[rel]
+        return (root / rel).read_text(encoding="utf-8")
+
+    parent_docs = {
+        rel: _load_text(writes.get(rel, text), rel) for rel, (text, _parent) in parents.items()
+    }
+    parent_texts = {rel: _dump_text(doc) for rel, doc in parent_docs.items()}
+    _carry_app_lines(root, documents, parent_docs, tier_rels, _tier_text, writes, result)
+    for rel, doc in parent_docs.items():
+        if _dump_text(doc) != parent_texts[rel]:
+            writes[rel] = _dump_text(doc)
+
     # ── What the presets changed, providers.yml, provenance ─────────────────
     resolved = _resolve_preset(document, preset, root / PROFILE_FILENAME)
     result.preset = resolved
@@ -4883,3 +4915,386 @@ def _plan_providers(
         return _plan_provider_catalog(root, keep_values=True, deleted=deleted)
     except click.UsageError as e:
         raise BuildProfileError(e.message) from e
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# App lines: tier-file `apps:` and the retired root spellings, carried to the
+# deployment's one line per application
+#
+# Before, each render resolved an application by merging the root entry under
+# its own tier entry (string lists unioned) and taking the tier's `lists:`
+# default for an absent `shown`. The step computes that result per render from
+# the raw YAML, then writes the root line that reproduces it under the member
+# grammar: the selection is kept, not the spelling.
+# ─────────────────────────────────────────────────────────────────────────────
+
+_APP_LINE_KEYS = ("shown", "panel_hidden", "access")
+
+
+@dataclass(frozen=True)
+class _AppRender:
+    """One render an app line selects: the host, a person tier, a shared login."""
+
+    member: str
+    """The member that selects exactly this render: ``host``, ``tier:<t>``, a card name."""
+    person: bool
+    """A person tier, which ``roster`` covers."""
+    add: bool
+    """Whether an absent ``shown`` shows the app here (the ``lists:`` default)."""
+
+
+def _union_merge(base: dict[str, Any], child: dict[str, Any]) -> dict[str, Any]:
+    """The merge every layer went through before: child wins, string lists union."""
+    merged = dict(base)
+    for key, value in child.items():
+        below = merged.get(key)
+        if isinstance(below, dict) and isinstance(value, dict):
+            merged[key] = _union_merge(below, value)
+        elif (
+            isinstance(below, list)
+            and isinstance(value, list)
+            and all(isinstance(x, str) for x in [*below, *value])
+        ):
+            merged[key] = list(dict.fromkeys([*below, *value]))
+        elif isinstance(below, list) and isinstance(value, list):
+            merged[key] = [*below, *value]
+        else:
+            merged[key] = value
+    return merged
+
+
+def _raw_apps(document: Any) -> dict[str, dict[str, Any]]:
+    apps = _plain(document.get("apps")) if isinstance(document, dict) else None
+    if not isinstance(apps, dict):
+        return {}
+    return {str(n): (e if isinstance(e, dict) else {}) for n, e in apps.items()}
+
+
+def _is_new_spelling(entry: dict[str, Any]) -> bool:
+    """Whether *entry* already spells a member-keyed line (nothing to carry)."""
+    return (
+        isinstance(entry.get("shown"), list)
+        or isinstance(entry.get("panel_hidden"), dict)
+        or isinstance(entry.get("access"), dict)
+    )
+
+
+def _old_render_result(
+    root_entry: dict[str, Any], tier_entry: dict[str, Any] | None, add: bool
+) -> tuple[bool, bool, Any]:
+    """``(shown, panel_hidden, access)`` one render carried before the migration."""
+    entry = _union_merge(root_entry, tier_entry or {})
+    shown = entry.get("shown")
+    if not isinstance(shown, bool):
+        shown = add
+    if not shown:
+        return (False, False, None)
+    return (True, entry.get("panel_hidden") is True, entry.get("access"))
+
+
+def _app_line(renders: list[_AppRender], results: dict[str, tuple[bool, bool, Any]]) -> dict:
+    """The shortest member-keyed line that gives every render its *results*.
+
+    Each render is selected by exactly one emitted key, so the line never relies
+    on precedence; a key is emitted only for a render the line shows.
+    """
+    persons = [r for r in renders if r.person]
+    shown = [r for r in renders if results[r.member][0]]
+    shown_persons = [r for r in shown if r.person]
+    line: dict[str, Any] = {}
+    if any(results[r.member][0] != r.add for r in renders):
+        members = ["host"] if any(r.member == "host" for r in shown) else []
+        if persons and len(shown_persons) == len(persons):
+            members.append("roster")
+        else:
+            members.extend(r.member for r in shown_persons)
+        members.extend(r.member for r in shown if not r.person and r.member != "host")
+        line["shown"] = members
+    for key, index, default in (("panel_hidden", 1, False), ("access", 2, None)):
+        mapping: dict[str, Any] = {}
+        host = [r for r in shown if r.member == "host"]
+        for r in host:
+            if results[r.member][index] != default:
+                mapping[r.member] = results[r.member][index]
+        values = [results[r.member][index] for r in shown_persons]
+        if values and all(v == values[0] for v in values) and values[0] != default:
+            mapping["roster"] = values[0]
+        else:
+            for r in shown_persons:
+                if results[r.member][index] != default:
+                    mapping[r.member] = results[r.member][index]
+        for r in shown:
+            if not r.person and r.member != "host" and results[r.member][index] != default:
+                mapping[r.member] = results[r.member][index]
+        if mapping:
+            line[key] = mapping
+    return line
+
+
+def _replace_merge(below: dict[str, Any], line: dict[str, Any]) -> dict[str, Any]:
+    """Two app lines merged as layers merge them now: ``shown`` replaces, keys merge."""
+    merged: dict[str, Any] = {}
+    shown = line.get("shown", below.get("shown"))
+    if shown is not None:
+        merged["shown"] = shown
+    for key in ("panel_hidden", "access"):
+        mapping = {**below.get(key, {}), **line.get(key, {})}
+        if mapping:
+            merged[key] = mapping
+    return merged
+
+
+def _same_line(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    def norm(line: dict[str, Any]) -> dict[str, Any]:
+        out = dict(line)
+        if "shown" in out:
+            out["shown"] = sorted(out["shown"])
+        return out
+
+    return norm(a) == norm(b)
+
+
+def _yaml_value(value: Any) -> Any:
+    if isinstance(value, dict):
+        mapping = CommentedMap()
+        for key, item in value.items():
+            mapping[key] = _yaml_value(item)
+        return mapping
+    if isinstance(value, list):
+        seq = CommentedSeq(value)
+        seq.fa.set_flow_style()
+        return seq
+    return value
+
+
+def _set_line_value(container: Any, key: str, value: Any) -> None:
+    """Set ``container[key]``, keeping what trailed the old node or the last one."""
+    value = _yaml_value(value)
+    if key in container:
+        text, column = _get_tail(_last_slot(container, key))
+        container.ca.items.pop(key, None)
+        container[key] = value
+        if text:
+            _set_tail(_last_slot(container, key), text, column)
+        return
+    keys = list(container.keys())
+    if not keys:
+        container[key] = value
+        return
+    pred = _last_slot(container, keys[-1])
+    column = _key_column(container, keys[0], 0)
+    container[key] = value
+    _place_after(pred, container, key, column, [])
+
+
+def _drop_key(container: Any, key: str) -> None:
+    _drop_node(container, key, _predecessor(container, key), _key_column(container, key, 0))
+
+
+def _describe_line(line: dict[str, Any]) -> str:
+    if not line:
+        return "no line (every render takes its `lists:` default)"
+    return "; ".join(
+        f"{key}: {json.dumps(line[key], separators=(', ', ': '))}"
+        for key in _APP_LINE_KEYS
+        if key in line
+    )
+
+
+def _extends_chain(root: Path, rel: str, documents: dict[str, Any]) -> list[str]:
+    """*rel* and its local ``extends:`` bases, deepest base first."""
+    chain = [rel]
+    seen = {rel}
+    anchor = root.resolve()
+    while True:
+        base = documents[chain[0]].get("extends") if chain[0] in documents else None
+        if not isinstance(base, str):
+            break
+        path = (anchor / PurePosixPath(chain[0]).parent / base).resolve()
+        if not path.is_relative_to(anchor):
+            break
+        parent = path.relative_to(anchor).as_posix()
+        if parent not in documents or parent in seen:
+            break
+        chain.insert(0, parent)
+        seen.add(parent)
+    return chain
+
+
+def _carry_app_lines(
+    root: Path,
+    documents: dict[str, Any],
+    parents: dict[str, Any],
+    tier_rels: Iterable[str],
+    text_of: Any,
+    writes: dict[str, str],
+    result: RevalidateResult,
+) -> None:
+    """Rewrite tier ``apps:`` and retired root app spellings into root app lines.
+
+    Reads ``profile.yml``, each variant overlay (*documents*), each local
+    ``extends:`` base (*parents*, round-trip documents changed in place) and each
+    tier file (*tier_rels*, read through *text_of*); computes every render's
+    selection the way the loader did before the migration, and writes in each
+    document the complete line reproducing it over the layers beneath. Each
+    carried line is reported in ``result.applied``; anything that cannot be
+    written is left in place and reported in ``result.manual_steps``.
+    Idempotent: a repo with no tier ``apps:`` and no retired spelling is left as is.
+    """
+    from .build_profile_document import retired_app_line_spellings
+    from .build_profile_emit import effective_web_terminals
+    from .build_profile_merge import shared_login_names
+
+    steps = result.manual_steps
+    tiers: dict[str, tuple[str, Any]] = {}
+    unwritable: set[str] = set()
+    for rel in sorted(set(tier_rels)):
+        text = text_of(rel)
+        try:
+            tier_doc = _load_text(text, rel)
+        except BuildProfileError:
+            # The round-trip reader is stricter than the build's (a key written
+            # twice, say): read it plainly, and leave its `apps:` to the operator.
+            tier_doc = _safe_load(text, rel)
+            tier_doc = tier_doc if isinstance(tier_doc, dict) else {}
+            unwritable.add(rel)
+        tiers[PurePosixPath(rel).stem] = (rel, tier_doc)
+    tier_apps = {stem: _raw_apps(doc) for stem, (_rel, doc) in tiers.items()}
+    all_docs = {**documents, **parents}
+    retired = any(retired_app_line_spellings(_plain(doc)) for doc in all_docs.values())
+    if not retired and not any("apps" in doc for _rel, doc in tiers.values()):
+        return
+
+    profile_chain = _extends_chain(root, PROFILE_FILENAME, all_docs)
+    chains = {rel: _extends_chain(root, rel, all_docs) for rel in parents}
+    chains[PROFILE_FILENAME] = profile_chain
+    for rel in documents:
+        if rel != PROFILE_FILENAME:
+            chains[rel] = [*profile_chain, rel]
+    # Bases first, then profile.yml, then each overlay over it.
+    order = [rel for rel in profile_chain if rel != PROFILE_FILENAME]
+    order += [rel for rel in parents if rel not in order]
+    order += [PROFILE_FILENAME, *sorted(rel for rel in documents if rel != PROFILE_FILENAME)]
+
+    # Read before any document is rewritten: every result is the old one.
+    raw = {rel: _plain(doc) for rel, doc in all_docs.items()}
+
+    def merged_root(chain: list[str]) -> dict[str, Any]:
+        merged: dict[str, Any] = {}
+        for rel in chain:
+            merged = _union_merge(merged, raw[rel] if isinstance(raw[rel], dict) else {})
+        return merged
+
+    # Apps already spelled the new way anywhere are not this step's to touch.
+    untouchable = {
+        name
+        for doc in [*all_docs.values(), *(d for _r, d in tiers.values())]
+        for name, entry in _raw_apps(doc).items()
+        if _is_new_spelling(entry)
+    }
+    carried = {
+        name
+        for doc in all_docs.values()
+        for name, entry in _raw_apps(doc).items()
+        if any(isinstance(entry.get(k), bool) for k in ("shown", "panel_hidden"))
+        or isinstance(entry.get("access"), list | str)
+    } | {name for apps in tier_apps.values() for name in apps}
+    for name in sorted(untouchable & carried):
+        steps.append(
+            f"apps.{name} mixes the member-keyed line with retired spellings or tier "
+            f"`apps:` entries, so it was not carried; write its one line in "
+            f"{PROFILE_FILENAME} by hand"
+        )
+
+    effective: dict[str, dict[str, dict[str, Any]]] = {}
+
+    def below_of(rel: str, name: str) -> dict[str, Any]:
+        chain = chains[rel]
+        for lower in reversed(chain[:-1]):
+            if name in effective.get(lower, {}):
+                return effective[lower][name]
+        return {}
+
+    for rel in order:
+        doc = all_docs[rel]
+        merged = merged_root(chains[rel])
+        root_apps = apps if isinstance(apps := merged.get("apps"), dict) else {}
+        config = merged.get("config")
+        web = effective_web_terminals(config if isinstance(config, dict) else {})
+        shared = shared_login_names(merged) if web.get("enabled") else frozenset()
+        renders = [_AppRender("host", False, True)]
+        for stem, (_trel, tdoc) in sorted(tiers.items()):
+            add = (tdoc.get("lists") or "add") == "add"
+            if stem in shared:
+                renders.append(_AppRender(stem, False, add))
+            else:
+                renders.append(_AppRender(f"tier:{stem}", True, add))
+        own = _raw_apps(doc)
+        effective[rel] = {}
+        for name in sorted(root_apps):
+            if name in untouchable:
+                continue
+            root_entry = root_apps[name] if isinstance(root_apps[name], dict) else {}
+            results = {"host": _old_render_result(root_entry, None, True)}
+            for render, stem in zip(renders[1:], sorted(tiers), strict=True):
+                results[render.member] = _old_render_result(
+                    root_entry, tier_apps[stem].get(name), render.add
+                )
+            target = _app_line(renders, results)
+            below = below_of(rel, name)
+            entry = own.get(name)
+            spelled = entry is not None and any(k in entry for k in _APP_LINE_KEYS)
+            if _same_line(target, below) and not spelled:
+                effective[rel][name] = below
+                continue
+            written = {} if _same_line(target, below) else target
+            if not isinstance(doc.get("apps"), CommentedMap):
+                _set_line_value(doc, "apps", {})
+            apps_map = doc["apps"]
+            if not isinstance(apps_map.get(name), CommentedMap):
+                _set_line_value(apps_map, name, {})
+            for key in _APP_LINE_KEYS:
+                if key in written:
+                    _set_line_value(apps_map[name], key, written[key])
+                elif key in apps_map[name]:
+                    _drop_key(apps_map[name], key)
+            got = _replace_merge(below, written)
+            effective[rel][name] = got
+            if _same_line(got, target):
+                result.applied.append(f"{rel}: apps.{name} carried as {_describe_line(written)}")
+            else:
+                steps.append(
+                    f"{rel}: apps.{name} could not be carried in this file alone: the layers "
+                    f"beneath it give {_describe_line(below)}, which its line cannot take back; "
+                    f"what every render saw before is {_describe_line(target)}"
+                )
+
+    for stem, (rel, tdoc) in sorted(tiers.items()):
+        if "apps" not in tdoc:
+            continue
+        if untouchable & set(tier_apps[stem]):
+            continue
+        if rel in unwritable:
+            steps.append(
+                f"{rel}: its `apps:` lines are carried in {PROFILE_FILENAME}, but the file "
+                "could not be rewritten in place; delete its `apps:` block by hand"
+            )
+            continue
+        for name, entry in tier_apps[stem].items():
+            extra = sorted(set(entry) - set(_APP_LINE_KEYS))
+            if name not in merged_root(profile_chain).get("apps", {}) or extra:
+                steps.append(
+                    f"{rel}: apps.{name} names "
+                    + (
+                        f"{', '.join(extra)}, which only profile.yml sets"
+                        if extra
+                        else "an application profile.yml does not list"
+                    )
+                    + "; it was dropped with the tier's `apps:`, so set it in "
+                    f"{PROFILE_FILENAME} by hand if it is still wanted"
+                )
+        _drop_key(tdoc, "apps")
+        writes[rel] = _dump_text(tdoc)
+        result.applied.append(
+            f"{rel}: `apps:` removed; its lines are carried in {PROFILE_FILENAME}"
+        )

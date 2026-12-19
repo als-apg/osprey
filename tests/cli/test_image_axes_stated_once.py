@@ -262,10 +262,12 @@ def test_a_registry_named_once_as_the_image_axis_is_not_reported_missing() -> No
     bare = {"modules.web_terminals": web}
     named = {**bare, IMAGES_REGISTRY_CONFIG_KEY: REGISTRY}
 
-    assert any("registry.url is not set" in m for m in deploy_aware_config_errors(None, bare))
-    errors = deploy_aware_config_errors(None, named)
+    assert any(
+        "registry.url is not set" in m for m in deploy_aware_config_errors(None, bare, groups=())
+    )
+    errors = deploy_aware_config_errors(None, named, groups=())
     assert not any("registry.url" in m for m in errors), errors
-    assert build_lint_view(None, named, None)[REGISTRY_URL_CONFIG_KEY] == REGISTRY
+    assert build_lint_view(None, named, None, groups=())[REGISTRY_URL_CONFIG_KEY] == REGISTRY
 
 
 # ---------------------------------------------------------------------------

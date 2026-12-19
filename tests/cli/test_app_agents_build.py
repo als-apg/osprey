@@ -64,6 +64,9 @@ NOTE = (
 
 PINNED = "claude-haiku-4-5"
 
+# Every login but the quiet one shows the application.
+SHOWN = ["host", "tier:readwrite", "tier:readonly", "tier:admin", "tier:asker"]
+
 
 def _knob_repo(root: Path, *config_lines: str, build: bool = True) -> Path:
     repo = build_exemplar_repo(root / EXEMPLAR_DIRNAME)
@@ -72,7 +75,7 @@ def _knob_repo(root: Path, *config_lines: str, build: bool = True) -> Path:
     (app_dir / "app.yml").write_text(yaml.safe_dump(KNOB, sort_keys=False), encoding="utf-8")
     (app_dir / "agents" / "knob-helper.md").write_text(AGENT_MD, encoding="utf-8")
     with (repo / "profile.yml").open("a", encoding="utf-8") as profile:
-        profile.write("\n" + yaml.safe_dump({"apps": {"knob": {}}}, sort_keys=False))
+        profile.write("\n" + yaml.safe_dump({"apps": {"knob": {"shown": SHOWN}}}, sort_keys=False))
     if config_lines:
         profile_path = repo / "profile.yml"
         text = profile_path.read_text(encoding="utf-8")
@@ -81,8 +84,7 @@ def _knob_repo(root: Path, *config_lines: str, build: bool = True) -> Path:
             text.replace("\nconfig:\n", "\nconfig:\n" + inserted, 1), encoding="utf-8"
         )
     (repo / "tiers" / "quiet.yml").write_text(
-        "name: Quiet\nconfig:\n  control_system.writes: asked\napps:\n  knob:\n    shown: false\n",
-        encoding="utf-8",
+        "name: Quiet\nconfig:\n  control_system.writes: asked\n", encoding="utf-8"
     )
     (repo / "tiers" / "asker.yml").write_text(
         "name: Asker\nconfig:\n  control_system.writes: asked\n", encoding="utf-8"

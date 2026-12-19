@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from osprey.cli.build_profile_deploy import deployment_render_groups
 from osprey.deployment.web_terminals.render_naming import (
     RENDER_KIND_PERSON,
     RENDER_KIND_TIER,
@@ -187,7 +188,7 @@ def test_person_projection_copies_the_access_level_knobs(tmp_path: Path) -> None
         }
     }
     # The authored view stays tier-only.
-    assert set(render_projection(repo, PROJECT)) == {LEVEL}
+    assert set(render_projection(repo, PROJECT, deployment_render_groups(repo))) == {LEVEL}
 
 
 def test_person_projection_is_empty_without_web_terminals(tmp_path: Path) -> None:

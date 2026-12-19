@@ -144,6 +144,7 @@ NOT_A_PATH: dict[str, str] = {
     "agent_record.clickhouse.image": "an image reference",
     "agent_record.clickhouse.memory": "a memory size",
     "apps.<name>.access": "login names",
+    "apps.<name>.shown[]": "access-set members: host, tier:, user:, roster or a card name",
     "lists": "'own' or 'add'",
     "provenance.preset": "a preset name",
     "provenance.preset_hash": "a digest",

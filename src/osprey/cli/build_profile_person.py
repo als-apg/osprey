@@ -23,7 +23,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from osprey.settings_changes.judge import (
     Fault,
@@ -39,12 +39,16 @@ from .build_profile_document import governed_policy_tools
 from .build_profile_load import LoadedProfile, PersonDocument
 from .build_sources import config_leaves
 
+if TYPE_CHECKING:
+    from osprey.apps.loader import DeploymentApps
+
 __all__ = [
     "AccessLevelApps",
     "PersonFault",
     "SETTINGS_EDITING_SKILL",
     "access_level_apps",
     "access_level_profile",
+    "deployment_apps",
     "judge_person_files",
     "person_context_errors",
     "person_layer_errors",
@@ -130,26 +134,39 @@ def access_level_profile(
     return resolved
 
 
-def access_level_apps(repo_root: Path, level: str) -> AccessLevelApps:
-    """The tool servers and skills the deployment's applications give access level *level*.
+def deployment_apps(repo_root: Path) -> DeploymentApps:
+    """The applications of the deployment at *repo_root*, as the build reads them.
+
+    Raises:
+        BuildProfileError: When the deployment's applications are refused.
+    """
+    from osprey.apps.loader import check_deployment
+
+    return check_deployment(Path(repo_root))
+
+
+def access_level_apps(apps: DeploymentApps, render: str) -> AccessLevelApps:
+    """The tool servers and skills the deployment's applications give the render *render*.
 
     Read through the same projection the build merges at render time
     (:func:`osprey.apps.projection.login_skills` and the server projection of
-    :func:`osprey.apps.projection.project_login`), over the selection
-    :func:`osprey.apps.loader.check_deployment` makes for the login file *level*.
+    :func:`osprey.apps.projection.project_login`), over the selection *apps*
+    holds for the render group *render*.
 
     Args:
-        repo_root: The deployment root.
-        level: The stem of the access level's ``tiers/`` file.
+        apps: The deployment's applications
+            (:func:`osprey.apps.loader.check_deployment`).
+        render: The render group's name: the stem of an access level's
+            ``tiers/`` file for its base group, or the derived group a card
+            shown other applications is in
+            (:attr:`~osprey.apps.loader.DeploymentApps.card_render`).
 
     Returns:
         Empty when the deployment runs no applications.
     """
-    from osprey.apps.loader import check_deployment
     from osprey.apps.projection import _project_server, login_skills
 
-    apps = check_deployment(Path(repo_root))
-    selection = apps.logins.get(level)
+    selection = apps.selections.get(render)
     if not apps.manifests or selection is None:
         return AccessLevelApps()
     servers: dict[str, Mapping[str, Any]] = {}
@@ -317,7 +334,8 @@ def judge_person_files(
     web_terminals: Any,
     *,
     tier_stems: Collection[str],
-    level_inputs: Callable[[str], tuple[LoadedProfile, AccessLevelApps]],
+    level_inputs: Callable[[str, str], tuple[LoadedProfile, AccessLevelApps]],
+    card_render: Mapping[str, str] | None = None,
     roster_refused: bool = False,
     repo_root: Path | None = None,
 ) -> tuple[list[str], list[tuple[str, str, PersonDocument]]]:
@@ -326,16 +344,22 @@ def judge_person_files(
     Each file is bound to its roster card
     (:func:`~osprey.cli.build_profile_person_binding.person_binding_errors`),
     then read and judged over its access level (:func:`person_layer_errors`)
-    with what *level_inputs* returns for that level: its resolved document
-    without the person, and what the deployment's applications add to it.
-    *level_inputs* is asked once per access level; when it refuses, that
-    refusal is reported once, not once per person on the level.
+    with what *level_inputs* returns for that level and the render group the
+    person's card is in: the level's resolved document without the person, and
+    what the deployment's applications add to that group — so a person shown an
+    application by name is judged with it. *level_inputs* is asked once per
+    level and group; when it refuses, that refusal is reported once, not once
+    per person.
 
     Args:
         files: ``{name: path}`` of the person files to judge.
         web_terminals: The deployment's ``modules.web_terminals`` subtree.
         tier_stems: The stems of the deployment's ``tiers/`` files.
-        level_inputs: ``(tier_render, apps)`` for one access level's stem.
+        level_inputs: ``(tier_render, apps)`` for one access level's stem and
+            one of its render groups' names.
+        card_render: Each roster card's render group, by card name
+            (:attr:`~osprey.apps.loader.DeploymentApps.card_render`). A card
+            it does not name is in its access level's base group.
         roster_refused: Whether the deployment's roster lint already refuses
             this config (see
             :func:`~osprey.cli.build_profile_person_binding.person_binding_errors`).
@@ -360,11 +384,12 @@ def judge_person_files(
         tier_stems=tier_stems,
         app_renders=app_render_names(web_terminals),
         roster_refused=roster_refused,
+        group_renders=set((card_render or {}).values()) - set(tier_stems),
     )
     cards = roster_cards(as_dict(web_terminals))
     if repo_root is not None:
         errors.extend(person_context_errors(repo_root, files, web_terminals))
-    inputs: dict[str, tuple[LoadedProfile, AccessLevelApps] | str] = {}
+    inputs: dict[tuple[str, str], tuple[LoadedProfile, AccessLevelApps] | str] = {}
     accepted: list[tuple[str, str, PersonDocument]] = []
     for name, level in levels.items():
         try:
@@ -372,12 +397,13 @@ def judge_person_files(
         except BuildProfileError as e:
             errors.append(str(e))
             continue
-        if level not in inputs:
+        key = (level, (card_render or {}).get(name, level))
+        if key not in inputs:
             try:
-                inputs[level] = level_inputs(level)
+                inputs[key] = level_inputs(*key)
             except BuildProfileError as e:
-                inputs[level] = str(e)
-        resolved = inputs[level]
+                inputs[key] = str(e)
+        resolved = inputs[key]
         if isinstance(resolved, str):
             # The access level itself does not resolve: its refusal is the one
             # to fix, and it is reported once, not once per person on it.

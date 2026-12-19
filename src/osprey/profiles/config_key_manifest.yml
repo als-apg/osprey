@@ -1366,17 +1366,17 @@ keys:
       An application's panel: one family for every application
       (`notes.application_families`).
     default: no-fallback
-    default_note: only a login showing an application with a panel has one
+    default_note: only a render showing an application with a panel has one
   web.panels.<app-panel>.access:
     rendered: false
     evidence: 'panel\["access"\] = _panel_access\('
     note: >-
-      Who on the login sees and opens the panel, written only for a login whose
-      `apps.<name>.access` narrows it below every user of the login, which needs
-      an auth method that forwards an identity; the guard's fixture deployment
-      has none.
+      Who on the render sees and opens the panel, written only for a render whose
+      users the profile's `apps.<name>.access` line narrows below every user of
+      the render, which needs an auth method that forwards an identity; the
+      guard's fixture deployment has none.
     default: no-fallback
-    default_note: absent, every user of the login sees the panel
+    default_note: absent, every user of the render sees the panel
   web.panels.<app-panel>.agent_routes: {covered-by: web.panels.<app-panel>, default: n/a}
   web.panels.<app-panel>.app: {covered-by: web.panels.<app-panel>, default: n/a}
   web.panels.<app-panel>.confirm_routes: {rendered: false, covered-by: web.panels.<app-panel>, default: no-fallback, default_note: "written only when the application's manifest declares tools.confirm; the guard's fixture application declares none"}
@@ -1408,10 +1408,12 @@ keys:
   apps:
     evidence: 'f"apps\.\{name\}": block'
     note: >-
-      What a login's render carries of its applications, projected from their
-      `app.yml`; one family for every application (`notes.application_families`).
-      The profile's own `apps:` block is not rendered: its `config` becomes the
-      file a container reads, its `services` axes land on `services.<key>`.
+      What a render carries of the applications its `apps.<name>.shown` line
+      gives it, projected from their `app.yml`; one family for every application
+      (`notes.application_families`). The profile's own `apps:` block is not
+      rendered: its `config` becomes the file a container reads, its `services`
+      axes land on `services.<key>`, its `shown`, `access` and `panel_hidden`
+      lines decide which render carries what.
     default: {}
   apps.<app>: {covered-by: apps, default: n/a}
   apps.<app>.tools: {covered-by: apps.<app>, default: n/a}

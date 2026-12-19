@@ -248,6 +248,55 @@ def _catalog_addition_deltas(*documents: str) -> tuple[Delta, ...]:
     )
 
 
+#: Each demo render's member cards, as the root's catalog lists them: every card
+#: of a tier file whose apps select it as a whole lands in that tier's base group.
+_DEMO_RENDER_CARDS: dict[str, tuple[str, ...]] = {
+    "admin": ("carol",),
+    "channel-finder": ("channel-finder",),
+    "knowledge": ("knowledge",),
+    "logbook": ("logbook",),
+    "readonly": ("bob",),
+    "readwrite": ("alice",),
+}
+
+
+def _render_group_catalog_deltas() -> tuple[Delta, ...]:
+    """The render-group facts the root catalog states for each demo render.
+
+    Renders are derived per group of identical app selection, so every catalog
+    entry names the tier file it renders (``build_profile``), its tier and its
+    member cards. The demo names no individual on an app line, so each group is
+    its tier file's base group and the render names are unchanged.
+
+    Returns:
+        Three deltas per demo render, all on the root document.
+    """
+    return tuple(
+        delta
+        for render, cards in _DEMO_RENDER_CARDS.items()
+        for delta in (
+            Delta(
+                document="root",
+                path=f"modules.web_terminals.renders.{render}.build_profile",
+                fixture=ABSENT,
+                live=f"tiers/{render}.yml",
+            ),
+            Delta(
+                document="root",
+                path=f"modules.web_terminals.renders.{render}.cards",
+                fixture=ABSENT,
+                live=list(cards),
+            ),
+            Delta(
+                document="root",
+                path=f"modules.web_terminals.renders.{render}.tier",
+                fixture=ABSENT,
+                live=render,
+            ),
+        )
+    )
+
+
 def _canopy_theme_deltas(*documents: str) -> tuple[Delta, ...]:
     """The CANOPY theme setting the demo preset states, which each of *documents* gains.
 
@@ -485,6 +534,7 @@ CELL_DELTAS: dict[str, tuple[Delta, ...]] = {
             *_rule_copy_ownership_deltas(*_DEMO_RENDERS),
             *_privilege_gate_deltas("demo", *_DEMO_RENDERS),
             *_waveform_size_rule_deltas(*_DEMO_RENDERS),
+            *_render_group_catalog_deltas(),
         )
         for mode in ("in_context", "hierarchical", "middle_layer", "graph")
     },

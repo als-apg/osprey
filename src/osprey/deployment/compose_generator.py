@@ -2476,7 +2476,9 @@ def _dispatch_worker_corpus_mounts(config, source_dir, layer_root=None):
     )
 
     repo_root = resolve_repo_root(config)
-    tier = entry["render"]
+    # The dispatch tier's base render: the bundle and mirror sets are keyed by
+    # render, and the worker never runs a derived group.
+    render = entry["render"]
     project_dir = entry["container_project_dir"]
     mounts: dict[str, dict[str, str] | None] = {"bundle": None, "mirror": None}
 
@@ -2486,7 +2488,7 @@ def _dispatch_worker_corpus_mounts(config, source_dir, layer_root=None):
     if (
         bundle_target is not None
         and isinstance(bundle_path, str)
-        and tier in renders_needing_facility_bundle(config, repo_root, layer_root)
+        and render in renders_needing_facility_bundle(config, repo_root, layer_root)
     ):
         mounts["bundle"] = {
             "source": repo_relative_mount_source(bundle_path.strip(), repo_root),
@@ -2498,7 +2500,7 @@ def _dispatch_worker_corpus_mounts(config, source_dir, layer_root=None):
     if (
         mirror_target is not None
         and mirror_path is not None
-        and tier in renders_needing_ariel_mirror(config, repo_root, layer_root)
+        and render in renders_needing_ariel_mirror(config, repo_root, layer_root)
     ):
         mounts["mirror"] = {
             "source": repo_relative_mount_source(mirror_path, repo_root),

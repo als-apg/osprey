@@ -840,8 +840,11 @@ _COMMENTED_TEMPLATES: dict[str, tuple[str, str]] = {
 #         network: host          # bridge | host
 #         env: [TRIM_LOG_LEVEL]  # host variables passed through
 #
-# A login (tiers/<name>.yml) chooses what its card shows: `apps: {<name>:
-# {shown: false}}`, and `lists: own` to show only what it names.
+#     shown: [host, tier:admin, alice]  # who sees it: host, tier:<t>,
+#                                       # user:<id>, roster or a card name
+#
+# With no `shown` line an application is shown on the host and on each login
+# whose `lists:` is `add`. A login file (tiers/<name>.yml) carries no `apps:`.
 """,
     ),
     # The two long-form blocks above this module's helpers, registered here so
