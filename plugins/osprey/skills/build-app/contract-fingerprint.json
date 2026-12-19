@@ -1,6 +1,6 @@
 {
   "_comment": "Written by scripts/app_contract.py --refresh after SKILL.md was re-read against the contract. Do not edit by hand.",
-  "reviewed_against": "2026.11.1-1765-gb0edbb50b5",
+  "reviewed_against": "2026.11.1-1829-g6420368d0d",
   "files": {
     "apps/contract.py": "298c1b0e6f470ba57461c6ec4a8a5aded0ed50b1e16d5f5a9305ff162923771e",
     "apps/manifest.py": "11dcc537d38316278d5669b1b478b94cb820fab0f0fadda38deb867ec50418d2",
@@ -8,7 +8,7 @@
     "apps/loader.py": "5aef2bd0c6e33c7d174ff994a01a4f67807372966ea52f0d5859c2a890148e96",
     "apps/agents.py": "5c91390905e6b017ff45c9740de3d4983c465fcdced257b8bed6974d5fb257d9",
     "apps/boundary.py": "aff99a596979b409175779e4f341c57d190b4e2b42abc317d5ad6eb004e6d788",
-    "apps/sdk/__init__.py": "ee25a08f853bd415bdf7d63010fa0f225b1aa391c744de5ea7f32e8c01e3c429",
+    "apps/sdk/__init__.py": "6034c588cee89c1a818ba4c04237aba7c64704f759756b0a72474840635610f5",
     "apps/sdk/forge.py": "6a99360c8712181f01a1fed5f8a5a9d30ceb7cc1df20bd8889878a00f73498fa",
     "cli/app_cmd.py": "ccfeb46756a183a5ed59a98fb02485377bca4c121dd307efebcc9e786b745773",
     "apps/scaffold-app/app.yml": "f2403e9426beaaccf1d704267de390328326240558e0630835286be0c1e0aaa1",

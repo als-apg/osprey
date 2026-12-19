@@ -1074,7 +1074,7 @@ def admission_refusal(code: str, mode: str, tool: str, approved: Mapping[str, st
 
 def _guarded_run_name(target: str) -> str | None:
     """The guarded-run directory name *target* resolves to, ``None`` when it names none."""
-    from osprey.runtime.guarded_run import guarded_run_target
+    from osprey_connectors.run_lock import guarded_run_target
 
     try:
         return guarded_run_target(target)

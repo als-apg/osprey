@@ -3164,7 +3164,7 @@ def _inject_project_metadata(config):
 
     # The guarded-run root as an agent container binds it: the host's
     # `var/guarded_run` at `<container repo root>/var/guarded_run`, the path
-    # `osprey.runtime.guarded_run_dir` resolves from the config the container
+    # `osprey_connectors.run_lock.guarded_run_dir` resolves from the config the container
     # loads. Every worker runs the agent, so every worker binds it.
     config_with_labels["osprey_guarded_run_mount"] = {
         "source": repo_relative_mount_source(guarded_run_relpath()),
@@ -6198,14 +6198,14 @@ def guarded_run_relpath():
 
     Spelled from the state-zone name and the runtime's own directory name, so
     the directory the deploy provisions and binds is the one
-    :func:`osprey.runtime.guarded_run.guarded_run_dir` resolves inside every
+    :func:`osprey_connectors.run_lock.guarded_run_dir` resolves inside every
     container.
 
     :return: The repo-relative POSIX path
     :rtype: str
     """
-    from osprey.runtime.guarded_run import GUARDED_RUN_DIR
     from osprey.utils.workspace import STATE_DIR_NAME
+    from osprey_connectors.run_lock import GUARDED_RUN_DIR
 
     return f"{STATE_DIR_NAME}/{GUARDED_RUN_DIR}"
 

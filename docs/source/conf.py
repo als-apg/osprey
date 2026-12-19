@@ -152,8 +152,10 @@ linkcheck_ignore = [
 ]
 
 # A host that is slow once is not a broken link: an address is reported only
-# after it has failed this many requests in a row.
+# after it has failed this many requests in a row. Sphinx retries only a broken
+# result, so a timed-out request counts as broken to be retried too.
 linkcheck_retries = 3
+linkcheck_report_timeouts_as_broken = True
 
 # -- Options for HTML output ------------------------------------------------
 

@@ -16,7 +16,7 @@ import pytest
 import yaml
 
 from osprey.runtime import ENV_CONTROL_TARGET
-from osprey.runtime.guarded_run import (
+from osprey_connectors.run_lock import (
     GUARDED_RUN_DIR,
     GUARDED_RUN_DIR_MODE,
     LOCK_FILE_NAME,

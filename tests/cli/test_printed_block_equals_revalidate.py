@@ -304,7 +304,13 @@ def test_the_refusal_closes_on_the_command_that_finishes_it(routes: Routes) -> N
 
 def test_both_routes_leave_the_same_files(routes: Routes) -> None:
     for block, revalidated in _repositories(routes):
-        assert _files(block) == _files(revalidated), block
+        by_block, by_revalidate = _files(block), _files(revalidated)
+        differing = sorted(
+            path
+            for path in by_block.keys() | by_revalidate.keys()
+            if by_block.get(path) != by_revalidate.get(path)
+        )
+        assert not differing, (block, differing)
 
 
 def test_both_routes_leave_the_same_index_and_status(routes: Routes) -> None:

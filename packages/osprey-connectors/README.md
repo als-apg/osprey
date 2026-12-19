@@ -191,8 +191,8 @@ release, and CI enforces that in its `connectors-compat` and
 `framework-at-connectors-floor` lanes. The framework therefore declares only a
 floor on this package, never a pin. When the framework needs a name that no
 release of this package carries yet, the two are released together, and until
-then `floor-pending` in `[tool.osprey-connectors.compat]` stands the floor lanes
-down with its reason.
+then `floor-pending` in `[tool.osprey-connectors.compat]` stands the
+`framework-at-connectors-floor` lane down with its reason.
 
 The exception taxonomy in `osprey_connectors.errors` is public API: the class
 names `ChannelError`, `ChannelWriteBlockedError`, `ChannelWriteFailedError`,

@@ -33,7 +33,7 @@ from osprey.mcp_server.python_executor.tools._pyaml_correction import (
     build_apply_script,
     build_correct_script,
 )
-from osprey.runtime.guarded_run import OspreyWriteRefused
+from osprey_connectors.run_lock import OspreyWriteRefused
 from pyaml_cs_osprey._run import OUTSIDE_A_RUN
 from tests._guarded_run import measure_hold
 from tests.pyaml_cs_osprey.conftest import FakeRuntime, guarded_repo  # noqa: F401
@@ -436,7 +436,7 @@ def test_a_write_with_no_run_lock_held_is_refused(
 
 @pytest.fixture(autouse=True)
 def _no_leftover_hold() -> Iterator[None]:
-    from osprey.runtime.guarded_run import held_context
+    from osprey_connectors.run_lock import held_context
 
     assert held_context() is None
     yield

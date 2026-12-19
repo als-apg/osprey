@@ -1,7 +1,7 @@
 """A readwrite run holds its control target's lock from before its code to its saved record.
 
 The sandbox wrapper of a ``readwrite`` run enters
-``osprey.runtime.guarded_run.lock(None)`` before the first line of user code and
+``osprey_connectors.run_lock.lock(None)`` before the first line of user code and
 leaves it after the run's record is saved; a ``readonly`` run never touches the
 lock. Each case runs a real wrapped script in a deployment repo whose
 ``osprey.runtime`` reads and writes a dict machine kept in a JSON file (the
@@ -179,9 +179,9 @@ def test_a_readwrite_run_on_a_held_target_fails_before_its_code(tmp_path: Path) 
 #: User code that reports the limits posture its run's held context names.
 _REPORT_LIMITS_OFF = textwrap.dedent(
     """
-    import osprey.runtime._run_state as _run_state
+    import osprey_connectors.run_lock as run_lock
 
-    results = {"limits_off": _run_state.STATE.hold.context.limits_off}
+    results = {"limits_off": run_lock._STATE.hold.context.limits_off}
     """
 )
 

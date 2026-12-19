@@ -293,7 +293,7 @@ class ExecutionWrapper:
                 perimeter is orthogonal to the write posture.
             tool: The executor tool the run was admitted for, written into a
                 readwrite run's lock context as a literal
-                (:attr:`~osprey.runtime.guarded_run.ActionContext.tool`). Passed
+                (:attr:`~osprey_connectors.run_lock.ActionContext.tool`). Passed
                 by the executor that checked the call, never by the script.
                 ``None`` names no tool, and a hold that names none accepts no
                 pyAML write.
@@ -1324,22 +1324,22 @@ if not _execution_dir.exists():
         Empty when readonly: a readonly run takes no lock. Runs first inside
         the user-code ``try``, so whatever it raises is the run's recorded
         failure and the user code never starts. The control target's
-        :func:`~osprey.runtime.guarded_run.lock` is entered and held until the
+        :func:`~osprey_connectors.run_lock.lock` is entered and held until the
         run's record is saved (see :meth:`_get_cleanup_and_export`); another
         holder makes it raise
-        :class:`~osprey.runtime.guarded_run.OspreyRunBusy`, which the record
+        :class:`~osprey_connectors.run_lock.OspreyRunBusy`, which the record
         marks with :data:`FAILURE_KIND_GUARDED_RUN_BUSY`. The entered context
         is kept in ``_osprey_run_lock``, set only once the entry succeeded.
 
         The lock is entered with one
-        :class:`~osprey.runtime.guarded_run.ActionContext`: the process's
-        stamped target (:func:`~osprey.runtime.guarded_run.guarded_run_target`),
+        :class:`~osprey_connectors.run_lock.ActionContext`: the process's
+        stamped target (:func:`~osprey_connectors.run_lock.guarded_run_target`),
         the owner :func:`~osprey_connectors.posture_store.current_owner` names
         (``None`` for :data:`~osprey_connectors.posture_store.NO_OWNER`),
         that same target as the one the run was admitted on — the executor
         checked any approval against it before spawning, and no approval field
         reaches the sandbox — and ``limits_off`` from that target's limits
-        posture (:func:`~osprey.runtime.guarded_run.target_limits_off`), the
+        posture (:func:`~osprey_connectors.run_lock.target_limits_off`), the
         one answer the lock accepts, and the tool the executor admitted the
         run for (:attr:`tool`), as a literal. An interpreter that cannot import
         ``osprey.runtime`` or ``osprey_connectors`` cannot take the lock either,
@@ -1352,11 +1352,11 @@ if not _execution_dir.exists():
                 f"""
                 # The control target's lock, held until the record is saved.
                 try:
-                    from osprey.runtime.guarded_run import ActionContext as _OspreyActionContext
-                    from osprey.runtime.guarded_run import OspreyRunBusy as _OspreyRunBusy
-                    from osprey.runtime.guarded_run import guarded_run_target as _osprey_target
-                    from osprey.runtime.guarded_run import lock as _osprey_lock
-                    from osprey.runtime.guarded_run import (
+                    from osprey_connectors.run_lock import ActionContext as _OspreyActionContext
+                    from osprey_connectors.run_lock import OspreyRunBusy as _OspreyRunBusy
+                    from osprey_connectors.run_lock import guarded_run_target as _osprey_target
+                    from osprey_connectors.run_lock import lock as _osprey_lock
+                    from osprey_connectors.run_lock import (
                         target_limits_off as _osprey_limits_off,
                     )
                     from osprey_connectors.posture_store import NO_OWNER as _OSPREY_NO_OWNER
