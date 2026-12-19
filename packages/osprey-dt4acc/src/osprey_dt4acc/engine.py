@@ -7,7 +7,7 @@ and :func:`start_values` -- check the deck (:mod:`osprey_dt4acc.deck`) and
 the wiring (:mod:`osprey_dt4acc.vocabulary`). :func:`build` serves a model's
 wiring as a :class:`~osprey_dt4acc.model.Dt4accModel`, :func:`undefined`
 says when its ring has no closed orbit, and :func:`error_text` reports a
-failed build in one line. :func:`fault_variables` declares each element
+failed build in one line. :func:`error_variables` declares each element
 wired with a ``main_strength`` setpoint displaceable by ``dx`` and ``dy``
 (:mod:`osprey_dt4acc.faults`). :func:`response_matrix` steps wired correctors
 and reads the closed orbit at every wired monitor
@@ -34,7 +34,7 @@ from osprey_dt4acc.deck import (
     locate,
     model_id,
 )
-from osprey_dt4acc.faults import FaultSlot, displaced, fault_variables, split_active
+from osprey_dt4acc.faults import ErrorSlot, displaced, error_variables, split_active
 from osprey_dt4acc.library import ENGINE
 from osprey_dt4acc.model import (
     Dt4accModel,
@@ -52,7 +52,7 @@ __all__ = [
     "REFUSAL_ERRORS",
     "SOLVE",
     "SOLVE_ERRORS",
-    "FaultSlot",
+    "ErrorSlot",
     "NoClosedOrbit",
     "Prepared",
     "RequestRefused",
@@ -62,7 +62,7 @@ __all__ = [
     "describe",
     "element_index",
     "error_text",
-    "fault_variables",
+    "error_variables",
     "locate",
     "prepare",
     "response_matrix",
@@ -181,7 +181,7 @@ def build(
     The deck's lattice is shared by every caller and never changed: the model
     solves its own copy. Each setpoint starts at the deck's value, or at the
     hardware value ``active`` names for it. Each displacement ``active``
-    seeds (``<element>/dx``, ``<element>/dy``, :func:`fault_variables`) is
+    seeds (``<element>/dx``, ``<element>/dy``, :func:`error_variables`) is
     applied to that copy, so a reset keeps it; an element no seed names keeps
     the deck's own alignment. A start state with no closed orbit is built all
     the same and reports itself through :func:`undefined`.
@@ -192,14 +192,14 @@ def build(
         deck: The lattice file.
         settings: The model's settings; :func:`prepare` checks them.
         active: Setpoint addresses mapped to the hardware value each starts
-            at, and fault names mapped to the displacement in metres.
+            at, and error names mapped to the displacement in metres.
 
     Returns:
         The :class:`~osprey_dt4acc.model.Dt4accModel`.
 
     Raises:
         RequestRefused: an ``active`` key that names neither a wired setpoint
-            nor a declared fault; an ``active`` value that is not a number; a
+            nor a declared error; an ``active`` value that is not a number; a
             seed that is not finite or lies outside its range; a seed on an element whose deck entrance and exit
             shifts are not opposite.
         FacilityBuildError: as :func:`start_values`, for a record or the deck.
@@ -210,7 +210,7 @@ def build(
     loaded = load_deck(deck, model=model)
     wired = channels(wiring, loaded)
     setpoints = {channel.address for channel in wired if channel.record.engine_role == "setpoint"}
-    held, seeds = split_active(model, active, setpoints, fault_variables(wiring))
+    held, seeds = split_active(model, active, setpoints, error_variables(wiring))
     indices = {
         channel.record.element: channel.record.index
         for channel in wired

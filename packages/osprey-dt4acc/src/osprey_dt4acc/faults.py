@@ -1,11 +1,11 @@
-"""The faults a dt4acc model declares: horizontal and vertical displacement of a magnet.
+"""The errors a dt4acc model declares: horizontal and vertical displacement of a magnet.
 
-An element wired with a ``main_strength`` setpoint carries two faults, ``dx``
+An element wired with a ``main_strength`` setpoint carries two errors, ``dx``
 and ``dy``, its displacement in metres, named ``<element>/dx`` and
-``<element>/dy`` by the element's dt4acc id. Nothing else carries a fault: a
+``<element>/dy`` by the element's dt4acc id. Nothing else carries an error: a
 corrector, a monitor and an element wired only for its readback declare none,
 so a scenario that displaces one stops the facility build as an undeclared
-fault.
+error.
 
 :func:`split_active` separates a build's ``active`` map into setpoint start
 values and displacement seeds; :func:`displaced` applies the seeds to a copy
@@ -16,7 +16,7 @@ minus the displacement and of its exit shift ``T2`` to plus it, as
 component, the other axis included, keeps the deck's value. (pyAT 0.8.0's
 ``shift_elem`` recomputes both vectors and drops a deck shift it did not
 write, so it is not called.) An element whose deck entrance and exit shifts (``T1``, ``T2``)
-are not opposite states a shift that is no displacement, and a fault naming
+are not opposite states a shift that is no displacement, and an error naming
 it is refused rather than overwriting it.
 """
 
@@ -36,22 +36,22 @@ __all__ = [
     "MAX_OFFSET_M",
     "SCOPE",
     "SEPARATOR",
-    "FaultSlot",
+    "ErrorSlot",
     "displaced",
-    "fault_variables",
+    "error_variables",
     "split_active",
 ]
 
-#: The fault fields of a displaced element, in metres.
+#: The error fields of a displaced element, in metres.
 FIELDS: tuple[str, ...] = ("dx", "dy")
 
-#: The largest displacement a fault may state, in metres.
+#: The largest displacement an error may state, in metres.
 MAX_OFFSET_M = 0.01
 
-#: Separates the element id from the field in a fault name.
+#: Separates the element id from the field in an error name.
 SEPARATOR = "/"
 
-#: The scope of every fault this engine declares: keyed by an element.
+#: The scope of every error this engine declares: keyed by an element.
 SCOPE = "element"
 
 #: How far, in metres, an entrance shift may differ from the negated exit shift
@@ -63,8 +63,8 @@ _AXIS_INDEX = {"dx": 0, "dy": 2}
 
 
 @dataclass(frozen=True)
-class FaultSlot:
-    """One fault a model declares.
+class ErrorSlot:
+    """One error a model declares.
 
     Attributes:
         address: The element's dt4acc id: a displacement is keyed by its element.
@@ -83,8 +83,8 @@ class FaultSlot:
     scope: str = SCOPE
 
 
-def fault_variables(wiring: Iterable[Any], settings: Any = None) -> dict[str, FaultSlot]:
-    """Every fault a model built from ``wiring`` declares, by fault name.
+def error_variables(wiring: Iterable[Any], settings: Any = None) -> dict[str, ErrorSlot]:
+    """Every error a model built from ``wiring`` declares, by error name.
 
     Each element a ``main_strength`` setpoint record names carries ``dx`` and
     ``dy``, once however many records name it. No deck is read and nothing is
@@ -108,7 +108,7 @@ def fault_variables(wiring: Iterable[Any], settings: Any = None) -> dict[str, Fa
         if entry.property == "main_strength" and entry.engine_role == "setpoint":
             elements.add(str(entry.element))
     slots = {
-        f"{element}{SEPARATOR}{name}": FaultSlot(
+        f"{element}{SEPARATOR}{name}": ErrorSlot(
             address=element,
             field=name,
             value_range=(-MAX_OFFSET_M, MAX_OFFSET_M),
@@ -124,22 +124,22 @@ def split_active(
     model: str,
     active: Mapping[str, Any] | None,
     setpoints: Set[str],
-    slots: Mapping[str, FaultSlot],
+    slots: Mapping[str, ErrorSlot],
 ) -> tuple[dict[str, float], dict[str, dict[str, float]]]:
     """Separate a build's ``active`` map into setpoint start values and displacement seeds.
 
     Args:
         model: The model's name, which a refusal names.
-        active: Setpoint addresses and fault names, each mapped to its value.
+        active: Setpoint addresses and error names, each mapped to its value.
         setpoints: The model's wired setpoint addresses.
-        slots: The model's faults (:func:`fault_variables`).
+        slots: The model's errors (:func:`error_variables`).
 
     Returns:
         ``({address: hardware value}, {element: {dx|dy: metres}})``.
 
     Raises:
         RequestRefused: a key that is neither a wired setpoint nor a declared
-            fault; a value that is not a number; a seed that is not finite or
+            error; a value that is not a number; a seed that is not finite or
             lies outside its range.
     """
     held: dict[str, float] = {}
@@ -152,14 +152,14 @@ def split_active(
         if slot is None:
             raise RequestRefused(
                 f"model {model}: active value {key} names no wired setpoint of the model"
-                f" and no fault it declares; the dt4acc engine displaces, by dx and dy, only"
+                f" and no error it declares; the dt4acc engine displaces, by dx and dy, only"
                 f" an element wired with a main_strength setpoint"
             )
         number = _number(model, key, value)
         low, high = slot.value_range
         if not (math.isfinite(number) and low <= number <= high):
             raise RequestRefused(
-                f"model {model}: fault {key} is {number!r}; write a value inside"
+                f"model {model}: error {key} is {number!r}; write a value inside"
                 f" [{low:g}, {high:g}] m"
             )
         seeds.setdefault(slot.address, {})[slot.field] = number
@@ -208,16 +208,16 @@ def displaced(
         exit_ = np.array(getattr(element, "T2", np.zeros(6)), dtype=float)
         if not np.all(np.abs(entrance + exit_) <= 2 * _SHIFT_TOLERANCE_M):
             raise RequestRefused(
-                f"model {model}: element {element_id} is displaced by a fault, and its deck"
+                f"model {model}: element {element_id} is displaced by an error, and its deck"
                 f" entrance and exit shifts T1 {entrance.tolist()} and T2 {exit_.tolist()} are"
-                f" not opposite, so they state no displacement a fault can replace; make T2"
-                f" equal -T1 in the deck, or remove the fault"
+                f" not opposite, so they state no displacement an error can replace; make T2"
+                f" equal -T1 in the deck, or remove the error"
             )
         for name, offset in fields.items():
             entrance[_AXIS_INDEX[name]] = -offset
             exit_[_AXIS_INDEX[name]] = offset
         shifts[indices[element_id]] = (entrance, exit_)
-    faulted = copy.deepcopy(lattice)
+    shifted = copy.deepcopy(lattice)
     for index, (entrance, exit_) in shifts.items():
-        faulted[index].T1, faulted[index].T2 = entrance, exit_
-    return faulted
+        shifted[index].T1, shifted[index].T2 = entrance, exit_
+    return shifted
