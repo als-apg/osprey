@@ -1,11 +1,11 @@
 {
   "_comment": "Written by scripts/app_contract.py --refresh after SKILL.md was re-read against the contract. Do not edit by hand.",
-  "reviewed_against": "2026.11.1-1645-g1d6ef937d6",
+  "reviewed_against": "2026.11.1-1667-g09966522ab",
   "files": {
     "apps/contract.py": "298c1b0e6f470ba57461c6ec4a8a5aded0ed50b1e16d5f5a9305ff162923771e",
     "apps/manifest.py": "11dcc537d38316278d5669b1b478b94cb820fab0f0fadda38deb867ec50418d2",
     "apps/rules.py": "fda3ab01bcc2cf3f2c28c5be6c2bd9ac5a20822cbfdb35013eaf2d750f5a910c",
-    "apps/loader.py": "5aef2bd0c6e33c7d174ff994a01a4f67807372966ea52f0d5859c2a890148e96",
+    "apps/loader.py": "4075f20fb8fe8ad40349e001bc231e53770887a24b78816c9034e7c1be467de0",
     "apps/agents.py": "3c7613cce8b2dc9f433de97823f5adc7ccb42b69d21405162abc548b8a2533da",
     "apps/boundary.py": "aff99a596979b409175779e4f341c57d190b4e2b42abc317d5ad6eb004e6d788",
     "apps/sdk/__init__.py": "3387d8bae7fca804fa6fb356ab26fa51f04932cc73728d3bb01327ec798b8a7d",
