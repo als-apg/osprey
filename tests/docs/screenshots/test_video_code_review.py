@@ -20,6 +20,8 @@ from docs.screenshots.video_code_review import (
     ROWS_JS,
     SEARCH,
     SERVED_JS,
+    TRAIL_JS,
+    TRAIL_REPORT_JS,
 )
 from docs.screenshots.video_probes import ProbeFailed
 
@@ -72,6 +74,10 @@ class FakePage:
             return "Meta+k" if self.platform == "mac" else "Control+k"
         if js == PALETTE_FOCUSED_JS:
             return self.waits >= self.focus_after
+        if js == TRAIL_JS:
+            return None
+        if js == TRAIL_REPORT_JS:
+            return {"active": "BUTTON.tour-btn primary", "trail": ["396 key k"]}
         if js == ROWS_JS and arg == PALETTE_ROW:
             return list(self.rows)
         if js == ROWS_JS and arg == PALETTE_ACTIVE:
@@ -134,6 +140,8 @@ def test_a_palette_that_never_takes_the_keyboard_fails_its_beat() -> None:
     with pytest.raises(ProbeFailed) as failed:
         STORYBOARD["palette"].run(_take(FakePage(focus_after=10**6)))
     assert failed.value.step == "palette"
+    # The page's own account of where the keyboard went rides on the failure.
+    assert "tour-btn" in failed.value.detail and "396 key k" in failed.value.detail
 
 
 def test_the_search_is_typed_at_reading_speed() -> None:

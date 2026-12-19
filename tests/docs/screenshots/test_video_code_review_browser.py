@@ -23,6 +23,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 from docs.screenshots import video_code_review, video_overlay
+from docs.screenshots.capture import WEB_TOUR_ENV
 
 from osprey_connectors_tests._harness._ports import reserved_port
 from tests._playwright import chromium_available
@@ -72,6 +73,8 @@ def _terminal(render: Path, home: Path) -> Iterator[str]:
         "OSPREY_CONFIG": str(render / "config.yml"),
         STATE_DIR_ENV: str(state),
         CLAUDE_CONFIG_DIR_ENV: str(claude),
+        # As the take runs it: the first-visit tour invite would take the keyboard mid-beat.
+        WEB_TOUR_ENV: "never",
     }
     log_path = home / "terminal.log"
     with reserved_port() as port, log_path.open("w", encoding="utf-8") as log:

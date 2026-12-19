@@ -83,6 +83,35 @@ PALETTE_FOCUSED_JS = f"""
 () => !!document.activeElement?.matches('{PALETTE_INPUT}')
 """
 
+# Record every focus move and keydown from here on, for a failed open to report.
+TRAIL_JS = """
+() => {
+  const name = (el) => !el || el === document.body ? 'body'
+    : el.tagName.toLowerCase() + (el.id ? '#' + el.id : '')
+      + (el.className && typeof el.className === 'string'
+        ? '.' + el.className.trim().split(/\\s+/).join('.') : '');
+  const trail = (window.__paletteTrail = [`start active=${name(document.activeElement)}`]);
+  const at = () => Math.round(performance.now());
+  document.addEventListener('focusin', (e) => trail.push(`${at()} focus ${name(e.target)}`), true);
+  document.addEventListener('keydown',
+    (e) => trail.push(`${at()} key ${e.key} ctrl=${e.ctrlKey} meta=${e.metaKey}`
+      + ` active=${name(document.activeElement)}`), true);
+}
+"""
+
+# What the page shows when the palette did not take the keyboard.
+TRAIL_REPORT_JS = """
+() => {
+  const overlay = document.querySelector('.command-palette-overlay');
+  const active = document.activeElement;
+  return {
+    active: active ? active.tagName + '.' + active.className : null,
+    overlay: overlay ? overlay.className : null,
+    trail: window.__paletteTrail || [],
+  };
+}
+"""
+
 # The words of each visible palette row matching the selector: label and detail, joined.
 ROWS_JS = """
 (selector) => [...document.querySelectorAll(selector)]
@@ -226,12 +255,17 @@ def _drawer(take: Take, name: str, settled: str) -> None:
 
 def _open_palette(take: Take) -> None:
     """Press the palette's chord and wait for its search field to take the keyboard."""
+    take.page.evaluate(TRAIL_JS)
     take.page.keyboard.press(take.page.evaluate(CHORD_JS))
     for _ in range(PALETTE_BUDGET_MS // POLL_MS):
         if take.page.evaluate(PALETTE_FOCUSED_JS):
             return
         take.page.wait_for_timeout(POLL_MS)
-    raise ProbeFailed("palette", "the command palette did not open with the keyboard on it")
+    raise ProbeFailed(
+        "palette",
+        "the command palette did not open with the keyboard on it: "
+        f"{take.page.evaluate(TRAIL_REPORT_JS)}",
+    )
 
 
 def _search(take: Take) -> None:

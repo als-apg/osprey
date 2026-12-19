@@ -495,7 +495,7 @@ independently of the control system:
       ``tlsCAFile``, ``serverSelectionTimeoutMS``), nor one that turns
       certificate verification off (``tlsInsecure``,
       ``tlsAllowInvalidCertificates``, ``tlsAllowInvalidHostnames``). The
-      recorder and the archive rewrite never write to a store named by url.
+      recorder and the archive rebuild never write to a store named by url.
 
       ``tls.ca_bundle`` is an absolute path to the CA file the store's
       certificate is checked against; a ``~`` path is refused, because each

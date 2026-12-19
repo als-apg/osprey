@@ -81,7 +81,11 @@ def project(tmp_path_factory: pytest.TempPathFactory) -> Path:
         ),
     )
     (root / "config.yml").write_text(yaml.safe_dump({}), encoding="utf-8")
-    apply_scenarios(root, NAMES, seed_logbook=False, seed_archive=False, now=ANCHOR)
+    # Only the active set and its anchor: the plot fixture renders the session
+    # artifacts itself, so the apply writes no session seed.
+    apply_scenarios(
+        root, NAMES, seed_logbook=False, seed_archive=False, seed_sessions=False, now=ANCHOR
+    )
     return root
 
 

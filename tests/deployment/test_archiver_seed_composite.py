@@ -398,7 +398,9 @@ def store(tmp_path: Path, mongo_store: dict[str, Any]):
 def _apply(root: Path, names: list[str]):
     from osprey.simulation.apply import apply_scenarios
 
-    return apply_scenarios(root, names, seed_logbook=False, now=ANCHOR)
+    # The window rewrite, onto the base this module seeds: an apply's full
+    # rebuild would replace the stored samples these tests plant and compare.
+    return apply_scenarios(root, names, seed_logbook=False, seed_sessions=False, now=ANCHOR)
 
 
 def _stored(collection) -> dict[datetime, dict[str, Any]]:

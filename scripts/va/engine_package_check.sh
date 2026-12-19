@@ -1575,9 +1575,9 @@ PY
     echo "== 10e pyorbit: osprey up seeded the stored archive from the engine image"
 
     osprey_in_deploy "${WORK}/sim-apply-pyorbit.log" sim apply bpm-offset --yes --no-seed-logbook ||
-        { tail -80 "${WORK}/sim-apply-pyorbit.log" >&2; fatal "osprey sim apply did not rewrite the stored archive of the pyorbit machine"; }
-    grep -Eq 'Archive rewritten: rewrote [1-9]' "${WORK}/sim-apply-pyorbit.log" ||
-        { cat "${WORK}/sim-apply-pyorbit.log" >&2; fatal "osprey sim apply reported no rewritten sample"; }
+        { tail -80 "${WORK}/sim-apply-pyorbit.log" >&2; fatal "osprey sim apply did not rebuild the stored archive of the pyorbit machine"; }
+    grep -Eq 'Archive rebuilt: [1-9][0-9,]* documents of generated history; rewrote [1-9]' "${WORK}/sim-apply-pyorbit.log" ||
+        { cat "${WORK}/sim-apply-pyorbit.log" >&2; fatal "osprey sim apply reported no generated history or no rewritten event-window sample"; }
     host_py "${DEPLOY}" "${SEED_STARTED}" LN:BPM1:POSITION:X 0.004 <<'PY'
 import sys
 from datetime import UTC, datetime
