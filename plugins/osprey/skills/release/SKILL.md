@@ -682,8 +682,8 @@ python3 scripts/ci/compat_matrix.py --package facility check --before-tagging vY
 Every earlier framework release after that package's cutoff must already be
 listed (or retired) in `[tool.osprey-connectors.compat]` or
 `[tool.osprey-facility.compat]`, or the next PR after the tag goes red.
-While `floor-pending` is declared in `[tool.osprey-connectors.compat]`, the
-check refuses the tag: release osprey-connectors and raise the floor first.
+While `floor-pending` is declared in a package's compat table, that package's
+check refuses the tag: release the package and raise the floor first.
 
 Tags can be pushed directly; branch protection covers branches, not tags:
 
@@ -868,6 +868,13 @@ needing what it carries:
    The next framework tag's `verify-pypi-resolvable` resolves the floor from
    PyPI and fails if it is not there, so the order cannot be inverted
    silently.
+4. If the package's compat table declares `floor-pending`, remove it in the
+   same PR: once the release is tagged, `compat_matrix.py` refuses the
+   declaration until the floor names it.
+
+While the framework at HEAD needs a release the package has not cut yet,
+`floor-pending = "<why>"` in `[tool.<dist>.compat]` stands that package's
+floor lane down with the reason; the other package's lanes still run.
 
 When a facility release needs a newer osprey-connectors than the framework's
 connectors floor (its own `osprey-connectors>=` is higher), **raise the

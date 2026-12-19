@@ -648,7 +648,7 @@ jobs:
     - *capture-diagnostics
 
   # Lane A holds HEAD connectors to every supported framework release; Lane B holds HEAD framework to
-  # its connectors floor. Both stand down until data lifts them (scripts/ci/compat_matrix.py).
+  # its connectors floor. Each stands down while its data says it does not apply (scripts/ci/compat_matrix.py).
   connectors-compat-plan:
     name: Plan the connectors compatibility lanes
     runs-on: ubuntu-latest
@@ -825,8 +825,8 @@ jobs:
         --timeout=600 --timeout-method=signal
 
   # Lane A holds HEAD facility to every supported framework release; Lane B holds HEAD framework to its
-  # facility floor. Both stand down green until data lifts them: the window is empty, and the root lists
-  # osprey-facility with no floor (scripts/ci/compat_matrix.py --package facility).
+  # facility floor. Lane A stands down green while the window is empty (scripts/ci/compat_matrix.py
+  # --package facility).
   facility-compat-plan:
     name: Plan the facility compatibility lanes
     runs-on: ubuntu-latest

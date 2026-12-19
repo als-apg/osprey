@@ -76,11 +76,6 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from osprey.runtime.guarded_run import (
-    GUARDED_RUN_DIR,
-    LOCK_FILE_NAME,
-    guarded_run_dir,
-)
 from osprey_connectors.control_system import values_match
 from osprey_connectors.logger import get_logger
 from osprey_connectors.safety_file import SHARED_FILE_MODE, atomic_replace, ensure_shared_dir
@@ -113,9 +108,6 @@ __all__ = [
     "cleanup_runtime",
     "ControlTargetChangedError",
     "SwitchInProgressError",
-    "GUARDED_RUN_DIR",
-    "LOCK_FILE_NAME",
-    "guarded_run_dir",
 ]
 
 #: The target stamp this process was launched with. The same two literals are
