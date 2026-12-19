@@ -602,7 +602,7 @@ handy for a second stack beside one already on the default 10000 block).</p>
 repository, discarding edits to <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>, <code class="docutils literal notranslate"><span class="pre">facility/</span></code>, <code class="docutils literal notranslate"><span class="pre">web/</span></code>, <code class="docutils literal notranslate"><span class="pre">tiers/</span></code>,
 <code class="docutils literal notranslate"><span class="pre">apps/</span></code>, <code class="docutils literal notranslate"><span class="pre">triggers.yml</span></code>, <code class="docutils literal notranslate"><span class="pre">agent/context/</span></code>, <code class="docutils literal notranslate"><span class="pre">.env.example</span></code>,
 <code class="docutils literal notranslate"><span class="pre">agent/watchdogs/</span></code>, and <code class="docutils literal notranslate"><span class="pre">agent/code_review/</span></code>, and rewriting <code class="docutils literal notranslate"><span class="pre">.osprey/</span></code>. In <code class="docutils literal notranslate"><span class="pre">providers.yml</span></code> the entries OSPREY ships are reset to the
-packaged values and the ones you added are kept. Never touches <code class="docutils literal notranslate"><span class="pre">.env</span></code>,
+packaged values and the ones you added are kept. Never touches <code class="docutils literal notranslate"><span class="pre">users/</span></code>, <code class="docutils literal notranslate"><span class="pre">.env</span></code>,
 <code class="docutils literal notranslate"><span class="pre">.git</span></code>, <code class="docutils literal notranslate"><span class="pre">var/</span></code>, <code class="docutils literal notranslate"><span class="pre">build/</span></code>, <code class="docutils literal notranslate"><span class="pre">.gitignore</span></code>, <code class="docutils literal notranslate"><span class="pre">.env.shared</span></code>, <code class="docutils literal notranslate"><span class="pre">README.md</span></code>,
 <code class="docutils literal notranslate"><span class="pre">ops/ci-extra.yml</span></code>, the CI file, <code class="docutils literal notranslate"><span class="pre">ops/scripts/verify.sh</span></code>, <code class="docutils literal notranslate"><span class="pre">agent/mcp_servers/</span></code>,
 or <code class="docutils literal notranslate"><span class="pre">agent/rules/</span></code>.</p>
@@ -613,7 +613,8 @@ and its first <code class="docutils literal notranslate"><span class="pre">ospre
 the freshly minted credential. <code class="docutils literal notranslate"><span class="pre">--reset</span></code> makes the removal
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">reset</span> <span class="pre">--yes</span></code> makes (the containers, data volumes and images, and,
 when the repository still exists, the agent’s memory, <code class="docutils literal notranslate"><span class="pre">build/</span></code> and the tokens
-minted into <code class="docutils literal notranslate"><span class="pre">.env</span></code>), then re-materializes the source zone as <code class="docutils literal notranslate"><span class="pre">--force</span></code> does.
+minted into <code class="docutils literal notranslate"><span class="pre">.env</span></code>), then re-materializes the source zone as <code class="docutils literal notranslate"><span class="pre">--force</span></code> does,
+so <code class="docutils literal notranslate"><span class="pre">users/</span></code> is kept here too.
 <strong>The data is lost, and nothing asks you to confirm.</strong> It refuses up front when
 no container runtime answers. To keep the old data instead, pass
 <code class="docutils literal notranslate"><span class="pre">--reuse-stores</span></code> to <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code>.</p>
@@ -623,7 +624,7 @@ this OSPREY in place: the current profile vocabulary, what the presets changed
 since the repository last took them, the provider entries and keys OSPREY
 added since (every value already in <code class="docutils literal notranslate"><span class="pre">providers.yml</span></code> is kept), and, while the
 profile’s lists name nothing by path, the repo’s own
-skills, agents, rules, output styles and hooks named by path in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>
+skills, agents, output styles and hooks named by path in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>
 and each <code class="docutils literal notranslate"><span class="pre">lists:</span> <span class="pre">own</span></code> login (a bare entry the repo ships a file for becomes its path), so
 every render keeps what it carried.
 A preset change is applied only where your file still holds the preset’s old
@@ -720,11 +721,15 @@ osprey<span class="w"> </span><span class="nb">set</span><span class="w"> </span
 </div>
 <p>With no argument, validates the deployment repository enclosing the working
 directory. <code class="docutils literal notranslate"><span class="pre">TARGET</span></code> names a different profile to check instead — a login
-file under <code class="docutils literal notranslate"><span class="pre">tiers/</span></code>, or a directory holding a <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>.</p>
+file under <code class="docutils literal notranslate"><span class="pre">tiers/</span></code>, a person file under <code class="docutils literal notranslate"><span class="pre">users/</span></code>, or a directory holding a
+<code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>.</p>
 <p>Resolves <code class="docutils literal notranslate"><span class="pre">extends:</span></code> chains and runs the full consistency check — convention
-directories, the facility tree, service templates, lifecycle steps, env vars —
+directories, the facility tree, service templates, lifecycle steps, env vars,
+every login file under <code class="docutils literal notranslate"><span class="pre">tiers/</span></code> and every person file under <code class="docutils literal notranslate"><span class="pre">users/</span></code> —
 then lints the declared web stack against the config a build would render. Every
-problem found is reported, not just the first. Exits 0 when the profile is
+problem found is reported, not just the first, in the words <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code>
+uses. A person file must name a person on the roster and set only what a
+person file may (<a class="reference internal" href="configuration/profile.html#profile-layer-scope"><span class="std std-ref">What a tier file and a person file may set</span></a>). Exits 0 when the profile is
 valid, 2 with the accumulated errors when it is not, so a CI job can gate on it.</p>
 <p>The profile is yours to edit, so no difference from the preset <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span></code>
 wrote it from is refused or listed, in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>, a login file, or
@@ -732,6 +737,7 @@ wrote it from is refused or listed, in <code class="docutils literal notranslate
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> print one line saying so.</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>osprey<span class="w"> </span>validate
 osprey<span class="w"> </span>validate<span class="w"> </span>tiers/readonly.yml
+osprey<span class="w"> </span>validate<span class="w"> </span>users/alice.yml
 osprey<span class="w"> </span>validate<span class="w"> </span>--repo<span class="w"> </span>~/my-assistant
 </pre></div>
 </div>
@@ -817,7 +823,7 @@ with the accumulated errors when not. Inside a deployment repository, plain
 <dt><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">profile</span> <span class="pre">presets</span></code></dt><dd><p>List bundled preset names, one per line. Every name printed is usable as
 <code class="docutils literal notranslate"><span class="pre">--preset</span> <span class="pre">NAME</span></code> for <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span></code>.</p>
 </dd>
-<dt><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">profile</span> <span class="pre">artifacts</span></code></dt><dd><p>List every artifact the six profile lists can name — hooks, rules, skills,
+<dt><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">profile</span> <span class="pre">artifacts</span></code></dt><dd><p>List every artifact the five profile lists can name — hooks, skills,
 agents, output styles, and web panels — with a one-line description of
 each. The same menu appears as commented entries in an emitted profile.</p>
 </dd>
@@ -1075,7 +1081,8 @@ these verbs act on that roster, which lives in the profile. Every verb takes
 </thead>
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">remove</span> <span class="pre">USER</span></code></p></td>
-<td><p>Retire one person: remove their web-terminal workspace.</p></td>
+<td><p>Retire one person: remove their web-terminal workspace, and delete
+their person file <code class="docutils literal notranslate"><span class="pre">users/&lt;USER&gt;.yml</span></code> when they have one.</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">--archive</span></code>, <code class="docutils literal notranslate"><span class="pre">--purge</span></code>, <code class="docutils literal notranslate"><span class="pre">-y/--yes</span></code></p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">prune</span></code></p></td>
@@ -1120,12 +1127,15 @@ with.</p></td>
 <p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">users</span> <span class="pre">list</span></code> joins the rendered roster, shared logins and each
 render’s <code class="docutils literal notranslate"><span class="pre">control_system.writes</span></code> by the rules the render and the login service
 apply.
+When anyone has a person file, the table gains an <code class="docutils literal notranslate"><span class="pre">own</span> <span class="pre">file</span></code> column, marked
+<code class="docutils literal notranslate"><span class="pre">(not</span> <span class="pre">built</span> <span class="pre">yet)</span></code> where the last build did not render it.
 <code class="docutils literal notranslate"><span class="pre">--live</span></code> adds container state and last sign-in from the running stack; off the
 host, or with the stack down, those read as a dash. Sign-ins come from the agent
 record, in UTC, so a dash there means the record holds none, not that the person
 never signed in. The grid appears only under
 <code class="docutils literal notranslate"><span class="pre">password</span></code> and <code class="docutils literal notranslate"><span class="pre">oidc</span></code>, the two methods that enforce <code class="docutils literal notranslate"><span class="pre">access</span></code>; under
 <code class="docutils literal notranslate"><span class="pre">none</span></code> and <code class="docutils literal notranslate"><span class="pre">token</span></code> the command says what opens a card instead.</p>
+<p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">users</span> <span class="pre">remove</span></code> also deletes the person’s file <code class="docutils literal notranslate"><span class="pre">users/&lt;name&gt;.yml</span></code>.</p>
 <p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">users</span> <span class="pre">login-url</span></code> builds the URL from that user’s operator secret in
 the repository’s <code class="docutils literal notranslate"><span class="pre">.env</span></code>, which <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> mints for every roster user in
 every auth mode. Opening it once trades the token for a session cookie. It is
@@ -2157,7 +2167,9 @@ the convention directory for its kind (<code class="docutils literal notranslate
 <code class="docutils literal notranslate"><span class="pre">agent/hooks/my-guard</span></code>). A
 file moves as a file; skills and services move as whole directories. The
 build copy is <em>moved</em>, not copied — it lives in one place until the next
-<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> renders it again.</p>
+<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> renders it again. A rule is the exception: it is written
+as its text under a <code class="docutils literal notranslate"><span class="pre">based_on</span></code> line naming the OSPREY text it was taken
+from, and every build places it where OSPREY’s text was.</p>
 <p>Refused, with the reason: a <strong>generated</strong> artifact rather than an authored one —
 <code class="docutils literal notranslate"><span class="pre">CLAUDE.md</span></code>, <code class="docutils literal notranslate"><span class="pre">.claude/settings.json</span></code>, <code class="docutils literal notranslate"><span class="pre">.mcp.json</span></code>,
 <code class="docutils literal notranslate"><span class="pre">hook_config.json</span></code> — where the message names the config key that does

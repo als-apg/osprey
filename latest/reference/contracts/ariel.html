@@ -973,14 +973,6 @@ REST API</label><div class="sd-tab-content docutils">
 <td><p class="sd-card-text">Service health, module status, statistics and <code class="docutils literal notranslate"><span class="pre">enhancement_coverage</span></code></p></td>
 </tr>
 <tr class="row-even"><td><p class="sd-card-text">GET</p></td>
-<td><p class="sd-card-text"><code class="docutils literal notranslate"><span class="pre">/api/config</span></code></p></td>
-<td><p class="sd-card-text">Read the current ARIEL configuration block</p></td>
-</tr>
-<tr class="row-odd"><td><p class="sd-card-text">PUT</p></td>
-<td><p class="sd-card-text"><code class="docutils literal notranslate"><span class="pre">/api/config</span></code></p></td>
-<td><p class="sd-card-text">Update the ARIEL configuration block</p></td>
-</tr>
-<tr class="row-even"><td><p class="sd-card-text">GET</p></td>
 <td><p class="sd-card-text"><code class="docutils literal notranslate"><span class="pre">/api/publish-info</span></code></p></td>
 <td><p class="sd-card-text">Describe the configured logbook’s write capability and its
 declared entry fields (the create form adapts its credential
@@ -1462,13 +1454,10 @@ a 422 response names</p></td>
 <tr class="row-even"><td><p class="sd-card-text"><code class="docutils literal notranslate"><span class="pre">utils.js</span></code></p></td>
 <td><p class="sd-card-text">Small shared helpers</p></td>
 </tr>
-<tr class="row-odd"><td><p class="sd-card-text"><code class="docutils literal notranslate"><span class="pre">settings.js</span></code></p></td>
-<td><p class="sd-card-text">Settings UI: read/write ARIEL config block via <code class="docutils literal notranslate"><span class="pre">/api/config</span></code></p></td>
-</tr>
 </tbody>
 </table>
 </div>
-<p class="sd-card-text">Side-drawer behavior (the Status and Settings drawers) comes
+<p class="sd-card-text">Side-drawer behavior (the Status drawer) comes
 from the shared <code class="docutils literal notranslate"><span class="pre">&lt;osprey-drawer&gt;</span></code> design-system component rather than
 a page-local module.</p>
 <p class="sd-card-text">Theming role: ARIEL is a <em>follower</em>: the web terminal owns the theme
@@ -1496,9 +1485,6 @@ pick and broadcasts it, and ARIEL applies what it is sent.</p>
 </tr>
 <tr class="row-odd"><td><p class="sd-card-text"><code class="docutils literal notranslate"><span class="pre">drawer.css</span></code></p></td>
 <td><p class="sd-card-text">Page-level styling around the shared drawer component</p></td>
-</tr>
-<tr class="row-even"><td><p class="sd-card-text"><code class="docutils literal notranslate"><span class="pre">settings.css</span></code></p></td>
-<td><p class="sd-card-text">Settings drawer styling (config form, YAML editor, save bar)</p></td>
 </tr>
 </tbody>
 </table>

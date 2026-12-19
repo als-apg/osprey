@@ -972,8 +972,8 @@ build or, worse, survives as a rendered setting nobody wrote.</p></li>
 <ul>
 <li><p><code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>, with <code class="docutils literal notranslate"><span class="pre">providers.yml</span></code>, <code class="docutils literal notranslate"><span class="pre">triggers.yml</span></code> and
 <code class="docutils literal notranslate"><span class="pre">.dockerignore</span></code> beside it</p></li>
-<li><p>the <code class="docutils literal notranslate"><span class="pre">facility/</span></code>, <code class="docutils literal notranslate"><span class="pre">web/</span></code>, <code class="docutils literal notranslate"><span class="pre">tiers/</span></code>, <code class="docutils literal notranslate"><span class="pre">apps/</span></code>, <code class="docutils literal notranslate"><span class="pre">profiles/</span></code> and
-<code class="docutils literal notranslate"><span class="pre">.osprey/</span></code> directories</p></li>
+<li><p>the <code class="docutils literal notranslate"><span class="pre">facility/</span></code>, <code class="docutils literal notranslate"><span class="pre">web/</span></code>, <code class="docutils literal notranslate"><span class="pre">tiers/</span></code>, <code class="docutils literal notranslate"><span class="pre">users/</span></code>, <code class="docutils literal notranslate"><span class="pre">apps/</span></code>, <code class="docutils literal notranslate"><span class="pre">profiles/</span></code>
+and <code class="docutils literal notranslate"><span class="pre">.osprey/</span></code> directories</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">agent/</span></code> and <code class="docutils literal notranslate"><span class="pre">ops/</span></code> whole, and the same entries at their former paths
 in a repository still at a <a class="reference internal" href="../how-to/build-profiles.html#profile-root-migration"><span class="std std-ref">retired layout</span></a></p></li>
 </ul>
@@ -1032,8 +1032,8 @@ its library tree.</p></li>
 </ul>
 <p>This boundary is about locations, wherever inside them a path lands. A
 companion boundary, <a class="reference internal" href="../reference/configuration/config.html#config-protected-set"><span class="std std-ref">the protected set</span></a>, closes
-named files and config keys to every agent-side writer (the settings panels,
-the galleries, the <code class="docutils literal notranslate"><span class="pre">setup_patch</span></code> tool) rather than to executed code.</p>
+named files and config keys to the agent’s <code class="docutils literal notranslate"><span class="pre">setup_patch</span></code> tool rather than
+to executed code.</p>
 <p>The agent’s own data zone (<code class="docutils literal notranslate"><span class="pre">var/agent_data/</span></code>) and the run’s execution folder
 are carved back out. As a result, analysis output, figures and saved
 artifacts keep working normally.</p>

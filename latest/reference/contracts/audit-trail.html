@@ -523,8 +523,8 @@ copies and the manifests themselves.</p>
 <p>The identity is whoever was acting. So on a multi-user deployment, each
 person’s entries are written from their own spool, and the record files them
 under that person (<a class="reference internal" href="#audit-trail-identity-ladder"><span class="std std-ref">how it is resolved</span></a>).
-The <code class="docutils literal notranslate"><span class="pre">surface</span></code> is the layer that decided, so a gallery refusal and a config
-refusal never share one.</p>
+The <code class="docutils literal notranslate"><span class="pre">surface</span></code> is the layer that decided, so a hook’s refusal and the
+executor’s never share one.</p>
 <div class="pst-scrollable-table-container"><table class="table">
 <colgroup>
 <col style="width: 45.0%" />
@@ -536,28 +536,9 @@ refusal never share one.</p>
 </tr>
 </thead>
 <tbody>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">http_config</span></code></p></td>
-<td><p>The settings drawer’s Config tab — <code class="docutils literal notranslate"><span class="pre">PATCH</span></code> and <code class="docutils literal notranslate"><span class="pre">PUT</span></code> on
-<code class="docutils literal notranslate"><span class="pre">/api/config</span></code> — refusing protected keys in <code class="docutils literal notranslate"><span class="pre">config.yml</span></code>, whether
-set, deleted, or reshaped by a whole-document replace</p></td>
-</tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">setup_patch</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">setup_patch</span></code></p></td>
 <td><p>The <code class="docutils literal notranslate"><span class="pre">setup_patch</span></code> MCP tool the agent calls directly, refusing
 protected keys in the file it was pointed at</p></td>
-</tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">claude_setup</span></code></p></td>
-<td><p>The Claude-setup file API (<code class="docutils literal notranslate"><span class="pre">/api/claude-setup</span></code>), which edits files
-under <code class="docutils literal notranslate"><span class="pre">.claude/</span></code>, refusing reserved paths on both saving an existing
-file and creating a new one</p></td>
-</tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">scaffold_gallery</span></code></p></td>
-<td><p>The artifact galleries in the settings drawer (Behavior, Safety, Memory,
-Config), refusing reserved paths across all six of their write and
-delete operations</p></td>
-</tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">scaffold_restore</span></code></p></td>
-<td><p>The startup restore that puts durably-saved artifact bodies back,
-refusing store records that name a reserved path</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">executor</span></code></p></td>
 <td><p>Python runs a safety layer refused — see
@@ -713,8 +694,7 @@ project-relative path when a whole file is the target</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">allowed</span></code>, <code class="docutils literal notranslate"><span class="pre">refused</span></code>, <code class="docutils literal notranslate"><span class="pre">ask</span></code>, <code class="docutils literal notranslate"><span class="pre">approved</span></code> or <code class="docutils literal notranslate"><span class="pre">denied</span></code></p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">reason</span></code></p></td>
-<td><p>Short machine-readable reason — <code class="docutils literal notranslate"><span class="pre">protected_key</span></code>, <code class="docutils literal notranslate"><span class="pre">reserved</span> <span class="pre">path</span></code>,
-<code class="docutils literal notranslate"><span class="pre">reserved</span> <span class="pre">path</span> <span class="pre">in</span> <span class="pre">ownership</span> <span class="pre">store</span></code>; a control-system write the
+<td><p>Short machine-readable reason — <code class="docutils literal notranslate"><span class="pre">protected_key</span></code>; a control-system write the
 write posture refused reads <code class="docutils literal notranslate"><span class="pre">posture</span></code> on every surface (the hook,
 the MCP server and the Python executor all spell it the same way);
 <code class="docutils literal notranslate"><span class="pre">code_review</span></code> is a code review’s own record, on <code class="docutils literal notranslate"><span class="pre">hook_approval</span></code> (a
@@ -1130,8 +1110,8 @@ own, and the record answers each login only what that login may see. A
 terminal’s login reads what its own identity wrote, so alice’s terminal cannot
 read bob’s entries, though both are in one record. Inside a container the admin
 tier reads its own entries without a shell. <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/api/audit/recent</span></code> returns
-the newest <code class="docutils literal notranslate"><span class="pre">audit</span></code> entries this identity wrote, newest first, behind the same
-switch as the Config panel (<code class="docutils literal notranslate"><span class="pre">web.config_panel.enabled</span></code>). It never reaches
+the newest <code class="docutils literal notranslate"><span class="pre">audit</span></code> entries this identity wrote, newest first, to the admin
+login alone (<code class="docutils literal notranslate"><span class="pre">web.config_panel.enabled</span></code>). It never reaches
 another identity’s.</p>
 <p><strong>The deployment-wide view is a reader’s.</strong> A reader is a person the profile
 names under <code class="docutils literal notranslate"><span class="pre">agent_record.readers</span></code>. A question spanning several people

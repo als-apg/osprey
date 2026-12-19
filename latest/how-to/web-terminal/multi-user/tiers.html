@@ -573,6 +573,8 @@ each boundary are one link away wherever they matter.</p>
 cannot do, login by login</p></li>
 <li><p class="sd-card-text">That a tier is nothing more than a small file under <code class="docutils literal notranslate"><span class="pre">tiers/</span></code> — and
 what that means when you rename one or add one</p></li>
+<li><p class="sd-card-text">How one person gets settings of their own in <code class="docutils literal notranslate"><span class="pre">users/</span></code>, laid over
+their tier, and what such a file may set</p></li>
 <li><p class="sd-card-text">Where the boundary is actually enforced, and the two places it is a
 matter of trust rather than enforcement</p></li>
 </ul>
@@ -592,10 +594,12 @@ person moves one from the chip. A write still passes the writes-check hook and
 the per-channel limits, and at <em>asked</em> a human approval prompt.</p>
 <p><strong>May this session change the deployment it runs in?</strong> That is a different
 capability altogether — the ability to rewrite the <code class="docutils literal notranslate"><span class="pre">config.yml</span></code> every terminal
-of this tier runs under, through the agent’s <code class="docutils literal notranslate"><span class="pre">setup_patch</span></code> tool, the web
-Config panel, the scaffold gallery’s editors, or the raw terminal, a shell
-beside the agent. The preset’s base profile
-takes this away from every tier built on it, and hands it back to exactly one.</p>
+of this tier runs under, through the agent’s <code class="docutils literal notranslate"><span class="pre">setup_patch</span></code> tool or the raw
+terminal, a shell beside the agent. The preset’s base profile takes this away
+from every tier built on it, and hands it back to exactly one. Even that one
+edits a render on a host only: an image keeps <code class="docutils literal notranslate"><span class="pre">config.yml</span></code> root-owned for
+every tier and <code class="docutils literal notranslate"><span class="pre">setup_patch</span></code> refuses inside it, so a containerized
+deployment changes through its own files and a rebuild.</p>
 <p>Put the two side by side and the tiers name themselves:</p>
 <div class="pst-scrollable-table-container"><table class="table">
 <colgroup>
@@ -650,8 +654,8 @@ permissions, because permissions are a property of a project’s <code class="do
 <tbody>
 <tr class="row-even"><td><p><strong>readonly</strong> (bob)</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">never</span></code>. Every write surface refuses</p></td>
-<td><p>No. The <code class="docutils literal notranslate"><span class="pre">setup_patch</span></code> tool is denied, the Config panel and the raw
-terminal are off, and the scaffold gallery is readable but not writable</p></td>
+<td><p>No. The <code class="docutils literal notranslate"><span class="pre">setup_patch</span></code> tool is denied, and the raw terminal and the
+admin switches are off</p></td>
 <td><p>Operator chat, without the EVENTS and BLUESKY panels</p></td>
 </tr>
 <tr class="row-odd"><td><p><strong>readwrite</strong> (alice)</p></td>
@@ -665,10 +669,10 @@ before it executes</p></td>
 <tr class="row-even"><td><p><strong>admin</strong> (carol)</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">allowed</span></code>: as above, and the switch may also go to <em>allowed</em></p></td>
 <td><p>Yes, and only here: the <code class="docutils literal notranslate"><span class="pre">setup-mode</span></code> skill, the <code class="docutils literal notranslate"><span class="pre">setup_patch</span></code>
-tool, the web Config panel, the gallery’s edit, create and delete
-surfaces, and the raw terminal</p></td>
-<td><p>Operator chat, with the EVENTS and BLUESKY panels, plus
-the Config panel</p></td>
+tool and the raw terminal</p></td>
+<td><p>Operator chat, with the EVENTS and BLUESKY panels, plus the raw
+terminal, and the switches under <strong>Checks</strong> and the incoming change
+requests on the settings page</p></td>
 </tr>
 </tbody>
 </table>
@@ -692,7 +696,7 @@ read-only tier.</p>
 <p class="sd-card-text">The same table, as the rendered projects spell it. The single-user column
 is the one worth knowing: a plain <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">demo</span> <span class="pre">--preset</span> <span class="pre">demo</span></code>
 render is readwrite at the machine and floored at the deployment — no
-Config tab, no gallery writes. It opens on the simulator with every switch
+raw terminal, no admin switches. It opens on the simulator with every switch
 off. Admin in a single-user deployment means editing <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> and
 rebuilding.</p>
 <div class="pst-scrollable-table-container"><table class="table">
@@ -739,20 +743,37 @@ rebuilding.</p>
 <tr class="row-even"><td><p class="sd-card-text"><code class="docutils literal notranslate"><span class="pre">mcp__osprey_workspace__setup_patch</span></code></p></td>
 <td><p class="sd-card-text">deny (floor)</p></td>
 <td><p class="sd-card-text">deny (floor)</p></td>
-<td><p class="sd-card-text">ask + approval hook</p></td>
+<td><p class="sd-card-text">ask + approval hook on a host; refused inside a container</p></td>
 <td><p class="sd-card-text">deny (floor)</p></td>
 </tr>
-<tr class="row-odd"><td><p class="sd-card-text">Config panel (<code class="docutils literal notranslate"><span class="pre">/api/config</span></code>)</p></td>
-<td><p class="sd-card-text">403</p></td>
-<td><p class="sd-card-text">403</p></td>
+<tr class="row-odd"><td><p class="sd-card-text"><code class="docutils literal notranslate"><span class="pre">mcp__osprey_workspace__draft_setting_change</span></code></p></td>
+<td><p class="sd-card-text">allowed inside a container: adds a line to this login’s own proposed
+changes, writes no setting</p></td>
+<td><p class="sd-card-text">as readonly</p></td>
+<td><p class="sd-card-text">as readonly</p></td>
+<td><p class="sd-card-text">as readonly; a host render has no proposed changes and no tool</p></td>
+</tr>
+<tr class="row-even"><td><p class="sd-card-text">Settings page: accept change requests and prepare the pull request</p></td>
+<td><p class="sd-card-text">not offered</p></td>
+<td><p class="sd-card-text">not offered</p></td>
 <td><p class="sd-card-text">enabled</p></td>
+<td><p class="sd-card-text">not offered</p></td>
+</tr>
+<tr class="row-odd"><td><p class="sd-card-text">Moving a live switch, <code class="docutils literal notranslate"><span class="pre">POST</span> <span class="pre">/api/safety-switches/&lt;name&gt;</span></code>
+(<code class="docutils literal notranslate"><span class="pre">web.config_panel.enabled</span></code>): code review or the watchdog, off for
+the admin’s own login</p></td>
+<td><p class="sd-card-text">403</p></td>
+<td><p class="sd-card-text">403</p></td>
+<td><p class="sd-card-text">enabled from the admin’s browser; refused on the agent’s panel
+credential. Kept by the <code class="docutils literal notranslate"><span class="pre">live-switches</span></code> service, which no terminal
+can write</p></td>
 <td><p class="sd-card-text">403</p></td>
 </tr>
-<tr class="row-even"><td><p class="sd-card-text">Scaffold gallery edit / create / delete</p></td>
-<td><p class="sd-card-text">403 (read OK)</p></td>
-<td><p class="sd-card-text">403 (read OK)</p></td>
+<tr class="row-even"><td><p class="sd-card-text"><code class="docutils literal notranslate"><span class="pre">/api/audit/recent</span></code> (<code class="docutils literal notranslate"><span class="pre">web.config_panel.enabled</span></code>)</p></td>
+<td><p class="sd-card-text">403</p></td>
+<td><p class="sd-card-text">403</p></td>
 <td><p class="sd-card-text">enabled</p></td>
-<td><p class="sd-card-text">403 (read OK)</p></td>
+<td><p class="sd-card-text">403</p></td>
 </tr>
 <tr class="row-odd"><td><p class="sd-card-text">Raw terminal (<code class="docutils literal notranslate"><span class="pre">/ws/terminal</span></code>)</p></td>
 <td><p class="sd-card-text">refused (4403)</p></td>
@@ -775,7 +796,7 @@ rebuilding.</p>
 <tr class="row-even"><td><p class="sd-card-text"><code class="docutils literal notranslate"><span class="pre">build/config.yml</span></code> owner in the container</p></td>
 <td><p class="sd-card-text">root</p></td>
 <td><p class="sd-card-text">root</p></td>
-<td><p class="sd-card-text">osprey</p></td>
+<td><p class="sd-card-text">root</p></td>
 <td><p class="sd-card-text">root</p></td>
 </tr>
 <tr class="row-odd"><td><p class="sd-card-text"><a class="reference internal" href="../../../reference/configuration/config.html#config-protected-set"><span class="std std-ref">The protected set</span></a></p></td>
@@ -829,8 +850,8 @@ file.</p>
   <rect class="nb-st" x="24" y="24" width="216" height="80" rx="6"/>
   <text class="tn" x="132" y="46" text-anchor="middle">profile.yml</text>
   <text class="ts" x="132" y="62" text-anchor="middle">the floor every tier inherits</text>
-  <text class="ts" x="132" y="78" text-anchor="middle">setup_patch denied · Config panel off</text>
-  <text class="ts" x="132" y="92" text-anchor="middle">gallery read-only</text>
+  <text class="ts" x="132" y="78" text-anchor="middle">setup_patch denied · raw terminal off</text>
+  <text class="ts" x="132" y="92" text-anchor="middle">admin switches off</text>
   <!-- admin is drawn first in source order; its box sits at the bottom -->
   <rect class="mask" x="24" y="244" width="216" height="44" rx="6"/>
   <rect class="nb-in" x="24" y="244" width="216" height="44" rx="6"/>
@@ -870,7 +891,9 @@ deployment-editing surfaces switched off — and a tier adds what it needs on
 top: <code class="docutils literal notranslate"><span class="pre">readonly.yml</span></code> sets <code class="docutils literal notranslate"><span class="pre">control_system.writes:</span> <span class="pre">never</span></code>, <code class="docutils literal notranslate"><span class="pre">readwrite.yml</span></code>
 sets it <code class="docutils literal notranslate"><span class="pre">asked</span></code>, <code class="docutils literal notranslate"><span class="pre">admin.yml</span></code> sets it <code class="docutils literal notranslate"><span class="pre">allowed</span></code> and lifts the floor.
 A tier adds lists by name and its config keys win; it never subtracts and never
-carries a deployment fact such as services, data or ports. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code>
+carries a deployment fact such as services, data or ports. A <code class="docutils literal notranslate"><span class="pre">config:</span></code> key the
+deployment decides for every login, such as the roster or <code class="docutils literal notranslate"><span class="pre">images.tag</span></code>, is
+refused in a tier file, naming <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> as its home. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code>
 lays each tier over the base and renders it into its own project, and
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> builds one container image from each, on top of the deployment’s
 own image. That image installs the framework and Claude Code once for every
@@ -912,6 +935,96 @@ own, without its origin, until the person logs in again. Where a facility runs
 single sign-on, the provider’s own groups can be what decides it — see
 <a class="reference internal" href="login.html#multi-user-role-from-sso"><span class="std std-ref">Let single sign-on pick the tier</span></a>.</p>
 </section>
+<section id="one-person-s-own-settings-users">
+<span id="multi-user-person-file"></span><h2>One person’s own settings: <code class="docutils literal notranslate"><span class="pre">users/</span></code><a class="headerlink" href="#one-person-s-own-settings-users" title="Link to this heading">#</a></h2>
+<p>A tier is shared by everyone who runs it, and some choices are personal
+rather than a matter of trust: one person wants to be asked before an action
+the rest of their tier runs without asking, or the other way round, or wants a
+skill the tier does not carry. A <strong>person file</strong> carries those choices for one
+login. It is <code class="docutils literal notranslate"><span class="pre">users/&lt;name&gt;.yml</span></code> beside <code class="docutils literal notranslate"><span class="pre">tiers/</span></code>, named after the person’s
+roster entry. It is optional; most people have none.</p>
+<div class="osprey-diagram">
+<svg viewBox="0 0 960 288" role="img" aria-labelledby="person-layer-title person-layer-desc">
+  <title id="person-layer-title">The merge order: deployment, then access level, then person</title>
+  <desc id="person-layer-desc">osprey build lays three files over each other for one person. profile.yml sets what the deployment decides for every login; the access level's file under tiers/, here tiers/readwrite.yml, adds what that tier adds and its keys win; the person file users/alice.yml comes last and may set only this login's own choices: per-action approval choices, always or skip, and skills turned on. Alice, who has a file, gets a render and container of her own, build/…-alice. Dave runs the same tier with no file, so he keeps sharing the tier's render, build/…-readwrite. The read-only seal of a shared login is applied after every file and always has the last word.</desc>
+  <defs>
+    <marker id="person-layer-arr" viewBox="0 0 8 6" refX="7" refY="3" markerWidth="8" markerHeight="6" orient="auto-start-reverse">
+      <polygon points="0,0 8,3 0,6" fill="context-stroke"/>
+    </marker>
+  </defs>
+  <!-- the merge chain: deployment, then access level, then person -->
+  <line class="e" x1="204" y1="84" x2="256" y2="84" marker-end="url(#person-layer-arr)"/>
+  <line class="e" x1="436" y1="84" x2="488" y2="84" marker-end="url(#person-layer-arr)"/>
+  <line class="e" x1="668" y1="84" x2="740" y2="84" marker-end="url(#person-layer-arr)"/>
+  <!-- a login with no person file keeps the tier's render -->
+  <line class="e-thin" x1="462" y1="84" x2="462" y2="212"/>
+  <line class="e" x1="462" y1="212" x2="740" y2="212" marker-end="url(#person-layer-arr)"/>
+  <!-- edge labels -->
+  <rect class="mask" x="206" y="64" width="48" height="12" rx="2"/>
+  <text class="ta" x="230" y="73" text-anchor="middle">THEN</text>
+  <rect class="mask" x="684" y="64" width="40" height="12" rx="2"/>
+  <text class="ta" x="704" y="73" text-anchor="middle">BUILD</text>
+  <rect class="mask" x="548" y="192" width="132" height="12" rx="2"/>
+  <text class="ta" x="614" y="201" text-anchor="middle">NO FILE: SHARE THE TIER</text>
+  <!-- the deployment -->
+  <rect class="mask" x="24" y="48" width="180" height="72" rx="6"/>
+  <rect class="nb-st" x="24" y="48" width="180" height="72" rx="6"/>
+  <text class="tn" x="114" y="70" text-anchor="middle">profile.yml</text>
+  <text class="ts" x="114" y="86" text-anchor="middle">the deployment</text>
+  <text class="ts" x="114" y="102" text-anchor="middle">decided once, for every login</text>
+  <!-- the access level -->
+  <rect class="mask" x="256" y="48" width="180" height="72" rx="6"/>
+  <rect class="nb-in" x="256" y="48" width="180" height="72" rx="6"/>
+  <text class="tn" x="346" y="70" text-anchor="middle">tiers/readwrite.yml</text>
+  <text class="ts" x="346" y="86" text-anchor="middle">the access level</text>
+  <text class="ts" x="346" y="102" text-anchor="middle">adds, and its keys win</text>
+  <!-- the person -->
+  <rect class="mask" x="488" y="48" width="180" height="72" rx="6"/>
+  <rect class="nb-foc" x="488" y="48" width="180" height="72" rx="6"/>
+  <text class="tn" x="578" y="70" text-anchor="middle">users/alice.yml</text>
+  <text class="ts" x="578" y="86" text-anchor="middle">this login only</text>
+  <text class="ts" x="578" y="102" text-anchor="middle">approval choices · skills on</text>
+  <!-- outputs -->
+  <rect class="mask" x="740" y="60" width="196" height="48" rx="6"/>
+  <rect class="nb" x="740" y="60" width="196" height="48" rx="6"/>
+  <text class="tn" x="838" y="80" text-anchor="middle">build/…-alice</text>
+  <text class="ts" x="838" y="96" text-anchor="middle">alice's own render and container</text>
+  <rect class="mask" x="740" y="188" width="196" height="48" rx="6"/>
+  <rect class="nb" x="740" y="188" width="196" height="48" rx="6"/>
+  <text class="tn" x="838" y="208" text-anchor="middle">build/…-readwrite</text>
+  <text class="ts" x="838" y="224" text-anchor="middle">dave's container, shared with the tier</text>
+  <!-- the seal -->
+  <text class="ts" x="24" y="268">A shared login's read-only seal is applied after every file: it always has the last word.</text>
+</svg>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> lays the person file over the person’s tier file, and a
+person with a file runs in a render and an image of their own,
+<code class="docutils literal notranslate"><span class="pre">build/&lt;project_name&gt;-&lt;name&gt;</span></code>. A file holds two keys:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="c1"># users/alice.yml</span>
+<span class="nt">config</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">approval.tools.entry_create</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">always</span>
+<span class="nt">skills</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">logbook-deep-research</span>
+</pre></div>
+</div>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">config:</span></code> sets per-action approval choices,
+<code class="docutils literal notranslate"><span class="pre">approval.tools.&lt;tool&gt;:</span> <span class="pre">always</span></code> (ask first), <code class="docutils literal notranslate"><span class="pre">skip</span></code> (run without
+asking) or <code class="docutils literal notranslate"><span class="pre">refuse</span></code> (never run), for an action the person’s tier serves.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">skills:</span></code> turns on a skill the tier lacks — one from OSPREY’s library,
+named bare, or one of the deployment’s own, listed as <code class="docutils literal notranslate"><span class="pre">skills/&lt;name&gt;</span></code> and
+kept at <code class="docutils literal notranslate"><span class="pre">agent/skills/&lt;name&gt;/SKILL.md</span></code> in the deployment’s repository. It
+does not turn one off; that is done for the whole tier, in its file under
+<code class="docutils literal notranslate"><span class="pre">tiers/</span></code>.</p></li>
+</ul>
+<p>A person file is also what lets a person have a text of their own for the
+assistant, <code class="docutils literal notranslate"><span class="pre">agent/context/&lt;name&gt;/extra.md</span></code> (<a class="reference internal" href="../../build-profiles.html#profile-context-baseline"><span class="std std-ref">The shared web-terminal baseline</span></a>):
+without the file, the build refuses that text and says to add one.</p>
+<p>A person keeps their tier’s write ceiling (<code class="docutils literal notranslate"><span class="pre">control_system.writes</span></code>) and
+deployment-editing doors: neither is a setting a person file can reach.
+<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">validate</span></code> refuse anything else in the file,
+naming the line. A rebuild after an edit changes that person’s render only.</p>
+</section>
 <section id="what-makes-it-hold">
 <h2>What makes it hold<a class="headerlink" href="#what-makes-it-hold" title="Link to this heading">#</a></h2>
 <p>The tier file is the <em>input</em>. What a session actually meets when it tries
@@ -920,7 +1033,7 @@ holds is file ownership, not a permission list.</p>
 <div class="osprey-diagram">
 <svg viewBox="0 0 960 256" role="img" aria-labelledby="tier-layers-title tier-layers-desc">
   <title id="tier-layers-title">The three layers a write meets</title>
-  <desc id="tier-layers-desc">When the agent tries a write it meets three layers in order: the permissions rendered into settings.json at build time, the gates — setup_patch, the Config panel, the gallery and the Python executor — and finally file ownership, where build/ belongs to root. Only then does the write reach the control system or the disk. The protected set sits across the gates and applies to every tier, admin included.</desc>
+  <desc id="tier-layers-desc">When the agent tries a write it meets three layers in order: the permissions rendered into settings.json at build time, the gates — setup_patch and the Python executor — and finally file ownership, where build/ belongs to root. Only then does the write reach the control system or the disk. The protected set sits across the gates and applies to every tier, admin included.</desc>
   <defs>
     <marker id="tier-layers-arr" viewBox="0 0 8 6" refX="7" refY="3" markerWidth="8" markerHeight="6" orient="auto-start-reverse">
       <polygon points="0,0 8,3 0,6" fill="context-stroke"/>
@@ -949,8 +1062,8 @@ holds is file ownership, not a permission list.</p>
   <rect class="mask" x="392" y="64" width="176" height="64" rx="6"/>
   <rect class="nb" x="392" y="64" width="176" height="64" rx="6"/>
   <text class="tn" x="480" y="86" text-anchor="middle">the gates</text>
-  <text class="ts" x="480" y="102" text-anchor="middle">setup_patch · Config panel</text>
-  <text class="ts" x="480" y="116" text-anchor="middle">gallery · Python executor</text>
+  <text class="ts" x="480" y="102" text-anchor="middle">setup_patch</text>
+  <text class="ts" x="480" y="116" text-anchor="middle">Python executor</text>
   <rect class="mask" x="604" y="64" width="152" height="64" rx="6"/>
   <rect class="nb-foc" x="604" y="64" width="152" height="64" rx="6"/>
   <text class="tn" x="680" y="92" text-anchor="middle">file ownership</text>
@@ -976,21 +1089,20 @@ which is why the read-only tier, and not a write-capable one, is the one to hand
 out when the requirement is “this login can never move anything”. A shell is
 denied on an armed tier, and lifting it fails the build.</p>
 <p><strong>Layer 2</strong> is the set of gates that give the agent a readable refusal —
-<code class="docutils literal notranslate"><span class="pre">setup_patch</span></code> denied by the floor, the Config panel and gallery refusing
-with a 403, the Python executor refusing to write into the render zone in
-either execution mode. Across all of them sits <a class="reference internal" href="../../../reference/configuration/config.html#config-protected-set"><span class="std std-ref">the protected set</span></a>: the files and config keys no agent-side writer may
+<code class="docutils literal notranslate"><span class="pre">setup_patch</span></code> denied by the floor and refusing inside a container, the
+Python executor refusing to write into the render zone in either execution
+mode. Across all of them sits <a class="reference internal" href="../../../reference/configuration/config.html#config-protected-set"><span class="std std-ref">the protected set</span></a>: the files and config keys no agent-side writer may
 rewrite on any tier.</p>
-<p><strong>Layer 3</strong> is what makes the readwrite-versus-admin line <em>true</em> rather than
-asserted. In the container the rendered project is owned by root and the
+<p><strong>Layer 3</strong> is what makes the boundary <em>true</em> rather than asserted. In the container the rendered project is owned by root and the
 agent runs as an unprivileged user, so a write that slipped every gate — or a
 command the operator types at the terminal’s own shell, which no permission
-list sees — fails at the operating system. Only the admin image hands one
-file, <code class="docutils literal notranslate"><span class="pre">config.yml</span></code>, to the agent’s user.</p>
+list sees — fails at the operating system. No image hands a rendered file to the
+agent’s user, the admin tier’s included.</p>
 <p>Two things are worth saying plainly, because the drawing would otherwise imply
 more than is true:</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
-<p><strong>Readonly holds everywhere; readwrite-versus-admin holds in a container.</strong>
+<p><strong>Readonly holds everywhere; a root-owned render holds in a container.</strong>
 Run the same project on a bare host with <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">web</span></code> and layer 3 is
 absent: the server runs as you, and the render is only as protected as the
 file ownership you give it. <a class="reference internal" href="../../deploy-project/project-image.html#containerize-privilege-split"><span class="std std-ref">The privilege split</span></a> says what the container does and what a
@@ -998,10 +1110,10 @@ bare host would have to do instead.</p>
 </div>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
-<p><strong>Admin is a trusted person, not a gated one.</strong> Carol’s <code class="docutils literal notranslate"><span class="pre">config.yml</span></code> is
-hers to write, so the protected set’s refusal there is a gate, not a lock:
-her own shell can edit any key. The protected set defends against the
-<em>agent</em> rewriting its own safety layer; it does not defend against the
+<p><strong>Admin is a trusted person, not a gated one.</strong> On a host, carol’s raw
+terminal is a shell beside the render, so the protected set’s refusal
+there is a gate, not a lock: her own shell can edit any key. The
+protected set defends against the <em>agent</em> rewriting its own safety layer; it does not defend against the
 deployment’s administrator, and does not pretend to.</p>
 </div>
 </section>
@@ -1045,33 +1157,41 @@ process per tool call, so each one reads <code class="docutils literal notransla
 moment. Everything else — the terminal server, the tool servers, the agent’s
 rendered artifacts — reads its configuration once and caches it for the life
 of the process, and nothing watches the file. So an edit outside those
-hook-read keys takes effect on the next build and restart. The honest summary
-is that the Config panel prepares a change; it is not a live control.</p>
+hook-read keys takes effect on the next build and restart: <code class="docutils literal notranslate"><span class="pre">setup_patch</span></code>
+prepares a change; it is not a live control. Inside a container there is
+nothing to prepare, because <code class="docutils literal notranslate"><span class="pre">setup_patch</span></code> refuses there. A change made from a
+container goes through <a class="reference internal" href="../operate.html#web-terminal-propose-change"><span class="std std-ref">the settings page</span></a>
+instead: any login proposes it (its assistant can draft it with
+<code class="docutils literal notranslate"><span class="pre">draft_setting_change</span></code>), the admin accepts it and prepares a pull request
+against the deployment’s files, and it takes effect once that is merged and
+the deployment is rebuilt.</p>
 <p><strong>A run-time edit is invisible to the drift check.</strong> <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> compares
 <code class="docutils literal notranslate"><span class="pre">build/</span></code> against <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> and the files that profile names — it never
 fingerprints the rendered <code class="docutils literal notranslate"><span class="pre">build/config.yml</span></code>. An edit the admin login makes
-in the running deployment therefore leaves the drift check reading <em>in sync</em>,
-because as far as it is concerned nothing about the profile changed. What does
-record the edit is the copy every config write takes before it writes
-anything, kept in the state zone at <code class="docutils literal notranslate"><span class="pre">var/agent_data/config-backups/</span></code>: a copy
-of the file as it stood immediately before the last write, one slot per file,
-overwritten on each save — so it is a way back from the last change rather
-than a history of them. The <em>history</em> is in <a class="reference internal" href="../../../reference/contracts/audit-trail.html#reference-audit-trail"><span class="std std-ref">the audit trail</span></a>: every request that changes something through a web API
-leaves a line naming the route and who was acting, and a refused protected key
-leaves one of its own. Neither carries the values that were written — that is
-what the backup copy is for. Between them: the trail says an edit happened and
-who made it, the backup says what the file looked like just before, and the
-drift check says nothing at all. Carry a change you want to keep back into
-<code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> and rebuild, or the next build renders it away.</p>
+to a running host render therefore leaves the drift check reading <em>in sync</em>,
+because as far as it is concerned nothing about the profile changed. What
+records the edit is <a class="reference internal" href="../../../reference/contracts/audit-trail.html#reference-audit-trail"><span class="std std-ref">the audit trail</span></a>: every
+<code class="docutils literal notranslate"><span class="pre">setup_patch</span></code> call, allowed or refused, is an entry naming who was acting.
+Carry a change you want to keep back into <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> and rebuild, or the
+next build renders it away.</p>
 <p><strong>It is also the tier that can read the audit trail from inside a container.</strong>
-<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/api/audit/recent</span></code> sits behind the same switch as the Config panel, and
-returns the newest safety records from <em>that container’s own</em> subdirectory —
-never another user’s, which no container can reach. A view across the whole
+<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/api/audit/recent</span></code> is open to the admin login alone
+(<code class="docutils literal notranslate"><span class="pre">web.config_panel.enabled</span></code>), and returns the newest safety records from
+<em>that container’s own</em> subdirectory — never another user’s, which no container can reach. A view across the whole
 deployment is the deploy host’s shell, not a tier.</p>
+<p><strong>It is the tier that can move a live switch.</strong> Under <strong>Settings</strong> ›
+<strong>Checks</strong> the admin can turn code review or the watchdogs off for their own
+login, and for no other, while that check runs in this build
+(<a class="reference internal" href="../operate.html#web-terminal-live-switches"><span class="std std-ref">Turn a check off for your login</span></a>). The channel limits check has
+no switch. The move is admitted only from the admin’s own browser: a request
+made on the agent’s panel credential is refused, and the <code class="docutils literal notranslate"><span class="pre">live-switches</span></code>
+service keeps the switches outside every terminal
+(<a class="reference internal" href="../../../reference/configuration/profile.html#profile-live-switches"><span class="std std-ref">live-switches</span></a>).</p>
 <p>So the admin tier’s real distinction is not a wider set of live knobs. It is
 having the deployment-editing surfaces at all — <code class="docutils literal notranslate"><span class="pre">setup-mode</span></code>, <code class="docutils literal notranslate"><span class="pre">setup_patch</span></code>
-and the Config panel — and being the login that drives the rebuild and restart
-that make an edit real.</p>
+on a host and the raw terminal — turning a check off for its own login,
+deciding the change requests other logins send, and being the login that
+drives the rebuild and restart that make an edit real.</p>
 </section>
 <section id="checked-not-merely-conventional">
 <h2>Checked, not merely conventional<a class="headerlink" href="#checked-not-merely-conventional" title="Link to this heading">#</a></h2>
@@ -1088,9 +1208,8 @@ the remedy.</p>
 <summary class="sd-summary-title sd-card-header">
 <span class="sd-summary-icon"><svg version="1.1" width="1.0em" height="1.0em" class="sd-octicon sd-octicon-shield-check" viewBox="0 0 16 16" aria-hidden="true"><path d="m8.533.133 5.25 1.68A1.75 1.75 0 0 1 15 3.48V7c0 1.566-.32 3.182-1.303 4.682-.983 1.498-2.585 2.813-5.032 3.855a1.697 1.697 0 0 1-1.33 0c-2.447-1.042-4.049-2.357-5.032-3.855C1.32 10.182 1 8.566 1 7V3.48a1.75 1.75 0 0 1 1.217-1.667l5.25-1.68a1.748 1.748 0 0 1 1.066 0Zm-.61 1.429.001.001-5.25 1.68a.251.251 0 0 0-.174.237V7c0 1.36.275 2.666 1.057 3.859.784 1.194 2.121 2.342 4.366 3.298a.196.196 0 0 0 .154 0c2.245-.957 3.582-2.103 4.366-3.297C13.225 9.666 13.5 8.358 13.5 7V3.48a.25.25 0 0 0-.174-.238l-5.25-1.68a.25.25 0 0 0-.153 0ZM11.28 6.28l-3.5 3.5a.75.75 0 0 1-1.06 0l-1.5-1.5a.749.749 0 0 1 .326-1.275.749.749 0 0 1 .734.215l.97.97 2.97-2.97a.751.751 0 0 1 1.042.018.751.751 0 0 1 .018 1.042Z"></path></svg></span><span class="sd-summary-text">Exactly what <code class="docutils literal notranslate"><span class="pre">validate</span></code>, <code class="docutils literal notranslate"><span class="pre">build</span></code> and <code class="docutils literal notranslate"><span class="pre">up</span></code> refuse</span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
 <p class="sd-card-text"><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">profile</span> <span class="pre">validate</span></code> and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> refuse any shared card
-that resolves to a tier holding any of the four deployment-editing
-surfaces — the agent’s <code class="docutils literal notranslate"><span class="pre">setup_patch</span></code> tool, the web Config panel, the
-scaffold gallery’s editors or the raw terminal — naming the user.
+that resolves to a tier holding either deployment-editing surface — the
+agent’s <code class="docutils literal notranslate"><span class="pre">setup_patch</span></code> tool or the raw terminal — naming the user.
 Shared means the card’s <code class="docutils literal notranslate"><span class="pre">access:</span></code> admits anybody but its own login,
 whether that is <code class="docutils literal notranslate"><span class="pre">any</span></code>, one <code class="docutils literal notranslate"><span class="pre">domain:</span></code> or a single <code class="docutils literal notranslate"><span class="pre">user:</span></code>; the
 question the rule asks is how far the card reaches, not which words say
@@ -1099,9 +1218,9 @@ profile drew a tier split: a profile that floors none of them hands every
 one to every tier it has, so a shared card there is the most exposed
 version of this rather than an exempt one. The remedy is the card’s own
 key — <code class="docutils literal notranslate"><span class="pre">access:</span> <span class="pre">own</span></code>, or dropping the key — or pointing the entry at a
-tier that holds none of them. A <code class="docutils literal notranslate"><span class="pre">shared:</span></code> card never reaches this rule:
-the build closes all four surfaces on every shared login, whatever the
-host sets.</p>
+tier that holds neither. A <code class="docutils literal notranslate"><span class="pre">shared:</span></code> card never reaches this rule:
+the build closes both surfaces, and the admin switches with them, on every
+shared login, whatever the host sets.</p>
 <p class="sd-card-text">A privileged <code class="docutils literal notranslate"><span class="pre">default_tier</span></code> is refused too, in a deployment that draws
 a privilege split at all — one whose profile floors those surfaces and lets
 a single tier lift them, which is what this preset ships. On a floorless
@@ -1164,6 +1283,8 @@ operator takes writes away from one control target for their own session,
 and can never gain more than the tier permits.</p></li>
 <li><p><a class="reference internal" href="../../build-profiles.html"><span class="doc">Build Profiles</span></a> — logins: what a login file may contain,
 and how the floor is written so that one tier can lift it.</p></li>
+<li><p><a class="reference internal" href="../../../reference/configuration/profile.html#profile-layer-scope"><span class="std std-ref">What a tier file and a person file may set</span></a> —
+the reference for which settings each file may carry.</p></li>
 </ul>
 </section>
 </section>
@@ -1218,6 +1339,7 @@ and how the floor is written so that one tier can lift it.</p></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#two-questions-decide-a-tier">Two questions decide a tier</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-three-tiers-the-preset-ships">The three tiers the preset ships</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#a-tier-is-a-file-under-tiers">A tier is a file under <code class="docutils literal notranslate"><span class="pre">tiers/</span></code></a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#one-person-s-own-settings-users">One person’s own settings: <code class="docutils literal notranslate"><span class="pre">users/</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-makes-it-hold">What makes it hold</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#watch-it-act">Watch it act</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-the-admin-tier-really-buys">What the admin tier really buys</a></li>

@@ -780,7 +780,10 @@ Channel writes only.</p></li>
 <li><p><strong>Does a human approve?</strong> (<code class="docutils literal notranslate"><span class="pre">osprey_approval</span></code>) — for a governed write the switch’s
 position decides: at <em>asked</em> the operator answers a prompt at the terminal, at <em>allowed</em>
 the write runs unprompted on a record naming the switch. Every other tool keeps its own
-policy: <code class="docutils literal notranslate"><span class="pre">always</span></code>, <code class="docutils literal notranslate"><span class="pre">selective</span></code>, or <code class="docutils literal notranslate"><span class="pre">skip</span></code>. When a Python run
+policy: <code class="docutils literal notranslate"><span class="pre">always</span></code>, <code class="docutils literal notranslate"><span class="pre">selective</span></code>, <code class="docutils literal notranslate"><span class="pre">skip</span></code>, or <code class="docutils literal notranslate"><span class="pre">refuse</span></code>, which denies every call, in a
+dispatch run as well. One person’s file
+(<code class="docutils literal notranslate"><span class="pre">users/&lt;name&gt;.yml</span></code>) may set that policy to <code class="docutils literal notranslate"><span class="pre">always</span></code>, <code class="docutils literal notranslate"><span class="pre">skip</span></code> or <code class="docutils literal notranslate"><span class="pre">refuse</span></code> for their own login,
+for a tool their tier serves other than a governed write or <code class="docutils literal notranslate"><span class="pre">setup_patch</span></code>. When a Python run
 needs approval, the exact code is saved as an <strong>Approval preview</strong> notebook in the
 artifact gallery and linked from the prompt, so the operator can read what is about to run.
 The approval is the terminal prompt; the preview only shows the code.</p>
@@ -803,7 +806,8 @@ application arms on a login whose tier is <code class="docutils literal notransl
 <p>Which machine the deployment points at, and the login’s switch position for it, come
 from the records the deployment keeps — one per login — read fresh on every call, so a
 flip reaches the agent’s next tool call. The tier is rendered at build time and takes a
-rebuild to change. See <a class="reference internal" href="../how-to/web-terminal/operate.html#web-terminal-session-posture"><span class="std std-ref">The control-target chip</span></a> for the switch and
+rebuild to change; a <a class="reference internal" href="../how-to/web-terminal/multi-user/tiers.html#multi-user-person-file"><span class="std std-ref">person file</span></a> cannot move it. See
+<a class="reference internal" href="../how-to/web-terminal/operate.html#web-terminal-session-posture"><span class="std std-ref">The control-target chip</span></a> for the switch and
 <a class="reference internal" href="../how-to/control-systems/switch-control-target.html"><span class="doc">Switch the Control Target at Run Time</span></a> for the machine.</p>
 <section id="enforcement-order">
 <span id="architecture-safety-chain-order"></span><h2>Enforcement order<a class="headerlink" href="#enforcement-order" title="Link to this heading">#</a></h2>

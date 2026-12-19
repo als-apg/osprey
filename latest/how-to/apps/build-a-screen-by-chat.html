@@ -706,11 +706,13 @@ it to the API address of a GitHub Enterprise server.</p></td>
 <code class="docutils literal notranslate"><span class="pre">owner/name</span></code> on GitHub.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">PANEL_BUILDER_TOKEN</span></code></p></td>
-<td><p>A token that may push a new branch and open a request, and nothing
-more: on GitLab a project access token with the <code class="docutils literal notranslate"><span class="pre">api</span></code> scope and the
-Developer role, on GitHub a fine-grained token with read and write
-access to the repository’s contents and pull requests. Protect the base
-branch on the forge, so the token cannot write to it.</p></td>
+<td><p>A token that can push a branch and open a request. Give it the least
+the forge allows for that: on GitLab a project access token with the
+<code class="docutils literal notranslate"><span class="pre">api</span></code> scope and the Developer role, on GitHub a fine-grained token
+limited to this repository, with read and write access to its contents
+and pull requests. Either token can do more than that on the
+repository; protect the base branch on the forge so the token
+cannot write to it.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">PANEL_BUILDER_LIBRARY_PATH</span></code></p></td>
 <td><p>The library’s folder in the repository. Default <code class="docutils literal notranslate"><span class="pre">web/canopy/library</span></code>.</p></td>
@@ -735,6 +737,9 @@ Default <code class="docutils literal notranslate"><span class="pre">panels</spa
 </div>
 <p>If the deployment reaches the forge through a proxy, add its proxy variables
 (<code class="docutils literal notranslate"><span class="pre">HTTPS_PROXY</span></code>, <code class="docutils literal notranslate"><span class="pre">NO_PROXY</span></code> and the like) to the same <code class="docutils literal notranslate"><span class="pre">env:</span></code> list.</p>
+<p>These variables serve screens only. The pull requests that carry accepted
+settings changes come from a separate service with its own variables and its
+own token (<a class="reference internal" href="../../reference/configuration/profile.html#profile-change-proposals"><span class="std std-ref">change_proposals</span></a>).</p>
 <p>You can also leave the forge out. The deployment then builds and starts as
 usual, people can build screens, and no draft carries a review mark. If
 someone asks the agent to share, <code class="docutils literal notranslate"><span class="pre">propose_panel</span></code> refuses with a message that
@@ -750,14 +755,12 @@ the Screens tab, with the CANOPY skills and no way to change the machine. Save
 this as <code class="docutils literal notranslate"><span class="pre">tiers/panels.yml</span></code>:</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Panel Builder</span>
 <span class="nt">lists</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">own</span><span class="w">                    </span><span class="c1"># the lists below are the whole selection</span>
-<span class="nt">claude_md_template</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">CLAUDE.md.j2</span>
 <span class="nt">default_panel</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">canopy</span><span class="w">         </span><span class="c1"># the chat builds, the tab shows</span>
 <span class="nt">channel_finder_mode</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">graph</span>
 
 <span class="nt">hooks</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">approval</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">error-guidance</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">memory-guard</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">notebook-update</span><span class="p p-Indicator">,</span>
 <span class="w">        </span><span class="nv">cf-feedback-capture</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">config-drift</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">focus-validate</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">panels-context</span><span class="p p-Indicator">,</span>
 <span class="w">        </span><span class="nv">workspace-delta</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">control-context</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">turn-state</span><span class="p p-Indicator">]</span>
-<span class="nt">rules</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">safety</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">error-handling</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">artifacts</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">facility</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">timezone</span><span class="p p-Indicator">]</span>
 <span class="nt">skills</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">canopy-panel-builder</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">canopy-operator</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">canopy-screens</span><span class="p p-Indicator">]</span>
 <span class="nt">agents</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">channel-finder</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">facility-knowledge-graph</span><span class="p p-Indicator">]</span>
 <span class="nt">output_styles</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">control-operator</span><span class="p p-Indicator">]</span>

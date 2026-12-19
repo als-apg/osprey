@@ -560,9 +560,9 @@ knowledge in three tiers, split by <em>when</em> the agent needs it and <em>what
 the knowledge has.</p>
 <ul class="simple">
 <li><p><strong>Always in context</strong> – the facility’s core operating context, carried as
-Markdown rules under the project’s <code class="docutils literal notranslate"><span class="pre">.claude/rules/</span></code> directory. These load
-into the main agent’s context at the start of every session, the same way
-<code class="docutils literal notranslate"><span class="pre">CLAUDE.md</span></code> does.</p></li>
+Markdown rules the build places in the agent’s instructions (<code class="docutils literal notranslate"><span class="pre">CLAUDE.md</span></code>,
+and the helpers and skills that need them). Those in <code class="docutils literal notranslate"><span class="pre">CLAUDE.md</span></code> are in
+context from the start of every session.</p></li>
 <li><p><strong>Fetched on demand</strong> – the <strong>Open Knowledge Format (OKF)</strong> bundle, a
 directory of Markdown concept documents served by the
 <code class="docutils literal notranslate"><span class="pre">osprey_facility_knowledge</span></code> MCP server. Subsystem descriptions, device
@@ -583,7 +583,7 @@ ask in plain language.</p></li>
 <div class="sd-card-title sd-font-weight-bold docutils">
 Facility Rules</div>
 <p class="sd-card-text">The always-in-context tier – what the <code class="docutils literal notranslate"><span class="pre">demo</span></code> preset ships
-in <code class="docutils literal notranslate"><span class="pre">.claude/rules/</span></code> and how to change it.</p>
+in its instructions and how to change it.</p>
 </div>
 <a class="sd-stretched-link sd-hide-link-text reference internal" href="facility-rules.html"><span class="doc">Facility Rules</span></a></div>
 </div>

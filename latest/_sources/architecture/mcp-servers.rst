@@ -302,7 +302,7 @@ never names it.
 - ``session_log`` -- Retrieve the structured session activity log.
 - ``submit_response`` -- Submit a formatted response to the web terminal.
 - ``facility_description`` -- Get the hand-written facility description and the build's generated facts page (places with device counts, device classes with their groups, models, and the signals and roles the channels use).
-- ``prior_answer_read`` -- Read the full text of an earlier answer a chat bridge replayed shortened (dispatched runs only).
+- ``prior_answer_read`` -- Read the full text of an earlier answer a chat bridge replayed shortened. Registered only in a dispatched run whose history replayed a shortened answer.
 - ``provenance_locator`` -- Return the telemetry coordinates (session id, service name, time
   window) that locate this session in the agent record, for a filed issue to carry.
 
@@ -310,6 +310,7 @@ never names it.
 
 - ``setup_inspect`` -- Inspect OSPREY agent configuration (config files, env vars, MCP state).
 - ``setup_patch`` -- Modify an OSPREY configuration file (config.yml or .mcp.json).
+- ``draft_setting_change`` -- Add one proposed settings change to this login's own proposed changes on the settings page, tagged as drafted by the assistant. It also drafts a change to an instruction text: called with a text's handle and no value it returns the text as written, and the value it then drafts is the whole new text. It writes no file and no setting and never sends; the person sends it (see :ref:`web-terminal-draft-change` and :ref:`web-terminal-text-change-requests`). Registered only where the login has proposed changes, which is every web-terminal login in a container.
 
 
 Python Executor

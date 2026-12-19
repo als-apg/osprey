@@ -667,10 +667,10 @@ preset does not reach an existing deployment.</p>
   apps/           one directory per application the profile lists, with a
                   .provenance sidecar (only when it lists one)
   agent/          what the agent is told and runs with, by kind:
-    rules/        rules/facility.md, the facility description, to rewrite
+    rules/        facility.md, the facility description, to rewrite
                   in your own words
-    context/      the shared base.md baseline, plus one seeded
-                  directory per operator on the roster
+    context/      the shared base.md baseline, plus one directory per
+                  operator on the roster
     watchdogs/    one directory per watchdog the profile declares
     code_review/  reviewer.md, the rules the code reviewer judges by
     mcp_servers/  the MCP server packages the preset ships
@@ -734,8 +734,8 @@ path. What a scenario file holds is in <a class="reference internal" href="../re
 <section id="convention-directories">
 <h2>Convention directories<a class="headerlink" href="#convention-directories" title="Link to this heading">#</a></h2>
 <p>Put a file in the directory that matches what it is, and the build carries it
-into the project. Where each one lands is fixed. Skills, agents, rules, output
-styles are also <em>selected</em> by name (see <a class="reference internal" href="#profile-own-artifacts-by-name"><span class="std std-ref">Naming your own skills, agents, rules and output styles</span></a>),
+into the project. Where each one lands is fixed. Skills, agents and output
+styles are also <em>selected</em> by name (see <a class="reference internal" href="#profile-own-artifacts-by-name"><span class="std std-ref">Naming your own skills, agents and output styles</span></a>),
 and hooks by the declaration that wires them (see <a class="reference internal" href="#profile-custom-hooks"><span class="std std-ref">Custom hooks</span></a>);
 everything else lands in every render.</p>
 <div class="pst-scrollable-table-container"><table class="table">
@@ -752,8 +752,8 @@ everything else lands in every render.</p>
 </thead>
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">agent/rules/</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">.claude/rules/</span></code></p></td>
-<td><p>a <code class="docutils literal notranslate"><span class="pre">.md</span></code> file</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">CLAUDE.md</span></code>, a helper or a skill, wherever the instruction it is placed in lives</p></td>
+<td><p>a <code class="docutils literal notranslate"><span class="pre">.md</span></code> file; one named like an OSPREY instruction replaces that instruction’s text</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">agent/skills/</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">.claude/skills/</span></code></p></td>
@@ -776,7 +776,7 @@ everything else lands in every render.</p>
 <td><p>a script, usually <code class="docutils literal notranslate"><span class="pre">.py</span></code></p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">agent/context/</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">docker/web-terminal-context/</span></code></p></td>
+<td><p>each web-terminal login’s <code class="docutils literal notranslate"><span class="pre">CLAUDE.md</span></code></p></td>
 <td><p>a directory named for one operator, plus one shared <code class="docutils literal notranslate"><span class="pre">base.md</span></code></p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">agent/mcp_servers/</span></code></p></td>
@@ -802,9 +802,9 @@ everything else lands in every render.</p>
 <code class="docutils literal notranslate"><span class="pre">agent/commands/orbit/correct.md</span></code> stays namespaced. Skills, MCP servers, services
 and per-user context copy as whole directories — the directory <em>is</em> the entry,
 and a build replaces it wholesale.</p>
-<section id="naming-your-own-skills-agents-rules-and-output-styles">
-<span id="profile-own-artifacts-by-name"></span><h3>Naming your own skills, agents, rules and output styles<a class="headerlink" href="#naming-your-own-skills-agents-rules-and-output-styles" title="Link to this heading">#</a></h3>
-<p>These four render only where a list names them, like the library artifacts in
+<section id="naming-your-own-skills-agents-and-output-styles">
+<span id="profile-own-artifacts-by-name"></span><h3>Naming your own skills, agents and output styles<a class="headerlink" href="#naming-your-own-skills-agents-and-output-styles" title="Link to this heading">#</a></h3>
+<p>These render only where a list names them, like the library artifacts in
 the same list. Name one with its directory’s name under <code class="docutils literal notranslate"><span class="pre">agent/</span></code> as a prefix:</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">skills</span><span class="p">:</span>
 <span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">diagnose</span><span class="w">                  </span><span class="c1"># a library skill</span>
@@ -817,12 +817,11 @@ the same list. Name one with its directory’s name under <code class="docutils 
 </div>
 <p><code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>’s lists select for the deployment and every login, a login adds
 to them, and a <code class="docutils literal notranslate"><span class="pre">lists:</span> <span class="pre">own</span></code> login’s lists are its whole selection. A bare entry always means
-OSPREY’s artifact. A file named like one (<code class="docutils literal notranslate"><span class="pre">agent/rules/facility.md</span></code>) replaces it
-only where its path, <code class="docutils literal notranslate"><span class="pre">rules/facility</span></code>, is named: there it counts as that
+OSPREY’s artifact. A file named like one (<code class="docutils literal notranslate"><span class="pre">agent/skills/diagnose/</span></code>) replaces it
+only where its path, <code class="docutils literal notranslate"><span class="pre">skills/diagnose</span></code>, is named: there it counts as that
 artifact for wiring, checks and the brief, and supplies only the content.
 Listing both in one render is a build error. A path naming no file fails the build; a file no list names
-reaches no render, and the build warns. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span></code> names the facility
-description it seeds by its path. On a profile whose lists name nothing by path
+reaches no render, and the build warns. On a profile whose lists name nothing by path
 yet, <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code> turns a bare entry into the path wherever the
 repo ships the file, and names every other unnamed one in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> and
 each login, so its renders stay as they were.</p>
@@ -831,8 +830,11 @@ other entry is refused. Your own hooks are wired, and copied, by their
 <code class="docutils literal notranslate"><span class="pre">claude_code.hooks</span></code> declaration (see <a class="reference internal" href="#profile-custom-hooks"><span class="std std-ref">Custom hooks</span></a>).</p>
 <p>A file you ship this way is registered as <strong>yours</strong> in the project: later
 re-renders never overwrite it, and cleanup never removes it. Name a file after
-something the framework also renders (<code class="docutils literal notranslate"><span class="pre">agent/rules/safety.md</span></code>) and list its path
-(<code class="docutils literal notranslate"><span class="pre">rules/safety</span></code>) instead of the bare name: yours wins in that render.</p>
+something the framework also renders (<code class="docutils literal notranslate"><span class="pre">agent/agents/channel-finder.md</span></code>) and list
+its path (<code class="docutils literal notranslate"><span class="pre">agents/channel-finder</span></code>) instead of the bare name: yours wins in that
+render.</p>
+<p>Instruction text in <code class="docutils literal notranslate"><span class="pre">agent/rules/</span></code> is the exception: no list names it, and
+every file there is placed on its own (<a class="reference internal" href="#profile-instruction-text"><span class="std std-ref">The agent’s instruction text</span></a>).</p>
 <p>Ownership is <em>derived</em> from what the build actually copied, after exclusions
 are applied — there is no list to maintain. An artifact the profile
 excludes is not copied and therefore not owned, so the framework’s own version
@@ -843,6 +845,53 @@ renders in its place.</p>
 unrecognized top-level entries in a profile for exactly this reason — read
 that warning rather than wondering why an artifact never arrived.</p>
 </div>
+</section>
+<section id="the-agent-s-instruction-text">
+<span id="profile-instruction-text"></span><h3>The agent’s instruction text<a class="headerlink" href="#the-agent-s-instruction-text" title="Link to this heading">#</a></h3>
+<p>What the agent is told comes from short instruction texts. OSPREY places its
+own by what a login enables — its tool servers and helpers — so a login is told
+only about what it can use. Each text lands in <code class="docutils literal notranslate"><span class="pre">CLAUDE.md</span></code>, in a helper’s
+prompt, or in a skill the agent opens when a task calls for it, which keeps the
+text every session reads at start short. No profile key selects, swaps or
+removes OSPREY’s texts; <code class="docutils literal notranslate"><span class="pre">agent/rules/</span></code> is where a deployment changes them.</p>
+<p>Every <code class="docutils literal notranslate"><span class="pre">.md</span></code> file directly in <code class="docutils literal notranslate"><span class="pre">agent/rules/</span></code> is placed without being listed:</p>
+<ul>
+<li><p><strong>Named like an OSPREY text</strong> (<code class="docutils literal notranslate"><span class="pre">agent/rules/safety.md</span></code>), it replaces that
+text’s wording only. It keeps where, when and for whom OSPREY’s text is
+placed, and its frontmatter carries nothing but a <code class="docutils literal notranslate"><span class="pre">based_on</span></code> line naming
+the OSPREY text it was taken from. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">scaffold</span> <span class="pre">claim</span> <span class="pre">rules/&lt;name&gt;</span></code>
+writes such a copy (<a class="reference internal" href="#profile-claim"><span class="std std-ref">Taking ownership of a framework artifact</span></a>). A text OSPREY computes from
+settings cannot be replaced; the build names the settings to change instead.</p></li>
+<li><p><strong>Any other name</strong> adds a text of the deployment’s own. Its frontmatter may
+set <code class="docutils literal notranslate"><span class="pre">audience</span></code> (<code class="docutils literal notranslate"><span class="pre">everyone</span></code>, the default, or <code class="docutils literal notranslate"><span class="pre">main</span></code> for the main session
+only), <code class="docutils literal notranslate"><span class="pre">read</span></code> (<code class="docutils literal notranslate"><span class="pre">always</span></code>, the default, or <code class="docutils literal notranslate"><span class="pre">on-demand</span></code>, which gives a
+<code class="docutils literal notranslate"><span class="pre">main</span></code> text its own skill), <code class="docutils literal notranslate"><span class="pre">description</span></code> (default: the text’s first
+line) and <code class="docutils literal notranslate"><span class="pre">logins</span></code> (default: every login):</p>
+<div class="highlight-markdown notranslate"><div class="highlight"><pre><span></span>---
+audience: main
+read: on-demand
+description: How to run a beam-based alignment shift.
+<span class="gu">logins: [admin, readwrite]</span>
+<span class="gu">---</span>
+Before a beam-based alignment shift, ...
+</pre></div>
+</div>
+</li>
+</ul>
+<p>A file name must be kebab-case and may not start with <code class="docutils literal notranslate"><span class="pre">person-</span></code>; a file with
+no text, with template markers, or with frontmatter keys it may not set is
+refused, each with its fix.</p>
+<p>When an OSPREY upgrade changes a text a copy was taken from, every
+<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> reports it:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>1 instruction piece copy is based on an older OSPREY text: agent/rules/safety.md — compare with the installed text, then update based_on
+</pre></div>
+</div>
+<p>Your copy keeps rendering as it is; the line is how you learn that OSPREY’s
+wording moved under it.</p>
+<p><code class="docutils literal notranslate"><span class="pre">rules:</span></code>, <code class="docutils literal notranslate"><span class="pre">claude_md_template:</span></code> and an <code class="docutils literal notranslate"><span class="pre">exclude:</span></code> entry <code class="docutils literal notranslate"><span class="pre">rules:</span></code> no
+longer exist. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">validate</span></code> refuse each, in
+<code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> and in a login file; <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code> deletes them.
+To take out a text of your own, delete its file.</p>
 </section>
 <section id="paths-the-profile-may-not-write">
 <span id="profile-reserved-paths"></span><h3>Paths the profile may not write<a class="headerlink" href="#paths-the-profile-may-not-write" title="Link to this heading">#</a></h3>
@@ -873,7 +922,8 @@ channel:</p>
 <td><p>the profile’s <code class="docutils literal notranslate"><span class="pre">mcp_servers:</span></code> block</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">CLAUDE.md</span></code></p></td>
-<td><p>the profile’s <code class="docutils literal notranslate"><span class="pre">claude_md_template:</span></code> key</p></td>
+<td><p>the build, from what each login enables and the profile’s <code class="docutils literal notranslate"><span class="pre">agent/rules/</span></code>
+and <code class="docutils literal notranslate"><span class="pre">agent/context/</span></code> texts</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">.env</span></code> / <code class="docutils literal notranslate"><span class="pre">.env.example</span></code></p></td>
 <td><p>the profile’s own <code class="docutils literal notranslate"><span class="pre">.env</span></code> file and <code class="docutils literal notranslate"><span class="pre">env:</span></code> keys</p></td>
@@ -881,10 +931,13 @@ channel:</p>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">.osprey-manifest.json</span></code></p></td>
 <td><p>the build itself</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">data/channel_limits.json</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">settings-sources.json</span></code></p></td>
+<td><p>the build itself (<a class="reference internal" href="#build-settings-sources"><span class="std std-ref">Where each setting came from</span></a>)</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">data/channel_limits.json</span></code></p></td>
 <td><p>the build, from <code class="docutils literal notranslate"><span class="pre">facility/limits.yaml</span></code></p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">data/pyaml/&lt;model&gt;/</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">data/pyaml/&lt;model&gt;/</span></code></p></td>
 <td><p>the build: the pyAML view, per served model with a measurement file
 (<code class="docutils literal notranslate"><span class="pre">facility/simulation/measurement/&lt;model&gt;.yaml</span></code>)</p></td>
 </tr>
@@ -906,23 +959,22 @@ treated as yours and never regenerate, quietly freezing that decision.</p>
 <span id="profile-context-baseline"></span><h3>The shared web-terminal baseline<a class="headerlink" href="#the-shared-web-terminal-baseline" title="Link to this heading">#</a></h3>
 <p><code class="docutils literal notranslate"><span class="pre">agent/context/</span></code> is the one convention directory that accepts a loose
 file: <code class="docutils literal notranslate"><span class="pre">base.md</span></code>, the text every operator’s terminal starts from. It sits
-beside the per-operator directories and rides the same channel, landing at
-<code class="docutils literal notranslate"><span class="pre">docker/web-terminal-context/base.md</span></code>.</p>
+beside the per-operator directories and is built into the <code class="docutils literal notranslate"><span class="pre">CLAUDE.md</span></code> of
+each web-terminal login.</p>
 <p>Three layers stack, in this order:</p>
 <ul class="simple">
-<li><p><strong>the framework’s fallback.</strong> Every build installs a generic <code class="docutils literal notranslate"><span class="pre">base.md</span></code> into
-the rendered project, so a deployment always has one.</p></li>
+<li><p><strong>the framework’s fallback.</strong> OSPREY ships a generic shared text, so a
+deployment always has one.</p></li>
 <li><p><strong>the profile’s own copy.</strong> A <code class="docutils literal notranslate"><span class="pre">agent/context/base.md</span></code> in the profile
-is copied over that fallback. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span></code> materializes one — from the app
+replaces that fallback’s text. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span></code> materializes one — from the app
 template’s text where it ships its own, otherwise the framework’s — so the
 baseline is in your repository from the first minute, where you can read and
 edit it.</p></li>
-<li><p><strong>each operator’s ``extra.md``.</strong> At seed time the baseline and that user’s
-<code class="docutils literal notranslate"><span class="pre">agent/context/&lt;user&gt;/extra.md</span></code> are concatenated and written into their
-terminal’s project as <code class="docutils literal notranslate"><span class="pre">.claude/rules/web-terminal-context.md</span></code>, which every
-session in that terminal loads; a plain CLI session does not. The name is
-reserved, so a build refuses a profile rule of that name. The settings
-drawer shows the file read-only: edit <code class="docutils literal notranslate"><span class="pre">base.md</span></code> or <code class="docutils literal notranslate"><span class="pre">extra.md</span></code> instead.</p></li>
+<li><p><strong>each operator’s ``extra.md``.</strong> <code class="docutils literal notranslate"><span class="pre">agent/context/&lt;user&gt;/extra.md</span></code> is
+built into that person’s own login, after the shared text; it needs a person
+file for that user. Every session in that terminal reads it; a plain CLI
+session does not. Edit <code class="docutils literal notranslate"><span class="pre">base.md</span></code> or <code class="docutils literal notranslate"><span class="pre">extra.md</span></code> to change what a terminal
+is told.</p></li>
 </ul>
 <p>Unlike the per-operator directories, the baseline is <strong>not</strong> roster-derived. It
 is copied on every build, including a login render that has no roster at all,
@@ -930,18 +982,13 @@ and <code class="docutils literal notranslate"><span class="pre">osprey</span> <
 (<code class="docutils literal notranslate"><span class="pre">modules.web_terminals.enabled</span></code>) — even when the roster is still empty, so a
 profile that names no operators yet still starts from text it can see. A
 profile with no web-terminal module gets no <code class="docutils literal notranslate"><span class="pre">agent/context/</span></code>.</p>
-<p>The profile drops it with the ordinary convention vocabulary, qualified like any
-other profile-shipped file:</p>
-<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">exclude</span><span class="p">:</span>
-<span class="w">  </span><span class="nt">web-terminal-context</span><span class="p">:</span>
-<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">web-terminal-context/base.md</span><span class="w">   </span><span class="c1"># the framework fallback renders instead</span>
-</pre></div>
-</div>
+<p>Delete <code class="docutils literal notranslate"><span class="pre">agent/context/base.md</span></code> to have the framework’s fallback text render
+instead.</p>
 <p>A login render has no web terminals of its own, so it resolves an empty
 roster and copies no operator directories.</p>
 <p>To keep the baseline in the deployment but leave it out of one login’s
 terminals, set <code class="docutils literal notranslate"><span class="pre">seed_base:</span> <span class="pre">false</span></code> at the top of its file in <code class="docutils literal notranslate"><span class="pre">tiers/</span></code>: its
-users are seeded from their own <code class="docutils literal notranslate"><span class="pre">extra.md</span></code> alone.</p>
+users’ <code class="docutils literal notranslate"><span class="pre">CLAUDE.md</span></code> then carries their own <code class="docutils literal notranslate"><span class="pre">extra.md</span></code> without the shared text.</p>
 <div class="important admonition">
 <p class="admonition-title"><code class="docutils literal notranslate"><span class="pre">base.md</span></code> is the only loose file</p>
 <p>Any other file directly in <code class="docutils literal notranslate"><span class="pre">agent/context/</span></code> is refused at build
@@ -1003,9 +1050,12 @@ osprey<span class="w"> </span>scaffold<span class="w"> </span>claim<span class="
 <p>The artifact is <strong>moved</strong> out of <code class="docutils literal notranslate"><span class="pre">build/</span></code> and into the matching convention
 slot of the repository’s profile — <code class="docutils literal notranslate"><span class="pre">rules/safety</span></code> lands at
 <code class="docutils literal notranslate"><span class="pre">&lt;profile&gt;/agent/rules/safety.md</span></code>, <code class="docutils literal notranslate"><span class="pre">services/postgresql</span></code> at
-<code class="docutils literal notranslate"><span class="pre">&lt;profile&gt;/ops/services/postgresql/</span></code>. A claimed skill, agent, rule, output style
-or hook is named by its path (<code class="docutils literal notranslate"><span class="pre">rules/safety</span></code>) wherever <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> or a
-login listed its bare name. Edit it there, then rebuild:</p>
+<code class="docutils literal notranslate"><span class="pre">&lt;profile&gt;/ops/services/postgresql/</span></code>. A claimed skill, agent, output style
+or hook is named by its path (<code class="docutils literal notranslate"><span class="pre">agents/channel-finder</span></code>) wherever <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>
+or a login listed its bare name. A claimed rule is written as its text under a
+<code class="docutils literal notranslate"><span class="pre">based_on</span></code> line naming the OSPREY text it was taken from, and every build
+places it where OSPREY’s text was (<a class="reference internal" href="#profile-instruction-text"><span class="std std-ref">The agent’s instruction text</span></a>). Edit it
+there, then rebuild:</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>osprey<span class="w"> </span>build
 </pre></div>
 </div>
@@ -1030,17 +1080,6 @@ must be <a class="reference internal" href="#profile-self-contained"><span class
 <li><p>the profile slot is already occupied. A claim never overwrites profile
 material.</p></li>
 </ul>
-<p>The web terminal offers the same move from the browser: its scaffold gallery
-overrides a framework-generated artifact by claiming it for you, where the
-profile <a class="reference internal" href="web-terminal/operate.html#web-terminal-edit-switches"><span class="std std-ref">turns gallery writes on</span></a>.</p>
-<p>Agent files (Markdown under <code class="docutils literal notranslate"><span class="pre">.claude/agents/</span></code>) get one more check there.
-Frontmatter keys such as <code class="docutils literal notranslate"><span class="pre">permissionMode</span></code>, <code class="docutils literal notranslate"><span class="pre">hooks</span></code> or <code class="docutils literal notranslate"><span class="pre">mcpServers</span></code> would
-let an agent do more than the deployment’s settings allow, so an agent file
-saved or claimed from the gallery or the Config panel may carry only the keys
-OSPREY’s own agents use: <code class="docutils literal notranslate"><span class="pre">name</span></code>, <code class="docutils literal notranslate"><span class="pre">description</span></code>, <code class="docutils literal notranslate"><span class="pre">summary</span></code>, <code class="docutils literal notranslate"><span class="pre">tools</span></code>,
-<code class="docutils literal notranslate"><span class="pre">disallowedTools</span></code>, <code class="docutils literal notranslate"><span class="pre">maxTurns</span></code>, <code class="docutils literal notranslate"><span class="pre">model</span></code>, <code class="docutils literal notranslate"><span class="pre">delegation</span></code> and <code class="docutils literal notranslate"><span class="pre">delegates</span></code>.
-A save with any other key is refused. A claimed copy that holds one is not
-restored when the container starts, and the audit trail records it.</p>
 <p>Before reaching for a claim, check whether a config key or an environment
 variable already covers your need — most service knobs (ports, images,
 credentials, retention) are configurable without owning the template.</p>
@@ -1104,6 +1143,10 @@ instead: it is in exactly the renders that lift <code class="docutils literal no
 out or by a <code class="docutils literal notranslate"><span class="pre">--set</span></code> edit. A declaration on any other event reaches a <code class="docutils literal notranslate"><span class="pre">lists:</span> <span class="pre">add</span></code> login with
 <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>’s config, and a <code class="docutils literal notranslate"><span class="pre">lists:</span> <span class="pre">own</span></code> login only when its own
 <code class="docutils literal notranslate"><span class="pre">config:</span></code> declares it.</p>
+<p>That floor is what holds the assistant’s notes to the person’s approval: the
+<code class="docutils literal notranslate"><span class="pre">memory-guard</span></code> asks before every note the assistant saves, in every login’s
+render. It checks two tools and is not a sandbox; a render with a reachable
+shell writes notes without asking (<a class="reference internal" href="../reference/configuration/profile.html#profile-memory-guard"><span class="std std-ref">The memory guard</span></a>).</p>
 <p>Declared wiring is <strong>added</strong> to the framework’s, never put in its place. Your
 declaration cannot remove, alter, or displace anything the generated settings
 already wire — the write-safety gate and the rest render unchanged. Every hook
@@ -1174,25 +1217,26 @@ landing page opens a <strong>login</strong>: one file in <code class="docutils l
 </pre></div>
 </div>
 <p>A login file says what its card’s agent is: <code class="docutils literal notranslate"><span class="pre">name</span></code>, <code class="docutils literal notranslate"><span class="pre">model</span></code>,
-<code class="docutils literal notranslate"><span class="pre">claude_md_template</span></code>, <code class="docutils literal notranslate"><span class="pre">default_panel</span></code>, <code class="docutils literal notranslate"><span class="pre">channel_finder_mode</span></code>, the
-<code class="docutils literal notranslate"><span class="pre">hooks</span></code>, <code class="docutils literal notranslate"><span class="pre">rules</span></code>, <code class="docutils literal notranslate"><span class="pre">skills</span></code>, <code class="docutils literal notranslate"><span class="pre">agents</span></code>, <code class="docutils literal notranslate"><span class="pre">output_styles</span></code>,
+<code class="docutils literal notranslate"><span class="pre">default_panel</span></code>, <code class="docutils literal notranslate"><span class="pre">channel_finder_mode</span></code>, the
+<code class="docutils literal notranslate"><span class="pre">hooks</span></code>, <code class="docutils literal notranslate"><span class="pre">skills</span></code>, <code class="docutils literal notranslate"><span class="pre">agents</span></code>, <code class="docutils literal notranslate"><span class="pre">output_styles</span></code>,
 <code class="docutils literal notranslate"><span class="pre">web_panels</span></code> and <code class="docutils literal notranslate"><span class="pre">mcp_servers</span></code> lists, <code class="docutils literal notranslate"><span class="pre">panel_presets</span></code>, <code class="docutils literal notranslate"><span class="pre">config:</span></code>,
 the per-render keys <code class="docutils literal notranslate"><span class="pre">extra_mounts</span></code>, <code class="docutils literal notranslate"><span class="pre">seed_base</span></code> and <code class="docutils literal notranslate"><span class="pre">image</span></code>, and the
 <code class="docutils literal notranslate"><span class="pre">provenance:</span></code> block <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span></code> writes. A deployment fact — the
 connector, the provider, <code class="docutils literal notranslate"><span class="pre">port_base</span></code>, a service block,
 <code class="docutils literal notranslate"><span class="pre">machine:</span></code>, <code class="docutils literal notranslate"><span class="pre">services:</span></code> — is refused on a login, naming <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> as
-its home, and so are <code class="docutils literal notranslate"><span class="pre">extends:</span></code> and <code class="docutils literal notranslate"><span class="pre">exclude:</span></code>. A login never subtracts.</p>
+its home, and so are <code class="docutils literal notranslate"><span class="pre">extends:</span></code> and <code class="docutils literal notranslate"><span class="pre">exclude:</span></code>. So is a <code class="docutils literal notranslate"><span class="pre">config:</span></code> key the
+deployment decides for every login, such as the roster or <code class="docutils literal notranslate"><span class="pre">images.tag</span></code>
+(<a class="reference internal" href="../reference/configuration/profile.html#profile-layer-scope"><span class="std std-ref">What a tier file and a person file may set</span></a>). A login never subtracts.</p>
 <p><code class="docutils literal notranslate"><span class="pre">lists:</span></code> says how the file’s lists meet the deployment’s:</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">lists:</span> <span class="pre">add</span></code> (the default) adds them by name, and its <code class="docutils literal notranslate"><span class="pre">config:</span></code> keys win.
 <code class="docutils literal notranslate"><span class="pre">readonly</span></code> holds chiefly <code class="docutils literal notranslate"><span class="pre">control_system.writes:</span> <span class="pre">never</span></code>; <code class="docutils literal notranslate"><span class="pre">admin</span></code> the
 privileges the profile deliberately withholds.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">lists:</span> <span class="pre">own</span></code> takes <code class="docutils literal notranslate"><span class="pre">name</span></code>, the <code class="docutils literal notranslate"><span class="pre">hooks</span></code>, <code class="docutils literal notranslate"><span class="pre">rules</span></code>, <code class="docutils literal notranslate"><span class="pre">skills</span></code>,
-<code class="docutils literal notranslate"><span class="pre">agents</span></code>, <code class="docutils literal notranslate"><span class="pre">output_styles</span></code> and <code class="docutils literal notranslate"><span class="pre">web_panels</span></code> lists, <code class="docutils literal notranslate"><span class="pre">default_panel</span></code>,
-<code class="docutils literal notranslate"><span class="pre">claude_md_template</span></code> and <code class="docutils literal notranslate"><span class="pre">channel_finder_mode</span></code> from the file alone;
-nothing the deployment selects is inherited. A key the file leaves out is
-not inherited either: a login without <code class="docutils literal notranslate"><span class="pre">claude_md_template</span></code> renders the
-bundled <code class="docutils literal notranslate"><span class="pre">CLAUDE.md.j2</span></code>, not the deployment’s template. Its
+<li><p><code class="docutils literal notranslate"><span class="pre">lists:</span> <span class="pre">own</span></code> takes <code class="docutils literal notranslate"><span class="pre">name</span></code>, the <code class="docutils literal notranslate"><span class="pre">hooks</span></code>, <code class="docutils literal notranslate"><span class="pre">skills</span></code>, <code class="docutils literal notranslate"><span class="pre">agents</span></code>,
+<code class="docutils literal notranslate"><span class="pre">output_styles</span></code> and <code class="docutils literal notranslate"><span class="pre">web_panels</span></code> lists, <code class="docutils literal notranslate"><span class="pre">default_panel</span></code> and
+<code class="docutils literal notranslate"><span class="pre">channel_finder_mode</span></code> from the file alone; nothing the deployment selects
+is inherited. A key the file leaves out is not inherited either. The
+login’s <code class="docutils literal notranslate"><span class="pre">CLAUDE.md</span></code> follows from the servers and helpers it enables. Its
 <code class="docutils literal notranslate"><span class="pre">mcp_servers</span></code> are added to the deployment’s, but none of the deployment’s
 server switches reach it, so the file switches off each server it does
 without. The guards still reach
@@ -1239,6 +1283,23 @@ from <code class="docutils literal notranslate"><span class="pre">build/</span><
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">scaffold</span> <span class="pre">tiers</span></code> writes the preset’s login files again, leaving any
 you edited alone. A repository that still keeps a login in <code class="docutils literal notranslate"><span class="pre">apps/</span></code> moves it
 with <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code> (<a class="reference internal" href="../reference/cli.html"><span class="doc">CLI Reference</span></a>).</p>
+<section id="one-person-s-own-file">
+<span id="profile-person-files"></span><h3>One person’s own file<a class="headerlink" href="#one-person-s-own-file" title="Link to this heading">#</a></h3>
+<p>A person file lets one person be asked about an action differently from
+the rest of their tier, or carry a skill the tier does not, without a tier of
+their own. It is <code class="docutils literal notranslate"><span class="pre">users/&lt;name&gt;.yml</span></code>, named after their roster entry, and
+holds only per-action approval choices and skills to turn on:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="c1"># users/alice.yml</span>
+<span class="nt">config</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">approval.tools.entry_create</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">always</span>
+<span class="nt">skills</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">logbook-deep-research</span>
+</pre></div>
+</div>
+<p>The build lays it over their tier file and renders that person into their own
+project, <code class="docutils literal notranslate"><span class="pre">build/&lt;project_name&gt;-&lt;name&gt;</span></code>. The write ceiling stays the tier’s.
+<a class="reference internal" href="web-terminal/multi-user/tiers.html#multi-user-person-file"><span class="std std-ref">One person’s own settings: users/</span></a> says what the file may set.</p>
+</section>
 <section id="removing-something-a-profile-brings">
 <span id="profile-exclude"></span><h3>Removing something a profile brings<a class="headerlink" href="#removing-something-a-profile-brings" title="Link to this heading">#</a></h3>
 <p><code class="docutils literal notranslate"><span class="pre">exclude:</span></code> subtracts entries, and the spelling decides what it removes:</p>
@@ -1253,7 +1314,7 @@ with <code class="docutils literal notranslate"><span class="pre">osprey</span> 
 <strong>qualified</strong> name (<code class="docutils literal notranslate"><span class="pre">&lt;directory&gt;/&lt;name&gt;</span></code>) omits the profile’s own file for that
 name — which is how a profile that wants the stock version back gets it: drop
 your shadowing copy, and the still-selected built-in renders again.</p>
-<p>Bare exclusion accepts <code class="docutils literal notranslate"><span class="pre">skills</span></code>, <code class="docutils literal notranslate"><span class="pre">rules</span></code>, <code class="docutils literal notranslate"><span class="pre">hooks</span></code>, <code class="docutils literal notranslate"><span class="pre">agents</span></code>,
+<p>Bare exclusion accepts <code class="docutils literal notranslate"><span class="pre">skills</span></code>, <code class="docutils literal notranslate"><span class="pre">hooks</span></code>, <code class="docutils literal notranslate"><span class="pre">agents</span></code>,
 <code class="docutils literal notranslate"><span class="pre">output_styles</span></code>, <code class="docutils literal notranslate"><span class="pre">web_panels</span></code> and <code class="docutils literal notranslate"><span class="pre">dependencies</span></code>; qualified exclusion
 accepts any convention directory. Excluding something that is not there is a
 silent no-op.</p>
@@ -1603,11 +1664,13 @@ osprey<span class="w"> </span>build<span class="w"> </span>--repo<span class="w"
 <h3>Checking a profile without building<a class="headerlink" href="#checking-a-profile-without-building" title="Link to this heading">#</a></h3>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>osprey<span class="w"> </span>validate
 osprey<span class="w"> </span>validate<span class="w"> </span>tiers/readonly.yml
+osprey<span class="w"> </span>validate<span class="w"> </span>users/alice.yml
 </pre></div>
 </div>
 <p>Resolves the profile and runs the full consistency check — convention
 directories, the facility tree, service templates, lifecycle steps, environment
-variables — reporting every problem found, not just the first.</p>
+variables, every file under <code class="docutils literal notranslate"><span class="pre">tiers/</span></code> and <code class="docutils literal notranslate"><span class="pre">users/</span></code> — reporting every problem
+found, not just the first.</p>
 <p>The profile is yours to edit. No difference from the preset it was
 materialized from is refused or listed. When the preset bundled with your
 OSPREY has changed since the repository last took it, <code class="docutils literal notranslate"><span class="pre">validate</span></code> and
@@ -1767,6 +1830,8 @@ they are, and the containers are handed them at start time.</p></li>
 <li><p>Copy service templates and inject the profile’s own services.</p></li>
 <li><p>Apply the convention directories, and register what was copied as yours.</p></li>
 <li><p>Persist <code class="docutils literal notranslate"><span class="pre">mcp_servers:</span></code> into <code class="docutils literal notranslate"><span class="pre">config.yml</span></code>.</p></li>
+<li><p>Write the sources file (<code class="docutils literal notranslate"><span class="pre">settings-sources.json</span></code>), naming where each key of
+the finished <code class="docutils literal notranslate"><span class="pre">config.yml</span></code> came from.</p></li>
 <li><p>Stamp the manifest (<code class="docutils literal notranslate"><span class="pre">.osprey-manifest.json</span></code>), including the fingerprint
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> compares the profile against before it starts anything.</p></li>
 <li><p>Re-render the agent artifacts against the complete config, and validate that
@@ -1783,7 +1848,6 @@ profile at runtime.</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span>my-facility/build/
 ├── .claude/
 │   ├── agents/           # built-ins, plus anything from the profile&#39;s agent/agents/
-│   ├── rules/            # built-ins, plus the profile&#39;s agent/rules/
 │   ├── hooks/            # hook scripts, plus the generated hook_config.json
 │   ├── skills/
 │   ├── output-styles/
@@ -1791,14 +1855,47 @@ profile at runtime.</p>
 ├── .mcp.json             # MCP server configurations
 ├── CLAUDE.md             # generated system prompt
 ├── config.yml            # config with the profile&#39;s overrides applied
+├── settings-sources.json # where each config.yml key came from, no values
 ├── data/                 # facility/ and web/ as the render reads them, and the facility views
 ├── _mcp_servers/         # facility server code from the profile
 └── .env.example          # every variable this deployment reads, no values
 </pre></div>
 </div>
-<p>Which built-in agents, rules, hooks and skills are installed comes from the
-<code class="docutils literal notranslate"><span class="pre">agents:</span></code>, <code class="docutils literal notranslate"><span class="pre">rules:</span></code>, <code class="docutils literal notranslate"><span class="pre">hooks:</span></code> and <code class="docutils literal notranslate"><span class="pre">skills:</span></code> lists in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>.
-Your own files come from the convention directories and are marked as yours.</p>
+<p>Which built-in agents, hooks and skills are installed comes from the
+<code class="docutils literal notranslate"><span class="pre">agents:</span></code>, <code class="docutils literal notranslate"><span class="pre">hooks:</span></code> and <code class="docutils literal notranslate"><span class="pre">skills:</span></code> lists in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>. OSPREY’s
+instruction text is placed by what each login enables, so <code class="docutils literal notranslate"><span class="pre">CLAUDE.md</span></code> and the
+skills it points to carry only what that login can use
+(<a class="reference internal" href="#profile-instruction-text"><span class="std std-ref">The agent’s instruction text</span></a>). Your own files come from the convention
+directories and are marked as yours.</p>
+<section id="where-each-setting-came-from">
+<span id="build-settings-sources"></span><h3>Where each setting came from<a class="headerlink" href="#where-each-setting-came-from" title="Link to this heading">#</a></h3>
+<p>A value in the rendered <code class="docutils literal notranslate"><span class="pre">config.yml</span></code> can come from <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>, a login
+file, a preset or the framework’s default. To change it you need the file that
+set it, and <code class="docutils literal notranslate"><span class="pre">settings-sources.json</span></code>, beside <code class="docutils literal notranslate"><span class="pre">config.yml</span></code> in every render,
+names that file and line for each key. It holds keys and sources but no
+values, so it can be shared where <code class="docutils literal notranslate"><span class="pre">config.yml</span></code> cannot.</p>
+<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span>
+<span class="w">  </span><span class="nt">&quot;keys&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">&quot;approval.default_policy&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&quot;profile.yml:41&quot;</span><span class="p">],</span>
+<span class="w">    </span><span class="nt">&quot;claude_code.default_model&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&quot;derived:model@profile.yml:3&quot;</span><span class="p">],</span>
+<span class="w">    </span><span class="nt">&quot;control_system.type&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&quot;preset:hello-world&quot;</span><span class="p">],</span>
+<span class="w">    </span><span class="nt">&quot;python_executor.execution_timeout_seconds&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&quot;default&quot;</span><span class="p">]</span>
+<span class="w">  </span><span class="p">},</span>
+<span class="w">  </span><span class="nt">&quot;schema&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span>
+<span class="p">}</span>
+</pre></div>
+</div>
+<p>A key lists more than one source when several files added to the same list.
+A source is one of:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">&lt;path&gt;:&lt;line&gt;</span></code> — the file and line in your repository that set the key.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">preset:&lt;name&gt;</span></code> — a bundled preset; override the key in your profile.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">derived:&lt;step&gt;</span></code> — the build set it; <code class="docutils literal notranslate"><span class="pre">derived:&lt;step&gt;&#64;&lt;path&gt;:&lt;line&gt;</span></code>
+names the profile line it was worked out from.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">default</span></code> — nothing set it; the value is the framework’s own.</p></li>
+</ul>
+<p>Each build rewrites the file: edit the file it names, then rebuild.</p>
+</section>
 </section>
 <section id="troubleshooting">
 <h2>Troubleshooting<a class="headerlink" href="#troubleshooting" title="Link to this heading">#</a></h2>
@@ -1916,7 +2013,8 @@ relax the constraint in the profile.</p>
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#convention-directories">Convention directories</a><ul class="visible nav section-nav flex-column">
-<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#naming-your-own-skills-agents-rules-and-output-styles">Naming your own skills, agents, rules and output styles</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#naming-your-own-skills-agents-and-output-styles">Naming your own skills, agents and output styles</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-agent-s-instruction-text">The agent’s instruction text</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#paths-the-profile-may-not-write">Paths the profile may not write</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-shared-web-terminal-baseline">The shared web-terminal baseline</a></li>
 </ul>
@@ -1932,6 +2030,7 @@ relax the constraint in the profile.</p>
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#logins">Logins</a><ul class="visible nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#one-person-s-own-file">One person’s own file</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#removing-something-a-profile-brings">Removing something a profile brings</a></li>
 </ul>
 </li>
@@ -1957,7 +2056,10 @@ relax the constraint in the profile.</p>
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-the-build-does">What the build does</a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-gets-generated">What gets generated</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-gets-generated">What gets generated</a><ul class="visible nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#where-each-setting-came-from">Where each setting came from</a></li>
+</ul>
+</li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#troubleshooting">Troubleshooting</a></li>
 </ul>
   </nav></div>

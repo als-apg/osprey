@@ -964,6 +964,11 @@ its origin, the roster entry or the provider’s claim — so a change at the
 provider or in the roster reaches the <em>next</em> login. Short of the next login,
 the one way to end a role now is to end the person’s access:
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">users</span> <span class="pre">remove</span> <span class="pre">&lt;name&gt;</span></code>.</p></li>
+<li><p>With a <code class="docutils literal notranslate"><span class="pre">claims</span></code> stanza under <code class="docutils literal notranslate"><span class="pre">oidc</span></code>, a person whose card names no
+<code class="docutils literal notranslate"><span class="pre">role:</span></code> has their tier decided at sign-in,
+so no build can say which tier a <a class="reference internal" href="tiers.html#multi-user-person-file"><span class="std std-ref">person file</span></a>
+of theirs would be laid over: <code class="docutils literal notranslate"><span class="pre">users/&lt;name&gt;.yml</span></code> is refused for them until
+<code class="docutils literal notranslate"><span class="pre">role:</span></code> is pinned on their card.</p></li>
 </ul>
 <p>Every login and refusal is recorded as an <code class="docutils literal notranslate"><span class="pre">audit</span></code> entry in the agent record,
 filed under the authentication service’s own identity (<code class="docutils literal notranslate"><span class="pre">sidecar</span></code>) and naming
@@ -1113,6 +1118,10 @@ not be on the roster: they reach that card and nothing else.</p>
 </div>
 <p>A card whose set is anything but <code class="docutils literal notranslate"><span class="pre">[self]</span></code> is a <strong>shared card</strong>: one
 terminal, one tier, one audit directory, opened by more than one person.
+A <a class="reference internal" href="tiers.html#multi-user-person-file"><span class="std std-ref">person file</span></a> is laid over one person’s own
+card only, so <code class="docutils literal notranslate"><span class="pre">users/&lt;name&gt;.yml</span></code> is refused for a shared card and for a
+shared login; a setting everyone on the card should have belongs in its tier
+file.
 Here is one shared with the whole roster:</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">config</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">modules.web_terminals</span><span class="p">:</span>
@@ -1237,7 +1246,7 @@ build verbs that run it:</p>
 <ul class="simple">
 <li><p><strong>A deployment-editing card cannot be shared</strong>
 (<code class="docutils literal notranslate"><span class="pre">web_terminals.shared_card_privileged</span></code>). A tier holding the setup
-tool or the Config panel was lifted for named people behind their own
+tool or the raw terminal was lifted for named people behind their own
 cards; any set wider than <code class="docutils literal notranslate"><span class="pre">[self]</span></code> would hand it to people it was never
 lifted for.</p></li>
 <li><p><strong>A principal OSPREY does not recognise is an error, never a wider card</strong>
@@ -1607,7 +1616,9 @@ so on a shared machine sign out there too.</p></li>
 removing the entry alone leaves her hash in <code class="docutils literal notranslate"><span class="pre">.env.auth</span></code>, and adding the
 name back months later revives her password. <code class="docutils literal notranslate"><span class="pre">remove</span></code> (or <code class="docutils literal notranslate"><span class="pre">prune</span></code>, for
 names already edited out) retires the credential and ends the person’s
-login-page session.</p></li>
+login-page session. <code class="docutils literal notranslate"><span class="pre">remove</span></code> also deletes her person file,
+<code class="docutils literal notranslate"><span class="pre">users/alice.yml</span></code>, when she has one: a person file left for a name no
+longer on the roster fails the next build until it is deleted.</p></li>
 <li><p><strong>A shared card is revoked per person, through their own credential.</strong>
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">users</span> <span class="pre">passwd</span> <span class="pre">alice</span></code> ends every shared-card session alice opened
 along with her own (see above); under <code class="docutils literal notranslate"><span class="pre">oidc</span></code>, editing or removing her

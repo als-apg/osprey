@@ -1226,7 +1226,7 @@ reported in the log and <code class="docutils literal notranslate"><span class="
 <section id="offering-the-terminal">
 <span id="config-web-terminal"></span><h3>Offering the terminal<a class="headerlink" href="#offering-the-terminal" title="Link to this heading">#</a></h3>
 <p>A shell beside the agent reaches everything the container can, so the terminal
-counts as a deployment-editing surface, like the Config panel
+counts as a deployment-editing surface, like the agent’s <code class="docutils literal notranslate"><span class="pre">setup_patch</span></code> tool
 (<a class="reference internal" href="../../how-to/web-terminal/multi-user/tiers.html"><span class="doc">Privilege Tiers</span></a>). <code class="docutils literal notranslate"><span class="pre">web.terminal:</span> <span class="pre">true</span></code>
 puts <strong>Open terminal</strong> in the Agent pane’s session switcher; the <code class="docutils literal notranslate"><span class="pre">admin</span></code> tier
 and the <code class="docutils literal notranslate"><span class="pre">hello-world</span></code> preset set it. The default is <code class="docutils literal notranslate"><span class="pre">false</span></code>: the entry is
@@ -1423,9 +1423,12 @@ sign-in did not open grayed out; it needs <code class="docutils literal notransl
 <p><code class="docutils literal notranslate"><span class="pre">modules.web_terminals.renders</span></code> is the render catalog: one entry per file in
 <code class="docutils literal notranslate"><span class="pre">tiers/</span></code>, keyed by that file’s name, with its <code class="docutils literal notranslate"><span class="pre">kind</span></code> (<code class="docutils literal notranslate"><span class="pre">tier</span></code>, or
 <code class="docutils literal notranslate"><span class="pre">shared</span></code> for a login only <code class="docutils literal notranslate"><span class="pre">shared:</span></code> names), <code class="docutils literal notranslate"><span class="pre">project</span></code> and
-<code class="docutils literal notranslate"><span class="pre">project_path</span></code>. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> writes it into <code class="docutils literal notranslate"><span class="pre">build/config.yml</span></code>; a
-profile that spells it is refused. Set a render’s <code class="docutils literal notranslate"><span class="pre">extra_mounts</span></code>,
-<code class="docutils literal notranslate"><span class="pre">seed_base</span></code> or <code class="docutils literal notranslate"><span class="pre">image</span></code> at the top of its login file instead.</p>
+<code class="docutils literal notranslate"><span class="pre">project_path</span></code>. A person file <code class="docutils literal notranslate"><span class="pre">users/&lt;name&gt;.yml</span></code> adds an entry keyed by the
+person’s name, with <code class="docutils literal notranslate"><span class="pre">kind</span></code> <code class="docutils literal notranslate"><span class="pre">person</span></code> and the <code class="docutils literal notranslate"><span class="pre">tier</span></code> it is built from; its
+per-render keys are that tier’s. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> writes the catalog into
+<code class="docutils literal notranslate"><span class="pre">build/config.yml</span></code>; a profile that spells it is refused. Set a render’s
+<code class="docutils literal notranslate"><span class="pre">extra_mounts</span></code>, <code class="docutils literal notranslate"><span class="pre">seed_base</span></code> or <code class="docutils literal notranslate"><span class="pre">image</span></code> at the top of its login file
+instead.</p>
 </section>
 <section id="artifact-server-the-workspace-gallery-s-extension-types">
 <span id="config-artifact-server"></span><h2><code class="docutils literal notranslate"><span class="pre">artifact_server:</span></code> — the workspace gallery’s extension types<a class="headerlink" href="#artifact-server-the-workspace-gallery-s-extension-types" title="Link to this heading">#</a></h2>
@@ -2066,6 +2069,16 @@ default. One row per image:</p>
 <td><p><code class="docutils literal notranslate"><span class="pre">services.optimizer_web.image</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">&lt;project&gt;-optimizer-web</span></code></p></td>
 </tr>
+<tr class="row-even"><td><p>change_proposals</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">OSPREY_CHANGE_PROPOSALS_IMAGE</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">services.change_proposals.image</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">&lt;project&gt;-change-proposals</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>live_switches</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">OSPREY_LIVE_SWITCHES_IMAGE</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">services.live_switches.image</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">&lt;project&gt;-live-switches</span></code></p></td>
+</tr>
 <tr class="row-even"><td><p>virtual_accelerator</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">OSPREY_VA_IMAGE</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">services.virtual_accelerator.image</span></code></p></td>
@@ -2268,16 +2281,23 @@ safety hooks, rules and skills, the limits and plan-device tables — and, insid
 <code class="docutils literal notranslate"><span class="pre">config.yml</span></code>,
 the key families that gate writes and approval (<code class="docutils literal notranslate"><span class="pre">control_system.*</span></code>,
 <code class="docutils literal notranslate"><span class="pre">approval.*</span></code>, <code class="docutils literal notranslate"><span class="pre">hooks.*</span></code>, <code class="docutils literal notranslate"><span class="pre">claude_code.*</span></code>, among others), and the keys
-that decide who gets a shell, where the terminal listens and who reaches the
-deployment-editing surfaces (<code class="docutils literal notranslate"><span class="pre">web_terminal.*</span></code> except its port,
+that decide who gets a shell, where the terminal listens, which login is the
+admin’s and what the panels let through (<code class="docutils literal notranslate"><span class="pre">web_terminal.*</span></code> except its port,
 <code class="docutils literal notranslate"><span class="pre">deployment.bind_address</span></code>, <code class="docutils literal notranslate"><span class="pre">web.terminal</span></code>, <code class="docutils literal notranslate"><span class="pre">web.config_panel.enabled</span></code>,
-<code class="docutils literal notranslate"><span class="pre">web.scaffold_gallery.write_enabled</span></code>, <code class="docutils literal notranslate"><span class="pre">web.allow_runtime_panels</span></code> and each
-panel’s <code class="docutils literal notranslate"><span class="pre">access</span></code>, <code class="docutils literal notranslate"><span class="pre">agent_routes</span></code> and <code class="docutils literal notranslate"><span class="pre">confirm_routes</span></code>). These artifacts
+<code class="docutils literal notranslate"><span class="pre">web.allow_runtime_panels</span></code> and each panel’s <code class="docutils literal notranslate"><span class="pre">access</span></code>, <code class="docutils literal notranslate"><span class="pre">agent_routes</span></code> and <code class="docutils literal notranslate"><span class="pre">confirm_routes</span></code>). These artifacts
 are owned by the build profile: edit them in the profile and run
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code>. Every refused attempt names the owning channel and is
 recorded in <a class="reference internal" href="../contracts/audit-trail.html#reference-audit-trail"><span class="std std-ref">the audit trail</span></a>, under
 an <code class="docutils literal notranslate"><span class="pre">audit</span></code> entry filed under the acting identity, whose <code class="docutils literal notranslate"><span class="pre">surface</span></code> names
 the surface that refused it.</p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p><strong>For maintainers</strong></p>
+<p>The protected <code class="docutils literal notranslate"><span class="pre">config.yml</span></code> keys are derived from the setting families in
+<code class="docutils literal notranslate"><span class="pre">src/osprey/profiles/config_key_manifest.yml</span></code>: every key of a family with
+<code class="docutils literal notranslate"><span class="pre">agent_may_change:</span> <span class="pre">false</span></code> is protected. The file’s header comment is the
+field reference.</p>
+</div>
 <div class="admonition seealso">
 <p class="admonition-title">See also</p>
 <dl class="simple">

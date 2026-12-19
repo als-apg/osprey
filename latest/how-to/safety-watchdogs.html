@@ -925,13 +925,21 @@ watchdog needs a built project to replay against:</p>
 <p>To turn one watchdog off, set <code class="docutils literal notranslate"><span class="pre">enabled:</span> <span class="pre">false</span></code> and rebuild. A disabled
 watchdog leaves no trace in the render. With none enabled, sessions behave as
 if the feature were not there.</p>
-<p>To pause the watchdogs of one web terminal without a rebuild:</p>
+<p>From a web terminal, any login can ask for that change instead of editing the
+file: under <strong>Settings</strong> › <strong>Checks</strong> › <strong>Watchdogs</strong>, each watchdog has a
+switch, including the ones the deployment ships switched off. Moving it
+proposes the change to <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>, which goes to the admin as a change
+request and takes effect once the admin’s pull request is merged and the
+deployment rebuilt (see <a class="reference internal" href="web-terminal/operate.html#web-terminal-propose-change"><span class="std std-ref">Propose a change</span></a>).</p>
+<p>To pause the watchdogs of your own login without a rebuild:</p>
 <ol class="arabic simple">
-<li><p>Open <strong>Settings &gt; Safety</strong> in an admin-tier web terminal. The panel needs
-<code class="docutils literal notranslate"><span class="pre">web.config_panel.enabled</span></code>, which is off unless the profile or the tier
-turns it on.</p></li>
-<li><p>Turn <strong>Safety watchdog</strong> off. From then on, prompts in that terminal are not
-judged and no new hold opens.</p></li>
+<li><p>On the admin login, the one with <code class="docutils literal notranslate"><span class="pre">web.config_panel.enabled</span></code>, open
+<strong>Settings</strong> › <strong>Checks</strong>. Other logins have no switch.</p></li>
+<li><p>Under <strong>Watchdogs</strong>, on the line <em>Off for my login</em>, choose <strong>Turn off</strong>.
+The switch goes by the watchdog’s own name, or <em>Watchdogs</em> when several
+run; it pauses them all. From then on, prompts in that terminal are not
+judged and no new hold opens (<a class="reference internal" href="web-terminal/operate.html#web-terminal-live-switches"><span class="std std-ref">Turn a check off for your login</span></a>). A
+watchdog that is off in this build has no switch.</p></li>
 </ol>
 <p>The switch has these limits:</p>
 <ul class="simple">
@@ -941,7 +949,9 @@ watchdog. To pause them for everyone, set <code class="docutils literal notransl
 <li><p>When the terminal cannot take a prompt, the hook judges the prompt itself,
 so that prompt is still judged and can still open a hold.</p></li>
 <li><p>Holds that are already open stay until an operator answers.</p></li>
-<li><p>The move is audited, and a restart turns the watchdogs back on.</p></li>
+<li><p>The move is audited. Where the switches live in the terminal process (a
+single-user deployment), a restart turns the watchdogs back on; elsewhere
+they stay off until turned back on or the hours you gave run out.</p></li>
 </ul>
 <div class="admonition note">
 <p class="admonition-title">Note</p>

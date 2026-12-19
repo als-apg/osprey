@@ -621,15 +621,6 @@ transcripts and artifacts. You can open and resume them (see
 <a class="reference internal" href="../control-systems/use-virtual-accelerator.html#how-to-run-scenarios"><span class="std std-ref">Scenarios</span></a>).</p>
 </li>
 </ul>
-<p>The settings drawer (<strong>☰ More</strong> › <strong>Settings</strong>) lets you read and edit the
-project’s <code class="docutils literal notranslate"><span class="pre">config.yml</span></code>, and the agent’s own setup and memory files, from the
-browser. You rarely need to drop back to an editor. Changes prompt you to
-restart the terminal so the agent picks them up.</p>
-<p id="web-terminal-edit-switches"><code class="docutils literal notranslate"><span class="pre">config.yml</span></code> and the setup files decide what the agent may do, so their
-editors are off unless the profile sets <code class="docutils literal notranslate"><span class="pre">web.config_panel.enabled</span></code>; the
-scaffold gallery writes only with <code class="docutils literal notranslate"><span class="pre">web.scaffold_gallery.write_enabled</span></code>. The
-<code class="docutils literal notranslate"><span class="pre">hello-world</span></code> preset and the <code class="docutils literal notranslate"><span class="pre">admin</span></code> tier set both; a terminal without
-them has no Config tab and a read-only gallery.</p>
 <p>Copying text works the way it does in a desktop terminal: drag over the
 agent’s output and the selection is already on your clipboard, with no key to
 press.</p>
@@ -639,6 +630,392 @@ Ctrl+C always interrupts the agent.</p>
 <p>Serve the terminal over HTTPS for copying to work in every browser. On a plain
 <code class="docutils literal notranslate"><span class="pre">http://</span></code> page, copying falls back to an older browser mechanism that Safari
 may refuse.</p>
+</section>
+<section id="the-settings-page">
+<span id="web-terminal-settings-page"></span><h2>The settings page<a class="headerlink" href="#the-settings-page" title="Link to this heading">#</a></h2>
+<p>The settings page (<strong>☰ More</strong> › <strong>Settings</strong>, or <code class="docutils literal notranslate"><span class="pre">⌘,</span></code>) answers, without
+opening a file, what the assistant in this terminal may do and what watches
+it, and it is where you ask for a change. It shows the values this login’s
+build runs with. Nothing on the page changes a setting by itself: a change you
+propose goes to the admin, the admin turns the changes they accept into a pull
+request against the deployment’s files, and the change takes effect once that
+pull request is merged and OSPREY is rebuilt and restarted (see
+<a class="reference internal" href="../build-profiles.html"><span class="doc">Build Profiles</span></a>).</p>
+<p>The page has two panes. On the left is the tree of everything in Settings;
+on the right is what you selected. With nothing selected the right pane shows
+the overview: one row per part of the page, each with a one-line summary.</p>
+<figure class="only-light align-default" id="id1">
+<a class="only-light reference internal image-reference" href="../../_images/settings_overview_light.png"><img alt="The settings page: the tree on the left with Assistant unfolded to Instructions, Helpers and Skills, and the overview on the right with one row per part and its summary." class="only-light" src="../../_images/settings_overview_light.png" style="width: 100%;" />
+</a>
+<figcaption>
+<p><span class="caption-text">The overview Settings opens on, on the admin login. A dot on a folded row
+says something below it has a change. Captured with OSPREY
+v2026.11.1.post1590+g435c03e9b.d20261217.</span><a class="headerlink" href="#id1" title="Link to this image">#</a></p>
+</figcaption>
+</figure>
+<figure class="only-dark align-default" id="id2">
+<a class="only-dark reference internal image-reference" href="../../_images/settings_overview_dark.png"><img alt="The settings page: the tree on the left with Assistant unfolded to Instructions, Helpers and Skills, and the overview on the right with one row per part and its summary." class="only-dark" src="../../_images/settings_overview_dark.png" style="width: 100%;" />
+</a>
+<figcaption>
+<p><span class="caption-text">The overview Settings opens on, on the admin login. A dot on a folded row
+says something below it has a change. Captured with OSPREY
+v2026.11.1.post1590+g435c03e9b.d20261217.</span><a class="headerlink" href="#id2" title="Link to this image">#</a></p>
+</figcaption>
+</figure>
+<p>The tree’s top level holds these parts:</p>
+<ul class="simple">
+<li><p><strong>Assistant</strong> — what the assistant works from. It opens to the
+<strong>Instructions</strong> (the text the assistant reads at the start of every
+session), its <strong>Helpers</strong> (the helpers it can hand work to and what each
+reaches) and its <strong>Skills</strong>. Each text opens to its parts and their headings
+(<a class="reference internal" href="#web-terminal-text-change-requests"><span class="std std-ref">Ask for a change to the assistant’s instructions</span></a>).</p></li>
+<li><p><strong>Channel limits</strong> — every channel with a limit: its range, largest step and
+unit, and the channels whose writes are refused. A line above the table says
+what happens to a channel that is not listed.</p></li>
+<li><p><strong>Permissions</strong> — every action that can stop for your approval, with one of
+three values: <em>Asks me first</em>, <em>Runs without asking</em> or <em>Never runs</em>. An
+action that never runs is refused every time the assistant tries it, in a
+background job as well, and the assistant tells you so. Channel writes,
+Python runs and plan queueing follow the write switch on the control-target
+chip instead.</p></li>
+<li><p><strong>Checks</strong> — the channel limits check, code review and, under
+<strong>Watchdogs</strong>, each watchdog. Code review and each watchdog show one state:
+<em>on</em>, <em>off in this build</em>, or <em>off for your login</em> with until when and who
+set it. A check held off for your login is shown in amber. On the admin
+login, a check that runs in this build has its own switch under it
+(<a class="reference internal" href="#web-terminal-live-switches"><span class="std std-ref">Turn a check off for your login</span></a>).</p></li>
+<li><p><strong>Notes</strong> — the notes the assistant reads at the start of every session,
+each with its date and who wrote it. Notes and the admin’s switches under
+<strong>Checks</strong> are the two parts of the page that act at once, with no request
+(<a class="reference internal" href="#web-terminal-notes"><span class="std std-ref">Notes</span></a>).</p></li>
+</ul>
+<p>Below a rule come the change requests: <strong>Your change requests</strong>, the changes
+you have sent and where each one stands, once you have sent one; on the admin
+login, <strong>Incoming change requests</strong>, the requests waiting for an answer, how
+many of them loosen a protection, and how many accepted changes are not in a
+pull request yet. <strong>Proposed changes</strong> is the last row while you have any.</p>
+<p>The word <strong>Settings</strong> at the start of the path line above a detail takes you
+back to the overview. A <strong>?</strong> beside a title says in one sentence what that
+part is about and what changing it does. When the panel is too narrow for both
+panes, the tree folds behind <strong>Browse</strong>.</p>
+<p>The search field above the tree, <em>Find a channel, permission, helper, skill or
+heading</em>, replaces the tree with its answers while it holds text, grouped
+under Channels, Permissions, Helpers, Skills and Headings in the texts.
+Channels include the ones the limits table does not list, so you can find a
+channel to give a limit to. Choosing an answer opens it and selects its row;
+clearing the field brings the tree back as it was.</p>
+<p>A value that comes from a <a class="reference internal" href="multi-user/tiers.html#multi-user-person-file"><span class="std std-ref">person file</span></a> rather
+than the login’s tier is marked <em>this login only</em>.</p>
+<p>The admin login is the one <code class="docutils literal notranslate"><span class="pre">web.config_panel.enabled</span></code> marks, which the
+<code class="docutils literal notranslate"><span class="pre">hello-world</span></code> preset and the <code class="docutils literal notranslate"><span class="pre">admin</span></code> tier set.</p>
+<section id="propose-a-change">
+<span id="web-terminal-propose-change"></span><h3>Propose a change<a class="headerlink" href="#propose-a-change" title="Link to this heading">#</a></h3>
+<p>A row you may ask to change has controls of its own: a choice, a switch or a
+value. What you can propose, and where an accepted change is written:</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<colgroup>
+<col style="width: 50.0%" />
+<col style="width: 50.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>What you can propose</p></th>
+<th class="head"><p>Where it lands</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Whether an action asks you first, runs without asking or never runs,
+and adding a skill from OSPREY’s library — for your login only</p></td>
+<td><p>Your login’s <a class="reference internal" href="multi-user/tiers.html#multi-user-person-file"><span class="std std-ref">person file</span></a>,
+<code class="docutils literal notranslate"><span class="pre">users/&lt;roster</span> <span class="pre">name&gt;.yml</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>Under <strong>Checks</strong>: what happens to a channel the limits do not list,
+code review (on or off, what it does when it objects, its time limit),
+and turning a watchdog on or off</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>, for every login</p></td>
+</tr>
+<tr class="row-even"><td><p>Turning a skill off for every login (the admin login only)</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">profile.yml</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><strong>Channel limits</strong>: one channel’s entry changed, added or removed</p></td>
+<td><p>The deployment’s channel limits file</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Where the deployment’s channel limits live in its machine repository, a limits
+change is made there: a limits line can be proposed and accepted, but no pull
+request is prepared for it.</p>
+<p>A row you cannot ask to change offers no control and says who can. A
+per-login change needs a login that can keep choices of its own: a shared
+login, or one whose access level is decided at sign-in, cannot. An instruction
+text is changed in the text itself (<a class="reference internal" href="#web-terminal-text-change-requests"><span class="std std-ref">Ask for a change to the assistant’s instructions</span></a>).
+Turning the channel limits check off, changing many limits at once and letting
+the assistant change OSPREY’s settings without asking are not offered on the
+page.</p>
+<p>Each change you make goes into <strong>proposed changes</strong> at the foot of the page,
+one line per setting:</p>
+<ul class="simple">
+<li><p>The line is marked <strong>LOOSENS</strong> or <strong>TIGHTENS</strong>, and <em>acts outside OSPREY</em>
+when the action reaches beyond it (publishing, registering a panel,
+stopping or removing something, starting a job by hand). The page works the
+mark out from the change; you do not choose it. Turning a watchdog on
+tightens; turning one off loosens. Setting an action to <em>Never runs</em>
+tightens; moving it away from <em>Never runs</em> loosens, and acts outside OSPREY
+where that action does.</p></li>
+<li><p>The line says whom it reaches: every login, or your login only.</p></li>
+<li><p>A <strong>Reason</strong> box, marked <em>(optional)</em>, takes a note for the admin. No change
+needs a reason. One you give is quoted in the pull request.</p></li>
+<li><p><strong>Undo</strong> drops one line; <strong>Discard all</strong> drops them all.</p></li>
+</ul>
+<p>Setting a value back to what it already is removes its line, and changing one
+setting twice leaves one line. Your proposed changes are kept when you reload
+the page. A value the setting does not take is refused on the spot, with a
+sentence that says why.</p>
+</section>
+<section id="send-a-change-request">
+<span id="web-terminal-send-change-request"></span><h3>Send a change request<a class="headerlink" href="#send-a-change-request" title="Link to this heading">#</a></h3>
+<p><strong>Review and send</strong> opens a review of your proposed changes. It names the
+admin they go to and whom each line reaches, and it says: <em>Nothing changes
+until the admin accepts, the pull request is merged and OSPREY is rebuilt and
+restarted.</em>
+<strong>Send change request</strong> sends them.</p>
+<p><strong>Your change requests</strong> then lists each line as sent, withdrawn, accepted,
+declined (with the admin’s reason, when they gave one), being prepared or in a
+pull request. While a line is unanswered, <strong>Withdraw</strong> takes it back. A sent
+request cannot be edited: withdraw it and send a new one.</p>
+<p>A request is recorded under the login you are signed in as; on a shared login
+that is the shared login. Every login sees only its own requests. They are
+kept on disk, through a restart or a rebuild.</p>
+<p>Where the deployment has no admin login, you can still propose changes, but
+the page offers no send and says that a request has no one to go to. A
+terminal run with <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">web</span></code> straight on a host, outside a container, has
+no proposed changes at all, and the page says they are not available on this
+login.</p>
+</section>
+<section id="accept-a-request-and-prepare-the-pull-request">
+<span id="web-terminal-accept-change-request"></span><h3>Accept a request and prepare the pull request<a class="headerlink" href="#accept-a-request-and-prepare-the-pull-request" title="Link to this heading">#</a></h3>
+<p>On the admin login, <strong>Incoming change requests</strong> lists every request waiting
+for an answer: who sent it and, for each line, its mark, the value running
+now, the value in the files, the value proposed, and the sender’s reason when
+there is one. Every admin login sees the same list. For each line:</p>
+<ul class="simple">
+<li><p><strong>Accept</strong> moves it to the accepted list.</p></li>
+<li><p><strong>Decline</strong> closes it, with a reason for declining if you want to give one.</p></li>
+<li><p>Some loosening changes are strict, among them removing a channel’s limits
+entry. Their button reads <strong>Accept…</strong> and asks you to type the setting’s
+name first.</p></li>
+<li><p><strong>Accept all</strong> accepts every waiting line except the ones to look at one by
+one: lines that loosen or act outside OSPREY, strict lines, and lines whose
+setting changed since the request. Those stay in the list.</p></li>
+</ul>
+<figure class="only-light align-default" id="id3">
+<a class="only-light reference internal image-reference" href="../../_images/settings_incoming_light.png"><img alt="Incoming change requests on the admin login: one waiting request from alice, a line added to the safety text shown as its before and after, with Accept... and Decline." class="only-light" src="../../_images/settings_incoming_light.png" style="width: 100%;" />
+</a>
+<figcaption>
+<p><span class="caption-text"><strong>Incoming change requests</strong>, with alice’s change to the safety text
+waiting. A safety text’s button reads <strong>Accept…</strong>. Captured with OSPREY v2026.11.1.post1590+g435c03e9b.d20261217.</span><a class="headerlink" href="#id3" title="Link to this image">#</a></p>
+</figcaption>
+</figure>
+<figure class="only-dark align-default" id="id4">
+<a class="only-dark reference internal image-reference" href="../../_images/settings_incoming_dark.png"><img alt="Incoming change requests on the admin login: one waiting request from alice, a line added to the safety text shown as its before and after, with Accept... and Decline." class="only-dark" src="../../_images/settings_incoming_dark.png" style="width: 100%;" />
+</a>
+<figcaption>
+<p><span class="caption-text"><strong>Incoming change requests</strong>, with alice’s change to the safety text
+waiting. A safety text’s button reads <strong>Accept…</strong>. Captured with OSPREY v2026.11.1.post1590+g435c03e9b.d20261217.</span><a class="headerlink" href="#id4" title="Link to this image">#</a></p>
+</figcaption>
+</figure>
+<p>Each line’s mark is worked out again against the deployment’s current files
+when you accept it and when the pull request is prepared. A line whose setting
+changed since it was sent shows <em>changed since the request</em> with its new mark,
+and needs <strong>Confirm again</strong>. Two lines that change one setting are shown as
+conflicting.</p>
+<p>Your own changes as admin skip the request: <strong>Add to pull request</strong> puts them
+straight on the accepted list.</p>
+<p><strong>Prepare pull request</strong> first shows each file the accepted lines land in,
+whether it is added or replaced, and flags a line the deployment would refuse.
+Confirm, and OSPREY runs the build’s checks on those files; if they refuse
+them, nothing is opened and the lines are accepted again. Otherwise OSPREY
+opens one pull request on the deployment’s repository, with one section per
+file and each reason quoted under its line. <strong>Open pull request</strong> takes you to
+it. Review and merge it on the forge, then rebuild and restart OSPREY for the
+changes to take effect.</p>
+<p>Accepting works on its own, but preparing a pull request needs the
+deployment’s forge to be set up (<a class="reference internal" href="../../reference/configuration/profile.html#profile-change-proposals"><span class="std std-ref">change_proposals</span></a>). Until it
+is, <strong>Prepare pull request</strong> says that pull requests are not set up and the
+accepted lines wait.</p>
+</section>
+<section id="ask-for-a-change-to-the-assistant-s-instructions">
+<span id="web-terminal-text-change-requests"></span><h3>Ask for a change to the assistant’s instructions<a class="headerlink" href="#ask-for-a-change-to-the-assistant-s-instructions" title="Link to this heading">#</a></h3>
+<p><strong>Read a text.</strong> Under <strong>Assistant</strong>, the <strong>Instructions</strong> and each helper’s
+and skill’s text (<strong>Read its text</strong> on its row) open whole in the right pane,
+in reading order. Two lines above the text say what it does and who reads it
+when. <strong>Formatted</strong> shows it as the assistant’s Markdown renders;
+<strong>Markdown</strong> shows it as written. The page remembers your choice for your
+login.</p>
+<figure class="only-light align-default" id="id5">
+<a class="only-light reference internal image-reference" href="../../_images/settings_text_formatted_light.png"><img alt="A helper's text open in the right pane: two header lines, the Formatted and Markdown switch, and the text's parts, each with a caption saying where it comes from and when it is placed." class="only-light" src="../../_images/settings_text_formatted_light.png" style="width: 100%;" />
+</a>
+<figcaption>
+<p><span class="caption-text">A helper’s text, Formatted. The greyed box stands for parts this login
+does not get. Captured with OSPREY v2026.11.1.post1590+g435c03e9b.d20261217.</span><a class="headerlink" href="#id5" title="Link to this image">#</a></p>
+</figcaption>
+</figure>
+<figure class="only-dark align-default" id="id6">
+<a class="only-dark reference internal image-reference" href="../../_images/settings_text_formatted_dark.png"><img alt="A helper's text open in the right pane: two header lines, the Formatted and Markdown switch, and the text's parts, each with a caption saying where it comes from and when it is placed." class="only-dark" src="../../_images/settings_text_formatted_dark.png" style="width: 100%;" />
+</a>
+<figcaption>
+<p><span class="caption-text">A helper’s text, Formatted. The greyed box stands for parts this login
+does not get. Captured with OSPREY v2026.11.1.post1590+g435c03e9b.d20261217.</span><a class="headerlink" href="#id6" title="Link to this image">#</a></p>
+</figcaption>
+</figure>
+<p>A text is built from parts, and each part has a caption when there is
+something to say: where it comes from (<em>from OSPREY</em>, <em>this deployment’s own</em>,
+<em>changed by this deployment</em>, <em>yours</em>), the settings its filled-in values come
+from, the condition it is placed under, and the other texts that read it.
+Parts placed only for other logins or other kinds of deployment are greyed,
+with the reason. A part <em>made from settings</em> is shaded and has no editor: it
+changes when those settings do.</p>
+<p><strong>Change a text in place.</strong> On a part you may change, <strong>Request a change</strong>
+(or <strong>Change the text</strong> on the admin login) opens the part’s Markdown in place,
+fill-ins as written. <strong>Add to proposed changes</strong> adds the edited part to your
+proposed changes, where you send it like any other line; on the admin login,
+<strong>Add to pull request</strong> puts it on the accepted list. The part then offers <strong>Edit again</strong>,
+<strong>Before and after</strong>, which marks the words that changed, and <strong>Undo</strong>, and its
+row in the tree reads <em>change waiting</em>. A safety part says that the admin types
+its name to accept the change.</p>
+<figure class="only-light align-default" id="id7">
+<a class="only-light reference internal image-reference" href="../../_images/settings_editor_light.png"><img alt="A part of a helper's text open in its editor: the raw Markdown in a text box, with Cancel and Add to proposed changes below it." class="only-light" src="../../_images/settings_editor_light.png" style="width: 100%;" />
+</a>
+<figcaption>
+<p><span class="caption-text">The opening part of a helper’s text, open in its editor on the admin
+login. Captured with OSPREY v2026.11.1.post1590+g435c03e9b.d20261217.</span><a class="headerlink" href="#id7" title="Link to this image">#</a></p>
+</figcaption>
+</figure>
+<figure class="only-dark align-default" id="id8">
+<a class="only-dark reference internal image-reference" href="../../_images/settings_editor_dark.png"><img alt="A part of a helper's text open in its editor: the raw Markdown in a text box, with Cancel and Add to proposed changes below it." class="only-dark" src="../../_images/settings_editor_dark.png" style="width: 100%;" />
+</a>
+<figcaption>
+<p><span class="caption-text">The opening part of a helper’s text, open in its editor on the admin
+login. Captured with OSPREY v2026.11.1.post1590+g435c03e9b.d20261217.</span><a class="headerlink" href="#id8" title="Link to this image">#</a></p>
+</figcaption>
+</figure>
+<figure class="only-light align-default" id="id9">
+<a class="only-light reference internal image-reference" href="../../_images/settings_tree_light.png"><img alt="The tree unfolded to a part of a helper's text marked change waiting; on the right, the part with its before and after, one guideline's changed words marked." class="only-light" src="../../_images/settings_tree_light.png" style="width: 100%;" />
+</a>
+<figcaption>
+<p><span class="caption-text">A part with a change waiting, its before and after open. Captured with
+OSPREY v2026.11.1.post1590+g435c03e9b.d20261217.</span><a class="headerlink" href="#id9" title="Link to this image">#</a></p>
+</figcaption>
+</figure>
+<figure class="only-dark align-default" id="id10">
+<a class="only-dark reference internal image-reference" href="../../_images/settings_tree_dark.png"><img alt="The tree unfolded to a part of a helper's text marked change waiting; on the right, the part with its before and after, one guideline's changed words marked." class="only-dark" src="../../_images/settings_tree_dark.png" style="width: 100%;" />
+</a>
+<figcaption>
+<p><span class="caption-text">A part with a change waiting, its before and after open. Captured with
+OSPREY v2026.11.1.post1590+g435c03e9b.d20261217.</span><a class="headerlink" href="#id10" title="Link to this image">#</a></p>
+</figcaption>
+</figure>
+<p>If you leave a text or close the panel with an edit you have not added, the
+page asks first: <em>You have an unsaved change to this text. Discard it?</em></p>
+<p>Only the person a text belongs to can ask to change the text their login
+alone reads, and it needs a <a class="reference internal" href="multi-user/tiers.html#multi-user-person-file"><span class="std std-ref">person file</span></a> for
+that login. On the admin side a text line differs from a setting line:</p>
+<ul class="simple">
+<li><p>It carries no <strong>LOOSENS</strong> or <strong>TIGHTENS</strong> mark.</p></li>
+<li><p><strong>Accept all</strong> never takes it; each text line is accepted one by one.</p></li>
+<li><p>A change to a safety text needs its name typed before it is accepted.</p></li>
+<li><p>If the text changed after the request was sent — an edit in the repository,
+or an OSPREY upgrade that changed OSPREY’s text — this is caught when the line
+is accepted and again when the pull request is prepared, and the line must be
+accepted again against the current text.</p></li>
+</ul>
+<p>An accepted text lands in the deployment’s repository through the pull request:
+a rule in <code class="docutils literal notranslate"><span class="pre">agent/rules/&lt;name&gt;.md</span></code>, the shared web-terminal text in
+<code class="docutils literal notranslate"><span class="pre">agent/context/base.md</span></code>, and a person’s own text in
+<code class="docutils literal notranslate"><span class="pre">agent/context/&lt;login&gt;/extra.md</span></code>. A text that was OSPREY’s becomes the
+deployment’s own copy, so a later OSPREY change to it is reported by the build
+instead of replacing it (<a class="reference internal" href="../build-profiles.html#profile-instruction-text"><span class="std std-ref">The agent’s instruction text</span></a>).</p>
+</section>
+<section id="ask-the-assistant-to-draft-a-change">
+<span id="web-terminal-draft-change"></span><h3>Ask the assistant to draft a change<a class="headerlink" href="#ask-the-assistant-to-draft-a-change" title="Link to this heading">#</a></h3>
+<p>In a container, you can ask your login’s assistant for a change — say, to have
+an action run without asking you first, or to reword a rule. With its
+<code class="docutils literal notranslate"><span class="pre">draft_setting_change</span></code> tool it can draft any change you could propose on the
+page yourself, and nothing else. For an instruction text it reads the text
+first and drafts the whole new text; a text made from settings it cannot
+draft, and it names the settings to propose instead.</p>
+<p>The line appears in your proposed changes tagged <em>drafted by the assistant</em>,
+and the tag stays with it on the admin’s side. A drafted line changes nothing
+and is not sent: you review it like any other, and sending it is your step.</p>
+</section>
+<section id="turn-a-check-off-for-your-login">
+<span id="web-terminal-live-switches"></span><h3>Turn a check off for your login<a class="headerlink" href="#turn-a-check-off-for-your-login" title="Link to this heading">#</a></h3>
+<p>On the admin login, open <strong>Settings</strong> › <strong>Checks</strong>. Under code review, and
+under <strong>Watchdogs</strong>, a line <em>Off for my login</em>, marked <em>live</em>, carries the
+check’s <strong>Turn off</strong> or <strong>Turn back on</strong> button. The switch goes by the
+check’s own name: <em>Code review</em>, or the watchdog’s own name (<em>Watchdogs</em> when
+several run, as one switch pauses them all). Only a check that runs in this
+build has a switch, so a switch can take a check out but not turn on one the
+build leaves off; such a check reads <em>off in this build</em>. The channel limits
+check has no switch, and other logins have none.</p>
+<p>A live switch is not a proposed change. It acts at once, it adds no line to
+<strong>proposed changes</strong>, and it reaches your login only: every other login keeps
+its checks, and nobody else sees your switches.</p>
+<p><strong>Turn off</strong> opens a dialog that says what goes unwatched meanwhile (with code
+review off, the assistant’s Python and notebook code runs unreviewed; with the
+watchdog off, open holds stay open), and asks two things, both optional:</p>
+<ul class="simple">
+<li><p><strong>Why</strong>, marked <em>(optional)</em>. No switch move needs a reason. One you give is
+shown in the banner and in the check’s state.</p></li>
+<li><p><strong>Hours</strong>. Leave it empty and the check stays off until you turn it back on.
+Give a number and the check comes back on by itself once that many hours
+have passed.</p></li>
+</ul>
+<p>While a check is off, its state under <strong>Checks</strong> reads, for example, <em>off for
+your login until 16:00, set by carol</em>, followed by the reason when you gave
+one. A banner on the overview says it too, for example <em>Code review is
+off for your login until 16:00. Set by carol 14:02.</em> <strong>Turn back on</strong>, in the
+banner or under the check, turns the check on again. Every move is recorded in
+the audit trail.</p>
+<p>A move takes effect without a restart. When in doubt a check reads on: once
+its end time has passed, and whenever the switches cannot be read, in which
+case the banner says so. A move made with the assistant’s own credentials is
+refused.</p>
+<p>In a multi-user deployment with an admin access level, the <code class="docutils literal notranslate"><span class="pre">live-switches</span></code>
+service keeps the switches outside every terminal, so a switch-off with no end
+time lasts through a restart and a rebuild (<a class="reference internal" href="../../reference/configuration/profile.html#profile-live-switches"><span class="std std-ref">live-switches</span></a> says
+how it is protected and what it does not cover). A single-user deployment,
+and a terminal started with <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">web</span></code> straight on a host, keep them in
+the terminal process: there a switch-off ends when the terminal restarts, and
+the banner says so.</p>
+</section>
+<section id="notes">
+<span id="web-terminal-notes"></span><h3>Notes<a class="headerlink" href="#notes" title="Link to this heading">#</a></h3>
+<p><strong>Notes</strong> is your login’s notebook: what the assistant reads at the start of
+every session, such as how you like a report laid out. Notes change no check
+and no limit.</p>
+<p>Each note shows its text, its date and who wrote it: <em>written by carol</em>, or
+<em>written by the assistant, approved by carol</em>. A note whose writer was not
+recorded shows only its date. A note marked <em>read when relevant</em> is kept on a
+page of its own, which the assistant opens only when it bears on the work.
+The assistant reads only the start of the notebook at session start; when
+your notes reach past that point, the detail says so and marks each note past
+it <em>not read at session start</em>.</p>
+<p><strong>Add a note</strong>, <strong>Edit</strong> and <strong>Delete</strong> act at once, with no request. When a
+note changed after you opened it, in another window or by the assistant, the
+page reads the notebook again and says so, and nothing is overwritten. A login
+has one notebook: on a shared login, everyone signed in to it shares the same
+notes.</p>
+<p><strong>The assistant asks before it saves a note.</strong> When it wants to remember
+something, the approval prompt shows only the notes it would add, change or
+remove, and says so when it would change or remove a note someone added on
+this page. Approve, and the note is saved as written by the assistant and
+approved by the person signed in, when the terminal knows who that is.
+Decline, and nothing is saved. Where nobody can answer, in a dispatched run or
+a session that runs without asking, the note is refused with <em>No one is here
+to approve a note.</em> No setting turns the question off;
+<a class="reference internal" href="../../reference/configuration/profile.html#profile-memory-guard"><span class="std std-ref">The memory guard</span></a> says what it does not cover.</p>
+</section>
 </section>
 <section id="tiles">
 <span id="web-terminal-tiles"></span><h2>Tiles<a class="headerlink" href="#tiles" title="Link to this heading">#</a></h2>
@@ -1590,6 +1967,16 @@ verbs that read the results back.</p>
   <nav class="bd-toc-nav page-toc" aria-labelledby="pst-page-navigation-heading-2">
     <ul class="visible nav section-nav flex-column">
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-you-get">What you get</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-settings-page">The settings page</a><ul class="visible nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#propose-a-change">Propose a change</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#send-a-change-request">Send a change request</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#accept-a-request-and-prepare-the-pull-request">Accept a request and prepare the pull request</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#ask-for-a-change-to-the-assistant-s-instructions">Ask for a change to the assistant’s instructions</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#ask-the-assistant-to-draft-a-change">Ask the assistant to draft a change</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#turn-a-check-off-for-your-login">Turn a check off for your login</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#notes">Notes</a></li>
+</ul>
+</li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#tiles">Tiles</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-chat-and-the-terminal">The chat and the terminal</a><ul class="visible nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#sending-a-message-while-the-agent-works">Sending a message while the agent works</a></li>

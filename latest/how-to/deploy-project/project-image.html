@@ -1037,9 +1037,7 @@ approval prompt would outlive that</p></td>
 <tr class="row-odd"><td><p>The state zone — <code class="docutils literal notranslate"><span class="pre">var/</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">osprey</span></code></p></td>
 <td><p>What the running deployment legitimately writes: agent data
-(<code class="docutils literal notranslate"><span class="pre">var/agent_data/</span></code>), the config backups every config
-write takes first (<code class="docutils literal notranslate"><span class="pre">var/agent_data/config-backups/</span></code>), and the
-agent record’s spool (<code class="docutils literal notranslate"><span class="pre">var/spool/</span></code>). The facility-knowledge
+(<code class="docutils literal notranslate"><span class="pre">var/agent_data/</span></code>) and the agent record’s spool (<code class="docutils literal notranslate"><span class="pre">var/spool/</span></code>). The facility-knowledge
 bundle under <code class="docutils literal notranslate"><span class="pre">build/data/</span></code> joins them when the deployment has one,
 because the agent drafts into it</p></td>
 </tr>
@@ -1074,21 +1072,16 @@ that <code class="docutils literal notranslate"><span class="pre">osprey</span> 
 <li><p><strong>Re-renders drifted agent artifacts</strong>, and only those that actually
 drifted, so a container whose <code class="docutils literal notranslate"><span class="pre">config.yml</span></code> has not changed rewrites
 nothing.</p></li>
-<li><p><strong>Restores your own artifact bodies</strong> from the durable store, so a
-recreated container comes back with the artifacts you saved rather than the
-ones the image shipped. In a container that store is always the per-user
-volume. The profile baked into the image is never treated as an editable
-source, whatever its permissions look like. So this step really does put
-your claimed bodies back into a render nothing else can write. A store
-record naming a protected path is skipped and recorded instead, under the
-surface name <code class="docutils literal notranslate"><span class="pre">scaffold_restore</span></code>; see <a class="reference internal" href="../../reference/configuration/config.html#config-protected-set"><span class="std std-ref">the protected set</span></a>.</p></li>
+<li><p><strong>Seeds Claude Code’s first-run state</strong> — onboarding, workspace trust and
+key approval — where it is missing, so the first session opens on the
+control-room prompt and the render’s permissions apply from the start.</p></li>
 <li><p><strong>Names uid 1000</strong>, when <code class="docutils literal notranslate"><span class="pre">OSPREY_CONTROL_IDENTITY</span></code> is set. The container
 gives uid 1000 that name so that a control-system client reports it as the
 user behind every write the container makes; see
 <a class="reference internal" href="#containerize-control-identity"><span class="std std-ref">The name uid 1000 writes under</span></a>.</p></li>
 <li><p><strong>Hands the state zone back</strong> to the <code class="docutils literal notranslate"><span class="pre">osprey</span></code> user, covering only the
-paths root actually left behind. It does so because both earlier steps
-wrote into <code class="docutils literal notranslate"><span class="pre">var/</span></code> as root. That includes the agent record’s spool
+paths root actually left behind. It does so because both maintenance
+steps wrote into <code class="docutils literal notranslate"><span class="pre">var/</span></code> as root. That includes the agent record’s spool
 (<code class="docutils literal notranslate"><span class="pre">var/spool/</span></code>), which the running server has to keep appending to.</p></li>
 <li><p><strong>Drops privileges</strong> with <code class="docutils literal notranslate"><span class="pre">exec</span> <span class="pre">gosu</span> <span class="pre">osprey</span> <span class="pre">&quot;$&#64;&quot;</span></code>. Because it execs the
 arguments it was handed, overriding the command on <code class="docutils literal notranslate"><span class="pre">docker</span> <span class="pre">run</span></code> still
@@ -1101,8 +1094,8 @@ privilege drop is the opposite — a missing <code class="docutils literal notra
 <p>Two environment variables carry the consequences:</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">OSPREY_RENDER_ZONE_READONLY=1</span></code> tells the server the render is not
-writable by this process. The server then skips the startup regen and
-restore the entrypoint has already done. It logs what a regen <em>would</em> have
+writable by this process. The server then skips the startup regen the
+entrypoint has already done. It logs what a regen <em>would</em> have
 changed instead of failing on a tree it cannot write.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">OSPREY_RUNTIME_UID=1000:1000</span></code> states the user the entrypoint drops to.</p></li>
 </ul>
@@ -1199,32 +1192,13 @@ value, and <code class="docutils literal notranslate"><span class="pre">osprey</
 command, with the same answer. A failed rename prints a warning and the lane
 starts as <code class="docutils literal notranslate"><span class="pre">root</span></code>, the name its preflight records then carry.</p>
 </section>
-<section id="one-tier-gets-one-more-file">
-<h3>One tier gets one more file<a class="headerlink" href="#one-tier-gets-one-more-file" title="Link to this heading">#</a></h3>
-<p>A deployment can grant a single tier the ability to edit its own
-configuration — the agent’s <code class="docutils literal notranslate"><span class="pre">setup_patch</span></code> tool and the browser’s Config
-panel. The image reads that grant off the render’s own permissions. Where the
-setup tool is left out of the deny list, and only there, the image hands
-<code class="docutils literal notranslate"><span class="pre">build/config.yml</span></code> to the <code class="docutils literal notranslate"><span class="pre">osprey</span></code> user. That is also what lets the Config
-panel’s write land. Every other render leaves the file root-owned. That makes
-the boundary a fact of the filesystem rather than a permission list the agent
-is asked to respect. Grant the two surfaces together, the way the bundled
-tiers do. A tier handed the panel alone would find the file it has to
-write still owned by root. See <a class="reference internal" href="../web-terminal/multi-user/tiers.html"><span class="doc">Privilege Tiers</span></a> for the tiers this exists
-for.</p>
-</section>
 <section id="on-a-bare-host-it-is-ownership-you-set-up">
 <h3>On a bare host it is ownership you set up<a class="headerlink" href="#on-a-bare-host-it-is-ownership-you-set-up" title="Link to this heading">#</a></h3>
 <p>Run the same project with <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">web</span></code> on a host instead of in a container
 and the split is <strong>not</strong> there. There is no second user: the server runs as
 you. It keeps the self-healing startup behaviour the container moved into its
-entrypoint. It re-renders drifted artifacts and restores your saved artifact
-bodies in-process, because there is no root step ahead of it to have done so.</p>
-<p>The parts that are code rather than file ownership do carry over. The restore
-refuses a protected path on a bare host exactly as it does under the
-entrypoint, because both call the same function. A private copy for the
-container would be a second gate to keep in step. And the one running as root
-is the worst place to discover a drift.</p>
+entrypoint: it re-renders drifted artifacts in-process, because there is no
+root step ahead of it to have done so.</p>
 <p>The rest is worth saying plainly: on a bare host the render is only as
 protected as the file ownership you give it. If that matters for your
 deployment, run the container image, or own the render as a user other than
@@ -1243,30 +1217,21 @@ the one the server runs as.</p>
 </pre></div>
 </div>
 <ul class="simple">
-<li><p><code class="docutils literal notranslate"><span class="pre">var/agent_data/</span></code> — generated data artifacts and the backup every config
-write takes before it writes (<code class="docutils literal notranslate"><span class="pre">config-backups/&lt;name&gt;.bak</span></code>). The backup
-anchors on the project root. So it lands in the same place whether the
-project is flat, a deployment repository, or this image. The exception is a
-deployment that relocates <code class="docutils literal notranslate"><span class="pre">agent_data.base_dir</span></code>, which moves the backups
-with it.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">var/agent_data/</span></code> — generated data artifacts.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">/home/osprey</span></code> — the agent CLI’s per-user state (sessions, credentials).
-Set <code class="docutils literal notranslate"><span class="pre">CLAUDE_CONFIG_DIR</span></code> to this directory. It is the only variable that
-names the durable store scaffold claims are recorded in. Without it, a
-claim made from the running deployment is lost when the container is
-recreated. The deployment logs a warning at startup when it is unset.</p></li>
+Set <code class="docutils literal notranslate"><span class="pre">CLAUDE_CONFIG_DIR</span></code> to this directory.</p></li>
 </ul>
 <section id="kubernetes-notes">
 <h3>Kubernetes notes<a class="headerlink" href="#kubernetes-notes" title="Link to this heading">#</a></h3>
 <ul class="simple">
 <li><p>Give each user/instance a PVC for <code class="docutils literal notranslate"><span class="pre">/home/osprey</span></code> and one for
 <code class="docutils literal notranslate"><span class="pre">var/agent_data/</span></code> — session state does not survive pod rescheduling
-otherwise. Point <code class="docutils literal notranslate"><span class="pre">CLAUDE_CONFIG_DIR</span></code> at that first PVC; scaffold claims are
-recorded there and nowhere else.</p></li>
+otherwise. Point <code class="docutils literal notranslate"><span class="pre">CLAUDE_CONFIG_DIR</span></code> at that first PVC.</p></li>
 <li><p>The image has no <code class="docutils literal notranslate"><span class="pre">USER</span></code>: it starts as root and drops to uid 1000 itself
 (see <a class="reference internal" href="#the-privilege-split">The Privilege Split</a>). A <code class="docutils literal notranslate"><span class="pre">securityContext</span></code> with
 <code class="docutils literal notranslate"><span class="pre">runAsNonRoot:</span> <span class="pre">true</span></code> therefore refuses the pod, and one pinning
 <code class="docutils literal notranslate"><span class="pre">runAsUser:</span> <span class="pre">1000</span></code> starts it but makes the entrypoint skip the startup
-regen and restore, exactly as <code class="docutils literal notranslate"><span class="pre">--user</span></code> does. Let the entrypoint do the
+regen, exactly as <code class="docutils literal notranslate"><span class="pre">--user</span></code> does. Let the entrypoint do the
 drop, or accept that the agent artifacts are whatever the image was built
 with.</p></li>
 <li><p>Expose port <code class="docutils literal notranslate"><span class="pre">10100</span></code> (or override the <code class="docutils literal notranslate"><span class="pre">CMD</span></code> with <code class="docutils literal notranslate"><span class="pre">--port</span></code>).</p></li>
@@ -1318,7 +1283,7 @@ gained afterwards.</p>
 creates the <code class="docutils literal notranslate"><span class="pre">osprey</span></code> user, hands it the <em>whole</em> project with a blanket
 <code class="docutils literal notranslate"><span class="pre">chown</span></code>, and switches to it with <code class="docutils literal notranslate"><span class="pre">USER</span></code>. So the render the split is meant
 to protect stays writable by the agent.</p>
-<p>Seven changes port the split into a forked recipe. Or delete your fork,
+<p>Six changes port the split into a forked recipe. Or delete your fork,
 rebuild, and re-apply your customization on top of the current one, which is
 usually the smaller job.</p>
 <div class="pst-scrollable-table-container"><table class="table">
@@ -1353,23 +1318,18 @@ preset) when the deployment names one.
 Not the project root — that blanket chown is what hands the render
 away</p></td>
 </tr>
-<tr class="row-odd"><td><p>Hand over <code class="docutils literal notranslate"><span class="pre">config.yml</span></code> for one tier only</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">chown</span> <span class="pre">osprey:osprey</span> <span class="pre">.../build/config.yml</span></code>, and only in the image
-for a tier allowed to edit the deployment. Every other image
-leaves it root-owned</p></td>
-</tr>
-<tr class="row-even"><td><p>Remove <code class="docutils literal notranslate"><span class="pre">USER</span> <span class="pre">osprey</span></code></p></td>
-<td><p>The container has to start as root for the entrypoint’s two writes;
-leaving <code class="docutils literal notranslate"><span class="pre">USER</span></code> in place makes the entrypoint skip both — it warns
+<tr class="row-odd"><td><p>Remove <code class="docutils literal notranslate"><span class="pre">USER</span> <span class="pre">osprey</span></code></p></td>
+<td><p>The container has to start as root for the entrypoint’s writes;
+leaving <code class="docutils literal notranslate"><span class="pre">USER</span></code> in place makes the entrypoint skip them — it warns
 and runs the command anyway, so the image’s own artifacts are what
 you get</p></td>
 </tr>
-<tr class="row-odd"><td><p>Point <code class="docutils literal notranslate"><span class="pre">ENTRYPOINT</span></code> at the rendered script</p></td>
+<tr class="row-even"><td><p>Point <code class="docutils literal notranslate"><span class="pre">ENTRYPOINT</span></code> at the rendered script</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">ENTRYPOINT</span> <span class="pre">[&quot;/app/&lt;project&gt;/build/entrypoint.sh&quot;]</span></code>. It ships
 inside the render, so name it at that path rather than copying it
 somewhere else. Keep the existing <code class="docutils literal notranslate"><span class="pre">CMD</span></code>: the entrypoint execs it</p></td>
 </tr>
-<tr class="row-even"><td><p>Add the two <code class="docutils literal notranslate"><span class="pre">ENV</span></code> lines</p></td>
+<tr class="row-odd"><td><p>Add the two <code class="docutils literal notranslate"><span class="pre">ENV</span></code> lines</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">ENV</span> <span class="pre">OSPREY_RUNTIME_UID=1000:1000</span></code> and
 <code class="docutils literal notranslate"><span class="pre">ENV</span> <span class="pre">OSPREY_RENDER_ZONE_READONLY=1</span></code>. Without the second, the
 server retries the writes the entrypoint already made and logs
@@ -1457,7 +1417,6 @@ the complement to the project image on this page.</p>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-privilege-split">The Privilege Split</a><ul class="visible nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#what-the-entrypoint-does">What the entrypoint does</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-name-uid-1000-writes-under">The name uid 1000 writes under</a></li>
-<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#one-tier-gets-one-more-file">One tier gets one more file</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#on-a-bare-host-it-is-ownership-you-set-up">On a bare host it is ownership you set up</a></li>
 </ul>
 </li>

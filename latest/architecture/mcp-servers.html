@@ -807,7 +807,7 @@ never names it.</p>
 <li><p><code class="docutils literal notranslate"><span class="pre">session_log</span></code> – Retrieve the structured session activity log.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">submit_response</span></code> – Submit a formatted response to the web terminal.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">facility_description</span></code> – Get the hand-written facility description and the build’s generated facts page (places with device counts, device classes with their groups, models, and the signals and roles the channels use).</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">prior_answer_read</span></code> – Read the full text of an earlier answer a chat bridge replayed shortened (dispatched runs only).</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">prior_answer_read</span></code> – Read the full text of an earlier answer a chat bridge replayed shortened. Registered only in a dispatched run whose history replayed a shortened answer.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">provenance_locator</span></code> – Return the telemetry coordinates (session id, service name, time
 window) that locate this session in the agent record, for a filed issue to carry.</p></li>
 </ul>
@@ -815,6 +815,7 @@ window) that locate this session in the agent record, for a filed issue to carry
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">setup_inspect</span></code> – Inspect OSPREY agent configuration (config files, env vars, MCP state).</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">setup_patch</span></code> – Modify an OSPREY configuration file (config.yml or .mcp.json).</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">draft_setting_change</span></code> – Add one proposed settings change to this login’s own proposed changes on the settings page, tagged as drafted by the assistant. It also drafts a change to an instruction text: called with a text’s handle and no value it returns the text as written, and the value it then drafts is the whole new text. It writes no file and no setting and never sends; the person sends it (see <a class="reference internal" href="../how-to/web-terminal/operate.html#web-terminal-draft-change"><span class="std std-ref">Ask the assistant to draft a change</span></a> and <a class="reference internal" href="../how-to/web-terminal/operate.html#web-terminal-text-change-requests"><span class="std std-ref">Ask for a change to the assistant’s instructions</span></a>). Registered only where the login has proposed changes, which is every web-terminal login in a container.</p></li>
 </ul>
 </section>
 </section>

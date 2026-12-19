@@ -730,7 +730,7 @@ Offering the terminal
 ~~~~~~~~~~~~~~~~~~~~~
 
 A shell beside the agent reaches everything the container can, so the terminal
-counts as a deployment-editing surface, like the Config panel
+counts as a deployment-editing surface, like the agent's ``setup_patch`` tool
 (:doc:`/how-to/web-terminal/multi-user/tiers`). ``web.terminal: true``
 puts **Open terminal** in the Agent pane's session switcher; the ``admin`` tier
 and the ``hello-world`` preset set it. The default is ``false``: the entry is
@@ -930,9 +930,12 @@ sign-in did not open grayed out; it needs ``auth.method`` ``password`` or
 ``modules.web_terminals.renders`` is the render catalog: one entry per file in
 ``tiers/``, keyed by that file's name, with its ``kind`` (``tier``, or
 ``shared`` for a login only ``shared:`` names), ``project`` and
-``project_path``. ``osprey build`` writes it into ``build/config.yml``; a
-profile that spells it is refused. Set a render's ``extra_mounts``,
-``seed_base`` or ``image`` at the top of its login file instead.
+``project_path``. A person file ``users/<name>.yml`` adds an entry keyed by the
+person's name, with ``kind`` ``person`` and the ``tier`` it is built from; its
+per-render keys are that tier's. ``osprey build`` writes the catalog into
+``build/config.yml``; a profile that spells it is refused. Set a render's
+``extra_mounts``, ``seed_base`` or ``image`` at the top of its login file
+instead.
 
 .. _config-artifact-server:
 
@@ -1569,6 +1572,14 @@ default. One row per image:
      - ``OSPREY_OPTIMIZER_WEB_IMAGE``
      - ``services.optimizer_web.image``
      - ``<project>-optimizer-web``
+   * - change_proposals
+     - ``OSPREY_CHANGE_PROPOSALS_IMAGE``
+     - ``services.change_proposals.image``
+     - ``<project>-change-proposals``
+   * - live_switches
+     - ``OSPREY_LIVE_SWITCHES_IMAGE``
+     - ``services.live_switches.image``
+     - ``<project>-live-switches``
    * - virtual_accelerator
      - ``OSPREY_VA_IMAGE``
      - ``services.virtual_accelerator.image``
@@ -1756,16 +1767,22 @@ safety hooks, rules and skills, the limits and plan-device tables — and, insid
 ``config.yml``,
 the key families that gate writes and approval (``control_system.*``,
 ``approval.*``, ``hooks.*``, ``claude_code.*``, among others), and the keys
-that decide who gets a shell, where the terminal listens and who reaches the
-deployment-editing surfaces (``web_terminal.*`` except its port,
+that decide who gets a shell, where the terminal listens, which login is the
+admin's and what the panels let through (``web_terminal.*`` except its port,
 ``deployment.bind_address``, ``web.terminal``, ``web.config_panel.enabled``,
-``web.scaffold_gallery.write_enabled``, ``web.allow_runtime_panels`` and each
-panel's ``access``, ``agent_routes`` and ``confirm_routes``). These artifacts
+``web.allow_runtime_panels`` and each panel's ``access``, ``agent_routes`` and ``confirm_routes``). These artifacts
 are owned by the build profile: edit them in the profile and run
 ``osprey build``. Every refused attempt names the owning channel and is
 recorded in :ref:`the audit trail <reference-audit-trail>`, under
 an ``audit`` entry filed under the acting identity, whose ``surface`` names
 the surface that refused it.
+
+.. note:: **For maintainers**
+
+   The protected ``config.yml`` keys are derived from the setting families in
+   ``src/osprey/profiles/config_key_manifest.yml``: every key of a family with
+   ``agent_may_change: false`` is protected. The file's header comment is the
+   field reference.
 
 .. seealso::
 

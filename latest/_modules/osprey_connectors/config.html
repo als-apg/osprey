@@ -744,8 +744,8 @@
 <span class="n">_RUNTIME_STATE_DIR</span> <span class="o">=</span> <span class="n">DEFAULT_AGENT_DATA_BASE_DIR</span>
 
 <span class="c1">#: Config keys this package reads whose value names a path something writes to</span>
-<span class="c1">#: *at run time* (the framework&#39;s own, its services&#39; among them, are in</span>
-<span class="c1">#: ``osprey.utils.workspace.RUNTIME_WRITE_PATH_KEYS``). These must stay out of</span>
+<span class="c1">#: *at run time* (the framework&#39;s own, its services&#39; among them, are the</span>
+<span class="c1">#: settings registry&#39;s ``runtime_write`` keys). These must stay out of</span>
 <span class="c1">#: ``data/``: that tree is build-owned and checksummed by</span>
 <span class="c1">#: :func:`osprey.cli.templates.manifest.calculate_file_checksums`, so a runtime</span>
 <span class="c1">#: write landing there reads as project drift and is erased by the next</span>

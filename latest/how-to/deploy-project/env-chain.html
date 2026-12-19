@@ -662,11 +662,16 @@ derived from the chain (multi-user deployments only)</p></td>
 minted by the deploy, but also where you put an OIDC client id and
 secret by hand (multi-user deployments only; see <a class="reference internal" href="../web-terminal/multi-user/index.html"><span class="doc">Multi-User Support</span></a>)</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">build/.env.merged</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">.env.dispatch-worker</span></code></p></td>
+<td><p>machine — the env file every dispatch worker runs with: only the
+variables a worker needs, generated from the chain (deployments with a
+<code class="docutils literal notranslate"><span class="pre">dispatch:</span></code> block only; see <a class="reference internal" href="#env-chain-dispatch-worker"><span class="std std-ref">What a dispatch worker is handed</span></a>)</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">build/.env.merged</span></code></p></td>
 <td><p>machine — the chain collapsed into one file, for compose providers that
 accept only one</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">build/.env.chain-state.json</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">build/.env.chain-state.json</span></code></p></td>
 <td><p>machine — fingerprints of the shared values as of the last deploy, so a
 stale local value can be spotted. It stores digests, never values.</p></td>
 </tr>
@@ -689,6 +694,32 @@ until the rename has happened. In that case, do the rename yourself:</p>
 </pre></div>
 </div>
 </div>
+</section>
+<section id="what-a-dispatch-worker-is-handed">
+<span id="env-chain-dispatch-worker"></span><h2>What a dispatch worker is handed<a class="headerlink" href="#what-a-dispatch-worker-is-handed" title="Link to this heading">#</a></h2>
+<p>A dispatch worker runs an agent with nobody watching, so whatever its
+container is handed, the agent can read. It is therefore never handed the
+chain itself, which holds every secret of the deployment. It runs with
+<code class="docutils literal notranslate"><span class="pre">.env.dispatch-worker</span></code> instead, a file at the repository root, mode 0600,
+holding only:</p>
+<ul class="simple">
+<li><p>what a web terminal on the worker’s render is entitled to (the render a
+worker’s tier selects, otherwise the deployment’s);</p></li>
+<li><p>every variable a <code class="docutils literal notranslate"><span class="pre">${NAME}</span></code> or <code class="docutils literal notranslate"><span class="pre">${NAME:-default}</span></code> reference in that
+render’s <code class="docutils literal notranslate"><span class="pre">config.yml</span></code>, <code class="docutils literal notranslate"><span class="pre">.mcp.json</span></code> or Claude Code settings names, such
+as <code class="docutils literal notranslate"><span class="pre">EPICS_CA_ADDR_LIST</span></code> or a password inside a database address;</p></li>
+<li><p>the worker’s own settings, <code class="docutils literal notranslate"><span class="pre">DISPATCH_*</span></code> and <code class="docutils literal notranslate"><span class="pre">RETENTION_DAYS</span></code>.</p></li>
+</ul>
+<p>It never holds a forge token (<code class="docutils literal notranslate"><span class="pre">CHANGE_PROPOSALS_*</span></code>, <code class="docutils literal notranslate"><span class="pre">PANEL_BUILDER_*</span></code>) or a
+proxy variable, which reaches the worker by its own route (see
+<a class="reference internal" href="#deployment-site-proxy"><span class="std std-ref">Egress through a site proxy</span></a>). A launch token reaches it only where the
+worker’s render is entitled to one, never through a reference.</p>
+<p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> and every <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> regenerate the file, and a changed
+value recreates the worker on the next <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code>. A reference the chain
+does not set is left out. When the chain is the authority on images (local
+image-source mode), a reference to a variable outside the provider catalog
+fails the build and names it; with images from a registry it is a warning. A
+reference with a default never fails.</p>
 </section>
 <section id="what-a-deploy-writes-back">
 <h2>What a deploy writes back<a class="headerlink" href="#what-a-deploy-writes-back" title="Link to this heading">#</a></h2>
@@ -978,6 +1009,7 @@ flat document. A hand-written profile that inherits its <code class="docutils li
   <nav class="bd-toc-nav page-toc" aria-labelledby="pst-page-navigation-heading-2">
     <ul class="visible nav section-nav flex-column">
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-env-family">The <code class="docutils literal notranslate"><span class="pre">.env*</span></code> family</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-a-dispatch-worker-is-handed">What a dispatch worker is handed</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-a-deploy-writes-back">What a deploy writes back</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-a-deploy-tells-you-about-the-chain">What a deploy tells you about the chain</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#egress-through-a-site-proxy">Egress through a site proxy</a></li>
