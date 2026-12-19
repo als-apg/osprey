@@ -300,13 +300,14 @@ async def entry_open(
 
     Returns:
         JSON with `entry_id`, `attachment_id`, `opened` ("entry" or
-        "entry_and_picture"), `shown` (true only when the web terminal
-        confirmed the panel shows it; false with `status: "not_shown"` and a
-        `reason` otherwise, and then the operator opens `url`), `pictures`
-        (the `attachment_id` and `filename`
-        of each viewable picture of the entry; absent while the attachment
-        view is off), the panel `url` (a link the
-        operator can follow when no web terminal is running) and a `message`.
+        "entry_and_picture"), `shown`, `pictures` (the `attachment_id` and
+        `filename` of each viewable picture of the entry; absent while the
+        attachment view is off), the panel `url` and a `message`. `shown` is
+        true only when the web terminal confirmed the panel shows the entry.
+        Otherwise the result has `status: "not_shown"`, a `reason`, and
+        `operator_link` in place of `url`: the address to give the operator. Not
+        shown describes this call only; a later request to open the entry calls
+        entry_open again.
         Opened without `attachment_id`, the message names the entry's viewable
         pictures, so a call that left out the picture under discussion can be
         repeated with it. Errors:
@@ -411,12 +412,20 @@ async def entry_open(
             "message": f"{message} If no Logbook panel is in view, open {url}",
         }
         if not shown:
-            why = f" ({detail})" if detail else ""
+            # What this call did, and nothing that reads as standing: the address goes to
+            # the operator under its own key, never as a url another tool could take.
+            why = f" ({detail.rstrip('.')})" if detail else ""
             result["status"] = "not_shown"
             result["reason"] = reason
-            result["message"] = (
-                f"Entry {entry['entry_id']} is not on screen: the Logbook panel did not "
-                f"confirm opening it{why}. Tell the operator to open {url}"
+            result["operator_link"] = result.pop("url")
+            result["message"] = "\n".join(
+                (
+                    f"Entry {entry['entry_id']} is not on screen: the Logbook panel did not "
+                    f"confirm this call{why}.",
+                    "A later request to open this entry calls entry_open again.",
+                    "Tell the operator the entry did not open; operator_link is its address "
+                    "for their browser.",
+                )
             )
         if view_enabled:
             result["pictures"] = pictures
