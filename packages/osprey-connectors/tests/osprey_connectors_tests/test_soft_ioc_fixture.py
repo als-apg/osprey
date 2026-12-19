@@ -14,6 +14,7 @@ import contextlib
 import os
 import re
 import signal
+import socket
 import struct
 import time
 from collections.abc import Iterator
@@ -191,6 +192,17 @@ class TestLifecycle:
         ioc.kill(signal.SIGTERM)
         ioc.restart()
         assert ca_raw_search(ioc.host, ioc.ports.ca_server, [ALARMED]) == {ALARMED}
+
+    def test_an_ioc_pushed_off_its_ca_port_is_refused(self, tmp_path):
+        """RSRV serves on a dynamic port when its CA port is taken and still prints "IOC Running"."""
+        soft = SoftIOC([ai_record(PLAIN)], workdir=tmp_path)
+        with socket.socket() as squatter:
+            squatter.bind((soft.host, soft.ports.ca_server))
+            squatter.listen()
+            with pytest.raises(SoftIOCError, match="not on its CA port") as raised:
+                soft.start()
+        assert "Configured TCP port was unavailable" in str(raised.value)
+        assert not soft.running
 
     def test_start_twice_is_refused(self, shared_ioc):
         with pytest.raises(SoftIOCError, match="already running"):
