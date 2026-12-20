@@ -582,7 +582,10 @@ nothing.</p></li>
 <p>The build writes <code class="docutils literal notranslate"><span class="pre">data/pyaml/&lt;model&gt;/configuration.yaml</span></code> for each served
 model that names a deck and has a measurement file under
 <code class="docutils literal notranslate"><span class="pre">facility/simulation/measurement/</span></code> (see <a class="reference internal" href="../describe-your-facility.html"><span class="doc">Describe your facility</span></a>). This file
-is the model’s <em>pyAML view</em>.</p>
+is the model’s <em>pyAML view</em>. The tools take and return channel addresses; a
+pyAML script of your own finds each magnet and BPM the view holds under its
+device’s name (<code class="docutils literal notranslate"><span class="pre">SR/QF1</span></code> is <code class="docutils literal notranslate"><span class="pre">SR_QF1</span></code>; a corrector steering both planes is
+<code class="docutils literal notranslate"><span class="pre">&lt;id&gt;_h</span></code> and <code class="docutils literal notranslate"><span class="pre">&lt;id&gt;_v</span></code>), and one array per group.</p>
 <p>A render with at least one such view registers three things: the tools, the
 <code class="docutils literal notranslate"><span class="pre">pyaml-tools</span></code> skill, and the prompt section that teaches them. A render with
 no view registers none of the three.</p>

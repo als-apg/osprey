@@ -1776,7 +1776,9 @@ export.</p>
 </dd>
 <dt><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">facility</span> <span class="pre">import</span> <span class="pre">pyaml</span> <span class="pre">CONFIGURATION</span> <span class="pre">[--allow-partial]</span> <span class="pre">[--repo</span> <span class="pre">DIRECTORY]</span></code></dt><dd><p>Write a pyAML configuration as the pyaml layer’s sources under
 <code class="docutils literal notranslate"><span class="pre">facility/imported/pyaml/</span></code> and seed the limit, identity and measurement
-files that do not exist yet. <code class="docutils literal notranslate"><span class="pre">CONFIGURATION</span></code> is the configuration’s top
+files that do not exist yet. Each magnet is a device named as the configuration
+names it, magnets on one setpoint share its wiring record, and every array
+is a group. <code class="docutils literal notranslate"><span class="pre">CONFIGURATION</span></code> is the configuration’s top
 file (<code class="docutils literal notranslate"><span class="pre">.yaml</span></code>, <code class="docutils literal notranslate"><span class="pre">.yml</span></code> or <code class="docutils literal notranslate"><span class="pre">.json</span></code>); pyAML reads the files it includes
 and the lattice its simulator names relative to it. The import prints three
 groups: <code class="docutils literal notranslate"><span class="pre">mapped:</span></code>, <code class="docutils literal notranslate"><span class="pre">left</span> <span class="pre">empty:</span></code> (what the facility file holds that

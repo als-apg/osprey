@@ -1028,8 +1028,16 @@ digest the facts record carries.</p></td>
 <p><strong>pyAML.</strong> One configuration per measured model: its arrays, magnets, BPMs,
 RF plant and tools, read from the facility file and the model’s measurement
 file, beside the deck its design simulator runs on; a model solved
-<code class="docutils literal notranslate"><span class="pre">single_pass</span></code> has none. Each group role is one array, named after its group,
-or after the role when the role names several groups. A periodic model whose
+<code class="docutils literal notranslate"><span class="pre">single_pass</span></code> has none. Each corrector, quadrupole, sextupole, octupole and
+BPM the model wires is an element, named after its device id with each run of
+characters pyAML does not take replaced by <code class="docutils literal notranslate"><span class="pre">_</span></code> (<code class="docutils literal notranslate"><span class="pre">SR/QF1</span></code> is <code class="docutils literal notranslate"><span class="pre">SR_QF1</span></code>),
+and typed by its class. A device with one steering setpoint per plane is two
+magnets, <code class="docutils literal notranslate"><span class="pre">&lt;id&gt;_h</span></code> and <code class="docutils literal notranslate"><span class="pre">&lt;id&gt;_v</span></code>; a setpoint several devices share is one
+magnet per device; any other device with several strength setpoints stops the
+build. Every group holding an element is one array, named after the group; the
+array of a group one role names holds the role’s members alone, a group both
+corrector roles name also gives <code class="docutils literal notranslate"><span class="pre">&lt;group&gt;_h</span></code> and <code class="docutils literal notranslate"><span class="pre">&lt;group&gt;_v</span></code>, and a role
+naming several groups is one array named after the role. A periodic model whose
 measurement file allows <code class="docutils literal notranslate"><span class="pre">trm</span></code> or <code class="docutils literal notranslate"><span class="pre">crm</span></code> and names the instruments they read
 (<code class="docutils literal notranslate"><span class="pre">tune</span></code>, and <code class="docutils literal notranslate"><span class="pre">rf</span></code> for <code class="docutils literal notranslate"><span class="pre">crm</span></code>) gets <code class="docutils literal notranslate"><span class="pre">trm.json</span></code> or <code class="docutils literal notranslate"><span class="pre">crm.json</span></code>, the
 design response of its <code class="docutils literal notranslate"><span class="pre">quad</span></code> or <code class="docutils literal notranslate"><span class="pre">sext</span></code> group, whenever every member has a
@@ -1037,7 +1045,9 @@ finite modelled column; the tune or chromaticity correction tool that loads it
 is added only when the matrix has rank two. The build names on stderr each
 served model it gives no view (it names no deck, or has no measurement file)
 and each setpoint it leaves out, with the reason: pyAML has no magnet model
-for it, or its slices mix zero-length and thick elements.</p>
+for its calibration, no channel reference for
+its address (one holding a comma, a bracket or a space), or its slices mix
+zero-length and thick elements.</p>
 <p><strong>Simulator.</strong> The view lists every channel address of the facility and each
 served model’s status address (<code class="docutils literal notranslate"><span class="pre">addresses.json</span></code>), every model with its wiring (<code class="docutils literal notranslate"><span class="pre">variables.json</span></code>), the
 models this render serves (<code class="docutils literal notranslate"><span class="pre">served_models.json</span></code>), the seeds, the scenarios
