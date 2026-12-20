@@ -31,7 +31,7 @@ import numpy.typing as npt
 
 from osprey_connectors.simulation import _typed_arrays, series
 
-__all__ = ["WINDOW_SIGMAS", "Spot", "Window", "compose", "spot_window"]
+__all__ = ["Spot", "compose", "spot_window"]
 
 #: How many sizes to either side of its centre a spot is computed over.
 WINDOW_SIGMAS = 5.0
