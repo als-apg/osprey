@@ -4,7 +4,8 @@ The Scaffold Gallery shows the agent's artifacts and writes none of them, so
 ``web.scaffold_gallery.write_enabled`` has nothing left to switch. A deployment
 that still sets it is refused at the one parse point every profile document
 passes (``refuse_retired_spellings``), so ``osprey build`` and ``osprey
-validate`` print the same sentence: it names the key and says to delete it.
+validate`` print the same sentence: it names the key and ``osprey init
+--revalidate``, which deletes it.
 """
 
 from __future__ import annotations
@@ -31,7 +32,10 @@ KEY = "web.scaffold_gallery.write_enabled"
 
 
 def _sentence(source: str) -> str:
-    return f"{source}: `{KEY}` is retired because the scaffold gallery no longer writes; delete it."
+    return (
+        f"{source}: `{KEY}` is retired because the scaffold gallery no longer writes. "
+        "Run `osprey init --revalidate` to delete it."
+    )
 
 
 def test_the_retired_key_is_the_gallery_write_switch() -> None:
