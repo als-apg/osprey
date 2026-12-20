@@ -23,7 +23,7 @@ What the host gives
 
 **A description.** Neither toolkit's description of the machine is written by
 hand. ``osprey build`` writes both from the facility file: a pyAML
-configuration for each served model that names a deck and has a measurement
+view for each served model that names a deck and has a measurement
 file, and a device file for the Bluesky worker when the render runs a Bluesky
 lane. A change to the facility description reaches both toolkits at the next
 build, so the two do not drift apart. :doc:`facility-file` lists every view
@@ -36,20 +36,20 @@ do the same. A write from either toolkit is therefore an ordinary write:
 checked against the channel limits, verified and recorded.
 
 **Gated tools.** The agent reaches pyAML through four tools on the ``python``
-server, registered when the build wrote a pyAML configuration:
+server, registered when the build wrote a pyAML view:
 ``pyaml_measure``, ``pyaml_correct``, ``pyaml_apply`` and
 ``model_response_matrix``. It reaches Bluesky through the ``bluesky`` server,
 which a deployment enables. The tools that set hardware in motion
 (``pyaml_measure``, ``pyaml_apply``, ``queue_add``, ``queue_start``) pass the
-writes check and the approval step of the :doc:`safety-chain`; the pyAML
+writes check and the approval prompt of the :doc:`safety-chain`; the pyAML
 prompt lists every setpoint the call writes. Skills teach the agent each
 toolkit's tools.
 
 The two guests also share one **run lock**. A pyAML measurement, an applied
 correction and a Bluesky plan that writes hold the same lock on their control
-target, so one run drives a target at a time, whichever toolkit started it. A
-pyAML tool that finds the target busy is refused before it starts, and a plan
-fails before its first write is sent. :ref:`reference-guarded-run` has the
+target, so one run drives a target at a time, whichever toolkit started it. On
+a busy target ``pyaml_measure`` or ``pyaml_apply`` is refused before it
+starts, and a plan fails before its first write is sent. :ref:`reference-guarded-run` has the
 lock and what a stopped run leaves.
 
 What stays the toolkit's own
@@ -66,12 +66,6 @@ What stays the toolkit's own
      - its measurement and correction routines, on its own configuration
        format
      - its plans, RunEngine, queue server and run records
-   * - Its description
-     - ``configuration.yaml`` per measured model
-     - one device file
-   * - Its hardware access
-     - ``pyaml-cs-osprey``
-     - connector devices
    * - Through the agent
      - response matrices, dispersion and chromaticity measured; tune and
        chromaticity corrected
@@ -98,16 +92,14 @@ From a configuration to a correction
    (:doc:`/how-to/describe-your-facility`) or imports a MATLAB Middle Layer
    export (:doc:`/how-to/import-mml-export`).
 #. **Build.** ``osprey build`` makes the facility file from the sources and
-   writes the pyAML configuration from it. pyAML runs on the configuration the
-   build wrote, not on the one that was imported.
+   writes the pyAML view from it. pyAML runs on the view the build wrote,
+   not on the configuration that was imported.
 #. **Measure, or compute a correction.** ``pyaml_measure`` steps setpoints, so
    it is a write. ``pyaml_correct`` only reads: it computes a tune or
    chromaticity correction and stores it as a record, with every setpoint's
    value before and after.
 #. **Apply.** ``pyaml_apply`` writes the record's setpoints as one batch,
-   after the approval step and under the run lock. It refuses a record
-   computed on another configuration, or one whose starting setpoints the
-   machine no longer holds.
+   after the approval prompt and under the run lock.
 
 .. seealso::
 

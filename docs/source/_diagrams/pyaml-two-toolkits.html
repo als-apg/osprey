@@ -1,7 +1,7 @@
 <div class="osprey-diagram">
 <svg viewBox="0 0 960 612" role="img" aria-labelledby="pyaml-two-toolkits-title pyaml-two-toolkits-desc">
   <title id="pyaml-two-toolkits-title">pyAML and Bluesky as two toolkits on one host</title>
-  <desc id="pyaml-two-toolkits-desc">An operator asks the OSPREY agent, which reaches two toolkits through tools and skills; a tool that writes passes the writes check and the approval step. On the left is pyAML, from the light-source community, with the tools pyaml_measure, pyaml_correct, pyaml_apply and model_response_matrix. On the right is Bluesky, from the experiment-control community, with its queue and plan tools and the shipped plans orm, grid_scan and orbit_bump_sweep. Each toolkit stands on two things OSPREY provides. The first is a description written by osprey build from the facility file: a pyAML configuration per measured model, and a device file for the Bluesky worker. The second is hardware access: pyAML's control-system backend pyaml-cs-osprey, and Bluesky's connector devices. An existing pyAML configuration enters the facility description through osprey facility import pyaml. A run that writes, from either toolkit, holds one run lock per control target. Below the lock, every read and write of both toolkits goes through the OSPREY connector, which checks limits, verifies and records, and reaches the control system or the virtual accelerator.</desc>
+  <desc id="pyaml-two-toolkits-desc">An operator asks the OSPREY agent, which reaches two toolkits through tools and skills; a tool that writes passes the writes check and the approval prompt. On the left is pyAML, from the light-source community, with the tools pyaml_measure, pyaml_correct, pyaml_apply and model_response_matrix. On the right is Bluesky, from the experiment-control community, with its queue and plan tools and the shipped plans orm, grid_scan and orbit_bump_sweep. Each toolkit stands on two things OSPREY provides. The first is a description written by osprey build from the facility file: a pyAML view per measured model, and a device file for the Bluesky worker. The second is hardware access: pyAML's control-system backend pyaml-cs-osprey, and Bluesky's connector devices. An existing pyAML configuration enters the facility description through osprey facility import pyaml. A run that writes, from either toolkit, holds one run lock per control target. Below the lock, every read and write of both toolkits goes through the OSPREY connector, which checks limits, verifies and records, and reaches the control system or the virtual accelerator.</desc>
   <defs>
     <marker id="pyaml-two-toolkits-arr" viewBox="0 0 8 6" refX="7" refY="3" markerWidth="8" markerHeight="6" orient="auto-start-reverse">
       <polygon points="0,0 8,3 0,6" fill="context-stroke"/>
@@ -14,7 +14,7 @@
   <line class="e" x1="480" y1="44" x2="480" y2="58" marker-end="url(#pyaml-two-toolkits-arr)"/>
   <rect class="nb" x="40" y="60" width="880" height="52" rx="6"/>
   <text class="tn" x="480" y="83" text-anchor="middle">OSPREY agent</text>
-  <text class="ts" x="480" y="98" text-anchor="middle">tools and skills per toolkit · a tool that writes passes the writes check and the approval step</text>
+  <text class="ts" x="480" y="98" text-anchor="middle">tools and skills per toolkit · a tool that writes passes the writes check and the approval prompt</text>
   <line class="e" x1="250" y1="112" x2="250" y2="132" marker-end="url(#pyaml-two-toolkits-arr)"/>
   <line class="e" x1="710" y1="112" x2="710" y2="132" marker-end="url(#pyaml-two-toolkits-arr)"/>
 
@@ -39,7 +39,7 @@
   <text class="tn" x="130" y="309" text-anchor="middle">pyaml-cs-osprey</text>
   <text class="ts" x="130" y="324" text-anchor="middle">pyAML control-system backend</text>
   <rect class="nb-in" x="240" y="284" width="220" height="56" rx="6"/>
-  <text class="tn" x="350" y="309" text-anchor="middle">pyAML configuration</text>
+  <text class="tn" x="350" y="309" text-anchor="middle">pyAML view</text>
   <text class="ts" x="350" y="324" text-anchor="middle">written by osprey build</text>
   <rect class="nb-in" x="500" y="284" width="220" height="56" rx="6"/>
   <text class="tn" x="610" y="309" text-anchor="middle">device file</text>

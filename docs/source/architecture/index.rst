@@ -96,9 +96,9 @@ tested:
       :link-type: doc
       :shadow: md
 
-      Two toolkits, one host: what pyAML and Bluesky each get from OSPREY ---
-      a description from the facility file, hardware access through the
-      connector, gated tools --- and what stays their own.
+      What pyAML and Bluesky each get from OSPREY — a description from the
+      facility file, hardware access through the connector, gated tools — and
+      what stays their own.
 
    .. grid-item-card:: Testing
       :link: testing
