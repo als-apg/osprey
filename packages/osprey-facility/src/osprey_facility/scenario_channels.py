@@ -161,7 +161,11 @@ def _resolve(
             wrong = [
                 (address, role)
                 for address in matched
-                if (role := str(records.record("channel", address).get("role", DEFAULT_ROLE)))
+                if (
+                    role := str(
+                        (records.record("channel", address) or {}).get("role", DEFAULT_ROLE)
+                    )
+                )
                 not in fault.roles
             ]
             if wrong:

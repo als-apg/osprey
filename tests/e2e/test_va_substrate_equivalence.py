@@ -418,7 +418,7 @@ def _author_stuck_scenario(repo: Path, setpoint: str) -> None:
     """
     scenario = {
         "description": "One corrector setpoint takes writes and forwards none to the model.",
-        "channel_faults": {setpoint: "stuck"},
+        "channel_faults": {"stuck": [setpoint]},
     }
     path = (
         repo
