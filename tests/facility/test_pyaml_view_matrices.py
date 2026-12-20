@@ -55,7 +55,7 @@ def test_the_tune_correction_tool_loads_the_matrix(tmp_path: Path) -> None:
     directory, _ = write_view(tmp_path, measured_tree())
     configuration = yaml.safe_load((directory / "SR" / CONFIGURATION_FILE).read_text())
     (tool,) = [d for d in configuration["devices"] if d["name"] == "DEFAULT_TUNE_CORRECTION"]
-    assert tool["response_matrix"] == f"${{path:{TRM_FILE}}}"
+    assert tool["response_matrix"] == f"$path({TRM_FILE})"
     sr = Accelerator.load(str(directory / "SR" / CONFIGURATION_FILE))
     assert sr.design.tool.tune.response_matrix.shape == (2, 2)
 

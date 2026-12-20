@@ -231,6 +231,7 @@ def test_a_completed_orm_is_named_by_address_and_device(gated, monkeypatch):
             variables=["SR_COR1_h"],
             data_file="/exec/pyaml_measure_orm.json",
             moved=[["SCOR:H:SP", 0.25]],
+            restored=["SCOR:H:SP"],
             missing={},
         )
     )
@@ -242,6 +243,7 @@ def test_a_completed_orm_is_named_by_address_and_device(gated, monkeypatch):
     assert all(row["address"] for row in answer["rows"])
     assert answer["deltas"] == {"SCOR:H:SP": 1e-5}
     assert answer["moved"] == [{"address": "SCOR:H:SP", "device": "SR/COR1", "before": 0.25}]
+    assert answer["restored"] == ["SCOR:H:SP"]
     assert answer["missing"] == {}
     assert saved == [answer]
 
@@ -262,6 +264,7 @@ def _completed_orm_line(data_file: str, observables: list[list[str]] | None = No
         variables=["SR_COR1_h"],
         data_file=data_file,
         moved=[["SCOR:H:SP", 0.25]],
+        restored=["SCOR:H:SP"],
         missing={},
     )
 
@@ -333,6 +336,7 @@ def test_a_run_notes_its_writes_on_the_call_record(gated, monkeypatch):
             variables=["SR_COR1_h"],
             data_file="/exec/pyaml_measure_orm.json",
             moved=[["SCOR:H:SP", 0.25]],
+            restored=["SCOR:H:SP"],
             missing={},
         ),
         written_channels=["SCOR:H:SP"],
@@ -414,6 +418,7 @@ def _stopped_line(**changes: Any) -> str:
             "deltas": {"SR_COR1_h": 1e-5},
             "missing": {"orm": None},
             "moved": [["SCOR:H:SP", 0.25]],
+            "restored": [],
         }
         | changes
     )
@@ -427,7 +432,19 @@ def test_a_stopped_run_answers_what_it_did_not_measure_and_what_it_moved(gated):
     assert answer["completed"] is False
     assert answer["missing"] == {"orm": None}
     assert answer["moved"] == [{"address": "SCOR:H:SP", "device": "SR/COR1", "before": 0.25}]
+    assert answer["restored"] == [], "the setpoint is where the run stopped"
     assert "restore" not in answer
+
+
+def test_an_interrupted_run_answers_which_setpoints_it_wrote_back(gated):
+    """An interrupted bipolar orm puts its corrector back; the answer says so."""
+    gated.result = _result(_stopped_line(restored=["SCOR:H:SP"]))
+
+    answer = _call(kind="orm")
+
+    assert answer["completed"] is False
+    assert answer["moved"] == [{"address": "SCOR:H:SP", "device": "SR/COR1", "before": 0.25}]
+    assert answer["restored"] == ["SCOR:H:SP"]
 
 
 def test_a_failed_run_that_printed_its_line_answers_it_as_a_stopped_result(gated):
@@ -459,7 +476,7 @@ def test_a_killed_run_names_the_channels_it_attempted(gated, count):
     assert envelope["details"]["kind"] == "timeout"
     message = envelope["error_message"]
     assert message.startswith("The run ended before it could list its setpoints;")
-    assert "left where the run stopped" in message
+    assert "did not report which it wrote back" in message
     if count <= 20:
         assert ", ".join(channels) in message
     else:

@@ -47,6 +47,7 @@ def _orm(**changes: Any) -> dict[str, Any]:
         "variables": ["SR_COR1_h", "SR_COR1_v"],
         "data_file": "/exec/pyaml_measure_orm.json",
         "moved": [["SCOR:H:SP", 0.25]],
+        "restored": [],
         "missing": {},
     } | changes
 
@@ -105,6 +106,7 @@ def test_a_completed_chromaticity_monitor_reads_the_chromaticity():
         chromaticity=[1.5, -2.5],
         data_file="/exec/c.json",
         moved=[],
+        restored=[],
         missing={},
     )
 
@@ -124,6 +126,7 @@ def test_a_completed_scalar_kind_reads_the_field_its_plan_names():
         coupling=[0.25, -0.5],
         data_file="/exec/c.json",
         moved=[],
+        restored=[],
         missing={},
     )
 
@@ -157,6 +160,7 @@ def test_every_result_carries_what_it_moved():
     ("field", "match"),
     [
         pytest.param("moved", "has no 'moved' field", id="moved"),
+        pytest.param("restored", "has no 'restored' field", id="restored"),
         pytest.param("missing", "has no 'missing' field", id="missing"),
     ],
 )
@@ -174,6 +178,24 @@ def test_a_line_without_a_required_field_is_an_error(completed: bool, field: str
 def test_a_moved_that_is_not_address_value_pairs_is_an_error(moved: Any):
     with pytest.raises(MeasureResultError, match="moved"):
         parse_measure_result(_line(**_orm(moved=moved)), "orm", matrix=True)
+
+
+def test_a_result_names_the_moved_setpoints_that_were_written_back():
+    moved = [["SCOR:H:SP", 0.25], ["SCOR:V:SP", 0.5]]
+    line = _stopped_orm() | {"moved": moved, "restored": ["SCOR:V:SP"]}
+
+    result = parse_measure_result(_line(**line), "orm", matrix=True)
+
+    assert result["moved"] == moved
+    assert result["restored"] == ["SCOR:V:SP"]
+
+
+@pytest.mark.parametrize(
+    "restored", ["SCOR:H:SP", [1], [["SCOR:H:SP", 0.25]], ["SCOR:V:SP"]], ids=repr
+)
+def test_a_restored_that_is_not_a_list_of_moved_addresses_is_an_error(restored: Any):
+    with pytest.raises(MeasureResultError, match="restored"):
+        parse_measure_result(_line(**_orm(restored=restored)), "orm", matrix=True)
 
 
 def test_a_stopped_line_names_what_stopped_it_in_missing():
@@ -220,7 +242,10 @@ def test_a_stopped_run_with_no_partial_column_names_the_kind():
     }
 
     result = parse_measure_result(
-        _line(**stopped, moved=[]), "chromaticity_monitor", matrix=False, scalar="chromaticity"
+        _line(**stopped, moved=[], restored=[]),
+        "chromaticity_monitor",
+        matrix=False,
+        scalar="chromaticity",
     )
 
     assert result["missing"] == {"chromaticity_monitor": "the tune readback went away"}
@@ -400,6 +425,12 @@ def test_moved_is_labelled_by_address_and_device(render: Path):
         {"address": "RF:SP", "device": "SR/CAV", "before": "nan"},
         {"address": "NOT:A:CHANNEL", "device": None, "before": 1.0},
     ]
+
+
+def test_restored_stays_a_list_of_addresses(render: Path):
+    result = _orm(moved=[["SCOR:H:SP", 0.25], ["RF:SP", 5.0e8]], restored=["RF:SP"])
+
+    assert label_result(result, _labels(render))["restored"] == ["RF:SP"]
 
 
 def test_a_refusal_is_labelled_unchanged(render: Path):

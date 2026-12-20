@@ -127,10 +127,12 @@ finite number refuses the measurement.
 Every write of one measurement runs under the control target's run lock:
 
 - A second read-write run on the target is refused while the measurement runs.
-- A measurement that stops part-way, fails or is interrupted leaves each
-  setpoint where it stopped.
+- An interrupted bipolar ``orm`` or ``dispersion`` writes the setpoint it was
+  stepping back to its value before the measurement. Any other measurement
+  that stops part-way or fails leaves each setpoint where it stopped.
 - After such a stop, the result's ``moved`` lists each setpoint whose write may
-  have gone out, an unknown outcome included, with its value before the call.
+  have gone out, an unknown outcome included, with its value before the call,
+  and ``restored`` names those written back to that value.
   The ``pyaml-tools`` skill tells the agent to report these setpoints to the
   operator.
 - A measurement that reaches the execution timeout is killed like any other

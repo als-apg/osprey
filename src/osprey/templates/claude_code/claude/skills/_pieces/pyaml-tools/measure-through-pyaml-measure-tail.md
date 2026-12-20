@@ -22,7 +22,7 @@
 
 - `rows` and `columns` name each reading and each stepped setpoint by its address and device id; `deltas` gives each step by address, or by array name for a group.
 - The matrix is in the file `data_file` names and in the artifact `artifact_id` names; the result carries its `shape`, never the matrix.
-- A result with `completed` false stopped part-way: report every entry of `moved` (address, device, value before the call) to the operator; those setpoints are where the run left them.
+- A result with `completed` false stopped part-way: report every entry of `moved` (address, device, value before the call) to the operator. `restored` lists the addresses written back to that value; say so for each, and that every other one is where the run left it.
 - A measurement that reaches the execution timeout is killed: its error names only the channels it attempted, without their values before the call. Read them and report them to the operator.
 - `missing` names what was not measured with the run's text: name every entry to the operator (see the Partial answers rule).
 

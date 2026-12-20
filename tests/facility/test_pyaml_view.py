@@ -67,7 +67,7 @@ def test_a_periodic_model_references_its_lattice_beside_the_configuration(
     assert simulator == {
         "type": "pyaml.lattice.simulator",
         "name": "design",
-        "lattice": f"${{path:{LATTICE_FILE}}}",
+        "lattice": f"$path({LATTICE_FILE})",
     }
     deck = tmp_path / "facility" / "simulation" / "decks" / "sr.json"
     lattice = (directory / "SR" / LATTICE_FILE).read_text(encoding="utf-8")
@@ -99,8 +99,10 @@ def test_no_file_is_included_and_every_path_reference_is_written(tmp_path: Path)
     directory, _ = write_view(tmp_path, measured_tree())
     for model in ("SR", "LINE"):
         text = (directory / model / CONFIGURATION_FILE).read_text(encoding="utf-8")
-        assert "${file:" not in text
-        for target in re.findall(r"\$\{path:([^}]+)\}", text):
+        assert "$include(" not in text
+        targets = re.findall(r"\$path\(([^)]+)\)", text)
+        assert targets or model == "LINE", "the ring names its lattice"
+        for target in targets:
             assert (directory / model / target).is_file(), target
 
 

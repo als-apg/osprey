@@ -39,6 +39,8 @@ Result line fields (JSON object):
 * ``moved``: ``[address, before]`` for every setpoint the call moved, in
   first-write order, with the value it held before the call; a non-finite
   value is spelled as Python spells it (``"nan"``, ``"inf"``, ``"-inf"``);
+* ``restored``: the addresses of ``moved`` whose last write put that value
+  back; every other one is where the run left it;
 * a magnet-group or RF fit: ``deltas`` (the step of each variable:
   integrated strength for a magnet or a group, Hz for the RF) and
   ``delta_limited_by`` (the setpoint whose ``max_step`` bounded a step, or
@@ -573,6 +575,7 @@ def main():
         result.update(
             completed=False,
             moved=pairs(getattr(exc, "moved_setpoints", None) or {}),
+            restored=list(getattr(exc, "restored_setpoints", None) or ()),
             missing=missing(variables, recorder, first_line(exc)),
         )
         print(RESULT_TAG, json.dumps(result), flush=True)
@@ -580,6 +583,7 @@ def main():
 
     result["completed"] = run.completed
     result["moved"] = pairs(run.moved)
+    result["restored"] = list(run.restored)
     if not run.completed:
         result["missing"] = missing(variables, recorder, None)
         print(RESULT_TAG, json.dumps(result), flush=True)

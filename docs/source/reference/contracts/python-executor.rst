@@ -87,8 +87,10 @@ tools to the ``python`` server. A render without one registers none of them.
 -----------------
 
 Steps setpoints on the control target through pyAML. pyAML puts each stepped
-knob back within the measurement; a run that stops, fails or is interrupted
-leaves each setpoint where it stopped. Every
+knob back within the measurement, and an interrupted bipolar ``orm`` or
+``dispersion`` writes the setpoint it was stepping back to its value before the
+measurement. Any other run that stops or fails, and every killed run, leaves
+each setpoint where it stopped. Every
 call for a kind the model's measurement file lists asks for approval at the
 switch's *asked* position; any other call reaches the tool unasked and is
 refused there. With writes off it is denied like every write tool.
@@ -153,14 +155,16 @@ step is refused.
 
 The run starts only on the view the build recorded and the approval record
 names (``approved_view_sha256``), and every write runs under the target's run
-lock; nothing is written back. The result
+lock. The result
 names every row, column and step by address and device id and carries the
 view's ``sha256``, the ``shape``, ``data_file`` and ``artifact_id``. The file
 saved is the one the run left in its own execution folder under the script's
 fixed name; a run that names any other file saves nothing, answers
 ``data_file`` as ``null`` and says why in ``data_file_refused``. Every result
 carries ``moved``, each setpoint the call moved as ``{address, device, before}``
-with its value before the call, and ``missing``: ``{}`` for a completed run;
+with its value before the call, ``restored``, the addresses of ``moved`` whose
+last write put that value back (every other one is where the run left it), and
+``missing``: ``{}`` for a completed run;
 for a stopped run each setpoint address not measured, or the kind when none is
 left, mapped to the first line of what stopped the run, or ``null`` when
 nothing raised (see

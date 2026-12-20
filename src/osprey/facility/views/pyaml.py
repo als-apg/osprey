@@ -17,7 +17,7 @@ that names a deck and has a ``simulation/measurement/<model>.yaml``::
                          and each measurement kind's tool section, written by
                          the kind's declaration (:mod:`osprey_facility.kinds`)
     lattice.json         the design simulator's lattice, referenced as
-                         ``${path:lattice.json}``: the model's deck with each
+                         ``$path(lattice.json)``: the model's deck with each
                          corrector the view drives carrying its kick as the
                          dipole polynomials pyAML reads, as the model's engine
                          writes it
@@ -246,7 +246,7 @@ def _yaml_text(body: Mapping[str, Any]) -> str:
 
 
 def _path_reference(target: str) -> str:
-    return f"${{path:{target}}}"
+    return f"$path({target})"
 
 
 def _reference(address: str, unit: str | None, *, readback: str | None = None) -> str:

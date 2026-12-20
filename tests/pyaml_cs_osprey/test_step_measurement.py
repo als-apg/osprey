@@ -5,7 +5,8 @@ by a fake connector whose readings follow a small linear model of its setpoints:
 orbit from the correctors and the RF frequency, tunes from the quadrupoles,
 chromaticity from the sextupoles. A completed run measures that model; a stopped
 run leaves the stepped knob where it stopped and lists it with its value before
-the call.
+the call. pyAML's own bipolar ``orm`` and ``dispersion`` put the setpoint they
+were stepping back when they are stopped, and the run says so.
 """
 
 from __future__ import annotations
@@ -326,6 +327,8 @@ class TestEveryPath:
             assert connector.setpoints() != _home(), "the stepped knob is left where it stopped"
         first, _value = connector.puts[0]
         assert run.moved[first] == pytest.approx(SETPOINTS[first])
+        # Only the RF step the monitor put back is reported as written back.
+        assert run.restored == (("RF:freq",) if kind == "crm" else ())
         assert measurement._callback is None
 
     @pytest.mark.usefixtures("connector")
@@ -356,6 +359,133 @@ class TestEveryPath:
         assert all("idx" in data for data in steps)
         if kind in ("trm", "crm"):
             assert all("group" in data for data in steps)
+
+
+#: The model machine's configuration with pyAML's own orm and dispersion tools.
+BIPOLAR_CONFIG: dict[str, Any] = {
+    **CONFIG,
+    "arrays": [
+        *CONFIG["arrays"],
+        {"type": "pyaml.arrays.magnet", "name": "HCorr", "elements": ["HCM_001"]},
+        {"type": "pyaml.arrays.magnet", "name": "VCorr", "elements": ["VCM_001"]},
+    ],
+    "devices": [
+        *CONFIG["devices"],
+        {
+            "type": "pyaml.tuning_tools.orbit_response_matrix",
+            "name": "DEFAULT_ORBIT_RESPONSE_MATRIX",
+            "bpm_array_name": "BPM",
+            "hcorr_array_name": "HCorr",
+            "vcorr_array_name": "VCorr",
+            "corrector_delta": 1.0e-4,
+        },
+        {
+            "type": "pyaml.tuning_tools.dispersion",
+            "name": "DEFAULT_DISPERSION",
+            "bpm_array_name": "BPM",
+            "rf_plant_name": "RF",
+            "frequency_delta": 100.0,
+        },
+    ],
+}
+
+#: pyAML's bipolar tool per kind, and the setpoint it steps first.
+BIPOLAR: dict[str, tuple[str, str]] = {
+    "orm": ("DEFAULT_ORBIT_RESPONSE_MATRIX", "HCM_001:sp"),
+    "dispersion": ("DEFAULT_DISPERSION", "RF:freq"),
+}
+
+
+@pytest.fixture(scope="module")
+def bipolar_sr() -> Accelerator:
+    return Accelerator.from_dict(json.loads(json.dumps(BIPOLAR_CONFIG)))
+
+
+@pytest.mark.parametrize("kind", list(BIPOLAR))
+class TestInterruptedBipolar:
+    """pyAML's bipolar orm and dispersion put the stepped setpoint back when stopped."""
+
+    def test_a_completed_run_reports_every_setpoint_written_back(
+        self, kind: str, bipolar_sr: Accelerator, connector: ModelConnector
+    ) -> None:
+        tool = bipolar_sr.live.tool.get(BIPOLAR[kind][0])
+
+        run = run_tool(tool.measure)
+
+        assert run.completed is True
+        assert connector.setpoints() == _home()
+        assert run.moved, "the run stepped the machine"
+        assert run.restored == tuple(run.moved)
+
+    def test_a_callback_stop_puts_the_stepped_setpoint_back_and_reports_it(
+        self, kind: str, bipolar_sr: Accelerator, connector: ModelConnector
+    ) -> None:
+        name, stepped = BIPOLAR[kind]
+        stopped_after: list[int] = []
+        displaced: list[dict[str, float]] = []
+
+        def stop_once_moved(action: Action, _data: dict[str, Any]) -> bool:
+            if action is Action.APPLY and connector.puts and not stopped_after:
+                stopped_after.append(len(connector.puts))
+                displaced.append(connector.setpoints())
+                return False
+            return True
+
+        tool = bipolar_sr.live.tool.get(name)
+        run = run_tool(tool.measure, callback=stop_once_moved)
+
+        assert run.completed is False
+        assert displaced[0][stepped] != pytest.approx(SETPOINTS[stepped], rel=0, abs=1e-9), (
+            "the setpoint was off its starting value when the run was stopped"
+        )
+        assert connector.puts[stopped_after[0] :] == [
+            (stepped, pytest.approx(SETPOINTS[stepped], rel=0, abs=1e-9))
+        ], "the one write after the stop puts the stepped setpoint back"
+        assert connector.setpoints() == _home()
+        assert run.moved == {stepped: pytest.approx(SETPOINTS[stepped])}
+        assert run.restored == (stepped,)
+        assert tool._callback is None
+
+    def test_a_ctrl_c_puts_the_stepped_setpoint_back_and_the_interrupt_carries_it(
+        self, kind: str, bipolar_sr: Accelerator, connector: ModelConnector
+    ) -> None:
+        name, stepped = BIPOLAR[kind]
+        connector.on_put = lambda _address: _run.request_abort()
+
+        with pytest.raises(KeyboardInterrupt) as info:
+            run_tool(bipolar_sr.live.tool.get(name).measure)
+
+        assert connector.setpoints() == _home()
+        assert info.value.moved_setpoints == {  # type: ignore[attr-defined]
+            stepped: pytest.approx(SETPOINTS[stepped])
+        }
+        assert info.value.restored_setpoints == (stepped,)  # type: ignore[attr-defined]
+
+    def test_a_write_back_that_fails_is_not_reported_as_written_back(
+        self, kind: str, bipolar_sr: Accelerator, connector: ModelConnector
+    ) -> None:
+        name, stepped = BIPOLAR[kind]
+        real_put = connector._put
+
+        def stop_once_moved(action: Action, _data: dict[str, Any]) -> bool:
+            if action is Action.APPLY and connector.puts:
+
+                def failing(_address: str, _value: Any) -> None:
+                    raise RuntimeError("the channel dropped")
+
+                connector._put = failing  # type: ignore[method-assign]
+                return False
+            return True
+
+        try:
+            with pytest.raises(Exception) as info:
+                run_tool(bipolar_sr.live.tool.get(name).measure, callback=stop_once_moved)
+        finally:
+            connector._put = real_put  # type: ignore[method-assign]
+
+        assert stepped in info.value.moved_setpoints  # type: ignore[attr-defined]
+        assert info.value.restored_setpoints == ()  # type: ignore[attr-defined]
+        assert connector.setpoints() != _home(), "the stepped setpoint stayed where it stopped"
 
 
 class TestCalls:

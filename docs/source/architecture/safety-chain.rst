@@ -362,7 +362,7 @@ script, a plan or a cell that stops half way leaves the machine where it stopped
 run* adds a lock around a run's writes. A run, which owns its target for a stretch of many
 writes, takes it; a single write does not. Three kinds of run take part: Python the agent
 wrote and a pyAML tool, both in the executor's sandbox, and a Bluesky plan that writes.
-Nothing puts back what any path moved.
+The lock puts back nothing a path moved.
 
 **One run per machine.** A read-write Python run and a pyAML tool run each hold a lock on
 their control target for as long as they run, from whichever terminal, job or container of
@@ -374,11 +374,12 @@ refused this way fails, and its queue stops. The lock is between these three kin
 only; it keeps no channel write, cell, panel write or optimizer run off the machine. A plan
 on an external-worker lane takes no lock.
 
-**What a stopped tool leaves.** Nothing is written back. A pyAML tool that stops, fails or is
-interrupted leaves the machine where it stopped, and its result lists each setpoint it moved
-with its value before the call; a run killed outright, at its time limit or otherwise, lists
-only the channels it attempted. :ref:`reference-guarded-run` has the lock and what a run
-reports.
+**What a stopped tool leaves.** OSPREY writes nothing back. An interrupted bipolar ``orm`` or
+``dispersion`` measurement writes the setpoint it was stepping back itself; any other pyAML
+tool that stops or fails leaves the machine where it stopped. The result lists each setpoint
+the tool moved with its value before the call and names those written back; a run killed
+outright, at its time limit or otherwise, lists only the channels it attempted.
+:ref:`reference-guarded-run` has the lock and what a run reports.
 
 .. _architecture-safety-chain-shared:
 

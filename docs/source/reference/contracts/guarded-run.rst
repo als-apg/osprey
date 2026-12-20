@@ -298,12 +298,17 @@ A killed or failed tool leaves setpoints where they stopped; the result lists
 them with their old values.
 
 - The lock records and restores nothing.
-- A run that is killed, fails or is interrupted leaves every setpoint where it
-  stopped, as the MATLAB Middle Layer and pyAML do.
+- A run that is killed or fails leaves every setpoint where it stopped. So does
+  an interrupted one, with one exception that is pyAML's own: an interrupted
+  bipolar ``orm`` or ``dispersion`` writes the corrector or the RF frequency it
+  was stepping back to its value before the measurement.
 - ``pyaml_measure`` and ``pyaml_apply`` list in their result every setpoint
   whose write may have gone out, a write whose outcome is unknown included,
   with its value before the call (``moved``), whether the run completed,
   stopped or failed.
+- ``pyaml_measure`` also names the setpoints of ``moved`` whose last write put
+  that value back (``restored``). A write back that raised, or whose outcome is
+  unknown, is not named.
 - A run killed outright cannot list values, and its failure names the channels
   it attempted. That includes a run that reaches the execution timeout:
   nothing stops a tool early to leave time for a report, so it is killed like
