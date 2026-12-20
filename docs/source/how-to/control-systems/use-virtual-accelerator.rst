@@ -840,7 +840,8 @@ container.
 A waveform whose seed states ``stream`` is posted at its rate by the container
 alone. In process, with or without ``evolve``, it holds its value, a
 subscription to it fires when the value changes, and a channel that ``counts``
-it reads 0.
+it reads 0. One whose seed states ``frame`` reads, in process, the picture of
+the grid point of its rate before the read.
 
 .. _va-state-ladder:
 
