@@ -260,7 +260,8 @@ The config block
          ``agent/context/<user>/extra.md``. Only that person's sessions read
          it, and it needs no :ref:`person file <multi-user-person-file>`; a
          shared login cannot have one, and the build says to put that text in
-         the shared baseline instead. A change to it takes effect at the next
+         the shared baseline instead. It holds nothing private, since other
+         sessions can open the file. A change to it takes effect at the next
          rebuild.
 
          Beside those directories sits ``agent/context/base.md`` — the shared
