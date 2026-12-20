@@ -1305,7 +1305,10 @@ takes its own settings under ``kind_blocks.<kind>``.
 A model solved in a single pass allows only the kinds that run single pass;
 of the shipped ones, ``orm`` alone. A group plays one role;
 only ``hcor`` and ``vcor`` may name the same group. A role naming several
-groups is one pyAML array named after the role. The tools
+groups is one pyAML array named after the role. The build stops on a magnet
+role naming a setpoint whose device is no corrector, quadrupole, sextupole or
+octupole (a device stating no class is a corrector when its setpoint steers a
+plane), and on the ``bpm`` role naming a device that is no BPM. The tools
 that run these measurements are in :doc:`pyaml/index`.
 
 Scenarios

@@ -61,11 +61,12 @@ def _shared_corrector_group() -> dict[str, Any]:
 def test_one_group_named_for_both_planes_is_two_plane_arrays(tmp_path: Path) -> None:
     configuration = _configuration(tmp_path, _shared_corrector_group(), "LINE")
     arrays = {array["name"]: array for array in configuration["arrays"]}
-    assert list(arrays) == ["LINE_BPM", "LINE_HCM_h", "LINE_HCM_v", "LINE_Q"]
+    assert list(arrays)[:4] == ["LINE_BPM", "LINE_HCM_h", "LINE_HCM_v", "LINE_Q"]
     horizontal = arrays["LINE_HCM_h"]["elements"]
     vertical = arrays["LINE_HCM_v"]["elements"]
-    assert horizontal == ["LCOR:H:SP"]
-    assert vertical == ["LCOR:V:SP"]
+    assert horizontal == ["LINE_COR1_h"]
+    assert vertical == ["LINE_COR1_v"]
+    assert arrays["LINE_HCM"]["elements"] == ["LINE_COR1_h", "LINE_COR1_v"]
     assert not set(horizontal) & set(vertical)
     assert {arrays[name]["type"] for name in ("LINE_HCM_h", "LINE_HCM_v")} == {
         "pyaml.arrays.magnet"
@@ -79,7 +80,7 @@ def test_array_members_follow_the_devices_s_order(tmp_path: Path) -> None:
     arrays = {a["name"]: a for a in _configuration(tmp_path, measured_tree(), "SR")["arrays"]}
     assert len(arrays) == len(SR_GROUPS)
     assert arrays["SR_BPM"]["elements"] == ["SR_BPM1"]
-    assert arrays["SR_Q"]["elements"] == ["QD:SP", "QF:SP"]
+    assert arrays["SR_Q"]["elements"] == ["SR_QD", "SR_QF"]
 
 
 def test_a_role_naming_several_groups_is_one_array_named_after_the_role(tmp_path: Path) -> None:
@@ -92,12 +93,13 @@ def test_a_role_naming_several_groups_is_one_array_named_after_the_role(tmp_path
     tree["simulation/measurement/SR.yaml"]["groups"]["quad"] = ["SR/QF", "SR/QD"]
     configuration = _configuration(tmp_path, tree, "SR")
     arrays = {array["name"]: array for array in configuration["arrays"]}
-    assert list(arrays) == ["SR_BPM", "quad"]
+    assert list(arrays) == ["SR_BPM", "quad", "SR_Q", "SR_QD", "SR_QF"]
     assert arrays["quad"] == {
         "type": "pyaml.arrays.magnet",
         "name": "quad",
-        "elements": ["QD:SP", "QF:SP"],
+        "elements": ["SR_QD", "SR_QF"],
     }
+    assert arrays["SR_QF"]["elements"] == ["SR_QF"]
     assert _tools(configuration)["DEFAULT_TUNE_RESPONSE_MATRIX"]["quad_array_name"] == "quad"
 
 

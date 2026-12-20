@@ -210,7 +210,7 @@ def _script(args: MeasureArgs, approved_view_sha256: str | None) -> MeasureScrip
     if args.correctors is not None:
         mapping = view_names(FacilityRecords(document), args.model)
         try:
-            names = [mapping.magnet_name(address) for address in args.correctors]
+            names = [name for address in args.correctors for name in mapping.magnet_names(address)]
         except UnmappedName as exc:
             _refuse(str(exc), f"Use the corrector setpoints of {args.model}'s pyAML view.")
     waits = {key: measurement.get(key, default) for key, default in _SETTLE_KEYS.items()}
