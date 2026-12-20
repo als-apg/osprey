@@ -197,7 +197,7 @@ The config block
          read-only, so a hastily added user lands on the safe side; an entry with
          an explicit ``tier`` picks it, and an optional ``display_name``
          becomes that user's browser tab title and the name their sessions
-         are told they work for. An entry may name a **role**
+         are told at start. An entry may name a **role**
          instead of a tier — one mapping written once rather than a tier
          pinned per user, and the half a single sign-on provider's groups can
          decide; see :ref:`multi-user-role-from-sso`. Behind a login wall an
@@ -257,12 +257,11 @@ The config block
          entry under ``config:`` in ``profile.yml`` — and rebuild. A roster change
          made directly in the built ``build/config.yml`` deploys, but the next
          build overwrites it. An operator's own text goes in
-         ``agent/context/<user>/extra.md``. Only that person's sessions read
-         it, and it needs no :ref:`person file <multi-user-person-file>`; a
-         shared login cannot have one, and the build says to put that text in
-         the shared baseline instead. It holds nothing private, since other
-         sessions can open the file. A change to it takes effect at the next
-         rebuild.
+         ``agent/context/<user>/extra.md``, and only that person's sessions
+         read it. Other sessions can still open the file, so put nothing
+         private in it. A shared login cannot have such a text; the build says
+         to put it in the shared baseline instead. A change to it takes effect
+         at the next rebuild.
 
          Beside those directories sits ``agent/context/base.md`` — the shared
          baseline every terminal's text starts from. ``osprey init``
