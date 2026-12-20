@@ -139,6 +139,7 @@ def test_text_for_a_shared_login_goes_into_the_shared_base(tmp_path, login):
 
     assert f"is text for {login!r}, a shared login" in refusal
     assert "\n  Move the text into agent/context/base.md" in refusal
+    assert f"agent/rules/ whose frontmatter says `logins: [{login}]`" in refusal
     assert "users/" not in refusal
 
 

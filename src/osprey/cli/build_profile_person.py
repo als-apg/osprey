@@ -504,7 +504,9 @@ def person_context_errors(
                 f"{text} is text for {name!r}, a shared login several people open; a "
                 f"shared login has no person file, and per-user text is built only into "
                 f"a person's own render.\n  Move the text into {base}, the shared base "
-                f"every web-terminal login reads, and delete {text}."
+                f"every web-terminal login reads, or into a file under agent/rules/ "
+                f"whose frontmatter says `logins: [{name}]` when only this login "
+                f"should read it, and delete {text}."
             )
         elif kind == "person":
             errors.append(
