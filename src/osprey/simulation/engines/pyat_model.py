@@ -89,6 +89,7 @@ from typing import TYPE_CHECKING, Any
 import at
 import numpy as np
 from lume.actions import ReadOnlyActionMixin, WritableActionMixin
+from lume.exceptions import ReadOnlyError
 from lume.variables import ConfigEnum, ScalarVariable
 from lume_pyat.actions import ElementBinding, PyATWritableScalarVariable
 from lume_pyat.exceptions import UnknownElementError
@@ -487,12 +488,17 @@ def _check_readbacks(channels: Iterable[Variable], planes: int, solve: str) -> N
 
 
 def _check_sums(channels: Iterable[Variable]) -> dict[str, CalibratedSetpoint]:
-    """The sum inputs among ``channels``, by address, each term naming a written record.
+    """The setpoints the model adds up, by name, each input naming a written channel.
+
+    Every setpoint but one that follows its own channel
+    (:attr:`CalibratedSetpoint.follows_its_own_channel`), which has nothing
+    to add up.
 
     Raises:
-        ValueError: a term's address or address weight is no settable
-            variable among ``channels``, or names a setpoint that sums inputs
-            of its own.
+        ValueError: an input's address or address weight is no settable
+            variable among ``channels``, or names another setpoint that sums
+            inputs: such a name is the channel written to it and the sum its
+            elements take, and the input would say neither.
     """
     channels = list(channels)
     written = {
@@ -503,17 +509,21 @@ def _check_sums(channels: Iterable[Variable]) -> dict[str, CalibratedSetpoint]:
     sums = {
         variable.name: variable
         for variable in channels
-        if isinstance(variable, CalibratedSetpoint) and variable.sum_terms
+        if isinstance(variable, CalibratedSetpoint) and not variable.follows_its_own_channel
     }
     for name, setpoint in sums.items():
-        for term in setpoint.sum_terms:
-            named = [("sums", term.address)]
-            if isinstance(term.weight, str):
-                named.append(("weighs a term by", term.weight))
+        for entry in setpoint.inputs:
+            named = [("sums", entry.address)]
+            if isinstance(entry.weight, str):
+                named.append(("weighs an input by", entry.weight))
+            if entry.address == name:
+                # The channel of the setpoint's own name, which it is written
+                # through; a weight naming it is checked like any other.
+                del named[0]
             for verb, address in named:
                 if address not in written:
                     raise ValueError(
-                        f"{name} {verb} {address}, which is no written record of the model; "
+                        f"{name} {verb} {address}, which is no written channel of the model; "
                         "wire it as a setpoint of the same model"
                     )
                 if address in sums:
@@ -666,6 +676,26 @@ class PyATLatticeModel(LUMEPyATModel):
             if element_misalignments is None
             else {name: dict(kwargs) for name, kwargs in element_misalignments.items()}
         )
+        # Set before the base class builds, which records the start values
+        # through _declared_defaults.
+        #: The setpoints the model adds up, by name
+        #: (:attr:`CalibratedSetpoint.inputs`).
+        self._sums: dict[str, CalibratedSetpoint] = sums
+        #: Per sum, every address a write of which moves it: its inputs and
+        #: its address weights.
+        self._moves: dict[str, frozenset[str]] = {
+            name: frozenset(
+                address
+                for entry in setpoint.inputs
+                for address in (entry.address, entry.weight)
+                if isinstance(address, str)
+            )
+            for name, setpoint in sums.items()
+        }
+        #: The sums that are no channel: read as the sum, written by no name.
+        self._sum_only: frozenset[str] = frozenset(
+            name for name, setpoint in sums.items() if not setpoint.is_channel
+        )
         simulator: PyATSimulator
         if solve == SINGLE_PASS:
             simulator = SinglePassSimulator(
@@ -707,9 +737,6 @@ class PyATLatticeModel(LUMEPyATModel):
         self._knobs: dict[str, EnergyVariable] = {
             variable.name: variable for variable in channels if isinstance(variable, EnergyVariable)
         }
-        #: The sum inputs, by address: setpoints whose elements take their own
-        #: value plus their terms (:attr:`CalibratedSetpoint.sum_terms`).
-        self._sums: dict[str, CalibratedSetpoint] = sums
         self._optics_memo: _OpticsMemo | None = None
         self._chromaticity_memo: _ChromaticityMemo | None = None
 
@@ -762,22 +789,26 @@ class PyATLatticeModel(LUMEPyATModel):
         calibration first, whatever order the mapping gives. Each part keeps
         its own order.
 
-        A batch naming a sum input, one of its terms' inputs or an address
-        weight writes the sum's elements with the sum (:meth:`_sum`) of the
-        values the batch leaves, in the same solve; the sum input keeps what
-        was written to it.
+        A batch naming an input or an address weight of a sum writes the
+        sum's elements with the sum (:meth:`_sum`) of the values the batch
+        leaves, in the same solve. A sum that is a channel keeps what was
+        written to it; one that is none holds nothing.
+
+        Raises:
+            ReadOnlyError: the batch names a sum that is no channel. Nothing
+                is written.
         """
+        for name in values:
+            if name in self._sum_only:
+                inputs = ", ".join(entry.address for entry in self._sums[name].inputs)
+                raise ReadOnlyError(
+                    f"{name} is the weighted sum of its inputs and takes no write of its own; "
+                    f"write {inputs}"
+                )
         faults = {name: value for name, value in values.items() if name in self._fault_names}
         rest = {name: value for name, value in values.items() if name not in self._fault_names}
-        sums = getattr(self, "_sums", {})
         touched = [
-            name
-            for name, setpoint in sums.items()
-            if name in values
-            or any(
-                term.address in values or (isinstance(term.weight, str) and term.weight in values)
-                for term in setpoint.sum_terms
-            )
+            name for name, addresses in self._moves.items() if not addresses.isdisjoint(values)
         ]
         if not touched:
             super()._set({**faults, **rest})
@@ -786,15 +817,37 @@ class PyATLatticeModel(LUMEPyATModel):
         totals = {name: self._sum(name, held) for name in touched}
         super()._set({**faults, **rest, **totals})
         for name in touched:
-            self._inputs[name] = held[name]
+            if name in self._sum_only:
+                del self._inputs[name]
+            else:
+                self._inputs[name] = held[name]
 
     def _sum(self, name: str, held: Mapping[str, Any]) -> float:
-        """What the elements of sum input ``name`` take: its value plus each weighted term."""
-        total = float(held[name])
-        for term in self._sums[name].sum_terms:
-            weight = held[term.weight] if isinstance(term.weight, str) else term.weight
-            total += float(weight) * float(held[term.address])
-        return total
+        """What the elements of sum ``name`` take: each input's held value times its weight."""
+        shares = [
+            float(held[entry.weight] if isinstance(entry.weight, str) else entry.weight)
+            * float(held[entry.address])
+            for entry in self._sums[name].inputs
+        ]
+        return sum(shares[1:], start=shares[0])
+
+    def _declared_defaults(self) -> dict[str, float]:
+        """Every written channel's start value; a sum that is no channel states none."""
+        return {
+            name: float(variable.default_value)  # type: ignore[attr-defined]
+            for name, variable in self._supported_variables.items()
+            if isinstance(variable, WritableActionMixin) and name not in self._sum_only
+        }
+
+    def _require_settable(self, name: str) -> Variable:
+        """The variable a batch may write: a channel, or a sum the model hands its value.
+
+        A sum that is no channel is read-only to every caller; :meth:`_set`
+        refuses a batch naming one and is the only writer of its elements.
+        """
+        if name in self._sum_only:
+            return self._require_variable(name)
+        return super()._require_settable(name)
 
     # -- the optics arrays, which bind no element and are read on demand ----
 
@@ -836,7 +889,8 @@ class PyATLatticeModel(LUMEPyATModel):
         wanted.update(
             readback.source for readback in readbacks.values() if readback.source in PLANE_OPTICS
         )
-        if not wanted and not readbacks:
+        summed = self._sum_only.intersection(names)
+        if not wanted and not readbacks and not summed:
             return super()._get(names)
         arrays: dict[str, np.ndarray] = {}
         if not LINEAR_OPTICS.isdisjoint(wanted):
@@ -844,7 +898,11 @@ class PyATLatticeModel(LUMEPyATModel):
         if CHROMATICITY in wanted:
             arrays[CHROMATICITY] = self._chromaticity()
         cached = super()._get(
-            [name for name in names if name not in wanted and name not in readbacks]
+            [
+                name
+                for name in names
+                if name not in wanted and name not in readbacks and name not in summed
+            ]
         )
         values: dict[str, Any] = {}
         for name in names:
@@ -852,6 +910,8 @@ class PyATLatticeModel(LUMEPyATModel):
                 values[name] = arrays[name].copy()
             elif name in readbacks:
                 values[name] = self._readback(readbacks[name], arrays)
+            elif name in summed:
+                values[name] = self._sum(name, self._inputs)
             else:
                 values[name] = cached[name]
         return values
@@ -872,9 +932,10 @@ class PyATLatticeModel(LUMEPyATModel):
                 return self._knobs[readback.source].readback_through(held, readback.calibration)
             return held
         setpoint = self._setpoints[readback.source]
-        value = self._inputs[readback.source]
         if readback.source in self._sums:
             value = self._sum(readback.source, self._inputs)
+        else:
+            value = self._inputs[readback.source]
         if readback.calibration is not None:
             return setpoint.readback_through(self.simulator, value, readback.calibration)
         return setpoint.readback(value)
