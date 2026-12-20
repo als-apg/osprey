@@ -216,15 +216,13 @@ def test_pyaml_loads_a_view_with_an_octupole_and_a_mixed_array(tmp_path: Path) -
     assert sr.design.get_array("SR_OCT").names() == ["SR_OCT1"]
 
 
-def test_a_magnet_device_pyaml_has_no_magnet_for_is_left_out_with_a_note(
+def test_a_device_of_a_class_pyaml_has_no_magnet_for_is_no_element(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """A dipole is outside what the view holds, as a valve is: nothing is left out to name."""
     devices = _devices(tmp_path, _with_octupole(measured_tree(), "Dipole"), "SR")
     assert "SR_OCT1" not in devices
-    assert (
-        "view pyaml: SR has 1 wired magnet device of a class pyAML has no magnet for, "
-        "left out: SR/OCT1"
-    ) in capsys.readouterr().err
+    assert "OCT1" not in capsys.readouterr().err
 
 
 def _renamed(value: Any, old: str, new: str) -> Any:

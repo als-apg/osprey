@@ -48,7 +48,7 @@ from __future__ import annotations
 
 import copy
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -58,7 +58,6 @@ from osprey.facility.views.facts import CONFIGURATION_FILE, PYAML_DIR
 from osprey_facility import TEXTURE, source_tree
 from osprey_facility.measurement_groups import (
     GROUP_ROLES,
-    device_order,
     measurement_groups,
     tune_references,
     wiring,
@@ -115,7 +114,6 @@ _PLANES: dict[str, str] = {kind: plane for plane, kind in _STEERING.items()}
 #: The device class every corrector descends from, and the one every BPM does.
 _CORRECTOR_CLASS = "Corrector"
 _BPM_CLASS = "BeamPositionMonitor"
-_MAGNET_CLASS = "Magnet"
 
 ACCELERATOR_TYPE = "pyaml.accelerator"
 SIMULATOR_TYPE = "pyaml.lattice.simulator"
@@ -465,6 +463,16 @@ def _bound(limit: Mapping[str, Any], key: str, default: float) -> float:
     return float(value)
 
 
+def _device_order(records: FacilityRecords, members: Iterable[str]) -> list[str]:
+    """``members`` once each in ``(s, id)`` order, a device with no ``s`` after every placed one."""
+
+    def key(device: str) -> tuple[float, str]:
+        s = (records.record("device", device) or {}).get("s")
+        return (float(s) if isinstance(s, int | float) else math.inf, device)
+
+    return sorted(dict.fromkeys(str(member) for member in members), key=key)
+
+
 def _lineages(records: FacilityRecords) -> Callable[[str | None], tuple[str, ...]]:
     """Each device's class and every class above it, nearest first; empty with no class."""
     from osprey_facility.validate import vocabulary
@@ -518,15 +526,12 @@ class _Elements:
             magnet's ``(device, address)``, a BPM's device id.
         groups: Each group holding an element of the view to its members, a
             magnet's ``(device, address)`` or a BPM's device id.
-        untyped: The magnet devices the model wires a setpoint of that pyAML
-            has no magnet for.
     """
 
     magnets: tuple[_Magnet, ...]
     bpms: tuple[_Bpm, ...]
     roles: Mapping[str, tuple[Any, ...]]
     groups: Mapping[str, tuple[Any, ...]]
-    untyped: tuple[str, ...]
 
 
 def _stop(records: FacilityRecords, model: str, detail: str, remedy: str) -> Exception:
@@ -546,14 +551,14 @@ def _stop(records: FacilityRecords, model: str, detail: str, remedy: str) -> Exc
 
 def _wired_magnets(
     records: FacilityRecords, model: str, lineage: Callable[[str | None], tuple[str, ...]]
-) -> tuple[list[_Magnet], list[str]]:
-    """Every magnet the model wires a strength setpoint of, and the magnet devices left out.
+) -> list[_Magnet]:
+    """Every magnet the model wires a strength setpoint of, along the lattice.
 
     One magnet per device a setpoint supplies: the device each slice names,
-    else the device the setpoint's channel is on.
+    else the device the setpoint's channel is on. A device of a class pyAML
+    has no magnet for, such as a dipole, is none.
     """
     magnets: list[_Magnet] = []
-    untyped: dict[str, None] = {}
     for address, raw in wiring(records, model).items():
         if raw.get("engine_role") != "setpoint":
             continue
@@ -567,16 +572,13 @@ def _wired_magnets(
         entry["readback"] = channel.get("pair")
         for device, pieces in held.items():
             kind = _magnet_kind(lineage(device), raw.get("plane"))
-            if kind is None:
-                if _MAGNET_CLASS in lineage(device):
-                    untyped.setdefault(device, None)
-                continue
-            magnets.append(_Magnet(device, address, kind, entry, tuple(pieces)))
+            if kind is not None:
+                magnets.append(_Magnet(device, address, kind, entry, tuple(pieces)))
     order = {
-        device: at for at, device in enumerate(device_order(records, [m.device for m in magnets]))
+        device: at for at, device in enumerate(_device_order(records, [m.device for m in magnets]))
     }
     magnets.sort(key=lambda magnet: (order[magnet.device], magnet.address))
-    return magnets, device_order(records, untyped)
+    return magnets
 
 
 def _wired_bpms(
@@ -596,7 +598,7 @@ def _wired_bpms(
         held["planes"].setdefault(str(entry["plane"]), address)
     return [
         _Bpm(device, str(bpms[device]["element"]), dict(bpms[device]["planes"]))
-        for device in device_order(records, bpms)
+        for device in _device_order(records, bpms)
     ]
 
 
@@ -609,7 +611,7 @@ def _elements(records: FacilityRecords, model: str) -> _Elements:
             role names a device the view has no element for.
     """
     lineage = _lineages(records)
-    magnets, untyped = _wired_magnets(records, model, lineage)
+    magnets = _wired_magnets(records, model, lineage)
     bpms = _wired_bpms(records, model, lineage)
     strengths: dict[str, list[_Magnet]] = {}
     for magnet in magnets:
@@ -668,7 +670,7 @@ def _elements(records: FacilityRecords, model: str) -> _Elements:
     groups: dict[str, tuple[Any, ...]] = {}
     for group in records.of_kind("group"):
         members = {}
-        for device in device_order(records, group.get("members") or []):
+        for device in _device_order(records, group.get("members") or []):
             if device in by_bpm:
                 members.setdefault(device, None)
             own = by_device.get(device)
@@ -681,7 +683,7 @@ def _elements(records: FacilityRecords, model: str) -> _Elements:
             members.update(dict.fromkeys(magnet.key for magnet in own))
         if members:
             groups[str(group["id"])] = tuple(members)
-    return _Elements(tuple(magnets), tuple(bpms), roles, groups, tuple(untyped))
+    return _Elements(tuple(magnets), tuple(bpms), roles, groups)
 
 
 def check_view_elements(inputs: ViewInputs) -> None:
@@ -1084,12 +1086,6 @@ def _configuration(
         ),
     )
     tools, extras, kind_files, notes = _kind_sections(kinds, context, measurement)
-    if elements.untyped:
-        count = len(elements.untyped)
-        notes.append(
-            f"{count} wired magnet device{'' if count == 1 else 's'} of a class pyAML has "
-            f"no magnet for, left out: {_shown(elements.untyped)}"
-        )
     if unheld:
         unheld = list(dict.fromkeys(unheld))
         notes.append(

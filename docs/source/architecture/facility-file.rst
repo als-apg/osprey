@@ -347,8 +347,8 @@ design response of its ``quad`` or ``sext`` group, whenever every member has a
 finite modelled column; the tune or chromaticity correction tool that loads it
 is added only when the matrix has rank two. The build names on stderr each
 served model it gives no view (it names no deck, or has no measurement file)
-and each device or setpoint it leaves out, with the reason: pyAML has no
-magnet for the device's class (a dipole), no magnet model for its calibration, no channel reference for
+and each setpoint it leaves out, with the reason: pyAML has no magnet model
+for its calibration, no channel reference for
 its address (one holding a comma, a bracket or a space), or its slices mix
 zero-length and thick elements.
 
