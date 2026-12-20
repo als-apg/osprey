@@ -428,3 +428,104 @@ def test_the_module_names_no_facility_and_holds_no_number_beyond_zero_and_one() 
         and not isinstance(node.value, bool)
     }
     assert numbers <= {0, 1, 2}
+
+
+# -- a blocked stage -----------------------------------------------------------
+
+
+def _read_all(model: InjectionModel) -> dict[str, Any]:
+    return model.get(["charge0", "eff0_read", "charge1", "eff1_read", "stored_read", "count"])
+
+
+def _shot_through(model: InjectionModel) -> dict[str, Any]:
+    _shot(model)
+    model.advance(S + 0.75)
+    return _read_all(model)
+
+
+def test_a_blocked_stage_passes_no_charge_and_everything_behind_it_sees_none() -> None:
+    model = _model()
+    model.take_inputs([("screen", 1, "In", "In")])
+
+    read = _shot_through(model)
+
+    assert read["charge0"] == 4.0 * 0.5
+    assert read["eff0_read"] == 0.5
+    assert read["charge1"] == 0.0
+    assert read["eff1_read"] == 0.0
+    assert read["stored_read"] == 10.0
+    assert read["count"] == 8.0
+
+
+def test_a_block_on_the_first_stage_stops_the_whole_chain() -> None:
+    model = _model()
+    model.take_inputs([("valve", 0, 0, 0.0)])
+
+    read = _shot_through(model)
+
+    assert (read["charge0"], read["charge1"], read["stored_read"]) == (0.0, 0.0, 10.0)
+
+
+def test_a_stage_whose_channel_reads_another_value_is_not_blocked() -> None:
+    blocked, free = _model(), _model()
+    blocked.take_inputs([("screen", 1, "In", "Out"), ("valve", 0, 0, 1.0)])
+
+    assert _shot_through(blocked) == _shot_through(free)
+
+
+def test_any_one_of_a_stages_channels_blocks_it() -> None:
+    model = _model()
+    model.take_inputs([("screen", 1, "In", "Out"), ("stopper", 1, "Closed", "Closed")])
+
+    assert _shot_through(model)["charge1"] == 0.0
+
+
+def test_a_block_is_latched_at_shot_start_like_the_parameters() -> None:
+    model = _model()
+    _shot(model)
+    model.take_inputs([("screen", 1, "In", "In")])
+    model.advance(S + 0.75)
+    assert model.get(["charge1"]) == {"charge1": 4.0 * 0.5 * 0.25}
+
+    model.take_inputs([("screen", 1, "In", "Out")])
+    _shot(model, S + 1.0)
+    model.take_inputs([("screen", 1, "In", "In")])
+    model.advance(S + 1.75)
+    assert model.get(["charge1"]) == {"charge1": 4.0 * 0.5 * 0.25}
+
+
+def test_a_later_delivery_unblocks_the_next_shot() -> None:
+    model = _model()
+    model.take_inputs([("screen", 1, "In", "In")])
+    assert _shot_through(model)["charge1"] == 0.0
+
+    model.take_inputs([("screen", 1, "In", "Out")])
+    _shot(model, S + 1.0)
+    model.advance(S + 1.75)
+
+    assert model.get(["charge1"]) == {"charge1": 4.0 * 0.5 * 0.25}
+
+
+def test_a_reset_keeps_what_the_blocking_channels_last_read() -> None:
+    model = _model()
+    model.take_inputs([("screen", 1, "In", "In")])
+    model.reset()
+
+    assert _shot_through(model)["charge1"] == 0.0
+
+
+@pytest.mark.parametrize("stage", [2, -1])
+def test_a_block_on_a_stage_the_chain_does_not_have_is_refused(stage: int) -> None:
+    with pytest.raises(ValueError, match="screen: blocks stage"):
+        _model().take_inputs([("screen", stage, "In", "In")])
+
+
+def test_a_chain_given_no_blocking_channel_runs_as_before() -> None:
+    assert _shot_through(_model()) == {
+        "charge0": 2.0,
+        "eff0_read": 0.5,
+        "charge1": 0.5,
+        "eff1_read": 0.25,
+        "stored_read": 10.0 + 0.5 * PER_CHARGE,
+        "count": 8.0,
+    }
