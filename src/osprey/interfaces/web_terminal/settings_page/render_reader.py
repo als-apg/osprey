@@ -354,8 +354,9 @@ def _string_tuple(value: Any) -> tuple[str, ...]:
 class _Reading:
     """One read of one render; collects the files that could not be read."""
 
-    def __init__(self, render_dir: Path) -> None:
+    def __init__(self, render_dir: Path, login: str | None = None) -> None:
         self.render_dir = render_dir
+        self.login = login or None
         self.unreadable: set[str] = set()
 
     def missing(self, relative: str) -> None:
@@ -540,6 +541,7 @@ class _Reading:
 
     def instructions(self) -> tuple[InstructionFact, ...]:
         from osprey.cli.build_persistence import PIECES_RECORD_FILENAME, read_pieces_record
+        from osprey.cli.templates.person_text import shown_to
 
         record = read_pieces_record(self.render_dir)
         if record is None:
@@ -553,6 +555,8 @@ class _Reading:
                 continue
             name, described, body = row.get("name"), row.get("description"), row.get("body")
             if not isinstance(name, str) or not isinstance(body, str):
+                continue
+            if not shown_to(_text(row.get("owner")), self.login):
                 continue
             source, based_on = row.get("source"), row.get("based_on")
             condition = row.get("condition")
@@ -617,17 +621,19 @@ def _placed(instructions: Sequence[InstructionFact], home: str) -> tuple[str, ..
     return tuple(name for _, name in sorted(placed))
 
 
-def read_render(render_dir: Path) -> RenderFacts:
+def read_render(render_dir: Path, login: str | None = None) -> RenderFacts:
     """Read the render at *render_dir* into :class:`RenderFacts`.
 
     Args:
         render_dir: The render root: the directory holding ``config.yml`` and
             ``.claude/``.
+        login: The signed-in login. Of the people's own texts the render
+            holds, only this login's is read; with no login, none.
 
     Returns:
         The render's facts, read now.
     """
-    reading = _Reading(Path(render_dir))
+    reading = _Reading(Path(render_dir), login)
     config = reading.config()
     sources = read_settings_sources(reading.render_dir)
     if sources is None:

@@ -471,6 +471,36 @@ def test_a_record_row_reads_into_every_field(tmp_path: Path) -> None:
     }
 
 
+def _people_record(render: Path) -> None:
+    """An access level's record: a shared piece and two people's own texts."""
+    rows = [
+        _row("identity", _reader("claude-md")),
+        _row("person-alice", _reader("claude-md", 1, "main"), owner="person:alice"),
+        _row("person-bob", _reader("claude-md", 2, "main"), owner="person:bob"),
+    ]
+    write_pieces_record(render, {"schema": PIECES_RECORD_SCHEMA, "pieces": rows})
+
+
+@pytest.mark.parametrize(
+    ("login", "shown"),
+    [
+        ("alice", ["identity", "person-alice"]),
+        ("bob", ["identity", "person-bob"]),
+        ("carol", ["identity"]),
+        ("", ["identity"]),
+    ],
+    ids=["alice", "bob", "no-text", "no-login"],
+)
+def test_the_page_lists_only_the_signed_in_logins_own_text(
+    tmp_path: Path, login: str, shown: list[str]
+) -> None:
+    _people_record(tmp_path)
+
+    facts = read_render(tmp_path, login=login)
+
+    assert [piece.name for piece in facts.instructions] == shown
+
+
 def test_a_copy_matching_the_text_it_was_taken_from_is_not_changed(tmp_path: Path) -> None:
     row = _row("core", "claude-md", source="core text.\n", source_hash="a" * 64, based_on="a" * 64)
     write_pieces_record(tmp_path, {"schema": PIECES_RECORD_SCHEMA, "pieces": [row]})
