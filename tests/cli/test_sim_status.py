@@ -141,9 +141,9 @@ def test_a_failed_model_on_a_va_target_is_named_with_its_error(
     ring2_error = "scenario ring2-errors: FileNotFoundError: /data/simulator/decks/RING2.json"
     connector = _StatusChannels(
         {
-            "ca:SIM:RING2:STATUS": ring2_error,
-            "ca:SIM:BR:STATUS": "no deck",
-            "ca:SIM:SR:STATUS": "ok",
+            "erf:SIM:RING2:STATUS": ring2_error,
+            "erf:SIM:BR:STATUS": "no deck",
+            "erf:SIM:SR:STATUS": "ok",
         }
     )
 
@@ -251,7 +251,7 @@ def test_a_virtual_accelerator_target_reports_each_models_status_channel(
     from osprey_connectors.factory import ConnectorFactory
 
     write_simulator_view(stub_build(lifecycle_repo, config=config))
-    connector = _StatusChannels({"ca:SIM:SR:STATUS": SR_ERROR})
+    connector = _StatusChannels({"erf:SIM:SR:STATUS": SR_ERROR})
     asked: list[str | None] = []
 
     async def create(section: dict, control_target: str | None = None) -> _StatusChannels:
@@ -265,7 +265,7 @@ def test_a_virtual_accelerator_target_reports_each_models_status_channel(
 
     assert result.exit_code == 1, result.output
     assert f"SR: FAILED: {SR_ERROR}" in result.output.splitlines()
-    assert connector.read == ["ca:SIM:SR:STATUS"]
+    assert connector.read == ["erf:SIM:SR:STATUS"]
     assert connector.disconnected
     assert asked == [args[1] if args else None]
 
@@ -290,7 +290,7 @@ def test_the_standin_target_names_and_reads_the_standins_own_log(
     from osprey_connectors.factory import ConnectorFactory
 
     write_simulator_view(stub_build(lifecycle_repo, config=config))
-    connector = _StatusChannels({"ca:SIM:SR:STATUS": "ok"})
+    connector = _StatusChannels({"erf:SIM:SR:STATUS": "ok"})
     asked: list[str | None] = []
 
     async def create(section: dict, control_target: str | None = None) -> _StatusChannels:
@@ -467,7 +467,7 @@ def test_status_names_the_active_set_of_the_instance_it_reports_on(
 
     async def create(section: dict, control_target: str | None = None) -> _StatusChannels:
         del section, control_target
-        return _StatusChannels({"ca:SIM:SR:STATUS": "ok"})
+        return _StatusChannels({"erf:SIM:SR:STATUS": "ok"})
 
     monkeypatch.setattr(ConnectorFactory, "create_control_system_connector", create)
 

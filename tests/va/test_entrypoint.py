@@ -31,8 +31,8 @@ from osprey_connectors.simulation.view import (
 #: The documents of a minimal simulator view, by file name.
 VIEW: dict[str, dict[str, Any]] = {
     "served_models.json": {"models": ["SR", "texture"]},
-    "addresses.json": {"channels": ["SR:A", "SR:B", "SR:C"], "status": ["ca:SIM:SR:STATUS"]},
-    "variables.json": {"code": "ca", "models": [], "channels": []},
+    "addresses.json": {"channels": ["SR:A", "SR:B", "SR:C"], "status": ["erf:SIM:SR:STATUS"]},
+    "variables.json": {"code": "erf", "models": [], "channels": []},
     "scenarios.json": {"scenarios": [{"name": "nominal"}]},
 }
 

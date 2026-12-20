@@ -86,6 +86,9 @@ on the difference:
   error also states whether the active target's gateway answered when the
   channel failed, under ``details.target_reachability``: ``state`` is
   ``reached``, ``down``, or ``unmeasured`` when no gateway could be probed.
+  When the active target has a channel directory and it does not list the
+  name, the error says so and offers up to five listed names that end with
+  the name, under ``details.channel_directory``.
 - ``ConnectorUnavailableError`` -- the connector's own transport is gone: its
   context, its service or its connector-host child. It is a
   ``ConnectionError``. Its supervisor replaces the connector once per
