@@ -120,7 +120,7 @@ def ensure_profile_facility_rule(profile_dir: Path) -> str | None:
 #: The settings page and ``facility_description`` read only this file.
 PIECES_RECORD_FILENAME = "instruction-pieces.json"
 #: The record's shape version; a reader refuses any other.
-PIECES_RECORD_SCHEMA = 3
+PIECES_RECORD_SCHEMA = 4
 
 
 @dataclass(frozen=True)
@@ -145,7 +145,7 @@ def pieces_record(
     extra_pieces: Iterable[Any] = (),
     texts: Mapping[str, PieceText] | None = None,
     login: str | None = None,
-    person: str | None = None,
+    people: Iterable[str] = (),
     web_terminal_base: bool = False,
     skills: Iterable[str] | None = None,
 ) -> dict[str, Any]:
@@ -193,8 +193,8 @@ def pieces_record(
             replacing the bundled body; for an extra piece it is the piece.
         login: The login the render is for, recorded so a later regen of the
             render loads that login's pieces; ``None`` for every login.
-        person: The person the render is for, recorded so a later regen
-            loads that person's own text; ``None`` for a login's own render.
+        people: The people whose own texts the render holds, recorded so a
+            later regen loads their texts again; empty when it holds none.
         web_terminal_base: The render reads the shared web-terminal base text,
             recorded so a later regen places it again.
         skills: The names of the skills installed for this login; ``None``
@@ -336,7 +336,7 @@ def pieces_record(
     return {
         "schema": PIECES_RECORD_SCHEMA,
         "login": login,
-        "person": person,
+        "people": sorted(people),
         "web_terminal_base": web_terminal_base,
         "pieces": rows,
     }

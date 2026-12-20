@@ -1,10 +1,12 @@
 """Per-user text: ``agent/context/<user>/extra.md`` as that person's own instruction piece.
 
-A person's text is built into that person's render only, as the authored piece
-``person-<user>`` (main session, always). It needs a person file
-``users/<user>.yml``: without one there is no render to build it into, and a
-shared login can never have one, so its text belongs in the shared base. The
-shared base ``agent/context/base.md`` replaces the body of the bundled
+A person's text is the authored piece ``person-<user>`` (main session, always),
+placed in the render their card runs: their own render with a person file, else
+their access level's. It is never composed into ``CLAUDE.md``: the render keeps
+each person's text in a file of its own, and ``CLAUDE.md`` imports the one the
+signed-in login is given at container start. No person file is needed; a
+shared login can never have its own text, so its text belongs in the shared
+base. The shared base ``agent/context/base.md`` replaces the body of the bundled
 ``web-terminal-base`` piece like any copy of a bundled piece. The retired flat
 ``<user>.md`` and a ``<user>/skills/`` directory are refused with the place
 their content goes now. Build and ``osprey validate`` share the one judge
@@ -28,6 +30,7 @@ from osprey.cli.profile_conventions import (
     validate_convention_sources,
 )
 from osprey.cli.templates.claude_code import always_on_pieces, base_fact, compose_pieces
+from osprey.cli.templates.person_text import person_texts
 from osprey_connectors.errors import BuildProfileError
 
 SOURCES = {
@@ -110,18 +113,14 @@ def _claude_md(pieces):
 
 
 # ---------------------------------------------------------------------------
-# The judge: per-user text needs a person file
+# The judge: per-user text needs a roster person, not a person file
 # ---------------------------------------------------------------------------
 
 
-def test_text_without_a_person_file_is_refused_with_the_fix(tmp_path):
+def test_text_for_a_roster_person_without_a_person_file_is_accepted(tmp_path):
     _context(tmp_path, "alice", "extra.md")
 
-    (refusal,) = _refusals(tmp_path)
-
-    assert refusal.startswith("agent/context/alice/extra.md is 'alice''s own text")
-    assert "no person file users/alice.yml" in refusal
-    assert "\n  Add users/alice.yml (it may be empty), or delete" in refusal
+    assert _refusals(tmp_path) == []
 
 
 def test_text_with_a_person_file_is_accepted(tmp_path):
@@ -191,7 +190,8 @@ def test_text_for_a_name_off_the_roster_names_both_fixes(tmp_path):
     (refusal,) = _refusals(tmp_path)
 
     assert refusal.startswith("agent/context/carol/extra.md is text for 'carol', who is not")
-    assert "Add 'carol' to the roster with a person file users/carol.yml" in refusal
+    assert "Add 'carol' to the roster, or move the text into" in refusal
+    assert "person file" not in refusal
     assert "or move the text into agent/context/base.md" in refusal
 
 
@@ -208,15 +208,15 @@ def _judge(repo, **kw):
 def test_the_judge_refuses_the_text_even_with_no_person_files_at_all(tmp_path):
     """Build and validate both run the judge over the whole deployment, so text
     is refused for a deployment with no ``users/`` directory too."""
-    _context(tmp_path, "alice", "extra.md")
+    _context(tmp_path, "carol", "extra.md")
 
     (refusal,) = _judge(tmp_path, repo_root=tmp_path)
 
-    assert refusal.startswith("agent/context/alice/extra.md is 'alice''s own text")
+    assert refusal.startswith("agent/context/carol/extra.md is text for 'carol'")
 
 
 def test_the_judge_refuses_each_text_once_and_only_over_the_whole_deployment(tmp_path):
-    _context(tmp_path, "alice", "extra.md")
+    _context(tmp_path, "carol", "extra.md")
     _context(tmp_path, "bob", "skills", "beam", "SKILL.md")
     _person_file(tmp_path, "bob")
 
@@ -224,7 +224,7 @@ def test_the_judge_refuses_each_text_once_and_only_over_the_whole_deployment(tmp
     alone = [e for e in _judge(tmp_path) if "agent/context/" in e]
 
     assert len(whole) == 2
-    assert sum("agent/context/alice/extra.md" in e for e in whole) == 1
+    assert sum("agent/context/carol/extra.md" in e for e in whole) == 1
     assert sum("agent/context/bob/skills/" in e for e in whole) == 1
     assert alone == []
 
@@ -255,14 +255,14 @@ def test_the_convention_validator_still_refuses_other_loose_files(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# The person piece: built into that person's render only
+# The person piece: placed in the render the person's card runs
 # ---------------------------------------------------------------------------
 
 
 def test_the_text_is_the_persons_own_main_session_piece(tmp_path):
     _context(tmp_path, "alice", "extra.md")
 
-    pieces = _load(tmp_path, login="operator", person="alice")
+    pieces = _load(tmp_path, login="operator", people=("alice",))
 
     (piece,) = pieces.extra_pieces
     assert piece.name == "person-alice"
@@ -271,29 +271,38 @@ def test_the_text_is_the_persons_own_main_session_piece(tmp_path):
     assert piece.owner == "person:alice"
     assert piece.description == "Alice prefers SI units."
     assert pieces.texts["person-alice"].target == "agent/context/alice/extra.md"
-    assert pieces.person == "alice"
+    assert pieces.people == ("alice",)
 
 
-def test_per_user_text_appears_only_in_that_persons_render(tmp_path):
+def test_every_person_of_the_render_has_a_text_and_claude_md_holds_none(tmp_path):
     _context(tmp_path, "alice", "extra.md")
     _context(tmp_path, "bob", "extra.md", text="Bob reads the vacuum log first.\n")
+    _context(tmp_path, "carol", "extra.md", text="Carol is not on this render.\n")
 
-    alice = _claude_md(_load(tmp_path, login="operator", person="alice"))
-    bob = _claude_md(_load(tmp_path, login="operator", person="bob"))
-    login = _claude_md(_load(tmp_path, login="operator"))
+    pieces = _load(tmp_path, login="operator", people=("alice", "bob"))
 
-    assert alice.count("Alice prefers SI units.") == 1
-    assert "Bob reads" not in alice
-    assert bob.count("Bob reads the vacuum log first.") == 1
-    assert "Alice prefers" not in bob
-    assert "Alice prefers" not in login and "Bob reads" not in login
+    assert person_texts(pieces) == {
+        "alice": "Alice prefers SI units.\n",
+        "bob": "Bob reads the vacuum log first.\n",
+    }
+    claude_md = _claude_md(pieces)
+    assert "Alice prefers" not in claude_md and "Bob reads" not in claude_md
+    assert "Carol" not in claude_md
+
+
+def test_a_render_with_no_person_has_no_person_text(tmp_path):
+    _context(tmp_path, "alice", "extra.md")
+
+    pieces = _load(tmp_path, login="operator")
+
+    assert person_texts(pieces) == {}
 
 
 def test_shared_texts_appear_exactly_once(tmp_path):
     _context(tmp_path, "base.md", text="Our shared web-terminal words.\n")
     _context(tmp_path, "alice", "extra.md")
 
-    for pieces in (_load(tmp_path, person="alice"), _load(tmp_path)):
+    for pieces in (_load(tmp_path, people=("alice",)), _load(tmp_path)):
         claude_md = _claude_md(pieces)
         assert claude_md.count("Our shared web-terminal words.") == 1
         assert claude_md.count("You are the assistant of Example Research Facility.") == 1
@@ -303,7 +312,7 @@ def test_shared_texts_appear_exactly_once(tmp_path):
 def test_a_person_without_text_adds_no_piece(tmp_path):
     _context(tmp_path, "alice", ".gitkeep", text="")
 
-    assert _load(tmp_path, person="alice").extra_pieces == ()
+    assert _load(tmp_path, people=("alice",)).extra_pieces == ()
 
 
 @pytest.mark.parametrize(
@@ -318,7 +327,7 @@ def test_an_unbuildable_person_text_is_refused(tmp_path, text, words):
     _context(tmp_path, "alice", "extra.md", text=text)
 
     with pytest.raises(BuildProfileError) as excinfo:
-        _load(tmp_path, person="alice")
+        _load(tmp_path, people=("alice",))
 
     assert "agent/context/alice/extra.md" in str(excinfo.value)
     assert words in str(excinfo.value)
@@ -328,7 +337,7 @@ def test_a_person_name_that_cannot_name_a_piece_is_refused(tmp_path):
     _context(tmp_path, "j_doe", "extra.md")
 
     with pytest.raises(BuildProfileError, match="lower-case words joined by single hyphens"):
-        _load(tmp_path, person="j_doe")
+        _load(tmp_path, people=("j_doe",))
 
 
 # ---------------------------------------------------------------------------
