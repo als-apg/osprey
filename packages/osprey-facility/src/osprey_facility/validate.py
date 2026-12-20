@@ -175,7 +175,14 @@ _ROW: dict[str, int] = {kind: row for row, kinds in enumerate(_TABLE_ROWS) for k
 
 #: The seed keys that give a channel a value of its own, which a followed readback
 #: cannot keep: a write to its setpoint replaces the held value.
-_OWN_VALUE_KEYS = ("topoff", "topoff_lifetime", "linear", "pulse", "counts")
+_OWN_VALUE_KEYS = ("topoff", "topoff_lifetime", "linear", "pulse", "counts", "frame")
+#: The seed keys a ``frame`` stands in place of: each states the array a ``frame``
+#: computes. A ``pulse`` is not among them: it is refused on an integer waveform.
+_FRAME_REPLACES = ("nominal", NOMINAL_FILE)
+#: The slots of a ``frame``'s spot that each name the channel of one number.
+_FRAME_SPOT_CHANNELS = ("centre.x", "centre.y", "size.x", "size.y", "intensity")
+#: The value types of a channel that reads a number.
+_NUMBER_TYPES = frozenset({"float", "int"})
 
 #: A waveform of more than this many elements is a large one to post at a rate:
 #: one post of it copies megabytes to every client that monitors it.
@@ -1112,7 +1119,7 @@ class _References:
     def _seed_inputs(
         self, address: str, channel: Mapping[str, Any]
     ) -> Iterator[FacilityBuildError]:
-        """The channels a seed's ``pulse``, ``stream``, ``counts`` and ``gate`` read exist."""
+        """The channels a seed's ``pulse``, ``stream``, ``counts``, ``frame`` and ``gate`` read exist."""
         files = self._seed_files(channel)
         for slot, source in _seed_inputs(channel.get("simulation")):
             yield from self._missing(
@@ -2404,6 +2411,8 @@ class _Records:
             yield from self._stream(address, channel, seed, files)
         if "counts" in seed:
             yield from self._counts(address, channel, seed, files)
+        if isinstance(seed.get("frame"), dict):
+            yield from self._frame(address, channel, seed, files)
         if isinstance(seed.get("gate"), dict):
             yield from self._gate(address, seed["gate"], files)
         if isinstance(seed.get("topoff"), dict):
@@ -2783,6 +2792,204 @@ class _Records:
                 "name in `counts` a waveform channel whose seed states `stream`",
             )
 
+    def _frame(
+        self, address: str, channel: Mapping[str, Any], seed: Mapping[str, Any], files: list[str]
+    ) -> Iterator[FacilityBuildError]:
+        """A ``frame`` computes the posts of an unwired picture of integers.
+
+        The first rule that fails ends the checks: the channel's type, what
+        serves the channel, its role, what the slot sits beside, its
+        ``stream``, its shape and element type, the background files, the
+        channels that switch, the spot, the noise, then the ceiling.
+        """
+        frame = seed["frame"]
+        value_type = self._type(address)
+
+        def stop(code: str, detail: str, remedy: str) -> FacilityBuildError:
+            return self._error(code, "channel", address, files, detail, remedy)
+
+        if not is_waveform(value_type):
+            yield stop(
+                "value-invalid",
+                f"a {value_type} channel carries `frame`; `frame` applies to waveform "
+                "channels only",
+                "remove `frame`, or make the channel a waveform",
+            )
+            return
+        wired = self.index.wired.get(address)
+        if wired:
+            yield stop(
+                "seed-invalid",
+                f"a `frame` on a channel model {', '.join(sorted(wired))} wires",
+                "remove `frame`; the model serves the channel",
+            )
+            return
+        if channel.get("role") == "setpoint":
+            yield stop(
+                "seed-invalid",
+                "a setpoint carries `frame`",
+                "remove `frame`; a setpoint holds the value written to it",
+            )
+            return
+        for beside in _FRAME_REPLACES:
+            if beside in seed:
+                yield stop(
+                    "seed-invalid",
+                    f"`frame` beside `{beside}`",
+                    f"remove `{beside}`; a frame is computed at each post",
+                )
+                return
+        if not isinstance(seed.get("stream"), dict):
+            yield stop(
+                "seed-invalid",
+                "`frame` on a channel whose seed states no `stream`",
+                "state `stream` beside `frame`; a frame is computed at each post",
+            )
+            return
+        shape = [int(size) for size in channel.get("shape") or ()]
+        stated = element_type(channel)
+        if len(shape) != 2 or is_float_type(stated):
+            whole = [name for name in ELEMENT_BYTES if not is_float_type(name)]
+            yield stop(
+                "value-invalid",
+                f"`frame` on a waveform of shape {shape} and element type {stated}; a frame "
+                "has two dimensions and an integer element type",
+                f"state a `shape` of two sizes and an `{ELEMENT_TYPE}` of "
+                f"{', '.join(whole[:-1])} or {whole[-1]} on the channel",
+            )
+            return
+        if address in self.broken:
+            return
+        background = frame.get("background")
+        alternatives: list[Any] = []
+        if isinstance(background, dict):
+            alternatives = [a for a in background.get("alternatives") or [] if isinstance(a, dict)]
+            named = [("frame.background.file", background.get("file"))]
+            named += [
+                (f"frame.background.alternatives[{index}].file", alternative.get("file"))
+                for index, alternative in enumerate(alternatives)
+            ]
+            for slot, relative in named:
+                refusal = self._frame_file(slot, relative, shape, stated)
+                if refusal is not None:
+                    yield stop(*refusal)
+                    return
+        spot = frame.get("spot")
+        conditions = [
+            (f"frame.background.alternatives[{index}].used_while", alternative.get("used_while"))
+            for index, alternative in enumerate(alternatives)
+        ]
+        if isinstance(spot, dict) and "shown_while" in spot:
+            conditions.append(("frame.spot.shown_while", spot["shown_while"]))
+        for slot, condition in conditions:
+            problem = self._frame_condition(slot, condition)
+            if problem is not None:
+                yield stop(
+                    "value-invalid",
+                    problem,
+                    f"state `{slot}` as `{{<address>: <label>}}`, one bool or enum channel "
+                    "with one of its labels",
+                )
+                return
+        if isinstance(spot, dict):
+            refusal = self._frame_spot(spot)
+            if refusal is not None:
+                yield stop("value-invalid", *refusal)
+                return
+        noise = frame.get("noise")
+        if noise is not None and not (_finite(noise) and noise >= 0):
+            yield stop(
+                "value-invalid",
+                f"`frame.noise` is {noise}, not a number at or above 0",
+                "state `frame.noise` at or above 0, in counts",
+            )
+            return
+        ceiling = frame.get("ceiling")
+        most = _element_most(stated)
+        if ceiling is not None and not (_finite(ceiling) and 1 <= ceiling <= most):
+            yield stop(
+                "value-invalid",
+                f"`frame.ceiling` is {ceiling}, and a pixel of {stated} holds {most} at most",
+                f"state `frame.ceiling` from 1 to {most}, or remove it for the most the "
+                "element type holds",
+            )
+
+    def _frame_file(
+        self, slot: str, relative: Any, shape: list[int], stated: str
+    ) -> tuple[str, str, str] | None:
+        """Why the file a ``frame`` names at ``slot`` is no background: ``(code, detail, remedy)``."""
+        if self.facility_dir is None:
+            return None
+        path = tree_file(self.facility_dir, relative)
+        if path is None:
+            return (
+                "seed-invalid",
+                f"`{slot}` names {relative}, which is not a path inside the facility tree",
+                "name a file by its path relative to the facility tree",
+            )
+        if not is_array_file(str(relative)):
+            return (
+                "seed-invalid",
+                f"`{slot}` names {relative}, which is no NumPy array file",
+                "name a file saved with NumPy, its name ending in .npy",
+            )
+        if not path.is_file():
+            return (
+                "seed-invalid",
+                f"`{slot}` names {relative}, which is no file of the facility tree",
+                f"add {relative} or correct `{slot}`",
+            )
+        problem, remedy = _array_file_problem(path, shape, stated)
+        if problem is None:
+            return None
+        return "value-invalid", f"`{slot}` {relative}: {problem}", remedy
+
+    def _frame_condition(self, slot: str, condition: Any) -> str | None:
+        """Why ``condition`` is not one bool or enum channel with one of its labels."""
+        stated = condition if isinstance(condition, dict) else {}
+        if len(stated) != 1:
+            return f"`{slot}` states {len(stated)} channels, not one"
+        ((source, label),) = stated.items()
+        source = str(source)
+        if isinstance(label, dict):
+            label = label.get("label")
+        if source not in self.index.channels:
+            return None
+        if self._type(source) not in LABELLED_TYPES:
+            return f"`{slot}` {source} is {self._type(source)}, not bool or enum"
+        if source in self.broken:
+            return None
+        refusal = self._label_refusal(source, label)
+        return None if refusal is None else f"`{slot}` {source} label `{label}`: {refusal}"
+
+    def _frame_spot(self, spot: Mapping[str, Any]) -> tuple[str, str] | None:
+        """Why a ``frame``'s ``spot`` cannot be drawn: ``(detail, remedy)``."""
+        for dotted in _FRAME_SPOT_CHANNELS:
+            source = _dotted(spot, dotted)
+            if source is None or str(source) not in self.index.channels:
+                continue
+            held = self._type(str(source))
+            if held not in _NUMBER_TYPES:
+                return (
+                    f"`frame.spot.{dotted}` {source} is {held}, not float or int",
+                    f"take `frame.spot.{dotted}` from a float or int channel",
+                )
+        for dotted in ("counts_per_unit", "length_per_pixel.x", "length_per_pixel.y"):
+            factor = _dotted(spot, dotted)
+            if not (_finite(factor) and factor > 0):
+                return (
+                    f"`frame.spot.{dotted}` is {factor}, not a number above 0",
+                    f"state `frame.spot.{dotted}` above 0",
+                )
+        for dotted in ("centre_pixel.x", "centre_pixel.y"):
+            pixel = _dotted(spot, dotted)
+            if pixel is not None and not _finite(pixel):
+                return (
+                    f"`frame.spot.{dotted}` is {pixel}, not a finite number",
+                    f"state `frame.spot.{dotted}` as a pixel counted from 0",
+                )
+        return None
+
     def _topoff(
         self, address: str, seed: Mapping[str, Any], files: list[str]
     ) -> Iterator[FacilityBuildError]:
@@ -2958,7 +3165,8 @@ class _Records:
                 elif slot.startswith("gate."):
                     reason = f"a `gate` input of {address}"
                 else:
-                    # A stream's switch and a counted waveform shape no history.
+                    # A stream's switch, a counted waveform and what a frame reads
+                    # shape no history.
                     continue
                 refused.setdefault(source, reason)
         return refused
@@ -4680,11 +4888,56 @@ def _usable_weight(weight: Any) -> bool:
     return _finite(weight) and weight != 0
 
 
+def _dotted(record: Mapping[str, Any], dotted: str) -> Any:
+    """The value at ``dotted`` under ``record``, a key per dot; ``None`` where a key is absent."""
+    value: Any = record
+    for key in dotted.split("."):
+        if not isinstance(value, dict) or key not in value:
+            return None
+        value = value[key]
+    return value
+
+
+def _element_most(stated: str) -> int:
+    """The most an element of the integer type ``stated`` holds."""
+    bits = 8 * ELEMENT_BYTES[stated]
+    return 2 ** (bits if stated.startswith("u") else bits - 1) - 1
+
+
+def _frame_inputs(frame: Any) -> list[tuple[str, str]]:
+    """``(slot, address)`` for each channel a seed's ``frame`` reads."""
+    if not isinstance(frame, dict):
+        return []
+    found: list[tuple[str, str]] = []
+    background = frame.get("background")
+    alternatives = background.get("alternatives") if isinstance(background, dict) else None
+    for alternative in alternatives or []:
+        condition = alternative.get("used_while") if isinstance(alternative, dict) else None
+        if isinstance(condition, dict):
+            found.extend(
+                ("frame.background.alternatives.used_while", str(source))
+                for source in sorted(condition, key=str)
+            )
+    spot = frame.get("spot")
+    if isinstance(spot, dict):
+        condition = spot.get("shown_while")
+        if isinstance(condition, dict):
+            found.extend(
+                ("frame.spot.shown_while", str(source)) for source in sorted(condition, key=str)
+            )
+        for dotted in _FRAME_SPOT_CHANNELS:
+            source = _dotted(spot, dotted)
+            if source is not None:
+                found.append((f"frame.spot.{dotted}", str(source)))
+    return found
+
+
 def _seed_inputs(seed: Any) -> list[tuple[str, str]]:
-    """``(slot, address)`` for each channel a seed's ``pulse``, ``stream``, ``counts`` and ``gate`` read."""
+    """``(slot, address)`` for each channel a seed's ``pulse``, ``stream``, ``counts``, ``frame`` and ``gate`` read."""
     if not isinstance(seed, dict):
         return []
     found: list[tuple[str, str]] = []
+    found.extend(_frame_inputs(seed.get("frame")))
     stream = seed.get("stream")
     if isinstance(stream, dict) and "enable" in stream:
         found.append(("stream.enable", str(stream["enable"])))

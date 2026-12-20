@@ -37,7 +37,9 @@ copied into :data:`ARRAYS_DIR`. A ``seeds.json`` that carries one states
 :data:`SEEDS_ARRAYS_SCHEMA`; one that carries none states :data:`SEEDS_SCHEMA`
 as before, and this OSPREY reads both. The reader refuses a ``nominal_array``
 that sits beside a ``nominal`` or names no file of the view's
-:data:`ARRAYS_DIR`.
+:data:`ARRAYS_DIR`. A seed's ``frame`` names the array of its background, and
+of each alternative to it, as ``array`` in the same way, and the reader
+refuses one that names no file of the view's :data:`ARRAYS_DIR`.
 
 The module imports only the standard library and ``osprey_connectors``, so a
 reader that must not load a model can open a view.
@@ -600,6 +602,7 @@ class SimulatorView:
                         self._check_responds(document)
                         self._check_momentary(document)
                         self._check_nominal_array(document)
+                        self._check_frame_arrays(document)
                     self._documents[name] = _freeze(document)
         return self._documents[name]
 
@@ -719,22 +722,47 @@ class SimulatorView:
             if not isinstance(seed, Mapping) or "nominal_array" not in seed:
                 continue
             named = seed["nominal_array"]
-            refusal: str | None = None
-            if "nominal" in seed:
-                refusal = "it states `nominal` too"
-            elif (
-                not isinstance(named, str)
-                or PurePosixPath(named).parent != PurePosixPath(ARRAYS_DIR)
-                or PurePosixPath(named).name in ("", ".", "..")
-            ):
-                refusal = f"{named!r} is no file of the view's {ARRAYS_DIR}/"
-            elif not (self.path / named).is_file():
-                refusal = f"the view holds no {named}"
+            refusal = "it states `nominal` too" if "nominal" in seed else self._array_refusal(named)
             if refusal is not None:
                 raise ViewSchemaError(
                     f"{self.path / SEEDS_FILE}: the seed of {address!r} states `nominal_array`, "
                     f"but {refusal}: rebuild with osprey build"
                 )
+
+    def _array_refusal(self, named: object) -> str | None:
+        """Why ``named`` is no array file of the view; ``None`` when it is one."""
+        if (
+            not isinstance(named, str)
+            or PurePosixPath(named).parent != PurePosixPath(ARRAYS_DIR)
+            or PurePosixPath(named).name in ("", ".", "..")
+        ):
+            return f"{named!r} is no file of the view's {ARRAYS_DIR}/"
+        if not (self.path / named).is_file():
+            return f"the view holds no {named}"
+        return None
+
+    def _check_frame_arrays(self, document: Mapping[str, object]) -> None:
+        """Refuse a seed whose ``frame`` names a background that is no array of the view."""
+        seeds = document.get("seeds")
+        if not isinstance(seeds, Mapping):
+            return
+        for address, seed in seeds.items():
+            frame = seed.get("frame") if isinstance(seed, Mapping) else None
+            background = frame.get("background") if isinstance(frame, Mapping) else None
+            if not isinstance(background, Mapping):
+                continue
+            alternatives = background.get("alternatives") or ()
+            for stated in (background, *alternatives):
+                refusal = (
+                    self._array_refusal(stated.get("array"))
+                    if isinstance(stated, Mapping)
+                    else f"{stated!r} is no background"
+                )
+                if refusal is not None:
+                    raise ViewSchemaError(
+                        f"{self.path / SEEDS_FILE}: the seed of {address!r} states `frame`, "
+                        f"but {refusal}: rebuild with osprey build"
+                    )
 
     def seed_array(self, address: str) -> Path | None:
         """The NumPy array file the seed of the channel at ``address`` starts from.
