@@ -468,7 +468,7 @@ def test_every_facility_output_is_on_the_build_tree(built_demo: BuiltProject) ->
 def test_a_planted_build_output_is_caught() -> None:
     """Negative control: an output the tree leaves out is unlisted; one it draws is listed."""
     paths = _build_tree()
-    assert _listed("data/simulator/seeds.json", paths)
+    assert _listed("data/simulator/behaviours.json", paths)
     assert not _listed("data/planted.json", paths)
 
 

@@ -176,7 +176,7 @@ def spear3(imports: Callable[[str], _Imported]) -> Path:
 
 def test_every_seeded_file_opens_with_the_header(imported: _Imported) -> None:
     authored = _authored(imported.facility)
-    assert {"limits.yaml", "simulation/seeds.yaml", "vocabulary/classes.yaml"} <= set(authored)
+    assert {"limits.yaml", "simulation/behaviours.yaml", "vocabulary/classes.yaml"} <= set(authored)
     for name, content in authored.items():
         assert content.decode("utf-8").splitlines()[0] == HEADER, name
     assert HEADER.startswith("# ")
@@ -208,7 +208,7 @@ def test_a_file_a_person_wrote_is_never_overwritten(tmp_path: Path) -> None:
     facility = mapped_facility(tmp_path, "synthetic")
     authored = {
         "limits.yaml": "records: []\n",
-        "simulation/seeds.yaml": "{}\n",
+        "simulation/behaviours.yaml": "{}\n",
         "vocabulary/classes.yaml": "- {class: SkewQuadrupole, parent: Quadrupole}\n",
         "simulation/measurement/SR.yaml": "kinds: []\n",
         "simulation/scenarios/readout.yaml": "errors: {}\n",
@@ -371,7 +371,7 @@ def test_the_planted_nominal_is_the_only_stop_of_the_synthetic_tree(synthetic: P
 def test_an_unseeded_setpoint_whose_band_holds_zero_is_no_stop(synthetic: Path) -> None:
     row = _limits(synthetic)["QK:IDGAP:1:CUR:SP"]
     assert row["min_value"] <= 0.0 <= row["max_value"]
-    assert "QK:IDGAP:1:CUR:SP" not in _load(synthetic / "simulation" / "seeds.yaml")
+    assert "QK:IDGAP:1:CUR:SP" not in _load(synthetic / "simulation" / "behaviours.yaml")
 
 
 def test_a_later_import_reports_each_differing_range_and_applies_none(
@@ -573,32 +573,34 @@ def test_the_seed_writes_what_the_rule_answers(synthetic: Path) -> None:
         )
 
 
-# --- seeds.yaml ---------------------------------------------------------------------
+# --- behaviours.yaml----------------------------------------------------------------
 
 
 def test_seeds_hold_golden_values_of_unwired_channels_only(imported: _Imported) -> None:
-    seeds = _load(imported.facility / "simulation" / "seeds.yaml")
+    seeds = _load(imported.facility / "simulation" / "behaviours.yaml")
     assert seeds
     assert list(seeds) == sorted(seeds)
     assert not set(seeds) & imported.wired
     assert set(seeds) <= set(imported.roles)
     for address, seed in seeds.items():
-        assert list(seed) == ["nominal"], address
-        assert isinstance(seed["nominal"], float), address
+        assert list(seed) == ["start"], address
+        assert isinstance(seed["start"], float), address
 
 
 def test_a_seed_is_the_nominal_the_export_states_for_its_device(synthetic: Path) -> None:
     va = json.loads((FIXTURES / "synthetic" / "quokka.sr.va.json").read_text(encoding="utf-8"))
     values = va["families"]["BSOFT"]["nominals"]["Setpoint"]["values"]
-    seeds = _load(synthetic / "simulation" / "seeds.yaml")
-    assert [seeds[f"QK:BSOFT:{n}:CUR:SP"]["nominal"] for n in (1, 2)] == values
+    seeds = _load(synthetic / "simulation" / "behaviours.yaml")
+    assert [seeds[f"QK:BSOFT:{n}:CUR:SP"]["start"] for n in (1, 2)] == values
 
 
 def test_a_nominal_that_is_no_number_is_no_seed(synthetic: Path) -> None:
     va = json.loads((FIXTURES / "synthetic" / "quokka.sr.va.json").read_text(encoding="utf-8"))
     assert va["families"]["IDGAP"]["nominals"]["Setpoint"]["values"] == ["NaN", "NaN"]
     assert not [
-        address for address in _load(synthetic / "simulation" / "seeds.yaml") if "IDGAP" in address
+        address
+        for address in _load(synthetic / "simulation" / "behaviours.yaml")
+        if "IDGAP" in address
     ]
 
 
@@ -606,7 +608,9 @@ def test_a_nominal_in_physics_units_is_no_seed(synthetic: Path) -> None:
     va = json.loads((FIXTURES / "synthetic" / "quokka.sr.va.json").read_text(encoding="utf-8"))
     assert va["families"]["SEPTUM"]["nominals"]["Monitor"]["units"] == "Physics"
     assert not [
-        address for address in _load(synthetic / "simulation" / "seeds.yaml") if "SEPTUM" in address
+        address
+        for address in _load(synthetic / "simulation" / "behaviours.yaml")
+        if "SEPTUM" in address
     ]
 
 

@@ -859,7 +859,7 @@ _KNOWN_DISPATCH_KEYS = frozenset(f.name for f in fields(DispatchConfig))
 # Keys recognized inside the ``virtual_accelerator:`` block, derived from its
 # dataclass like the two sets above. What a dropped key costs here is a
 # deployment that quietly stays on simulated channels: a misspelled
-# `live_standin` leaves the stand-in unbuilt, so the deployment never gains its
+# `standin` leaves the stand-in unbuilt, so the deployment never gains its
 # `standin` target — `control_target_set standin` has no machine to point at,
 # and a session meant for the soft IOC runs against the same lane the operator
 # was already on.
@@ -1025,8 +1025,8 @@ def _parse_optimizer(raw: Any, base: int) -> OptimizerConfig | None:
     )
 
 
-def _parse_live_standin(value: Any, base: int) -> int | None:
-    """Normalise ``virtual_accelerator.live_standin`` to a port or ``None``.
+def _parse_standin(value: Any, base: int) -> int | None:
+    """Normalise ``virtual_accelerator.standin`` to a port or ``None``.
 
     ``true`` is the spelling a profile should use: it asks for the stand-in
     without naming a number, and the number it gets is the layout's
@@ -1041,7 +1041,7 @@ def _parse_live_standin(value: Any, base: int) -> int | None:
     silently accepting ``false`` here would leave two spellings for absence.
 
     Args:
-        value: The raw ``live_standin`` value, or ``None`` when unset.
+        value: The raw ``standin`` value, or ``None`` when unset.
         base: The base the profile resolved, from :func:`_profile_port_base`.
 
     Returns:
@@ -1058,14 +1058,14 @@ def _parse_live_standin(value: Any, base: int) -> int | None:
         return default_port("va_standin", base=base)
     if value is False:
         raise BuildProfileError(
-            "virtual_accelerator.live_standin: false is not a way to switch the "
+            "virtual_accelerator.standin: false is not a way to switch the "
             "stand-in off. Write `true` to deploy it on the layout's stand-in port, "
             "or omit the key (exclude it, if a parent profile sets it) to deploy no "
             "stand-in at all."
         )
     if not isinstance(value, int):
         raise BuildProfileError(
-            "virtual_accelerator.live_standin must be `true` — the layout's stand-in "
+            "virtual_accelerator.standin must be `true` — the layout's stand-in "
             f"port on this deployment's base — or a Channel Access port number (got {value!r})"
         )
     return value
@@ -2452,11 +2452,15 @@ def _parse_profile(raw: dict[str, Any]) -> BuildProfile:
     if va_raw is not None:
         if not isinstance(va_raw, dict):
             raise BuildProfileError("Profile 'virtual_accelerator' must be a mapping")
+        if "live_standin" in va_raw:
+            raise BuildProfileError(
+                "virtual_accelerator.live_standin is now virtual_accelerator.standin; "
+                "rename the key."
+            )
         _reject_unknown_block_keys(va_raw, _KNOWN_VA_KEYS, "virtual_accelerator")
-        live_standin = _parse_live_standin(va_raw.get("live_standin"), port_base)
         virtual_accelerator = VAConfig(
             port=va_raw.get("port", VAConfig.port),
-            live_standin=live_standin,
+            standin=_parse_standin(va_raw.get("standin"), port_base),
             pva_port=va_raw.get("pva_port"),
         )
 

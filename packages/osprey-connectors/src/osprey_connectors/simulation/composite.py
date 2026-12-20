@@ -180,10 +180,10 @@ from osprey_connectors.simulation.texture import (
     is_float_channel,
 )
 from osprey_connectors.simulation.view import (
+    BEHAVIOURS_FILE,
     ENGINEER,
     HEARTBEAT,
     MONITOR,
-    SEEDS_FILE,
     SETPOINT,
     UPTIME,
     VARIABLES_FILE,
@@ -506,7 +506,7 @@ class Composite(LUMEModel):
         physics = sorted(models)
 
         self._texture = TextureModel(
-            variables, view.document(SEEDS_FILE), clock=clock, view_dir=view.path
+            variables, view.document(BEHAVIOURS_FILE), clock=clock, view_dir=view.path
         )
         if read_clock is not None:
             self._texture._read_motion_at(read_clock)

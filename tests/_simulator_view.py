@@ -38,7 +38,7 @@ _MINIMAL_VIEW: Mapping[str, Mapping[str, Any]] = {
         ],
         "channels": [],
     },
-    "seeds.json": {"seeds": {}},
+    "behaviours.json": {"behaviours": {}},
 }
 
 
@@ -111,8 +111,8 @@ def view_channel(address: str, owner: str = "texture", **fields: Any) -> dict[st
     }
 
 
-#: The fields of a :func:`write_texture_view` channel that go to ``seeds.json``.
-_SEED_FIELDS = ("nominal", "noise", "drift", "clamp")
+#: The fields of a :func:`write_texture_view` channel that go to ``behaviours.json``.
+_SEED_FIELDS = ("start", "noise", "drift", "clamp")
 
 
 def write_texture_view(
@@ -127,7 +127,7 @@ def write_texture_view(
         render: The render's root.
         channels: Address -> its ``value_type`` (``float`` when absent),
             ``options``, ``role`` (``readback`` when absent) and ``owner``
-            (``texture`` when absent), plus the seed fields ``nominal``,
+            (``texture`` when absent), plus the behaviour fields ``start``,
             ``noise``, ``drift`` and ``clamp``.
         scenarios: Scenario name -> its blocks, as :func:`write_scenarios_view`
             takes them.
@@ -172,7 +172,7 @@ def write_texture_view(
             ],
         },
         "variables.json": {"code": "T", "models": physics, "channels": records},
-        "seeds.json": {"seeds": seeds},
+        "behaviours.json": {"behaviours": seeds},
     }
     view.mkdir(parents=True, exist_ok=True)
     for name, document in documents.items():

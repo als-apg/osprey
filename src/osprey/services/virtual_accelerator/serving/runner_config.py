@@ -60,10 +60,10 @@ from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from osprey_connectors.simulation.view import (
+    BEHAVIOURS_FILE,
     PERIODIC,
     PERIODIC_SERVER_HEALTH,
     REFRESH,
-    SEEDS_FILE,
     SETPOINT,
 )
 
@@ -274,7 +274,7 @@ def stream_addresses(view: SimulatorView) -> tuple[frozenset[str], frozenset[str
         and the addresses whose seed states ``counts`` of one of them. Both
         empty for a view with no such seed.
     """
-    seeds: Mapping[str, Mapping[str, Any]] = view.document(SEEDS_FILE).get("seeds") or {}
+    seeds: Mapping[str, Mapping[str, Any]] = view.document(BEHAVIOURS_FILE).get("behaviours") or {}
     channels = frozenset(view.channels())
     streams = frozenset(
         address

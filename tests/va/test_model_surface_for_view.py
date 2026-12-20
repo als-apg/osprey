@@ -139,7 +139,7 @@ def _view(path: Path, settings: Mapping[str, Any] | None = None) -> Path:
             ],
             "channels": channels,
         },
-        "seeds.json": {"seeds": {"T:SP": {"nominal": 5.0}}},
+        "behaviours.json": {"behaviours": {"T:SP": {"start": 5.0}}},
         "scenarios.json": {"scenarios": [{"name": "nominal"}]},
     }
     view = path / "simulator"
@@ -450,9 +450,9 @@ def _demo_surface(
     if seeds:
         copy = tmp_path / "simulator"
         shutil.copytree(view.path, copy)
-        document = json.loads((copy / "seeds.json").read_text(encoding="utf-8"))
-        document["seeds"].update(seeds)
-        (copy / "seeds.json").write_text(json.dumps(document), encoding="utf-8")
+        document = json.loads((copy / "behaviours.json").read_text(encoding="utf-8"))
+        document["behaviours"].update(seeds)
+        (copy / "behaviours.json").write_text(json.dumps(document), encoding="utf-8")
         view = SimulatorView.open(copy)
     clock = _Clock(T0)
     composite = Composite(view, state_dir=tmp_path / "state", clock=clock)
@@ -533,7 +533,7 @@ def test_sek_off_publishes_all_zeros(
 ) -> None:
     """The on status is a read-only readback, so the septum is switched off at its seed."""
     surface, _, clock = _demo_surface(
-        built_demo, tmp_path, monkeypatch, seeds={SEK_ON: {"nominal": "FALSE"}}
+        built_demo, tmp_path, monkeypatch, seeds={SEK_ON: {"start": "FALSE"}}
     )
 
     first = _waveform(surface)
@@ -583,16 +583,16 @@ def _gate_view(path: Path, *, paddle: str = "FALSE") -> Path:
             ],
             "channels": channels,
         },
-        "seeds.json": {
-            "seeds": {
-                GATE_SP: {"nominal": paddle},
+        "behaviours.json": {
+            "behaviours": {
+                GATE_SP: {"start": paddle},
                 GATED_SUM: {
-                    "nominal": 3.0,
+                    "start": 3.0,
                     "noise": {"absolute": 0.001},
                     "gate": {"inputs": inputs, "gated": 0.01},
                 },
-                GATED_VALID: {"nominal": "TRUE", "gate": {"inputs": inputs, "gated": "FALSE"}},
-                GATED_COUNT: {"nominal": 0, "gate": {"inputs": inputs, "gated": 1}},
+                GATED_VALID: {"start": "TRUE", "gate": {"inputs": inputs, "gated": "FALSE"}},
+                GATED_COUNT: {"start": 0, "gate": {"inputs": inputs, "gated": 1}},
             }
         },
         "scenarios.json": {"scenarios": [{"name": "nominal"}]},

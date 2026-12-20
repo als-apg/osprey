@@ -21,9 +21,8 @@ import pytest
 
 from osprey_connectors.simulation.view import (
     ARRAYS_DIR,
-    SEEDS_ARRAYS_SCHEMA,
-    SEEDS_FILE,
-    SEEDS_SCHEMA,
+    BEHAVIOURS_FILE,
+    BEHAVIOURS_SCHEMA,
     SimulatorView,
     ViewSchemaError,
 )
@@ -222,7 +221,7 @@ def test_a_frame_on_a_setpoint(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("beside", "value"),
-    [("nominal", [0] * 24), ("nominal_file", DARK)],
+    [("start", [0] * 24), ("start_file", DARK)],
 )
 def test_a_frame_beside_another_source_of_the_array(
     tmp_path: Path, beside: str, value: Any
@@ -463,10 +462,10 @@ def test_the_view_carries_each_background_as_a_file(tmp_path: Path) -> None:
     view = _view(tmp_path)
     dark, lit = tmp_path / "facility" / DARK, tmp_path / "facility" / LIT
 
-    document = json.loads((view / SEEDS_FILE).read_text(encoding="utf-8"))
+    document = json.loads((view / BEHAVIOURS_FILE).read_text(encoding="utf-8"))
 
-    assert document["schema"] == SEEDS_ARRAYS_SCHEMA
-    assert document["seeds"][IMAGE]["frame"] == {
+    assert document["schema"] == BEHAVIOURS_SCHEMA
+    assert document["behaviours"][IMAGE]["frame"] == {
         **FRAME,
         "background": {
             "array": _carried(dark),
@@ -481,10 +480,10 @@ def test_the_view_carries_each_background_as_a_file(tmp_path: Path) -> None:
 def test_a_frame_without_a_background_leaves_the_view_without_arrays(tmp_path: Path) -> None:
     view = _view(tmp_path, {"spot": SPOT})
 
-    document = json.loads((view / SEEDS_FILE).read_text(encoding="utf-8"))
+    document = json.loads((view / BEHAVIOURS_FILE).read_text(encoding="utf-8"))
 
-    assert document["schema"] == SEEDS_SCHEMA
-    assert document["seeds"][IMAGE]["frame"] == {"spot": SPOT}
+    assert document["schema"] == BEHAVIOURS_SCHEMA
+    assert document["behaviours"][IMAGE]["frame"] == {"spot": SPOT}
     assert not (view / ARRAYS_DIR).exists()
 
 
@@ -495,10 +494,10 @@ def test_the_reader_refuses_a_frame_array_the_view_does_not_hold(
     tmp_path: Path, named: Any
 ) -> None:
     view = _view(tmp_path)
-    path = view / SEEDS_FILE
+    path = view / BEHAVIOURS_FILE
     document = json.loads(path.read_text(encoding="utf-8"))
-    document["seeds"][IMAGE]["frame"]["background"]["alternatives"][0]["array"] = named
+    document["behaviours"][IMAGE]["frame"]["background"]["alternatives"][0]["array"] = named
     path.write_text(json.dumps(document), encoding="utf-8")
 
     with pytest.raises(ViewSchemaError, match="states `frame`"):
-        SimulatorView(view).document(SEEDS_FILE)
+        SimulatorView(view).document(BEHAVIOURS_FILE)

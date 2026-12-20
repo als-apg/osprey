@@ -347,11 +347,12 @@ def measure_labels(render_root: Path, model: str, config_path: Path) -> MeasureL
             reference = section.get(f"{plane}_pos")
             entry[plane] = parse_reference(reference).address if reference else None
         bpms[name] = entry
-    magnets = {
-        name: {"address": address, "device": device_of.get(address)}
-        for name, address in sorted(_inverse(names.magnets).items())
+    magnets: dict[str, dict[str, str | None]] = {
+        name: {"address": address, "device": device}
+        for name, (device, address) in sorted(_inverse(names.magnets).items())
     }
     arrays = {name: names.groups[role] for role, name in names.arrays.items()}
+    arrays |= {name: (group,) for group, name in names.group_arrays.items()}
     rf = None
     if names.rf is not None:
         rf = (RF_PLANT_NAME, {"address": names.rf, "device": device_of.get(names.rf)})
@@ -370,7 +371,7 @@ def measure_labels(render_root: Path, model: str, config_path: Path) -> MeasureL
     )
 
 
-def _inverse(table: Mapping[str, str]) -> dict[str, str]:
+def _inverse(table: Mapping[Any, str]) -> dict[str, Any]:
     return {name: key for key, name in table.items()}
 
 

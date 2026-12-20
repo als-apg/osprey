@@ -135,7 +135,7 @@ class RespondsRecord(TypedDict):
 
 
 class MomentaryRecord(TypedDict):
-    """A ``momentary`` seed: the seconds a command reads a written value before its nominal."""
+    """A ``momentary`` seed: the seconds a command reads a written value before its start value."""
 
     for_s: float
 
@@ -148,16 +148,16 @@ class AlarmLimitsRecord(TypedDict, total=False):
 
 
 class SeedRecord(TypedDict, total=False):
-    """One channel's seed in ``seeds.json``.
+    """One channel's behaviour in ``behaviours.json``.
 
-    A waveform's start value is ``nominal``, a list, or ``nominal_array``, the
-    path under the view of a NumPy array file; a seed states at most one.
+    A waveform's start value is ``start``, a list, or ``start_array``, the
+    path under the view of a NumPy array file; a behaviour states at most one.
     ``stream`` is on a waveform that is posted at a rate, and ``counts`` on the
     int channel that counts the posts of the waveform it names.
     """
 
-    nominal: object
-    nominal_array: str
+    start: object
+    start_array: str
     noise: NoiseRecord
     drift: _WanderRecord
     clamp: Sequence[float | None]
@@ -371,10 +371,10 @@ class VariablesDocument(TypedDict):
 
 
 class SeedsDocument(TypedDict):
-    """``seeds.json``: each seeded channel's seed, by address."""
+    """``behaviours.json``: each simulated channel's behaviour, by address."""
 
     schema: str
-    seeds: Mapping[str, SeedRecord]
+    behaviours: Mapping[str, SeedRecord]
 
 
 class ScenariosDocument(TypedDict):

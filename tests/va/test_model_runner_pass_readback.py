@@ -35,7 +35,7 @@ from osprey.services.virtual_accelerator.serving.runner_config import (
 )
 from osprey.services.virtual_accelerator.serving.step_clock import StepClock
 from osprey_connectors.simulation.composite import Composite
-from osprey_connectors.simulation.view import SEEDS_FILE, SimulatorView
+from osprey_connectors.simulation.view import BEHAVIOURS_FILE, SimulatorView
 
 if TYPE_CHECKING:
     from tests._builds import BuiltProject
@@ -170,8 +170,8 @@ def test_a_tick_after_the_stated_time_reads_the_status_idle(
 ) -> None:
     now = [T0]
     composite = Composite(view, state_dir=tmp_path / "state", clock=lambda: now[0], model_log=False)
-    seed = view.document(SEEDS_FILE)["seeds"][status]
-    idle, act = seed["nominal"], seed["responds"]["value"]
+    seed = view.document(BEHAVIOURS_FILE)["behaviours"][status]
+    idle, act = seed["start"], seed["responds"]["value"]
 
     composite.write({command: "TRUE"})
     acting = composite.get(status)

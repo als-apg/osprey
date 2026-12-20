@@ -473,7 +473,7 @@ class _Combiner:
         for address, seed in sorted(self.sources.seeds.items()):
             target = self.records.get(("channel", address))
             if target is not None:
-                self._state(target, AUTHORED, source_tree.path("seeds"), {"simulation": seed})
+                self._state(target, AUTHORED, source_tree.path("behaviours"), {"simulation": seed})
         for model, measurement in sorted(self.sources.measurement.items()):
             target = self.records.get(("model", model))
             if target is not None:

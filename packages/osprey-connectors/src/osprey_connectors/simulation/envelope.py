@@ -15,7 +15,7 @@ A served value is therefore the held value plus at most its envelope::
       + _MOTION_SIGMAS x noise sigma
       + tooth depth
 
-where a relative noise sigma is taken at the seed's own ``nominal``, or at
+where a relative noise sigma is taken at the behaviour's own ``start``, or at
 the level a ``topoff`` seed holds, and the tooth depth is how far a
 ``topoff`` seed's sawtooth carries the reading from that level. A
 channel that declares no motion, or that an active scenario stills, has an
@@ -128,13 +128,13 @@ def _noise_sigma(noise: object, nominal: object = None) -> float:
     Args:
         noise: A ``noise`` record, ``{absolute: <sigma>}`` or ``{relative:
             <fraction>}``, or None.
-        nominal: The seed's ``nominal``, which a relative term is taken of.
+        nominal: The behaviour's ``start``, which a relative term is taken of.
 
     Returns:
         ``|absolute|``, or ``|relative| x |nominal|``; 0.0 for no record.
 
     Raises:
-        ValueError: The record is relative and ``nominal`` is not a number.
+        ValueError: The record is relative and ``start`` is not a number.
     """
     if not noise:
         return 0.0
@@ -222,7 +222,7 @@ def _envelope(
         envelope += topoff.tooth_depth(shape)
     held = topoff.held_value(seed)
     record = noise if noise is not None else seed.get("noise")
-    nominal = held if held is not None else seed.get("nominal")
+    nominal = held if held is not None else seed.get("start")
     return envelope + _MOTION_SIGMAS * _noise_sigma(record, nominal)
 
 

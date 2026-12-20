@@ -45,7 +45,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 SOURCES = REPO_ROOT / "scripts/facility_demo"
 EXAMPLE = REPO_ROOT / "src/osprey/templates/facilities/example"
 MODELS = source_tree.path("models")
-SEEDS = source_tree.path("seeds")
+SEEDS = source_tree.path("behaviours")
 DECKS = source_tree.path("decks")
 
 SECTIONS = ("LTB", "BTS")
@@ -389,19 +389,19 @@ def test_a_deck_element_maps_to_its_deck_name() -> None:
 def test_no_wired_channel_carries_a_seed_nominal() -> None:
     seeds = _committed(SEEDS)
     wired = {record["address"] for section in SECTIONS for record in _models()[section]["wiring"]}
-    assert sorted(a for a in wired if "nominal" in seeds.get(a, {})) == []
+    assert sorted(a for a in wired if "start" in seeds.get(a, {})) == []
 
 
 def test_the_frozen_bts_readbacks_keep_their_motion() -> None:
     seeds = _committed(SEEDS)
-    assert "nominal" not in seeds["BTS:MAG:QF:01:CURRENT:RB"]
+    assert "start" not in seeds["BTS:MAG:QF:01:CURRENT:RB"]
     assert "noise" in seeds["BTS:MAG:QF:01:CURRENT:RB"]
 
 
 def test_the_unwired_transfer_rows_keep_their_nominals() -> None:
     seeds = _committed(SEEDS)
     for address in ("LTB:MAG:QF:01:STATUS:ON", "BTS:DIAG:PADDLES:01:COUNT:INSERTED"):
-        assert "nominal" in seeds[address], address
+        assert "start" in seeds[address], address
 
 
 @pytest.mark.parametrize("section", SECTIONS)

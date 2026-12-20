@@ -40,7 +40,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 SOURCES = REPO_ROOT / "scripts/facility_demo"
 EXAMPLE = REPO_ROOT / "src/osprey/templates/facilities/example"
 MODELS = source_tree.path("models")
-SEEDS = source_tree.path("seeds")
+SEEDS = source_tree.path("behaviours")
 DECKS = source_tree.path("decks")
 MEASUREMENT = source_tree.keyed_file("measurement", "BR")
 EXCERPT = Path(__file__).resolve().parent / "fixtures/mml/boosterlattice_excerpt.m"
@@ -504,7 +504,7 @@ def test_the_monitors_read_millimetres() -> None:
 def test_no_wired_channel_carries_a_seed_nominal_and_each_readback_moves() -> None:
     seeds = _committed(SEEDS)
     wired = {record["address"] for record in _model()["wiring"]}
-    assert sorted(a for a in wired if "nominal" in seeds.get(a, {})) == []
+    assert sorted(a for a in wired if "start" in seeds.get(a, {})) == []
     assert seeds["BR:DIAG:BPM:20:POSITION:X"] == {"noise": {"absolute": 0.005}}
     for family in SUPPLIES:
         assert "noise" in seeds[booster().supply_address(family, "RB")]
@@ -519,7 +519,7 @@ def test_the_unwired_booster_channels_carry_their_nominals() -> None:
         "BR:DIAG:DCCT:01:CURRENT:RB",
         "BR:DIAG:BPM:20:STATUS:VALID",
     ):
-        assert "nominal" in seeds[address], address
+        assert "start" in seeds[address], address
 
 
 def test_no_seed_outlives_a_removed_channel() -> None:
@@ -592,7 +592,7 @@ def test_generation_replaces_the_records_the_booster_had_before(tmp_path: Path) 
     )
     seeds = tree / SEEDS
     seeds.write_text(
-        seeds.read_text(encoding="utf-8") + "BR:MAG:QF:01:STATUS:FAULT:\n  nominal: 'FALSE'\n",
+        seeds.read_text(encoding="utf-8") + "BR:MAG:QF:01:STATUS:FAULT:\n  start: 'FALSE'\n",
         encoding="utf-8",
     )
     booster().write_sources(tree)

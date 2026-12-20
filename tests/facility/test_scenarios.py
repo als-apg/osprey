@@ -111,7 +111,7 @@ def test_the_still_value_the_build_accepts_renders_the_trees_float_channels(
     floats = [a for a in view.channels() if view.channel(a).value_type == "float"]
     assert floats
     assert list(hush["still"]) == floats
-    seeds = {address: {"nominal": 1.0, "noise": {"absolute": 0.1}} for address in floats}
+    seeds = {address: {"start": 1.0, "noise": {"absolute": 0.1}} for address in floats}
     assert set(active_envelopes(seeds, {name: hush}, [name]).values()) == {0.0}
 
 

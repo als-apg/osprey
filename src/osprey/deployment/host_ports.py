@@ -136,7 +136,7 @@ _SERVICE_REMEDY_KEYS = {
     # configured port and resolved before this table (see `_is_va_pva_binding`).
     "virtual-accelerator": "services.virtual_accelerator.port",
     # The SECOND virtual accelerator, when a project asked for a live stand-in
-    # (``virtual_accelerator.live_standin``). It is the same image on its own
+    # (``virtual_accelerator.standin``). It is the same image on its own
     # Channel Access port, rendered from the same template as instance 1, so
     # its published port is contestable in the same way — and its own key is
     # what moves it: lowering ``services.virtual_accelerator.port`` moves the

@@ -5,7 +5,7 @@ render's ``simulation.models`` serves, texture last), ``addresses.json`` (every
 channel address of the facility file, one status address per served physics
 model and the IOC health addresses of every served model, texture included), ``decks/<model><suffix>`` (a byte copy of each deck-bearing model's
 deck under its own suffix, served or not), ``variables.json`` (every model with its wiring and every
-channel with its write facts), ``seeds.json`` (each channel's seed record) and
+channel with its write facts), ``behaviours.json`` (each channel's seed record) and
 ``scenarios.json`` (every scenario's writes, with a byte copy of each file
 its logbook entries attach under ``scenarios/<name>/``) into each render's
 ``data/simulator/``.
@@ -30,8 +30,8 @@ from osprey.facility.views import view_bytes
 from osprey.facility.views.outputs import render_facility_outputs
 from osprey.utils.workspace import TIERS_DIRNAME
 from osprey_connectors.simulation.view import (
+    BEHAVIOURS_SCHEMA,
     SCENARIOS_SCHEMA,
-    SEEDS_SCHEMA,
     SERVER_HEALTH_SIGNALS,
     VARIABLES_FILE,
     SimulatorView,
@@ -59,7 +59,7 @@ OTHER_DECKS = (
     "data/simulator/decks/LTB.json",
 )
 VARIABLES = "data/simulator/variables.json"
-SEEDS = "data/simulator/seeds.json"
+SEEDS = "data/simulator/behaviours.json"
 FOLLOWS = "data/simulator/follows.json"
 SCENARIOS = "data/simulator/scenarios.json"
 SCENARIO_FILES = (
@@ -406,7 +406,7 @@ def test_the_septum_waveform_is_a_texture_waveform_of_500_samples(
 
 
 def test_the_septum_waveform_seed_is_its_pulse(built_demo: BuiltProject) -> None:
-    seeds = _view(built_demo.build_dir, SEEDS)["seeds"]
+    seeds = _view(built_demo.build_dir, SEEDS)["behaviours"]
 
     assert seeds[SEK_WAVEFORM] == {
         "pulse": {
@@ -414,7 +414,7 @@ def test_the_septum_waveform_seed_is_its_pulse(built_demo: BuiltProject) -> None
             "enable": "SR:MAG:SEPTUM:01:STATUS:ON",
         }
     }
-    assert seeds["SR:MAG:SEPTUM:01:CURRENT:SP"]["nominal"] == 3000.0
+    assert seeds["SR:MAG:SEPTUM:01:CURRENT:SP"]["start"] == 3000.0
 
 
 def test_the_demo_wiring_is_simulator_wiring_serialised(
@@ -715,16 +715,16 @@ def test_seeds_are_each_channel_seed_record(built_demo: BuiltProject) -> None:
     }
     responding = {address for address, seed in expected.items() if "responds" in seed}
 
-    assert set(seeds) == {"schema", "seeds"}
-    assert seeds["schema"] == SEEDS_SCHEMA
-    assert list(seeds["seeds"]) == sorted(expected)
-    assert {a: s for a, s in seeds["seeds"].items() if a not in responding} == {
+    assert set(seeds) == {"schema", "behaviours"}
+    assert seeds["schema"] == BEHAVIOURS_SCHEMA
+    assert list(seeds["behaviours"]) == sorted(expected)
+    assert {a: s for a, s in seeds["behaviours"].items() if a not in responding} == {
         a: s for a, s in expected.items() if a not in responding
     }
     assert responding
     for address in responding:
-        served, record = seeds["seeds"][address], records[address]
-        assert served["nominal"] == record["idle"]
+        served, record = seeds["behaviours"][address], records[address]
+        assert served["start"] == record["idle"]
         assert served["responds"].items() >= record["simulation"]["responds"].items()
         assert served["responds"]["value"] != record["idle"]
 
@@ -1389,7 +1389,7 @@ def test_seeds_leave_out_follows_which_the_pair_already_carries(
             unseeded: {"simulation": {"follows": "none"}},
         },
     )
-    seeds = _view(tmp_path / "render", SEEDS)["seeds"]
+    seeds = _view(tmp_path / "render", SEEDS)["behaviours"]
 
     assert seeds[seeded] == seed
     assert unseeded not in seeds

@@ -126,12 +126,12 @@ DISCRETE = (CAVITY_VALID, READY)
 
 #: The simulator view's channels: moving floats and two flags.
 CHANNELS: dict[str, dict[str, Any]] = {
-    CAVITY_TEMP: {"nominal": 23.0, "noise": {"absolute": 0.01}},
-    CAVITY_POWER: {"nominal": 12.0, "noise": {"absolute": 0.02}},
-    CAVITY_VALID: {"value_type": "bool", "nominal": "TRUE"},
-    BPM_X: {"nominal": 0.0, "noise": {"absolute": 0.001}},
-    VAC_PRESSURE: {"nominal": 1e-9, "noise": {"absolute": 1e-11}},
-    READY: {"value_type": "bool", "nominal": "TRUE"},
+    CAVITY_TEMP: {"start": 23.0, "noise": {"absolute": 0.01}},
+    CAVITY_POWER: {"start": 12.0, "noise": {"absolute": 0.02}},
+    CAVITY_VALID: {"value_type": "bool", "start": "TRUE"},
+    BPM_X: {"start": 0.0, "noise": {"absolute": 0.001}},
+    VAC_PRESSURE: {"start": 1e-9, "noise": {"absolute": 1e-11}},
+    READY: {"value_type": "bool", "start": "TRUE"},
 }
 ADDRESSES = sorted(CHANNELS)
 

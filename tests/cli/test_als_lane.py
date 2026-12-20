@@ -295,7 +295,7 @@ def isolation_settings(port: int) -> list[str]:
         "config.simulation.default_scenarios=[]",
         f"config.control_system.connector={json.dumps(connector)}",
         f"virtual_accelerator.port={port}",
-        "virtual_accelerator.live_standin=null",
+        "virtual_accelerator.standin=null",
     ]
 
 

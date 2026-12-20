@@ -84,20 +84,20 @@ def _view() -> tuple[dict[str, Any], dict[str, Any]]:
     }
     seeds = {
         "schema": "simulator-seeds",
-        "seeds": {
-            "T:HEAT:SP": {"nominal": 20.0},
+        "behaviours": {
+            "T:HEAT:SP": {"start": 20.0},
             "T:NOISY": {
-                "nominal": 10.0,
+                "start": 10.0,
                 "noise": {"absolute": 0.5},
                 "drift": {"amplitude": 1.0, "period_s": 600},
             },
-            "T:CLAMPED": {"nominal": 3.0, "noise": {"absolute": 5.0}, "clamp": [0.0, None]},
+            "T:CLAMPED": {"start": 3.0, "noise": {"absolute": 5.0}, "clamp": [0.0, None]},
             "T:SUM": {"linear": {"T:HEAT:SP": 2.0, "T:NOISY": {"coefficient": -1.0}}},
-            "T:VALVE": {"nominal": "TRUE"},
-            "T:MODE": {"nominal": "STANDBY"},
-            "T:COUNT": {"nominal": 7},
-            "T:NAME": {"nominal": "alpha"},
-            "T:TRACE": {"nominal": [[1, 2, 3], [4, 5, 6]]},
+            "T:VALVE": {"start": "TRUE"},
+            "T:MODE": {"start": "STANDBY"},
+            "T:COUNT": {"start": 7},
+            "T:NAME": {"start": "alpha"},
+            "T:TRACE": {"start": [[1, 2, 3], [4, 5, 6]]},
             "P:SERVED:RB": {"noise": {"absolute": 0.25}},
         },
     }
@@ -150,7 +150,11 @@ def test_clamp_holds_the_stated_side_and_leaves_the_null_side_open():
 def test_an_int_clamp_side_reads_as_a_float():
     variables, seeds = _view()
     variables["channels"].append(_channel("T:INT:CLAMPED"))
-    seeds["seeds"]["T:INT:CLAMPED"] = {"nominal": 3.0, "noise": {"absolute": 5.0}, "clamp": [0, 1]}
+    seeds["behaviours"]["T:INT:CLAMPED"] = {
+        "start": 3.0,
+        "noise": {"absolute": 5.0},
+        "clamp": [0, 1],
+    }
     reads = [
         TextureModel(variables, seeds, clock=lambda t=T0 + k * 0.137: t).get("T:INT:CLAMPED")
         for k in range(50)
@@ -188,7 +192,7 @@ def test_a_refused_echo_leaves_the_setpoint_unchanged():
         _channel("T:STEP:SP", role="setpoint", pair="T:STEP:RB", writable=True),
         _channel("T:STEP:RB", value_type="int"),
     ]
-    seeds["seeds"]["T:STEP:SP"] = {"nominal": 3.0}
+    seeds["behaviours"]["T:STEP:SP"] = {"start": 3.0}
     model = TextureModel(variables, seeds, clock=lambda: T0)
 
     with pytest.raises(ValueError):
@@ -204,7 +208,7 @@ def _index_pair_model(setpoint: dict[str, Any], nominal: object) -> TextureModel
         _channel("X:SP", role="setpoint", pair="X:RB", writable=True, **setpoint),
         _channel("X:RB", value_type="enum", options=["Off", "On", "Fault"]),
     ]
-    seeds["seeds"]["X:SP"] = {"nominal": nominal}
+    seeds["behaviours"]["X:SP"] = {"start": nominal}
     return TextureModel(variables, seeds, clock=lambda: T0)
 
 
@@ -234,7 +238,7 @@ def test_a_label_past_the_readbacks_labels_is_refused_and_holds_nothing():
         ),
         _channel("X:RB", value_type="bool", options=["Off", "On"]),
     ]
-    seeds["seeds"]["X:SP"] = {"nominal": "Set"}
+    seeds["behaviours"]["X:SP"] = {"start": "Set"}
     model = TextureModel(variables, seeds, clock=lambda: T0)
 
     with pytest.raises(ValueError):
@@ -286,7 +290,7 @@ def test_a_linear_channel_follows_its_inputs_held_values():
 def test_a_linear_channel_reads_a_linear_input_as_its_weighted_sum():
     variables, seeds = _view()
     variables["channels"].append(_channel("T:CHAIN"))
-    seeds["seeds"]["T:CHAIN"] = {"linear": {"T:SUM": 0.5}}
+    seeds["behaviours"]["T:CHAIN"] = {"linear": {"T:SUM": 0.5}}
     model = TextureModel(variables, seeds, clock=lambda: T0)
 
     assert model.get("T:CHAIN") == pytest.approx(0.5 * (2.0 * 20.0 - 10.0))
@@ -371,8 +375,8 @@ def test_reset_returns_every_channel_to_its_nominal():
 def _coupled_model(couple: dict[str, Any], noise: dict[str, Any] | None = None) -> TextureModel:
     variables, seeds = _view()
     variables["channels"] += [_channel("T:A"), _channel("T:B")]
-    seeds["seeds"]["T:A"] = {"nominal": 1.0}
-    seeds["seeds"]["T:B"] = {"nominal": 2.0}
+    seeds["behaviours"]["T:A"] = {"start": 1.0}
+    seeds["behaviours"]["T:B"] = {"start": 2.0}
     model = TextureModel(variables, seeds, clock=lambda: T0)
     model.set_motion(couple, noise or {})
     return model
@@ -453,7 +457,7 @@ def test_a_scenario_relative_scales_the_value_on_the_noise_stream():
 def test_a_relative_seed_scales_the_reading():
     variables, seeds = _view()
     variables["channels"].append(_channel("T:REL"))
-    seeds["seeds"]["T:REL"] = {"nominal": 200.0, "noise": {"relative": 1e-3}}
+    seeds["behaviours"]["T:REL"] = {"start": 200.0, "noise": {"relative": 1e-3}}
     model = TextureModel(variables, seeds, clock=lambda: T0)
     key = series.channel_key_bytes("T:REL")
     counter = np.array([round(T0 * 1000)])
@@ -493,21 +497,21 @@ _COUPLING = [{"driver": "d1", "gain": 0.5, "drive": _DRIVE}]
 @pytest.mark.parametrize(
     ("value_type", "seed", "couple", "noise", "stilled", "expected"),
     [
-        ("int", {"nominal": 1, "noise": {"absolute": 0.5}}, _COUPLING, {}, False, False),
-        ("float", {"nominal": 1.0}, None, {}, False, False),
+        ("int", {"start": 1, "noise": {"absolute": 0.5}}, _COUPLING, {}, False, False),
+        ("float", {"start": 1.0}, None, {}, False, False),
         (
             "float",
-            {"nominal": 1.0, "drift": {"amplitude": 1.0, "period_s": 600}},
+            {"start": 1.0, "drift": {"amplitude": 1.0, "period_s": 600}},
             None,
             {},
             False,
             True,
         ),
-        ("float", {"nominal": 1.0}, _COUPLING, {}, False, True),
-        ("float", {"nominal": 1.0, "noise": {"absolute": 0.5}}, None, {}, False, True),
+        ("float", {"start": 1.0}, _COUPLING, {}, False, True),
+        ("float", {"start": 1.0, "noise": {"absolute": 0.5}}, None, {}, False, True),
         (
             "float",
-            {"nominal": 1.0, "noise": {"absolute": 0.5}},
+            {"start": 1.0, "noise": {"absolute": 0.5}},
             None,
             {"absolute": 0.0},
             False,
@@ -515,18 +519,18 @@ _COUPLING = [{"driver": "d1", "gain": 0.5, "drive": _DRIVE}]
         ),
         (
             "float",
-            {"nominal": 1.0, "noise": {"absolute": 0.5}},
+            {"start": 1.0, "noise": {"absolute": 0.5}},
             None,
             {"relative": 0.0},
             False,
             False,
         ),
-        ("float", {"nominal": 1.0, "noise": {"absolute": 0.0}}, None, {}, False, False),
-        ("float", {"nominal": 1.0, "noise": {"relative": 0.5}}, None, {}, False, True),
-        ("float", {"nominal": 1.0}, None, {"absolute": 0.2}, False, True),
+        ("float", {"start": 1.0, "noise": {"absolute": 0.0}}, None, {}, False, False),
+        ("float", {"start": 1.0, "noise": {"relative": 0.5}}, None, {}, False, True),
+        ("float", {"start": 1.0}, None, {"absolute": 0.2}, False, True),
         (
             "float",
-            {"nominal": 1.0, "noise": {"absolute": 0.5}, "drift": {"amplitude": 1, "period_s": 6}},
+            {"start": 1.0, "noise": {"absolute": 0.5}, "drift": {"amplitude": 1, "period_s": 6}},
             _COUPLING,
             {"absolute": 0.2},
             True,
@@ -550,7 +554,7 @@ _COUPLING = [{"driver": "d1", "gain": 0.5, "drive": _DRIVE}]
 def test_has_motion_mirrors_motion(value_type, seed, couple, noise, stilled, expected):
     variables, seeds = _view()
     variables["channels"].append(_channel("T:X", value_type=value_type))
-    seeds["seeds"]["T:X"] = seed
+    seeds["behaviours"]["T:X"] = seed
     model = TextureModel(variables, seeds, clock=lambda: T0)
     model.set_motion(
         {"T:X": couple} if couple else {},
@@ -656,10 +660,10 @@ def _pulse_view() -> tuple[dict[str, Any], dict[str, Any]]:
         _channel(_SEK_ON, role="setpoint", value_type="bool", writable=True),
         _channel(_SEK_WAVE, value_type="waveform", shape=[pulse._TRACE_POINTS]),
     ]
-    seeds["seeds"].update(
+    seeds["behaviours"].update(
         {
-            _SEK_SP: {"nominal": 40.0},
-            _SEK_ON: {"nominal": "TRUE"},
+            _SEK_SP: {"start": 40.0},
+            _SEK_ON: {"start": "TRUE"},
             _SEK_WAVE: {"pulse": {"driver": _SEK_SP, "enable": _SEK_ON}},
         }
     )
@@ -750,15 +754,15 @@ def _gate_view() -> tuple[dict[str, Any], dict[str, Any]]:
         _channel(_GATED_COUNT, value_type="int"),
         _channel(_CHAINED),
     ]
-    seeds["seeds"].update(
+    seeds["behaviours"].update(
         {
-            _PADDLE_SP: {"nominal": "FALSE"},
-            _GUN_ON: {"nominal": "TRUE"},
-            _GATED_SUM: {"nominal": 2.0, "gate": {"inputs": _GATE_INPUTS, "gated": 0.01}},
-            _GATED_VALID: {"nominal": "TRUE", "gate": {"inputs": _GATE_INPUTS, "gated": "FALSE"}},
-            _GATED_LAMP: {"nominal": "DARK", "gate": {"inputs": _GATE_INPUTS, "gated": "LIT"}},
-            _GATED_COUNT: {"nominal": 0, "gate": {"inputs": _GATE_INPUTS, "gated": 1}},
-            _CHAINED: {"nominal": 4.0, "gate": {"inputs": {_GATED_VALID: "FALSE"}, "gated": 0.5}},
+            _PADDLE_SP: {"start": "FALSE"},
+            _GUN_ON: {"start": "TRUE"},
+            _GATED_SUM: {"start": 2.0, "gate": {"inputs": _GATE_INPUTS, "gated": 0.01}},
+            _GATED_VALID: {"start": "TRUE", "gate": {"inputs": _GATE_INPUTS, "gated": "FALSE"}},
+            _GATED_LAMP: {"start": "DARK", "gate": {"inputs": _GATE_INPUTS, "gated": "LIT"}},
+            _GATED_COUNT: {"start": 0, "gate": {"inputs": _GATE_INPUTS, "gated": 1}},
+            _CHAINED: {"start": 4.0, "gate": {"inputs": {_GATED_VALID: "FALSE"}, "gated": 0.5}},
         }
     )
     return variables, seeds
@@ -839,7 +843,7 @@ def test_the_held_value_carries_the_gate():
 
 def test_a_gated_float_keeps_its_noise_and_scales_a_relative_term():
     variables, seeds = _gate_view()
-    seeds["seeds"][_GATED_SUM]["noise"] = {"relative": 0.1}
+    seeds["behaviours"][_GATED_SUM]["noise"] = {"relative": 0.1}
     model = TextureModel(variables, seeds, clock=lambda: T0)
     open_reading = model.get(_GATED_SUM)
 
@@ -863,7 +867,7 @@ def test_an_active_write_on_an_input_gates_from_the_start_state():
 
 def test_a_gate_beside_a_linear_seed_scales_the_weighted_sum():
     variables, seeds = _gate_view()
-    seeds["seeds"]["T:SUM"]["gate"] = {"inputs": {_GUN_ON: "FALSE"}, "gated": 0.5}
+    seeds["behaviours"]["T:SUM"]["gate"] = {"inputs": {_GUN_ON: "FALSE"}, "gated": 0.5}
     model = TextureModel(variables, seeds, clock=lambda: T0)
     open_sum = model.held(["T:SUM"])["T:SUM"]
 
@@ -892,7 +896,7 @@ def test_a_lone_setpoint_reaches_itself_alone():
 def test_a_setpoint_reaches_its_echo_and_the_linear_channels_downstream():
     variables, seeds = _view()
     variables["channels"].append(_channel("T:CHAIN"))
-    seeds["seeds"]["T:CHAIN"] = {"linear": {"T:SUM": 0.5}}
+    seeds["behaviours"]["T:CHAIN"] = {"linear": {"T:SUM": 0.5}}
     model = TextureModel(variables, seeds, clock=lambda: T0)
 
     assert model.reach()["T:HEAT:SP"] == {"T:HEAT:SP", "T:HEAT:RB", "T:SUM", "T:CHAIN"}

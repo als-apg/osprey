@@ -167,7 +167,7 @@ def _resolve_sim_target(
             "This deployment runs no live stand-in",
             f"`{SIMULATOR_SERVICES[TARGET_STANDIN]}` is not one of its deployed services, "
             "so no simulator instance reads that scenario set.",
-            f"use --target {TARGET_VA}, or state `virtual_accelerator.live_standin: true` in "
+            f"use --target {TARGET_VA}, or state `virtual_accelerator.standin: true` in "
             "the profile and run 'osprey build'",
         )
         raise SystemExit(1)

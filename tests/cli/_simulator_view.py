@@ -157,7 +157,7 @@ def write_simulator_view(
             ],
             "channels": sorted(channels, key=lambda channel: channel["address"]),
         },
-        "seeds.json": {"seeds": {_TEXTURE_SP: {"nominal": 5.0}}},
+        "behaviours.json": {"behaviours": {_TEXTURE_SP: {"start": 5.0}}},
     }
     view = build / "data" / "simulator"
     view.mkdir(parents=True, exist_ok=True)

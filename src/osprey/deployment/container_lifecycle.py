@@ -4883,7 +4883,7 @@ def _archive_seed_state(
     from osprey.simulation.apply import persisted_scenario_anchor
     from osprey.simulation.targets import HISTORY_TARGET, target_state_dir
     from osprey_connectors.simulation.state import read_active_state
-    from osprey_connectors.simulation.view import SEEDS_FILE, SimulatorView
+    from osprey_connectors.simulation.view import BEHAVIOURS_FILE, SimulatorView
 
     view = SimulatorView.find(project_dir)
     if view is None:
@@ -4896,7 +4896,7 @@ def _archive_seed_state(
     anchor = persisted_scenario_anchor(config, project_dir)
     # The archive composite leaves out a channel whose seed states `counts`:
     # the posts it counts are of the running simulation, not of its history.
-    seeds = view.document(SEEDS_FILE)["seeds"]
+    seeds = view.document(BEHAVIOURS_FILE)["behaviours"]
     addresses = sorted(
         address for address in view.channels() if "counts" not in (seeds.get(address) or {})
     )

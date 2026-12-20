@@ -178,8 +178,8 @@ def _write_view(data_dir: Path) -> Path:
             ],
             "channels": sorted(channels, key=lambda channel: channel["address"]),
         },
-        "seeds.json": {
-            "seeds": {name: {"nominal": value} for name, value in START.items() if name != BLANK}
+        "behaviours.json": {
+            "behaviours": {name: {"start": value} for name, value in START.items() if name != BLANK}
         },
         "scenarios.json": {"scenarios": [{"name": "nominal"}, {"name": REBUILD}]},
     }

@@ -302,20 +302,19 @@ def _seed(**keys: object):
 
 
 def test_a_seed_with_a_pulse_loads() -> None:
-    seed = _seed(nominal=[0.0] * 4, pulse={"driver": "SEK:SP", "enable": "SEK:ON"})
+    seed = _seed(start=[0.0] * 4, pulse={"driver": "SEK:SP", "enable": "SEK:ON"})
     assert (seed.pulse.driver, seed.pulse.enable) == ("SEK:SP", "SEK:ON")
 
 
-def test_a_seed_with_a_gate_beside_nominal_loads() -> None:
-    seed = _seed(nominal=1.0, gate={"inputs": {"STOP:A": "Closed", "STOP:B": "In"}, "gated": 0.1})
+def test_a_seed_with_a_gate_beside_start_loads() -> None:
+    seed = _seed(start=1.0, gate={"inputs": {"STOP:A": "Closed", "STOP:B": "In"}, "gated": 0.1})
     inputs = seed.gate.inputs
     assert list(inputs) == ["STOP:A", "STOP:B"]
     labels = [term if isinstance(term, str) else term.blocking_label for term in inputs.values()]
     assert labels == ["Closed", "In"]
     assert seed.gate.gated == 0.1
     assert (
-        _seed(nominal="On", gate={"inputs": {"STOP:A": "Closed"}, "gated": "Off"}).gate.gated
-        == "Off"
+        _seed(start="On", gate={"inputs": {"STOP:A": "Closed"}, "gated": "Off"}).gate.gated == "Off"
     )
 
 
@@ -334,7 +333,7 @@ def test_unknown_or_missing_pulse_and_gate_keys_are_refused(keys: dict) -> None:
     from pydantic import ValidationError
 
     with pytest.raises(ValidationError):
-        _seed(nominal=1.0, **keys)
+        _seed(start=1.0, **keys)
 
 
 @pytest.mark.parametrize(

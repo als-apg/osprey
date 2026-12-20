@@ -837,10 +837,10 @@ def _writes() -> dict[str, tuple[tuple[str, str], ...]]:
     """Per import verb, what it writes under ``facility/``: (file or directory, kind)."""
     from osprey_facility import source_tree
     from osprey_facility.layers.mml.seed import (
+        BEHAVIOURS_FILE,
         IDENTITY_FILE,
         LIMITS_FILE,
         MEASUREMENT_DIR,
-        SEEDS_FILE,
     )
 
     channels = (source_tree.path("channels"), "channel")
@@ -859,7 +859,7 @@ def _writes() -> dict[str, tuple[tuple[str, str], ...]]:
         (MEASUREMENT_DIR, "measurement"),
     )
     return {
-        "mml": (*lattice, (SEEDS_FILE, "seed"), *seeded),
+        "mml": (*lattice, (BEHAVIOURS_FILE, "seed"), *seeded),
         "pyaml": (*lattice, *seeded),
         "list": (channels, devices),
         # Writes only under imported/<layer>/ and never replaces or refuses

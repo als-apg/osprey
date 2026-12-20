@@ -79,7 +79,7 @@ def _tree(*, also: bool = True) -> dict[str, Any]:
             for address in (SETPOINT, SETPOINT_ALSO)
         ]
     }
-    tree["simulation/seeds.yaml"] = {READING: {"noise": {"absolute": NOISE}}}
+    tree["simulation/behaviours.yaml"] = {READING: {"noise": {"absolute": NOISE}}}
     if also:
         for record in model(tree, "SR")["wiring"]:
             if record["address"] == READING:

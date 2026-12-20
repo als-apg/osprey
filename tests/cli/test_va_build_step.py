@@ -89,7 +89,7 @@ def _write_profile(
     if deploy_va or live_standin is not None:
         profile["virtual_accelerator"] = {"port": 5064}
         if live_standin is not None:
-            profile["virtual_accelerator"]["live_standin"] = live_standin
+            profile["virtual_accelerator"]["standin"] = live_standin
     path = repo_dir / "profile.yml"
     path.write_text(yaml.dump(profile, default_flow_style=False))
     return path
@@ -183,7 +183,7 @@ class TestGeneratedFromProfileData:
 
 
 class TestLiveStandinReachesTheRender:
-    """``virtual_accelerator.live_standin`` has to survive a whole real build.
+    """``virtual_accelerator.standin`` has to survive a whole real build.
 
     tests/cli/test_inject_va_gateways.py covers the injector against a template
     render; only a real ``osprey build`` shows that nothing between the profile

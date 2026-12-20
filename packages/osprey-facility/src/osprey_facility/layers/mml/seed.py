@@ -19,7 +19,7 @@ What :func:`seed_once` writes, relative to ``facility/``:
   carries ``writable: false``, and the import names what it lacks in the
   words of the validate report, ``limits not writable: <address>: <what it
   lacks>``: the channel is refused until a person states it.
-* ``simulation/seeds.yaml``: the nominal the export states for each channel no model
+* ``simulation/behaviours.yaml``: the nominal the export states for each channel no model
   wires. A wired channel starts from its deck, so its nominal is not written
   and the import says how many it skipped.
 * ``simulation/measurement/<model>.yaml``: for each model that carries wiring, the groups
@@ -83,7 +83,7 @@ __all__ = [
     "LIMITS_FILE",
     "MEASUREMENT_DIR",
     "READOUT_FILE",
-    "SEEDS_FILE",
+    "BEHAVIOURS_FILE",
     "TUNING",
     "Seeded",
     "band",
@@ -93,7 +93,7 @@ __all__ = [
 #: The files the import seeds once, each where its slot is authored.
 LIMITS_FILE = source_tree.path("limits")
 READOUT_FILE = source_tree.keyed_file("scenarios", "readout")
-SEEDS_FILE = source_tree.path("seeds")
+BEHAVIOURS_FILE = source_tree.path("behaviours")
 CLASSES_FILE = source_tree.path("classes")
 IDENTITY_FILE = source_tree.path("identity")
 
@@ -222,11 +222,11 @@ def seed_once(
             seeded.written.append(_write(limits, {"records": records}))
         seeded.lines.extend(not_writable)
 
-    seeds = facility_dir / SEEDS_FILE
+    seeds = facility_dir / BEHAVIOURS_FILE
     if not seeds.exists():
         golden = _golden(claims, exports)
         skipped = sorted(set(golden) & wired)
-        kept = {address: {"nominal": golden[address]} for address in sorted(set(golden) - wired)}
+        kept = {address: {"start": golden[address]} for address in sorted(set(golden) - wired)}
         if kept:
             seeded.written.append(_write(seeds, kept))
         seeded.lines.append(f"golden skipped: {len(skipped)} wired channels")

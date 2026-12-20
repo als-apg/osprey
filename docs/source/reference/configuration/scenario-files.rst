@@ -58,7 +58,7 @@ Every key is optional.
      - Slow shared signals, and the channels that follow them.
    * - ``noise``
      - Per-channel noise while the scenario is active, replacing the noise
-       the channel's record in ``simulation/seeds.yaml`` states.
+       the channel's record in ``simulation/behaviours.yaml`` states.
        Write ``{<address>: {absolute: <sigma>}}`` for a sigma in the
        channel's unit. Write ``{<address>: {relative: <fraction>}}`` for a
        sigma that is a fraction of the reading.

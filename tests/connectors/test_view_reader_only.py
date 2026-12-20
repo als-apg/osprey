@@ -25,9 +25,9 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 SCAN_PATHS: tuple[str, ...] = ("src", "packages", "scripts", "tests/e2e", "tests/va/e2e")
 
 #: A view file's name as a string literal or as the last part of a path.
-FILE_LITERAL = r"[\"'/](served_models|addresses|variables|seeds|scenarios)\.json[\"']"
+FILE_LITERAL = r"[\"'/](served_models|addresses|variables|behaviours|scenarios)\.json[\"']"
 #: A view file's name constant joined onto a path.
-FILE_JOIN = r"/\s*(SERVED_MODELS|ADDRESSES|VARIABLES|SEEDS|SCENARIOS)_FILE\b"
+FILE_JOIN = r"/\s*(SERVED_MODELS|ADDRESSES|VARIABLES|BEHAVIOURS|SCENARIOS)_FILE\b"
 #: The view's directory joined onto a data root, by ``/`` or as path parts.
 DIR_JOIN = r"/\s*[\"']simulator[\"']|[\"']data[\"']\s*,\s*[\"']simulator[\"']"
 
@@ -41,7 +41,7 @@ WRITER = "src/osprey/facility/views/simulator.py"
 #: Where a token matches without opening a view, each with why.
 ZONES: dict[str, str] = {
     "packages/osprey-facility/src/osprey_facility/layers/**": (
-        "the importers join their facility tree's own simulation/seeds.yaml as SEEDS_FILE, not the view"
+        "the importers join their facility tree's own simulation/behaviours.yaml as BEHAVIOURS_FILE, not the view"
     ),
     "src/osprey/interfaces/lattice_dashboard/catalog.py": (
         "names the view's variables file for the dashboard's change signature; "
@@ -100,14 +100,14 @@ def test_a_join_onto_a_view_file_under_the_connectors_is_flagged(tmp_path: Path)
         tmp_path,
         {
             f"{_CONNECTORS}/control_system/planted.py": 'document = view / "variables.json"\n',
-            f"{_CONNECTORS}/control_system/joined.py": "path = root / SEEDS_FILE\n",
+            f"{_CONNECTORS}/control_system/joined.py": "path = root / BEHAVIOURS_FILE\n",
             f"{_CONNECTORS}/control_system/directory.py": 'view = data_root / "simulator"\n',
             f"{_CONNECTORS}/control_system/parts.py": 'view = Path(root, "data", "simulator")\n',
             f"{_CONNECTORS}/control_system/reader.py": "document = view.document(VARIABLES_FILE)\n",
             f"{_CONNECTORS}/control_system/docstring.py": '"""Reads ``addresses.json``."""\n',
             READER: 'ADDRESSES_FILE = "addresses.json"\n',
             WRITER: "target = root / VARIABLES_FILE\n",
-            "packages/osprey-facility/src/osprey_facility/layers/mml/seed.py": "seeds = facility_dir / SEEDS_FILE\n",
+            "packages/osprey-facility/src/osprey_facility/layers/mml/seed.py": "seeds = facility_dir / BEHAVIOURS_FILE\n",
             "tests/connectors/fixture.py": 'path = view / "variables.json"\n',
         },
     )

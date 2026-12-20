@@ -1,6 +1,6 @@
 """The live stand-in, as an operator meets it: a third machine on the wire.
 
-``virtual_accelerator.live_standin`` stands a **second** virtual accelerator up
+``virtual_accelerator.standin`` stands a **second** virtual accelerator up
 and wires it in as the deployment's own ``standin`` control target — its own
 connector type (``live_standin``, served by the EPICS connector), its own
 ``control_system.connector.live_standin`` block, its own name in the roster.
@@ -392,7 +392,7 @@ def raw_config(
     ``control_system.type`` is ``virtual_accelerator``, so ``va`` is the
     deployment baseline, and ``standin`` resolves through the target table to
     the ``live_standin`` block — which dials the stand-in container. That is the
-    shape the build produces for ``virtual_accelerator.live_standin``: a
+    shape the build produces for ``virtual_accelerator.standin``: a
     connector block of the stand-in's own, pointed at loopback on the port
     ``services.live_standin.port`` states.
 

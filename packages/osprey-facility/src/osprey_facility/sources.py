@@ -11,7 +11,7 @@ The tree the loader reads::
         signals.yaml                     [{name, aliases?, description?}]
     simulation/
         models.yaml                      [{name, engine, deck?, settings?, wiring: [...]}]
-        seeds.yaml                       {<address>: {nominal?, noise?, drift?, clamp?,
+        behaviours.yaml                  {<address>: {start?, noise?, drift?, clamp?,
                                           linear?}}
         scenarios/<name>.yaml            {description?, overrides?, faults?, archiver?,
                                           logbook?, drivers?, couple?, noise?, start?}
@@ -447,6 +447,13 @@ def group_families(value: Any) -> tuple[str, ...]:
     return (str(value),)
 
 
+#: Slots a class kept in ``core.yaml`` under an old name, by class: old name to
+#: the name that replaced it. A source stating one is refused, naming the new one.
+_RETIRED_SLOTS: Mapping[str, Mapping[str, str]] = {
+    "Seed": {"nominal": "start", "nominal_file": "start_file"},
+}
+
+
 @cache
 def slot_names(class_name: str) -> frozenset[str]:
     """The slot names ``core.yaml`` declares for one class.
@@ -496,7 +503,7 @@ class Sources:
         classes: ``classes.yaml``'s records, in file order.
         signals: ``signals.yaml``'s records, in file order.
         records: Every layer's records, ordered by layer, file and position.
-        seeds: ``seeds.yaml``, address to seed record.
+        seeds: ``behaviours.yaml``, address to behaviour record.
         limits: ``limits.yaml`` without its header, or ``None`` when absent or
             holding nothing but a header or comments (limits are opt-in).
         scenarios: One record per ``simulation/scenarios/<name>.yaml``, with its ``name``,
@@ -786,6 +793,9 @@ class _Reader:
         words = CLAIM_WORDS.get(kind, ())
         stated = {k: v for k, v in row.items() if k not in words}
         self._check_keys(stated, KIND_CLASS[kind], COMPUTED_SLOTS[kind], kind, rid, rel)
+        behaviour = stated.get("simulation")
+        if kind == "channel" and isinstance(behaviour, dict):
+            self._check_retired(behaviour, "Seed", kind, rid, rel)
         if kind == "channel":
             on = row.get("on")
             if isinstance(on, dict) and "device" in on and "place" in on:
@@ -893,7 +903,7 @@ class _Reader:
             self.sources.records.append(SourceRecord("wiring", wid, layer, rel, fields))
 
     def _read_seeds(self) -> None:
-        rel = source_tree.path("seeds")
+        rel = source_tree.path("behaviours")
         data = self._mapping(self.root / rel)
         for address, seed in sorted((data or {}).items(), key=lambda item: str(item[0])):
             if not isinstance(seed, dict):
@@ -1050,6 +1060,26 @@ class _Reader:
 
     # --- checks -------------------------------------------------------------
 
+    def _check_retired(
+        self,
+        row: Mapping[str, Any],
+        class_name: str,
+        record_kind: str,
+        record_id: str,
+        rel: str,
+    ) -> None:
+        """Refuse each slot of ``row`` that ``class_name`` keeps under an old name."""
+        for key, new in _RETIRED_SLOTS.get(class_name, {}).items():
+            if key in row:
+                self._error(
+                    "source-invalid",
+                    record_kind,
+                    record_id,
+                    rel,
+                    f"`{key}` is now `{new}`",
+                    f"rename `{key}` to `{new}` in {rel}",
+                )
+
     def _check_keys(
         self,
         row: Mapping[str, Any],
@@ -1060,7 +1090,11 @@ class _Reader:
         rel: str,
     ) -> None:
         allowed = slot_names(class_name)
+        retired = _RETIRED_SLOTS.get(class_name, {})
+        self._check_retired(row, class_name, record_kind, record_id, rel)
         for key in row:
+            if key in retired:
+                continue
             if key in computed:
                 self._error(
                     "source-invalid",
@@ -1099,7 +1133,7 @@ class _Reader:
                 f"layer {record.layer} states it twice ({first[key].file}, {record.file})",
                 f"keep one record per id in layer {record.layer}",
             )
-        seeds = source_tree.path("seeds")
+        seeds = source_tree.path("behaviours")
         for address, _seed in sorted(self.sources.seeds.items()):
             key = (AUTHORED, "channel", address)
             if key in first and "simulation" in first[key].fields:

@@ -54,6 +54,16 @@ RULE = 'the contribute skill, "osprey-connectors V1 is frozen"'
 #: Public names accepted into V1 after the tag: the stated exceptions to the freeze.
 ACCEPTED_NAMES: frozenset[str] = frozenset(
     {
+        # The view's behaviours file and its start value (were seeds.json and nominal).
+        "osprey_connectors.simulation.view.BEHAVIOURS_FILE",
+        "osprey_connectors.simulation.view.BEHAVIOURS_SCHEMA",
+        "osprey_connectors.simulation.records.SeedRecord.start",
+        "osprey_connectors.simulation.records.SeedRecord.start_array",
+        "osprey_connectors.simulation.records.SeedsDocument.behaviours",
+        # What a behaviours document still states under a retired name.
+        "osprey_connectors.simulation.view.retired_behaviours_spelling",
+        # The instant the stored archive's generated history ends (was seeded_at).
+        "osprey_connectors.simulation.archive.FingerprintComparison.generated_until",
         # The target a deployment starts on is its default target (was baseline_target).
         "osprey_connectors.types.default_target",
         # The venue value "container" (was "served"), and the refusal naming the new spelling.
@@ -85,10 +95,8 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         # The element type of a waveform channel, as the view states it.
         "osprey_connectors.simulation.records.ChannelRecord.element_type",
         "osprey_connectors.simulation.view.Channel.element_type",
-        # A seed's start value held as an array file in the view.
-        "osprey_connectors.simulation.records.SeedRecord.nominal_array",
+        # The view directory holding the array files behaviours name.
         "osprey_connectors.simulation.view.ARRAYS_DIR",
-        "osprey_connectors.simulation.view.SEEDS_ARRAYS_SCHEMA",
         "osprey_connectors.simulation.view.SimulatorView.seed_array",
         # The archive's size rule for waveforms: the two knobs, what the rule
         # answers for a channel, and how a reduced trace states its reduction.
@@ -170,6 +178,13 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
 #: ACCEPTED_NAMES, and the old spelling is refused rather than kept as an alias.
 ACCEPTED_REMOVALS: frozenset[str] = frozenset(
     {
+        # Renamed BEHAVIOURS_FILE, BEHAVIOURS_SCHEMA, start and behaviours.
+        "osprey_connectors.simulation.view.SEEDS_FILE",
+        "osprey_connectors.simulation.view.SEEDS_SCHEMA",
+        "osprey_connectors.simulation.records.SeedRecord.nominal",
+        "osprey_connectors.simulation.records.SeedsDocument.seeds",
+        # Renamed generated_until.
+        "osprey_connectors.simulation.archive.FingerprintComparison.seeded_at",
         # Renamed default_target.
         "osprey_connectors.types.baseline_target",
         # The venue value "served" is now CONTAINER, "container".
@@ -187,6 +202,19 @@ ACCEPTED_REMOVALS: frozenset[str] = frozenset(
 #: Changes to what the tag has, accepted into V1 after it: path -> the changes, as
 #: the guard words them.
 ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
+    # The view's schemas name the behaviours file (was seeds.json).
+    "osprey_connectors.simulation.view.SCHEMAS": (
+        "Attribute value was changed: MappingProxyType({SERVED_MODELS_FILE: "
+        "SERVED_MODELS_SCHEMA, ADDRESSES_FILE: ADDRESSES_SCHEMA, VARIABLES_FILE: "
+        "VARIABLES_SCHEMA, SEEDS_FILE: SEEDS_SCHEMA, SCENARIOS_FILE: SCENARIOS_SCHEMA}) -> "
+        "MappingProxyType({SERVED_MODELS_FILE: SERVED_MODELS_SCHEMA, ADDRESSES_FILE: "
+        "ADDRESSES_SCHEMA, VARIABLES_FILE: VARIABLES_SCHEMA, BEHAVIOURS_FILE: "
+        "BEHAVIOURS_SCHEMA, SCENARIOS_FILE: SCENARIOS_SCHEMA})",
+    ),
+    # The comparison's instant is generated_until (was seeded_at).
+    "osprey_connectors.simulation.archive.FingerprintComparison.__init__": (
+        "Parameter was removed: [positional or keyword] seeded_at: datetime | None = None -> None",
+    ),
     # The value a simulator model holds for a waveform that states its element
     # type: the flat array of that type, beside the list of every other waveform.
     "osprey_connectors.simulation.values.StoredValue": (
@@ -328,6 +356,19 @@ ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
 #: changed inside a ``Literal`` annotation. Recorded here, path -> the change, so
 #: the departure is stated even though no check reads it.
 ACCEPTED_UNSEEN_CHANGES: dict[str, str] = {
+    "osprey_connectors.simulation.view.SimulatorView.document": (
+        "the overload typing the behaviours document takes the file's new name, "
+        "behaviours.json, as its Literal where the tag takes seeds.json"
+    ),
+    "osprey_connectors.simulation.texture.TextureModel": (
+        "refuses a behaviours document that states `seeds`, or a record that states "
+        "`nominal` or `nominal_array`, where the tag read the first as no behaviours "
+        "and ignored the others"
+    ),
+    "osprey_connectors.simulation.view.SimulatorView": (
+        "refuses a behaviours.json that states `seeds`, or a record that states `nominal` "
+        "or `nominal_array`, naming the new key, where the tag read them as absent"
+    ),
     "osprey_connectors.types.machine_kind": (
         "answers 'virtual' where the tag answers 'simulator' (the kinds are real, "
         "rehearsal and virtual)"

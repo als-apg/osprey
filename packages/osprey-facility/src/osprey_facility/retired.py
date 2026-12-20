@@ -2,8 +2,9 @@
 
 :func:`find_retired` looks at the filesystem only: it reports each retired path
 that still holds a source (:class:`Move`), each same-named file at a retired
-path and its successor (:class:`Clash`), and each authored ``deck:`` value that
-still names the retired decks directory (:class:`LineEdit`). The retired paths
+path and its successor (:class:`Clash`), each authored ``deck:`` value that
+still names the retired decks directory (:class:`LineEdit`), and each file that
+still writes a behaviour key under its retired name (:class:`KeyRename`). The retired paths
 come from :func:`osprey_facility.source_tree.retired_moves`; nothing here names
 a path of its own. It neither runs git nor prints, so a refusal and a migration
 can both act on one result.
@@ -32,6 +33,7 @@ source lies before any move.
 from __future__ import annotations
 
 import os
+import re
 import shlex
 import subprocess
 from collections.abc import Iterable, Iterator
@@ -46,11 +48,13 @@ from osprey_facility.errors import RetiredLayoutRefused
 __all__ = [
     "Clash",
     "LineDelete",
+    "KeyRename",
     "LineEdit",
     "Move",
     "RetiredLayout",
     "deck_line_edits",
     "find_retired",
+    "key_renames",
     "move_script",
     "place_moves",
     "refuse_retired",
@@ -110,6 +114,34 @@ class LineEdit:
 
 
 @dataclass(frozen=True)
+class KeyRename:
+    """One mapping key renamed wherever it is written as a key in a file.
+
+    A key is matched at the start of a line, after its indentation, or after
+    the ``{`` or ``,`` of a flow mapping, and only where a ``:`` follows it.
+
+    Attributes:
+        file: The file, at the path where the rename applies once the moves
+            are done.
+        old: The key as written.
+        new: The key that replaces it.
+    """
+
+    file: Path
+    old: str
+    new: str
+
+    @property
+    def pattern(self) -> str:
+        """The key where it is written as one, as a pattern Python and Perl both read."""
+        return rf"(^\s*|[{{,]\s*){re.escape(self.old)}(\s*):"
+
+    def apply(self, text: str) -> str:
+        """*text* with the key renamed wherever it is written as one."""
+        return re.sub(self.pattern, lambda m: f"{m[1]}{self.new}{m[2]}:", text, flags=re.MULTILINE)
+
+
+@dataclass(frozen=True)
 class LineDelete:
     """One whole line to remove from a file.
 
@@ -153,16 +185,20 @@ class RetiredLayout:
             under the successor decks directory, and *file* the authored
             models file at its successor path.
         clashes: What blocks a move.
+        key_edits: Each behaviour key an authored file still writes under its
+            retired name, once per file and key; *file* names the file at its
+            successor path.
     """
 
     moves: tuple[Move, ...]
     deck_edits: tuple[LineEdit, ...]
     clashes: tuple[Clash, ...]
+    key_edits: tuple[KeyRename, ...] = ()
 
     @property
     def empty(self) -> bool:
-        """True when the tree holds nothing at a retired path."""
-        return not (self.moves or self.deck_edits or self.clashes)
+        """True when the tree holds nothing at a retired path or under a retired key."""
+        return not (self.moves or self.deck_edits or self.clashes or self.key_edits)
 
 
 def find_retired(machine_dir: Path, content_dir: Path | None = None) -> RetiredLayout:
@@ -184,6 +220,7 @@ def find_retired(machine_dir: Path, content_dir: Path | None = None) -> RetiredL
         moves=tuple(moves),
         deck_edits=_deck_edits(machine_dir),
         clashes=tuple(clashes),
+        key_edits=_key_edits(machine_dir),
     )
 
 
@@ -431,6 +468,67 @@ def _deck_edits(machine_dir: Path) -> tuple[LineEdit, ...]:
     return tuple(edits)
 
 
+#: Behaviour keys renamed in place, old name to new. A behaviour is a mapping
+#: under its address in the behaviours file, or a channel record's
+#: ``simulation`` mapping.
+_RETIRED_BEHAVIOUR_KEYS = {"nominal": "start", "nominal_file": "start_file"}
+
+
+def _authored(machine_dir: Path, slot: str) -> tuple[Path, Path | None]:
+    """The slot's successor path, and the file authored for it: there, else at a retired path."""
+    new_file = machine_dir / source_tree.path(slot)
+    candidates = [new_file] + [machine_dir / old for old in source_tree.slot(slot).retired]
+    return new_file, next((candidate for candidate in candidates if candidate.is_file()), None)
+
+
+def _compose(path: Path) -> yaml.Node | None:
+    try:
+        node: yaml.Node | None = yaml.compose(
+            path.read_text(encoding="utf-8"), Loader=yaml.SafeLoader
+        )
+    except (yaml.YAMLError, UnicodeDecodeError):
+        return None
+    return node
+
+
+def _key_edits(machine_dir: Path) -> tuple[KeyRename, ...]:
+    """Each retired behaviour key the authored files still write, once per file and key.
+
+    The behaviours file is read at its successor path when that exists, else
+    at a retired path; the channel records file where it is authored, each
+    record's ``simulation`` mapping. Each rename names the file's successor
+    path. No other class of either file has a slot by a retired key's name, so
+    renaming the key throughout the file renames these and nothing else. A
+    file that does not parse yields nothing here; reading it reports what is
+    wrong.
+    """
+    found: dict[tuple[Path, str], None] = {}
+
+    def behaviour(file: Path, node: yaml.Node) -> None:
+        if isinstance(node, yaml.MappingNode):
+            for key, _value in node.value:
+                if isinstance(key, yaml.ScalarNode) and key.value in _RETIRED_BEHAVIOUR_KEYS:
+                    found[(file, key.value)] = None
+
+    new_file, authored = _authored(machine_dir, "behaviours")
+    document = None if authored is None else _compose(authored)
+    if isinstance(document, yaml.MappingNode):
+        for _address, value in document.value:
+            behaviour(new_file, value)
+    records = machine_dir / source_tree.path("channels")
+    document = _compose(records) if records.is_file() else None
+    if isinstance(document, yaml.SequenceNode):
+        for row in document.value:
+            if isinstance(row, yaml.MappingNode):
+                for key, value in row.value:
+                    if isinstance(key, yaml.ScalarNode) and key.value == "simulation":
+                        behaviour(records, value)
+    return tuple(
+        KeyRename(file=file, old=old, new=_RETIRED_BEHAVIOUR_KEYS[old])
+        for (file, old) in sorted(found, key=lambda pair: (str(pair[0]), pair[1]))
+    )
+
+
 def refuse_retired(
     machine_dir: Path, content_dir: Path | None = None, *, repo: Path | None = None
 ) -> None:
@@ -486,17 +584,20 @@ def repository_root(directory: Path) -> Path | None:
 
 
 def move_script(layout: RetiredLayout, *, after: Iterable[Move] = ()) -> list[str]:
-    """POSIX shell lines that carry out *layout*'s moves and deck edits.
+    """POSIX shell lines that carry out *layout*'s moves, deck edits and key edits.
 
     One block per repository, as :func:`render_script` lays it out, with the
-    deck edits as :func:`deck_line_edits` gives them. Clashes get no command.
+    deck edits as :func:`deck_line_edits` gives them and the key renames as
+    :func:`key_renames` does. Clashes get no command.
 
     Args:
         layout: What the tree holds at retired paths.
         after: Moves another script makes before this one runs, as
             :func:`render_script` takes them.
     """
-    return render_script(layout.moves, deck_line_edits(layout), (), after=after)
+    return render_script(
+        layout.moves, deck_line_edits(layout), (), after=after, renames=key_renames(layout)
+    )
 
 
 def deck_line_edits(layout: RetiredLayout) -> list[tuple[Path, LineEdit]]:
@@ -518,6 +619,19 @@ def deck_line_edits(layout: RetiredLayout) -> list[tuple[Path, LineEdit]]:
     ]
 
 
+def key_renames(layout: RetiredLayout) -> list[tuple[Path, KeyRename]]:
+    """*layout*'s key renames as :func:`render_script` takes them, each with its facility root."""
+    depth = {
+        source_tree.path(slot): len(Path(source_tree.path(slot)).parts)
+        for slot in ("behaviours", "channels")
+    }
+    paired: list[tuple[Path, KeyRename]] = []
+    for rename in layout.key_edits:
+        parts = next(n for rel, n in depth.items() if rename.file.as_posix().endswith(rel))
+        paired.append((rename.file.parents[parts - 1], rename))
+    return paired
+
+
 def render_script(
     moves: Iterable[Move],
     line_edits: Iterable[tuple[Path, LineEdit]],
@@ -525,6 +639,7 @@ def render_script(
     line_deletes: Iterable[tuple[Path, LineDelete]] = (),
     *,
     after: Iterable[Move] = (),
+    renames: Iterable[tuple[Path, KeyRename]] = (),
 ) -> list[str]:
     """POSIX shell lines that carry out *moves*, then the line edits and line deletes, then *deletes*.
 
@@ -557,6 +672,8 @@ def render_script(
             occurrence of *old* on its line with *new*, both taken literally.
         deletes: ``(root, path)`` pairs naming what to remove.
         line_deletes: ``(root, delete)`` pairs naming whole lines to remove.
+        renames: ``(root, rename)`` pairs; each renames its key throughout its
+            file, with one ``perl -pi`` after the line edits.
         after: Moves another script makes before this one runs. They get no
             command here; each of *moves* is followed back through them too,
             to where its source lies before any move.
@@ -584,6 +701,8 @@ def render_script(
         block_for(move.root).add_move(move)
     for root, edit in line_edits:
         block_for(root).add_line_edit(edit)
+    for root, rename in renames:
+        block_for(root).add_rename(rename)
     for root, line_delete in sorted(
         line_deletes, key=lambda pair: (str(pair[1].file), -pair[1].line)
     ):
@@ -632,6 +751,12 @@ class _Block:
         expression = f"s{{{_perl_pattern(edit.old)}}}{{{_perl_replacement(edit.new)}}}"
         expression += f" if $. == {edit.line}"
         target = _relative(edit.file.resolve(), self.top)
+        self.edits.append(f"perl -pi -e {shlex.quote(expression)} {shlex.quote(target)}")
+
+    def add_rename(self, rename: KeyRename) -> None:
+        old, new = _perl_pattern(rename.old), _perl_replacement(rename.new)
+        expression = f"s#(^\\s*|[{{,]\\s*){old}(\\s*):#${{1}}{new}${{2}}:#"
+        target = _relative(rename.file.resolve(), self.top)
         self.edits.append(f"perl -pi -e {shlex.quote(expression)} {shlex.quote(target)}")
 
     def add_line_delete(self, delete: LineDelete) -> None:

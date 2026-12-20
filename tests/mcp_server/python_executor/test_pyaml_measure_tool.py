@@ -143,7 +143,7 @@ def test_a_request_runs_its_script_readwrite_with_the_approved_fields(gated, ren
     assert kwargs["approved_view_sha256"] == "cd" * 32
     script = kwargs["code"]
     assert 'KIND = "orm"\n' in script
-    assert 'CORRECTORS = ["SCOR:H:SP"]\n' in script
+    assert 'CORRECTORS = ["SR_COR1_h"]\n' in script
     assert f'APPROVED_VIEW = "{"cd" * 32}"\n' in script
     assert f'RENDER_ROOT = "{rendered}"\n' in script
     assert "SETTLE = 0.25\n" in script and "N_AVG_MEAS = 3\n" in script
@@ -224,11 +224,11 @@ def test_a_completed_orm_is_named_by_address_and_device(gated, monkeypatch):
             sha256="ab" * 32,
             completed=True,
             modulation="bipolar",
-            deltas={"SCOR:H:SP": 1e-5},
+            deltas={"SR_COR1_h": 1e-5},
             delta_limited_by=None,
             shape=[2, 1],
             observables=[["SR_BPM1", "x"], ["SR_BPM1", "y"]],
-            variables=["SCOR:H:SP"],
+            variables=["SR_COR1_h"],
             data_file="/exec/pyaml_measure_orm.json",
             moved=[["SCOR:H:SP", 0.25]],
             missing={},
@@ -237,7 +237,7 @@ def test_a_completed_orm_is_named_by_address_and_device(gated, monkeypatch):
 
     answer = _call(kind="orm", correctors=["SCOR:H:SP"])
 
-    assert answer["columns"] == [{"name": "SCOR:H:SP", "address": "SCOR:H:SP", "device": "SR/COR1"}]
+    assert answer["columns"] == [{"name": "SR_COR1_h", "address": "SCOR:H:SP", "device": "SR/COR1"}]
     assert [row["plane"] for row in answer["rows"]] == ["x", "y"]
     assert all(row["address"] for row in answer["rows"])
     assert answer["deltas"] == {"SCOR:H:SP": 1e-5}
@@ -253,13 +253,13 @@ def _completed_orm_line(data_file: str, observables: list[list[str]] | None = No
         sha256="ab" * 32,
         completed=True,
         modulation="bipolar",
-        deltas={"SCOR:H:SP": 1e-5},
+        deltas={"SR_COR1_h": 1e-5},
         delta_limited_by=None,
         shape=[2, 1],
         observables=observables
         if observables is not None
         else [["SR_BPM1", "x"], ["SR_BPM1", "y"]],
-        variables=["SCOR:H:SP"],
+        variables=["SR_COR1_h"],
         data_file=data_file,
         moved=[["SCOR:H:SP", 0.25]],
         missing={},
@@ -326,11 +326,11 @@ def test_a_run_notes_its_writes_on_the_call_record(gated, monkeypatch):
             sha256="ab" * 32,
             completed=True,
             modulation="bipolar",
-            deltas={"SCOR:H:SP": 1e-5},
+            deltas={"SR_COR1_h": 1e-5},
             delta_limited_by=None,
             shape=[2, 1],
             observables=[["SR_BPM1", "x"], ["SR_BPM1", "y"]],
-            variables=["SCOR:H:SP"],
+            variables=["SR_COR1_h"],
             data_file="/exec/pyaml_measure_orm.json",
             moved=[["SCOR:H:SP", 0.25]],
             missing={},
@@ -411,7 +411,7 @@ def _stopped_line(**changes: Any) -> str:
             "model": "SR",
             "sha256": "ab" * 32,
             "completed": False,
-            "deltas": {"SCOR:H:SP": 1e-5},
+            "deltas": {"SR_COR1_h": 1e-5},
             "missing": {"orm": None},
             "moved": [["SCOR:H:SP", 0.25]],
         }
@@ -551,7 +551,7 @@ def test_a_v3_facility_file_is_refused_before_any_write(gated, rendered, tmp_pat
     assert envelope["error_type"] == "validation_error"
     assert envelope["error_message"] == (
         f"{path} is osprey.facility.facility/3; this reader reads "
-        f"osprey.facility.facility/4 {REBUILD}"
+        f"osprey.facility.facility/5 {REBUILD}"
     )
     assert any("osprey build" in hint for hint in envelope["suggestions"])
     gated.assert_not_called()

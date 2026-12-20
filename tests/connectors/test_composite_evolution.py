@@ -194,7 +194,7 @@ def _view(path: Path, *, engine: str = "timed", scenarios: list[dict[str, Any]] 
             ],
             "channels": sorted(channels, key=lambda channel: channel["address"]),
         },
-        "seeds.json": {"seeds": {"T:SP": {"nominal": 5.0}}},
+        "behaviours.json": {"behaviours": {"T:SP": {"start": 5.0}}},
         "scenarios.json": {"scenarios": [{"name": "nominal"}, *(scenarios or [])]},
     }
     view = path / "simulator"

@@ -144,13 +144,13 @@ def _view(
             ],
             "channels": sorted(channels, key=lambda channel: channel["address"]),
         },
-        "seeds.json": {
-            "seeds": {
-                "T:SP": {"nominal": 5.0},
-                "T:NOISY": {"nominal": 10.0, "noise": {"absolute": 0.5}},
+        "behaviours.json": {
+            "behaviours": {
+                "T:SP": {"start": 5.0},
+                "T:NOISY": {"start": 10.0, "noise": {"absolute": 0.5}},
                 "M:RB": {"noise": {"absolute": 0.1}, "drift": {"amplitude": 0.2, "period_s": 600}},
-                "T:MODE": {"nominal": "ON"},
-                "T:FLAG": {"nominal": "TRUE"},
+                "T:MODE": {"start": "ON"},
+                "T:FLAG": {"start": "TRUE"},
                 **(seeds or {}),
             }
         },
@@ -266,7 +266,7 @@ def test_a_relative_noise_replacement_scales_with_the_held_value(
     spreads = {}
     for nominal in (10.0, 40.0):
         view = _view(
-            tmp_path / str(nominal), scenarios=noisy, seeds={"T:NOISY": {"nominal": nominal}}
+            tmp_path / str(nominal), scenarios=noisy, seeds={"T:NOISY": {"start": nominal}}
         )
         archived = np.asarray(build(view, ["noisy"]).series("T:NOISY", times))
         spreads[nominal] = float(np.std(archived))
@@ -619,9 +619,9 @@ def test_an_hour_of_a_quiet_monitor_stays_on_its_held_value_inside_its_clamp(
     demo_view: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(composite_module, "default_config_path", lambda: None)
-    seeds_path = demo_view / "seeds.json"
+    seeds_path = demo_view / "behaviours.json"
     seeds = json.loads(seeds_path.read_text(encoding="utf-8"))
-    record = seeds["seeds"][BPM_X]
+    record = seeds["behaviours"][BPM_X]
     sigma = float(record["noise"]["absolute"])
     drift = series.wander(
         series.channel_key_bytes(BPM_X),

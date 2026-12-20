@@ -76,11 +76,11 @@ def _view(path: Path) -> Path:
                 _channel(MOVING, "readback", None),
             ],
         },
-        "seeds.json": {
-            "seeds": {
-                SETPOINT: {"nominal": 5.0},
-                READBACK: {"nominal": 5.0},
-                MOVING: {"nominal": 5.0, "drift": DRIFT},
+        "behaviours.json": {
+            "behaviours": {
+                SETPOINT: {"start": 5.0},
+                READBACK: {"start": 5.0},
+                MOVING: {"start": 5.0, "drift": DRIFT},
             }
         },
         "scenarios.json": {

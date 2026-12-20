@@ -47,10 +47,10 @@ CHANNELS: list[dict[str, Any]] = [
         "role": "setpoint",
         "value_type": "bool",
         "options": ["Out", "In"],
-        "simulation": {"nominal": "Out"},
+        "simulation": {"start": "Out"},
     },
     *(
-        {"id": address, "role": "setpoint", "simulation": {"nominal": nominal}}
+        {"id": address, "role": "setpoint", "simulation": {"start": nominal}}
         for address, nominal in (("BEAM:x", 0.0), ("BEAM:y", 0.0), ("BEAM:size", 1.0))
     ),
     {

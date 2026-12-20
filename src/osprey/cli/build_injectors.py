@@ -1177,15 +1177,15 @@ def _standin_lane_ca_name_servers(virtual_accelerator: VAConfig | None) -> str:
             no container to address. Refused here rather than written as a
             dangling dial, which would deploy and connect to nothing.
     """
-    if virtual_accelerator is None or virtual_accelerator.live_standin is None:
+    if virtual_accelerator is None or virtual_accelerator.standin is None:
         raise BuildProfileError(
             f"A bluesky {_SECOND_LANE_SERVICE_KEY[connector_types.TARGET_STANDIN]!r} lane "
             f"queues plans against the co-deployed {_LIVE_STANDIN_COMPOSE_SERVICE} soft "
             f"IOC, and this profile deploys none. Set "
-            f"'virtual_accelerator.live_standin' to the port it should listen on, or "
+            f"'virtual_accelerator.standin' to the port it should listen on, or "
             f"baseline the deployment on a control system it has."
         )
-    return f"{_LIVE_STANDIN_COMPOSE_SERVICE}:{virtual_accelerator.live_standin}"
+    return f"{_LIVE_STANDIN_COMPOSE_SERVICE}:{virtual_accelerator.standin}"
 
 
 def _rendered_control_system_type(config: Any) -> str:
@@ -1442,7 +1442,7 @@ def _inject_bluesky(
             control target at all, if ``second_lane`` is set on a deployment
             whose baseline control-system type is not a switch target, if the
             VA lane it would render has no virtual accelerator to address, or
-            if a ``standin`` lane has no ``virtual_accelerator.live_standin``
+            if a ``standin`` lane has no ``virtual_accelerator.standin``
             port to dial.
     """
 
@@ -1603,7 +1603,7 @@ def _inject_bluesky(
             "stand-in is this deployment's own soft IOC, so there is nothing to "
             "supply and nothing for `osprey up` to refuse over.",
             _LIVE_STANDIN_COMPOSE_SERVICE,
-            virtual_accelerator.live_standin if virtual_accelerator else None,
+            virtual_accelerator.standin if virtual_accelerator else None,
         )
     if connector_types.TARGET_LIVE in lane_targets:
         logger.debug(
@@ -1719,7 +1719,7 @@ def _inject_va(va: VAConfig, project_path: Path) -> None:
     2. Write ``services.virtual_accelerator`` config + register it in
        ``deployed_services`` (so ``find_service_config`` resolves it,
        mirroring ``_inject_bluesky``) — plus a second ``services.live_standin``
-       instance of the same service when ``va.live_standin`` names a port.
+       instance of the same service when ``va.standin`` names a port.
        Instance 1's block carries ``pva_port`` only when the profile names one.
     3. Make sure the deployed soft-IOC has a target block pointing at it —
        ``control_system.connector.virtual_accelerator.gateways`` — when the
@@ -1787,11 +1787,11 @@ def _inject_va(va: VAConfig, project_path: Path) -> None:
     if va.pva_port is not None:
         primary["pva_port"] = va.pva_port
     instances: list[tuple[str, dict[str, Any]]] = [("virtual_accelerator", primary)]
-    if va.live_standin is not None:
+    if va.standin is not None:
         instances.append(
             (
                 _LIVE_STANDIN_SERVICE_KEY,
-                {"path": "./services/virtual_accelerator", "port": va.live_standin},
+                {"path": "./services/virtual_accelerator", "port": va.standin},
             )
         )
 
@@ -1815,7 +1815,7 @@ def _inject_va(va: VAConfig, project_path: Path) -> None:
 
     # 4. Post-build hint.
     logger.debug("  ✓ Injected Virtual Accelerator soft-IOC (CA port %d)", va.port)
-    if va.live_standin is not None:
+    if va.standin is not None:
         # The container prefix comes from the same resolver the compose
         # template's `container_name` is rendered from, so the name printed
         # here is the name `docker ps` will show.
@@ -1827,7 +1827,7 @@ def _inject_va(va: VAConfig, project_path: Path) -> None:
             "target beside the sandbox VA and `live`, so the rehearsal costs the "
             "machine nothing.",
             resolve_project_name(config),
-            va.live_standin,
+            va.standin,
         )
         logger.debug(
             "    Targets:    rehearse on it with `control_target_set standin`; "

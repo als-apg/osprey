@@ -411,7 +411,7 @@ def init_project(
     image needs that image built from this checkout, which only a dev render
     can be.
 
-    ``virtual_accelerator.live_standin`` is nulled as the third of those pins,
+    ``virtual_accelerator.standin`` is nulled as the third of those pins,
     for presets that declare a virtual accelerator at all. The demo
     preset ships a live stand-in on, which is a second VA container this
     harness never starts — and, before any read of it times out, the build
@@ -496,7 +496,7 @@ def init_project(
     if connector == "virtual_accelerator":
         pins["config"]["control_system.connector.virtual_accelerator.serving"] = "in_process"
     if _preset_declares_virtual_accelerator(template):
-        pins["virtual_accelerator"] = {"live_standin": None}
+        pins["virtual_accelerator"] = {"standin": None}
     # These projects run host sessions and never a stack, so their record is the
     # host-local one, which keeps the embedded backend: a ClickHouse store runs
     # only in a stack.

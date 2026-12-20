@@ -1261,7 +1261,7 @@ class ConnectorHostPool:
           target derives from the same section — read-only or write-access
           alike — or its writes reach the real machine under a soft label. The
           switch proves a stand-in positively (the co-deployed port on
-          loopback); that needs ``virtual_accelerator.live_standin`` from the
+          loopback); that needs ``virtual_accelerator.standin`` from the
           full config, which the pool is never handed, and a stand-in the pool
           serves may legitimately sit on a named, non-loopback host. So here
           the refusal is the negative half — whatever the stand-in is, it is

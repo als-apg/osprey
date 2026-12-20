@@ -155,6 +155,7 @@ from osprey.utils.workspace import (
 from osprey_connectors.errors import BuildProfileError
 from osprey_facility.retired import (
     Clash,
+    KeyRename,
     LineDelete,
     LineEdit,
     Move,
@@ -1766,6 +1767,7 @@ class _FacilityPlan:
     Attributes:
         moves: The moves made here, in the deployment's own repository.
         deck_edits: The ``deck:`` values rewritten here, after the moves.
+        key_edits: The behaviour keys renamed here, after the moves and deck edits.
         trees: Each facility root the moves or edits touch, relative to the
             deployment, whose files the diff covers.
         manual_steps: The commands for every tree in another repository.
@@ -1773,6 +1775,7 @@ class _FacilityPlan:
 
     moves: tuple[Move, ...] = ()
     deck_edits: tuple[LineEdit, ...] = ()
+    key_edits: tuple[KeyRename, ...] = ()
     trees: tuple[str, ...] = ()
     manual_steps: tuple[str, ...] = ()
 
@@ -1845,6 +1848,9 @@ def _plan_facility(
     there: list[Move] = []
     edits_here: list[LineEdit] = []
     edits_there: list[LineEdit] = []
+    keys_here: list[KeyRename] = []
+    keys_there: list[KeyRename] = []
+    seen_keys: set[tuple[Path, str]] = set()
     clashes: list[Clash] = []
     trees: list[str] = []
     elsewhere: list[str] = []
@@ -1874,6 +1880,17 @@ def _plan_facility(
             else:
                 edits_there.append(edit)
                 _append_once(elsewhere, str(roots.machine.resolve()))
+        for rename in found.key_edits:
+            key = (rename.file.resolve(), rename.old)
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+            if is_ours(roots.machine):
+                keys_here.append(rename)
+                _append_tree(trees, roots.machine, deployment)
+            else:
+                keys_there.append(rename)
+                _append_once(elsewhere, str(roots.machine.resolve()))
     if clashes:
         named = "; ".join(
             f"{_shown(clash.old, deployment)} and {_shown(clash.new, deployment)}"
@@ -1891,9 +1908,11 @@ def _plan_facility(
             f"and still holds facility sources at retired paths; nothing there was moved. "
             f"Run these commands to move them:"
         )
-        elsewhere_layout = RetiredLayout(tuple(there), tuple(edits_there), ())
+        elsewhere_layout = RetiredLayout(tuple(there), tuple(edits_there), (), tuple(keys_there))
         manual.extend(move_script(elsewhere_layout, after=root_elsewhere))
-    return _FacilityPlan(tuple(here), tuple(edits_here), tuple(trees), tuple(manual))
+    return _FacilityPlan(
+        tuple(here), tuple(edits_here), tuple(keys_here), tuple(trees), tuple(manual)
+    )
 
 
 def _then(first: dict[str, str], second: dict[str, str]) -> dict[str, str]:
@@ -1924,13 +1943,17 @@ def _shown(path: Path, deployment: Path) -> str:
 
 
 def _apply_facility(root: Path, plan: _FacilityPlan) -> dict[str, str]:
-    """Make *plan*'s moves (:func:`_make_moves`) and deck edits; every moved file's old → new path."""
+    """Make *plan*'s moves (:func:`_make_moves`), deck edits and key edits; every moved file's old → new path."""
     renamed = _make_moves(root, plan.moves)
     by_file: dict[Path, list[LineEdit]] = {}
     for edit in plan.deck_edits:
         by_file.setdefault(edit.file, []).append(edit)
     for path, edits in by_file.items():
         _splice_deck_values(path, edits)
+    for rename in plan.key_edits:
+        rename.file.write_text(
+            rename.apply(rename.file.read_text(encoding="utf-8")), encoding="utf-8"
+        )
     return renamed
 
 
@@ -3240,6 +3263,20 @@ class _Layer:
     text: str
 
 
+def _rename_standin_key(document: Any) -> bool:
+    """Respell ``virtual_accelerator.live_standin`` as ``virtual_accelerator.standin``, in place.
+
+    The loader refuses the retired key; its value and comments carry over.
+
+    Returns:
+        Whether a key was renamed.
+    """
+    found = list(_locate(document, ("virtual_accelerator", "live_standin")))
+    for container, key in found:
+        _rename_key(container, key, "standin")
+    return bool(found)
+
+
 def _drop_retired_instruction_keys(document: Any) -> list[str]:
     """Delete the retired instruction-selection keys from one profile document, in place.
 
@@ -3861,10 +3898,12 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
     for doc in documents.values():
         _drop_helper_selections(doc)
         _drop_retired_instruction_keys(doc)
+        _rename_standin_key(doc)
     retired_in_parents: set[str] = set()
     for rel, (text, _parent) in parents.items():
         before.setdefault(rel, text)
-        if _drop_retired_instruction_keys(_parent):
+        instructions_dropped = _drop_retired_instruction_keys(_parent)
+        if _rename_standin_key(_parent) or instructions_dropped:
             retired_in_parents.add(rel)
 
     # ── Root entries at retired root paths: planned before every other pass ──
