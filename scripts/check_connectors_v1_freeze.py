@@ -331,8 +331,8 @@ ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
 #: the departure is stated even though no check reads it.
 ACCEPTED_UNSEEN_CHANGES: dict[str, str] = {
     "osprey_connectors.simulation.view.SimulatorView.document": (
-        "the overload typing the behaviours document takes Literal['behaviours.json'] "
-        "where the tag has Literal['seeds.json'], the file's new name"
+        "the overload typing the behaviours document takes the file's new name, "
+        "behaviours.json, as its Literal where the tag takes seeds.json"
     ),
     "osprey_connectors.simulation.texture.TextureModel": (
         "refuses a behaviours document that states `seeds`, or a record that states "
