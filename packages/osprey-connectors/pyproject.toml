@@ -151,6 +151,7 @@ source-text-tests = [
 # accepted change retired, each with its reason. Node ids at the contract tag;
 # every other parameter of the same test still runs.
 [tool.osprey-connectors.compat.retired-contract-tests]
+"tests/osprey_connectors_tests/contract_v1/simulator_render.py" = "imports SEEDS_FILE, which is now BEHAVIOURS_FILE"
 "tests/osprey_connectors_tests/contract_v1/test_simulator_view.py" = "imports SEEDS_FILE through simulator_render, which is now BEHAVIOURS_FILE"
 "tests/osprey_connectors_tests/contract_v1/test_write_va_in_process.py" = "imports SEEDS_FILE through simulator_render, which is now BEHAVIOURS_FILE"
 "tests/osprey_connectors_tests/contract_v1/test_write_channel_access.py::test_write_channel_confirms_the_value_the_ioc_now_holds[virtual_accelerator]" = "builds the virtual accelerator with serving: served, which is now refused for container"

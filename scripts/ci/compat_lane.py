@@ -367,9 +367,16 @@ def install_contract(lane: Lane, contract_dir: Path, under_test: str) -> None:
     ``uv sync`` installs the release's locked dependencies and its ``dev``
     group but not the package itself (``--no-install-project``): the
     release's source is never built, so a shallow checkout of its tag serves.
+    Each retired module (an entry without ``::``) is removed from the checkout:
+    one that no longer imports cannot be collected to deselect, and the
+    contract's own guards read every file of the suite.
     """
     if lane is not CONNECTORS:
         raise LaneError(f"the V1 contract is {CONNECTORS.dist}'s, not {lane.dist}'s")
+    matrix = _matrix()
+    for entry in matrix.retired_contract_tests(matrix.PACKAGES[lane.key]):
+        if "::" not in entry:
+            (contract_dir / lane.package_dir / entry).unlink()
     requirement, expected = target(lane, under_test)
     python = venv_python(contract_dir / ".venv")
     _must(
@@ -388,17 +395,7 @@ def install_contract(lane: Lane, contract_dir: Path, under_test: str) -> None:
 
 
 def pytest_command(python: Path, deselect: Iterable[str], pytest_args: Sequence[str]) -> list[str]:
-    """The pytest run, each node id deselected and each module id (no ``::``) not collected.
-
-    A module is matched at any depth, as the run's working directory varies by lane.
-    """
-    deselected = [
-        arg
-        for node_id in deselect
-        for arg in (
-            ("--deselect", node_id) if "::" in node_id else ("--ignore-glob", f"*/{node_id}")
-        )
-    ]
+    deselected = [arg for node_id in deselect for arg in ("--deselect", node_id)]
     return [str(python), "-m", "pytest", "-p", GUARD_PLUGIN, *deselected, *pytest_args]
 
 
