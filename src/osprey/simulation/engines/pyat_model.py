@@ -516,9 +516,11 @@ def _check_sums(channels: Iterable[Variable]) -> dict[str, CalibratedSetpoint]:
             named = [("sums", entry.address)]
             if isinstance(entry.weight, str):
                 named.append(("weighs an input by", entry.weight))
+            if entry.address == name:
+                # The channel of the setpoint's own name, which it is written
+                # through; a weight naming it is checked like any other.
+                del named[0]
             for verb, address in named:
-                if address == name:
-                    continue
                 if address not in written:
                     raise ValueError(
                         f"{name} {verb} {address}, which is no written channel of the model; "

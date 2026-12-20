@@ -461,7 +461,8 @@ class CalibratedSetpoint(PyATWritableScalarVariable):
         data = dict(data)
         if not data.get("inputs"):
             data["inputs"] = (WeightedInput(address=str(data.get("name"))),)
-        addresses = {getattr(entry, "address", None) for entry in data["inputs"]}
+        # An entry is a WeightedInput, or the mapping a dump of one gives.
+        addresses = {field(entry, "address") for entry in data["inputs"]}
         data.setdefault("read_only", data.get("name") not in addresses)
         return data
 

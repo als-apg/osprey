@@ -201,8 +201,8 @@ _ATTRIBUTE_KINDS: dict[str, str] = {
     "TimeLag": "rf",
 }
 
-#: The kind :func:`describe` gives a sum's input: a written record naming no
-#: element, no engine attribute and no signal.
+#: The kind :func:`describe` gives a held input: a written record naming no
+#: element, no engine attribute and no signal, which a setpoint's ``sum`` names.
 INPUT_KIND = "input"
 
 Deck = str | os.PathLike[str]
@@ -899,7 +899,7 @@ def start_values(
     the simulation does not follow the pair) takes it through the setpoint's
     (a readback of a deck property takes that setpoint's start value itself).
     A waveform readback wired to a whole optics output starts as one zero per
-    plane. A sum's input (a record some record's ``sum`` names, naming no
+    plane. A held input (a record some record's ``sum`` names, naming no
     element, no engine attribute and no signal) starts at 0. Any other record
     that names no element has no start value in the deck and is left out.
 
@@ -1564,7 +1564,7 @@ def _summed(records: Iterable[Any]) -> frozenset[str]:
 
 
 def _is_input(record: Any) -> bool:
-    """Whether a record is a sum's input: naming no element, no engine attribute and no signal."""
+    """Whether a record is a held input: naming no element, no engine attribute and no signal."""
     return (
         not _names_element(record)
         and field(field(record, "engine"), "attribute") is None
@@ -1666,9 +1666,10 @@ def build(
       unless its attribute is a deck property such as ``energy``; a
       ``value_type: waveform`` record names neither and reads the whole
       output, read-only, its ``shape`` the deck's number of planes;
-    * a setpoint stating ``sum`` is a sum input: its elements take its own
-      value plus each term's input times its weight, and the readback paired
-      with it reads that sum; a written record a ``sum`` names that names no
+    * a setpoint's elements take the weighted sum of its inputs: its own
+      address at weight 1, then each entry of its ``sum`` times its weight;
+      the readback paired with it reads that sum, and the setpoint itself
+      what was written to it; a written record a ``sum`` names that names no
       element, no engine attribute and no signal is a held input
       (:class:`~osprey.simulation.engines.pyat_variables.InputVariable`),
       starting at its ``default``;

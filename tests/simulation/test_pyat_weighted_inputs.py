@@ -314,6 +314,54 @@ class TestInputsAreChannelsOfTheModel:
             PyATLatticeModel(_ring(), [*_supplies(), _strength(0), other])
 
 
+class TestAChannelThatSums:
+    """A setpoint that is its own channel and sums further inputs."""
+
+    def _summing(self, weight: float | str) -> StrengthVariable:
+        record = {**TestTodaysRecords.RECORD, "sum": [{"address": "T:SP", "weight": weight}]}
+        return StrengthVariable.from_wiring(record, deck_energy_gev=DECK_ENERGY_GEV)
+
+    def test_it_builds_on_its_own_channel_and_a_held_input(self):
+        trim = InputVariable(name="T:SP", default_value=0.0)
+        model = PyATLatticeModel(_ring(), [self._summing(2.0), trim])
+        model.set({"T:SP": 0.5})
+        held = model.simulator.element("QF_01").PolynomB[1]
+        assert held == pytest.approx(0.01 * (100.0 + 2.0 * 0.5), rel=BAND)
+
+    def test_weighing_an_input_by_its_own_channel_is_refused(self):
+        trim = InputVariable(name="T:SP", default_value=0.0)
+        with pytest.raises(ValueError, match="Q:SP weighs an input by Q:SP, which sums"):
+            PyATLatticeModel(_ring(), [self._summing("Q:SP"), trim])
+
+
+class TestBuiltFromItsDump:
+    """A setpoint validated from the mapping its dump gives: its inputs arrive as mappings."""
+
+    @staticmethod
+    def _dumped(setpoint: CalibratedSetpoint) -> dict[str, Any]:
+        """The dump's fields, ``read_only`` left for the setpoint to work out from its inputs.
+
+        ``variable_class`` is the name lume's dump adds, not a field.
+        """
+        dumped = setpoint.model_dump()
+        del dumped["variable_class"], dumped["read_only"]
+        assert all(isinstance(entry, dict) for entry in dumped["inputs"])
+        return dumped
+
+    def test_a_channel_stays_written(self):
+        setpoint = StrengthVariable.from_wiring(
+            TestTodaysRecords.RECORD, deck_energy_gev=DECK_ENERGY_GEV
+        )
+        again = StrengthVariable.model_validate(self._dumped(setpoint))
+        assert again == setpoint
+        assert again.read_only is False
+
+    def test_a_strength_that_is_no_channel_stays_read_only(self):
+        again = KickVariable.model_validate(self._dumped(_strength(0)))
+        assert again.read_only is True
+        assert again.inputs == _strength(0).inputs
+
+
 class TestTodaysRecords:
     """A wiring record as the schema states it today, read as weighted inputs."""
 
