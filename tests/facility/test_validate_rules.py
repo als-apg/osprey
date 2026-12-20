@@ -1325,7 +1325,7 @@ class TestValueRules:
         error = _computed(tmp_path, files)
         assert error.format_message() == (
             "facility: value-invalid: scenario s — `errors.channels.BPM1:X.roll` is not an "
-            "error field of BPM1:X; fix: state `roll` on the monitor: `errors.devices.SR/BPM1`"
+            "error field of BPM1:X; fix: state `roll` on the monitor's device: `errors.devices.SR/BPM1`"
         )
 
 
