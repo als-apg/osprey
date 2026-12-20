@@ -374,9 +374,10 @@ refused this way fails, and its queue stops. The lock is between these three kin
 only; it keeps no channel write, cell, panel write or optimizer run off the machine. A plan
 on an external-worker lane takes no lock.
 
-**What a stopped tool leaves.** OSPREY writes nothing back. An interrupted bipolar ``orm`` or
-``dispersion`` measurement writes the setpoint it was stepping back itself; any other pyAML
-tool that stops or fails leaves the machine where it stopped. The result lists each setpoint
+**What a stopped tool leaves.** OSPREY writes nothing back. A measurement pyAML's own tool
+runs writes the setpoint it was stepping back itself when it stops or fails; a measurement
+OSPREY steps itself (unipolar ``orm`` and ``dispersion``, ``trm`` and ``crm`` by group)
+leaves the machine where it stopped. The result lists each setpoint
 the tool moved with its value before the call and names those written back; a run killed
 outright, at its time limit or otherwise, lists only the channels it attempted.
 :ref:`reference-guarded-run` has the lock and what a run reports.

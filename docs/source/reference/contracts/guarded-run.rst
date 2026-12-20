@@ -294,14 +294,19 @@ itself (an ``OSError`` the lock file's open raises) is passed on as it is.
 What the lock does not do
 =========================
 
-A killed or failed tool leaves setpoints where they stopped; the result lists
-them with their old values.
+The lock writes nothing back; the result lists every setpoint a run moved with
+its old value and names those the tool wrote back.
 
 - The lock records and restores nothing.
-- A run that is killed or fails leaves every setpoint where it stopped. So does
-  an interrupted one, with one exception that is pyAML's own: an interrupted
-  bipolar ``orm`` or ``dispersion`` writes the corrector or the RF frequency it
-  was stepping back to its value before the measurement.
+- A measurement pyAML's own tool runs writes the setpoint it was stepping back
+  to its value before the measurement when it stops or fails: ``orm`` and
+  ``dispersion`` stepped bipolar, ``trm`` and ``crm`` stepped by magnet, and
+  ``chromaticity_monitor``.
+- A measurement OSPREY steps itself leaves every setpoint where it stopped:
+  ``orm`` and ``dispersion`` stepped unipolar, ``trm`` and ``crm`` stepped by
+  group. A ``crm`` by group still has its RF frequency written back, by the
+  chromaticity monitor it reads.
+- A killed run writes nothing back.
 - ``pyaml_measure`` and ``pyaml_apply`` list in their result every setpoint
   whose write may have gone out, a write whose outcome is unknown included,
   with its value before the call (``moved``), whether the run completed,

@@ -127,9 +127,11 @@ finite number refuses the measurement.
 Every write of one measurement runs under the control target's run lock:
 
 - A second read-write run on the target is refused while the measurement runs.
-- An interrupted bipolar ``orm`` or ``dispersion`` writes the setpoint it was
-  stepping back to its value before the measurement. Any other measurement
-  that stops part-way or fails leaves each setpoint where it stopped.
+- A measurement pyAML's own tool runs writes the setpoint it was stepping back
+  to its value before the measurement when it stops part-way or fails. A
+  measurement OSPREY steps itself (unipolar ``orm`` and ``dispersion``, ``trm``
+  and ``crm`` by group) and every killed run leave each setpoint where it
+  stopped.
 - After such a stop, the result's ``moved`` lists each setpoint whose write may
   have gone out, an unknown outcome included, with its value before the call,
   and ``restored`` names those written back to that value.

@@ -361,7 +361,7 @@ class TestEveryPath:
             assert all("group" in data for data in steps)
 
 
-#: The model machine's configuration with pyAML's own orm and dispersion tools.
+#: The model machine's configuration with pyAML's own measurement tools.
 BIPOLAR_CONFIG: dict[str, Any] = {
     **CONFIG,
     "arrays": [
@@ -385,6 +385,20 @@ BIPOLAR_CONFIG: dict[str, Any] = {
             "bpm_array_name": "BPM",
             "rf_plant_name": "RF",
             "frequency_delta": 100.0,
+        },
+        {
+            "type": "pyaml.tuning_tools.tune_response_matrix",
+            "name": "DEFAULT_TUNE_RESPONSE_MATRIX",
+            "quad_array_name": "QF",
+            "betatron_tune_name": "TUNE",
+            "quad_delta": 0.01,
+        },
+        {
+            "type": "pyaml.tuning_tools.chromaticity_response_matrix",
+            "name": "DEFAULT_CHROMATICITY_RESPONSE_MATRIX",
+            "sextu_array_name": "SF",
+            "chromaticity_name": "CHROM",
+            "sextu_delta": 0.1,
         },
     ],
 }
@@ -481,6 +495,109 @@ class TestInterruptedBipolar:
             with pytest.raises(Exception) as info:
                 run_tool(bipolar_sr.live.tool.get(name).measure, callback=stop_once_moved)
         finally:
+            connector._put = real_put  # type: ignore[method-assign]
+
+        assert stepped in info.value.moved_setpoints  # type: ignore[attr-defined]
+        assert info.value.restored_setpoints == ()  # type: ignore[attr-defined]
+        assert connector.setpoints() != _home(), "the stepped setpoint stayed where it stopped"
+
+
+#: Every pyAML tool that puts back what it was stepping, and the setpoint it steps first.
+OWN_TOOLS: dict[str, tuple[str, str]] = {
+    **BIPOLAR,
+    "trm": ("DEFAULT_TUNE_RESPONSE_MATRIX", "QF_001:sp"),
+    "crm": ("DEFAULT_CHROMATICITY_RESPONSE_MATRIX", "SF_001:sp"),
+    "chromaticity_monitor": ("CHROM", "RF:freq"),
+}
+
+
+def _stepped(connector: ModelConnector, address: str) -> bool:
+    """Whether ``address`` has been written; a tool may move another setpoint first."""
+    return any(put == address for put, _value in connector.puts)
+
+
+@pytest.mark.parametrize("kind", list(OWN_TOOLS))
+class TestStoppedOrFailedOwnTool:
+    """Each pyAML tool puts the setpoint it was stepping back when it stops or fails.
+
+    What the run reports comes from the writes the connector saw, so every
+    assertion on ``restored`` is paired with one on the machine.
+    """
+
+    def test_a_callback_stop_puts_the_stepped_setpoint_back_and_reports_it(
+        self, kind: str, bipolar_sr: Accelerator, connector: ModelConnector
+    ) -> None:
+        name, stepped = OWN_TOOLS[kind]
+        displaced: list[dict[str, float]] = []
+
+        def stop_once_moved(action: Action, _data: dict[str, Any]) -> bool:
+            if action is Action.APPLY and _stepped(connector, stepped) and not displaced:
+                displaced.append(connector.setpoints())
+                return False
+            return True
+
+        run = run_tool(bipolar_sr.live.tool.get(name).measure, callback=stop_once_moved)
+
+        assert run.completed is False
+        assert displaced[0][stepped] != pytest.approx(SETPOINTS[stepped], rel=0, abs=1e-9), (
+            "the setpoint was off its starting value when the run was stopped"
+        )
+        assert connector.setpoints() == _home()
+        assert run.moved[stepped] == pytest.approx(SETPOINTS[stepped])
+        assert set(run.restored) == set(run.moved)
+
+    def test_a_failed_run_puts_the_stepped_setpoint_back_and_the_error_carries_it(
+        self, kind: str, bipolar_sr: Accelerator, connector: ModelConnector
+    ) -> None:
+        name, stepped = OWN_TOOLS[kind]
+        displaced: list[dict[str, float]] = []
+        real_read = connector.read_channel
+
+        async def failing_once_moved(channel_address: str, timeout: float | None = None) -> Any:
+            if channel_address in READINGS and _stepped(connector, stepped):
+                if not displaced:
+                    displaced.append(connector.setpoints())
+                raise RuntimeError("the reading dropped")
+            return await real_read(channel_address, timeout)
+
+        connector.read_channel = failing_once_moved  # type: ignore[method-assign]
+        try:
+            with pytest.raises(Exception) as info:
+                run_tool(bipolar_sr.live.tool.get(name).measure)
+        finally:
+            connector.read_channel = real_read  # type: ignore[method-assign]
+
+        assert not isinstance(info.value, KeyboardInterrupt), "the run failed; nobody stopped it"
+        assert displaced[0][stepped] != pytest.approx(SETPOINTS[stepped], rel=0, abs=1e-9), (
+            "the setpoint was off its starting value when the reading failed"
+        )
+        assert connector.setpoints() == _home()
+        moved = info.value.moved_setpoints  # type: ignore[attr-defined]
+        assert stepped in moved
+        assert set(info.value.restored_setpoints) == set(moved)  # type: ignore[attr-defined]
+
+    def test_a_failed_run_whose_write_back_fails_reports_nothing_written_back(
+        self, kind: str, bipolar_sr: Accelerator, connector: ModelConnector
+    ) -> None:
+        name, stepped = OWN_TOOLS[kind]
+        real_read, real_put = connector.read_channel, connector._put
+
+        async def failing_once_moved(channel_address: str, timeout: float | None = None) -> Any:
+            if channel_address in READINGS and _stepped(connector, stepped):
+
+                def failing(_address: str, _value: Any) -> None:
+                    raise RuntimeError("the channel dropped")
+
+                connector._put = failing  # type: ignore[method-assign]
+                raise RuntimeError("the reading dropped")
+            return await real_read(channel_address, timeout)
+
+        connector.read_channel = failing_once_moved  # type: ignore[method-assign]
+        try:
+            with pytest.raises(Exception) as info:
+                run_tool(bipolar_sr.live.tool.get(name).measure)
+        finally:
+            connector.read_channel = real_read  # type: ignore[method-assign]
             connector._put = real_put  # type: ignore[method-assign]
 
         assert stepped in info.value.moved_setpoints  # type: ignore[attr-defined]

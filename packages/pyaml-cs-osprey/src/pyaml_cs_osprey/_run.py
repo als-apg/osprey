@@ -17,8 +17,8 @@ lock's target; with no lock held there is no run. The run lists, in memory for
 the call's result, each address's value before its first write. An address is
 listed unless the runtime showed its write never went out (no attempt, or
 ``refused``); a write whose outcome is unknown is listed. The run writes nothing
-back itself. A tool may: pyAML's bipolar ``orm`` and ``dispersion`` put the
-setpoint they were stepping back when they are interrupted. So the run also
+back itself. A tool may: pyAML's own measurement tools put the setpoint they
+were stepping back when they stop or fail. So the run also
 keeps the value each listed address was last written, and :func:`restored`
 names the addresses whose last write put back the value before the call.
 

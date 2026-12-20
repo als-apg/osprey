@@ -359,10 +359,12 @@ async def pyaml_measure(
 
     Steps setpoints on the machine inside the control target's run lock, so
     every call runs in read-write mode and only on the approval hook's record
-    of it, bound to the pyAML view the record names. An interrupted
-    bipolar ``orm`` or ``dispersion`` writes the setpoint it was stepping
-    back to its value before the measurement; any other run that stops or
-    fails leaves each setpoint where it stopped. Every result lists the
+    of it, bound to the pyAML view the record names. A measurement
+    pyAML's own tool runs writes the setpoint it was stepping back to its
+    value before the measurement when it stops or fails; one OSPREY steps
+    itself (unipolar ``orm`` and ``dispersion``, ``trm`` and ``crm`` by
+    group) and every killed run leave each setpoint where it stopped. Every
+    result lists the
     setpoints the call moved with their values before the call (``moved``)
     and which of them were last written back to that value (``restored``).
     The model's pyAML

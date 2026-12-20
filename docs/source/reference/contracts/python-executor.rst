@@ -87,10 +87,11 @@ tools to the ``python`` server. A render without one registers none of them.
 -----------------
 
 Steps setpoints on the control target through pyAML. pyAML puts each stepped
-knob back within the measurement, and an interrupted bipolar ``orm`` or
-``dispersion`` writes the setpoint it was stepping back to its value before the
-measurement. Any other run that stops or fails, and every killed run, leaves
-each setpoint where it stopped. Every
+knob back within the measurement. A measurement pyAML's own tool runs also
+writes the setpoint it was stepping back to its value before the measurement
+when it stops or fails. A measurement OSPREY steps itself (unipolar ``orm`` and
+``dispersion``, ``trm`` and ``crm`` by group) and every killed run leave each
+setpoint where it stopped. Every
 call for a kind the model's measurement file lists asks for approval at the
 switch's *asked* position; any other call reaches the tool unasked and is
 refused there. With writes off it is denied like every write tool.

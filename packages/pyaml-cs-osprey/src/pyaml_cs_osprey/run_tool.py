@@ -12,10 +12,11 @@ address is taken off only when the runtime showed its write never went out (no
 attempt, or ``refused``). A write whose outcome is unknown stays listed.
 
 ``run_tool`` writes nothing back: a run that stops, fails or is interrupted is
-left as the tool left it. The tool may put back what it stepped. pyAML's
-bipolar ``orm`` and ``dispersion`` write the corrector or the RF frequency they
-were stepping back to its value before the measurement when they are
-interrupted; a unipolar or group stepping leaves it where it stopped. The call
+left as the tool left it. The tool may put back what it stepped. pyAML's own
+measurement tools do, in a ``finally``: each writes the setpoint it was stepping
+back to its value before the measurement when it stops or fails.
+:class:`~pyaml_cs_osprey.measure.StepMeasurement`, which runs the unipolar
+and group steppings, leaves it where it stopped. The call
 lists every setpoint it moved with its value before the call, and names those
 whose last write put that value back: :attr:`ToolRun.moved` and
 :attr:`ToolRun.restored` on return, ``moved_setpoints`` and
