@@ -30,7 +30,7 @@ from osprey.channel_roster.sources import (
     read_facility_roster,
 )
 from tests._facility_file import (
-    FACILITY_V4,
+    FACILITY_V5,
     channel_tree,
     write_facility_document,
     write_facility_file,
@@ -362,14 +362,14 @@ class TestAbsence:
         ("payload", "detail"),
         [
             ("{not json", "Expecting property name"),
-            (json.dumps({"schema": FACILITY_V4}), "'channels'"),
-            (json.dumps({"schema": FACILITY_V4, "channels": [{"role": "readback"}]}), "'id'"),
-            (json.dumps({"schema": FACILITY_V4, "channels": [{"id": "A"}]}), "'role'"),
+            (json.dumps({"schema": FACILITY_V5}), "'channels'"),
+            (json.dumps({"schema": FACILITY_V5, "channels": [{"role": "readback"}]}), "'id'"),
+            (json.dumps({"schema": FACILITY_V5, "channels": [{"id": "A"}]}), "'role'"),
             (
-                json.dumps({"schema": FACILITY_V4, "channels": [{"id": "A", "role": "both"}]}),
+                json.dumps({"schema": FACILITY_V5, "channels": [{"id": "A", "role": "both"}]}),
                 "'both'",
             ),
-            (json.dumps({"schema": FACILITY_V4, "channels": ["A"]}), "str"),
+            (json.dumps({"schema": FACILITY_V5, "channels": ["A"]}), "str"),
             (json.dumps([1, 2]), "list"),
         ],
         ids=["not-json", "no-channels", "no-id", "no-role", "bad-role", "bare-string", "a-list"],
@@ -420,7 +420,7 @@ class TestTheHeader:
         assert roster.absence is not None
         assert roster.absence.reason is RosterAbsenceReason.CORRUPT_SOURCE
         assert roster.absence.detail == (
-            f"{path} is osprey.facility.facility/3; this reader reads {FACILITY_V4} "
+            f"{path} is osprey.facility.facility/3; this reader reads {FACILITY_V5} "
             "-- rebuild with osprey build"
         )
         assert roster.absence.message().startswith(

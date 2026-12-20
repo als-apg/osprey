@@ -1903,8 +1903,6 @@ class Seed(ConfiguredBaseModel):
 
     start: Optional[Any] = Field(default=None, description="""The value at start, of the channel's value_type.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed', 'Scenario']} })
     start_file: Optional[str] = Field(default=None, description="""On a waveform channel, in place of `start`: a text file of the value at start, relative to the facility tree. Its numbers are separated by commas or white space, in the order of an inline list.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
-    nominal: Optional[Any] = Field(default=None, description="""Retired: the build refuses it and names `start`, which replaced it. Kept in the schema so a reader of version 4 keeps its key set.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
-    nominal_file: Optional[str] = Field(default=None, description="""Retired: the build refuses it and names `start_file`, which replaced it. Kept in the schema so a reader of version 4 keeps its key set.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
     noise: Optional[Noise] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Seed', 'Frame', 'Scenario']} })
     drift: Optional[Drift] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Seed']} })
     clamp: Optional[list[Any]] = Field(default=None, description="""[low, high]; either side may be null.""", min_length=2, max_length=2, json_schema_extra = { "linkml_meta": {'domain_of': ['Seed'], 'list_elements_ordered': True} })

@@ -242,9 +242,9 @@ def test_wiring_rules_do_not_load_the_lattice_engine(
 #: sha256 of the lattice-only tree's facility file, compact sorted-key JSON,
 #: frozen from the build before deckless start values existed (that build's
 #: file plus the ``length`` and ``periodic`` each deck model now carries, and the
-#: ``/4`` header with its ``signals`` and ``relation_types`` vocabulary tables), its
+#: ``/5`` header with its ``signals`` and ``relation_types`` vocabulary tables), its
 #: provenance naming the models and decks by their ``simulation/`` source paths.
-LATTICE_ONLY_DIGEST = "7817df85d3b773abb17a09e082e09f03c7efee7c20db703da50cc98754e9eaef"
+LATTICE_ONLY_DIGEST = "ba1b46975ce97981491c37a951c278293fafb0dea96a7f8466ff8788aed45032"
 
 
 def _lattice_tree() -> dict[str, Any]:

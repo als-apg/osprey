@@ -3166,30 +3166,6 @@
           ],
           "default": null
         },
-        "nominal": {
-          "anyOf": [
-            {},
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Retired: the build refuses it and names `start`, which replaced it. Kept in the schema so a reader of version 4 keeps its key set.",
-          "title": "Nominal"
-        },
-        "nominal_file": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Retired: the build refuses it and names `start_file`, which replaced it. Kept in the schema so a reader of version 4 keeps its key set.",
-          "title": "Nominal File"
-        },
         "pulse": {
           "anyOf": [
             {
@@ -3778,7 +3754,7 @@
       "type": "string"
     }
   },
-  "$id": "https://als-apg.github.io/osprey/latest/schemas/facility/4.schema.json",
+  "$id": "https://als-apg.github.io/osprey/latest/schemas/facility/5.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "The whole facility file.",
   "properties": {
@@ -3941,7 +3917,7 @@
       "title": "Scenarios"
     },
     "schema": {
-      "const": "osprey.facility.facility/4",
+      "const": "osprey.facility.facility/5",
       "description": "The file header, `osprey.facility.<doc>/<version>`.",
       "title": "Schema",
       "type": "string"

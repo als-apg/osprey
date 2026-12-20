@@ -629,15 +629,6 @@ classes:
           On a waveform channel, in place of `start`: a text file of the
           value at start, relative to the facility tree. Its numbers are
           separated by commas or white space, in the order of an inline list.
-      nominal:
-        range: Any
-        description: >-
-          Retired: the build refuses it and names `start`, which replaced it.
-          Kept in the schema so a reader of version 4 keeps its key set.
-      nominal_file:
-        description: >-
-          Retired: the build refuses it and names `start_file`, which replaced
-          it. Kept in the schema so a reader of version 4 keeps its key set.
       noise:
         range: Noise
         inlined: true

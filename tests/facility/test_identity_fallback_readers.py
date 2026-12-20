@@ -28,7 +28,7 @@ V3 = "osprey.facility.facility/3"
 def _expected(path: Path) -> str:
     return (
         f"{path} is osprey.facility.facility/3; this reader reads "
-        "osprey.facility.facility/4 -- rebuild with osprey build"
+        "osprey.facility.facility/5 -- rebuild with osprey build"
     )
 
 
