@@ -290,7 +290,7 @@ def _profile_edits() -> dict[str, Any]:
         "va_archiver": {
             "port_host": MONGO_PORT_HOST,
         },
-        "virtual_accelerator": {"live_standin": None},
+        "virtual_accelerator": {"standin": None},
         "bluesky": None,
         "bluesky_web": None,
         "dispatch": None,

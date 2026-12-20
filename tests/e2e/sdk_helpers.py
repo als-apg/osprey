@@ -496,7 +496,7 @@ def init_project(
     if connector == "virtual_accelerator":
         pins["config"]["control_system.connector.virtual_accelerator.serving"] = "in_process"
     if _preset_declares_virtual_accelerator(template):
-        pins["virtual_accelerator"] = {"live_standin": None}
+        pins["virtual_accelerator"] = {"standin": None}
     # These projects run host sessions and never a stack, so their record is the
     # host-local one, which keeps the embedded backend: a ClickHouse store runs
     # only in a stack.

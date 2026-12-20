@@ -496,7 +496,7 @@ def _profile_edits(*, bench_port: int, va_port: int) -> dict[str, Any]:
         # it derives the `epics` block below. This lane
         # brings its own live machine (the bench IOC), so the stand-in is both a
         # collision and a container nothing here talks to.
-        "virtual_accelerator": {"live_standin": None},
+        "virtual_accelerator": {"standin": None},
         # The subtraction directive: a trim spelled without restating the
         # preset's whole skills/agents inventory.
         "exclude": {

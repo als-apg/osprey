@@ -130,7 +130,7 @@ def init_project(
         set_pairs(
             {
                 "config": {"archiver.type": "mock_archiver"},
-                "virtual_accelerator": {"live_standin": None},
+                "virtual_accelerator": {"standin": None},
             }
         )
     )
