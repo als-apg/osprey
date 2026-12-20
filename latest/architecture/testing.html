@@ -849,8 +849,8 @@ training sessions on the <a class="reference internal" href="virtual-accelerator
 </div>
 <p><strong>The scenario file.</strong> A scenario is one YAML file,
 <code class="docutils literal notranslate"><span class="pre">facility/simulation/scenarios/&lt;name&gt;.yaml</span></code>, and says how the machine departs from
-its baseline: <code class="docutils literal notranslate"><span class="pre">overrides</span></code> set live values, <code class="docutils literal notranslate"><span class="pre">faults</span></code> write a fault into a
-physics model, <code class="docutils literal notranslate"><span class="pre">channel_faults</span></code> make a channel stuck, frozen or disconnected,
+the base machine: <code class="docutils literal notranslate"><span class="pre">overrides</span></code> set live values, <code class="docutils literal notranslate"><span class="pre">errors</span></code> state what is
+physically wrong where it sits, <code class="docutils literal notranslate"><span class="pre">channel_faults</span></code> make a channel stuck, frozen or disconnected,
 <code class="docutils literal notranslate"><span class="pre">archiver</span></code> events shape a channel’s history, <code class="docutils literal notranslate"><span class="pre">drivers</span></code> and <code class="docutils literal notranslate"><span class="pre">couple</span></code> give
 several channels one slow shared cause, and <code class="docutils literal notranslate"><span class="pre">logbook</span></code> entries narrate it, dated
 in days ago and not on a calendar. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> puts the scenarios into the
@@ -858,9 +858,9 @@ simulator view under <code class="docutils literal notranslate"><span class="pre
 <a class="reference internal" href="../reference/configuration/scenario-files.html#reference-scenario-files"><span class="std std-ref">Scenario files</span></a>.</p>
 <p><strong>Composition and one clock.</strong> <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span> <span class="pre">&lt;names&gt;</span></code> makes the names the
 active set; <code class="docutils literal notranslate"><span class="pre">nominal</span></code> is always in it. Two scenarios compose only when no two
-of them write the same target, a channel or a model’s fault, and a set that
-breaks the rule is refused before anything is written. A fault write is a
-target of its model: two models that each hold a variable of one name are two
+of them write the same target, a channel or an element’s error, and a set that
+breaks the rule is refused before anything is written. An error target is a
+target of its model: two models that each hold an element of one name are two
 machines, and a scenario of each composes with the other. Archive events are not a
 target, so <code class="docutils literal notranslate"><span class="pre">vacuum-burst</span></code> and <code class="docutils literal notranslate"><span class="pre">rf-thermal</span></code>, which both script the beam
 current, compose. Apply fixes one anchor time and resolves everything against
@@ -951,7 +951,7 @@ logbook arc from trip to repair.</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">tests/simulation/test_sim_apply_live.py</span></code>,
 <code class="docutils literal notranslate"><span class="pre">tests/va/e2e/test_sim_apply_va.py</span></code></p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">orm-dual-fault</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">orm-dual-error</span></code></p></td>
 <td><p>The BPM inversion and corrector HCM01 at half gain at once.</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">tests/facility/test_scenarios.py</span></code></p></td>
 </tr>

@@ -1854,9 +1854,9 @@ with the same calibration, motion and readout noise, a write to it is a write
 to <code class="docutils literal notranslate"><span class="pre">address</span></code>, it reads back the <code class="docutils literal notranslate"><span class="pre">pair</span></code> of <code class="docutils literal notranslate"><span class="pre">address</span></code> and settles within
 its <code class="docutils literal notranslate"><span class="pre">tolerance</span></code>, and on a command it has the time bound and the status of
 <code class="docutils literal notranslate"><span class="pre">address</span></code>; a limit is still stated per address, and the build stops when a
-setpoint’s <code class="docutils literal notranslate"><span class="pre">pair</span></code> names an address under <code class="docutils literal notranslate"><span class="pre">also</span></code>. A fault variable is named by <code class="docutils literal notranslate"><span class="pre">address</span></code>
-only (<code class="docutils literal notranslate"><span class="pre">BTS:DIAG:BPM:01:POSITION:X/offset</span></code>); a scenario block keyed by channel address
-(<code class="docutils literal notranslate"><span class="pre">overrides</span></code>, <code class="docutils literal notranslate"><span class="pre">noise</span></code>, <code class="docutils literal notranslate"><span class="pre">couple</span></code>, <code class="docutils literal notranslate"><span class="pre">channel_faults</span></code>, <code class="docutils literal notranslate"><span class="pre">still</span></code>) may name
+setpoint’s <code class="docutils literal notranslate"><span class="pre">pair</span></code> names an address under <code class="docutils literal notranslate"><span class="pre">also</span></code>. An error target is named by <code class="docutils literal notranslate"><span class="pre">address</span></code>
+only; a scenario block keyed by channel address (<code class="docutils literal notranslate"><span class="pre">overrides</span></code>, <code class="docutils literal notranslate"><span class="pre">noise</span></code>,
+<code class="docutils literal notranslate"><span class="pre">couple</span></code>, <code class="docutils literal notranslate"><span class="pre">channel_faults</span></code>, <code class="docutils literal notranslate"><span class="pre">still</span></code>, <code class="docutils literal notranslate"><span class="pre">errors.channels</span></code>) may name
 either. An address belongs to one wiring record: the build stops when two
 records name it, and when two records read the same axis of one monitor.</p>
 </section>
@@ -1953,7 +1953,7 @@ that run these measurements are in <a class="reference internal" href="pyaml/ind
 <section id="scenarios">
 <h2>Scenarios<a class="headerlink" href="#scenarios" title="Link to this heading">#</a></h2>
 <p>Each file under <code class="docutils literal notranslate"><span class="pre">simulation/scenarios/</span></code> is one way the simulated machine departs from
-its baseline: value overrides, model and channel faults, its own motion
+the base machine: value overrides, errors, channel faults, its own motion
 (drivers, couplings, noise), archive history and logbook entries. The
 simulator activates the scenarios marked <code class="docutils literal notranslate"><span class="pre">start:</span> <span class="pre">true</span></code> when it first comes
 up; with such marks the profile states no <code class="docutils literal notranslate"><span class="pre">simulation.default_scenarios</span></code>.

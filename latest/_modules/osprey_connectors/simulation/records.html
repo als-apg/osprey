@@ -775,10 +775,17 @@
     <span class="n">events</span><span class="p">:</span> <span class="n">NotRequired</span><span class="p">[</span><span class="n">Sequence</span><span class="p">[</span><span class="n">ArchiverEvent</span><span class="p">]]</span>
 
 
-<span class="k">class</span><span class="w"> </span><span class="nc">_FaultRecord</span><span class="p">(</span><span class="n">TypedDict</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;One model&#39;s fault in a scenario&#39;s ``faults`` block.&quot;&quot;&quot;</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">_ErrorRecord</span><span class="p">(</span><span class="n">TypedDict</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;One model&#39;s errors in a scenario&#39;s ``errors`` block.</span>
 
-    <span class="n">writes</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]</span>
+<span class="sd">    ``targets`` maps each error target, a record address, an element name or</span>
+<span class="sd">    ``lattice``, to its fields; ``stated`` names where the scenario stated</span>
+<span class="sd">    them; ``inactive`` says why they have no effect, as on a model the deployment does</span>
+<span class="sd">    not simulate.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+
+    <span class="n">targets</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">float</span><span class="p">]]</span>
+    <span class="n">stated</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
     <span class="n">inactive</span><span class="p">:</span> <span class="n">NotRequired</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
 
 
@@ -799,7 +806,7 @@
     <span class="n">channel_faults</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span>
     <span class="n">stopped_servers</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
     <span class="n">still</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
-    <span class="n">faults</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">_FaultRecord</span><span class="p">]</span></div>
+    <span class="n">errors</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">_ErrorRecord</span><span class="p">]</span></div>
 
 
 

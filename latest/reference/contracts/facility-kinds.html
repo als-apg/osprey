@@ -753,9 +753,9 @@ An engine declares no words of its own; a word the schema does not list stops
 the build. A channel is a command (<code class="docutils literal notranslate"><span class="pre">command:</span> <span class="pre">true</span></code>) when it is a setpoint
 whose signal is a command word, or a channel some model’s engine marks
 <code class="docutils literal notranslate"><span class="pre">command</span></code>.</p>
-<p><strong>Scenario stops.</strong> An engine’s optional <code class="docutils literal notranslate"><span class="pre">scenario_stops(wiring,</span> <span class="pre">faults)</span></code>
-refuses a scenario fault it cannot honour, as <code class="docutils literal notranslate"><span class="pre">(fault,</span> <span class="pre">detail,</span> <span class="pre">remedy)</span></code>;
-<code class="docutils literal notranslate"><span class="pre">fixture_ring</span></code> refuses a fault on a record it fires, since a scenario holds
+<p><strong>Scenario stops.</strong> An engine’s optional <code class="docutils literal notranslate"><span class="pre">scenario_stops(wiring,</span> <span class="pre">errors)</span></code>
+refuses a scenario error it cannot honour, as <code class="docutils literal notranslate"><span class="pre">(target,</span> <span class="pre">detail,</span> <span class="pre">remedy)</span></code>;
+<code class="docutils literal notranslate"><span class="pre">fixture_ring</span></code> refuses an error on a record it fires, since a scenario holds
 no command. The engine contract is in <a class="reference internal" href="../../contributing/extending-osprey.html"><span class="doc">Extending Osprey</span></a>.</p>
 </section>
 <section id="stability">

@@ -924,9 +924,9 @@ than zero, rather than being clamped. A typo therefore shows up in
 <section id="scenarios">
 <span id="how-to-run-scenarios"></span><h2>Scenarios<a class="headerlink" href="#scenarios" title="Link to this heading">#</a></h2>
 <p>A scenario is one way the simulated machine departs from its baseline. It can
-set values in the machine’s models, write faults into a physics model, shape
+set values in the machine’s models, state its errors, shape
 the history the archive shows, and add logbook entries that narrate it.</p>
-<p>Scenarios give tests, demos and rehearsals a known machine state: a fault for
+<p>Scenarios give tests, demos and rehearsals a known machine state: an error for
 the agent to find, with the archive history and logbook entries that go with
 it.</p>
 <p>You write each scenario as one YAML file under <code class="docutils literal notranslate"><span class="pre">facility/simulation/scenarios/</span></code>.
@@ -973,10 +973,10 @@ channels.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">bpm-polarity</span></code></p></td>
 <td><p>BPM 17 reports an inverted reading in both planes. No single channel
-is out of range; the fault shows only as an orbit correction that does
+is out of range; the error shows only as an orbit correction that does
 not converge.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">orm-dual-fault</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">orm-dual-error</span></code></p></td>
 <td><p>The BPM 17 inversion and corrector HCM01 at half its nominal gain at
 once, both visible only through an orbit-response measurement.</p></td>
 </tr>
@@ -1044,7 +1044,7 @@ simulated model’s status and the log it writes, and names the models the
 facility declares that this deployment does not run.</p></li>
 </ol>
 <p>Several scenarios apply together only when no two of them write the same
-target, a channel or a model’s fault. A set that breaks this rule is refused
+target, a channel or an element’s error. A set that breaks this rule is refused
 before anything is written, and the refusal names the target. Archive events
 are not a target: events of several scenarios on one channel combine, so
 <code class="docutils literal notranslate"><span class="pre">[vacuum-burst,</span> <span class="pre">rf-thermal]</span></code> composes.</p>
@@ -1074,7 +1074,7 @@ reading: the reading serves without drift, couplings or noise. Run
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span> <span class="pre">still</span></code>. For a deployment that should start still, set
 <code class="docutils literal notranslate"><span class="pre">simulation.default_scenarios:</span> <span class="pre">[still]</span></code>.</p>
 <p>A scenario file may define its own <code class="docutils literal notranslate"><span class="pre">still</span></code>, which replaces the built-in one.
-<code class="docutils literal notranslate"><span class="pre">still</span></code> composes with overrides and faults. It is refused beside a scenario
+<code class="docutils literal notranslate"><span class="pre">still</span></code> composes with overrides and errors. It is refused beside a scenario
 that sets the same reading’s <code class="docutils literal notranslate"><span class="pre">noise</span></code> or <code class="docutils literal notranslate"><span class="pre">couple</span></code>.</p>
 <p><code class="docutils literal notranslate"><span class="pre">still</span></code> holds in both venues.</p>
 </section>
@@ -1163,13 +1163,13 @@ was commanded whether the RF is on or off, a voltage written while the RF
 is off is delivered when it is switched on, and a voltage of <code class="docutils literal notranslate"><span class="pre">0</span></code> is not
 a switched-off RF.</p></li>
 </ul>
-<p>Each RF setpoint carries one fault (<a class="reference internal" href="#how-to-run-scenarios"><span class="std std-ref">Scenarios</span></a>), in the
+<p>Each RF setpoint carries one error (<a class="reference internal" href="../../reference/configuration/scenario-files.html#scenario-errors"><span class="std std-ref">Errors</span></a>), in the
 setpoint’s own unit: <code class="docutils literal notranslate"><span class="pre">cal_offset</span></code> on a frequency (a frequency offset) and on
 a time lag (a phase offset), <code class="docutils literal notranslate"><span class="pre">cal_factor</span></code> on a voltage (a scale error). The
 cavity gets the faulty value; the setpoint and its readback show what was
 commanded.</p>
-<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">faults</span><span class="p">:</span>
-<span class="w">  </span><span class="nt">RING</span><span class="p">:</span>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">errors</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">channels</span><span class="p">:</span>
 <span class="w">    </span><span class="nt">RING:RF:PHASE:SP</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">cal_offset</span><span class="p">:</span><span class="w"> </span><span class="nv">30.0</span><span class="p p-Indicator">}</span>
 <span class="w">    </span><span class="nt">RING:RF:VOLT:SP</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">cal_factor</span><span class="p">:</span><span class="w"> </span><span class="nv">1.02</span><span class="p p-Indicator">}</span>
 <span class="w">    </span><span class="nt">RING:RF:FREQ:SP</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">cal_offset</span><span class="p">:</span><span class="w"> </span><span class="nv">1.0e-4</span><span class="p p-Indicator">}</span>
@@ -1869,22 +1869,23 @@ element, so a monitor upstream of it reads the end of each turn. The sum is
 the shot’s charge times the share of the bunch still alive times
 <code class="docutils literal notranslate"><span class="pre">sum_per_charge</span></code>, plus, with the RF on, the stored current held before the
 shot times <code class="docutils literal notranslate"><span class="pre">sum_per_stored</span></code>, the whole times the monitor’s own sum gain
-(its known level times its fault), plus noise, floored at <code class="docutils literal notranslate"><span class="pre">sum_floor</span></code>. Positions
+(its known level times its error), plus noise, floored at <code class="docutils literal notranslate"><span class="pre">sum_floor</span></code>. Positions
 are the sum-weighted mix of the stored beam, at zero, and the bunch’s
 centroid, plus <code class="docutils literal notranslate"><span class="pre">position_noise</span></code>; where the sum is at the floor they are
 <code class="docutils literal notranslate"><span class="pre">floor_noise</span></code>.</p>
-<p>A monitor reads that position through its own read-out faults: the
-<code class="docutils literal notranslate"><span class="pre">offset</span></code>, <code class="docutils literal notranslate"><span class="pre">gain</span></code>, <code class="docutils literal notranslate"><span class="pre">polarity</span></code>, <code class="docutils literal notranslate"><span class="pre">noise</span></code> and <code class="docutils literal notranslate"><span class="pre">roll</span></code> a scenario states
-on the monitor’s orbit reading (<code class="docutils literal notranslate"><span class="pre">&lt;orbit</span> <span class="pre">address&gt;/offset</span></code> and so on) act on
-its <code class="docutils literal notranslate"><span class="pre">turn_x</span></code> and <code class="docutils literal notranslate"><span class="pre">turn_y</span></code> arrays too, in the orbit reading’s order: the
+<p>A monitor reads that position through its own read-out errors: the
+<code class="docutils literal notranslate"><span class="pre">offset</span></code>, <code class="docutils literal notranslate"><span class="pre">gain</span></code>, <code class="docutils literal notranslate"><span class="pre">polarity</span></code> and <code class="docutils literal notranslate"><span class="pre">noise</span></code> a scenario states on the
+monitor’s orbit reading under <code class="docutils literal notranslate"><span class="pre">errors.channels</span></code>, and the <code class="docutils literal notranslate"><span class="pre">roll</span></code> it states
+on the monitor’s device under <code class="docutils literal notranslate"><span class="pre">errors.devices</span></code>, act on its <code class="docutils literal notranslate"><span class="pre">turn_x</span></code> and
+<code class="docutils literal notranslate"><span class="pre">turn_y</span></code> arrays too, in the orbit reading’s order: the
 roll turns the (x, y) pair, then the offset is subtracted, the polarity
-applied, the noise added and the gain multiplied in. A fault is stated once,
+applied, the noise added and the gain multiplied in. An error is stated once,
 in the unit the orbit reading publishes, and is converted to the arrays’
 metres through that reading’s calibration; a monitor with no orbit reading
-wired has no fault to state. None of them reaches the sum, and a sample with
+wired has no error to state, roll included. None of them reaches the sum, and a sample with
 no beam reads <code class="docutils literal notranslate"><span class="pre">floor_noise</span></code> alone. The model’s trajectory response, below, is
-the deck’s and shows no read-out fault, as its orbit response shows none.</p>
-<p>The sum has one fault of its own, the monitor’s sum gain: <code class="docutils literal notranslate"><span class="pre">gain</span></code> on the
+the deck’s and shows no read-out error, as its orbit response shows none.</p>
+<p>The sum has one error of its own, the monitor’s sum gain: <code class="docutils literal notranslate"><span class="pre">gain</span></code> on the
 monitor’s <code class="docutils literal notranslate"><span class="pre">turn_sum</span></code> record, <code class="docutils literal notranslate"><span class="pre">1</span></code> when unstated and between 0.1 and 10.
 It multiplies what that monitor’s sum reads of the beam, the injected bunch
 and the stored beam alike, before the sum’s noise and floor, so two monitors
@@ -1893,15 +1894,15 @@ width on both. The ring’s <code class="docutils literal notranslate"><span cla
 scale of a monitor with a gain of 1. The positions never read the sum gain:
 their sum-weighted mix, and the test for where there is beam to read, use the
 sum of a monitor with a gain of 1. A scenario states it per monitor:</p>
-<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">faults</span><span class="p">:</span>
-<span class="w">  </span><span class="nt">RING</span><span class="p">:</span>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">errors</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">channels</span><span class="p">:</span>
 <span class="w">    </span><span class="nt">SIM:RING:BPM01:TBT:SUM</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">gain</span><span class="p">:</span><span class="w"> </span><span class="nv">0.93</span><span class="p p-Indicator">}</span>
 <span class="w">    </span><span class="nt">SIM:RING:BPM02:TBT:SUM</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">gain</span><span class="p">:</span><span class="w"> </span><span class="nv">1.08</span><span class="p p-Indicator">}</span>
 </pre></div>
 </div>
-<p>As a fault of the running model its name is
+<p>As an error of the running model its name is
 <code class="docutils literal notranslate"><span class="pre">SIM:RING:BPM01:TBT:SUM/gain</span></code>. Where two records read one monitor’s sum,
-the first carries the gain. A <code class="docutils literal notranslate"><span class="pre">turn_sum</span></code> record takes no other fault field,
+the first carries the gain. A <code class="docutils literal notranslate"><span class="pre">turn_sum</span></code> record takes no other error field,
 and a <code class="docutils literal notranslate"><span class="pre">turn_x</span></code> or <code class="docutils literal notranslate"><span class="pre">turn_y</span></code> record none at all.</p>
 <p><strong>Known levels.</strong> Part of what a monitor’s sum reads is no error. The
 attenuation of its cables and the coupling of its pickup are properties of
@@ -1923,16 +1924,16 @@ errors a scenario adds. A model states them with its settings, under
 gain. <code class="docutils literal notranslate"><span class="pre">buttons</span></code> is the base value of its button gains: one number for
 every button, or one number per button in the pickup’s button order. A base
 left out is <code class="docutils literal notranslate"><span class="pre">1</span></code>.</p>
-<p>A monitor reads the beam with the base times the fault: its sum gain is
-<code class="docutils literal notranslate"><span class="pre">sum</span></code> times the fault <code class="docutils literal notranslate"><span class="pre">gain</span></code>, and the gain of button <code class="docutils literal notranslate"><span class="pre">n</span></code> is its base
-times the fault <code class="docutils literal notranslate"><span class="pre">button_&lt;n&gt;</span></code>. The faults keep their names, their identity
+<p>A monitor reads the beam with the base times the error: its sum gain is
+<code class="docutils literal notranslate"><span class="pre">sum</span></code> times the error <code class="docutils literal notranslate"><span class="pre">gain</span></code>, and the gain of button <code class="docutils literal notranslate"><span class="pre">n</span></code> is its base
+times the error <code class="docutils literal notranslate"><span class="pre">button_&lt;n&gt;</span></code>. The errors keep their names, their identity
 of <code class="docutils literal notranslate"><span class="pre">1</span></code> and their bounds, so a scenario states a deviation from the known
-level and not the level itself: on a monitor with <code class="docutils literal notranslate"><span class="pre">sum:</span> <span class="pre">0.861</span></code> a fault
+level and not the level itself: on a monitor with <code class="docutils literal notranslate"><span class="pre">sum:</span> <span class="pre">0.861</span></code> an error
 <code class="docutils literal notranslate"><span class="pre">gain</span></code> of <code class="docutils literal notranslate"><span class="pre">1.04</span></code> reads the beam sum times 0.895. A dead button is the
-fault <code class="docutils literal notranslate"><span class="pre">0</span></code>, whatever its base.</p>
-<p>A level is part of the model and no fault. It is there with no scenario
+error <code class="docutils literal notranslate"><span class="pre">0</span></code>, whatever its base.</p>
+<p>A level is part of the model and no error. It is there with no scenario
 active and under every scenario set, <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span></code> does not change
-it, and it is not in the fault roster. It changes with the model’s settings,
+it, and it is not in the error roster. It changes with the model’s settings,
 when the deployment is built again.</p>
 <p>The build stops <code class="docutils literal notranslate"><span class="pre">engine-invalid</span></code>, naming the model, on a <code class="docutils literal notranslate"><span class="pre">levels</span></code> item
 that names no element of the deck or an element no turn array is wired to,
@@ -2082,7 +2083,7 @@ as wide as the chamber.</p>
 <li><p>The injected weight of a sample is the shot’s charge times the share of
 the bunch alive times <code class="docutils literal notranslate"><span class="pre">sum_per_charge</span></code>; the stored weight is, with the
 RF on, the stored current times <code class="docutils literal notranslate"><span class="pre">sum_per_stored</span></code>.</p></li>
-<li><p>Each button’s signal is its gain (its known level times its fault) times
+<li><p>Each button’s signal is its gain (its known level times its error) times
 the sum of the injected weight
 times its response at the bunch’s centroid and the stored weight times its
 response at zero. The injected bunch and the stored beam so add at the
@@ -2093,23 +2094,23 @@ beam sum.</p></li>
 <li><p>There is beam to read where that beam sum, button gains included and the
 monitor’s sum gain not, exceeds <code class="docutils literal notranslate"><span class="pre">sum_floor</span></code>.</p></li>
 <li><p>The positions take <code class="docutils literal notranslate"><span class="pre">position_noise</span></code>, then the monitor’s read-out
-faults, <code class="docutils literal notranslate"><span class="pre">floor_noise</span></code> where there is no beam, and the pilot tone, as
+errors, <code class="docutils literal notranslate"><span class="pre">floor_noise</span></code> where there is no beam, and the pilot tone, as
 without a pickup.</p></li>
 <li><p>The sum array is the beam sum times the monitor’s sum gain (its known
-level times its fault), plus
+level times its error), plus
 <code class="docutils literal notranslate"><span class="pre">sum_noise</span></code>, floored at <code class="docutils literal notranslate"><span class="pre">sum_floor</span></code>, plus the pilot tone, as without
 a pickup.</p></li>
 </ol>
 <p>The responses to a centred beam sum to 1, so a centred beam on buttons of
 gain 1 reads the sum it reads without a pickup; the two agree to floating-
 point rounding, not bit for bit.</p>
-<p>Each button has a gain of its own, a fault on the monitor’s <code class="docutils literal notranslate"><span class="pre">turn_sum</span></code>
+<p>Each button has a gain of its own, an error on the monitor’s <code class="docutils literal notranslate"><span class="pre">turn_sum</span></code>
 record beside the sum gain: <code class="docutils literal notranslate"><span class="pre">button_1</span></code> to <code class="docutils literal notranslate"><span class="pre">button_&lt;N&gt;</span></code>, <code class="docutils literal notranslate"><span class="pre">1</span></code> when
 unstated and between 0 and 10. A facility states the button gains it knows
 of its pickups as <code class="docutils literal notranslate"><span class="pre">levels</span></code> of the model, above, and a scenario weakens or
 kills a button:</p>
-<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">faults</span><span class="p">:</span>
-<span class="w">  </span><span class="nt">RING</span><span class="p">:</span>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">errors</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">channels</span><span class="p">:</span>
 <span class="w">    </span><span class="nt">SIM:RING:BPM01:TBT:SUM</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">button_1</span><span class="p">:</span><span class="w"> </span><span class="nv">0.95</span><span class="p p-Indicator">}</span>
 <span class="w">    </span><span class="nt">SIM:RING:BPM02:TBT:SUM</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">button_3</span><span class="p">:</span><span class="w"> </span><span class="nv">0.0</span><span class="p p-Indicator">,</span><span class="nt"> gain</span><span class="p">:</span><span class="w"> </span><span class="nv">1.08</span><span class="p p-Indicator">}</span>
 </pre></div>
@@ -2118,7 +2119,7 @@ kills a button:</p>
 button that is weaker by a small share <span class="math notranslate nohighlight">\(d\)</span> moves each plane it adds to
 by about <code class="docutils literal notranslate"><span class="pre">-scale</span> <span class="pre">*</span> <span class="pre">d</span> <span class="pre">/</span> <span class="pre">N</span></code> for <code class="docutils literal notranslate"><span class="pre">N</span></code> buttons, and each plane it subtracts
 from by as much the other way. With every button at 0 the monitor reads no
-beam. As a fault of the running model the name is
+beam. As an error of the running model the name is
 <code class="docutils literal notranslate"><span class="pre">SIM:RING:BPM01:TBT:SUM/button_1</span></code>. A monitor with no pickup carries no
 button gain, and one with a pickup but no <code class="docutils literal notranslate"><span class="pre">turn_sum</span></code> record wired has none
 to state.</p>
@@ -2130,10 +2131,10 @@ reading application’s.</p></li>
 <li><p>The buttons read the bunch at its centroid, not particle by particle, so a
 bunch as wide as the chamber reads as a point.</p></li>
 <li><p>The stored beam is read at zero, not at its closed orbit.</p></li>
-<li><p>A monitor’s <code class="docutils literal notranslate"><span class="pre">roll</span></code> fault turns the pair of readings, as before; it does
+<li><p>A monitor’s <code class="docutils literal notranslate"><span class="pre">roll</span></code> error turns the pair of readings, as before; it does
 not turn the buttons.</p></li>
 <li><p>The orbit readings of the same monitor do not use the pickup: they read the
-closed orbit as it is, through the monitor’s read-out faults alone.</p></li>
+closed orbit as it is, through the monitor’s read-out errors alone.</p></li>
 <li><p>The trajectory response, below, is the deck’s and shows no pickup.</p></li>
 </ul>
 <p>With the pilot tone on, every sample whose index is a

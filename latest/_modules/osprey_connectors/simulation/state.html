@@ -440,9 +440,9 @@
 
 <span class="sd">Scenarios compose only when they write disjoint targets: two scenarios writing</span>
 <span class="sd">one target would apply in an order-dependent way, so such a set is refused as</span>
-<span class="sd">an :class:`Overlap` naming the target. A fault write is a target of its model:</span>
-<span class="sd">the engine applies it to that model alone, so two models that each hold a</span>
-<span class="sd">variable of one name are written apart and never overlap on it. A scenario&#39;s ``still`` meets only the</span>
+<span class="sd">an :class:`Overlap` naming the target. An error target is a target of its</span>
+<span class="sd">model: the engine applies it to that model alone, so two models that each hold</span>
+<span class="sd">an element of one name are written apart and never overlap on it. A scenario&#39;s ``still`` meets only the</span>
 <span class="sd">motion other scenarios set: it overlaps the ``noise`` or ``couple`` of the</span>
 <span class="sd">readings it stills, never another target and never another ``still``. An</span>
 <span class="sd">``archiver`` entry writes no target: events several scenarios script on one</span>
@@ -507,13 +507,13 @@
 <span class="n">_SETS_MOTION</span> <span class="o">=</span> <span class="n">_MOTION_MARK</span> <span class="o">+</span> <span class="s2">&quot;sets:&quot;</span>
 <span class="n">_STILLS</span> <span class="o">=</span> <span class="n">_MOTION_MARK</span> <span class="o">+</span> <span class="s2">&quot;stills:&quot;</span>
 
-<span class="c1">#: Marks a fault write, ``&lt;mark&gt;&lt;model&gt;&lt;mark&gt;&lt;variable&gt;``: the variable of one</span>
-<span class="c1">#: model. No address, model name or variable holds the character.</span>
+<span class="c1">#: Marks an error target, ``&lt;mark&gt;&lt;model&gt;&lt;mark&gt;&lt;target&gt;``: the target of one</span>
+<span class="c1">#: model. No address, model name or target holds the character.</span>
 <span class="n">_MODEL_MARK</span> <span class="o">=</span> <span class="s2">&quot;</span><span class="se">\x01</span><span class="s2">&quot;</span>
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_fault_write</span><span class="p">(</span><span class="n">model</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">variable</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;The target a fault write of ``variable`` in ``model`` is.&quot;&quot;&quot;</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_error_target</span><span class="p">(</span><span class="n">model</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">variable</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The target an error on ``variable`` in ``model`` is.&quot;&quot;&quot;</span>
     <span class="k">return</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">_MODEL_MARK</span><span class="si">}{</span><span class="n">model</span><span class="si">}{</span><span class="n">_MODEL_MARK</span><span class="si">}{</span><span class="n">variable</span><span class="si">}</span><span class="s2">&quot;</span>
 
 
@@ -693,8 +693,8 @@
 <span class="sd">        scenario: One entry of the simulator view&#39;s scenario list.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">        The keys of its ``overrides``, the keys of every fault&#39;s ``writes``</span>
-<span class="sd">        each bound to the model the fault is of, the keys of its</span>
+<span class="sd">        The keys of its ``overrides``, every error target of its ``errors``</span>
+<span class="sd">        each bound to its model, the keys of its</span>
 <span class="sd">        ``channel_faults``, and the keys of ``couple`` and ``noise``; a block</span>
 <span class="sd">        the scenario does not state contributes nothing.</span>
 <span class="sd">        ``archiver`` entries are not targets: the archive merges the events</span>
@@ -704,8 +704,8 @@
 <span class="sd">        reads apart.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="n">targets</span><span class="p">:</span> <span class="nb">set</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="n">scenario</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;overrides&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span>
-    <span class="k">for</span> <span class="n">model</span><span class="p">,</span> <span class="n">fault</span> <span class="ow">in</span> <span class="p">(</span><span class="n">scenario</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;faults&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-        <span class="n">targets</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">_fault_write</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">model</span><span class="p">),</span> <span class="nb">str</span><span class="p">(</span><span class="n">v</span><span class="p">))</span> <span class="k">for</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">fault</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;writes&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span>
+    <span class="k">for</span> <span class="n">model</span><span class="p">,</span> <span class="n">errors</span> <span class="ow">in</span> <span class="p">(</span><span class="n">scenario</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;errors&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+        <span class="n">targets</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">_error_target</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">model</span><span class="p">),</span> <span class="nb">str</span><span class="p">(</span><span class="n">t</span><span class="p">))</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">errors</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;targets&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span>
     <span class="n">targets</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">address</span><span class="p">)</span> <span class="k">for</span> <span class="n">address</span> <span class="ow">in</span> <span class="n">scenario</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;channel_faults&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span>
     <span class="n">moved</span> <span class="o">=</span> <span class="p">{</span><span class="nb">str</span><span class="p">(</span><span class="n">address</span><span class="p">)</span> <span class="k">for</span> <span class="n">address</span> <span class="ow">in</span> <span class="n">scenario</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;couple&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{}}</span>
     <span class="n">moved</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">address</span><span class="p">)</span> <span class="k">for</span> <span class="n">address</span> <span class="ow">in</span> <span class="n">scenario</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;noise&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span>
@@ -730,9 +730,10 @@
 <span class="sd">        scenarios_view: Each scenario&#39;s name mapped to the targets it writes.</span>
 <span class="sd">        names: Scenario names to check, in set order.</span>
 
-<span class="sd">    A fault write meets the fault writes of its own model, and any address of</span>
-<span class="sd">    its variable&#39;s name; the same variable name in another model is another</span>
-<span class="sd">    target.</span>
+<span class="sd">    An error target meets the same target of its own model, whatever the</span>
+<span class="sd">    fields, and any address of its name: an override or a channel fault on a</span>
+<span class="sd">    setpoint meets a supply error on it. The same element name in another</span>
+<span class="sd">    model is another target.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        One :class:`Overlap` per target a later scenario writes again, sorted</span>
@@ -747,16 +748,16 @@
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Unknown scenarios </span><span class="si">{</span><span class="n">unknown</span><span class="si">!r}</span><span class="s2">. Available: </span><span class="si">{</span><span class="nb">sorted</span><span class="p">(</span><span class="n">scenarios_view</span><span class="p">)</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
     <span class="n">overlaps</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Overlap</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
     <span class="c1"># The first scenario to claim each target, and for each variable name the</span>
-    <span class="c1"># first to fault-write it in any model: what an address of that name meets.</span>
+    <span class="c1"># first to state an error on it in any model: what an address of that name meets.</span>
     <span class="n">owner</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
-    <span class="n">fault_writer</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
+    <span class="n">error_writer</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
     <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">names</span><span class="p">:</span>
         <span class="n">found</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Overlap</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="n">claimed</span> <span class="o">=</span> <span class="p">[</span><span class="n">t</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">scenarios_view</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="p">())</span> <span class="k">if</span> <span class="ow">not</span> <span class="n">t</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="n">_MOTION_MARK</span><span class="p">)]</span>
         <span class="k">for</span> <span class="n">target</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">claimed</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">_split_target</span><span class="p">):</span>
             <span class="n">model</span><span class="p">,</span> <span class="n">plain</span> <span class="o">=</span> <span class="n">_split_target</span><span class="p">(</span><span class="n">target</span><span class="p">)</span>
             <span class="c1"># Its own model first; then the other namespace under the same name.</span>
-            <span class="n">across</span> <span class="o">=</span> <span class="n">owner</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">plain</span><span class="p">)</span> <span class="k">if</span> <span class="n">model</span> <span class="k">else</span> <span class="n">fault_writer</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">plain</span><span class="p">)</span>
+            <span class="n">across</span> <span class="o">=</span> <span class="n">owner</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">plain</span><span class="p">)</span> <span class="k">if</span> <span class="n">model</span> <span class="k">else</span> <span class="n">error_writer</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">plain</span><span class="p">)</span>
             <span class="n">in_model</span> <span class="o">=</span> <span class="n">owner</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">target</span><span class="p">)</span>
             <span class="k">if</span> <span class="n">in_model</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">in_model</span> <span class="o">!=</span> <span class="n">name</span><span class="p">:</span>
                 <span class="n">found</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">plain</span><span class="p">,</span> <span class="n">Overlap</span><span class="p">(</span><span class="n">plain</span><span class="p">,</span> <span class="n">in_model</span><span class="p">,</span> <span class="n">name</span><span class="p">))</span>
@@ -765,7 +766,7 @@
             <span class="k">else</span><span class="p">:</span>
                 <span class="n">owner</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span>
                 <span class="k">if</span> <span class="n">model</span><span class="p">:</span>
-                    <span class="n">fault_writer</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">plain</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span>
+                    <span class="n">error_writer</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">plain</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span>
         <span class="n">overlaps</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">found</span><span class="p">[</span><span class="n">plain</span><span class="p">]</span> <span class="k">for</span> <span class="n">plain</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">found</span><span class="p">))</span>
     <span class="k">return</span> <span class="n">overlaps</span> <span class="o">+</span> <span class="n">_motion_overlaps</span><span class="p">(</span><span class="n">scenarios_view</span><span class="p">,</span> <span class="n">names</span><span class="p">)</span></div>
 

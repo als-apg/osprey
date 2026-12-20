@@ -767,7 +767,7 @@ calls it without a deck load, <code class="docutils literal notranslate"><span c
 returns the path the view serves the file under, relative to its copy
 of the deck, and the function returns the settings naming those copies.
 A plug-in without it gets its settings as authored and the deck alone.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">active</span></code> holds the active scenarios’ setpoint values and fault seeds.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">active</span></code> holds the active scenarios’ setpoint values and error seeds.</p></li>
 </ul>
 </li>
 <li><p><strong>Set and get.</strong> The composite reaches the model only through its <code class="docutils literal notranslate"><span class="pre">set()</span></code>
@@ -791,7 +791,7 @@ functions, and <code class="docutils literal notranslate"><span class="pre">isin
 them. <code class="docutils literal notranslate"><span class="pre">osprey_connectors.simulation.engines.OPTIONAL_NAMES</span></code> lists every
 optional name, and the protocol’s docstring says what each gives and what a
 model whose engine lacks it gets.
-<code class="docutils literal notranslate"><span class="pre">fault_variables</span></code> is called as <code class="docutils literal notranslate"><span class="pre">fault_variables(wiring,</span> <span class="pre">settings)</span></code>,
+<code class="docutils literal notranslate"><span class="pre">error_variables</span></code> is called as <code class="docutils literal notranslate"><span class="pre">error_variables(wiring,</span> <span class="pre">settings)</span></code>,
 with the model’s <code class="docutils literal notranslate"><span class="pre">settings</span></code> second.</p></li>
 <li><p><strong>The time contract.</strong> A model that changes between solves, as an
 injection chain does during a shot, is <em>time-driven</em>: its engine states the

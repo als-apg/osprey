@@ -797,18 +797,19 @@ calibration; a record’s calibration maps them to hardware units.
 <code class="docutils literal notranslate"><span class="pre">energy_scaling:</span> <span class="pre">brho</span></code> is accepted and scales by 1: the model stays at the
 deck’s energy.</p>
 </section>
-<section id="faults">
-<h3>Faults<a class="headerlink" href="#faults" title="Link to this heading">#</a></h3>
-<p>Each element wired with a <code class="docutils literal notranslate"><span class="pre">main_strength</span></code> setpoint carries two faults: its
+<section id="errors">
+<h3>Errors<a class="headerlink" href="#errors" title="Link to this heading">#</a></h3>
+<p>Each element wired with a <code class="docutils literal notranslate"><span class="pre">main_strength</span></code> setpoint carries two errors: its
 horizontal displacement <code class="docutils literal notranslate"><span class="pre">dx</span></code> and its vertical displacement <code class="docutils literal notranslate"><span class="pre">dy</span></code>, in
-metres, up to 10 mm either way. A scenario names them by element id:</p>
-<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">faults</span><span class="p">:</span>
-<span class="w">  </span><span class="nt">RING</span><span class="p">:</span>
-<span class="w">    </span><span class="nt">QF_01/dx</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1.0e-4</span>
+metres, up to 10 mm either way. A scenario names the element by id:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">errors</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">elements</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">RING</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">QF_01</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">dx</span><span class="p">:</span><span class="w"> </span><span class="nv">1.0e-4</span><span class="p p-Indicator">}</span>
 </pre></div>
 </div>
-<p>No other element carries a fault. Scenarios are described in
-<a class="reference internal" href="use-virtual-accelerator.html#how-to-run-scenarios"><span class="std std-ref">Scenarios</span></a>.</p>
+<p>No other element carries an error. The <code class="docutils literal notranslate"><span class="pre">errors</span></code> block is described in
+<a class="reference internal" href="../../reference/configuration/scenario-files.html#scenario-errors"><span class="std std-ref">Errors</span></a>.</p>
 </section>
 <section id="when-a-write-leaves-no-closed-orbit">
 <h3>When a write leaves no closed orbit<a class="headerlink" href="#when-a-write-leaves-no-closed-orbit" title="Link to this heading">#</a></h3>
@@ -900,7 +901,7 @@ matrix other than the orbit’s.</p>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#declare-the-engine">Declare the engine</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#name-the-engine-in-the-model">Name the engine in the model</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#what-can-be-wired">What can be wired</a></li>
-<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#faults">Faults</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#errors">Errors</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#when-a-write-leaves-no-closed-orbit">When a write leaves no closed orbit</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#what-stops-the-build">What stops the build</a></li>
 </ul>

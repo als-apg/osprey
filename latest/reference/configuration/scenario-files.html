@@ -517,10 +517,10 @@ and writing scenarios is in <a class="reference internal" href="../../how-to/con
 scenario is active. On an injection chain’s setpoint it is the value
 the chain starts at, and an override of the request starts no shot.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">faults</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">{&lt;model&gt;:</span> <span class="pre">{&lt;address</span> <span class="pre">or</span> <span class="pre">engine</span> <span class="pre">variable&gt;:</span> <span class="pre">&lt;value&gt;}}</span></code>, faults written
-into a physics model. A value is a scalar or a map
-<code class="docutils literal notranslate"><span class="pre">{&lt;fault</span> <span class="pre">field&gt;:</span> <span class="pre">&lt;value&gt;}</span></code> such as <code class="docutils literal notranslate"><span class="pre">{polarity:</span> <span class="pre">-1}</span></code>.</p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">errors</span></code></p></td>
+<td><p>What is physically wrong in the simulated machine, by where it sits:
+<code class="docutils literal notranslate"><span class="pre">channels</span></code>, <code class="docutils literal notranslate"><span class="pre">devices</span></code>, <code class="docutils literal notranslate"><span class="pre">elements</span></code> and <code class="docutils literal notranslate"><span class="pre">places</span></code>. <a class="reference internal" href="#errors">Errors</a> says
+what each block takes.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">channel_faults</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">{&lt;address&gt;:</span> <span class="pre">stuck</span> <span class="pre">|</span> <span class="pre">frozen</span> <span class="pre">|</span> <span class="pre">disconnected}</span></code>, faults of the channel
@@ -569,7 +569,7 @@ sigma that is a fraction of the reading.</p></td>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">still</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">all</span></code>, or a list of addresses and selections (see
 <a class="reference internal" href="#select-readings-to-still">Select readings to still</a>). While the scenario is active, those
-readings serve without drift, couplings or noise; readout faults
+readings serve without drift, couplings or noise; readout errors
 still apply.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">clock</span></code></p></td>
@@ -617,6 +617,50 @@ down; sessions the operators started are kept.</p></td>
 </tbody>
 </table>
 </div>
+</section>
+<section id="errors">
+<span id="scenario-errors"></span><h2>Errors<a class="headerlink" href="#errors" title="Link to this heading">#</a></h2>
+<p>An error is stated where it physically sits, so a scenario reads like the
+machine and names no model. The build finds the model that simulates each
+error and stops on one it cannot place, naming the fix.</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">errors</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">channels</span><span class="p">:</span><span class="w">                      </span><span class="c1"># an error of one channel&#39;s readout or supply</span>
+<span class="w">    </span><span class="nt">SR:DIAG:BPM:17:POSITION:X</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">polarity</span><span class="p">:</span><span class="w"> </span><span class="nv">-1</span><span class="p p-Indicator">}</span>
+<span class="w">    </span><span class="nt">SR:MAG:HCM:01:CURRENT:SP</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">cal_factor</span><span class="p">:</span><span class="w"> </span><span class="nv">0.5</span><span class="p p-Indicator">}</span>
+<span class="w">  </span><span class="nt">devices</span><span class="p">:</span><span class="w">                       </span><span class="c1"># every lattice element of the device</span>
+<span class="w">    </span><span class="nt">BR/QD01</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">dx</span><span class="p">:</span><span class="w"> </span><span class="nv">5.0e-5</span><span class="p p-Indicator">}</span>
+<span class="w">    </span><span class="nt">SR/BPM17</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">roll</span><span class="p">:</span><span class="w"> </span><span class="nv">0.002</span><span class="p p-Indicator">}</span>
+<span class="w">  </span><span class="nt">elements</span><span class="p">:</span><span class="w">                      </span><span class="c1"># one element, by name, under a place</span>
+<span class="w">    </span><span class="nt">BR</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">QD3</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">dy</span><span class="p">:</span><span class="w"> </span><span class="nv">3.0e-5</span><span class="p p-Indicator">}}</span>
+<span class="w">  </span><span class="nt">places</span><span class="p">:</span><span class="w">                        </span><span class="c1"># an error of the whole lattice at a place</span>
+<span class="w">    </span><span class="nt">SR</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">circumference_error</span><span class="p">:</span><span class="w"> </span><span class="nv">1.0e-4</span><span class="p p-Indicator">}</span>
+</pre></div>
+</div>
+<p>Every error is a map of fields to values. A bare value is refused: a start
+value is an override, so state it under <code class="docutils literal notranslate"><span class="pre">overrides</span></code>.</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">channels</span></code>: a readout error on a reading (<code class="docutils literal notranslate"><span class="pre">offset</span></code>, <code class="docutils literal notranslate"><span class="pre">gain</span></code>, <code class="docutils literal notranslate"><span class="pre">noise</span></code>,
+<code class="docutils literal notranslate"><span class="pre">polarity</span></code>) or a supply error on a setpoint (<code class="docutils literal notranslate"><span class="pre">cal_factor</span></code>, <code class="docutils literal notranslate"><span class="pre">cal_offset</span></code>,
+<code class="docutils literal notranslate"><span class="pre">polarity</span></code>). A setpoint’s supply error and its element’s misalignment are
+different errors and can both be stated.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">devices</span></code>: a misalignment (<code class="docutils literal notranslate"><span class="pre">dx</span></code>, <code class="docutils literal notranslate"><span class="pre">dy</span></code>, <code class="docutils literal notranslate"><span class="pre">roll</span></code>) or a field error
+(<code class="docutils literal notranslate"><span class="pre">dB&lt;n&gt;</span></code>, <code class="docutils literal notranslate"><span class="pre">dA&lt;n&gt;</span></code>) of the device’s element, or of each of its elements.
+A monitor takes <code class="docutils literal notranslate"><span class="pre">roll</span></code> alone, since its offset is a readout error; one
+read only turn by turn takes no roll either.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">elements</span></code>: the same errors on one lattice element, such as one of a
+device’s several elements. The place says which lattice the name is in. A
+monitor’s <code class="docutils literal notranslate"><span class="pre">roll</span></code> is not stated here; it goes on the monitor’s device.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">places</span></code>: an error of a whole lattice, such as <code class="docutils literal notranslate"><span class="pre">circumference_error</span></code>,
+under a place that holds every channel the lattice’s model wires.</p></li>
+</ul>
+<p>The fields a model takes are its engine’s. The build stops on a field the
+element or channel does not take, and lists the ones it does.</p>
+<p>An error on a model the deployment does not simulate is accepted and has no
+effect; one that names nothing on the facility stops the build.</p>
+<p>A scenario reaches each channel or element once: a device error and an error
+on one of the device’s elements stop the build. Two scenarios that reach the
+same one conflict, and so do an override and a supply error on one setpoint.
+A monitor’s readout error and its roll do not conflict.</p>
 </section>
 <section id="select-readings-to-still">
 <h2>Select readings to still<a class="headerlink" href="#select-readings-to-still" title="Link to this heading">#</a></h2>
@@ -764,9 +808,9 @@ models may each hold a variable of one name.</p></td>
 <td><p>model, served model, physics model</p></td>
 </tr>
 <tr class="row-even"><td><p>errors</p></td>
-<td><p>What is wrong inside a machine, stated per model: a misalignment, a
+<td><p>What is wrong inside a machine, stated where it sits: a misalignment, a
 field error, a wrong polarity.</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">faults</span></code>, fault write, fault seed, engine variable, <code class="docutils literal notranslate"><span class="pre">writes</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">errors</span></code>, error target, error seed, engine variable</p></td>
 </tr>
 <tr class="row-odd"><td><p>channel fault</p></td>
 <td><p>A channel that is stuck, frozen or disconnected. The only meaning of
@@ -856,6 +900,7 @@ against it.</p></td>
   <nav class="bd-toc-nav page-toc" aria-labelledby="pst-page-navigation-heading-2">
     <ul class="visible nav section-nav flex-column">
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#keys">Keys</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#errors">Errors</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#select-readings-to-still">Select readings to still</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#archive-events">Archive events</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#channel-faults">Channel faults</a></li>

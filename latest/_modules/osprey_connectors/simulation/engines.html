@@ -533,7 +533,7 @@
     <span class="s2">&quot;describe_input&quot;</span><span class="p">,</span>
     <span class="s2">&quot;element_index&quot;</span><span class="p">,</span>
     <span class="s2">&quot;error_text&quot;</span><span class="p">,</span>
-    <span class="s2">&quot;fault_variables&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;error_variables&quot;</span><span class="p">,</span>
     <span class="s2">&quot;polynomial_kicks&quot;</span><span class="p">,</span>
     <span class="s2">&quot;readout&quot;</span><span class="p">,</span>
     <span class="s2">&quot;response_matrix&quot;</span><span class="p">,</span>
@@ -595,7 +595,7 @@
 <span class="sd">    ``emitted(model)``                      the addresses of ``event`` channels fired     the model emits nothing</span>
 <span class="sd">                                            since the last call, cleared as returned</span>
 <span class="sd">    ``error_text(exc)``                     the one line a failed build reports           the exception&#39;s own text</span>
-<span class="sd">    ``fault_variables(wiring, settings)``   every fault a model built from the wiring     the model declares no faults</span>
+<span class="sd">    ``error_variables(wiring, settings)``   every error a model built from the wiring     the model declares no errors</span>
 <span class="sd">                                            and its settings declares, by address or by</span>
 <span class="sd">                                            element, without a deck load. Raising</span>
 <span class="sd">                                            ``ValueError`` refuses the model: the build</span>
@@ -628,9 +628,9 @@
 <span class="sd">                                            refuses it as a facility-file defect; a</span>
 <span class="sd">                                            return with no column is refused with the</span>
 <span class="sd">                                            ``unsolved`` map</span>
-<span class="sd">    ``scenario_stops(wiring, faults)``      ``(fault, detail, remedy)`` per refusal of a  no scenario stops</span>
-<span class="sd">                                            scenario&#39;s faults on the model, channel-</span>
-<span class="sd">                                            keyed ones included, without a deck load;</span>
+<span class="sd">    ``scenario_stops(wiring, errors)``      ``(target, detail, remedy)`` per refusal      no scenario stops</span>
+<span class="sd">                                            of a scenario&#39;s errors on the model, by</span>
+<span class="sd">                                            error target, without a deck load;</span>
 <span class="sd">                                            each stops the build ``engine-invalid``</span>
 <span class="sd">                                            with the plug-in&#39;s remedy</span>
 <span class="sd">    ``served_settings(settings, carry)``    the settings a served view holds: for each    the view holds the settings as authored</span>
