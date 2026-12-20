@@ -54,6 +54,8 @@ RULE = 'the contribute skill, "osprey-connectors V1 is frozen"'
 #: Public names accepted into V1 after the tag: the stated exceptions to the freeze.
 ACCEPTED_NAMES: frozenset[str] = frozenset(
     {
+        # The instant the stored archive's generated history ends (was seeded_at).
+        "osprey_connectors.simulation.archive.FingerprintComparison.generated_until",
         # The target a deployment starts on is its default target (was baseline_target).
         "osprey_connectors.types.default_target",
         # The venue value "container" (was "served"), and the refusal naming the new spelling.
@@ -165,6 +167,8 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
 #: ACCEPTED_NAMES, and the old spelling is refused rather than kept as an alias.
 ACCEPTED_REMOVALS: frozenset[str] = frozenset(
     {
+        # Renamed generated_until.
+        "osprey_connectors.simulation.archive.FingerprintComparison.seeded_at",
         # Renamed default_target.
         "osprey_connectors.types.baseline_target",
         # The venue value "served" is now CONTAINER, "container".
@@ -177,6 +181,10 @@ ACCEPTED_REMOVALS: frozenset[str] = frozenset(
 #: Changes to what the tag has, accepted into V1 after it: path -> the changes, as
 #: the guard words them.
 ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
+    # The comparison's instant is generated_until (was seeded_at).
+    "osprey_connectors.simulation.archive.FingerprintComparison.__init__": (
+        "Parameter was removed: [positional or keyword] seeded_at: datetime | None = None -> None",
+    ),
     # The value a simulator model holds for a waveform that states its element
     # type: the flat array of that type, beside the list of every other waveform.
     "osprey_connectors.simulation.values.StoredValue": (

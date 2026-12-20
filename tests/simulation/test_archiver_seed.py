@@ -536,7 +536,7 @@ class TestFingerprintComparison:
         assert compare_fingerprint(collection, self._current()).state is SeedState.ABSENT
 
     def test_a_store_seeded_with_the_same_knobs_matches(self, collection):
-        _write_manifest(collection, self._current(), seeded_at=T0)
+        _write_manifest(collection, self._current(), generated_until=T0)
 
         comparison = compare_fingerprint(collection, self._current())
 
@@ -548,19 +548,19 @@ class TestFingerprintComparison:
         make every deploy rebuild the store, and the mistake would look like
         working code — a reseed is not an error, just hours of wasted CI."""
         later = T0 + timedelta(days=1)
-        _write_manifest(collection, self._current(), seeded_at=T0)
+        _write_manifest(collection, self._current(), generated_until=T0)
         first = collection.find_one({"_id": MANIFEST_ID})["fingerprint"]
 
-        _write_manifest(collection, self._current(), seeded_at=later)
+        _write_manifest(collection, self._current(), generated_until=later)
         comparison = compare_fingerprint(collection, self._current())
 
         assert collection.find_one({"_id": MANIFEST_ID})["fingerprint"] == first
         assert comparison.state is SeedState.MATCH
         # The instant is recorded and reported, just never compared.
-        assert comparison.seeded_at == later
+        assert comparison.generated_until == later
 
     def test_a_changed_knob_reports_what_moved(self, collection):
-        _write_manifest(collection, self._current(), seeded_at=T0)
+        _write_manifest(collection, self._current(), generated_until=T0)
 
         comparison = compare_fingerprint(
             collection, seed_fingerprint(SeedKnobs(retention_days=7), ADDRESSES, compression="zstd")
@@ -585,9 +585,25 @@ class TestFingerprintComparison:
         assert comparison.state is SeedState.MISMATCH
         assert any(stored is None for _, stored, _ in comparison.differences)
 
+    def test_a_manifest_stating_seeded_at_is_not_read_as_current(self, collection):
+        """The manifest's instant is ``generated_until``; an older store states
+        ``seeded_at`` and is rebuilt, never read as current."""
+        collection.replace_one(
+            {"_id": MANIFEST_ID},
+            {"_id": MANIFEST_ID, "fingerprint": dict(self._current()), "seeded_at": T0},
+            upsert=True,
+        )
+
+        comparison = compare_fingerprint(collection, self._current())
+
+        assert comparison.state is SeedState.MISMATCH
+        assert comparison.generated_until is None
+        assert "generated_until" in comparison.describe()
+        assert "seeded_at" in comparison.describe()
+
     def test_the_manifest_starts_with_an_empty_ledger(self, collection):
         """The scenario rewrite owns it; a fresh base has touched nothing."""
-        _write_manifest(collection, self._current(), seeded_at=T0)
+        _write_manifest(collection, self._current(), generated_until=T0)
 
         assert collection.find_one({"_id": MANIFEST_ID})["touched_windows"] == []
 

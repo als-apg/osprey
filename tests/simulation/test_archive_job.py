@@ -679,7 +679,7 @@ def test_the_rebuild_replaces_both_collections_up_to_the_apply_time(stored_proje
     with archiver_collection(store) as collection:
         assert collection.count_documents({"recorded": True}) == 0
         manifest = collection.find_one({"_id": MANIFEST_ID})
-        assert manifest["seeded_at"].replace(tzinfo=UTC) == later
+        assert manifest["generated_until"].replace(tzinfo=UTC) == later
         assert manifest["touched_windows"]
     with archiver_collection(waveforms) as traces:
         assert traces.count_documents({"recorded": True}) == 0

@@ -1241,7 +1241,7 @@ async def test_a_channel_named_like_a_document_field_is_stored_and_read_back(
     _write_manifest(
         collection,
         {"schema_version": 2},
-        seeded_at=timestamp - timedelta(hours=1),
+        generated_until=timestamp - timedelta(hours=1),
         report=SeedReport(channels=1),
     )
     samples = {
@@ -1273,14 +1273,14 @@ async def test_a_channel_named_like_a_document_field_is_stored_and_read_back(
             start_date=timestamp - timedelta(seconds=5),
             end_date=timestamp + timedelta(seconds=5),
         )
-        availability = await connector.check_availability([*samples, "seeded_at"])
+        availability = await connector.check_availability([*samples, "generated_until"])
         metadata = await connector.get_metadata("fingerprint")
     finally:
         await connector.disconnect()
 
     read = dict(zip(frame["channel"], frame["value"], strict=True))
     assert read == samples
-    assert availability == {**dict.fromkeys(samples, True), "seeded_at": False}
+    assert availability == {**dict.fromkeys(samples, True), "generated_until": False}
     assert metadata.is_archived is True
     assert metadata.archival_start.replace(tzinfo=UTC) == timestamp
 

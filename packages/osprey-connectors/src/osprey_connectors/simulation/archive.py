@@ -203,9 +203,9 @@ class FingerprintComparison:
     state is :attr:`SeedState.MISMATCH`. Carried so the deploy step can *report*
     what changed rather than announcing an unexplained reseed."""
 
-    seeded_at: datetime | None = None
-    """The instant the stored seed was anchored at, when there is one. Metadata:
-    it is never compared (see the module docstring)."""
+    generated_until: datetime | None = None
+    """The instant the stored generated history ends, when there is one.
+    Metadata: it is never compared (see the module docstring)."""
 
     def describe(self) -> str:
         """One line per changed knob, for a deploy-time report."""
@@ -1446,7 +1446,7 @@ def _write_manifest(
     collection: Collection[dict[str, object]],
     fingerprint: Mapping[str, object],
     *,
-    seeded_at: datetime,
+    generated_until: datetime,
     report: SeedReport | None = None,
 ) -> None:
     """Record what this store was built with, replacing any previous manifest.
@@ -1465,7 +1465,7 @@ def _write_manifest(
     document = {
         "_id": MANIFEST_ID,
         "fingerprint": dict(fingerprint),
-        "seeded_at": seeded_at,
+        "generated_until": generated_until,
         "touched_windows": [],
     }
     if report is not None:
@@ -1497,8 +1497,13 @@ def compare_fingerprint(
     if stored is None:
         return FingerprintComparison(SeedState.ABSENT)
 
-    stamp = stored.get("seeded_at")
-    seeded_at = stamp if isinstance(stamp, datetime) else None
+    if "generated_until" not in stored and "seeded_at" in stored:
+        # An older store names the instant `seeded_at`: rebuilt, never read as current.
+        return FingerprintComparison(
+            SeedState.MISMATCH, (("generated_until", "absent (states seeded_at)", "required"),)
+        )
+    stamp = stored.get("generated_until")
+    generated_until = stamp if isinstance(stamp, datetime) else None
     held = stored.get("fingerprint") or {}
     if not isinstance(held, Mapping):
         # What reading a field off such a manifest raised before it was checked.
@@ -1509,8 +1514,8 @@ def compare_fingerprint(
         if held.get(key) != expected
     )
     if differences:
-        return FingerprintComparison(SeedState.MISMATCH, differences, seeded_at)
-    return FingerprintComparison(SeedState.MATCH, (), seeded_at)
+        return FingerprintComparison(SeedState.MISMATCH, differences, generated_until)
+    return FingerprintComparison(SeedState.MATCH, (), generated_until)
 
 
 # ---------------------------------------------------------------------------
@@ -1743,7 +1748,7 @@ def seed_base(
     _write_manifest(
         collection,
         seed_fingerprint(knobs, addresses, compression=compression),
-        seeded_at=t0,
+        generated_until=t0,
         report=report,
     )
     logger.debug(report.describe())

@@ -34,8 +34,8 @@ __all__ = ["field_name"]
 # The fields the archive's own documents carry beside channels: every
 # document's ``_id``; a sample document's ``date``, ``expireAt`` and the densify
 # marker ``osprey_densified``; and the seed manifest's ``fingerprint``,
-# ``seeded_at``, ``touched_windows``, ``touched_anchor`` and ``coverage``, which
-# live in the same collection. A test pins this set against the code that
+# ``generated_until``, ``touched_windows``, ``touched_anchor`` and ``coverage``,
+# which live in the same collection. A test pins this set against the code that
 # writes those fields.
 _RESERVED_FIELDS = frozenset(
     {
@@ -44,8 +44,8 @@ _RESERVED_FIELDS = frozenset(
         "date",
         "expireAt",
         "fingerprint",
+        "generated_until",
         "osprey_densified",
-        "seeded_at",
         "touched_anchor",
         "touched_windows",
     }
