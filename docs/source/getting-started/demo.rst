@@ -249,7 +249,7 @@ words, so its servers are IOCs, and the panel lists them in the **IOCs** view,
 each as ``alive``. Ask the agent *"which IOCs are down?"* and its
 ``server_fleet`` tool answers from the same snapshot. An IOC that stops
 answering turns ``silent`` within two refresh periods and moves to the top of
-the view; no demo scenario stops one.
+the view.
 :ref:`channel-finder-server-fleet` explains the states.
 
 Step 4: Search the Electronic Logbook

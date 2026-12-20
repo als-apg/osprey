@@ -64,7 +64,7 @@ Every key is optional.
        sigma that is a fraction of the reading.
    * - ``still``
      - ``all``, or a list of addresses and selections (see
-       `Select readings to still`_). While the scenario is active, those
+       `Select channels`_). While the scenario is active, those
        readings serve without drift, couplings or noise; readout errors
        still apply.
    * - ``clock``
@@ -156,15 +156,12 @@ on one of the device's elements stop the build. Two scenarios that reach the
 same one conflict, and so do an override and a supply error on one setpoint.
 A monitor's readout error and its roll do not conflict.
 
-.. _scenario-selections:
-
-Select readings to still
-========================
+Select channels
+===============
 
 ``still`` and ``channel_faults`` name channels by address or by selection. A
-selection picks a family of channels from the facility file's own records, by
-where they sit, so a scenario need not know which model simulates them. The
-build resolves it to plain addresses:
+selection picks channels by where they sit, so a scenario need not know which
+model simulates them; the build resolves it to plain addresses:
 
 .. code-block:: yaml
 
@@ -182,9 +179,8 @@ build resolves it to plain addresses:
 
 A channel must match every key of a selection. The build stops on a
 selection that names neither a place nor a group, and on one that names a
-model; write the place or group that holds the channels instead. Under
-``still`` it also stops on a selection that matches no float channel, and a
-matched channel that is not a float is left out.
+model. Under ``still`` it also stops on a selection that matches no float
+channel, and a matched channel that is not a float is left out.
 
 Archive events
 ==============
@@ -227,8 +223,7 @@ Channel faults
 ==============
 
 A channel fault breaks the channel, not the machine behind it. Each fault word
-lists the channels it breaks, as addresses and selections
-(`Select readings to still`_):
+lists the channels it breaks, as addresses and selections (`Select channels`_):
 
 .. code-block:: yaml
 
@@ -237,14 +232,6 @@ lists the channels it breaks, as addresses and selections
        - {place: BTS, signal: current_setpoint}
      stuck:
        - SR:MAG:HCM:01:CURRENT:SP
-
-The build stops on a word whose list is empty, a selection that matches no
-channel, a channel of a role its word does not fault (narrow the selection
-with ``signal`` or ``engine_role``), and a channel two words reach. It also
-stops on the old form ``{<address>: <word>}`` and on ``stopped_servers``, and
-names the spelling above. A channel fault works on any simulated channel,
-wired to a model or not; one on a channel the deployment does not simulate has
-no effect.
 
 .. list-table::
    :header-rows: 1
@@ -286,14 +273,15 @@ no effect.
 A disconnected setpoint's readback is the disconnected reading. A setpoint
 that is its own readback reads its demand and reports ``udf`` itself.
 
-An unreachable channel behaves like one whose server is down: it does not
-connect, a read or a write gets no answer, and a monitor waits. Every other
-channel keeps answering, so a scenario can
-take away the magnet currents of a line and leave its statuses up. Once the
-fault is cleared the channel answers with its current value.
+An unreachable channel behaves like one whose server is down, and answers with
+its current value once the fault is cleared. Every other channel keeps
+answering: a scenario can silence a line's magnet currents, not its statuses.
 
-A channel fault holds in both venues of the simulator
-(:ref:`va-two-venues`).
+A channel fault works on any simulated channel, wired to a model or not, and
+holds in both venues of the simulator (:ref:`va-two-venues`). The build stops,
+naming the fix, on an empty list, a selection that matches no channel, a
+channel of a role its word does not fault, a channel two words reach, the form
+``{<address>: <word>}`` and ``stopped_servers``.
 
 On an injection chain (:ref:`va-injection-chain`) a ``stuck`` or
 ``disconnected`` request starts no shot, and a ``frozen`` reading raises no
