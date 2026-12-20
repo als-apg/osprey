@@ -910,27 +910,41 @@ def refuse_retired_write_tools(raw: dict[str, Any], source: str) -> None:
 RETIRED_GALLERY_WRITE_KEY = "web.scaffold_gallery.write_enabled"
 
 
+def retired_gallery_write_spellings(config: Any) -> list[tuple[tuple[dict, str], ...]]:
+    """Every spelling of ``web.scaffold_gallery.write_enabled`` or its block under *config*.
+
+    The block it lived in held nothing else, so the block spelled on its own
+    counts as the key. Each hit is the ``(mapping, key)`` chain from *config*
+    down to the key as spelled (dotted, nested or mixed); the key's own
+    spellings come before the block's, so a caller deleting them in order and
+    pruning what each deletion empties finds a block already gone.
+    """
+    segments = RETIRED_GALLERY_WRITE_KEY.split(".")
+    return _leaf_spellings(config, segments) + _leaf_spellings(config, segments[:-1])
+
+
 def refuse_retired_gallery_write_key(raw: dict[str, Any], source: str) -> None:
     """Refuse ``web.scaffold_gallery.write_enabled`` under ``config:``, any spelling.
 
     The block it lived in held nothing else, so the block spelled on its own --
-    even empty -- is refused with the same sentence.
+    even empty -- is refused with the same sentence
+    (:func:`retired_gallery_write_spellings`).
 
     Args:
         raw: One raw profile mapping; not changed.
         source: How to name the document in the error.
 
     Raises:
-        BuildProfileError: When the key or its block is spelled, whatever its value.
+        BuildProfileError: When the key or its block is spelled, whatever its
+            value, naming ``osprey init --revalidate``.
     """
-    config = raw.get("config")
-    segments = RETIRED_GALLERY_WRITE_KEY.split(".")
-    if not (_leaf_spellings(config, segments) or _leaf_spellings(config, segments[:-1])):
+    if not retired_gallery_write_spellings(raw.get("config")):
         return
     raise RetiredSpellingError(
         source,
         f"`{RETIRED_GALLERY_WRITE_KEY}` is retired because the scaffold gallery no longer writes",
         hand_fix="delete it",
+        revalidate="delete it",
         command_line="drop the pair",
     )
 

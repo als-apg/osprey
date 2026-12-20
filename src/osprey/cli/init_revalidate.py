@@ -43,6 +43,10 @@ in place, with the round-trip writer so every comment the operator kept survives
    current one, a commented retired-key example is dropped, and any other
    prose about them, or a connector block the rewrite empties, is printed as a
    step left to do by hand.
+   In the same files, ``approval.tools.<tool>`` for a switch-governed tool and
+   the retired gallery write switch ``web.scaffold_gallery.write_enabled`` (any
+   spelling, its bare block included) are deleted with their own comments;
+   each file that lost one is reported. Neither leaves a step by hand.
 6. What the presets changed since the repo last took them is applied
    (:mod:`osprey.cli.build_profile_updates`): the delta between the saved copy
    under ``.osprey/preset-base/`` and what the presets produce today, in
@@ -52,6 +56,8 @@ in place, with the round-trip writer so every comment the operator kept survives
    leaf ``profile.yml`` lacks is filled once, as before, and whatever else the
    file lacks or states differently is listed. Each added ``config:`` leaf comes
    with the preset's comment; the retired ``app_template:`` key is dropped.
+   A saved copy records what the presets produced then, so a key retired
+   since is read, not refused.
    The deployment's own selections (the keys the manifest marks
    ``deployment-data`` or ``data-map``) are never written, and neither is
    ``control_system.writes``: the output names each. A change the operator
@@ -171,6 +177,7 @@ from .build_profile_document import (
     _WT_LABEL,
     RENDER_KEYS,
     RETIRED_CATALOG_KEY,
+    RETIRED_GALLERY_WRITE_KEY,
     RETIRED_WRITES_LEAF,
     WRITES_KEY_LEAF,
     _catalog_knobs,
@@ -184,6 +191,7 @@ from .build_profile_document import (
     governed_policy_spellings,
     governed_policy_tools,
     retired_approval_policy_message,
+    retired_gallery_write_spellings,
     retired_write_answer,
     write_spellings_conflict,
 )
@@ -319,6 +327,8 @@ class RevalidateResult:
     """The operator's own ``providers.yml`` entries carried over."""
     retired_policies: list[str] = field(default_factory=list)
     """One line per file that lost ``approval.tools.<tool>`` for a governed tool, naming them."""
+    retired_keys: list[str] = field(default_factory=list)
+    """One line per file that lost a retired key nothing reads, naming it."""
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1145,6 +1155,45 @@ def _drop_governed_policies(document: Any, rel: str, report: list[str]) -> bool:
             node = parent
     tools = sorted({tool for _c, _k, tool, _p in hits})
     report.append(f"{rel}: {retired_approval_policy_message(tools)}")
+    return True
+
+
+def _drop_gallery_write_key(document: Any, rel: str, report: list[str]) -> bool:
+    """Remove ``web.scaffold_gallery.write_enabled`` from one document, in place.
+
+    Every spelling the parse point refuses
+    (:func:`~osprey.cli.build_profile_document.retired_gallery_write_spellings`),
+    the bare block included, goes with its own comment; a mapping the removal
+    empties goes too. The gallery writes nothing, so the key switched nothing
+    and nothing is left to do by hand. Each document that lost it is reported
+    in *report* (:attr:`RevalidateResult.retired_keys`).
+
+    Returns:
+        Whether anything was removed.
+    """
+    config = document.get("config") if isinstance(document, dict) else None
+    chains = retired_gallery_write_spellings(config)
+    if not chains:
+        return False
+    for chain in chains:
+        container, key = chain[-1]
+        if key not in container:
+            continue
+        _drop_node(container, key, _predecessor(container, key), _key_column(container, key, 0))
+        node = container
+        for parent, parent_key in reversed(chain[:-1]):
+            if len(node) or parent.get(parent_key) is not node:
+                break
+            _drop_node(
+                parent,
+                parent_key,
+                _predecessor(parent, parent_key),
+                _key_column(parent, parent_key, 0),
+            )
+            node = parent
+    report.append(
+        f"{rel}: `{RETIRED_GALLERY_WRITE_KEY}` deleted: the scaffold gallery no longer writes"
+    )
     return True
 
 
@@ -4223,6 +4272,7 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
     # must see the tier key where the retired one stood rather than add it.
     for rel, doc in list(documents.items()):
         _drop_governed_policies(doc, rel, result.retired_policies)
+        _drop_gallery_write_key(doc, rel, result.retired_keys)
         rewrote = _rewrite_write_keys(doc, rel, steps)
         dumped = _dump_text(doc)
         text = _rewrite_write_prose(dumped, rel, steps, rewrote=rewrote)
@@ -4237,6 +4287,7 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
                 f"{TIERS_DIRNAME}/{name}.yml"
             )
         _drop_governed_policies(parent, rel, result.retired_policies)
+        _drop_gallery_write_key(parent, rel, result.retired_keys)
         rewrote = _rewrite_write_keys(parent, rel, steps)
         dumped = _dump_text(parent)
         if dumped != unchanged:
@@ -4271,6 +4322,7 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
                 )
             continue
         dropped = _drop_governed_policies(layer_doc, rel, result.retired_policies)
+        dropped = _drop_gallery_write_key(layer_doc, rel, result.retired_keys) or dropped
         rewrote = _rewrite_write_keys(layer_doc, rel, steps, shared=rel in shared_files)
         moved_type = _move_tier_type(layer_doc, rel, steps)
         rewritten = _rewrite_write_prose(

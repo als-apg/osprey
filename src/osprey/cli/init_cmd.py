@@ -1778,6 +1778,10 @@ def _revalidate(directory: Path | None, *, preset: str | None, conflicts: dict[s
             f"written, so every `config:` key the preset has and it lacks was filled in, "
             f"this once."
         )
+    if result.retired_keys:
+        output.report("Deleted retired keys:")
+        for line in result.retired_keys:
+            output.note(line)
     if result.applied:
         output.report(f"Applied {len(result.applied)} change(s) the presets made:")
         for line in result.applied:
