@@ -5219,10 +5219,13 @@ def _set_line_value(container: Any, key: str, value: Any) -> None:
     value = _yaml_value(value)
     if key in container:
         text, column = _get_tail(_last_slot(container, key))
-        container.ca.items.pop(key, None)
+        old = container.ca.items.pop(key, None)
         container[key] = value
         if text:
             _set_tail(_last_slot(container, key), text, column)
+        # The comment lines above the key (slot 1) belong to it, not to its value.
+        if old and len(old) > 1 and old[1]:
+            container.ca.items.setdefault(key, [None, None, None, None])[1] = old[1]
         return
     keys = list(container.keys())
     if not keys:
