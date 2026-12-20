@@ -729,6 +729,29 @@ def test_a_scenario_whose_seed_fails_the_build_is_named_in_the_status(tmp_path: 
     assert composite.status("M") == "ok"
 
 
+@pytest.mark.parametrize("order", [("seeded", "shifted"), ("shifted", "seeded")])
+def test_two_scenarios_stating_two_fields_of_one_target_both_reach_the_engine(
+    tmp_path: Path, order: tuple[str, str]
+) -> None:
+    scenarios = [
+        {
+            "name": "seeded",
+            "errors": {"M": {"targets": {"Q1": {"dB1": 50.0}}, "stated": ["devices.Q1"]}},
+        },
+        {
+            "name": "shifted",
+            "errors": {"M": {"targets": {"Q1": {"dx": 1e-5}}, "stated": ["devices.Q1"]}},
+        },
+    ]
+    composite = _composite(tmp_path, scenarios=scenarios)
+
+    activate(tmp_path / "state", *order)
+
+    # The stub build fails on ``Q1/dB1`` alone: it is reached in either order.
+    assert composite.active == ["nominal", *order]
+    assert composite.status("M") == f"scenarios {', '.join(order)}: no closed orbit"
+
+
 def test_a_build_failing_with_no_scenario_names_none(tmp_path: Path) -> None:
     scenarios = [{"name": "cooler", "overrides": {"T:SP": 4.0}}]
     composite = _composite(
@@ -1084,6 +1107,72 @@ def test_bpm_polarity_negates_the_demo_monitor_on_both_planes(
     assert alone == both[y]
     assert alone == pytest.approx(-plain.get(y))
     assert both[x] == pytest.approx(-plain.get(x))
+
+
+def _add_scenarios(view: Path, *scenarios: dict[str, Any]) -> None:
+    """List ``scenarios`` in the view beside the ones the build wrote."""
+    path = view / "scenarios.json"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    document["scenarios"] = sorted(
+        [*document["scenarios"], *scenarios], key=lambda scenario: scenario["name"]
+    )
+    path.write_text(json.dumps(document), encoding="utf-8")
+
+
+def _channel_error(name: str, address: str, **fields: float) -> dict[str, Any]:
+    stated = [f"channels.{address}"]
+    return {"name": name, "errors": {"SR": {"targets": {address: fields}, "stated": stated}}}
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("order", [("flipped", "shifted"), ("shifted", "flipped")])
+def test_a_polarity_and_an_offset_of_two_scenarios_both_act_on_the_demo_monitor(
+    demo_view: Path, tmp_path: Path, order: tuple[str, str]
+) -> None:
+    x = "SR:DIAG:BPM:17:POSITION:X"
+    offset = 1.0e-4
+    _add_scenarios(
+        demo_view,
+        _channel_error("flipped", x, polarity=-1),
+        _channel_error("shifted", x, offset=offset),
+    )
+    plain = Composite(demo_view, clock=lambda: T0).get(x)
+    activate(tmp_path / "state", *order)
+    both = Composite(demo_view, state_dir=tmp_path / "state", clock=lambda: T0)
+
+    assert both.active == ["nominal", *order]
+    assert both.status("SR") == "ok"
+    assert both.get(x) == pytest.approx(-(plain - offset), abs=1e-12)
+    assert both.get(x) != pytest.approx(-plain, abs=1e-6)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("order", [("started", "halved"), ("halved", "started")])
+def test_an_override_and_a_supply_error_of_two_scenarios_both_act_on_the_demo_corrector(
+    demo_view: Path, tmp_path: Path, order: tuple[str, str]
+) -> None:
+    setpoint = "SR:MAG:HCM:01:CURRENT:SP"
+    x = "SR:DIAG:BPM:17:POSITION:X"
+    _add_scenarios(
+        demo_view,
+        {"name": "started", "overrides": {setpoint: 2.0}},
+        {"name": "started-at-half", "overrides": {setpoint: 1.0}},
+        _channel_error("halved", setpoint, cal_factor=0.5),
+    )
+
+    def served(*names: str) -> Composite:
+        state = tmp_path / "-".join(names)
+        activate(state, *names)
+        return Composite(demo_view, state_dir=state, clock=lambda: T0)
+
+    both, start_alone, at_half = served(*order), served("started"), served("started-at-half")
+
+    assert both.active == ["nominal", *order]
+    assert both.status("SR") == "ok"
+    # The override sets the value; the supply delivers half of it.
+    assert both.held([setpoint]) == {setpoint: 2.0}
+    assert both.get(x) == pytest.approx(at_half.get(x), abs=1e-12)
+    assert abs(both.get(x) - start_alone.get(x)) > 1e-7
 
 
 @pytest.mark.parametrize("name", ["pyat", "injection", "ladder"])
