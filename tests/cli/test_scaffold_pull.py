@@ -246,7 +246,6 @@ DEMO_PULLABLE = [
     "facility/simulation/models.yaml",
     "facility/simulation/scenarios/bpm-polarity.yaml",
     "facility/simulation/scenarios/bpm-polarity/plots/corrector_bump_test.png",
-    "facility/simulation/scenarios/bts-unreachable.yaml",
     "facility/simulation/scenarios/demo-history.yaml",
     "facility/simulation/scenarios/nominal.yaml",
     "facility/simulation/scenarios/nominal/plots/orbit_rms.json",
