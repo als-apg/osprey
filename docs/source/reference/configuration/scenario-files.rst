@@ -144,9 +144,10 @@ value is an override, so state it under ``overrides``.
   A monitor takes ``roll`` alone, since its offset is a readout error; one
   read only turn by turn takes no roll either.
 - ``elements``: the same errors on one lattice element, such as one of a
-  device's several elements. The place says which lattice the name is in.
+  device's several elements. The place says which lattice the name is in. A
+  monitor's ``roll`` is not stated here; it goes on the monitor's device.
 - ``places``: an error of a whole lattice, such as ``circumference_error``,
-  under the place that holds that lattice.
+  under a place that holds every channel the lattice's model wires.
 
 The fields a model takes are its engine's. The build stops on a field the
 element or channel does not take, and lists the ones it does.
