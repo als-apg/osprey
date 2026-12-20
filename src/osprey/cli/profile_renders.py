@@ -83,7 +83,7 @@ def render_rows(repo_root: Path) -> list[dict[str, Any]]:
         RENDER_KIND_SHARED,
         person_projection,
     )
-    from osprey.deployment.web_terminals.roster import image_tag_problem
+    from osprey.deployment.web_terminals.roster import image_tag_problem, shared_app_name
     from osprey_connectors.workspace import BUILD_DIR_NAME
 
     from .build_cmd import profile_model_call_view
@@ -144,7 +144,12 @@ def render_rows(repo_root: Path) -> list[dict[str, Any]]:
     local = images("local")
     pushed = images("registry")
     shared_raw = web_terminals.get("shared")
-    shared = set(shared_raw) if isinstance(shared_raw, list) else set()
+    # An entry is the login's name or a mapping carrying it under ``name``.
+    shared = {
+        name
+        for name in map(shared_app_name, shared_raw if isinstance(shared_raw, list) else [])
+        if name is not None
+    }
 
     for name, entry in catalog.items():
         if not isinstance(entry, Mapping):
