@@ -356,8 +356,30 @@ def _last_slot(container: Any, key: Any) -> tuple[dict, Any, int]:
     if isinstance(value, CommentedMap) and len(value):
         return _last_slot(value, list(value.keys())[-1])
     if isinstance(value, CommentedSeq) and len(value):
+        _end_to_last_item(value)
         return _last_slot(value, len(value) - 1)
     return container.ca.items, key, 0 if isinstance(container, CommentedSeq) else 2
+
+
+def _end_to_last_item(seq: Any) -> None:
+    """Move the comments after a block list into its last item's trailing slot.
+
+    ruamel keeps the comment lines that follow a block list whose last item is a
+    flow collection (``- {source: a}``) in the list's ``ca.end``, which it writes
+    after whatever comes next in the parent; every other list keeps them in the
+    last item's slot, where a key added after the list is placed after them.
+    """
+    end = getattr(seq.ca, "end", None)
+    if not end:
+        return
+    text = "".join(
+        " " * token.column + token.value if token.value.startswith("#") else token.value
+        for token in end
+    )
+    slot = (seq.ca.items, len(seq) - 1, 0)
+    own, column = _get_tail(slot)
+    _set_tail(slot, (own or "\n") + text, column)
+    seq.ca.end = []
 
 
 def _is_flow(value: Any) -> bool:
