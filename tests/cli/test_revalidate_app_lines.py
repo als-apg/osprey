@@ -229,6 +229,60 @@ def test_a_bare_root_entry_keeps_its_comment(repo: Path) -> None:
     assert text.index("# No `shown` anywhere") > text.index("  gamma-like:")
 
 
+@pytest.mark.parametrize(
+    "mounts",
+    [
+        "          - {source: /tmp/a, target: /a}\n",
+        "          - {source: /tmp/a, target: /a}\n          # note\n"
+        "          - {source: /tmp/b, target: /b}\n",
+    ],
+    ids=["one-item", "comment-between-items"],
+)
+def test_a_line_carried_after_a_list_of_flow_mappings_stays_in_its_entry(
+    repo: Path, mounts: str
+) -> None:
+    """The entry's last node is a block list of ``{...}`` items, then the next entry's comment."""
+    profile = repo / "profile.yml"
+    text = profile.read_text(encoding="utf-8")
+    env = "        env: [CONTROLS_ADMIN_EXTRA]\n"
+    assert text.count(env) == 1
+    profile.write_text(text.replace(env, "        mounts:\n" + mounts), encoding="utf-8")
+
+    revalidate_repo(repo)
+
+    text = profile.read_text(encoding="utf-8")
+    assert mounts + "    shown: [host, roster, controls]\n  # Shown everywhere," in text, text
+
+
+def test_the_last_entry_keeps_its_line_above_the_next_top_level_comment(repo: Path) -> None:
+    profile = repo / "profile.yml"
+    text = profile.read_text(encoding="utf-8")
+    last = "  delta-like:\n    panel_hidden: true\n\nconfig:\n"
+    assert text.count(last) == 1
+    mounts = "        mounts:\n          - {source: /tmp/a, target: /a}\n"
+    profile.write_text(
+        text.replace(
+            last,
+            "  delta-like:\n    services:\n      delta:\n"
+            + mounts
+            + "# ── The configuration ──\n# Read by every render.\nconfig:\n",
+        ),
+        encoding="utf-8",
+    )
+    readonly = repo / "tiers" / "readonly.yml"
+    readonly.write_text(
+        readonly.read_text(encoding="utf-8") + "  delta-like:\n    panel_hidden: true\n",
+        encoding="utf-8",
+    )
+
+    revalidate_repo(repo)
+
+    text = profile.read_text(encoding="utf-8")
+    assert mounts + "    panel_hidden:\n" in text, text
+    assert text.index("# ── The configuration ──") > text.index("    panel_hidden:\n")
+    assert text.index("# ── The configuration ──") < text.index("config:\n")
+
+
 def test_each_carried_entry_is_reported(migrated: tuple[Path, Any]) -> None:
     _root, result = migrated
     for app in ("beta-like", "controls-admin-like", "delta-like", "gamma-like"):
