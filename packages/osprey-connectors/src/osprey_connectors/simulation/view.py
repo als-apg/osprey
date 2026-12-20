@@ -133,8 +133,10 @@ SEEDS_SCHEMA = "osprey.facility.seeds/2"
 SEEDS_ARRAYS_SCHEMA = "osprey.facility.seeds/3"
 SCENARIOS_FILE: Final = "scenarios.json"
 #: Schema 4 states a scenario's errors under ``errors`` by error target; the
-#: ``faults`` of schema 3 is not read.
-SCENARIOS_SCHEMA = "osprey.facility.scenarios/4"
+#: ``faults`` of schema 3 is not read. Schema 5 states a channel that gives no
+#: answer as ``unreachable`` under ``channel_faults``; the ``stopped_servers``
+#: of schema 4 is not read.
+SCENARIOS_SCHEMA = "osprey.facility.scenarios/5"
 #: The view's directory holding a byte copy of each deck-bearing model's deck.
 #: An output name of the view, not the facility tree's decks source path.
 DECKS_DIR = "decks"
@@ -1047,8 +1049,8 @@ class SimulatorView:
 
         Raises:
             ViewSchemaError: A scenario's ``still`` is not a list of addresses,
-                or a scenario states ``faults``, which an OSPREY from before
-                schema 4 writes.
+                or a scenario states ``faults`` or ``stopped_servers``, which
+                an OSPREY from before schema 4 or 5 writes.
         """
         scenarios = tuple(self.document(SCENARIOS_FILE)["scenarios"])
         for scenario in scenarios:
@@ -1057,6 +1059,12 @@ class SimulatorView:
                     f"{self.path / SCENARIOS_FILE}: scenario {scenario.get('name')!r} states "
                     "`faults`, which this OSPREY does not read; errors are stated under "
                     "`errors`: run osprey build"
+                )
+            if "stopped_servers" in scenario:
+                raise ViewSchemaError(
+                    f"{self.path / SCENARIOS_FILE}: scenario {scenario.get('name')!r} states "
+                    "`stopped_servers`, which this OSPREY does not read; a channel that gives "
+                    "no answer is `unreachable` under `channel_faults`: run osprey build"
                 )
             still = scenario.get("still")
             if still is not None and not (

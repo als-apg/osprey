@@ -735,12 +735,12 @@ class VAInProcessConnector(ControlSystemConnector):
         return self._composite
 
     def _answering(self, address: str) -> Composite:
-        """The composite, once ``address`` is served and its simulated server is not stopped.
+        """The composite, once ``address`` is served and an active scenario leaves it reachable.
 
         Raises:
             ChannelNotFoundError: ``address`` is not a channel of the facility.
-            ChannelUnreachableError: A scenario's ``stopped_servers`` stops the server
-                serving ``address``: the channel gives no answer.
+            ChannelUnreachableError: An active scenario makes ``address``
+                ``unreachable`` under ``channel_faults``: the channel gives no answer.
             ConnectorUnavailableError: The connector is not connected.
         """
         composite = self._require(address)
@@ -926,15 +926,15 @@ class VAInProcessConnector(ControlSystemConnector):
             )
         self._sync()
         if channel_address in self._composite.stopped():
-            # As on the wire: a stopped server's channel never connects, so nothing is sent.
-            logger.warning(f"In-process write failed: {channel_address}: its server is stopped")
+            # As on the wire: an unreachable channel never connects, so nothing is sent.
+            logger.warning(f"In-process write failed: {channel_address}: it is unreachable")
             return channel_address, ChannelWriteResult(
                 channel_address=channel_address,
                 value_written=value,
                 outcome=WriteOutcome.FAILED,
                 error_message=(
                     f"Failed to write to channel '{channel_address}': no value was sent "
-                    f"({ChannelUnreachableError(channel_address)}: its simulated server is stopped)"
+                    f"({ChannelUnreachableError(channel_address)}: an active scenario makes it unreachable)"
                 ),
             )
         if self._composite.supported_variables[channel_address].read_only:
@@ -1199,13 +1199,13 @@ class VAInProcessConnector(ControlSystemConnector):
         """Subscribe to a channel; the callback fires now, then after a tick or a write.
 
         A channel of the facility is served by this process, so it drops only
-        while a scenario's ``stopped_servers`` stops its simulated server, as a
-        channel of a stopped server does on the wire: ``on_connection`` is told
-        the channel's state before this returns -- ``False`` when its server is
-        stopped, and the subscription then waits -- and told again on every
-        stop and restart. The callback is given the channel's current value
-        before this returns when the channel is up, and as its first callback
-        after a restart.
+        while an active scenario makes it ``unreachable`` under
+        ``channel_faults``, as an unreachable channel does on the wire:
+        ``on_connection`` is told the channel's state before this returns --
+        ``False`` when it is unreachable, and the subscription then waits -- and
+        told again each time it becomes unreachable or reachable again. The
+        callback is given the channel's current value before this returns when
+        the channel is up, and as its first callback once it is reachable again.
 
         Raises:
             ChannelNotFoundError: The address is not a channel of the facility.
@@ -1236,7 +1236,7 @@ class VAInProcessConnector(ControlSystemConnector):
         addresses = sorted({subscription.address for subscription in self._subscriptions.values()})
         if not addresses or self._composite is None:
             return {}
-        # A stopped server's channel gives no answer, so its subscription is quiet.
+        # An unreachable channel gives no answer, so its subscription is quiet.
         stopped = self._composite.stopped()
         return {
             address: self._held_value(address) for address in addresses if address not in stopped

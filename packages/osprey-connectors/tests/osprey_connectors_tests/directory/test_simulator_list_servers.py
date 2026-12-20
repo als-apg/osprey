@@ -61,7 +61,7 @@ def _write_view(
     *,
     channels: list[dict[str, Any]],
     ioc_health: list[str] | None = None,
-    stopped: list[str] | None = None,
+    unreachable: list[str] | None = None,
 ) -> None:
     """A view serving physics models ``SR`` and ``BARE`` (no deck) and the texture.
 
@@ -89,10 +89,11 @@ def _write_view(
             "channels": channels,
         },
     }
-    if stopped is not None:
+    if unreachable is not None:
+        outage = {"name": "outage", "channel_faults": dict.fromkeys(unreachable, "unreachable")}
         documents[SCENARIOS_FILE] = {
             "schema": SCENARIOS_SCHEMA,
-            "scenarios": [{"name": "nominal"}, {"name": "outage", "stopped_servers": stopped}],
+            "scenarios": [{"name": "nominal"}, outage],
         }
     view_dir = project / VIEW_RELPATH
     view_dir.mkdir(parents=True)
@@ -151,8 +152,11 @@ async def test_a_server_serving_no_channel_is_still_listed(tmp_path: Path) -> No
     }
 
 
-async def test_a_stopped_server_is_still_listed(tmp_path: Path) -> None:
-    _write_view(tmp_path, channels=_CHANNELS, stopped=["sim-SR", TEXTURE_SERVER])
+async def test_a_server_whose_channels_a_scenario_makes_unreachable_is_still_listed(
+    tmp_path: Path,
+) -> None:
+    unreachable = [str(channel["address"]) for channel in _CHANNELS]
+    _write_view(tmp_path, channels=_CHANNELS, unreachable=unreachable)
 
     servers = await _directory(tmp_path).list_servers(DEADLINE)
 

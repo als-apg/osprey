@@ -158,6 +158,8 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         "osprey_connectors.types.NO_ARCHIVER",
         # A scenario's errors, resolved by the build to their model and targets.
         "osprey_connectors.simulation.records.ScenarioRecord.errors",
+        # Whether a channel fault still answers: `unreachable` gives no answer.
+        "osprey_connectors.simulation.channel_faults.ChannelFault.answers",
     }
 )
 
@@ -171,6 +173,11 @@ ACCEPTED_REMOVALS: frozenset[str] = frozenset(
         "osprey_connectors.types.SERVED",
         # Renamed errors: a scenario states its errors by where they sit.
         "osprey_connectors.simulation.records.ScenarioRecord.faults",
+        # A channel that gives no answer is the `unreachable` channel fault, by
+        # address; a scenario no longer stops a whole simulated server.
+        "osprey_connectors.simulation.records.ScenarioRecord.stopped_servers",
+        # Its one caller stopped whole servers; `unreachable` faults by address.
+        "osprey_connectors.simulation.servers.server_addresses",
     }
 )
 
@@ -291,10 +298,26 @@ ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
         "'scenario_stops', 'served_settings', 'take_inputs', 'undefined', "
         "'REFUSAL_ERRORS', 'SOLVE_ERRORS')",
     ),
-    # The view's scenarios carry resolved errors in place of faults: a new schema.
+    # The view's scenarios carry resolved errors in place of faults (schema 4),
+    # and an `unreachable` channel fault in place of stopped servers (schema 5).
+    # The fourth channel fault word: an `unreachable` channel gives no answer.
+    "osprey_connectors.simulation.channel_faults.CHANNEL_FAULTS": (
+        "Attribute value was changed: MappingProxyType({STUCK: ChannelFault(roles=("
+        "frozenset({SETPOINT})), write=True, read=None, severity=None), _FROZEN: "
+        "ChannelFault(roles=(frozenset({READBACK, _NONE})), write=False, read=_snapshot, "
+        "severity=None), _DISCONNECTED: ChannelFault(roles=(frozenset({SETPOINT, READBACK, "
+        "_NONE})), write=True, read=_not_a_number, severity=_UNDEFINED)}) -> "
+        "MappingProxyType({STUCK: ChannelFault(roles=(frozenset({SETPOINT})), write=True, "
+        "read=None, severity=None), _FROZEN: ChannelFault(roles=(frozenset({READBACK, "
+        "_NONE})), write=False, read=_snapshot, severity=None), _DISCONNECTED: "
+        "ChannelFault(roles=(frozenset({SETPOINT, READBACK, _NONE})), write=True, "
+        "read=_not_a_number, severity=_UNDEFINED), _UNREACHABLE: ChannelFault(roles=("
+        "frozenset({SETPOINT, READBACK, _NONE})), write=False, read=None, severity=None, "
+        "answers=False)})",
+    ),
     "osprey_connectors.simulation.view.SCENARIOS_SCHEMA": (
         "Attribute value was changed: 'osprey.facility.scenarios/3' -> "
-        "'osprey.facility.scenarios/4'",
+        "'osprey.facility.scenarios/5'",
     ),
 }
 

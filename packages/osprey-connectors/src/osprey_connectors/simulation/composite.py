@@ -54,7 +54,9 @@ scenario became active. A ``disconnected`` reading reads not-a-number when it
 is a float, else the value it served when its scenario became active; a
 disconnected setpoint's readback is that reading, and a setpoint that is its
 own readback reads its demand. :meth:`Composite.output_severity` names every
-disconnected reading with the ``udf`` condition. A channel fault acts on live
+disconnected reading with the ``udf`` condition. An ``unreachable`` channel,
+and every further address of its record, is listed by :meth:`Composite.stopped`:
+a reader gets no answer from it. A channel fault acts on live
 reads, writes and severity only; :meth:`Composite.readings` serves history
 without it.
 
@@ -161,7 +163,6 @@ from osprey_connectors.simulation.alarms import LimitAlarm, limit_alarm
 from osprey_connectors.simulation.channel_faults import CHANNEL_FAULTS, ChannelFault
 from osprey_connectors.simulation.engine_runtime import lookup_engine
 from osprey_connectors.simulation.engines import ENGINE_GROUP
-from osprey_connectors.simulation.servers import server_addresses
 from osprey_connectors.simulation.state import (
     ACTIVE_SCENARIOS_FILENAME,
     composed_set,
@@ -543,13 +544,6 @@ class Composite(LUMEModel):
             for signals in view.server_health_by_model().values()
             for signal, address in signals.items()
         }
-        #: Every address of the view, by the simulated server serving it.
-        self._server_addresses: dict[str, frozenset[str]] = server_addresses(
-            physics,
-            {address: str(record.get("owner")) for address, record in self._channels.items()},
-            view.status_addresses(),
-            view.server_health_by_model(),
-        )
 
         self._variables: dict[str, Variable] = {}
         for address in view.channels():
@@ -959,7 +953,6 @@ class Composite(LUMEModel):
         noise: dict[str, NoiseRecord] = {}
         still: set[str] = set()
         channel_faults: dict[str, str] = {}
-        stopped_servers: set[str] = set()
         faulted_by: dict[str, set[str]] = {}
         overridden_by: dict[str, set[str]] = {}
         for name in active:
@@ -979,7 +972,6 @@ class Composite(LUMEModel):
             noise.update(scenario.get("noise") or {})
             still.update(str(address) for address in scenario.get("still") or ())
             channel_faults.update(scenario.get("channel_faults") or {})
-            stopped_servers.update(str(server) for server in scenario.get("stopped_servers") or ())
 
         resolved: dict[str, list[ResolvedCoupling]] = {}
         for address, terms in couple.items():
@@ -1017,21 +1009,6 @@ class Composite(LUMEModel):
             child.last_good = {}
             self._build(child)
         self._apply_channel_faults(channel_faults)
-        self._apply_stopped_servers(stopped_servers)
-
-    def _apply_stopped_servers(self, stopped_servers: set[str]) -> None:
-        """Stop the named simulated servers: none of their addresses answers a reader."""
-        stopped: set[str] = set()
-        for server in sorted(stopped_servers):
-            addresses = self._server_addresses.get(server)
-            if addresses is None:
-                logger.warning(
-                    f"Ignoring stopped server {server!r}: the view serves no such server"
-                )
-                continue
-            stopped.update(addresses)
-        self._stopped = frozenset(stopped)
-        self._moving = self._moving - self._stopped
 
     def _child_active(
         self,
@@ -1057,6 +1034,7 @@ class Composite(LUMEModel):
         as served, unfaulted, at this instant.
         """
         held: set[str] = set()
+        stopped: set[str] = set()
         faulted: dict[str, ChannelFault] = {}
         derived: dict[str, ChannelFault] = {}
         severity: dict[str, str] = {}
@@ -1065,6 +1043,9 @@ class Composite(LUMEModel):
             channel = self._channels.get(str(address))
             if fault is None or channel is None:
                 logger.warning(f"Ignoring channel fault {word!r} on {address!r}")
+                continue
+            if not fault.answers:
+                stopped.update((str(address), *self._further.get(str(address), ())))
                 continue
             if channel.get("role") != SETPOINT:
                 faulted[str(address)] = fault
@@ -1086,7 +1067,8 @@ class Composite(LUMEModel):
         self._held_writes = frozenset(held)
         self._faulted = dict(sorted(faulted.items()))
         self._fault_severity = severity
-        self._moving = self._moving - frozenset(faulted)
+        self._stopped = frozenset(stopped)
+        self._moving = self._moving - frozenset(faulted) - self._stopped
         self._snapshot = self._served(list(self._faulted), self._read_instant(self._clock()))
         self._texture_demands = {}
 
@@ -1130,12 +1112,12 @@ class Composite(LUMEModel):
         return self._with_further(self._moving)
 
     def stopped(self) -> frozenset[str]:
-        """The addresses of the simulated servers the active scenarios stop.
+        """The addresses the active scenarios make ``unreachable``, with their further addresses.
 
         A reader of one of them gets no answer: the in-process connector
         raises, the served virtual accelerator withholds its reply. The
         composite itself still computes them, so a channel answers with its
-        current value, never a frozen one, once its server is no longer stopped.
+        current value, never a frozen one, once it is reachable again.
         """
         self._refresh()
         return self._stopped
