@@ -1748,14 +1748,16 @@ entry is at its current one:</p>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">classes.yaml</span></code>, <code class="docutils literal notranslate"><span class="pre">signals.yaml</span></code></p></td>
 <td><p>the same name under <code class="docutils literal notranslate"><span class="pre">vocabulary/</span></code></p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">models.yaml</span></code>, <code class="docutils literal notranslate"><span class="pre">seeds.yaml</span></code>, <code class="docutils literal notranslate"><span class="pre">scenarios/</span></code>, <code class="docutils literal notranslate"><span class="pre">measurement/</span></code>,
-<code class="docutils literal notranslate"><span class="pre">decks/</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">models.yaml</span></code>, <code class="docutils literal notranslate"><span class="pre">scenarios/</span></code>, <code class="docutils literal notranslate"><span class="pre">measurement/</span></code>, <code class="docutils literal notranslate"><span class="pre">decks/</span></code></p></td>
 <td><p>the same name under <code class="docutils literal notranslate"><span class="pre">simulation/</span></code></p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">fixes.yaml</span></code>, <code class="docutils literal notranslate"><span class="pre">documents.yaml</span></code>, <code class="docutils literal notranslate"><span class="pre">policy.yaml</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">seeds.yaml</span></code>, <code class="docutils literal notranslate"><span class="pre">simulation/seeds.yaml</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">simulation/behaviours.yaml</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">fixes.yaml</span></code>, <code class="docutils literal notranslate"><span class="pre">documents.yaml</span></code>, <code class="docutils literal notranslate"><span class="pre">policy.yaml</span></code></p></td>
 <td><p>the same name under <code class="docutils literal notranslate"><span class="pre">provenance/</span></code></p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">benchmarks/cross_paradigm/queries/</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">benchmarks/cross_paradigm/queries/</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">benchmarks/channel_finder/</span></code></p></td>
 </tr>
 </tbody>
@@ -1763,7 +1765,8 @@ entry is at its current one:</p>
 </div>
 <p><code class="docutils literal notranslate"><span class="pre">data/</span></code> itself is gone, and so is the profile’s <code class="docutils literal notranslate"><span class="pre">data:</span></code> key: the render
 assembles <code class="docutils literal notranslate"><span class="pre">build/data/</span></code> from <code class="docutils literal notranslate"><span class="pre">facility/</span></code> and <code class="docutils literal notranslate"><span class="pre">web/</span></code> alone. A <code class="docutils literal notranslate"><span class="pre">deck:</span></code>
-value that begins <code class="docutils literal notranslate"><span class="pre">decks/</span></code> is rewritten to begin <code class="docutils literal notranslate"><span class="pre">simulation/decks/</span></code>.</p>
+value that begins <code class="docutils literal notranslate"><span class="pre">decks/</span></code> is rewritten to begin <code class="docutils literal notranslate"><span class="pre">simulation/decks/</span></code>, and a
+behaviour’s <code class="docutils literal notranslate"><span class="pre">nominal</span></code> and <code class="docutils literal notranslate"><span class="pre">nominal_file</span></code> become <code class="docutils literal notranslate"><span class="pre">start</span></code> and <code class="docutils literal notranslate"><span class="pre">start_file</span></code>.</p>
 <p>Every command that reads the sources, <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code>, <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> and
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">validate</span></code> among them, stops before it reads or writes anything and
 prints the commands that move the repository. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">down</span></code>,

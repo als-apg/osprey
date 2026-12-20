@@ -1984,7 +1984,7 @@ by <code class="docutils literal notranslate"><span class="pre">osprey</span> <s
 <a class="reference internal" href="../../how-to/control-systems/use-virtual-accelerator.html"><span class="doc">Use the Virtual Accelerator</span></a>).</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">virtual_accelerator</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">port</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">5064</span>
-<span class="w">  </span><span class="nt">live_standin</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<span class="w">  </span><span class="nt">standin</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
 </pre></div>
 </div>
 <div class="pst-scrollable-table-container"><table class="table">
@@ -2005,13 +2005,14 @@ by <code class="docutils literal notranslate"><span class="pre">osprey</span> <s
 <td><p>Channel Access port the simulator serves on. The connector block the
 build writes follows this value, so changing it moves both.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">live_standin</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">standin</span></code></p></td>
 <td><p>absent</p></td>
 <td><p>Deploy a <strong>second</strong> copy of the simulator as a third control target of
 its own, <code class="docutils literal notranslate"><span class="pre">standin</span></code>. <code class="docutils literal notranslate"><span class="pre">true</span></code> puts it on the port layout’s
 <code class="docutils literal notranslate"><span class="pre">va_standin</span></code> slot (<code class="docutils literal notranslate"><span class="pre">10090</span></code> at the default base — see
 <a class="reference internal" href="../ports.html#reference-ports"><span class="std std-ref">Ports</span></a>); a number pins it somewhere else. Absent means
-one machine, as before.</p></td>
+one machine. The old name <code class="docutils literal notranslate"><span class="pre">live_standin</span></code> is refused;
+<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code> renames it.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pva_port</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">5075</span></code></p></td>
@@ -2020,7 +2021,7 @@ one machine, as before.</p></td>
 deployment on the same host that runs a simulator sets its own. The
 build writes it to <code class="docutils literal notranslate"><span class="pre">services.virtual_accelerator.pva_port</span></code> and refuses
 that key in <code class="docutils literal notranslate"><span class="pre">config:</span></code>. A value that collides with <code class="docutils literal notranslate"><span class="pre">port</span></code>,
-<code class="docutils literal notranslate"><span class="pre">live_standin</span></code> or another port the profile spends is refused.</p></td>
+<code class="docutils literal notranslate"><span class="pre">standin</span></code> or another port the profile spends is refused.</p></td>
 </tr>
 </tbody>
 </table>
@@ -2072,7 +2073,7 @@ request there takes a shot; see
 </section>
 <section id="the-live-stand-in">
 <h3>The live stand-in<a class="headerlink" href="#the-live-stand-in" title="Link to this heading">#</a></h3>
-<p><code class="docutils literal notranslate"><span class="pre">live_standin</span></code> deploys a second simulator container on its own Channel Access
+<p><code class="docutils literal notranslate"><span class="pre">standin</span></code> deploys a second simulator container on its own Channel Access
 port and gives the deployment a third control target, <code class="docutils literal notranslate"><span class="pre">standin</span></code>, dialled
 through its own <code class="docutils literal notranslate"><span class="pre">control_system.connector.live_standin</span></code> block. Both containers
 run one image over the same simulator view, and each holds an active scenario
@@ -2119,14 +2120,14 @@ it:</p>
 <code class="docutils literal notranslate"><span class="pre">control_system.connector.live_standin</span></code>. See <a class="reference internal" href="../contracts/connectors.html#limits-checking-config"><span class="std std-ref">Limits Checking</span></a>
 for the two modes and the per-type block.</p>
 <p><code class="docutils literal notranslate"><span class="pre">control_system.target_switch.live_gateway_acknowledged</span></code> stays the live
-machine’s alone — the stand-in’s equivalent is the <code class="docutils literal notranslate"><span class="pre">live_standin</span></code> line itself.</p>
+machine’s alone — the stand-in’s equivalent is the <code class="docutils literal notranslate"><span class="pre">standin</span></code> line itself.</p>
 <p><strong>What the build refuses.</strong> Beside the duplicate-key refusal above:</p>
 <ul class="simple">
 <li><p>a stand-in port that collides with <code class="docutils literal notranslate"><span class="pre">virtual_accelerator.port</span></code>, with another
 port this profile spends, or with a hand-authored virtual-accelerator gateway
 port — the simulator and its stand-in are two endpoints, never one;</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">control_system.type:</span> <span class="pre">live_standin</span></code> on a profile that sets no
-<code class="docutils literal notranslate"><span class="pre">virtual_accelerator.live_standin</span></code> — a default target the deployment does
+<code class="docutils literal notranslate"><span class="pre">virtual_accelerator.standin</span></code> — a default target the deployment does
 not stand up;</p></li>
 <li><p>a <code class="docutils literal notranslate"><span class="pre">va_archiver</span></code> block beside a stand-in when the default target is
 <code class="docutils literal notranslate"><span class="pre">live</span></code>, since the recorder would sample one machine into a
@@ -2545,7 +2546,7 @@ device on every lane, never a ceiling. A setpoint’s own <code class="docutils 
 in the facility file applies on every lane whenever it is wider. A
 setpoint without one settles, on a lane that serves the simulator,
 within its readback’s motion band, <code class="docutils literal notranslate"><span class="pre">|drift.amplitude|</span></code> + 6 × the
-noise sigma (a <code class="docutils literal notranslate"><span class="pre">relative</span></code> sigma taken at the seed’s <code class="docutils literal notranslate"><span class="pre">nominal</span></code>), and
+noise sigma (a <code class="docutils literal notranslate"><span class="pre">relative</span></code> sigma taken at the behaviour’s <code class="docutils literal notranslate"><span class="pre">start</span></code>), and
 on a live or stand-in lane within this floor; the build warns once per
 such lane with the count. The default is a float-noise bound, right for
 a readback that a controller echoes back exactly.</p></td>

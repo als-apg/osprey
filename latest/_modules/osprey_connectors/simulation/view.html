@@ -460,19 +460,20 @@
 <span class="sd">further address, ``started_by`` on a setpoint a physics model serves, a</span>
 <span class="sd">``responds`` that lacks ``to``, ``for_s`` or ``value`` or times nothing, and a</span>
 <span class="sd">``responds`` on a readback a setpoint&#39;s write moves. A seed&#39;s ``momentary``</span>
-<span class="sd">states the seconds a command reads a written value before its nominal; the</span>
+<span class="sd">states the seconds a command reads a written value before its start value; the</span>
 <span class="sd">reader refuses one that is not ``{for_s}``, times nothing, or sits on a</span>
 <span class="sd">channel that is no setpoint of the view.</span>
 
-<span class="sd">A waveform&#39;s seed states its start value as ``nominal``, a list, or as</span>
-<span class="sd">``nominal_array``, the path under the view of a NumPy array file the build</span>
-<span class="sd">copied into :data:`ARRAYS_DIR`. A ``seeds.json`` that carries one states</span>
-<span class="sd">:data:`SEEDS_ARRAYS_SCHEMA`; one that carries none states :data:`SEEDS_SCHEMA`</span>
-<span class="sd">as before, and this OSPREY reads both. The reader refuses a ``nominal_array``</span>
-<span class="sd">that sits beside a ``nominal`` or names no file of the view&#39;s</span>
-<span class="sd">:data:`ARRAYS_DIR`. A seed&#39;s ``frame`` names the array of its background, and</span>
-<span class="sd">of each alternative to it, as ``array`` in the same way, and the reader</span>
-<span class="sd">refuses one that names no file of the view&#39;s :data:`ARRAYS_DIR`.</span>
+<span class="sd">A waveform&#39;s behaviour states its start value as ``start``, a list, or as</span>
+<span class="sd">``start_array``, the path under the view of a NumPy array file the build</span>
+<span class="sd">copied into :data:`ARRAYS_DIR`. The reader refuses a ``start_array`` that</span>
+<span class="sd">sits beside a ``start`` or names no file of the view&#39;s :data:`ARRAYS_DIR`.</span>
+<span class="sd">A behaviour&#39;s ``frame`` names the array of its background, and of each</span>
+<span class="sd">alternative to it, as ``array`` in the same way, and the reader refuses one</span>
+<span class="sd">that names no file of the view&#39;s :data:`ARRAYS_DIR`.</span>
+
+<span class="sd">A view that holds ``seeds.json``, the name ``behaviours.json`` had before,</span>
+<span class="sd">and no ``behaviours.json`` is refused: rebuild it with ``osprey build``.</span>
 
 <span class="sd">The module imports only the standard library and ``osprey_connectors``, so a</span>
 <span class="sd">reader that must not load a model can open a view.</span>
@@ -507,6 +508,8 @@
     <span class="s2">&quot;ADDRESSES_FILE&quot;</span><span class="p">,</span>
     <span class="s2">&quot;ADDRESSES_SCHEMA&quot;</span><span class="p">,</span>
     <span class="s2">&quot;ARRAYS_DIR&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;BEHAVIOURS_FILE&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;BEHAVIOURS_SCHEMA&quot;</span><span class="p">,</span>
     <span class="s2">&quot;COMMAND_MARK&quot;</span><span class="p">,</span>
     <span class="s2">&quot;DECKS_DIR&quot;</span><span class="p">,</span>
     <span class="s2">&quot;ENGINEER&quot;</span><span class="p">,</span>
@@ -528,9 +531,6 @@
     <span class="s2">&quot;SERVED_SIGNAL_PROPERTY&quot;</span><span class="p">,</span>
     <span class="s2">&quot;SERVER_HEALTH_SIGNALS&quot;</span><span class="p">,</span>
     <span class="s2">&quot;SCHEMAS&quot;</span><span class="p">,</span>
-    <span class="s2">&quot;SEEDS_ARRAYS_SCHEMA&quot;</span><span class="p">,</span>
-    <span class="s2">&quot;SEEDS_FILE&quot;</span><span class="p">,</span>
-    <span class="s2">&quot;SEEDS_SCHEMA&quot;</span><span class="p">,</span>
     <span class="s2">&quot;SERVED_MODELS_FILE&quot;</span><span class="p">,</span>
     <span class="s2">&quot;SERVED_MODELS_SCHEMA&quot;</span><span class="p">,</span>
     <span class="s2">&quot;SETPOINT&quot;</span><span class="p">,</span>
@@ -545,6 +545,7 @@
     <span class="s2">&quot;NoSimulatorView&quot;</span><span class="p">,</span>
     <span class="s2">&quot;SimulatorView&quot;</span><span class="p">,</span>
     <span class="s2">&quot;ViewSchemaError&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;retired_behaviours_spelling&quot;</span><span class="p">,</span>
 <span class="p">]</span>
 
 <span class="c1">#: The view&#39;s directory under a render.</span>
@@ -558,12 +559,10 @@
 <span class="n">ADDRESSES_SCHEMA</span> <span class="o">=</span> <span class="s2">&quot;osprey.facility.addresses/1&quot;</span>
 <span class="n">VARIABLES_FILE</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="s2">&quot;variables.json&quot;</span>
 <span class="n">VARIABLES_SCHEMA</span> <span class="o">=</span> <span class="s2">&quot;osprey.facility.simulator/4&quot;</span>
-<span class="n">SEEDS_FILE</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="s2">&quot;seeds.json&quot;</span>
-<span class="n">SEEDS_SCHEMA</span> <span class="o">=</span> <span class="s2">&quot;osprey.facility.seeds/2&quot;</span>
-<span class="c1">#: The schema of a ``seeds.json`` in which a seed states ``nominal_array``. A</span>
-<span class="c1">#: reader from before array seeds refuses it; read as ``/2``, such a seed would</span>
-<span class="c1">#: start its channel at zeros.</span>
-<span class="n">SEEDS_ARRAYS_SCHEMA</span> <span class="o">=</span> <span class="s2">&quot;osprey.facility.seeds/3&quot;</span>
+<span class="n">BEHAVIOURS_FILE</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="s2">&quot;behaviours.json&quot;</span>
+<span class="n">BEHAVIOURS_SCHEMA</span> <span class="o">=</span> <span class="s2">&quot;osprey.facility.behaviours/1&quot;</span>
+<span class="c1">#: The name ``behaviours.json`` had before; a view holding only it is refused.</span>
+<span class="n">_RETIRED_BEHAVIOURS_FILE</span> <span class="o">=</span> <span class="s2">&quot;seeds.json&quot;</span>
 <span class="n">SCENARIOS_FILE</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="s2">&quot;scenarios.json&quot;</span>
 <span class="c1">#: Schema 4 states a scenario&#39;s errors under ``errors`` by error target; the</span>
 <span class="c1">#: ``faults`` of schema 3 is not read.</span>
@@ -585,18 +584,17 @@
         <span class="n">SERVED_MODELS_FILE</span><span class="p">:</span> <span class="n">SERVED_MODELS_SCHEMA</span><span class="p">,</span>
         <span class="n">ADDRESSES_FILE</span><span class="p">:</span> <span class="n">ADDRESSES_SCHEMA</span><span class="p">,</span>
         <span class="n">VARIABLES_FILE</span><span class="p">:</span> <span class="n">VARIABLES_SCHEMA</span><span class="p">,</span>
-        <span class="n">SEEDS_FILE</span><span class="p">:</span> <span class="n">SEEDS_SCHEMA</span><span class="p">,</span>
+        <span class="n">BEHAVIOURS_FILE</span><span class="p">:</span> <span class="n">BEHAVIOURS_SCHEMA</span><span class="p">,</span>
         <span class="n">SCENARIOS_FILE</span><span class="p">:</span> <span class="n">SCENARIOS_SCHEMA</span><span class="p">,</span>
     <span class="p">}</span>
 <span class="p">)</span>
 
 <span class="c1">#: The schemas this OSPREY reads besides the one :data:`SCHEMAS` names, per</span>
 <span class="c1">#: file: a released ``/3`` facility file reads as one whose models declare no</span>
-<span class="c1">#: inputs, and a ``seeds.json`` with an array seed states its own schema.</span>
+<span class="c1">#: inputs.</span>
 <span class="n">_ALSO_READ</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">frozenset</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="n">MappingProxyType</span><span class="p">(</span>
     <span class="p">{</span>
         <span class="n">VARIABLES_FILE</span><span class="p">:</span> <span class="nb">frozenset</span><span class="p">({</span><span class="s2">&quot;osprey.facility.simulator/3&quot;</span><span class="p">}),</span>
-        <span class="n">SEEDS_FILE</span><span class="p">:</span> <span class="nb">frozenset</span><span class="p">({</span><span class="n">SEEDS_ARRAYS_SCHEMA</span><span class="p">}),</span>
     <span class="p">}</span>
 <span class="p">)</span>
 
@@ -661,6 +659,42 @@
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.view.ViewSchemaError">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">ViewSchemaError</span><span class="p">(</span><span class="ne">ValueError</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;A view file&#39;s ``schema`` is not the one this OSPREY reads, or its shape breaks that schema.&quot;&quot;&quot;</span></div>
+
+
+
+<span class="c1">#: The keys of a ``behaviours.json`` document and of its records under their</span>
+<span class="c1">#: retired names, each with the name that replaced it.</span>
+<span class="n">_RETIRED_BEHAVIOURS_KEY</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;seeds&quot;</span><span class="p">,</span> <span class="s2">&quot;behaviours&quot;</span><span class="p">)</span>
+<span class="n">_RETIRED_BEHAVIOUR_KEYS</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">MappingProxyType</span><span class="p">(</span>
+    <span class="p">{</span><span class="s2">&quot;nominal&quot;</span><span class="p">:</span> <span class="s2">&quot;start&quot;</span><span class="p">,</span> <span class="s2">&quot;nominal_array&quot;</span><span class="p">:</span> <span class="s2">&quot;start_array&quot;</span><span class="p">}</span>
+<span class="p">)</span>
+
+
+<div class="viewcode-block" id="retired_behaviours_spelling">
+<a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.view.retired_behaviours_spelling">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">retired_behaviours_spelling</span><span class="p">(</span><span class="n">document</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;What a ``behaviours.json`` document still states under a retired name, or ``None``.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        document: The document, as read.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        A clause naming the retired key and its successor, such as</span>
+<span class="sd">        ``the behaviour of &#39;X&#39; states `nominal`, which is now `start```.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">old</span><span class="p">,</span> <span class="n">new</span> <span class="o">=</span> <span class="n">_RETIRED_BEHAVIOURS_KEY</span>
+    <span class="k">if</span> <span class="n">old</span> <span class="ow">in</span> <span class="n">document</span><span class="p">:</span>
+        <span class="k">return</span> <span class="sa">f</span><span class="s2">&quot;the document states `</span><span class="si">{</span><span class="n">old</span><span class="si">}</span><span class="s2">`, which is now `</span><span class="si">{</span><span class="n">new</span><span class="si">}</span><span class="s2">`&quot;</span>
+    <span class="n">behaviours</span> <span class="o">=</span> <span class="n">document</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">new</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">behaviours</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">):</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="k">for</span> <span class="n">address</span><span class="p">,</span> <span class="n">record</span> <span class="ow">in</span> <span class="n">behaviours</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">record</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">):</span>
+            <span class="k">continue</span>
+        <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">successor</span> <span class="ow">in</span> <span class="n">_RETIRED_BEHAVIOUR_KEYS</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+            <span class="k">if</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">record</span><span class="p">:</span>
+                <span class="k">return</span> <span class="sa">f</span><span class="s2">&quot;the behaviour of </span><span class="si">{</span><span class="n">address</span><span class="si">!r}</span><span class="s2"> states `</span><span class="si">{</span><span class="n">key</span><span class="si">}</span><span class="s2">`, which is now `</span><span class="si">{</span><span class="n">successor</span><span class="si">}</span><span class="s2">`&quot;</span>
+    <span class="k">return</span> <span class="kc">None</span></div>
 
 
 
@@ -1048,7 +1082,7 @@
     <span class="nd">@overload</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">document</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;variables.json&quot;</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">VariablesDocument</span><span class="p">:</span> <span class="o">...</span>
     <span class="nd">@overload</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">document</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;seeds.json&quot;</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">SeedsDocument</span><span class="p">:</span> <span class="o">...</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">document</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;behaviours.json&quot;</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">SeedsDocument</span><span class="p">:</span> <span class="o">...</span>
     <span class="nd">@overload</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">document</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">&quot;scenarios.json&quot;</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">ScenariosDocument</span><span class="p">:</span> <span class="o">...</span>
     <span class="nd">@overload</span>
@@ -1076,10 +1110,15 @@
                     <span class="n">document</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_parsed</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
                     <span class="k">if</span> <span class="n">name</span> <span class="o">==</span> <span class="n">VARIABLES_FILE</span><span class="p">:</span>
                         <span class="bp">self</span><span class="o">.</span><span class="n">_check_started_by</span><span class="p">()</span>
-                    <span class="k">elif</span> <span class="n">name</span> <span class="o">==</span> <span class="n">SEEDS_FILE</span><span class="p">:</span>
+                    <span class="k">elif</span> <span class="n">name</span> <span class="o">==</span> <span class="n">BEHAVIOURS_FILE</span><span class="p">:</span>
+                        <span class="n">retired</span> <span class="o">=</span> <span class="n">retired_behaviours_spelling</span><span class="p">(</span><span class="n">document</span><span class="p">)</span>
+                        <span class="k">if</span> <span class="n">retired</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                            <span class="k">raise</span> <span class="n">ViewSchemaError</span><span class="p">(</span>
+                                <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">BEHAVIOURS_FILE</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">retired</span><span class="si">}</span><span class="s2">: rebuild with osprey build&quot;</span>
+                            <span class="p">)</span>
                         <span class="bp">self</span><span class="o">.</span><span class="n">_check_responds</span><span class="p">(</span><span class="n">document</span><span class="p">)</span>
                         <span class="bp">self</span><span class="o">.</span><span class="n">_check_momentary</span><span class="p">(</span><span class="n">document</span><span class="p">)</span>
-                        <span class="bp">self</span><span class="o">.</span><span class="n">_check_nominal_array</span><span class="p">(</span><span class="n">document</span><span class="p">)</span>
+                        <span class="bp">self</span><span class="o">.</span><span class="n">_check_start_array</span><span class="p">(</span><span class="n">document</span><span class="p">)</span>
                         <span class="bp">self</span><span class="o">.</span><span class="n">_check_frame_arrays</span><span class="p">(</span><span class="n">document</span><span class="p">)</span>
                     <span class="bp">self</span><span class="o">.</span><span class="n">_documents</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="n">_freeze</span><span class="p">(</span><span class="n">document</span><span class="p">)</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_documents</span><span class="p">[</span><span class="n">name</span><span class="p">]</span></div>
@@ -1134,7 +1173,7 @@
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_check_responds</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">document</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Refuse a seed whose ``responds`` lacks a part, times nothing, or follows no command.&quot;&quot;&quot;</span>
-        <span class="n">seeds</span> <span class="o">=</span> <span class="n">document</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;seeds&quot;</span><span class="p">)</span>
+        <span class="n">seeds</span> <span class="o">=</span> <span class="n">document</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;behaviours&quot;</span><span class="p">)</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">seeds</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">):</span>
             <span class="k">return</span>
         <span class="n">followed</span><span class="p">:</span> <span class="nb">frozenset</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
@@ -1162,13 +1201,13 @@
                     <span class="n">refusal</span> <span class="o">=</span> <span class="s2">&quot;a setpoint&#39;s write moves it&quot;</span>
             <span class="k">if</span> <span class="n">refusal</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
                 <span class="k">raise</span> <span class="n">ViewSchemaError</span><span class="p">(</span>
-                    <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">SEEDS_FILE</span><span class="si">}</span><span class="s2">: the seed of </span><span class="si">{</span><span class="n">address</span><span class="si">!r}</span><span class="s2"> states `responds`, &quot;</span>
+                    <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">BEHAVIOURS_FILE</span><span class="si">}</span><span class="s2">: the seed of </span><span class="si">{</span><span class="n">address</span><span class="si">!r}</span><span class="s2"> states `responds`, &quot;</span>
                     <span class="sa">f</span><span class="s2">&quot;but </span><span class="si">{</span><span class="n">refusal</span><span class="si">}</span><span class="s2">: rebuild with osprey build&quot;</span>
                 <span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_check_momentary</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">document</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Refuse a seed whose ``momentary`` is not ``{for_s}``, times nothing, or is on no setpoint.&quot;&quot;&quot;</span>
-        <span class="n">seeds</span> <span class="o">=</span> <span class="n">document</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;seeds&quot;</span><span class="p">)</span>
+        <span class="n">seeds</span> <span class="o">=</span> <span class="n">document</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;behaviours&quot;</span><span class="p">)</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">seeds</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">):</span>
             <span class="k">return</span>
         <span class="k">for</span> <span class="n">address</span><span class="p">,</span> <span class="n">seed</span> <span class="ow">in</span> <span class="n">seeds</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
@@ -1188,23 +1227,23 @@
                 <span class="n">refusal</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_command_refusal</span><span class="p">(</span><span class="n">address</span><span class="p">)</span>
             <span class="k">if</span> <span class="n">refusal</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
                 <span class="k">raise</span> <span class="n">ViewSchemaError</span><span class="p">(</span>
-                    <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">SEEDS_FILE</span><span class="si">}</span><span class="s2">: the seed of </span><span class="si">{</span><span class="n">address</span><span class="si">!r}</span><span class="s2"> states `momentary`, &quot;</span>
+                    <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">BEHAVIOURS_FILE</span><span class="si">}</span><span class="s2">: the seed of </span><span class="si">{</span><span class="n">address</span><span class="si">!r}</span><span class="s2"> states `momentary`, &quot;</span>
                     <span class="sa">f</span><span class="s2">&quot;but </span><span class="si">{</span><span class="n">refusal</span><span class="si">}</span><span class="s2">: rebuild with osprey build&quot;</span>
                 <span class="p">)</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_check_nominal_array</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">document</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Refuse a seed whose ``nominal_array`` sits beside a ``nominal`` or names no array of the view.&quot;&quot;&quot;</span>
-        <span class="n">seeds</span> <span class="o">=</span> <span class="n">document</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;seeds&quot;</span><span class="p">)</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_check_start_array</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">document</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Refuse a behaviour whose ``start_array`` sits beside a ``start`` or names no array of the view.&quot;&quot;&quot;</span>
+        <span class="n">seeds</span> <span class="o">=</span> <span class="n">document</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;behaviours&quot;</span><span class="p">)</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">seeds</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">):</span>
             <span class="k">return</span>
         <span class="k">for</span> <span class="n">address</span><span class="p">,</span> <span class="n">seed</span> <span class="ow">in</span> <span class="n">seeds</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-            <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">seed</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">)</span> <span class="ow">or</span> <span class="s2">&quot;nominal_array&quot;</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">seed</span><span class="p">:</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">seed</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">)</span> <span class="ow">or</span> <span class="s2">&quot;start_array&quot;</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">seed</span><span class="p">:</span>
                 <span class="k">continue</span>
-            <span class="n">named</span> <span class="o">=</span> <span class="n">seed</span><span class="p">[</span><span class="s2">&quot;nominal_array&quot;</span><span class="p">]</span>
-            <span class="n">refusal</span> <span class="o">=</span> <span class="s2">&quot;it states `nominal` too&quot;</span> <span class="k">if</span> <span class="s2">&quot;nominal&quot;</span> <span class="ow">in</span> <span class="n">seed</span> <span class="k">else</span> <span class="bp">self</span><span class="o">.</span><span class="n">_array_refusal</span><span class="p">(</span><span class="n">named</span><span class="p">)</span>
+            <span class="n">named</span> <span class="o">=</span> <span class="n">seed</span><span class="p">[</span><span class="s2">&quot;start_array&quot;</span><span class="p">]</span>
+            <span class="n">refusal</span> <span class="o">=</span> <span class="s2">&quot;it states `start` too&quot;</span> <span class="k">if</span> <span class="s2">&quot;start&quot;</span> <span class="ow">in</span> <span class="n">seed</span> <span class="k">else</span> <span class="bp">self</span><span class="o">.</span><span class="n">_array_refusal</span><span class="p">(</span><span class="n">named</span><span class="p">)</span>
             <span class="k">if</span> <span class="n">refusal</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
                 <span class="k">raise</span> <span class="n">ViewSchemaError</span><span class="p">(</span>
-                    <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">SEEDS_FILE</span><span class="si">}</span><span class="s2">: the seed of </span><span class="si">{</span><span class="n">address</span><span class="si">!r}</span><span class="s2"> states `nominal_array`, &quot;</span>
+                    <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">BEHAVIOURS_FILE</span><span class="si">}</span><span class="s2">: the seed of </span><span class="si">{</span><span class="n">address</span><span class="si">!r}</span><span class="s2"> states `start_array`, &quot;</span>
                     <span class="sa">f</span><span class="s2">&quot;but </span><span class="si">{</span><span class="n">refusal</span><span class="si">}</span><span class="s2">: rebuild with osprey build&quot;</span>
                 <span class="p">)</span>
 
@@ -1221,8 +1260,8 @@
         <span class="k">return</span> <span class="kc">None</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_check_frame_arrays</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">document</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Refuse a seed whose ``frame`` names a background that is no array of the view.&quot;&quot;&quot;</span>
-        <span class="n">seeds</span> <span class="o">=</span> <span class="n">document</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;seeds&quot;</span><span class="p">)</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Refuse a behaviour whose ``frame`` names a background that is no array of the view.&quot;&quot;&quot;</span>
+        <span class="n">seeds</span> <span class="o">=</span> <span class="n">document</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;behaviours&quot;</span><span class="p">)</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">seeds</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">):</span>
             <span class="k">return</span>
         <span class="k">for</span> <span class="n">address</span><span class="p">,</span> <span class="n">seed</span> <span class="ow">in</span> <span class="n">seeds</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
@@ -1239,7 +1278,7 @@
                 <span class="p">)</span>
                 <span class="k">if</span> <span class="n">refusal</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
                     <span class="k">raise</span> <span class="n">ViewSchemaError</span><span class="p">(</span>
-                        <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">SEEDS_FILE</span><span class="si">}</span><span class="s2">: the seed of </span><span class="si">{</span><span class="n">address</span><span class="si">!r}</span><span class="s2"> states `frame`, &quot;</span>
+                        <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">BEHAVIOURS_FILE</span><span class="si">}</span><span class="s2">: the seed of </span><span class="si">{</span><span class="n">address</span><span class="si">!r}</span><span class="s2"> states `frame`, &quot;</span>
                         <span class="sa">f</span><span class="s2">&quot;but </span><span class="si">{</span><span class="n">refusal</span><span class="si">}</span><span class="s2">: rebuild with osprey build&quot;</span>
                     <span class="p">)</span>
 
@@ -1250,9 +1289,9 @@
 
 <span class="sd">        Returns:</span>
 <span class="sd">            The file, under the view&#39;s :data:`ARRAYS_DIR`, or ``None`` when</span>
-<span class="sd">            the channel has no seed or its seed states no ``nominal_array``.</span>
+<span class="sd">            the channel has no seed or its seed states no ``start_array``.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="n">named</span> <span class="o">=</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">seed</span><span class="p">(</span><span class="n">address</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;nominal_array&quot;</span><span class="p">)</span>
+        <span class="n">named</span> <span class="o">=</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">seed</span><span class="p">(</span><span class="n">address</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;start_array&quot;</span><span class="p">)</span>
         <span class="k">return</span> <span class="kc">None</span> <span class="k">if</span> <span class="n">named</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="bp">self</span><span class="o">.</span><span class="n">path</span> <span class="o">/</span> <span class="n">named</span></div>
 
 
@@ -1323,6 +1362,15 @@
             <span class="k">with</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reading</span><span class="p">:</span>
                 <span class="k">if</span> <span class="n">name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_raw</span><span class="p">:</span>
                     <span class="n">path</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">path</span> <span class="o">/</span> <span class="n">name</span>
+                    <span class="k">if</span> <span class="p">(</span>
+                        <span class="n">name</span> <span class="o">==</span> <span class="n">BEHAVIOURS_FILE</span>
+                        <span class="ow">and</span> <span class="ow">not</span> <span class="n">path</span><span class="o">.</span><span class="n">is_file</span><span class="p">()</span>
+                        <span class="ow">and</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span> <span class="o">/</span> <span class="n">_RETIRED_BEHAVIOURS_FILE</span><span class="p">)</span><span class="o">.</span><span class="n">is_file</span><span class="p">()</span>
+                    <span class="p">):</span>
+                        <span class="k">raise</span> <span class="n">ViewSchemaError</span><span class="p">(</span>
+                            <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span><span class="si">}</span><span class="s2">: the view holds </span><span class="si">{</span><span class="n">_RETIRED_BEHAVIOURS_FILE</span><span class="si">}</span><span class="s2">, which is &quot;</span>
+                            <span class="sa">f</span><span class="s2">&quot;now </span><span class="si">{</span><span class="n">BEHAVIOURS_FILE</span><span class="si">}</span><span class="s2">: rebuild with osprey build&quot;</span>
+                        <span class="p">)</span>
                     <span class="n">parsed</span><span class="p">:</span> <span class="nb">object</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">path</span><span class="o">.</span><span class="n">read_text</span><span class="p">(</span><span class="n">encoding</span><span class="o">=</span><span class="s2">&quot;utf-8&quot;</span><span class="p">))</span>
                     <span class="n">expected</span> <span class="o">=</span> <span class="n">SCHEMAS</span><span class="p">[</span><span class="n">name</span><span class="p">]</span>
                     <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">parsed</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
@@ -1564,7 +1612,7 @@
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.view.SimulatorView.seed">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">seed</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">address</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">SeedRecord</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;The seed record of the channel at ``address``, or ``None``.&quot;&quot;&quot;</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">document</span><span class="p">(</span><span class="n">SEEDS_FILE</span><span class="p">)[</span><span class="s2">&quot;seeds&quot;</span><span class="p">]</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">address</span><span class="p">)</span></div>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">document</span><span class="p">(</span><span class="n">BEHAVIOURS_FILE</span><span class="p">)[</span><span class="s2">&quot;behaviours&quot;</span><span class="p">]</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">address</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="SimulatorView.scenarios">
@@ -1618,7 +1666,7 @@
         <span class="n">key</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">resolve_active_scenarios</span><span class="p">(</span><span class="n">active</span><span class="p">))</span>
         <span class="k">if</span> <span class="n">key</span> <span class="ow">not</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_envelopes</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_envelopes</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="n">active_envelopes</span><span class="p">(</span>
-                <span class="bp">self</span><span class="o">.</span><span class="n">document</span><span class="p">(</span><span class="n">SEEDS_FILE</span><span class="p">)[</span><span class="s2">&quot;seeds&quot;</span><span class="p">],</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">document</span><span class="p">(</span><span class="n">BEHAVIOURS_FILE</span><span class="p">)[</span><span class="s2">&quot;behaviours&quot;</span><span class="p">],</span>
                 <span class="p">{</span><span class="nb">str</span><span class="p">(</span><span class="n">scenario</span><span class="p">[</span><span class="s2">&quot;name&quot;</span><span class="p">]):</span> <span class="n">scenario</span> <span class="k">for</span> <span class="n">scenario</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">scenarios</span><span class="p">()},</span>
                 <span class="n">key</span><span class="p">,</span>
             <span class="p">)</span>

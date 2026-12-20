@@ -736,7 +736,7 @@ deployment;</p></li>
 <h2>Rehearsing against a live target<a class="headerlink" href="#rehearsing-against-a-live-target" title="Link to this heading">#</a></h2>
 <p>A deployment usually has nothing to rehearse the real-machine procedure on: the
 <code class="docutils literal notranslate"><span class="pre">epics</span></code> connector points at a facility gateway that may not exist yet, or not
-from this laptop. Setting <code class="docutils literal notranslate"><span class="pre">virtual_accelerator.live_standin:</span> <span class="pre">true</span></code> in the build
+from this laptop. Setting <code class="docutils literal notranslate"><span class="pre">virtual_accelerator.standin:</span> <span class="pre">true</span></code> in the build
 profile gives it a machine to rehearse on — a <strong>second</strong> simulator container,
 deployed as a control target of its own, <code class="docutils literal notranslate"><span class="pre">standin</span></code>. The <code class="docutils literal notranslate"><span class="pre">demo</span></code>
 preset ships it on; delete the line to run one machine again.</p>

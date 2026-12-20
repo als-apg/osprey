@@ -434,13 +434,13 @@
 <span></span><span class="sd">&quot;&quot;&quot;The texture model: the simulator&#39;s value for every channel no served model wires.</span>
 
 <span class="sd">:class:`TextureModel` is a ``LUMEModel`` built from two documents of the</span>
-<span class="sd">simulator view, ``variables.json`` and ``seeds.json``. It owns the VALUE of a</span>
+<span class="sd">simulator view, ``variables.json`` and ``behaviours.json``. It owns the VALUE of a</span>
 <span class="sd">channel whose ``owner`` is ``texture`` or names a model the view marks</span>
 <span class="sd">unserved, and the MOTION (keyed noise and drift) and clamp of every channel</span>
 <span class="sd">the view declares, so a served model&#39;s readbacks can carry the same motion.</span>
 
 <span class="sd">A texture channel reads ``clamp(held + drift(t) + couplings(t) + noise(t))``.</span>
-<span class="sd">``held`` starts at the channel&#39;s nominal: the seed&#39;s ``nominal``, else the</span>
+<span class="sd">``held`` starts at the channel&#39;s nominal: the behaviour&#39;s ``start``, else the</span>
 <span class="sd">unserved model&#39;s wiring ``default``, else the zero of the channel&#39;s</span>
 <span class="sd">``value_type``. A paired readback starts at its setpoint&#39;s nominal. A</span>
 <span class="sd">``linear`` channel holds the weighted sum of its inputs&#39; held values, a</span>
@@ -529,7 +529,7 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.simulation</span><span class="w"> </span><span class="kn">import</span> <span class="n">_frame</span> <span class="k">as</span> <span class="n">frame</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.simulation</span><span class="w"> </span><span class="kn">import</span> <span class="n">_typed_arrays</span><span class="p">,</span> <span class="n">pulse</span><span class="p">,</span> <span class="n">series</span><span class="p">,</span> <span class="n">topoff</span><span class="p">,</span> <span class="n">values</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.simulation.envelope</span><span class="w"> </span><span class="kn">import</span> <span class="n">declares_motion</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.simulation.view</span><span class="w"> </span><span class="kn">import</span> <span class="n">SETPOINT</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.simulation.view</span><span class="w"> </span><span class="kn">import</span> <span class="n">SETPOINT</span><span class="p">,</span> <span class="n">retired_behaviours_spelling</span>
 
 <span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>  <span class="c1"># pragma: no cover - typing only</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.simulation.records</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
@@ -748,13 +748,15 @@
 <span class="sd">    Args:</span>
 <span class="sd">        variables: The view&#39;s ``variables.json`` document (``models[]`` and</span>
 <span class="sd">            ``channels[]``).</span>
-<span class="sd">        seeds: The view&#39;s ``seeds.json`` document (``seeds`` by address).</span>
+<span class="sd">        seeds: The view&#39;s ``behaviours.json`` document (``behaviours`` by address).</span>
 <span class="sd">        clock: Returns the current instant in epoch seconds.</span>
-<span class="sd">        view_dir: The view&#39;s directory, which a seed&#39;s ``nominal_array`` is</span>
+<span class="sd">        view_dir: The view&#39;s directory, which a seed&#39;s ``start_array`` is</span>
 <span class="sd">            read from; ``None`` for a view whose seeds name no array.</span>
 
 <span class="sd">    Raises:</span>
-<span class="sd">        ValueError: A seed&#39;s ``nominal_array`` is not its channel&#39;s array: it</span>
+<span class="sd">        ValueError: ``seeds`` states a key under a retired name (``seeds``</span>
+<span class="sd">            for ``behaviours``, a record&#39;s ``nominal`` for ``start``); or a</span>
+<span class="sd">            seed&#39;s ``start_array`` is not its channel&#39;s array: it</span>
 <span class="sd">            is no NumPy array file, or of another shape or element type; or a</span>
 <span class="sd">            seed names one and ``view_dir`` is ``None``.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
@@ -769,11 +771,14 @@
         <span class="n">clock</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[],</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">,</span>
         <span class="n">view_dir</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">retired</span> <span class="o">=</span> <span class="n">retired_behaviours_spelling</span><span class="p">(</span><span class="n">seeds</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">retired</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;behaviours.json: </span><span class="si">{</span><span class="n">retired</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_clock</span> <span class="o">=</span> <span class="n">clock</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_view_dir</span> <span class="o">=</span> <span class="n">view_dir</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_motion_clock</span> <span class="o">=</span> <span class="n">clock</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_seeds</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">SeedRecord</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
-            <span class="nb">str</span><span class="p">(</span><span class="n">address</span><span class="p">):</span> <span class="n">seed</span> <span class="k">for</span> <span class="n">address</span><span class="p">,</span> <span class="n">seed</span> <span class="ow">in</span> <span class="p">(</span><span class="n">seeds</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;seeds&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
+            <span class="nb">str</span><span class="p">(</span><span class="n">address</span><span class="p">):</span> <span class="n">seed</span> <span class="k">for</span> <span class="n">address</span><span class="p">,</span> <span class="n">seed</span> <span class="ow">in</span> <span class="p">(</span><span class="n">seeds</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;behaviours&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
         <span class="p">}</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_channels</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">ChannelRecord</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
             <span class="nb">str</span><span class="p">(</span><span class="n">channel</span><span class="p">[</span><span class="s2">&quot;address&quot;</span><span class="p">]):</span> <span class="n">channel</span> <span class="k">for</span> <span class="n">channel</span> <span class="ow">in</span> <span class="n">variables</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;channels&quot;</span><span class="p">,</span> <span class="p">[])</span>
@@ -986,10 +991,10 @@
         <span class="n">held</span> <span class="o">=</span> <span class="n">topoff</span><span class="o">.</span><span class="n">held_value</span><span class="p">(</span><span class="n">seed</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_seeds</span><span class="o">.</span><span class="n">get</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">held</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_coerce</span><span class="p">(</span><span class="n">address</span><span class="p">,</span> <span class="n">held</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">seed</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;nominal&quot;</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_coerce</span><span class="p">(</span><span class="n">address</span><span class="p">,</span> <span class="n">seed</span><span class="p">[</span><span class="s2">&quot;nominal&quot;</span><span class="p">])</span>
-        <span class="k">if</span> <span class="n">seed</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;nominal_array&quot;</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_seed_array</span><span class="p">(</span><span class="n">address</span><span class="p">,</span> <span class="n">seed</span><span class="p">[</span><span class="s2">&quot;nominal_array&quot;</span><span class="p">])</span>
+        <span class="k">if</span> <span class="n">seed</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;start&quot;</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_coerce</span><span class="p">(</span><span class="n">address</span><span class="p">,</span> <span class="n">seed</span><span class="p">[</span><span class="s2">&quot;start&quot;</span><span class="p">])</span>
+        <span class="k">if</span> <span class="n">seed</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;start_array&quot;</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_seed_array</span><span class="p">(</span><span class="n">address</span><span class="p">,</span> <span class="n">seed</span><span class="p">[</span><span class="s2">&quot;start_array&quot;</span><span class="p">])</span>
         <span class="k">if</span> <span class="n">address</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_frames</span><span class="p">:</span>
             <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_backgrounds</span><span class="p">[</span><span class="n">address</span><span class="p">][</span><span class="o">-</span><span class="mi">1</span><span class="p">][</span><span class="mi">1</span><span class="p">]</span>
         <span class="k">if</span> <span class="n">wiring_default</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>

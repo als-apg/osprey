@@ -31,10 +31,10 @@ The document's first key is its header:
 
 .. code-block:: json
 
-   {"schema": "osprey.facility.facility/4", "identity": {"...": "..."}}
+   {"schema": "osprey.facility.facility/5", "identity": {"...": "..."}}
 
 The header is ``osprey.facility.facility/N``, where ``N`` is a positive integer
-with no leading zero. The current version is ``4``; the build takes it from
+with no leading zero. The current version is ``5``; the build takes it from
 ``osprey_facility.validate.FACILITY_HEADER``.
 
 Tables a reader needs besides the records
@@ -57,6 +57,9 @@ description's vocabulary, so a reader needs the document alone:
 Version ``4`` added ``relation_types``, widened ``signals`` from the roles
 the facility adds (all that version ``3`` carried) to the effective table and
 made it always present, and made a group's ``kind`` always present.
+
+Version ``5`` renamed ``nominal`` and ``nominal_file`` in a channel's
+``simulation`` record to ``start`` and ``start_file``.
 
 Breaking changes and the bump rule
 ==================================
@@ -89,8 +92,8 @@ reader cannot read. The framework's readers share this check in
 
 .. code-block:: text
 
-   build/facility.json is osprey.facility.facility/3; this reader reads
-   osprey.facility.facility/4 -- rebuild with osprey build
+   build/facility.json is osprey.facility.facility/4; this reader reads
+   osprey.facility.facility/5 -- rebuild with osprey build
 
 What a reader does next is its channel, one of three:
 
@@ -111,7 +114,7 @@ degrade as absent
 
 A reader does not try to read a version it did not declare, older or newer, and
 does not guess from the keys present. A fork that tracks the document declares
-the versions it has been tested against -- today that is ``/4`` -- and adds a
+the versions it has been tested against -- today that is ``/5`` -- and adds a
 new ``N`` only after it has read that version's breaking change.
 
 The published schema
@@ -129,14 +132,14 @@ description's schema model, in ``osprey_facility/schema/_generated/`` of the
   additive form of ``N``.
 - ``facility-<N>.schema.json`` is the floor for version ``N``, written once
   when ``N`` first appears and never rewritten. It carries no ``$schema`` or
-  ``$id``. ``facility-4.schema.json`` is today's floor.
+  ``$id``. ``facility-5.schema.json`` is today's floor.
 - ``facility-<N>.final.schema.json`` is written at a bump of ``N``: the last
   current of the old ``N``, with its ``$id``, so the old URL keeps serving.
 
 The docs serve these files, copied from the package at build time:
 
 - the current schema and each final at ``schemas/facility/<N>.schema.json``;
-  today that is ``https://als-apg.github.io/osprey/latest/schemas/facility/4.schema.json``;
+  today that is ``https://als-apg.github.io/osprey/latest/schemas/facility/5.schema.json``;
 - each floor at ``schemas/facility/<N>.floor.schema.json``.
 
 ``uv run python -m osprey_facility.schema._generate`` regenerates them, and

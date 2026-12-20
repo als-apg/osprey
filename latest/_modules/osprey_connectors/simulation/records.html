@@ -600,7 +600,7 @@
 <div class="viewcode-block" id="MomentaryRecord">
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.records.MomentaryRecord">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">MomentaryRecord</span><span class="p">(</span><span class="n">TypedDict</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;A ``momentary`` seed: the seconds a command reads a written value before its nominal.&quot;&quot;&quot;</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;A ``momentary`` seed: the seconds a command reads a written value before its start value.&quot;&quot;&quot;</span>
 
     <span class="n">for_s</span><span class="p">:</span> <span class="nb">float</span></div>
 
@@ -619,16 +619,16 @@
 <div class="viewcode-block" id="SeedRecord">
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.records.SeedRecord">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">SeedRecord</span><span class="p">(</span><span class="n">TypedDict</span><span class="p">,</span> <span class="n">total</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;One channel&#39;s seed in ``seeds.json``.</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;One channel&#39;s behaviour in ``behaviours.json``.</span>
 
-<span class="sd">    A waveform&#39;s start value is ``nominal``, a list, or ``nominal_array``, the</span>
-<span class="sd">    path under the view of a NumPy array file; a seed states at most one.</span>
+<span class="sd">    A waveform&#39;s start value is ``start``, a list, or ``start_array``, the</span>
+<span class="sd">    path under the view of a NumPy array file; a behaviour states at most one.</span>
 <span class="sd">    ``stream`` is on a waveform that is posted at a rate, and ``counts`` on the</span>
 <span class="sd">    int channel that counts the posts of the waveform it names.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
 
-    <span class="n">nominal</span><span class="p">:</span> <span class="nb">object</span>
-    <span class="n">nominal_array</span><span class="p">:</span> <span class="nb">str</span>
+    <span class="n">start</span><span class="p">:</span> <span class="nb">object</span>
+    <span class="n">start_array</span><span class="p">:</span> <span class="nb">str</span>
     <span class="n">noise</span><span class="p">:</span> <span class="n">NoiseRecord</span>
     <span class="n">drift</span><span class="p">:</span> <span class="n">_WanderRecord</span>
     <span class="n">clamp</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span>
@@ -854,10 +854,10 @@
 <div class="viewcode-block" id="SeedsDocument">
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.records.SeedsDocument">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">SeedsDocument</span><span class="p">(</span><span class="n">TypedDict</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;``seeds.json``: each seeded channel&#39;s seed, by address.&quot;&quot;&quot;</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;``behaviours.json``: each simulated channel&#39;s behaviour, by address.&quot;&quot;&quot;</span>
 
     <span class="n">schema</span><span class="p">:</span> <span class="nb">str</span>
-    <span class="n">seeds</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">SeedRecord</span><span class="p">]</span></div>
+    <span class="n">behaviours</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">SeedRecord</span><span class="p">]</span></div>
 
 
 

@@ -641,7 +641,7 @@ config shows its endpoint to be the stand-in this deployment runs, and
 <code class="docutils literal notranslate"><span class="pre">real</span></code> otherwise. Every surface shows the same kind.</p></li>
 <li><p><strong>Stand-in.</strong> <em>Live stand-in</em>, <em>stand-in</em> and <em>Rehearsal</em> all name the
 <code class="docutils literal notranslate"><span class="pre">standin</span></code> target. The build-profile key
-<code class="docutils literal notranslate"><span class="pre">virtual_accelerator.live_standin:</span> <span class="pre">true</span></code> deploys it, and
+<code class="docutils literal notranslate"><span class="pre">virtual_accelerator.standin:</span> <span class="pre">true</span></code> deploys it, and
 <code class="docutils literal notranslate"><span class="pre">control_system.type:</span> <span class="pre">live_standin</span></code> makes it the default target.</p></li>
 <li><p><strong>Default target.</strong> The target a deployment starts on before anything has ever
 switched it, and the one it comes home to. <code class="docutils literal notranslate"><span class="pre">control_system.type</span></code> sets it.
@@ -1290,7 +1290,7 @@ gateway may not exist yet, or not be reachable from this laptop, so you cannot
 try the <code class="docutils literal notranslate"><span class="pre">live</span></code> half of this page at all. A <strong>live stand-in</strong> gives you
 something to rehearse the procedure on. It is a second soft IOC the deployment
 runs for itself, deployed as a third control target of its own.</p>
-<p>Setting <code class="docutils literal notranslate"><span class="pre">virtual_accelerator.live_standin:</span> <span class="pre">true</span></code> in the build profile deploys
+<p>Setting <code class="docutils literal notranslate"><span class="pre">virtual_accelerator.standin:</span> <span class="pre">true</span></code> in the build profile deploys
 it, and the <code class="docutils literal notranslate"><span class="pre">demo</span></code> preset ships that line on. From it, the build derives the
 stand-in’s own <code class="docutils literal notranslate"><span class="pre">control_system.connector.live_standin</span></code> block and nothing
 else: where the stand-in listens, and what proves it reachable. The <code class="docutils literal notranslate"><span class="pre">epics</span></code>
@@ -1339,7 +1339,7 @@ osprey<span class="w"> </span><span class="nb">set</span><span class="w"> </span
 others and their archivers.</p>
 <p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span></code> does not offer the stand-in. The build refuses
 <code class="docutils literal notranslate"><span class="pre">control_system.type:</span> <span class="pre">live_standin</span></code> on a profile that asks for no
-<code class="docutils literal notranslate"><span class="pre">virtual_accelerator.live_standin</span></code>. Both would name a machine the deployment
+<code class="docutils literal notranslate"><span class="pre">virtual_accelerator.standin</span></code>. Both would name a machine the deployment
 does not run.</p>
 <p><strong>The label stays honest.</strong> Nothing calls the stand-in the live machine. The
 banner reads <code class="docutils literal notranslate"><span class="pre">Rehearsal</span> <span class="pre">—</span> <span class="pre">nothing</span> <span class="pre">moves</span></code>, and the roster says the same. The

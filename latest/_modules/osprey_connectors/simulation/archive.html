@@ -516,7 +516,7 @@
     <span class="n">ACTIVE_SCENARIOS_FILENAME</span><span class="p">,</span>
     <span class="n">resolve_active_scenarios</span><span class="p">,</span>
 <span class="p">)</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.simulation.view</span><span class="w"> </span><span class="kn">import</span> <span class="n">SEEDS_FILE</span><span class="p">,</span> <span class="n">VARIABLES_FILE</span><span class="p">,</span> <span class="n">SimulatorView</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">osprey_connectors.simulation.view</span><span class="w"> </span><span class="kn">import</span> <span class="n">BEHAVIOURS_FILE</span><span class="p">,</span> <span class="n">VARIABLES_FILE</span><span class="p">,</span> <span class="n">SimulatorView</span>
 
 <span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>  <span class="c1"># pragma: no cover - typing only</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">zoneinfo</span><span class="w"> </span><span class="kn">import</span> <span class="n">ZoneInfo</span>
@@ -641,9 +641,9 @@
 <span class="sd">    state is :attr:`SeedState.MISMATCH`. Carried so the deploy step can *report*</span>
 <span class="sd">    what changed rather than announcing an unexplained reseed.&quot;&quot;&quot;</span>
 
-    <span class="n">seeded_at</span><span class="p">:</span> <span class="n">datetime</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;The instant the stored seed was anchored at, when there is one. Metadata:</span>
-<span class="sd">    it is never compared (see the module docstring).&quot;&quot;&quot;</span>
+    <span class="n">generated_until</span><span class="p">:</span> <span class="n">datetime</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The instant the stored generated history ends, when there is one.</span>
+<span class="sd">    Metadata: it is never compared (see the module docstring).&quot;&quot;&quot;</span>
 
 <div class="viewcode-block" id="FingerprintComparison.describe">
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.archive.FingerprintComparison.describe">[docs]</a>
@@ -1638,7 +1638,7 @@
 <span class="sd">    Returns:</span>
 <span class="sd">        The addresses; every channel of a view with no such seed.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
-    <span class="n">seeds</span> <span class="o">=</span> <span class="n">view</span><span class="o">.</span><span class="n">document</span><span class="p">(</span><span class="n">SEEDS_FILE</span><span class="p">)[</span><span class="s2">&quot;seeds&quot;</span><span class="p">]</span>
+    <span class="n">seeds</span> <span class="o">=</span> <span class="n">view</span><span class="o">.</span><span class="n">document</span><span class="p">(</span><span class="n">BEHAVIOURS_FILE</span><span class="p">)[</span><span class="s2">&quot;behaviours&quot;</span><span class="p">]</span>
     <span class="k">return</span> <span class="nb">sorted</span><span class="p">(</span>
         <span class="n">address</span> <span class="k">for</span> <span class="n">address</span> <span class="ow">in</span> <span class="n">view</span><span class="o">.</span><span class="n">channels</span><span class="p">()</span> <span class="k">if</span> <span class="s2">&quot;counts&quot;</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="n">seeds</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">address</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span>
     <span class="p">)</span>
@@ -1689,7 +1689,7 @@
     <span class="n">records</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">ChannelRecord</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
         <span class="nb">str</span><span class="p">(</span><span class="n">channel</span><span class="p">[</span><span class="s2">&quot;address&quot;</span><span class="p">]):</span> <span class="n">channel</span> <span class="k">for</span> <span class="n">channel</span> <span class="ow">in</span> <span class="n">view</span><span class="o">.</span><span class="n">document</span><span class="p">(</span><span class="n">VARIABLES_FILE</span><span class="p">)[</span><span class="s2">&quot;channels&quot;</span><span class="p">]</span>
     <span class="p">}</span>
-    <span class="n">seeds</span> <span class="o">=</span> <span class="n">view</span><span class="o">.</span><span class="n">document</span><span class="p">(</span><span class="n">SEEDS_FILE</span><span class="p">)[</span><span class="s2">&quot;seeds&quot;</span><span class="p">]</span>
+    <span class="n">seeds</span> <span class="o">=</span> <span class="n">view</span><span class="o">.</span><span class="n">document</span><span class="p">(</span><span class="n">BEHAVIOURS_FILE</span><span class="p">)[</span><span class="s2">&quot;behaviours&quot;</span><span class="p">]</span>
     <span class="n">archived</span> <span class="o">=</span> <span class="n">_archived_addresses</span><span class="p">(</span><span class="n">view</span><span class="p">)</span>
     <span class="n">names</span> <span class="o">=</span> <span class="n">resolve_active_scenarios</span><span class="p">([</span><span class="n">name</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">active_set</span> <span class="k">if</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">scenarios</span><span class="p">])</span>
 
@@ -1960,7 +1960,7 @@
     <span class="n">collection</span><span class="p">:</span> <span class="n">Collection</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]],</span>
     <span class="n">fingerprint</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">],</span>
     <span class="o">*</span><span class="p">,</span>
-    <span class="n">seeded_at</span><span class="p">:</span> <span class="n">datetime</span><span class="p">,</span>
+    <span class="n">generated_until</span><span class="p">:</span> <span class="n">datetime</span><span class="p">,</span>
     <span class="n">report</span><span class="p">:</span> <span class="n">SeedReport</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Record what this store was built with, replacing any previous manifest.</span>
@@ -1979,7 +1979,7 @@
     <span class="n">document</span> <span class="o">=</span> <span class="p">{</span>
         <span class="s2">&quot;_id&quot;</span><span class="p">:</span> <span class="n">MANIFEST_ID</span><span class="p">,</span>
         <span class="s2">&quot;fingerprint&quot;</span><span class="p">:</span> <span class="nb">dict</span><span class="p">(</span><span class="n">fingerprint</span><span class="p">),</span>
-        <span class="s2">&quot;seeded_at&quot;</span><span class="p">:</span> <span class="n">seeded_at</span><span class="p">,</span>
+        <span class="s2">&quot;generated_until&quot;</span><span class="p">:</span> <span class="n">generated_until</span><span class="p">,</span>
         <span class="s2">&quot;touched_windows&quot;</span><span class="p">:</span> <span class="p">[],</span>
     <span class="p">}</span>
     <span class="k">if</span> <span class="n">report</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
@@ -2013,8 +2013,13 @@
     <span class="k">if</span> <span class="n">stored</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="k">return</span> <span class="n">FingerprintComparison</span><span class="p">(</span><span class="n">SeedState</span><span class="o">.</span><span class="n">ABSENT</span><span class="p">)</span>
 
-    <span class="n">stamp</span> <span class="o">=</span> <span class="n">stored</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;seeded_at&quot;</span><span class="p">)</span>
-    <span class="n">seeded_at</span> <span class="o">=</span> <span class="n">stamp</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">stamp</span><span class="p">,</span> <span class="n">datetime</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span>
+    <span class="k">if</span> <span class="s2">&quot;generated_until&quot;</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">stored</span> <span class="ow">and</span> <span class="s2">&quot;seeded_at&quot;</span> <span class="ow">in</span> <span class="n">stored</span><span class="p">:</span>
+        <span class="c1"># An older store names the instant `seeded_at`: rebuilt, never read as current.</span>
+        <span class="k">return</span> <span class="n">FingerprintComparison</span><span class="p">(</span>
+            <span class="n">SeedState</span><span class="o">.</span><span class="n">MISMATCH</span><span class="p">,</span> <span class="p">((</span><span class="s2">&quot;generated_until&quot;</span><span class="p">,</span> <span class="s2">&quot;absent (states seeded_at)&quot;</span><span class="p">,</span> <span class="s2">&quot;required&quot;</span><span class="p">),)</span>
+        <span class="p">)</span>
+    <span class="n">stamp</span> <span class="o">=</span> <span class="n">stored</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;generated_until&quot;</span><span class="p">)</span>
+    <span class="n">generated_until</span> <span class="o">=</span> <span class="n">stamp</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">stamp</span><span class="p">,</span> <span class="n">datetime</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span>
     <span class="n">held</span> <span class="o">=</span> <span class="n">stored</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;fingerprint&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{}</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">held</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">):</span>
         <span class="c1"># What reading a field off such a manifest raised before it was checked.</span>
@@ -2025,8 +2030,8 @@
         <span class="k">if</span> <span class="n">held</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">key</span><span class="p">)</span> <span class="o">!=</span> <span class="n">expected</span>
     <span class="p">)</span>
     <span class="k">if</span> <span class="n">differences</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">FingerprintComparison</span><span class="p">(</span><span class="n">SeedState</span><span class="o">.</span><span class="n">MISMATCH</span><span class="p">,</span> <span class="n">differences</span><span class="p">,</span> <span class="n">seeded_at</span><span class="p">)</span>
-    <span class="k">return</span> <span class="n">FingerprintComparison</span><span class="p">(</span><span class="n">SeedState</span><span class="o">.</span><span class="n">MATCH</span><span class="p">,</span> <span class="p">(),</span> <span class="n">seeded_at</span><span class="p">)</span></div>
+        <span class="k">return</span> <span class="n">FingerprintComparison</span><span class="p">(</span><span class="n">SeedState</span><span class="o">.</span><span class="n">MISMATCH</span><span class="p">,</span> <span class="n">differences</span><span class="p">,</span> <span class="n">generated_until</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">FingerprintComparison</span><span class="p">(</span><span class="n">SeedState</span><span class="o">.</span><span class="n">MATCH</span><span class="p">,</span> <span class="p">(),</span> <span class="n">generated_until</span><span class="p">)</span></div>
 
 
 
@@ -2268,7 +2273,7 @@
     <span class="n">_write_manifest</span><span class="p">(</span>
         <span class="n">collection</span><span class="p">,</span>
         <span class="n">seed_fingerprint</span><span class="p">(</span><span class="n">knobs</span><span class="p">,</span> <span class="n">addresses</span><span class="p">,</span> <span class="n">compression</span><span class="o">=</span><span class="n">compression</span><span class="p">),</span>
-        <span class="n">seeded_at</span><span class="o">=</span><span class="n">t0</span><span class="p">,</span>
+        <span class="n">generated_until</span><span class="o">=</span><span class="n">t0</span><span class="p">,</span>
         <span class="n">report</span><span class="o">=</span><span class="n">report</span><span class="p">,</span>
     <span class="p">)</span>
     <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="n">report</span><span class="o">.</span><span class="n">describe</span><span class="p">())</span>

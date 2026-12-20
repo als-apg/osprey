@@ -1437,7 +1437,7 @@ by ``osprey up`` and served from the lattice the build renders (see
 
    virtual_accelerator:
      port: 5064
-     live_standin: true
+     standin: true
 
 .. list-table::
    :header-rows: 1
@@ -1450,13 +1450,14 @@ by ``osprey up`` and served from the lattice the build renders (see
      - ``5064``
      - Channel Access port the simulator serves on. The connector block the
        build writes follows this value, so changing it moves both.
-   * - ``live_standin``
+   * - ``standin``
      - absent
      - Deploy a **second** copy of the simulator as a third control target of
        its own, ``standin``. ``true`` puts it on the port layout's
        ``va_standin`` slot (``10090`` at the default base — see
        :ref:`reference-ports`); a number pins it somewhere else. Absent means
-       one machine, as before.
+       one machine. The old name ``live_standin`` is refused;
+       ``osprey init --revalidate`` renames it.
    * - ``pva_port``
      - ``5075``
      - pvAccess port the simulator publishes its model surface on. Like
@@ -1464,7 +1465,7 @@ by ``osprey up`` and served from the lattice the build renders (see
        deployment on the same host that runs a simulator sets its own. The
        build writes it to ``services.virtual_accelerator.pva_port`` and refuses
        that key in ``config:``. A value that collides with ``port``,
-       ``live_standin`` or another port the profile spends is refused.
+       ``standin`` or another port the profile spends is refused.
 
 Where the simulator runs
 ------------------------
@@ -1504,7 +1505,7 @@ block (see :ref:`va-two-venues`):
 The live stand-in
 -----------------
 
-``live_standin`` deploys a second simulator container on its own Channel Access
+``standin`` deploys a second simulator container on its own Channel Access
 port and gives the deployment a third control target, ``standin``, dialled
 through its own ``control_system.connector.live_standin`` block. Both containers
 run one image over the same simulator view, and each holds an active scenario
@@ -1557,7 +1558,7 @@ The build writes no ``limits_checking`` block under
 for the two modes and the per-type block.
 
 ``control_system.target_switch.live_gateway_acknowledged`` stays the live
-machine's alone — the stand-in's equivalent is the ``live_standin`` line itself.
+machine's alone — the stand-in's equivalent is the ``standin`` line itself.
 
 **What the build refuses.** Beside the duplicate-key refusal above:
 
@@ -1565,7 +1566,7 @@ machine's alone — the stand-in's equivalent is the ``live_standin`` line itsel
   port this profile spends, or with a hand-authored virtual-accelerator gateway
   port — the simulator and its stand-in are two endpoints, never one;
 - ``control_system.type: live_standin`` on a profile that sets no
-  ``virtual_accelerator.live_standin`` — a default target the deployment does
+  ``virtual_accelerator.standin`` — a default target the deployment does
   not stand up;
 - a ``va_archiver`` block beside a stand-in when the default target is
   ``live``, since the recorder would sample one machine into a
@@ -1984,7 +1985,7 @@ build** and prints the valid set:
        in the facility file applies on every lane whenever it is wider. A
        setpoint without one settles, on a lane that serves the simulator,
        within its readback's motion band, ``|drift.amplitude|`` + 6 × the
-       noise sigma (a ``relative`` sigma taken at the seed's ``nominal``), and
+       noise sigma (a ``relative`` sigma taken at the behaviour's ``start``), and
        on a live or stand-in lane within this floor; the build warns once per
        such lane with the count. The default is a float-noise bound, right for
        a readback that a controller echoes back exactly.
