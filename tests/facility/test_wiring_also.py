@@ -462,6 +462,42 @@ def test_a_scenario_block_keyed_by_a_further_address_is_written_under_the_record
     assert scenarios["quiet"]["still"] == [READING]
 
 
+def test_two_words_on_a_record_and_its_further_address_stop_the_build(tmp_path: Path) -> None:
+    tree = _tree()
+    tree["simulation/scenarios/split.yaml"] = {
+        "name": "split",
+        "channel_faults": {"stuck": [SETPOINT], "disconnected": [SETPOINT_ALSO]},
+    }
+
+    message = _stop(tmp_path, tree)
+
+    assert f"both reach {SETPOINT} and {SETPOINT_ALSO}, addresses of one wiring record" in message
+    assert f"fault {SETPOINT} under one word" in message
+
+
+def test_two_scenarios_faulting_a_record_and_its_further_address_do_not_compose(
+    tmp_path: Path,
+) -> None:
+    from osprey_connectors.simulation.state import scenario_targets, validate_composition
+
+    tree = _tree()
+    tree["simulation/scenarios/held.yaml"] = {
+        "name": "held",
+        "channel_faults": {"stuck": [SETPOINT]},
+    }
+    tree["simulation/scenarios/lost.yaml"] = {
+        "name": "lost",
+        "channel_faults": {"disconnected": [SETPOINT_ALSO]},
+    }
+
+    scenarios = _scenarios(tmp_path, tree)
+    view = {name: scenario_targets(scenario) for name, scenario in scenarios.items()}
+
+    assert scenarios["lost"]["channel_faults"] == {SETPOINT: "disconnected"}
+    (overlap,) = validate_composition(view, ["held", "lost"])
+    assert SETPOINT in str(overlap)
+
+
 def test_a_further_address_of_an_unserved_model_keeps_its_own_scenario_keys(
     tmp_path: Path,
 ) -> None:

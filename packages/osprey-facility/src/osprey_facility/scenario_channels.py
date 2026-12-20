@@ -103,8 +103,9 @@ def channel_fault_stops(
     """Every stop of one scenario's ``channel_faults`` once its shape is sound.
 
     A word whose list names no channel, a selection that matches none, a
-    channel of a role its word does not fault, and a channel two words reach
-    each stop. The shape (a mapping of known words to lists, each entry an
+    channel of a role its word does not fault, and a channel two words reach,
+    through its own address or a further address of its wiring record, each
+    stop. The shape (a mapping of known words to lists, each entry an
     address or a well-formed selection) and the named records are checked
     before, by the validator; an entry that fails them is skipped here.
 
@@ -127,6 +128,9 @@ def _resolve(
     if not isinstance(block, Mapping):
         return {}, []
     reached: dict[str, str] = {}
+    # A wiring record's further addresses (``also``) are one channel with its
+    # ``address``: two words on them are two words on one channel.
+    by_record: dict[str, tuple[str, str]] = {}
     stops: list[FacilityBuildError] = []
     channels = records.ids("channel")
 
@@ -175,13 +179,20 @@ def _resolve(
                 stop(f"`{slot}` {named}{reaching} is a {role} channel", _ROLES_TEXT)
                 continue
             for address in matched:
-                earlier = reached.get(address)
-                if earlier is not None and earlier != word:
+                record = records.record_address(address)
+                earlier = by_record.get(record)
+                if earlier is not None and earlier[0] != word:
+                    reach = (
+                        address
+                        if earlier[1] == address
+                        else f"{earlier[1]} and {address}, addresses of one wiring record"
+                    )
                     stop(
-                        f"`channel_faults.{earlier}` and `{slot}` both reach {address}",
-                        f"fault {address} under one word",
+                        f"`channel_faults.{earlier[0]}` and `{slot}` both reach {reach}",
+                        f"fault {record} under one word",
                     )
                     continue
+                by_record.setdefault(record, (word, address))
                 reached[address] = word
     return reached, stops
 
