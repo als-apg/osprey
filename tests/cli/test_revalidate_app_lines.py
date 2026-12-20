@@ -211,6 +211,24 @@ def test_comments_around_the_lines_are_kept(migrated: tuple[Path, Any]) -> None:
     assert text.index("# Hidden on the root") > text.index("  beta-like:")
 
 
+def test_a_bare_root_entry_keeps_its_comment(repo: Path) -> None:
+    """``gamma-like:`` with no value still has its comment above its carried line."""
+    profile = repo / "profile.yml"
+    text = profile.read_text(encoding="utf-8")
+    assert text.count("  gamma-like:\n    shown: false\n") == 1
+    profile.write_text(
+        text.replace("  gamma-like:\n    shown: false\n", "  gamma-like:\n"), encoding="utf-8"
+    )
+
+    result = revalidate_repo(repo)
+
+    assert any(a.startswith("profile.yml: apps.gamma-like carried") for a in result.applied)
+    text = profile.read_text(encoding="utf-8")
+    comment = text.index("  # Hidden on the root; one tier and one shared login show it.\n")
+    assert text.index("  beta-like:") < comment < text.index("  gamma-like:\n    shown:")
+    assert text.index("# No `shown` anywhere") > text.index("  gamma-like:")
+
+
 def test_each_carried_entry_is_reported(migrated: tuple[Path, Any]) -> None:
     _root, result = migrated
     for app in ("beta-like", "controls-admin-like", "delta-like", "gamma-like"):
