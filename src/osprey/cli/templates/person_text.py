@@ -16,7 +16,8 @@ own and ``CLAUDE.md`` imports one fixed file, a link:
 The build points the link at the empty file. A container start, as root before
 the privilege drop, re-points it at the file of ``OSPREY_TERMINAL_USER`` when
 there is one (:func:`point_person_text`). Any other launch reads nothing. The
-agent's file tools are denied the whole directory (:func:`person_text_deny`).
+agent may not edit the directory (:func:`person_text_deny`); it can still open
+the files, so a text holds nothing private.
 """
 
 from __future__ import annotations
