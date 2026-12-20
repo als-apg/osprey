@@ -740,6 +740,13 @@ roster can use, and a shared card never writes: the build seals that render
 the ``writes-check`` hook, whatever its file says; no ``--set`` edit unseals
 it.
 
+A login starts on the deployment's default target unless its file names its
+own start, ``control_system.target_switch.start``, such as ``live`` for an
+operator login on a deployment that defaults to the simulator. It is reached by
+an ordinary switch, with the switch's gates, the first time the login opens
+(:ref:`switch-login-start`). Every other ``control_system`` connection key
+stays the deployment's.
+
 A login file carries no ``apps:``. Which logins show an application is the
 application's own ``shown`` line in ``profile.yml``
 (:ref:`Logins <how-to-apps-logins>`); with no line, it is shown under

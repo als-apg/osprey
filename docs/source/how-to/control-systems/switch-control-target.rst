@@ -85,6 +85,7 @@ Three more terms run through this page:
   ``control_system.type: live_standin`` makes it the default target.
 - **Default target.** The target a deployment starts on before anything has ever
   switched it, and the one it comes home to. ``control_system.type`` sets it.
+  A login file can start that login elsewhere; see `A login's own start`_.
 
 .. note::
 
@@ -281,6 +282,41 @@ the conversation that set them, a controls server restarting, and
 ``osprey down && osprey up``. A fresh server adopts the recorded target rather
 than resetting it. A deployment somebody left on the real machine yesterday is
 still on the real machine today, so read the chip before you start work.
+
+.. _switch-login-start:
+
+A login's own start
+-------------------
+
+Some logins should not start on the deployment's default. An operator login
+on a deployment that defaults to the simulator may be meant to start on the
+real machine. Its login file names that target:
+
+.. code-block:: yaml
+
+   # tiers/operator.yml
+   config:
+     control_system.target_switch.start: live
+
+``va``, ``live`` or ``standin``, spelled exactly, and one this deployment
+configures. ``osprey build`` refuses anything else, naming the line. The key
+belongs in a login file only: in ``profile.yml`` it is refused, because
+``control_system.type`` already is the deployment's start.
+
+The start is a switch, not a second default. When the login's record opens
+and nobody has switched it yet, the process that opens it (the Web Terminal,
+or the controls server without one) asks for the start once, and the same gate
+answers as for any switch. So:
+
+- A login that has been switched before keeps where it is. The start only
+  applies to a login nobody has switched.
+- A refused start leaves the login on the default target. The chip shows the
+  refusal, and the agent's control-context block carries one line,
+  ``start: live  refused:<reason>``. The start is asked again the next time
+  the login's record is opened, not on a timer.
+- A read-only run is refused the start, as it is refused any switch.
+- Home stays the default target. Health, Phoebus and Bluesky plans follow
+  ``control_system.type``, never the start.
 
 From the Web Terminal
 ---------------------

@@ -439,6 +439,11 @@ Every config key has a **scope**, the narrowest file allowed to set it:
 
 A key nested under another takes the scope of the nearest key that has one.
 
+One ``tier`` key is refused in ``profile.yml``:
+``control_system.target_switch.start``, the target one login starts on. The
+deployment's own start is ``control_system.type``
+(:ref:`switch-login-start`).
+
 **A tier file** carries the top-level keys :doc:`/how-to/build-profiles` lists
 for a login, and under ``config:`` any key of scope ``tier`` or ``login``.
 ``osprey build`` and ``osprey validate`` refuse a key of scope ``deployment``,
