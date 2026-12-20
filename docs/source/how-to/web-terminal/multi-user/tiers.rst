@@ -339,6 +339,11 @@ person with a file runs in a render and an image of their own,
 A person file is also what lets a person have a text of their own for the
 assistant, ``agent/context/<name>/extra.md`` (:ref:`profile-context-baseline`):
 without the file, the build refuses that text and says to add one.
+Who is signed in does not need one: each session in a person's terminal is
+told its user from the roster at start, as ``User: <display_name> (<name>).``
+(only the name when there is no ``display_name``), and a session in a shared
+card is told of no user. A person file is for text that is really that
+person's own.
 
 A person keeps their tier's write ceiling (``control_system.writes``) and
 deployment-editing doors: neither is a setting a person file can reach.

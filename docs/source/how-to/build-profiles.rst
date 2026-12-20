@@ -409,7 +409,8 @@ Three layers stack, in this order:
   built into that person's own login, after the shared text; it needs a person
   file for that user. Every session in that terminal reads it; a plain CLI
   session does not. Edit ``base.md`` or ``extra.md`` to change what a terminal
-  is told.
+  is told. Who the user is needs no ``extra.md``: the roster tells the session
+  (:ref:`multi-user-person-file`).
 
 Unlike the per-operator directories, the baseline is **not** roster-derived. It
 is copied on every build, including a login render that has no roster at all,

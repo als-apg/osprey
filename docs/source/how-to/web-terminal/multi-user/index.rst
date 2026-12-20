@@ -196,7 +196,8 @@ The config block
          resolves to ``default_tier`` —
          read-only, so a hastily added user lands on the safe side; an entry with
          an explicit ``tier`` picks it, and an optional ``display_name``
-         becomes that user's browser tab title. An entry may name a **role**
+         becomes that user's browser tab title and the name their sessions
+         are told they work for. An entry may name a **role**
          instead of a tier — one mapping written once rather than a tier
          pinned per user, and the half a single sign-on provider's groups can
          decide; see :ref:`multi-user-role-from-sso`. Behind a login wall an
