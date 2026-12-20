@@ -2892,9 +2892,9 @@ class _Records:
                 )
                 return
         if isinstance(spot, dict):
-            refusal = self._frame_spot(spot)
-            if refusal is not None:
-                yield stop("value-invalid", *refusal)
+            unfit = self._frame_spot(spot)
+            if unfit is not None:
+                yield stop("value-invalid", *unfit)
                 return
         noise = frame.get("noise")
         if noise is not None and not (_finite(noise) and noise >= 0):
@@ -4901,7 +4901,7 @@ def _dotted(record: Mapping[str, Any], dotted: str) -> Any:
 def _element_most(stated: str) -> int:
     """The most an element of the integer type ``stated`` holds."""
     bits = 8 * ELEMENT_BYTES[stated]
-    return 2 ** (bits if stated.startswith("u") else bits - 1) - 1
+    return int(2 ** (bits if stated.startswith("u") else bits - 1) - 1)
 
 
 def _frame_inputs(frame: Any) -> list[tuple[str, str]]:

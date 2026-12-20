@@ -173,14 +173,14 @@ def compose(
         picture = background.reshape(rows, columns).copy()
         height, width = window.counts.shape
         part = picture[window.row : window.row + height, window.column : window.column + width]
-        part[...] = _counts(part + window.counts, ceiling, picture.dtype)
+        part[...] = _counts(part.astype(np.float64) + window.counts, ceiling, picture.dtype)
         return _typed_arrays.frozen(picture)
     counter = math.floor(t_s * _MS_PER_S + 0.5)
     levels = series.keyed_normals(
         key + _NOISE_SUBKEY + str(counter).encode(), np.arange(rows * columns, dtype=np.int64)
     )
     levels *= noise
-    levels += background
+    np.add(levels, background, out=levels)
     if window is not None:
         height, width = window.counts.shape
         levels.reshape(rows, columns)[

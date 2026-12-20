@@ -989,7 +989,8 @@ class TextureModel(LUMEModel):
 
         def loaded(named: str) -> _typed_arrays.StoredArray:
             array = self._seed_array(address, named)
-            assert isinstance(array, np.ndarray)
+            if not isinstance(array, np.ndarray):
+                raise ValueError(f"the seed of {address} names {named}, which is no typed array")
             if array.size and (array.min() < 0 or array.max() > ceiling):
                 return _typed_arrays.frozen(np.clip(array, 0, ceiling))
             return array
@@ -1141,6 +1142,7 @@ class TextureModel(LUMEModel):
                 level = values._real(held)
                 outputs[name] = self.clamp(name, level + float(self.motion(name, t_s, base=level)))
             elif values.is_waveform(channel_value_type(channel)):
+                array: values.StoredValue
                 if name in self._frames:
                     array = self._frame(name, t_s)
                 else:

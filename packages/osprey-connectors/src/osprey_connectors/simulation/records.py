@@ -20,7 +20,7 @@ runtime.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any, Literal, NotRequired, Required, TypedDict
+from typing import Literal, NotRequired, Required, TypedDict
 
 __all__ = [
     "AddressesDocument",
@@ -127,24 +127,38 @@ class FrameBackground(TypedDict):
     alternatives: NotRequired[Sequence[FrameAlternative]]
 
 
-class FramePair(TypedDict, total=False):
-    """A pair of a ``frame`` seed's spot, one entry along x and one along y."""
+class FrameChannels(TypedDict):
+    """Two channels of a ``frame`` seed's spot, one along x and one along y."""
 
-    x: Any
-    y: Any
+    x: str
+    y: str
+
+
+class FrameNumbers(TypedDict):
+    """Two numbers of a ``frame`` seed's spot, one along x and one along y."""
+
+    x: float
+    y: float
+
+
+class FrameFlip(TypedDict, total=False):
+    """Whether x runs against the columns and y against the rows of a ``frame``."""
+
+    x: bool
+    y: bool
 
 
 class FrameSpot(TypedDict):
     """The spot of a ``frame`` seed: the channels it reads and how lengths lie on the pixels."""
 
     shown_while: NotRequired[Mapping[str, object]]
-    centre: FramePair
-    size: FramePair
+    centre: FrameChannels
+    size: FrameChannels
     intensity: str
     counts_per_unit: float
-    length_per_pixel: FramePair
-    centre_pixel: NotRequired[FramePair]
-    flip: NotRequired[FramePair]
+    length_per_pixel: FrameNumbers
+    centre_pixel: NotRequired[FrameNumbers]
+    flip: NotRequired[FrameFlip]
 
 
 class FrameRecord(TypedDict, total=False):
