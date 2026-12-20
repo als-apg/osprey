@@ -1226,7 +1226,9 @@ connector, the provider, <code class="docutils literal notranslate"><span class=
 <code class="docutils literal notranslate"><span class="pre">machine:</span></code>, <code class="docutils literal notranslate"><span class="pre">services:</span></code> — is refused on a login, naming <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> as
 its home, and so are <code class="docutils literal notranslate"><span class="pre">extends:</span></code> and <code class="docutils literal notranslate"><span class="pre">exclude:</span></code>. So is a <code class="docutils literal notranslate"><span class="pre">config:</span></code> key the
 deployment decides for every login, such as the roster or <code class="docutils literal notranslate"><span class="pre">images.tag</span></code>
-(<a class="reference internal" href="../reference/configuration/profile.html#profile-layer-scope"><span class="std std-ref">What a tier file and a person file may set</span></a>). A login never subtracts.</p>
+(<a class="reference internal" href="../reference/configuration/profile.html#profile-layer-scope"><span class="std std-ref">What a tier file and a person file may set</span></a>). A login that starts on another machine than the
+deployment says so under <code class="docutils literal notranslate"><span class="pre">config:</span></code>, as <code class="docutils literal notranslate"><span class="pre">control_system.type</span></code>. A login never
+subtracts.</p>
 <p><code class="docutils literal notranslate"><span class="pre">lists:</span></code> says how the file’s lists meet the deployment’s:</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">lists:</span> <span class="pre">add</span></code> (the default) adds them by name, and its <code class="docutils literal notranslate"><span class="pre">config:</span></code> keys win.

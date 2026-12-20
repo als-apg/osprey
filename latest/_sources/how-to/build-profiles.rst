@@ -714,7 +714,9 @@ connector, the provider, ``port_base``, a service block,
 ``machine:``, ``services:`` — is refused on a login, naming ``profile.yml`` as
 its home, and so are ``extends:`` and ``exclude:``. So is a ``config:`` key the
 deployment decides for every login, such as the roster or ``images.tag``
-(:ref:`profile-layer-scope`). A login never subtracts.
+(:ref:`profile-layer-scope`). A login that starts on another machine than the
+deployment says so under ``config:``, as ``control_system.type``. A login never
+subtracts.
 
 ``lists:`` says how the file's lists meet the deployment's:
 

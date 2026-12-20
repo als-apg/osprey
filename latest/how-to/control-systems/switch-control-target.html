@@ -644,7 +644,9 @@ config shows its endpoint to be the stand-in this deployment runs, and
 <code class="docutils literal notranslate"><span class="pre">virtual_accelerator.live_standin:</span> <span class="pre">true</span></code> deploys it, and
 <code class="docutils literal notranslate"><span class="pre">control_system.type:</span> <span class="pre">live_standin</span></code> makes it the default target.</p></li>
 <li><p><strong>Default target.</strong> The target a deployment starts on before anything has ever
-switched it, and the one it comes home to. <code class="docutils literal notranslate"><span class="pre">control_system.type</span></code> sets it.</p></li>
+switched it, and the one it comes home to. <code class="docutils literal notranslate"><span class="pre">control_system.type</span></code> sets it.
+A tier file may name another one, so a read-only diagnostics tier can start on
+the machine while every other tier starts on the stand-in.</p></li>
 </ul>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
