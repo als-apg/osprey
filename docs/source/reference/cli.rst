@@ -1451,14 +1451,14 @@ The operator screens drawn from the built facility are written by
 ``osprey facility import pyaml CONFIGURATION [--allow-partial] [--repo DIRECTORY]``
    Write a pyAML configuration as the pyaml layer's sources under
    ``facility/imported/pyaml/`` and seed the limit, identity and measurement
-   files that do not exist yet. ``CONFIGURATION`` is the configuration's top
+   files that do not exist yet. Each magnet is a device named as the configuration
+   names it, magnets on one setpoint share its wiring record, and every array
+   is a group. ``CONFIGURATION`` is the configuration's top
    file (``.yaml``, ``.yml`` or ``.json``); pyAML reads the files it includes
    and the lattice its simulator names relative to it. The import prints three
    groups: ``mapped:``, ``left empty:`` (what the facility file holds that
    pyAML does not state) and ``could not express: <n>``, each element, key or
-   value with its reason. Each magnet is a device named as the configuration
-   names it, magnets on one setpoint share its wiring record, and every array
-   is a group. A non-zero count prints ``import pyaml: not-expressed: ...``,
+   value with its reason. A non-zero count prints ``import pyaml: not-expressed: ...``,
    writes nothing and exits 1; with ``--allow-partial`` the rest is written
    and the group stays printed. A configuration pyAML cannot read, or one
    that names no simulator, exits 1 with nothing written. Before it writes,
