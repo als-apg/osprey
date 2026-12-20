@@ -783,9 +783,11 @@ a client sets), the ``stage`` it blocks by its index in ``stages``, and, as
 
 .. code-block:: yaml
 
-   inputs:
-     - {address: INJ:TL:SCREEN:POSITION, engine: {stage: 1, blocked_while: In}}
-     - {address: INJ:TL:STOPPER:OPEN, engine: {stage: 1, blocked_while: 0}}
+   - name: INJECTOR
+     engine: injection
+     inputs:
+       - {address: INJ:TL:SCREEN:POSITION, engine: {stage: 1, blocked_while: In}}
+       - {address: INJ:TL:STOPPER:OPEN, engine: {stage: 1, blocked_while: 0}}
 
 A shot that starts while any of a stage's channels reads that value passes no
 charge through the stage. The stage's ``efficiency`` reading and its
